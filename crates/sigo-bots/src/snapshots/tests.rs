@@ -234,9 +234,7 @@ impl Computer {
             .insert_user_turn_and_message(InsertUserTurnInput {
                 bot_id: bot_id.clone(),
                 turn_id: turn_id.to_owned(),
-                operation_id: format!("op_{turn_id}")
-                    .parse()
-                    .unwrap(),
+                operation_id: format!("op_{turn_id}").parse().unwrap(),
                 display_text: text.to_owned(),
                 prompt_text: text.to_owned(),
                 steered_turn_id: None,

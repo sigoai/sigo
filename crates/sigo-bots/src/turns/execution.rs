@@ -9,7 +9,7 @@ use super::{
     render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
-use sigo_types::id::{BotId, ConnectionId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, ConnectionId, ConnectorId, ToolCallId, TurnId};
 
 impl TurnEngine {
     pub(super) async fn execute_registered_tool(
@@ -220,19 +220,19 @@ impl TurnEngine {
         args: &Value,
     ) -> tools::ExecutedToolOutcome {
         let allowed = ["github", "linear", "sentry", "slack"];
-        let requested: Vec<String> = args
+        let requested: Vec<ConnectorId> = args
             .get("connectorIds")
             .and_then(Value::as_array)
             .map(|arr| {
                 arr.iter()
                     .filter_map(Value::as_str)
                     .filter(|s| allowed.contains(s))
-                    .map(str::to_owned)
+                    .filter_map(|id| id.parse().ok())
                     .collect()
             })
             .unwrap_or_default();
-        let connector_ids: Vec<String> = if requested.is_empty() {
-            allowed.iter().map(|s| (*s).to_owned()).collect()
+        let connector_ids: Vec<ConnectorId> = if requested.is_empty() {
+            allowed.into_iter().map(ConnectorId::from_static).collect()
         } else {
             requested
         };
@@ -243,7 +243,7 @@ impl TurnEngine {
             Value::Array(
                 connector_ids
                     .iter()
-                    .map(|s| Value::String(s.clone()))
+                    .map(|s| Value::String(s.to_string()))
                     .collect(),
             ),
         );
@@ -263,7 +263,11 @@ impl TurnEngine {
             "details": Value::Object(details),
         });
         let intent_key = format!("conversation:connect:{bot_id}:{}", short_hex_12());
-        let names = connector_ids.join(", ");
+        let names = connector_ids
+            .iter()
+            .map(ConnectorId::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
         let result = match self
             .open_decision_card(bot_id, "setting", &intent_key, &payload, false)
             .await

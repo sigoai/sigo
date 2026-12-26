@@ -3,7 +3,7 @@
 //!
 //! Uses `reqwest` + `rustls` backed by `aws-lc-rs` and `webpki-roots` so no OS TLS frameworks
 //! (`Security.framework` / `CoreFoundation`) are ever linked.
-use sigo_types::id::{ConnectorId, ExternalAccountId, OAuthClientId};
+use sigo_types::id::{ConnectorId, ExternalAccountId, McpSessionId, OAuthClientId};
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -727,7 +727,7 @@ impl ConnectorHttpClient {
     ) -> Result<(String, Vec<McpLiveTool>), ConnectorHttpError> {
         let url = assert_allowed_connector_url(server_url)?;
         let mut server_name = url.host_str().unwrap_or("mcp").to_owned();
-        let mut session_id: Option<String> = None;
+        let mut session_id: Option<McpSessionId> = None;
 
         // Best-effort `initialize` handshake (some lightweight MCP endpoints skip initialize).
         let init_req = self
@@ -747,7 +747,7 @@ impl ConnectorHttpClient {
                 .headers()
                 .get("mcp-session-id")
                 .and_then(|v| v.to_str().ok())
-                .map(str::to_owned)
+                .and_then(|id| id.parse().ok())
             {
                 session_id = Some(sid);
             }
@@ -763,7 +763,7 @@ impl ConnectorHttpClient {
         }
 
         let list_res = self
-            .build_mcp_request(&url, bearer_token, session_id.as_deref())
+            .build_mcp_request(&url, bearer_token, session_id.as_ref())
             .json(&json!({
                 "jsonrpc": "2.0",
                 "id": 2,
@@ -878,7 +878,7 @@ impl ConnectorHttpClient {
         &self,
         url: &Url,
         bearer_token: Option<&str>,
-        session_id: Option<&str>,
+        session_id: Option<&McpSessionId>,
     ) -> reqwest::RequestBuilder {
         let mut req = self
             .http
@@ -889,7 +889,7 @@ impl ConnectorHttpClient {
             req = req.header(AUTHORIZATION, format!("Bearer {token}"));
         }
         if let Some(sid) = session_id {
-            req = req.header("mcp-session-id", sid);
+            req = req.header("mcp-session-id", sid.as_str());
         }
         req
     }

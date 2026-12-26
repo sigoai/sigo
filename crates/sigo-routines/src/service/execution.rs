@@ -7,7 +7,7 @@ use super::{
     invalid_request, requires_hmac, short_hex_12, validate_and_normalize_condition,
     validate_schedule_trigger, validate_webhook_input,
 };
-use sigo_types::id::{RoutineId, WebhookDeliveryId, WebhookRouteId};
+use sigo_types::id::{OperationId, RoutineId, WebhookDeliveryId, WebhookRouteId};
 use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
@@ -21,7 +21,10 @@ impl RoutinesServiceState {
 
         if let Ok(due_schedules) = self.store.list_due_routines("schedule", now_ms).await {
             for routine in due_schedules {
-                if !self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
+                let Ok(bot_id) = routine.bot_id.parse() else {
+                    continue;
+                };
+                if !self.is_bot_active(&bot_id).await.unwrap_or(false) {
                     continue;
                 }
                 let Some(trigger) = routine.trigger.as_ref() else {
@@ -37,15 +40,21 @@ impl RoutinesServiceState {
                     now_ms
                 };
                 let summary = format!("Scheduled tick ({})", format_trigger_summary(trigger));
+                let Ok(operation_id) =
+                    format!("rtn_sched_{}_{}", routine.id, scheduled_for).parse()
+                else {
+                    continue;
+                };
                 let _ = self
                     .execute_routine_hit(
                         &routine,
                         summary,
+                        &bot_id,
                         format!(
                             "Scheduled execution at {}.",
                             format_rfc3339_millis(UnixMs(now_ms))
                         ),
-                        format!("rtn_sched_{}_{}", routine.id, scheduled_for),
+                        operation_id,
                         false,
                         now_ms,
                         Patch::Set(next_at),
@@ -78,16 +87,16 @@ impl RoutinesServiceState {
         &self,
         routine: &RoutineSummary,
         trigger_summary: String,
+        bot_id: &BotId,
         _trigger_input: String,
-        operation_id: String,
+        operation_id: OperationId,
         tainted: bool,
         now_ms: i64,
         next_run_at_after: Patch<Option<i64>>,
         delivery_id: Option<WebhookDeliveryId>,
     ) -> Result<RunRoutineNowResponse, Trailer> {
         let routine_id: RoutineId = routine.id.parse().map_err(internal_err)?;
-        let bot_id: BotId = routine.bot_id.parse().map_err(internal_err)?;
-        if !self.is_bot_active(&routine.bot_id).await? {
+        if !self.is_bot_active(bot_id).await? {
             if let Patch::Set(next_at) = next_run_at_after {
                 self.store
                     .set_next_run_at(&routine_id, next_at, now_ms)
@@ -105,7 +114,7 @@ impl RoutinesServiceState {
 
         let muted = self
             .store
-            .is_bot_muted(&bot_id)
+            .is_bot_muted(bot_id)
             .await
             .map_err(internal_err)?;
 
@@ -149,7 +158,7 @@ impl RoutinesServiceState {
         let committed = self
             .store
             .record_execution_atomic(
-                &operation_id.parse().map_err(internal_err)?,
+                &operation_id,
                 record_for_db,
                 now_ms,
                 notified_at,
@@ -179,12 +188,8 @@ impl RoutinesServiceState {
         })
     }
 
-    pub(super) async fn is_bot_active(&self, bot_id: &str) -> Result<bool, Trailer> {
-        let Ok(id) = BotId::try_from(bot_id.to_owned()) else {
-            return Ok(true);
-        };
-
-        self.bots.is_bot_active(&id).await.map_err(Trailer::from)
+    pub(super) async fn is_bot_active(&self, bot_id: &BotId) -> Result<bool, Trailer> {
+        self.bots.is_bot_active(bot_id).await.map_err(Trailer::from)
     }
 
     pub(super) async fn resolve_trigger_for_create(

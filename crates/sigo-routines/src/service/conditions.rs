@@ -28,7 +28,7 @@ impl RoutinesServiceState {
             .await?;
 
         let mut checked = Vec::with_capacity(targets.len());
-        for routine in targets {
+        for (routine, bot_id) in targets {
             let id: RoutineId = routine.id.parse().map_err(internal_err)?;
             let Some(RoutineTrigger {
                 trigger: Some(TriggerOneof::Condition(ref cond)),
@@ -116,8 +116,11 @@ impl RoutinesServiceState {
                     .execute_routine_hit(
                         &routine,
                         summary,
+                        &bot_id,
                         trigger_input,
-                        format!("rtn_cond_{}_{}", routine.id, triggered_at),
+                        format!("rtn_cond_{}_{}", routine.id, triggered_at)
+                            .parse()
+                            .map_err(internal_err)?,
                         false,
                         now_ms,
                         Patch::Set(Some(next_check_at)),
@@ -154,7 +157,7 @@ impl RoutinesServiceState {
         routine_id: Option<&RoutineId>,
         force: bool,
         now_ms: i64,
-    ) -> Result<Vec<RoutineSummary>, Trailer> {
+    ) -> Result<Vec<(RoutineSummary, BotId)>, Trailer> {
         let (targets, due_filter) = async {
             if let Some(rid) = routine_id {
                 let one = self.store.get_routine(rid).await?;
@@ -202,13 +205,11 @@ impl RoutinesServiceState {
         }
         .await
         .map_err(internal_err)?;
-        if !due_filter {
-            return Ok(targets);
-        }
         let mut active = Vec::with_capacity(targets.len());
         for routine in targets {
-            if self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
-                active.push(routine);
+            let bot_id = routine.bot_id.parse().map_err(internal_err)?;
+            if !due_filter || self.is_bot_active(&bot_id).await.unwrap_or(false) {
+                active.push((routine, bot_id));
             }
         }
         Ok(active)

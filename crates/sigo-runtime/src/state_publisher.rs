@@ -505,3 +505,19 @@ fn build_live_activity(
         front_since: latest_since,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigo_rpc::generated::Message;
+
+    #[test]
+    fn decision_alert_preserves_protobuf_identity_and_optional_fields() {
+        let card: DecisionCardView = serde_json::from_str(
+            r#"{"id":"card1","botId":"bot1","taskId":"task1","taskNumber":3,"kind":"question","status":"pending","version":1,"payload":{"title":"Why","prompt":"Check"},"createdAt":42,"updatedAt":42}"#,
+        ).unwrap();
+        let bots = HashMap::from([("bot1".to_owned(), ("Iris".to_owned(), "active".to_owned()))]);
+        let alerts = build_card_alerts(&"env".parse().unwrap(), &bots, &HashSet::new(), &[card]);
+        assert_eq!(alerts[0].encode_to_vec(), b"\x0a\x12bot:env:bot1:card1\x12\x08question\x1a\x03env\x22\x04bot1\x2a\x04Iris\x32\x05card1\x38\x01\x42\x05task1\x48\x03\x52\x04Iris\x5a\x12#3 Why \xc2\xb7 question\x62\x05Check\x70\x2a");
+    }
+}

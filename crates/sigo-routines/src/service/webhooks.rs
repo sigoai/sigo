@@ -194,7 +194,7 @@ impl RoutinesServiceState {
         .to_string();
 
         // 5. Coalesce if the Bot is paused.
-        let bot_active = self.is_bot_active(&routine.bot_id).await?;
+        let bot_active = self.is_bot_active(&endpoint.bot_id).await?;
         if !bot_active {
             let received_at = delivery.received_at;
             let count = self
@@ -248,8 +248,11 @@ impl RoutinesServiceState {
             .execute_routine_hit(
                 &routine,
                 format!("Inbound webhook ({})", plaintext.method),
+                &endpoint.bot_id,
                 compact_summary,
-                format!("rtn_wh_{}", delivery.delivery_id),
+                format!("rtn_wh_{}", delivery.delivery_id)
+                    .parse()
+                    .map_err(internal_err)?,
                 true,
                 now_ms,
                 Patch::Keep,
@@ -426,7 +429,10 @@ impl RoutinesServiceState {
             if !routine.enabled {
                 continue;
             }
-            if !self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
+            let Ok(bot_id) = routine.bot_id.parse() else {
+                continue;
+            };
+            if !self.is_bot_active(&bot_id).await.unwrap_or(false) {
                 continue;
             }
             let summary = if item.coalesced_count > 1 {
@@ -437,12 +443,16 @@ impl RoutinesServiceState {
             } else {
                 "Inbound webhook (POST)".to_owned()
             };
+            let Ok(operation_id) = format!("rtn_wh_{}", item.delivery_id).parse() else {
+                continue;
+            };
             let _ = self
                 .execute_routine_hit(
                     &routine,
                     summary,
+                    &bot_id,
                     item.payload_summary.unwrap_or_default(),
-                    format!("rtn_wh_{}", item.delivery_id),
+                    operation_id,
                     true,
                     now_ms,
                     Patch::Keep,

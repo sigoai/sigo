@@ -231,6 +231,7 @@ define_ids! {
     CredentialId: 128, is_opaque;
     ModelId: 200, is_opaque;
     ConnectorId: 128, is_opaque;
+    McpSessionId: 1024, is_opaque;
     ExternalAccountId: 1024, is_opaque;
     OAuthClientId: 1024, is_opaque;
     /// A layout operation, shared by the core client and Workbench.

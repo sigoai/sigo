@@ -464,7 +464,7 @@ pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliver
 }
 
 pub(super) fn map_output_row(row: &Row<'_>) -> rusqlite::Result<RoutineOutputRecord> {
-    let turn_id: Option<String> = row.get(3)?;
+    let turn_id = sigo_store::row_optional_id::<sigo_types::id::TurnId>(row, 3)?;
     let tainted: i32 = row.get(8)?;
     let push_suppressed_reason: Option<String> = row.get(9)?;
     Ok(RoutineOutputRecord {
@@ -472,7 +472,9 @@ pub(super) fn map_output_row(row: &Row<'_>) -> rusqlite::Result<RoutineOutputRec
         routine_id: row.get(1)?,
         bot_id: row.get(2)?,
         has_turn_id: turn_id.is_some(),
-        turn_id: turn_id.unwrap_or_default(),
+        turn_id: turn_id
+            .map(sigo_types::id::TurnId::into_inner)
+            .unwrap_or_default(),
         trigger_kind: row.get(4)?,
         trigger_summary: row.get(5)?,
         output_text: row.get(6)?,
