@@ -241,7 +241,7 @@ export function ConnectorLevelMenu({
 
 function LevelText({ label, help }: { readonly label: string; readonly help: string }) {
   return (
-    <span className="flex min-w-0 flex-col py-0.5">
+    <span className="flex min-w-0 flex-col py-1.25">
       <span>{label}</span>
       <span className="text-label text-pretty text-fg-muted">{help}</span>
     </span>

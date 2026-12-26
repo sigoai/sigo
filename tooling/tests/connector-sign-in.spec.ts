@@ -282,7 +282,7 @@ test("the owner signs in to GitHub from a Bot with a code (SIGO-1367)", async ({
     await row.locator('[data-slot="connector-level"]').click();
     const back = page.context().waitForEvent("page");
     await page.getByRole("menuitem", { name: "Choose repositories…" }).click();
-    await expect((await back).getByRole("button", { name: "Install" })).toBeVisible();
+    expect(new URL((await back).url()).pathname).toBe("/apps/sigoai/installations/new");
     await expect(row).toContainText("zio-314 · Connected", { timeout: 15_000 });
     const { connections } = listConnectorsResponseSchema.parse(
       await (await owner("/api/connectors/list", {})).json(),
