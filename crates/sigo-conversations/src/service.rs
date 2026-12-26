@@ -108,12 +108,14 @@ impl Chats {
         Ok(())
     }
 
-    /// Answers for the person or the Bot behind `session_id`.
+    /// Answers for the person or the Bot behind `session_id`. With `replace_draft` off it refuses while somebody types
+    /// another answer.
     pub async fn answer_request(
         &self,
         session_id: &str,
         terminal: &TerminalRef,
         request: &ChatServiceAnswerRequest,
+        replace_draft: bool,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id)?;
         let device = self.access.device_name(session_id);
@@ -123,7 +125,12 @@ impl Chats {
             .lease(terminal)
             .with(async |session| {
                 session
-                    .answer(&request.request_id, &request.answers, &device)
+                    .answer(
+                        &request.request_id,
+                        &request.answers,
+                        &device,
+                        replace_draft,
+                    )
                     .await
             })
             .await?;
@@ -384,7 +391,9 @@ where
         let (chats, session_id) = (self.clone(), caller.session_id());
         run_to_completion(async move {
             let terminal = terminal(request.terminal.clone())?;
-            let answered = chats.answer_request(&session_id, &terminal, &request).await;
+            let answered = chats
+                .answer_request(&session_id, &terminal, &request, true)
+                .await;
             Ok(ChatServiceAnswerResponse {
                 refusal: answered.err(),
             })

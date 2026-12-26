@@ -649,6 +649,16 @@ impl View {
         request: &ChatRequest,
         answers: &[(&[&str], &str)],
     ) -> Result<(), ChatRefusalCode> {
+        self.answer_as("MacBook Pro", request, answers, true).await
+    }
+
+    async fn answer_as(
+        &self,
+        device: &str,
+        request: &ChatRequest,
+        answers: &[(&[&str], &str)],
+        replace_draft: bool,
+    ) -> Result<(), ChatRefusalCode> {
         let answers: Vec<ChatQuestionAnswer> = request
             .questions
             .iter()
@@ -662,7 +672,7 @@ impl View {
         self.lease
             .with(async |session| {
                 session
-                    .answer(&request.id, &answers, "MacBook Pro")
+                    .answer(&request.id, &answers, device, replace_draft)
                     .await
                     .map(|_| ())
             })
@@ -855,6 +865,26 @@ async fn own_words_go_to_the_last_row_of_a_question() {
         .await
         .unwrap();
     assert_eq!(claude.state().got, ["\u{4e2d}\u{53f7}, please"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_does_not_replace_the_answer_that_somebody_types() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.asks(&[SIZE]);
+    let mut view = open(&claude);
+    let request = view.request().await;
+    if let Open::Ask { at, .. } = &mut claude.state().open {
+        *at = 4;
+    }
+    claude.state().paste("own words");
+    let answered = view.answer_as("Iris", &request, &[(&["2"], "")], false);
+    assert_eq!(answered.await, Err(ChatRefusalCode::Draft));
+    assert_eq!(claude.state().pressed, [""; 0]);
+    claude.state().paste("");
+    let answered = view.answer_as("Iris", &request, &[(&["2"], "")], false);
+    assert_eq!(answered.await, Ok(()));
+    assert_eq!(claude.state().got.len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

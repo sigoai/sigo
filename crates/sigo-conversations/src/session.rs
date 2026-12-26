@@ -991,11 +991,13 @@ impl Session {
         Ok(())
     }
 
+    /// With `replace_draft` off it refuses while the row for own words holds some.
     pub(crate) async fn answer(
         &mut self,
         request_id: &str,
         answers: &[ChatQuestionAnswer],
         device: &str,
+        replace_draft: bool,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
@@ -1018,6 +1020,15 @@ impl Session {
         let seat = seat(&host, &terminal, adapter);
         let pressed = match self.seen.as_ref().map(|seen| &seen.phase) {
             Some(Phase::Questions(asked)) => {
+                if !replace_draft && let Some(draft) = seat.words_typed(&asked.questions).await? {
+                    return Err(ChatRefusal {
+                        draft,
+                        ..refuse(
+                            ChatRefusalCode::Draft,
+                            "Somebody types an answer in the terminal.",
+                        )
+                    });
+                }
                 seat.answer_questions(&asked.questions, &replies).await
             }
             Some(Phase::Choose(_, list)) => {
