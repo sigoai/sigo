@@ -324,12 +324,12 @@ impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorize
     reason = "One dependency for each mounted service and its lifecycle"
 )]
 pub(super) fn router(
-    bots_services: Namespace<BotsServices>,
-    routines_state: Namespace<Arc<RoutinesServiceState>>,
+    bots_services: &Namespace<BotsServices>,
+    routines_state: &Namespace<Arc<RoutinesServiceState>>,
     model_access_state: &Namespace<Arc<ModelAccessServiceState>>,
     skills_state: &Namespace<Arc<SkillsServiceState>>,
     connectors_state: Option<&Namespace<Arc<ConnectorsServiceState>>>,
-    state_publisher: RuntimeStatePublisher,
+    state_publisher: &RuntimeStatePublisher,
     bot_events_notify: Arc<Notify>,
     activity: RuntimeActivityTracker,
     drain_tx: watch::Sender<bool>,
@@ -344,17 +344,17 @@ pub(super) fn router(
             drain_tx,
         }),
     );
-    router = match &bots_services {
+    router = match bots_services {
         Namespace::Ready(bots) => router
             .with_service(notifying(
                 BotsServiceServer::new(BotsRpc::new(Arc::clone(&bots.state))),
-                &state_publisher,
+                state_publisher,
             ))
             .with_service(notifying(
                 BotSnapshotsServiceServer::new(BotSnapshotsRpc::new(Arc::new(
                     BotSnapshotsServiceState::new(Arc::clone(&bots.state), bots.snapshots.clone()),
                 ))),
-                &state_publisher,
+                state_publisher,
             )),
         Namespace::Drifted(drift) => router
             .with_service(DriftedService::new(bots_service::SERVICE_NAME, drift))
@@ -366,17 +366,17 @@ pub(super) fn router(
     router = match model_access_state {
         Namespace::Ready(state) => router.with_service(notifying(
             ModelAccessServiceServer::new(ModelAccessRpc::new(Arc::clone(state))),
-            &state_publisher,
+            state_publisher,
         )),
         Namespace::Drifted(drift) => router.with_service(DriftedService::new(
             model_access_service::SERVICE_NAME,
             drift,
         )),
     };
-    router = match &routines_state {
+    router = match routines_state {
         Namespace::Ready(state) => router.with_service(notifying(
             RoutinesServiceServer::new(RoutinesRpc::new(Arc::clone(state))),
-            &state_publisher,
+            state_publisher,
         )),
         Namespace::Drifted(drift) => {
             router.with_service(DriftedService::new(routines_service::SERVICE_NAME, drift))
@@ -385,7 +385,7 @@ pub(super) fn router(
     router = match skills_state {
         Namespace::Ready(state) => router.with_service(notifying(
             SkillsServiceServer::new(SkillsRpc::new(Arc::clone(state))),
-            &state_publisher,
+            state_publisher,
         )),
         Namespace::Drifted(drift) => {
             router.with_service(DriftedService::new(skills_service::SERVICE_NAME, drift))
@@ -394,7 +394,7 @@ pub(super) fn router(
     router = match connectors_state {
         Some(Namespace::Ready(state)) => router.with_service(notifying(
             ConnectorsServiceServer::new(ConnectorsRpc::new(Arc::clone(state))),
-            &state_publisher,
+            state_publisher,
         )),
         Some(Namespace::Drifted(drift)) => {
             router.with_service(DriftedService::new(connectors_service::SERVICE_NAME, drift))

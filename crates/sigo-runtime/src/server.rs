@@ -312,12 +312,12 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     );
 
     let router = rpc::router(
-        bots_services.clone(),
-        routines_state.clone(),
+        &bots_services,
+        &routines_state,
         &model_access_state,
         &skills_state,
         connectors_state.as_ref(),
-        state_publisher.clone(),
+        &state_publisher,
         bot_events_notify,
         activity,
         drain_tx,
