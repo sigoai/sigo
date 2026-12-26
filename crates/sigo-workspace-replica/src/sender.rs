@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_service_client::workspaces::WorkspaceMutateInput;
+use sigo_service_client::WorkspaceMutateInput;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, watch};

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::WorkspaceRole;
 use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 

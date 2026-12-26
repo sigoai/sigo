@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use sigo_service_client::cloud::{
+use sigo_service_client::{
     BotMigrationSnapshotUpload, BotPresenceSnapshotUpload, BotReadArchivePageUpload,
     BotReadSnapshotUpload,
 };
-use sigo_service_client::runtime_relay::{RuntimeRelay, RuntimeRelayClient};
+use sigo_service_client::{RuntimeRelay, RuntimeRelayClient};
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::sync::MutexExt;
 use thiserror::Error;

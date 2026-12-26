@@ -8,7 +8,7 @@ use sigo_channel::crypto::{AwsLcCryptoProvider, CryptoProvider};
 use sigo_channel::error::HandshakeError;
 use sigo_channel::handshake::StaticEnvironmentKey;
 use sigo_channel::limits::POINT_SIZE;
-use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
+use sigo_service_client::{ChannelKeyCertificate, EnvironmentSigner};
 use sigo_types::id::EnvironmentId;
 use sigo_types::secret::SecretKey32;
 

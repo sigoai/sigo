@@ -14,11 +14,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sigo_service_client::push::{
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::{
     DEFAULT_EXPO_ORIGIN, GatewayHttpReply, HttpMethod, PushError, PushHttpClient,
     push_credential_path, push_gateway_path, validate_expo_origin, validate_gateway_origin,
 };
-use sigo_service_client::signing::EnvironmentSigner;
 use url::Url;
 
 use crate::crypto::{

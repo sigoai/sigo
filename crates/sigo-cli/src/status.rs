@@ -9,7 +9,7 @@ use sigo_environment_store::{EndedLink, LinkEnd};
 use sigo_host_state::now_ms_u64;
 use sigo_inbox::read_local_agents_cache;
 use sigo_inbox::{InboxGroup, entry_from_proto};
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
+use sigo_service_client::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::{HolderRecord, read_instance_holder};
 

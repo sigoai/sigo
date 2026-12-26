@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sigo_account_client::AccountProfile;
-use sigo_service_client::pat::{parse_personal_access_token, personal_access_token_expiry_warning};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceError, ServiceOrigin};
+use sigo_service_client::{parse_personal_access_token, personal_access_token_expiry_warning};
 use sigo_types::secret::SecretString;
 
 use crate::account::AccountController;
@@ -335,7 +335,7 @@ pub fn format_unix_ms_iso8601(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use sigo_service_client::pat::generate_personal_access_token;
+    use sigo_service_client::generate_personal_access_token;
 
     use super::*;
 

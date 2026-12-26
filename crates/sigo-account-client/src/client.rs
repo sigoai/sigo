@@ -4,9 +4,9 @@
 use sigo_types::id::{PersonalAccessTokenId, SignInRequestId};
 use std::sync::{Arc, OnceLock, RwLock as StdRwLock};
 
-use sigo_service_client::account::DeleteUserOutcome;
-use sigo_service_client::cloud::CloudUsageSummary;
-use sigo_service_client::pat::{
+use sigo_service_client::CloudUsageSummary;
+use sigo_service_client::DeleteUserOutcome;
+use sigo_service_client::{
     CreatePersonalAccessTokenRequest, PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE,
     PersonalAccessTokenSummary,
 };

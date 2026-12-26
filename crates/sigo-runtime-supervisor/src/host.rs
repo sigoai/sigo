@@ -1,7 +1,5 @@
 use sigo_environment_store::EnvironmentStore;
-use sigo_service_client::runtime_relay::{
-    RelayIdentity, RelayOperation, RuntimeRelay, sign_relay_request,
-};
+use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay, sign_relay_request};
 use sigo_service_client::{ServiceError, ServiceResult};
 use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;

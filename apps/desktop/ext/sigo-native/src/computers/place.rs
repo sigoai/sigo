@@ -5,8 +5,8 @@
 
 pub use crate::bindings::computers::snapshot::{ComputerConflictSnapshot, TakePlaceResult};
 use sigo_environment_client::LinkAccountResult;
-use sigo_service_client::environment_origin::{EnvironmentOrigin, ReportedEnvironmentOrigin};
-use sigo_service_client::environments::{AccountEnvironment, ActiveComputer};
+use sigo_service_client::{AccountEnvironment, ActiveComputer};
+use sigo_service_client::{EnvironmentOrigin, ReportedEnvironmentOrigin};
 use sigo_types::id::EnvironmentId;
 
 /// The link of the local daemon with the Service that this app uses.

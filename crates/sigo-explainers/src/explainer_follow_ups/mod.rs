@@ -18,11 +18,11 @@ use std::time::Duration;
 
 use herdr_client::session::CoreSession;
 use herdr_client::types::{AgentStatusState, TerminalListParams, TerminalRunParams, TerminalState};
-use sigo_service_client::explainer_delivery::{
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::{
     FollowUpClaim, FollowUpFailure, FollowUpJob, FollowUpOutcome, FollowUpResponder,
     FollowUpTerminal,
 };
-use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::sync::{Notify, watch};
 use tokio_util::task::TaskTracker;
@@ -764,7 +764,7 @@ mod tests {
     use super::*;
     use aws_lc_rs::rand::SystemRandom;
     use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
-    use sigo_service_client::explainer_delivery::FollowUpLaunch;
+    use sigo_service_client::FollowUpLaunch;
 
     #[tokio::test]
     async fn deliver_skips_queued_follow_up_and_preserves_capability_when_remote_writes_disabled() {
@@ -1003,9 +1003,7 @@ mod tests {
 
     #[test]
     fn write_bundle_isolates_adversarial_quoted_comments_from_owner_question() {
-        use sigo_service_client::explainer_delivery::{
-            FollowUpCommentMessageQuote, FollowUpCommentQuote,
-        };
+        use sigo_service_client::{FollowUpCommentMessageQuote, FollowUpCommentQuote};
 
         let state_dir =
             std::env::temp_dir().join(format!("sigo-followup-bundle-test-{}", Uuid::new_v4()));

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use sigo_service_client::explainers::{ExplainerOrigin, ExplainerPublication, PublishExplainer};
+use sigo_service_client::{ExplainerOrigin, ExplainerPublication, PublishExplainer};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use uuid::Uuid;
 

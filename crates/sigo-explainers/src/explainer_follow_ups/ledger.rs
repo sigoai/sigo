@@ -8,10 +8,8 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use sigo_service_client::explainer_delivery::{
-    FollowUpClaim, FollowUpOutcome, FollowUpResponder, FollowUpTerminal,
-};
-use sigo_service_client::explainers::{ExplainerPublication, PublishExplainer};
+use sigo_service_client::{ExplainerPublication, PublishExplainer};
+use sigo_service_client::{FollowUpClaim, FollowUpOutcome, FollowUpResponder, FollowUpTerminal};
 
 use super::proof::digest;
 use sigo_environment_store::EnvironmentLinkSnapshot;
@@ -673,7 +671,7 @@ mod tests {
             &state,
             scope,
             &attempt,
-            sigo_service_client::explainer_delivery::FollowUpFailure::AgentExited,
+            sigo_service_client::FollowUpFailure::AgentExited,
         )
         .await
         .unwrap();
@@ -688,7 +686,7 @@ mod tests {
         assert_eq!(
             failed.outcome,
             Some(FollowUpOutcome::Failed {
-                failure: sigo_service_client::explainer_delivery::FollowUpFailure::AgentExited,
+                failure: sigo_service_client::FollowUpFailure::AgentExited,
             })
         );
         assert!(!reserve(&db, scope, &attempt).unwrap());
@@ -977,7 +975,7 @@ mod tests {
             pane_created_at: None,
             terminal: None,
             outcome: Some(FollowUpOutcome::Failed {
-                failure: sigo_service_client::explainer_delivery::FollowUpFailure::UntrustedDevice,
+                failure: sigo_service_client::FollowUpFailure::UntrustedDevice,
             }),
             reported: true,
             bundle_cleaned: true,

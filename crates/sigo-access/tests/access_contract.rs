@@ -27,7 +27,7 @@ use sigo_protocol::access::v1::{
     device_access_service, owner_access_service,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode};
-use sigo_service_client::signing::DeviceKeyJwk;
+use sigo_service_client::DeviceKeyJwk;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::peer::{PeerCredentials, PeerOrigin};

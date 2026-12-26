@@ -1,6 +1,6 @@
 //! Public domain DTOs, events, and errors of the Access context (ADR-0082).
 
-use sigo_service_client::error::ServiceError;
+use sigo_service_client::ServiceError;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{AccountId, DeviceId};
 use sigo_types::time::UnixMs;

@@ -7,7 +7,7 @@ use std::time::Duration;
 use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
 use sigo_channel::error::MuxError;
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::relay::{
+use sigo_service_client::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
 use sigo_types::BoxFuture;

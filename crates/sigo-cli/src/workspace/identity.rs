@@ -1,5 +1,5 @@
 use sigo_daemon_client::LocalClientError;
-pub use sigo_service_client::workspaces::Workspace;
+pub use sigo_service_client::Workspace;
 use sigo_types::id::{IdError, TaskId, WorkspaceId};
 use uuid::Uuid;
 

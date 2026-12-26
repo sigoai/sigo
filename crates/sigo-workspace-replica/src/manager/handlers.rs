@@ -3,7 +3,7 @@
 use sigo_types::id::{DocumentId, TaskId, WorkspaceId};
 use std::time::{Duration, Instant};
 
-use sigo_service_client::workspaces::WorkspaceQueryInput;
+use sigo_service_client::WorkspaceQueryInput;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;

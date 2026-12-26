@@ -23,17 +23,13 @@ use sigo_protocol::desktop_bridge::v1::{
     WebToNative, native_to_web, sensitive_account_action_request,
     sensitive_account_action_response, web_to_native,
 };
-use sigo_service_client::account::{
+use sigo_service_client::ReportedEnvironmentOrigin;
+use sigo_service_client::{AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest};
+use sigo_service_client::{
     AccountProvider, AccountSession, AccountUser, AddDeviceLogin, DeleteUserOutcome, SessionInfo,
 };
-use sigo_service_client::cloud::{
-    CloudEnvironmentState, CloudEnvironmentSummary, CloudUsageSummary,
-};
-use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
-use sigo_service_client::environments::{
-    AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
-};
-use sigo_service_client::pat::{
+use sigo_service_client::{CloudEnvironmentState, CloudEnvironmentSummary, CloudUsageSummary};
+use sigo_service_client::{
     CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken,
     PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE, PersonalAccessTokenSummary,
     generate_personal_access_token, parse_personal_access_token,

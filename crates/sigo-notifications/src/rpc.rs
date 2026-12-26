@@ -9,7 +9,7 @@ use sigo_protocol::notifications::v1::{
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, TrustedRelayCall, WorkbenchCall};
-use sigo_service_client::push::validate_gateway_origin;
+use sigo_service_client::validate_gateway_origin;
 use sigo_types::error::codes;
 use sigo_types::id::DeviceId;
 use sigo_types::secret::SecretString;

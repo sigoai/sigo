@@ -24,8 +24,8 @@ pub use crate::sync_contract::{
 };
 use crate::{ServiceClient, connect_websocket};
 
-pub const WORKSPACES_PATH: &str = "/v1/workspaces";
-pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
+pub(crate) const WORKSPACES_PATH: &str = "/v1/workspaces";
+pub(crate) const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -490,7 +490,7 @@ fn parse_upgrade_required(text: &str) -> Option<u32> {
 }
 
 /// Encodes an Account token for `Sec-WebSocket-Protocol` matching `encodeWebSocketSubprotocolToken`.
-pub fn encode_ws_subprotocol_token(token: &str) -> String {
+pub(crate) fn encode_ws_subprotocol_token(token: &str) -> String {
     let is_safe = !token.is_empty()
         && !token.starts_with("b64u.")
         && token

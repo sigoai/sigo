@@ -8,11 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use prost::Message;
 use sigo_environment_client::{
-    ChannelClose, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
-    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
-    LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, TransportTarget,
+    ChannelClose, ChannelError, EnvironmentClient, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
+    TransportTarget,
+};
+use sigo_protocol::environment::v1::{
+    DaemonDescriptor, HelloRequest, HelloResponse, environment_service,
 };
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION,
@@ -157,10 +160,6 @@ impl Host {
     }
 }
 
-fn unused<T>() -> BoxFuture<'static, Result<T, EnvironmentClientError>> {
-    Box::pin(async { Err(EnvironmentClientError::Closed) })
-}
-
 struct FakeConnection {
     host: Host,
     index: usize,
@@ -169,71 +168,34 @@ struct FakeConnection {
 }
 
 impl EnvironmentConnectionPort for FakeConnection {
-    fn hello<'a>(
+    fn unary_rpc_bytes<'a>(
         &'a self,
-        app_version: &'a str,
-        _features: &'a [String],
+        method: &'a str,
+        request: Vec<u8>,
         _timeout: Duration,
-    ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
         Box::pin(async move {
-            Ok(HelloInfo {
+            if method != environment_service::methods::HELLO {
+                self.host.with(|state| state.calls += 1);
+                return Err(EnvironmentClientError::Closed);
+            }
+            let req = HelloRequest::decode(request.as_slice()).unwrap();
+            Ok(HelloResponse {
                 protocol_version: 1,
-                app_version: app_version.to_owned(),
-                features: vec![],
-                daemon: Some(DaemonDescriptorInfo {
-                    environment_id: EnvironmentId::from_static("env-fake"),
-                    app_version: String::from("0.1.0"),
+                app_version: req.app_version,
+                features: req.features,
+                daemon: Some(DaemonDescriptor {
+                    environment_id: "env-fake".to_owned(),
+                    app_version: "0.1.0".into(),
                     pid: 1000,
                     started_at_ms: 1_000,
-                    host: String::from("cli"),
+                    host: "cli".into(),
+                    ..Default::default()
                 }),
                 degraded: vec![],
-            })
+            }
+            .encode_to_vec())
         })
-    }
-
-    fn status(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        self.host.with(|state| state.calls += 1);
-        unused()
-    }
-
-    fn diagnostics(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        self.host.with(|state| state.calls += 1);
-        unused()
-    }
-
-    fn get_catalog(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        self.host.with(|state| state.calls += 1);
-        unused()
-    }
-
-    fn read_layout<'a>(
-        &'a self,
-        _core_id: &'a CoreId,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        self.host.with(|state| state.calls += 1);
-        unused()
-    }
-
-    fn create_terminal<'a>(
-        &'a self,
-        _core_id: &'a CoreId,
-        _expected_revision: u64,
-        _spec: CreateTerminalSpec,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        self.host.with(|state| state.calls += 1);
-        unused()
     }
 
     fn open_terminal_records_stream(
