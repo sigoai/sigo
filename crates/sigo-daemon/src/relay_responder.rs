@@ -21,10 +21,10 @@ use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions};
 mod rpc;
 use rpc::{decode_early_inbox_request, is_inbox_stream};
 use sigo_rpc::decode_open_header;
-use sigo_service_client::relay::{
+use sigo_service_client::{EnvironmentSigner, random_token_b64u};
+use sigo_service_client::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
-use sigo_service_client::signing::{EnvironmentSigner, random_token_b64u};
 use sigo_types::BoxFuture;
 use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::sync::MutexExt;

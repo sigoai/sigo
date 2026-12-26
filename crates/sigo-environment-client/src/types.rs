@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_environment_machine::{BackoffConfig, CoreHealthConfig, DisconnectReason, HostActivity};
+use sigo_service_client::ChannelKeyCertificate;
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::signing::ChannelKeyCertificate;
 
 /// Mux priority lane for opening a rev-7 binary terminal records stream (ADR-0087 Gate 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -376,7 +376,7 @@ pub struct LinkAccountResult {
     pub login_state: Option<String>,
     pub login_reason: Option<String>,
     /// The running link in the way when `login_state` is `computer_active`.
-    pub active_computer: Option<sigo_service_client::environments::ActiveComputer>,
+    pub active_computer: Option<sigo_service_client::ActiveComputer>,
 }
 
 /// Trusted device record surfaced by `OwnerAccessService` or `DeviceAccessService`.

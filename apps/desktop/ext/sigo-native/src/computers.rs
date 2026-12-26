@@ -26,10 +26,8 @@ use sigo_environment_client::{
     TerminalStreamPriority,
 };
 use sigo_relay_initiator::sanitize_computer_label;
-use sigo_service_client::environments::{
-    AccountEnvironment, AccountEnvironments, EnvironmentLinkStatusRequest,
-};
-use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
+use sigo_service_client::{AccountEnvironment, AccountEnvironments, EnvironmentLinkStatusRequest};
+use sigo_service_client::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
     ControlPhase, GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult,

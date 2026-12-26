@@ -31,7 +31,7 @@ use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, ServerResponseStream, encode_open_header,
     new_trace_id,
 };
-use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
+use sigo_service_client::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
@@ -982,7 +982,7 @@ mod tests {
     use sigo_relay_initiator::CHANNEL_ENROLLMENT_INTENT;
     use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, RpcRouter, StatusCode, Trailer};
     use sigo_service_client::ServiceOrigin;
-    use sigo_service_client::signing::{
+    use sigo_service_client::{
         CHANNEL_KEY_PROTOCOL_VERSION, ChannelKeyCertificate, channel_key_certificate_message,
     };
     use sigo_types::error::codes;

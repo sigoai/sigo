@@ -22,13 +22,13 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_records::WireId;
 use sigo_records::reference::is_reference_control_char as is_control_char;
-use sigo_service_client::account::{DeviceCode, DeviceTokenPoll, format_user_code};
-use sigo_service_client::environment_origin::environment_link_message;
-use sigo_service_client::environments::{
+use sigo_service_client::environment_link_message;
+use sigo_service_client::{
     ActiveComputer, EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentLinkStatusRequest,
     EnvironmentTakenReason,
 };
-use sigo_service_client::pat::{
+use sigo_service_client::{DeviceCode, DeviceTokenPoll, format_user_code};
+use sigo_service_client::{
     PersonalAccessTokenError, parse_personal_access_token, personal_access_token_expiry_warning,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};

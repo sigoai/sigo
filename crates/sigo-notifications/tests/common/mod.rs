@@ -26,7 +26,7 @@ use sigo_notifications::{
     DeviceObserveCallback, InboxPort, InboxPublishListener, LinkedEnvironment,
     LinkedEnvironmentPort, TerminalPort,
 };
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
 use sigo_types::BoxFuture;
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
 use sigo_types::secret::SecretBytes;

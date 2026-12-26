@@ -6,21 +6,21 @@
 //! Generated `sigo-protocol` types are translated strictly inside a private edge module and never
 //! appear in the public API.
 
-pub mod bots;
-pub mod carrier;
+mod bots;
+mod carrier;
 mod client;
-pub mod core_mgmt;
+mod core_mgmt;
 mod error;
-pub mod files;
-pub mod inbox_handoff;
+mod files;
+mod inbox_handoff;
 mod live_preview;
-pub mod metrics;
-pub mod model_access;
+mod metrics;
+mod model_access;
 mod proto_edge;
-pub mod reconnect;
-pub mod transport;
+mod reconnect;
+mod transport;
 mod types;
-pub mod worktree;
+mod worktree;
 
 pub use bots::{
     BotAvatarInfo, BotInboxChangeInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo,

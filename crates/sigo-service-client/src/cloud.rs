@@ -19,34 +19,34 @@ use crate::error::{ServiceError, ServiceResult};
 use crate::runtime_relay::{RelayOperation, RuntimeRelayClient};
 use crate::signing::EnvironmentSigner;
 
-pub const CLOUD_ENVIRONMENTS_PATH: &str = "/v1/cloud/environments";
-pub const CLOUD_USAGE_PATH: &str = "/v1/cloud/usage";
+pub(crate) const CLOUD_ENVIRONMENTS_PATH: &str = "/v1/cloud/environments";
+pub(crate) const CLOUD_USAGE_PATH: &str = "/v1/cloud/usage";
 
-pub fn cloud_environment_path(environment_id: &EnvironmentId) -> String {
+pub(crate) fn cloud_environment_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}")
 }
 
-pub fn cloud_environment_wake_path(environment_id: &EnvironmentId) -> String {
+pub(crate) fn cloud_environment_wake_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/wake")
 }
 
-pub fn cloud_environment_heartbeat_path(environment_id: &EnvironmentId) -> String {
+pub(crate) fn cloud_environment_heartbeat_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/heartbeat")
 }
 
-pub fn cloud_environment_hibernate_path(environment_id: &EnvironmentId) -> String {
+pub(crate) fn cloud_environment_hibernate_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/hibernate")
 }
 
-pub fn bot_presence_snapshot_path(environment_id: &EnvironmentId) -> String {
+pub(crate) fn bot_presence_snapshot_path(environment_id: &EnvironmentId) -> String {
     format!("/v1/environments/{environment_id}/bot-presence")
 }
 
-pub fn bot_read_snapshot_path(environment_id: &EnvironmentId, bot_id: &BotId) -> String {
+pub(crate) fn bot_read_snapshot_path(environment_id: &EnvironmentId, bot_id: &BotId) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot")
 }
 
-pub fn bot_read_archive_page_path(
+pub(crate) fn bot_read_archive_page_path(
     environment_id: &EnvironmentId,
     bot_id: &BotId,
     page_id: &ArchivePageId,
@@ -54,7 +54,10 @@ pub fn bot_read_archive_page_path(
     format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot/pages/{page_id}")
 }
 
-pub fn bot_migration_snapshot_path(environment_id: &EnvironmentId, bot_id: &BotId) -> String {
+pub(crate) fn bot_migration_snapshot_path(
+    environment_id: &EnvironmentId,
+    bot_id: &BotId,
+) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/migration-snapshot")
 }
 
@@ -116,7 +119,7 @@ pub struct CloudHibernateRequest {
 /// Payload sent on `POST /v1/cloud/environments/:id/wake`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CloudWakeRequest<'a> {
+pub(crate) struct CloudWakeRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]

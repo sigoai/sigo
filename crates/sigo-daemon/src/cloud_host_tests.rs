@@ -15,12 +15,10 @@ use sigo_environment_store::EnvironmentStore;
 use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::runtime::v1::{RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot};
 use sigo_protocol::runtime_state::write_runtime_state;
-use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
-use sigo_service_client::environment_origin::{
-    ReportedEnvironmentOrigin, environment_link_message,
-};
-use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::{CloudEnvironmentState, CloudWakeOutcome};
+use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
+use sigo_service_client::{ReportedEnvironmentOrigin, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};

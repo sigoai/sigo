@@ -19,7 +19,7 @@ use sigo_protocol::access::v1::{
     RedeemGrantOutcome, RedeemGrantRequest, RedeemGrantResponse, device_access_service,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError};
-use sigo_service_client::signing::{
+use sigo_service_client::{
     CHANNEL_KEY_PROTOCOL_VERSION, ChannelKeyCertificate, DeviceKeyJwk, EnvironmentSigner,
     channel_key_certificate_message, random_token_b64u,
 };

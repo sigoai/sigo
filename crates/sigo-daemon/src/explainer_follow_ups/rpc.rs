@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, ExplainerService};
 use sigo_rpc::{StatusCode, Trailer};
-use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder};
+use sigo_service_client::{FollowUpOutcome, FollowUpResponder};
 use sigo_types::error::codes;
 
 use super::ledger::FollowUpKind;
@@ -310,7 +310,7 @@ fn unavailable() -> Trailer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sigo_service_client::explainer_delivery::{FollowUpClaim, FollowUpFailure};
+    use sigo_service_client::{FollowUpClaim, FollowUpFailure};
 
     fn base_attempt(phase: ledger::Phase, responder: Option<FollowUpResponder>) -> ledger::Attempt {
         ledger::Attempt {

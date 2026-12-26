@@ -7,7 +7,7 @@ use sigo_protocol::runtime::v1::{
     RuntimeRelayPresence,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError};
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 

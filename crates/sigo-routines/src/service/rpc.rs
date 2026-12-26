@@ -10,7 +10,7 @@ use sigo_protocol::routines::v1::{
     ToggleRoutineResponse, UpdateRoutineRequest, UpdateRoutineResponse,
 };
 use sigo_rpc::{RpcAuthorizer, Trailer, WorkbenchCall};
-use sigo_service_client::webhooks::{SealedWebhookBoxJson, SealedWebhookDeliveryJson};
+use sigo_service_client::{SealedWebhookBoxJson, SealedWebhookDeliveryJson};
 use sigo_types::error::IntoDomainError;
 use sigo_types::id::{BotId, RoutineId};
 

@@ -20,11 +20,11 @@ impl WorkspaceReplicaStore {
         &self,
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
-        response: sigo_service_client::workspaces::StreamedPull,
+        response: sigo_service_client::StreamedPull,
         cancel: tokio::sync::watch::Receiver<bool>,
-    ) -> Result<sigo_service_client::workspaces::StreamedPullHeader, crate::sync::PullOutcome> {
+    ) -> Result<sigo_service_client::StreamedPullHeader, crate::sync::PullOutcome> {
         use crate::sync::{PullOutcome, parse_snapshot_item};
-        use sigo_service_client::workspaces::{SnapshotItemError, StreamedPullHeader};
+        use sigo_service_client::{SnapshotItemError, StreamedPullHeader};
 
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();

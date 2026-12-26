@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::WorkspaceRole;
 use sigo_workspace_replica::{
     CREATE_PROJECT_MUTATION, CacheInfo, DELETE_PROJECT_MUTATION, ProjectProgress,
     RESTORE_PROJECT_MUTATION, ReplicaMutation, UPDATE_PROJECT_MUTATION, WorkspaceProject,

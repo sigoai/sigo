@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_chat_client::{ChatConnect, ChatPort, ChatTarget, ChatTerminal};
-use sigo_environment_client::transport::RpcResponseStreamPort;
+use sigo_environment_client::RpcResponseStreamPort;
 use sigo_environment_client::{
     ChannelClose, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
     DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,

@@ -10,7 +10,7 @@ use sigo_protocol::explainers::v1::{
     decide_publication_consent_request::Choice, submit_publication_response::Outcome,
 };
 use sigo_rpc::{StatusCode, Trailer};
-use sigo_service_client::explainers::{
+use sigo_service_client::{
     ExplainerConversation, ExplainerOrigin, ExplainerRepository, ExplainerTerminal,
 };
 use sigo_types::error::codes;

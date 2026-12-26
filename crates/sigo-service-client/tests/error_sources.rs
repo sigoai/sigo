@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use sigo_service_client::relay::RelayDataChannel;
+use sigo_service_client::RelayDataChannel;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::{ErrorKind, IntoDomainError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -124,8 +124,7 @@ async fn websocket_handshake_preserves_source_and_status() {
 
 #[test]
 fn invalid_private_key_keeps_source_with_a_fixed_public_message() {
-    let error =
-        sigo_service_client::signing::EnvironmentSigner::from_pkcs8(b"bad key").unwrap_err();
+    let error = sigo_service_client::EnvironmentSigner::from_pkcs8(b"bad key").unwrap_err();
     assert!(
         error
             .source()

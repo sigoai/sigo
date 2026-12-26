@@ -16,10 +16,8 @@ use sigo_routines::{
     AutomationError, BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute,
     RoutineSummary, RoutineTrigger, WebhookEndpointRecord, WebhookTrigger,
 };
-use sigo_service_client::runtime_relay::{
-    RelayIdentity, RelayOperation, RuntimeRelay, sign_relay_request,
-};
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay, sign_relay_request};
 use sigo_service_client::{ServiceError, ServiceOrigin, ServiceResult};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;

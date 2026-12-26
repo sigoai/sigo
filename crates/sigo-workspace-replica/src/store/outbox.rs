@@ -1,7 +1,7 @@
 use crate::types::WorkspaceScopeKey;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
-use sigo_service_client::workspaces::{WORKSPACE_SYNC_CONTRACT_VERSION, WorkspaceRole};
+use sigo_service_client::{WORKSPACE_SYNC_CONTRACT_VERSION, WorkspaceRole};
 use sigo_store::StoreError;
 use sigo_types::id::{ReceiptId, WorkspaceId, WorkspaceMutationId};
 

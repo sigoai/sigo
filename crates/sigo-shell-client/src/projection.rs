@@ -22,7 +22,7 @@ use sigo_layout_client::{
     TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
     tab_display_title,
 };
-use sigo_service_client::environments::AccountEnvironment;
+use sigo_service_client::AccountEnvironment;
 use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TaskId, TerminalId};
 use tokio_util::sync::CancellationToken;
 

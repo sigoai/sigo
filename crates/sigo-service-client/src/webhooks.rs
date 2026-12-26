@@ -7,7 +7,7 @@ use sigo_types::id::{BotId, EnvironmentId, WebhookDeliveryId, WebhookRouteId};
 use crate::error::{ServiceError, ServiceResult};
 use crate::runtime_relay::{RelayOperation, RuntimeRelayClient};
 
-pub const WEBHOOK_ROUTES_PATH: &str = "/v1/webhooks/routes";
+pub(crate) const WEBHOOK_ROUTES_PATH: &str = "/v1/webhooks/routes";
 
 pub const RELAY_WEBHOOK_DELIVER: &str = "webhook:deliver ";
 pub const RELAY_WEBHOOK_ACK: &str = "webhook:ack ";
@@ -49,11 +49,11 @@ pub struct WebhookMailboxResponse {
     pub deliveries: Vec<SealedWebhookDeliveryJson>,
 }
 
-pub fn environment_webhook_mailbox_path(environment_id: &EnvironmentId) -> String {
+pub(crate) fn environment_webhook_mailbox_path(environment_id: &EnvironmentId) -> String {
     format!("/v1/environments/{environment_id}/webhooks")
 }
 
-pub fn environment_webhook_ack_path(
+pub(crate) fn environment_webhook_ack_path(
     environment_id: &EnvironmentId,
     delivery_id: &WebhookDeliveryId,
 ) -> String {

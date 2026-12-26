@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sigo_service_client::ServiceClient;
-use sigo_service_client::desktop_sign_in::{DesktopSignInAction, DesktopSignInResult};
+use sigo_service_client::{DesktopSignInAction, DesktopSignInResult};
 
 use super::{
     AccountClient, AccountError, AccountLifecycle, AccountProfile, AccountState, CredentialSource,

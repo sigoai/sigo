@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use sigo_service_client::signing::random_token_b64u;
+use sigo_service_client::random_token_b64u;
 use sigo_store::{
     Migration, SchemaPlan, open_query_only_existing, rehearse_and_apply, verify_migration_ledger,
 };

@@ -1,5 +1,5 @@
 use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
-use sigo_service_client::environments::AccountEnvironment;
+use sigo_service_client::AccountEnvironment;
 use sigo_types::id::EnvironmentId;
 use sigo_types::time::{Clock, SystemClock};
 use std::path::Path;

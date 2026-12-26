@@ -31,12 +31,10 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_rpc::RpcClient;
 use sigo_rpc::{RpcCallOptions, RpcError};
-use sigo_service_client::environment_origin::{
-    EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message,
-};
-use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
-use sigo_service_client::relay::RelayDataChannel;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::RelayDataChannel;
+use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
+use sigo_service_client::{EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::error::codes;
 use sigo_types::id::{AccountId, EnvironmentId};
@@ -418,7 +416,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         let start = Instant::now();
         // Force Relay to drop our current Host daemon socket (simulating network change / sleep tear-down)
         // by superseding it with a brief probe host connection that immediately closes.
-        let disruptor = sigo_service_client::relay::RelayHostConnection::connect(
+        let disruptor = sigo_service_client::RelayHostConnection::connect(
             &relay_origin,
             &env_id,
             &signer,

@@ -1,8 +1,8 @@
 //! Transport ports for `sigo-environment-client` (local Unix mux and Relay v2 + Noise NK).
 
-pub mod local;
+pub(crate) mod local;
 mod records;
-pub mod relay;
+pub(crate) mod relay;
 
 use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
 use std::time::Duration;

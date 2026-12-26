@@ -14,8 +14,8 @@ use crate::signing::{
     ChannelKeyCertificate, DeviceKeyJwk, EnvironmentSigner, format_environment_auth_header,
 };
 
-pub const ACCOUNT_ENVIRONMENTS_PATH: &str = "/v1/account/environments";
-pub const ENVIRONMENT_LINK_STATUS_PATH: &str = "/v1/environment-link";
+pub(crate) const ACCOUNT_ENVIRONMENTS_PATH: &str = "/v1/account/environments";
+pub(crate) const ENVIRONMENT_LINK_STATUS_PATH: &str = "/v1/environment-link";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -187,11 +187,11 @@ struct BootstrapGrantResponse {
     grant: SecretString,
 }
 
-pub fn format_etag(generation: &str) -> String {
+pub(crate) fn format_etag(generation: &str) -> String {
     format!("\"{generation}\"")
 }
 
-pub fn parse_etag(etag: &str) -> Option<String> {
+pub(crate) fn parse_etag(etag: &str) -> Option<String> {
     let inner = etag.strip_prefix('"')?.strip_suffix('"')?;
     if inner.is_empty() {
         return None;

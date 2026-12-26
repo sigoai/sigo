@@ -37,7 +37,7 @@ use sigo_rpc::{
     RpcClient, RpcContext, RpcError, RpcRouter, StatusCode, Trailer, TrustedRelayCall,
     encode_open_header,
 };
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::time::{FakeClock, UnixMs};

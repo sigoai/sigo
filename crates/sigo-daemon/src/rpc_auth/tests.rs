@@ -39,8 +39,8 @@ use sigo_rpc::{
     RpcCapability, RpcClient, RpcError, RpcHandlerFuture, ServiceDispatcher, StatusCode, Trailer,
     decode_response_frame, encode_open_header,
 };
-use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::RELAY_V2_MAX_FRAME;
 use tokio::sync::watch;
 use uuid::Uuid;
 

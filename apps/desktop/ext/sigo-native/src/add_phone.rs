@@ -9,7 +9,7 @@ use std::time::Duration;
 use nsh_core::prelude::JsObject;
 use qrcodegen::{QrCode, QrCodeEcc};
 use sigo_daemon_client::{HOST_TIMEOUT, IssuedAddDeviceCode, LocalHost, OwnerAddDeviceStatus};
-use sigo_service_client::account::AddDeviceLogin;
+use sigo_service_client::AddDeviceLogin;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock, UnixMs};

@@ -14,7 +14,7 @@ use sigo_types::secret::SecretBytes;
 
 use crate::error::{ServiceError, ServiceResult};
 
-pub const ENVIRONMENT_REQUEST_SCHEME: &str = "Sigo-Environment";
+pub(crate) const ENVIRONMENT_REQUEST_SCHEME: &str = "Sigo-Environment";
 pub const CHANNEL_KEY_PROTOCOL_VERSION: u32 = 2;
 pub const CHANNEL_KEY_CERTIFICATE_LIFETIME_MS: i64 = 30 * 86_400_000;
 
@@ -200,7 +200,7 @@ pub fn channel_key_certificate_message(
     )
 }
 
-pub fn environment_request_message(
+pub(crate) fn environment_request_message(
     method: &str,
     path: &str,
     timestamp_ms: i64,
@@ -209,7 +209,7 @@ pub fn environment_request_message(
     format!("Sigo environment request v1\0{method}\0{path}\0{timestamp_ms}\0{body_digest_b64u}")
 }
 
-pub fn format_environment_auth_header(
+pub(crate) fn format_environment_auth_header(
     signer: &EnvironmentSigner,
     method: &str,
     path: &str,
@@ -238,7 +238,7 @@ pub(crate) fn format_environment_auth_digest(
     Ok(format!("{ENVIRONMENT_REQUEST_SCHEME} {timestamp_ms}.{sig}"))
 }
 
-pub fn host_daemon_challenge_message(
+pub(crate) fn host_daemon_challenge_message(
     environment_id: &EnvironmentId,
     nonce: &str,
     standby: bool,

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, params};
 use serde_json::json;
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_store::{ensure_private_dir, open_query_only_existing};
 use sigo_types::id::AccountId;
 use sigo_types::time::{FakeClock, UnixMs};

@@ -5,11 +5,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sigo_service_client::explainer_delivery::{
-    AnchorLocation, FollowUpCommentQuote, FollowUpIntent, FollowUpJob,
-};
-use sigo_service_client::explainers::MAX_EXPLAINER_HTML_BYTES;
-use sigo_service_client::signing::normalize_p256_low_s;
+use sigo_service_client::MAX_EXPLAINER_HTML_BYTES;
+use sigo_service_client::normalize_p256_low_s;
+use sigo_service_client::{AnchorLocation, FollowUpCommentQuote, FollowUpIntent, FollowUpJob};
 
 use crate::relay_responder::identify_channel_device;
 
@@ -232,7 +230,7 @@ mod tests {
     fn verifies_v2_launch_selection_and_rejects_tampering_or_downgrade() {
         use aws_lc_rs::rand::SystemRandom;
         use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
-        use sigo_service_client::explainer_delivery::FollowUpLaunch;
+        use sigo_service_client::FollowUpLaunch;
 
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
@@ -289,9 +287,7 @@ mod tests {
     fn binds_comment_quotes_and_code_check_kind_to_signature_and_rejects_tampering() {
         use aws_lc_rs::rand::SystemRandom;
         use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
-        use sigo_service_client::explainer_delivery::{
-            FollowUpCommentMessageQuote, FollowUpCommentQuote,
-        };
+        use sigo_service_client::{FollowUpCommentMessageQuote, FollowUpCommentQuote};
 
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();

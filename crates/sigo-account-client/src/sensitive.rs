@@ -1,8 +1,8 @@
 //! Native-confirmed sensitive account operations (ADR-0087 §5, SIGO-1042, SIGO-1050).
 
-use sigo_service_client::account::{AddDeviceLogin, DeleteUserOutcome, format_user_code};
-use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
-use sigo_service_client::pat::{CreatedPersonalAccessToken, PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS};
+use sigo_service_client::{AddDeviceLogin, DeleteUserOutcome, format_user_code};
+use sigo_service_client::{CreatedPersonalAccessToken, PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS};
+use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_types::id::EnvironmentId;
 
 use crate::error::AccountError;

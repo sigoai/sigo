@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use sigo_account_client::DeviceTrustPort;
 use sigo_environment_client::{ChannelError, EnvironmentClient, RelayCredentialPort};
-use sigo_service_client::environments::AccountEnvironment;
-use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
+use sigo_service_client::AccountEnvironment;
+use sigo_service_client::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
 use sigo_types::{id::EnvironmentId, secret::SecretString};

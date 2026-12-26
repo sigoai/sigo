@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use sigo_records::records::UpstreamRecord;
 
 /// Default maximum chunk size for `UpstreamRecord::FileUpload` frames.
-pub const DEFAULT_FILE_UPLOAD_CHUNK_BYTES: usize = 32 * 1024;
+pub(crate) const DEFAULT_FILE_UPLOAD_CHUNK_BYTES: usize = 32 * 1024;
 
 /// Action decided when one or more local files are dropped or pasted onto a terminal pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub fn shell_escape_posix_path(path: &str) -> String {
 
 /// Formats multiple file paths as a space-separated shell-escaped string.
 #[must_use]
-pub fn format_shell_escaped_paths(paths: &[PathBuf]) -> String {
+pub(crate) fn format_shell_escaped_paths(paths: &[PathBuf]) -> String {
     paths
         .iter()
         .map(|p| shell_escape_posix_path(&p.to_string_lossy()))
@@ -88,7 +88,7 @@ pub fn format_shell_escaped_paths(paths: &[PathBuf]) -> String {
 
 /// Splits a file's bytes into ordered `UpstreamRecord::FileUpload` frames (`DP-098..100`).
 #[must_use]
-pub fn build_file_upload_records(
+pub(crate) fn build_file_upload_records(
     mount_id: u32,
     paste_id: u32,
     epoch: u32,
