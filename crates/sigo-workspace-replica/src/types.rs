@@ -1,6 +1,7 @@
 //! Canonical Workspace replica domain types matching `@sigo/tasks/contract` and
 //! `@sigo/workspaces/contract`.
 
+use crate::short_id::DocumentShortId;
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
@@ -871,7 +872,7 @@ impl StoredProjectProjection {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocumentListItem {
     pub id: DocumentId,
-    pub short_id: String,
+    pub short_id: DocumentShortId,
     pub parent_id: Option<DocumentId>,
     pub sort_key: String,
     #[serde(default)]
@@ -916,7 +917,7 @@ impl WorkspaceDocumentListItem {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocument {
     pub id: DocumentId,
-    pub short_id: String,
+    pub short_id: DocumentShortId,
     pub parent_id: Option<DocumentId>,
     pub sort_key: String,
     #[serde(default)]

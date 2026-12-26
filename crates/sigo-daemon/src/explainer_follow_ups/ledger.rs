@@ -1,4 +1,4 @@
-use sigo_types::id::{AccountId, CoreId, DeviceId, ExplainerPublishId};
+use sigo_types::id::{AccountId, CliSessionId, CoreId, DeviceId, ExplainerPublishId};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ pub(super) struct Provenance {
     #[serde(default)]
     pub pane_created_at: Option<u64>,
     #[serde(default)]
-    pub conversation_id: Option<String>,
+    pub conversation_id: Option<CliSessionId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -42,7 +42,7 @@ pub(super) struct Attempt {
     #[serde(default)]
     pub responder: Option<FollowUpResponder>,
     #[serde(default)]
-    pub original_conversation_id: Option<String>,
+    pub original_conversation_id: Option<CliSessionId>,
     #[serde(default)]
     pub original_agent: Option<String>,
     #[serde(default)]
@@ -266,7 +266,7 @@ pub(crate) async fn record_publication(
         core: terminal.core_id.parse().map_err(io::Error::other)?,
         terminal_address: Some(terminal.address.clone()),
         pane_created_at,
-        conversation_id: Some(conversation.id.clone()),
+        conversation_id: Some(conversation.id.parse().map_err(io::Error::other)?),
     };
     db.execute(
         "INSERT OR IGNORE INTO follow_up_provenance(scope, id, version, html, note, data) VALUES (?, ?, ?, ?, ?, ?)",
@@ -871,7 +871,7 @@ mod tests {
             reported: true,
             bundle_cleaned: true,
             responder: Some(FollowUpResponder::OriginalConversation),
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: None,
             device_id: None,
@@ -896,7 +896,7 @@ mod tests {
             reported: false,
             bundle_cleaned: false,
             responder: Some(FollowUpResponder::OriginalConversation),
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: None,
             device_id: None,
@@ -945,7 +945,7 @@ mod tests {
             reported: true,
             bundle_cleaned: true,
             responder: Some(FollowUpResponder::OriginalConversation),
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: None,
             device_id: None,
@@ -968,7 +968,7 @@ mod tests {
             reported: false,
             bundle_cleaned: false,
             responder: None,
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(1234),
             device_id: None,
@@ -993,7 +993,7 @@ mod tests {
             reported: true,
             bundle_cleaned: true,
             responder: None,
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(1234),
             device_id: None,

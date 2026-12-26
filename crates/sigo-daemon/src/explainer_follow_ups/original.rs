@@ -1,6 +1,6 @@
 //! Live verification and non-destructive delivery to the original publishing conversation.
 
-use sigo_types::id::CoreId;
+use sigo_types::id::{CliSessionId, CoreId};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
@@ -67,9 +67,9 @@ pub(super) async fn verify_live_original_conversation(
     address: &str,
     expected_created_at: Option<u64>,
     expected_agent: &str,
-    expected_conversation_id: &str,
+    expected_conversation_id: &CliSessionId,
 ) -> LiveOriginalLookup {
-    if address.is_empty() || address.contains('/') || expected_conversation_id.is_empty() {
+    if address.is_empty() || address.contains('/') {
         return LiveOriginalLookup::Unavailable;
     }
     let Some((_, session)) = state.streams.find_core_session(core_id).await else {
@@ -113,7 +113,7 @@ pub(super) async fn verify_live_original_conversation(
     }
     let facts = TerminalFacts::from_local_terminal(term, true);
     let open = conversation_id(facts, state.conversations().paths()).await;
-    if open.as_deref() != Some(expected_conversation_id) {
+    if open.as_deref() != Some(expected_conversation_id.as_str()) {
         return LiveOriginalLookup::Unavailable;
     }
     LiveOriginalLookup::Live(LiveOriginalTerminal {
@@ -129,7 +129,7 @@ pub(super) async fn inspect_original_delivery(
     address: &str,
     expected_created_at: Option<u64>,
     expected_agent: &str,
-    expected_conversation_id: &str,
+    expected_conversation_id: &CliSessionId,
     has_active_on_pane: bool,
 ) -> OriginalDeliveryState {
     let live = match verify_live_original_conversation(

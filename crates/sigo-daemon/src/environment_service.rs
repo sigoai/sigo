@@ -57,13 +57,13 @@ pub(crate) struct EnvironmentDeps {
 }
 
 impl EnvironmentDeps {
-    pub(crate) async fn environment_id(&self) -> String {
+    pub(crate) async fn environment_id(&self) -> sigo_types::id::EnvironmentId {
         self.streams.local_environment_id().await
     }
 
     pub(crate) async fn descriptor(&self) -> DaemonDescriptor {
         DaemonDescriptor {
-            environment_id: self.environment_id().await,
+            environment_id: self.environment_id().await.into_inner(),
             app_version: self.app_version.clone(),
             protocol_versions: self.protocol_versions.to_vec(),
             features: self.features.clone(),
@@ -251,7 +251,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         let state = &self.state;
         let action = EnvironmentMutationAction::try_from(request.action)
             .unwrap_or(EnvironmentMutationAction::Unspecified);
-        let is_local = request.environment_id == state.environment_id().await;
+        let is_local = request.environment_id == state.environment_id().await.as_str();
         if is_local && action == EnvironmentMutationAction::Rename {
             return Ok(handle_mutate_environment(
                 &state.state_dir,
@@ -386,7 +386,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
             .subscribe_with_resume(
                 &self.state.streams.stream_handle(),
-                &environment_id,
+                environment_id.as_str(),
                 request.resume_cursor.as_ref(),
             )
             .await
@@ -461,7 +461,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                         }
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             if let Some(snap) = hub.current_snapshot(
-                                &environment_id,
+                                environment_id.as_str(),
                                 EnvironmentSnapshotReason::Lagged,
                             ).await {
                                 last_revision = snap.revision;

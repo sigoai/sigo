@@ -262,7 +262,10 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                             .map_err(|_| FilesError::unavailable("Invalid core ID."))?,
                         &request.terminal_id,
                         &request.agent,
-                        &request.conversation_id,
+                        &request
+                            .conversation_id
+                            .parse()
+                            .map_err(|_| FilesError::unavailable("Invalid conversation ID."))?,
                     )
                     .await;
                     let kind = match responder {

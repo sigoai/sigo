@@ -164,7 +164,7 @@ impl ExplainerOutbox {
             return Ok(waiting);
         }
         let entry = Entry {
-            id: id.to_owned(),
+            id: id.clone(),
             input,
             stage: Stage::Raw,
         };
@@ -508,7 +508,7 @@ mod tests {
             let environment = sigo_host_core::EnvironmentStore::new(&dir);
             environment.load_or_create_environment_id().await.unwrap();
             environment
-                .save_account_link_at(&origin, "account-1", 1, None, None)
+                .save_account_link_at(&origin, &"account-1".parse().unwrap(), 1, None, None)
                 .await
                 .unwrap();
             let credential: ReplicaCredentialReader = Arc::new(|_| {

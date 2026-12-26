@@ -93,8 +93,8 @@ fn uuidv7_and_document_links_match_contract() {
     let parsed = Uuid::parse_str(&id).expect("valid uuid");
     assert_eq!(parsed.get_version_num(), 7);
     let short = document_short_id_from_id(&id.parse().unwrap()).expect("short id");
-    assert_eq!(short.len(), 12);
-    assert!(id.ends_with(&short));
+    assert_eq!(short.as_str().len(), 12);
+    assert!(id.ends_with(short.as_str()));
 
     assert_eq!(
         document_link_reference("Field guide", &short),
@@ -105,7 +105,7 @@ fn uuidv7_and_document_links_match_contract() {
         format!("document-{short}")
     );
     assert_eq!(
-        document_link_reference("12345678-1234-4234-8234", "000000000001"),
+        document_link_reference("12345678-1234-4234-8234", &"000000000001".to_owned().into()),
         "document-12345678-1234-4234-8234-000000000001"
     );
     assert_eq!(

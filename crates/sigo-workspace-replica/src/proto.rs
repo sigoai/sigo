@@ -290,7 +290,7 @@ pub fn document_list_item_to_proto(item: &WorkspaceDocumentListItem) -> Document
             .unwrap_or_default(),
         created_at: item.created_at,
         updated_at: item.updated_at,
-        short_id: item.short_id.clone(),
+        short_id: item.short_id.to_string(),
         sort_key: item.sort_key.clone(),
         has_icon: item.icon.is_some(),
         icon: item.icon.clone().unwrap_or_default(),
@@ -332,7 +332,7 @@ pub fn document_list_item_from_proto(
 ) -> Result<WorkspaceDocumentListItem, IdError> {
     Ok(WorkspaceDocumentListItem {
         id: entry.id.parse()?,
-        short_id: entry.short_id,
+        short_id: entry.short_id.into(),
         parent_id: entry
             .has_parent_id
             .then_some(entry.parent_id)
@@ -394,7 +394,7 @@ pub fn document_to_proto(doc: &WorkspaceDocument) -> DocumentEntry {
         created_at: doc.created_at,
         updated_at: doc.updated_at,
         markdown: doc.markdown.clone(),
-        short_id: doc.short_id.clone(),
+        short_id: doc.short_id.to_string(),
         sort_key: doc.sort_key.clone(),
         has_icon: doc.icon.is_some(),
         icon: doc.icon.clone().unwrap_or_default(),
@@ -438,7 +438,7 @@ pub fn document_to_proto(doc: &WorkspaceDocument) -> DocumentEntry {
 pub fn document_from_proto(entry: DocumentEntry) -> Result<WorkspaceDocument, IdError> {
     Ok(WorkspaceDocument {
         id: entry.id.parse()?,
-        short_id: entry.short_id,
+        short_id: entry.short_id.into(),
         parent_id: entry
             .has_parent_id
             .then_some(entry.parent_id)
@@ -491,7 +491,7 @@ pub fn document_from_proto(entry: DocumentEntry) -> Result<WorkspaceDocument, Id
 pub fn project_to_proto(project: &WorkspaceProject) -> ProjectEntry {
     ProjectEntry {
         id: project.id.to_string(),
-        short_id: project.short_id.clone(),
+        short_id: project.short_id.to_string(),
         name: project.name.clone(),
         summary: project.summary.clone(),
         has_icon: project.icon.is_some(),
@@ -537,7 +537,7 @@ pub fn project_from_proto(entry: ProjectEntry) -> Result<WorkspaceProject, IdErr
     let short_id = if entry.short_id.is_empty() {
         project_short_id(&entry.id.parse()?)
     } else {
-        entry.short_id
+        entry.short_id.into()
     };
     Ok(WorkspaceProject {
         id: entry.id.parse()?,

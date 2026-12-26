@@ -1,3 +1,4 @@
+use crate::short_id::ProjectShortId;
 use sigo_types::id::{AccountId, ProjectId};
 use std::collections::HashMap;
 
@@ -92,7 +93,7 @@ fn default_project_color() -> String {
 pub struct WorkspaceProject {
     pub id: ProjectId,
     #[serde(default)]
-    pub short_id: String,
+    pub short_id: ProjectShortId,
     pub name: String,
     pub summary: String,
     pub icon: Option<String>,
@@ -152,7 +153,7 @@ pub struct ProjectProgress {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectLinkLookup {
     Id(ProjectId),
-    ShortId(String),
+    ShortId(ProjectShortId),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -327,7 +328,7 @@ pub fn parse_project_link_reference(reference: &str) -> Option<ProjectLinkLookup
     }
     let short_id = normalized.rsplit('-').next()?;
     if is_valid_short_id(short_id) {
-        return Some(ProjectLinkLookup::ShortId(short_id.to_owned()));
+        return Some(ProjectLinkLookup::ShortId(short_id.to_owned().into()));
     }
     None
 }
@@ -371,7 +372,7 @@ fn is_combining_mark(ch: char) -> bool {
 
 /// Builds a canonical `<slug>-<shortId>` link reference with `fallback` when the slug is empty
 /// or the combined string is UUID-shaped.
-pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str) -> String {
+pub(crate) fn slugify_link_reference(name: &str, alias: &str, fallback: &str) -> String {
     let mut slug = String::new();
     let mut prev_hyphen = true;
     for ch in name.chars() {
@@ -387,7 +388,7 @@ pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str)
         }
     }
     let slug = slug.trim_matches('-');
-    let short_lower = short_id.to_ascii_lowercase();
+    let short_lower = alias.to_ascii_lowercase();
     let reference = if slug.is_empty() {
         format!("{fallback}-{short_lower}")
     } else {
@@ -401,8 +402,8 @@ pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str)
 }
 
 /// Builds the canonical URL/CLI link reference matching `projectLinkReference` in `project-links.ts`.
-pub fn project_link_reference(name: &str, short_id: &str) -> String {
-    slugify_link_reference(name, short_id, "project")
+pub fn project_link_reference(name: &str, short_id: &ProjectShortId) -> String {
+    slugify_link_reference(name, short_id.as_str(), "project")
 }
 
 pub fn find_linked_project<'a>(

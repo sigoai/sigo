@@ -1,6 +1,6 @@
 //! Verifies owner-authorized jobs and delivers them once into the original conversation or a new local core terminal.
 
-use sigo_types::id::{AccountId, CoreId};
+use sigo_types::id::{AccountId, CliSessionId, CoreId, DeviceId};
 mod ledger;
 mod original;
 mod proof;
@@ -236,7 +236,7 @@ pub(crate) async fn probe_responder(
     core_id: &CoreId,
     address: &str,
     agent: &str,
-    conversation_id: &str,
+    conversation_id: &CliSessionId,
 ) -> (FollowUpResponder, bool) {
     let has_active_on_pane = if let Some(link) = current_link(&state.state_dir).await {
         has_active_attempt_on_terminal(&state.state_dir, &ledger::scope(&link), core_id, address)
@@ -1018,7 +1018,7 @@ async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt)
         let (Some(terminal), Some(agent), Some(conversation_id)) = (
             attempt.terminal.as_ref(),
             attempt.original_agent.as_deref(),
-            attempt.original_conversation_id.as_deref(),
+            attempt.original_conversation_id.as_ref(),
         ) else {
             return fail(
                 &state.state_dir,
@@ -1346,7 +1346,7 @@ mod tests {
         let mut wiring = crate::test_support::make_test_wiring(&state_dir);
         Arc::get_mut(&mut wiring).unwrap().allow_remote_writes = true;
         let state = wiring.explainer_deps();
-        let device_id: sigo_types::id::DeviceId =
+        let device_id: DeviceId =
             "3333333333333333333333333333333333333333333333333333333333333333"
                 .parse()
                 .unwrap();
@@ -1367,7 +1367,13 @@ mod tests {
                 .await
                 .unwrap();
             env_store
-                .save_account_link_at("http://127.0.0.1:1", "test-account", 1000, None, None)
+                .save_account_link_at(
+                    "http://127.0.0.1:1",
+                    &"test-account".parse().unwrap(),
+                    1000,
+                    None,
+                    None,
+                )
                 .await
                 .unwrap();
         }
@@ -1398,7 +1404,7 @@ mod tests {
             reported: true,
             bundle_cleaned: false,
             responder: Some(FollowUpResponder::OriginalConversation),
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(now_ms_u64()),
             device_id: Some(device_id.clone()),
@@ -1440,7 +1446,7 @@ mod tests {
             reported: false,
             bundle_cleaned: false,
             responder: None,
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(now_ms_u64()),
             device_id: Some(device_id.clone()),
@@ -1451,7 +1457,7 @@ mod tests {
                 core: "disconnected-core".parse().unwrap(),
                 terminal_address: Some("t1".into()),
                 pane_created_at: Some(42),
-                conversation_id: Some("conv-1".into()),
+                conversation_id: Some("conv-1".parse().unwrap()),
             }),
             kind: FollowUpKind::Question,
         };
@@ -1633,7 +1639,13 @@ mod scheduler_tests {
         let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
         env_store.load_or_create_environment_id().await.unwrap();
         env_store
-            .save_account_link_at("http://127.0.0.1:9", "acct-1", 1000, None, None)
+            .save_account_link_at(
+                "http://127.0.0.1:9",
+                &"acct-1".parse().unwrap(),
+                1000,
+                None,
+                None,
+            )
             .await
             .unwrap();
         let wiring = crate::test_support::make_test_wiring(&state_dir);
@@ -1693,7 +1705,7 @@ mod scheduler_tests {
         env_store.save_relay_identity(&signer).await.unwrap();
         let origin = format!("http://{address}");
         env_store
-            .save_account_link_at(&origin, "acct-1", 1000, None, None)
+            .save_account_link_at(&origin, &"acct-1".parse().unwrap(), 1000, None, None)
             .await
             .unwrap();
         let mut wiring = crate::test_support::make_test_wiring(&state_dir);

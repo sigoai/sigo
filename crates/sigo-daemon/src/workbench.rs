@@ -189,7 +189,7 @@ pub(crate) async fn handle_read_screen(
             "Missing Terminal reference.",
         ));
     };
-    if reference.environment_id != streams.local_environment_id().await
+    if reference.environment_id != streams.local_environment_id().await.as_str()
         || reference.core_id.is_empty()
         || reference.terminal_id.is_empty()
         || reference.terminal_id.contains('/')
@@ -200,7 +200,10 @@ pub(crate) async fn handle_read_screen(
     let cores = streams.list_core_sessions().await;
 
     // 1. Direct local core match.
-    if let Some((_, _, session)) = cores.iter().find(|(id, _, _)| id == &reference.core_id) {
+    if let Some((_, _, session)) = cores
+        .iter()
+        .find(|(id, _, _)| id.as_str() == reference.core_id)
+    {
         return read_screen_from_session(session, reference.terminal_id, req.lines).await;
     }
 

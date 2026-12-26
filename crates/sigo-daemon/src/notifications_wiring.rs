@@ -17,7 +17,7 @@ use sigo_notifications::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
-use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
+use sigo_types::id::{CoreId, DeviceId, TerminalId};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::task::TaskTracker;
 
@@ -135,7 +135,7 @@ impl TerminalPort for DaemonTerminalPort {
             let cores = self.streams.list_core_sessions().await;
             let Some((_, _, session)) = cores
                 .into_iter()
-                .find(|(id, _, _)| id == reference.core_id.as_str())
+                .find(|(id, _, _)| id.as_str() == reference.core_id.as_str())
             else {
                 return Vec::new();
             };
@@ -169,27 +169,21 @@ impl TerminalPort for DaemonTerminalPort {
         reference: &'a TerminalReference,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
+            let (Ok(environment_id), Ok(core_id), Ok(address)) = (
+                reference.environment_id.try_id(),
+                reference.core_id.try_id(),
+                reference.address.try_id(),
+            ) else {
+                return false;
+            };
             self.streams
-                .is_observed_by_device(
-                    reference.environment_id.as_str(),
-                    reference.core_id.as_str(),
-                    reference.address.as_str(),
-                )
+                .is_observed_by_device(&environment_id, &core_id, &address)
                 .await
         })
     }
 
     fn set_on_device_observe(&self, callback: DeviceObserveCallback) {
-        self.streams
-            .set_on_device_observe(Arc::new(move |core_id, address| {
-                let Ok(core_id) = CoreId::try_from(core_id.to_owned()) else {
-                    return;
-                };
-                let Ok(terminal_id) = TerminalId::try_from(address.to_owned()) else {
-                    return;
-                };
-                callback(&core_id, &terminal_id);
-            }));
+        self.streams.set_on_device_observe(callback);
     }
 }
 
@@ -281,9 +275,9 @@ impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
     fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
         Box::pin(async move {
             let snapshot = read_environment_snapshot(&self.state_dir).await.ok()??;
-            let environment_id = EnvironmentId::try_from(snapshot.environment_id).ok()?;
+
             Some(LinkedEnvironment {
-                environment_id,
+                environment_id: snapshot.environment_id,
                 service_origin: snapshot.service_origin,
                 unlinked_at: snapshot
                     .ended

@@ -53,19 +53,19 @@ fn normalizes_and_rejects_git_repository_remotes() {
 #[test]
 fn project_link_reference_handles_uuid_shaped_names_and_diacritics() {
     assert_eq!(
-        project_link_reference("Payments v2", "000000000001"),
+        project_link_reference("Payments v2", &"000000000001".to_owned().into()),
         "payments-v2-000000000001"
     );
     assert_eq!(
-        project_link_reference("12345678-1234-4234-8234", "000000000001"),
+        project_link_reference("12345678-1234-4234-8234", &"000000000001".to_owned().into()),
         "project-12345678-1234-4234-8234-000000000001"
     );
     assert_eq!(
-        project_link_reference("Café résumé", "abcdef012345"),
+        project_link_reference("Café résumé", &"abcdef012345".to_owned().into()),
         "cafe-resume-abcdef012345"
     );
     assert_eq!(
-        project_link_reference("中文项目", "abcdef012345"),
+        project_link_reference("中文项目", &"abcdef012345".to_owned().into()),
         "project-abcdef012345"
     );
 }
@@ -79,7 +79,7 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
         1000,
     )
     .expect("valid create payload");
-    assert_eq!(created.short_id, "abcdef011234");
+    assert_eq!(created.short_id.as_str(), "abcdef011234");
     assert_eq!(created.status, ProjectStatus::Backlog);
     assert_eq!(
         created.lead_account_id.as_ref().map(|id| id.as_str()),
