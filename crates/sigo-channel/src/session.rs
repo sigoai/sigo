@@ -592,6 +592,8 @@ impl MuxSession {
         let pending_auth = security == SecurityMode::Noise && role == SessionRole::Responder;
         let initially_auth = !send_ack && !pending_auth;
 
+        // Unbounded: the session dispatches OPEN synchronously under its state lock and owns
+        // both ends. MAX_STREAMS limits live streams, but RESET can leave handles queued.
         let (incoming_stream_tx, incoming_stream_rx) = mpsc::unbounded_channel();
         let (auth_tx, _) = watch::channel(if initially_auth { Some(Ok(())) } else { None });
         let (closed_tx, _) = watch::channel(None);
