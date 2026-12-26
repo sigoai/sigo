@@ -1,35 +1,17 @@
 //! Targets a layout intent can act on: this Computer, its Remote machines, and other Computers
 //! (SIGO-1214). Also owns the one layout stream of each Computer.
 
+use sigo_environment_client::EnvironmentClient;
+use sigo_layout_client::{LayoutClient, LayoutClientError, LayoutWatchHub, TerminalLaunch};
+use sigo_shell_client::layout::targets::{LayoutEdit, TargetError};
 use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
 use std::collections::BTreeSet;
-use std::sync::Arc;
-use std::time::Duration;
-
-use sigo_environment_client::EnvironmentClient;
-use sigo_layout_client::{
-    LayoutClient, LayoutClientConfig, LayoutClientError, LayoutWatchHub, MemoryClosedHistoryStore,
-    TerminalLaunch,
-};
-use sigo_types::error::codes;
-use tokio::sync::OwnedMutexGuard;
-use tokio::time::timeout;
 
 use super::{LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
-use crate::workbench::{
-    ActiveCatalog, ConnectedCoreHandle, ReachableComputer, computer_label, computer_offline,
-};
+use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, ReachableComputer, computer_offline};
 
-/// How long to wait for the layout to show a Space that the core has just created.
-const SPACE_ARRIVAL: Duration = Duration::from_secs(5);
-
-/// The layout client of one edit: that of the target in front, or one in the background that lives
-/// only for the edit.
-pub(super) struct LayoutEdit {
-    pub(super) client: LayoutClient,
-    background: Option<(ConnectedCoreHandle, OwnedMutexGuard<()>)>,
-}
+pub(crate) use sigo_shell_client::layout::targets::refusal;
 
 impl LayoutController {
     /// The layout stream of `env`, or `None` while the window is closed.
@@ -46,25 +28,13 @@ impl LayoutController {
         self.inner.sessions.release_watch_hubs().await;
     }
 
-    fn is_in_front(&self, target: &LayoutTarget) -> bool {
-        self.inner.workbench.connected_core().is_some_and(|handle| {
-            handle.environment_id == target.environment_id && handle.core_id == target.core_id
-        })
-    }
-
     /// The connection to a Computer, or why there is none and what to do next.
     pub(crate) async fn reachable_computer(
         &self,
         environment_id: &EnvironmentId,
     ) -> Result<ReachableComputer, ShellError> {
-        if let Some(local) = self.inner.workbench.local_environment()
-            && local.snapshot().environment_id.as_ref() == Some(environment_id)
-        {
-            return Ok(ReachableComputer {
-                env: local,
-                origin: sigo_environment_client::ComputerOrigin::Local,
-                name: String::new(),
-            });
+        if let Some(local) = self.inner.workbench.local_computer(environment_id) {
+            return Ok(local);
         }
         match self.inner.computers.as_ref() {
             Some(computers) => computers.reachable_computer(environment_id).await,
@@ -86,9 +56,7 @@ impl LayoutController {
         &self,
         target: &LayoutTarget,
     ) -> Result<ConnectedCoreHandle, ShellError> {
-        if let Some(handle) = self.inner.workbench.connected_core()
-            && self.is_in_front(target)
-        {
+        if let Some(handle) = self.inner.workbench.front_target(target) {
             return Ok(handle);
         }
         let (handle, _) = self
@@ -113,7 +81,7 @@ impl LayoutController {
         target: Option<&LayoutTarget>,
     ) -> Result<LayoutClient, ShellError> {
         match target {
-            Some(target) if !self.is_in_front(target) => {
+            Some(target) if self.inner.workbench.front_target(target).is_none() => {
                 self.select_layout_target(&target.environment_id, Some(&target.core_id))
                     .await
             }
@@ -121,54 +89,28 @@ impl LayoutController {
         }
     }
 
-    /// A layout client for one edit of a target that stays in the background.
-    async fn background_client(
-        &self,
-        handle: &ConnectedCoreHandle,
-    ) -> Result<LayoutClient, ShellError> {
-        let hub = self.watch_hub(&handle.env).ok_or_else(|| {
-            ShellError::Workbench(String::from("The workbench window is closed."))
-        })?;
-        LayoutClient::connect_with_ports(
-            handle.core_id.clone(),
-            hub.transport(),
-            Arc::new(MemoryClosedHistoryStore::default()),
-            LayoutClientConfig::default(),
-        )
-        .await
-        .map_err(|error| target_error(handle, &error))
-    }
-
     /// Starts an edit that leaves the window where it is. `None` is the target in front.
     pub(super) async fn begin_edit(
         &self,
         target: Option<&LayoutTarget>,
     ) -> Result<LayoutEdit, ShellError> {
-        let Some(target) = target.filter(|target| !self.is_in_front(target)) else {
-            return Ok(LayoutEdit {
-                client: self.ensure_client().await?,
-                background: None,
-            });
+        let Some(target) =
+            target.filter(|target| self.inner.workbench.front_target(target).is_none())
+        else {
+            return Ok(LayoutEdit::front(self.ensure_client().await?));
         };
         let handle = self.target_core(target).await?;
-        let turn = self.inner.sessions.background_edit().await;
-        Ok(LayoutEdit {
-            client: self.background_client(&handle).await?,
-            background: Some((handle, turn)),
-        })
+        LayoutEdit::background(&self.inner.sessions, handle)
+            .await
+            .map_err(|error| self.edit_error(error))
     }
 
-    /// Ends an edit and says why it failed.
-    pub(super) async fn finish_edit<T>(
-        &self,
-        edit: LayoutEdit,
-        outcome: Result<T, LayoutClientError>,
-    ) -> Result<T, ShellError> {
-        let Some((handle, _turn)) = edit.background else {
-            return outcome.map_err(|error| self.front_error(&error));
-        };
-        edit.client.shutdown().await;
-        outcome.map_err(|error| target_error(&handle, &error))
+    pub(super) fn edit_error(&self, error: TargetError) -> ShellError {
+        match error {
+            TargetError::Front(error) => self.front_error(error),
+            TargetError::Closed => ShellError::Workbench(error.to_string()),
+            TargetError::Notice(message) => ShellError::Notice(message),
+        }
     }
 
     pub(super) async fn rename_space(
@@ -178,19 +120,9 @@ impl LayoutController {
         name: String,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let edit = self.begin_edit(target.as_ref()).await?;
-        // Only the target in front has an active Space the user sees.
-        let active = match edit.background {
-            None => edit.client.snapshot().active_space_id,
-            Some(_) => None,
-        };
-        let renamed = match space_id.or(active) {
-            Some(space_id) => edit.client.rename_space_or_tab(space_id, None, name).await,
-            None => Err(LayoutClientError::Domain {
-                code: String::from("space_not_found"),
-                message: String::from("There is no Space to rename."),
-            }),
-        };
-        self.finish_edit(edit, renamed).await?;
+        edit.rename_space(space_id, name)
+            .await
+            .map_err(|error| self.edit_error(error))?;
         Ok(self.publish_front())
     }
 
@@ -203,7 +135,9 @@ impl LayoutController {
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let edit = self.begin_edit(target.as_ref()).await?;
         let renamed = edit.client.rename_terminal(terminal_id, name).await;
-        self.finish_edit(edit, renamed).await?;
+        edit.finish(renamed)
+            .await
+            .map_err(|error| self.edit_error(error))?;
         Ok(self.publish_front())
     }
 
@@ -226,29 +160,28 @@ impl LayoutController {
             None => None,
             Some(environment_id) => {
                 let (handle, catalog) = self.resolve_target(environment_id, core_id).await?;
-                let target = LayoutTarget {
-                    environment_id: handle.environment_id.clone(),
-                    core_id: handle.core_id.clone(),
-                };
-                (!self.is_in_front(&target)).then_some((handle, catalog))
+                let target = LayoutTarget::from(&handle);
+                (self.inner.workbench.front_target(&target).is_none()).then_some((handle, catalog))
             }
         };
         if let Some((handle, catalog)) = elsewhere {
-            let maker = self.background_client(&handle).await?;
-            let created = maker.create_space(name, folder, run).await;
-            let space_id = maker.snapshot().active_space_id;
-            maker.shutdown().await;
-            created.map_err(|error| target_error(&handle, &error))?;
+            let maker = LayoutEdit::background(&self.inner.sessions, handle.clone())
+                .await
+                .map_err(|error| self.edit_error(error))?;
+            let space_id = maker
+                .create_space(name, folder, run)
+                .await
+                .map_err(|error| self.edit_error(error))?;
             let client = self.attach_connected_core(handle, Some(catalog)).await?;
             if let Some(space_id) = space_id {
-                select_new_space(&client, &space_id).await;
+                client.select_new_space(&space_id).await;
             }
         } else {
             self.ensure_client()
                 .await?
                 .create_space(name, folder, run)
                 .await
-                .map_err(|error| self.front_error(&error))?;
+                .map_err(|error| self.front_error(error))?;
         }
         Ok(self.reconcile_and_publish().await)
     }
@@ -259,25 +192,14 @@ impl LayoutController {
         environment_id: &EnvironmentId,
         env: &EnvironmentClient,
     ) {
-        let Some(front) = self.inner.workbench.connected_core().filter(|front| {
-            !front.origin.is_local()
-                && &front.environment_id == environment_id
-                && !front.env.same_client(env)
-        }) else {
+        let Some((computer, core)) = self.inner.workbench.rebind_target(environment_id, env) else {
             return;
         };
         let attached = async {
             let (handle, catalog) = self
                 .inner
                 .workbench
-                .layout_target(
-                    ReachableComputer {
-                        env: env.clone(),
-                        origin: sigo_environment_client::ComputerOrigin::Remote,
-                        name: front.computer_name.clone(),
-                    },
-                    Some(&front.core_id),
-                )
+                .layout_target(computer, Some(&core))
                 .await?;
             self.attach_connected_core(handle, Some(catalog)).await
         };
@@ -288,15 +210,7 @@ impl LayoutController {
 
     /// Returns to this Computer when the Computer in front left the account.
     pub(crate) async fn leave_missing_computers(&self, listed: &BTreeSet<EnvironmentId>) {
-        let missing = |handle: &ConnectedCoreHandle| {
-            !handle.origin.is_local() && !listed.contains(&handle.environment_id)
-        };
-        if !self
-            .inner
-            .workbench
-            .connected_core()
-            .is_some_and(|front| missing(&front))
-        {
+        if !self.inner.workbench.missing_front(listed) {
             return;
         }
         let local = self
@@ -313,50 +227,20 @@ impl LayoutController {
     }
 
     /// Why an edit of the target in front failed.
-    pub(super) fn front_error(&self, error: &LayoutClientError) -> ShellError {
-        match self.inner.workbench.connected_core() {
-            Some(handle) => target_error(&handle, error),
-            None => ShellError::Workbench(error.to_string()),
+    pub(super) fn front_error(&self, error: LayoutClientError) -> ShellError {
+        match self.inner.workbench.front_layout_error(error) {
+            TargetError::Notice(message) => ShellError::Notice(message),
+            other => ShellError::Workbench(other.to_string()),
         }
     }
-}
-
-/// Selects a Space once the layout shows it. The layout read can be older than the Space, and
-/// selecting an unknown Space does nothing.
-pub(super) async fn select_new_space(client: &LayoutClient, space_id: &SpaceId) {
-    let mut views = client.subscribe();
-    let _ = timeout(
-        SPACE_ARRIVAL,
-        views.wait_for(|view| view.model.space(space_id).is_some()),
-    )
-    .await;
-    client.select_space(space_id);
-}
-
-/// Text for a request the Host answered with a domain error.
-pub(crate) fn refusal(computer: &str, code: &str, message: &str) -> String {
-    let computer = computer_label(computer);
-    match code {
-        codes::CONTROL_DENIED => format!(
-            "{computer} does not accept changes from other computers. Allow them on {computer}, then try again."
-        ),
-        codes::CORE_UNAVAILABLE => computer_offline(computer),
-        _ => format!("{message} Check {computer}, then try again."),
-    }
-}
-
-fn target_error(handle: &ConnectedCoreHandle, error: &LayoutClientError) -> ShellError {
-    let computer = &handle.computer_name;
-    ShellError::Notice(match error {
-        LayoutClientError::Domain { code, message } => refusal(computer, code, message),
-        LayoutClientError::Transport(_) | LayoutClientError::Closed => computer_offline(computer),
-        _ => format!("The layout of {computer} changed at the same time. Try again."),
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::LayoutShellIntent;
+    use std::time::Duration;
+    use tokio::time::timeout;
+    const SPACE_ARRIVAL: Duration = Duration::from_secs(5);
     use super::*;
     use crate::state::ShellStore;
     use crate::workbench::WorkbenchManager;
@@ -415,22 +299,6 @@ mod tests {
                     core_id: "gpu".parse().unwrap(),
                 }),
             }
-        );
-    }
-
-    #[test]
-    fn a_refused_change_names_the_computer_and_the_next_step() {
-        assert_eq!(
-            refusal(
-                "vps-tokyo",
-                "control_denied",
-                "Control permission is required."
-            ),
-            "vps-tokyo does not accept changes from other computers. Allow them on vps-tokyo, then try again."
-        );
-        assert_eq!(
-            refusal("vps-tokyo", "core_unavailable", "Core `x` is unavailable."),
-            "vps-tokyo is offline. Check that it is on and connected, then try again."
         );
     }
 }

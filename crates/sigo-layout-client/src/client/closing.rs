@@ -90,6 +90,27 @@ impl LayoutClient {
         Ok(outcome)
     }
 
+    /// Closes a Space with its programs. `false` when something of it is left.
+    pub async fn end_space(&self, space_id: &SpaceId) -> bool {
+        let tabs: Vec<TabId> = self.with_current_view(|view| {
+            let space = view.model.space(space_id);
+            space.map_or_else(Vec::new, |space| {
+                space.tabs.iter().map(|tab| tab.id.clone()).collect()
+            })
+        });
+        let mut all_ended = true;
+        for tab in tabs {
+            let outcome = self
+                .close_tab(space_id.to_owned(), tab, CloseDisposition::End)
+                .await;
+            all_ended &= matches!(
+                outcome,
+                Ok(LayoutEditResult::Settled { release_failures, .. }) if release_failures.is_empty()
+            );
+        }
+        all_ended
+    }
+
     /// Closes every tab of a Space under one notice, whose undo brings the whole Space back. `is_agent` tells the notice which terminals are agents.
     ///
     /// When a tab does not close, the ones before it stay closed and can be undone.

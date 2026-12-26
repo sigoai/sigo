@@ -84,6 +84,18 @@ impl LayoutInput {
         self.pending().recovery_text(id)
     }
 
+    /// A rejected clipboard write must leave the recovery available for another attempt.
+    pub fn copy_recovery(&self, id: &OperationId, copy: impl FnOnce(&str) -> bool) -> bool {
+        let Some(text) = self.recovery_text(id) else {
+            return true;
+        };
+        if !copy(&text) {
+            return false;
+        }
+        self.discard(id);
+        true
+    }
+
     pub fn discard(&self, id: &OperationId) {
         self.pending().discard(id);
     }
