@@ -17,6 +17,7 @@ use sigo_protocol::desktop_bridge::v1::{
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
 use sigo_service_client::environments::EnvironmentLinkOutcome;
+use sigo_types::id::{IdError, OperationId, SignInRequestId};
 
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
@@ -31,7 +32,7 @@ use crate::sensitive::{SensitiveAction, SensitiveActionResult};
 pub(crate) async fn dispatch_bridge_frame(
     client: &AccountClient,
     frame: &[u8],
-    on_sign_in_started: impl FnOnce(String),
+    on_sign_in_started: impl FnOnce(SignInRequestId),
 ) -> Result<Vec<u8>, BridgeDecodeError> {
     let incoming = WebToNative::decode(frame)
         .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
@@ -47,7 +48,7 @@ pub(crate) async fn dispatch_bridge_frame(
                         service_origin: jwt.service_origin,
                         token: jwt.token.expose_secret().to_owned(),
                         expires_at_ms: jwt.expires_at_ms,
-                        account_id: jwt.account_id,
+                        account_id: jwt.account_id.into_inner(),
                     }),
                     Err(AccountError::Unauthenticated | AccountError::SessionExpired) => {
                         native_to_web::Payload::AccountToken(AccountTokenResponse {
@@ -76,7 +77,7 @@ pub(crate) async fn dispatch_bridge_frame(
                     service_origin: jwt.service_origin,
                     token: jwt.token.expose_secret().to_owned(),
                     expires_at_ms: jwt.expires_at_ms,
-                    account_id: jwt.account_id,
+                    account_id: jwt.account_id.into_inner(),
                 })
             } else if client.view_model().phase == crate::AccountPhase::SigningIn {
                 // Never overwrite an active Desktop sign-in request with a duplicate browser launch.
@@ -180,8 +181,15 @@ async fn handle_sensitive_request(
             }
         }
         Some(sensitive_account_action_request::Action::LinkEnvironment(link)) => {
+            let Ok(environment_id) = link.environment_id.parse() else {
+                return sensitive_account_action_response::Outcome::Error(map_sensitive_error(
+                    AccountError::InvalidRequest(
+                        "Refresh My computers and select the computer again.".into(),
+                    ),
+                ));
+            };
             SensitiveAction::LinkEnvironment {
-                environment_id: link.environment_id,
+                environment_id,
                 name: link.name,
                 proof_request: None,
             }
@@ -216,7 +224,7 @@ async fn handle_sensitive_request(
         Ok(SensitiveActionResult::CreatedPersonalAccessToken(pat)) => {
             sensitive_account_action_response::Outcome::CreatedPersonalAccessToken(
                 CreatedPersonalAccessTokenResult {
-                    id: pat.id,
+                    id: pat.id.into_inner(),
                     name: pat.name,
                     display_prefix: pat.display_prefix,
                     expires_at_ms: pat.expires_at,
@@ -406,7 +414,7 @@ pub(crate) fn encode_account_token_push_frame(jwt: &AccountJwt) -> Vec<u8> {
             service_origin: jwt.service_origin.clone(),
             token: jwt.token.expose_secret().to_owned(),
             expires_at_ms: jwt.expires_at_ms,
-            account_id: jwt.account_id.clone(),
+            account_id: jwt.account_id.to_string(),
         })),
     }
     .encode_to_vec()
@@ -461,16 +469,28 @@ fn to_proto_sensitive_error_code(code: BridgeSensitiveErrorCode) -> i32 {
     }
 }
 
+fn decode_id<T: std::str::FromStr<Err = IdError>>(value: &str) -> Result<T, BridgeDecodeError> {
+    value
+        .parse()
+        .map_err(|_| BridgeDecodeError::InvalidFrame("Refresh this page and try again.".into()))
+}
+
+fn optional_id<T: std::str::FromStr<Err = IdError>>(
+    value: &str,
+) -> Result<Option<T>, BridgeDecodeError> {
+    (!value.is_empty()).then(|| decode_id(value)).transpose()
+}
+
 fn from_proto_owner_access_action(
     action: owner_access_action_request::Action,
-) -> BridgeOwnerAccessAction {
-    match action {
+) -> Result<BridgeOwnerAccessAction, BridgeDecodeError> {
+    Ok(match action {
         owner_access_action_request::Action::ListOwnerDevices(_) => {
             BridgeOwnerAccessAction::ListOwnerDevices
         }
         owner_access_action_request::Action::ApproveOwnerDevice(app) => {
             BridgeOwnerAccessAction::ApproveOwnerDevice {
-                device_id: app.device_id,
+                device_id: decode_id(&app.device_id)?,
                 expected_code: (app.has_expected_approval || !app.expected_code.is_empty())
                     .then_some(app.expected_code),
                 expected_expires_at_ms: app
@@ -480,28 +500,28 @@ fn from_proto_owner_access_action(
         }
         owner_access_action_request::Action::DenyOwnerDevice(req) => {
             BridgeOwnerAccessAction::DenyOwnerDevice {
-                device_id: req.device_id,
+                device_id: decode_id(&req.device_id)?,
             }
         }
         owner_access_action_request::Action::ConfirmOwnerDevice(req) => {
             BridgeOwnerAccessAction::ConfirmOwnerDevice {
-                device_id: req.device_id,
+                device_id: decode_id(&req.device_id)?,
             }
         }
         owner_access_action_request::Action::RevokeOwnerDevice(req) => {
             BridgeOwnerAccessAction::RevokeOwnerDevice {
-                device_id: req.device_id,
+                device_id: decode_id(&req.device_id)?,
             }
         }
         owner_access_action_request::Action::RestoreOwnerDevice(req) => {
             BridgeOwnerAccessAction::RestoreOwnerDevice {
-                device_id: req.device_id,
+                device_id: decode_id(&req.device_id)?,
             }
         }
         owner_access_action_request::Action::SetOwnerPolicy(req) => {
             BridgeOwnerAccessAction::SetOwnerPolicy { policy: req.policy }
         }
-    }
+    })
 }
 
 /// Decodes a raw `sigo.desktop_bridge.v1.WebToNative` protobuf frame into a domain-neutral enum
@@ -509,7 +529,7 @@ fn from_proto_owner_access_action(
 pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDecodeError> {
     let incoming = WebToNative::decode(frame)
         .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
-    let request_id = incoming.request_id;
+    let request_id = optional_id(&incoming.request_id)?;
     let decoded = match incoming.payload {
         Some(web_to_native::Payload::RequestNativeSignIn(req)) => BridgeIncoming::AccountRequest {
             request_id,
@@ -528,31 +548,31 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
         }
         Some(web_to_native::Payload::OpenLivePreview(intent)) => BridgeIncoming::OpenLivePreview {
             request_id,
-            environment_id: intent.environment_id,
-            bot_id: intent.bot_id,
-            proof_id: intent.proof_id,
+            environment_id: decode_id(&intent.environment_id)?,
+            bot_id: decode_id(&intent.bot_id)?,
+            proof_id: decode_id(&intent.proof_id)?,
             title: intent.title,
             wake: intent.wake,
         },
         Some(web_to_native::Payload::OpenTerminalPane(intent)) => {
             BridgeIncoming::OpenTerminalPane {
                 request_id,
-                environment_id: intent.environment_id,
-                terminal_id: intent.terminal_id,
-                core_id: intent.core_id,
+                environment_id: decode_id(&intent.environment_id)?,
+                terminal_id: decode_id(&intent.terminal_id)?,
+                core_id: decode_id(&intent.core_id)?,
                 peek: intent.peek,
             }
         }
         Some(web_to_native::Payload::ReportWebRoute(report)) => BridgeIncoming::ReportWebRoute {
             request_id,
-            tab_id: report.tab_id,
+            tab_id: decode_id(&report.tab_id)?,
             route: report.route,
             title: report.title,
             peek: report.peek,
         },
         Some(web_to_native::Payload::ReportRightPanel(report)) => {
             BridgeIncoming::ReportRightPanel {
-                tab_id: report.tab_id,
+                tab_id: decode_id(&report.tab_id)?,
                 panel: match RightPanelState::try_from(report.state) {
                     Ok(RightPanelState::None) => BridgeRightPanel::None,
                     Ok(RightPanelState::BotHomeClosed) => BridgeRightPanel::BotHomeClosed,
@@ -588,7 +608,7 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             BridgeIncoming::CarrierOpenStream {
                 request_id,
                 stream_id: open.stream_id,
-                environment_id: open.environment_id,
+                environment_id: decode_id(&open.environment_id)?,
                 priority: open.priority,
                 compressible: open.compressible,
                 open_header: open.open_header,
@@ -617,8 +637,8 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
         }
         Some(web_to_native::Payload::OwnerAccessAction(req)) => BridgeIncoming::OwnerAccessAction {
             request_id,
-            environment_id: req.environment_id,
-            action: req.action.map(from_proto_owner_access_action),
+            environment_id: decode_id(&req.environment_id)?,
+            action: req.action.map(from_proto_owner_access_action).transpose()?,
         },
         Some(web_to_native::Payload::ReportExplainerSummary(summary)) => {
             if summary.has_unread && !summary.available {
@@ -671,11 +691,11 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                 }
                 items.push(BridgePaletteSearchResultItem {
                     kind,
-                    id: item.id,
+                    id: decode_id(&item.id)?,
                     title: item.title,
                     subtitle: item.subtitle,
                     route: item.route,
-                    workspace_id: item.workspace_id,
+                    workspace_id: optional_id(&item.workspace_id)?,
                     workspace_name: item.workspace_name,
                     unread: item.unread,
                 });
@@ -703,10 +723,12 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             activate,
             peek,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::NavigateWebSurface(
                 NavigateWebSurface {
-                    tab_id: tab_id.clone(),
+                    tab_id: tab_id.to_string(),
                     route: route.clone(),
                     activate: *activate,
                     peek: *peek,
@@ -714,9 +736,11 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             )),
         },
         BridgeOutgoing::CloseWebTab { request_id, tab_id } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::CloseWebTab(CloseWebTab {
-                tab_id: tab_id.clone(),
+                tab_id: tab_id.to_string(),
             })),
         },
         BridgeOutgoing::SyncPreferences {
@@ -725,7 +749,9 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             density,
             reduced_motion,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::SyncPreferences(SyncPreferences {
                 theme: to_proto_theme(*theme),
                 density: to_proto_density(*density),
@@ -737,7 +763,9 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             preferences_json,
             global_keystrokes,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::SyncShortcuts(SyncShortcuts {
                 preferences_json: preferences_json.clone(),
                 global_keystrokes: global_keystrokes.clone(),
@@ -750,9 +778,11 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             generation,
             route,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::FocusWebSurface(FocusWebSurface {
-                tab_id: tab_id.clone(),
+                tab_id: tab_id.to_string(),
                 restore_caret: *restore_caret,
                 generation: *generation,
                 route: route.clone(),
@@ -771,7 +801,7 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
         BridgeOutgoing::ToggleRightPanel { tab_id } => NativeToWeb {
             request_id: String::new(),
             payload: Some(native_to_web::Payload::ToggleRightPanel(ToggleRightPanel {
-                tab_id: tab_id.clone(),
+                tab_id: tab_id.to_string(),
             })),
         },
         BridgeOutgoing::SessionCleared {
@@ -789,7 +819,9 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             code,
             message,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::Error(BridgeError {
                 code: code.clone(),
                 message: message.clone(),
@@ -799,7 +831,9 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             request_id,
             service_origin,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::AccountToken(AccountTokenResponse {
                 status: AccountTokenStatus::SignedOut as i32,
                 service_origin: service_origin.clone(),
@@ -853,7 +887,9 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             request_id,
             payload_json,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::OwnerAccessAction(
                 OwnerAccessActionResponse {
                     outcome: Some(owner_access_action_response::Outcome::PayloadJson(
@@ -868,7 +904,9 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             message,
             http_status,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::OwnerAccessAction(
                 OwnerAccessActionResponse {
                     outcome: Some(owner_access_action_response::Outcome::Error(
@@ -886,7 +924,9 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             query,
             limit,
         } => NativeToWeb {
-            request_id: request_id.clone(),
+            request_id: request_id
+                .as_ref()
+                .map_or_else(String::new, OperationId::to_string),
             payload: Some(native_to_web::Payload::PaletteSearchRequest(
                 PaletteSearchRequest {
                     query: query.clone(),
@@ -945,10 +985,10 @@ mod tests {
         assert_eq!(
             decode_bridge_incoming(&preview).unwrap(),
             BridgeIncoming::OpenLivePreview {
-                request_id: "r2".into(),
-                environment_id: "env-1".into(),
-                bot_id: "bot-1".into(),
-                proof_id: "proof-1".into(),
+                request_id: Some("r2".parse().unwrap()),
+                environment_id: "env-1".parse().unwrap(),
+                bot_id: "bot-1".parse().unwrap(),
+                proof_id: "proof-1".parse().unwrap(),
                 title: "Pay page".into(),
                 wake: true,
             }
@@ -968,7 +1008,7 @@ mod tests {
         assert_eq!(
             decode_bridge_incoming(&prefs).unwrap(),
             BridgeIncoming::UpdatePreferences {
-                request_id: String::new(),
+                request_id: None,
                 preferences: BridgePreferences {
                     theme: BridgeThemePreference::Light,
                     density: BridgeDensityPreference::Compact,
@@ -990,7 +1030,7 @@ mod tests {
         assert_eq!(
             decode_bridge_incoming(&ready).unwrap(),
             BridgeIncoming::WebSurfaceReady {
-                request_id: String::new(),
+                request_id: None,
                 route: "/?workspaces=ws-1".into(),
                 mounted_tabs: 2,
             }
@@ -1000,8 +1040,8 @@ mod tests {
     #[test]
     fn encodes_outgoing_navigation_and_sync_frames() {
         let nav_bytes = encode_bridge_outgoing(&BridgeOutgoing::NavigateWebSurface {
-            request_id: String::new(),
-            tab_id: "tab-1".into(),
+            request_id: None,
+            tab_id: "tab-1".parse().unwrap(),
             route: "/?explainers=exp-1".into(),
             activate: true,
             peek: true,
@@ -1014,8 +1054,8 @@ mod tests {
         ));
 
         let focus_bytes = encode_bridge_outgoing(&BridgeOutgoing::FocusWebSurface {
-            request_id: String::new(),
-            tab_id: "tab-1".into(),
+            request_id: None,
+            tab_id: "tab-1".parse().unwrap(),
             restore_caret: true,
             generation: 7,
             route: "/?workspaces=ws-1&task=task-1".into(),
@@ -1065,7 +1105,7 @@ mod tests {
             assert_eq!(
                 report(state).unwrap(),
                 BridgeIncoming::ReportRightPanel {
-                    tab_id: "tab-1".into(),
+                    tab_id: "tab-1".parse().unwrap(),
                     panel,
                 }
             );
@@ -1078,7 +1118,7 @@ mod tests {
         }
 
         let toggle = encode_bridge_outgoing(&BridgeOutgoing::ToggleRightPanel {
-            tab_id: "tab-1".into(),
+            tab_id: "tab-1".parse().unwrap(),
         });
         assert!(matches!(
             NativeToWeb::decode(toggle.as_slice()).unwrap().payload,
@@ -1104,9 +1144,9 @@ mod tests {
         assert_eq!(
             decode_bridge_incoming(&open_bytes).unwrap(),
             BridgeIncoming::CarrierOpenStream {
-                request_id: String::new(),
+                request_id: None,
                 stream_id: 3,
-                environment_id: "env-1".into(),
+                environment_id: "env-1".parse().unwrap(),
                 priority: 0,
                 compressible: false,
                 open_header: vec![1, 2, 3],
@@ -1120,7 +1160,7 @@ mod tests {
                     environment_id: "env-1".into(),
                     action: Some(owner_access_action_request::Action::ApproveOwnerDevice(
                         sigo_protocol::desktop_bridge::v1::ApproveOwnerDeviceIntent {
-                            device_id: "dev-1".into(),
+                            device_id: "a".repeat(64),
                             expected_code: "ABCD-EFGH".into(),
                             has_expected_approval: true,
                             expected_expires_at_ms: 42_000,
@@ -1133,10 +1173,10 @@ mod tests {
         assert_eq!(
             decode_bridge_incoming(&owner_bytes).unwrap(),
             BridgeIncoming::OwnerAccessAction {
-                request_id: "oa-1".into(),
-                environment_id: "env-1".into(),
+                request_id: Some("oa-1".parse().unwrap()),
+                environment_id: "env-1".parse().unwrap(),
                 action: Some(BridgeOwnerAccessAction::ApproveOwnerDevice {
-                    device_id: "dev-1".into(),
+                    device_id: "a".repeat(64).parse().unwrap(),
                     expected_code: Some("ABCD-EFGH".into()),
                     expected_expires_at_ms: Some(42_000),
                 }),
@@ -1157,7 +1197,7 @@ mod tests {
         ));
 
         let oa_err_bytes = encode_bridge_outgoing(&BridgeOutgoing::OwnerAccessActionError {
-            request_id: "oa-1".into(),
+            request_id: Some("oa-1".parse().unwrap()),
             code: BridgeSensitiveErrorCode::Cancelled,
             message: "Action cancelled by user.".into(),
             http_status: 0,
@@ -1188,7 +1228,7 @@ mod tests {
         assert_eq!(
             decode_bridge_incoming(&summary_bytes).unwrap(),
             BridgeIncoming::ReportExplainerSummary {
-                request_id: String::new(),
+                request_id: None,
                 available: true,
                 count: 4,
                 has_unread: true,
@@ -1254,36 +1294,36 @@ mod tests {
         assert_eq!(
             decode_bridge_incoming(&resp_bytes).unwrap(),
             BridgeIncoming::PaletteSearchResponse {
-                request_id: "ps-1".into(),
+                request_id: Some("ps-1".parse().unwrap()),
                 query: "auth".into(),
                 items: vec![
                     BridgePaletteSearchResultItem {
                         kind: BridgePaletteSearchItemKind::Task,
-                        id: "task-1".into(),
+                        id: "task-1".parse().unwrap(),
                         title: "Fix OAuth".into(),
                         subtitle: "Payments".into(),
                         route: "/?workspaces=ws-1&task=task-1".into(),
-                        workspace_id: "ws-1".into(),
+                        workspace_id: Some("ws-1".parse().unwrap()),
                         workspace_name: "Payments".into(),
                         unread: false,
                     },
                     BridgePaletteSearchResultItem {
                         kind: BridgePaletteSearchItemKind::Project,
-                        id: "project-1".into(),
+                        id: "project-1".parse().unwrap(),
                         title: "Auth cleanup".into(),
                         subtitle: "Payments · In progress".into(),
                         route: "/?workspaces=ws-1&project=auth-cleanup-0123456789ab".into(),
-                        workspace_id: "ws-1".into(),
+                        workspace_id: Some("ws-1".parse().unwrap()),
                         workspace_name: "Payments".into(),
                         unread: false,
                     },
                     BridgePaletteSearchResultItem {
                         kind: BridgePaletteSearchItemKind::Explainer,
-                        id: "exp-1".into(),
+                        id: "exp-1".parse().unwrap(),
                         title: "How auth works".into(),
                         subtitle: "Explainer".into(),
                         route: "/?explainers=exp-1".into(),
-                        workspace_id: String::new(),
+                        workspace_id: None,
                         workspace_name: String::new(),
                         unread: true,
                     },
@@ -1315,7 +1355,7 @@ mod tests {
 
         // Encode outgoing PaletteSearchRequest.
         let req_bytes = encode_bridge_outgoing(&BridgeOutgoing::PaletteSearchRequest {
-            request_id: "ps-1".into(),
+            request_id: Some("ps-1".parse().unwrap()),
             query: "auth".into(),
             limit: 20,
         });

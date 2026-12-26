@@ -1,6 +1,7 @@
 //! Single-owner `AccountClient` managing Desktop sign-in, Keychain bearer storage,
 //! 15-minute Account JWT caching/refresh, sign-out wipe, and native-confirmed sensitive actions.
 
+use sigo_types::id::{PersonalAccessTokenId, SignInRequestId};
 use std::sync::{Arc, OnceLock, RwLock as StdRwLock};
 
 use sigo_service_client::account::DeleteUserOutcome;
@@ -753,7 +754,10 @@ impl AccountClient {
     }
 
     /// Revokes an active personal access token or deletes an expired one.
-    pub async fn revoke_personal_access_token(&self, id: &str) -> Result<(), AccountError> {
+    pub async fn revoke_personal_access_token(
+        &self,
+        id: &PersonalAccessTokenId,
+    ) -> Result<(), AccountError> {
         let (bearer, credential_source) = {
             let guard = self.state.lock().await;
             let source = match &guard.lifecycle {
@@ -847,7 +851,7 @@ impl AccountClient {
     pub async fn handle_desktop_bridge_frame(
         &self,
         frame: &[u8],
-        on_sign_in_started: impl FnOnce(String),
+        on_sign_in_started: impl FnOnce(SignInRequestId),
     ) -> Result<Vec<u8>, BridgeDecodeError> {
         bridge::dispatch_bridge_frame(self, frame, on_sign_in_started).await
     }
