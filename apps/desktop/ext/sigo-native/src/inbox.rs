@@ -4,14 +4,12 @@
 //! Exposed to TSX as the `SigoInbox` `#[module]`. Zero `unsafe` code and
 //! zero `sigo-protocol` types appear here.
 
-use crate::binding_id::{JsId, OptionalJsId};
+pub use crate::bindings::inbox::snapshot::{InboxDeviceApproval, InboxJumpResultVm};
 use sigo_types::id::{BotId, DeviceId, EnvironmentId, PaneId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_daemon_client::LocalHost;
 use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
 use sigo_layout_client::AgentState as LayoutAgentState;
@@ -25,22 +23,11 @@ use crate::handoff::HandoffStateVm;
 use crate::layout::{
     LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget, PEEK_PANE_ID,
 };
-use crate::projection::{InboxTargetVm, ShellProjectionController};
+use crate::projection::ShellProjectionController;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
-
-/// Outcome returned when jumping to an Inbox entry or clicking `Next`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxJumpResultVm {
-    /// What opened, or `None` when nothing was waiting.
-    pub target: Option<InboxTargetVm>,
-    /// Pane that took focus. Empty for a Bot task.
-    pub pane_id: OptionalJsId<PaneId>,
-    pub is_peek: bool,
-}
 
 /// The turn of each terminal whose read state is settled, so viewing it again changes nothing.
 type SettledTurns = BTreeMap<TerminalTarget, u64>;
@@ -52,15 +39,6 @@ struct InboxControllerInner {
     web_surface: WebSurfaceController,
     projection: ShellProjectionController,
     settled_turns: Mutex<SettledTurns>,
-}
-
-#[derive(Clone, JsObject)]
-pub struct InboxDeviceApproval {
-    pub environment_id: JsId<EnvironmentId>,
-    pub device_id: JsId<DeviceId>,
-    pub name: String,
-    pub code: String,
-    pub expires_at_ms: i64,
 }
 
 /// Opens and marks Inbox items on the Computer they belong to (`DP-058`, SIGO-1056). The items

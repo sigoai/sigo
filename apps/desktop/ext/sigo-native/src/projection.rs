@@ -1,14 +1,13 @@
 //! Thin NSH signal binding layer for `sigo-shell-client` (ADR-0087, SIGO-1116).
 //!
 //! Contains ZERO domain logic (no Space/Tab naming, no worktree grouping, no Inbox sorting).
-//! Adapts `sigo-shell-client`'s `PartialEq` slices into `JsObject` view models published via
+//! Adapts `sigo-shell-client`'s `PartialEq` slices into view models published via
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
+pub use crate::bindings::projection::snapshot::*;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::InboxStreamEvent;
 use sigo_shell_client::{
     BotTaskTarget, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, FeatureProblem, InboxTarget,
@@ -17,7 +16,6 @@ use sigo_shell_client::{
 use tokio::sync::Notify;
 
 use crate::account::AccountController;
-use crate::binding_id::{JsId, OptionalJsId};
 use crate::computer_watch::{ComputerWatch, connected};
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
@@ -27,34 +25,8 @@ use crate::sidebar_chrome::SidebarChromeController;
 use crate::state::ShellStore;
 use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
-use sigo_types::id::{
-    ApprovalRequestId, BotId, CoreId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId, TaskId,
-    TerminalId, WorkspaceEntityId, WorkspaceId,
-};
 
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
-
-// ---- Thin JsObject mirrors of `sigo-shell-client` PartialEq slices (zero revision fields) ----
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowChromeSliceVm {
-    pub window_title: String,
-    pub active_environment_id: OptionalJsId<EnvironmentId>,
-    pub active_computer_name: String,
-    pub active_space_id: OptionalJsId<SpaceId>,
-    pub active_space_name: String,
-    pub active_tab_id: OptionalJsId<TabId>,
-    pub active_pane_id: OptionalJsId<PaneId>,
-    pub connection_state: String,
-    pub directory_freshness: String,
-    pub viewer_presence: String,
-    pub reduced_motion: bool,
-    pub signed_in: bool,
-    pub theme_preference: String,
-    pub theme: String,
-    pub density: String,
-}
 
 impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
     fn from(s: sigo_shell_client::WindowChromeSlice) -> Self {
@@ -76,46 +48,6 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
             density: s.density.as_str().to_owned(),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct SidebarSpaceSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub core_id: JsId<CoreId>,
-    pub space_id: JsId<SpaceId>,
-    pub display_name: String,
-    pub nested: bool,
-    pub parent_space_id: Option<JsId<SpaceId>>,
-    pub branch: Option<String>,
-    pub is_default_branch: bool,
-    pub behind: Option<u64>,
-    pub linked: bool,
-    pub highest_agent_state: Option<String>,
-    pub tab_count: u32,
-    pub active: bool,
-    pub folder: String,
-    pub checkout_path: Option<String>,
-    pub is_remote_machine: bool,
-    pub machine_name: Option<String>,
-    pub online: bool,
-    pub terminals: Vec<SidebarTerminalSliceVm>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct SidebarTerminalSliceVm {
-    pub core_id: JsId<CoreId>,
-    pub terminal_id: JsId<TerminalId>,
-    pub title: String,
-    pub given_name: Option<String>,
-    pub program_key: String,
-    pub is_agent: bool,
-    pub resting: bool,
 }
 
 impl From<sigo_shell_client::SidebarTerminalSlice> for SidebarTerminalSliceVm {
@@ -158,22 +90,6 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteMachineGroupSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub id: JsId<CoreId>,
-    pub name: String,
-    pub state: String,
-    pub why: Option<String>,
-    pub host: Option<String>,
-    pub online: bool,
-    pub freshness: String,
-    pub terminal_count: u32,
-    pub space_count: u32,
-    pub since_ms: Option<i64>,
-}
-
 impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSliceVm {
     fn from(s: sigo_shell_client::RemoteMachineGroupSlice) -> Self {
         Self {
@@ -190,29 +106,6 @@ impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSlic
             since_ms: s.since_ms,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct ComputerGroupSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub name: String,
-    pub is_self: bool,
-    pub status: String,
-    pub online: bool,
-    pub service_online: bool,
-    pub last_seen_at_ms: Option<i64>,
-    pub latency_ms: Option<u64>,
-    pub status_message: String,
-    pub can_create: bool,
-    pub can_remove: bool,
-    pub freshness: String,
-    pub spaces: Vec<SidebarSpaceSliceVm>,
-    pub remote_machines: Vec<RemoteMachineGroupSliceVm>,
 }
 
 impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
@@ -236,16 +129,6 @@ impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct SidebarSpacesSliceVm {
-    pub signed_in: bool,
-    pub active_environment_id: OptionalJsId<EnvironmentId>,
-    pub active_core_id: OptionalJsId<CoreId>,
-    pub active_space_id: OptionalJsId<SpaceId>,
-    pub computers: Vec<ComputerGroupSliceVm>,
-}
-
 impl From<sigo_shell_client::SidebarSpacesSlice> for SidebarSpacesSliceVm {
     fn from(s: sigo_shell_client::SidebarSpacesSlice) -> Self {
         Self {
@@ -256,17 +139,6 @@ impl From<sigo_shell_client::SidebarSpacesSlice> for SidebarSpacesSliceVm {
             computers: s.computers.into_iter().map(Into::into).collect(),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxAgentRequestSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub core_id: JsId<CoreId>,
-    pub terminal_id: JsId<TerminalId>,
-    pub created_at: u64,
-    pub turn: u64,
-    pub blocked_at: u64,
 }
 
 impl From<sigo_shell_client::InboxAgentRequestSlice> for InboxAgentRequestSliceVm {
@@ -280,22 +152,6 @@ impl From<sigo_shell_client::InboxAgentRequestSlice> for InboxAgentRequestSliceV
             blocked_at: s.blocked_at,
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxPermissionOptionSliceVm {
-    pub key: String,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxPermissionPromptSliceVm {
-    pub question: String,
-    pub command: Option<String>,
-    pub options: Vec<InboxPermissionOptionSliceVm>,
-    pub escape: Option<String>,
 }
 
 impl From<sigo_shell_client::InboxPermissionPromptSlice> for InboxPermissionPromptSliceVm {
@@ -314,36 +170,6 @@ impl From<sigo_shell_client::InboxPermissionPromptSlice> for InboxPermissionProm
             escape: s.escape,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct ExplainerOperationApprovalSliceVm {
-    pub id: JsId<ExplainerId>,
-    pub version: u32,
-    pub thumbnail: bool,
-    pub workspace_name: Option<String>,
-    pub member_count: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct OperationApprovalSliceVm {
-    pub id: JsId<ApprovalRequestId>,
-    pub origin: String,
-    pub agent: String,
-    pub environment_id: OptionalJsId<EnvironmentId>,
-    pub computer_name: String,
-    pub computer_offline: bool,
-    pub core_id: OptionalJsId<CoreId>,
-    pub terminal_id: OptionalJsId<TerminalId>,
-    pub action: String,
-    pub target: String,
-    pub created_at: u64,
-    pub expires_at: u64,
-    pub state: String,
-    pub decided_by: Option<String>,
-    pub explainer: Option<ExplainerOperationApprovalSliceVm>,
 }
 
 impl From<sigo_shell_client::OperationApprovalSlice> for OperationApprovalSliceVm {
@@ -372,35 +198,6 @@ impl From<sigo_shell_client::OperationApprovalSlice> for OperationApprovalSliceV
             }),
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxGroupSliceVm {
-    pub label: String,
-    pub count: u32,
-    pub collapsed: bool,
-}
-
-/// What an Inbox item opens, as TSX sees [`InboxTarget`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-#[prop(tag = "kind")]
-pub enum InboxTargetVm {
-    Terminal {
-        environment_id: JsId<EnvironmentId>,
-        core_id: JsId<CoreId>,
-        terminal_id: JsId<TerminalId>,
-    },
-    BotTask {
-        environment_id: JsId<EnvironmentId>,
-        bot_id: JsId<BotId>,
-        task_id: JsId<TaskId>,
-    },
 }
 
 impl From<InboxTarget> for InboxTargetVm {
@@ -445,14 +242,6 @@ impl From<InboxTargetVm> for InboxTarget {
     }
 }
 
-/// Terminal named by a TSX call that accepts no Bot task.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct TerminalTargetVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub core_id: JsId<CoreId>,
-    pub terminal_id: JsId<TerminalId>,
-}
-
 impl From<TerminalTargetVm> for TerminalTarget {
     fn from(target: TerminalTargetVm) -> Self {
         Self {
@@ -461,46 +250,6 @@ impl From<TerminalTargetVm> for TerminalTarget {
             terminal_id: target.terminal_id.into_inner(),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct BotAvatarSliceVm {
-    pub seed: u32,
-    pub tone: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct InboxEntrySliceVm {
-    pub target: InboxTargetVm,
-    pub bot_avatar: Option<BotAvatarSliceVm>,
-    pub computer_name: String,
-    pub computer_offline: bool,
-    pub space_name: String,
-    pub group: String,
-    pub state: String,
-    pub title: String,
-    pub agent: String,
-    pub kind: String,
-    pub message: Option<String>,
-    pub progress: Option<u32>,
-    pub cwd: String,
-    pub parent_core_id: Option<JsId<CoreId>>,
-    pub parent_terminal_id: Option<JsId<TerminalId>>,
-    pub depth: u32,
-    pub unread: bool,
-    pub muted: bool,
-    pub snoozed: bool,
-    pub pinned: bool,
-    pub since: u64,
-    pub turn: u64,
-    pub request: Option<InboxAgentRequestSliceVm>,
-    pub permission: Option<InboxPermissionPromptSliceVm>,
 }
 
 impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
@@ -535,43 +284,6 @@ impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
             permission: s.permission.map(Into::into),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxFallbackSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub computer_name: String,
-    pub computer_offline: bool,
-    pub core_id: JsId<CoreId>,
-    pub terminal_id: JsId<TerminalId>,
-    pub title: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxHandoffSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub core_id: JsId<CoreId>,
-    pub terminal_id: JsId<TerminalId>,
-    pub title: String,
-    pub left_at: u64,
-    pub expires_at: u64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct SidebarInboxSliceVm {
-    pub connected: bool,
-    pub problem: Option<String>,
-    pub inbox_collapsed: bool,
-    pub needs_you_count: u32,
-    pub has_fallback: bool,
-    pub fallback: Vec<InboxFallbackSliceVm>,
-    pub groups: Vec<InboxGroupSliceVm>,
-    pub entries: Vec<InboxEntrySliceVm>,
-    pub approvals: Vec<OperationApprovalSliceVm>,
-    pub handoff: Option<InboxHandoffSliceVm>,
 }
 
 fn problem_vm(problem: Option<FeatureProblem>) -> Option<String> {
@@ -621,35 +333,6 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct TabItemSliceVm {
-    pub id: JsId<TabId>,
-    pub title: String,
-    pub explicit_name: Option<String>,
-    pub active: bool,
-    pub available: bool,
-    pub program_key: Option<String>,
-    pub is_agent: bool,
-    pub agent_state: Option<String>,
-    pub unread: bool,
-    pub terminal_ids: Vec<JsId<TerminalId>>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct TabBarSliceVm {
-    pub environment_id: OptionalJsId<EnvironmentId>,
-    pub core_id: OptionalJsId<CoreId>,
-    pub space_id: OptionalJsId<SpaceId>,
-    pub space_name: String,
-    pub tabs: Vec<TabItemSliceVm>,
-}
-
 impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
     fn from(s: sigo_shell_client::TabBarSlice) -> Self {
         Self {
@@ -675,44 +358,6 @@ impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
                 .collect(),
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct PaneChromeSliceVm {
-    pub pane_id: OptionalJsId<PaneId>,
-    pub environment_id: OptionalJsId<EnvironmentId>,
-    pub core_id: OptionalJsId<CoreId>,
-    pub terminal_id: OptionalJsId<TerminalId>,
-    pub title: String,
-    pub cwd: Option<String>,
-    pub progress: Option<u32>,
-    pub program_key: Option<String>,
-    pub program_name: Option<String>,
-    pub is_agent: bool,
-    pub agent_state: Option<String>,
-    pub chat_available: bool,
-    pub control_state: String,
-    pub other_holder: String,
-    pub viewer_presence: String,
-    pub viewers: Vec<String>,
-    pub attention_message: Option<String>,
-    pub is_remote_machine: bool,
-    pub machine_name: Option<String>,
-    pub file_path: Option<String>,
-    pub cols: u16,
-    pub rows: u16,
-    pub visible: bool,
-    pub focused: bool,
-    pub zoomed: bool,
-    pub solo: bool,
-    pub exited: bool,
-    pub exit_code: Option<i32>,
-    pub fit_locked: bool,
 }
 
 impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
@@ -749,114 +394,6 @@ impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
             fit_locked: s.fit_locked,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteComputerItemVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub name: String,
-    pub is_self: bool,
-    pub status: String,
-    pub online: bool,
-    pub last_seen_at_ms: Option<i64>,
-    pub latency_ms: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteSpaceItemVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub core_id: JsId<CoreId>,
-    pub machine_name: Option<String>,
-    pub computer_name: String,
-    pub space_id: JsId<SpaceId>,
-    pub display_name: String,
-    pub branch: Option<String>,
-    pub nested: bool,
-    pub parent_space_id: Option<JsId<SpaceId>>,
-    pub folder: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteTerminalItemVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub computer_name: String,
-    pub core_id: JsId<CoreId>,
-    pub terminal_id: JsId<TerminalId>,
-    pub pane_id: Option<JsId<PaneId>>,
-    pub space_id: Option<JsId<SpaceId>>,
-    pub space_name: Option<String>,
-    pub title: String,
-    pub program_key: Option<String>,
-    pub program_name: Option<String>,
-    pub is_agent: bool,
-    pub agent_state: Option<String>,
-    pub is_remote_machine: bool,
-    pub machine_name: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteInboxItemVm {
-    pub target: InboxTargetVm,
-    pub computer_name: String,
-    pub computer_offline: bool,
-    pub group: String,
-    pub state: String,
-    pub title: String,
-    pub agent: String,
-    pub space_name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct SidebarBotItemSliceVm {
-    pub bot_id: JsId<BotId>,
-    pub environment_id: JsId<EnvironmentId>,
-    pub name: String,
-    pub avatar_seed: u32,
-    pub avatar_tone: u32,
-    pub unread: bool,
-    pub needs_you_count: u32,
-    pub paused: bool,
-    pub offline_queue_count: u32,
-    pub offline_computer_name: Option<String>,
-    pub quota_exhausted: bool,
-    pub last_message_preview: String,
-    pub last_activity_label: String,
-    pub route: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct SidebarWorkspaceItemSliceVm {
-    pub workspace_id: JsId<WorkspaceId>,
-    pub name: String,
-    pub shared: bool,
-    pub route: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct SidebarBotsSliceVm {
-    pub signed_in: bool,
-    pub problem: Option<String>,
-    pub active_bots: Vec<SidebarBotItemSliceVm>,
-    pub paused_bots: Vec<SidebarBotItemSliceVm>,
-    pub hidden_bot_ids: Vec<JsId<BotId>>,
-    pub new_bot_route: String,
-    pub has_workspaces_entry: bool,
-    pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
-    pub explainer_entry_visible: bool,
-    pub explainer_count: u32,
-    pub has_explainer_unread: bool,
-    pub footer_attention_dot: bool,
 }
 
 impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
@@ -901,52 +438,6 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             footer_attention_dot: s.footer_attention_dot,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteBotItemVm {
-    pub bot_id: JsId<BotId>,
-    pub environment_id: JsId<EnvironmentId>,
-    pub name: String,
-    pub status: String,
-    pub unread: bool,
-    pub route: String,
-    pub last_message_preview: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteWorkspaceItemVm {
-    pub workspace_id: JsId<WorkspaceId>,
-    pub name: String,
-    pub shared: bool,
-    pub route: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteWebResultItemVm {
-    pub kind: String,
-    pub id: JsId<WorkspaceEntityId>,
-    pub title: String,
-    pub subtitle: String,
-    pub route: String,
-    pub workspace_id: OptionalJsId<WorkspaceId>,
-    pub workspace_name: String,
-    pub unread: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteIndexSliceVm {
-    pub computers: Vec<PaletteComputerItemVm>,
-    pub spaces: Vec<PaletteSpaceItemVm>,
-    pub terminals: Vec<PaletteTerminalItemVm>,
-    pub inbox: Vec<PaletteInboxItemVm>,
-    pub bots: Vec<PaletteBotItemVm>,
-    pub workspaces: Vec<PaletteWorkspaceItemVm>,
-    pub web_results: Vec<PaletteWebResultItemVm>,
 }
 
 impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {

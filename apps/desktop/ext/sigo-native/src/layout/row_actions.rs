@@ -1,8 +1,7 @@
 //! What the menus of the sidebar and the tab strip do to a whole Space, its worktree, or a
 //! terminal that no visible tab shows.
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
+pub use crate::bindings::layout::snapshot::WorktreeStateVm;
 use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
 use sigo_shell_client::{InboxEntrySlice, SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver};
@@ -11,19 +10,6 @@ use sigo_types::id::{SpaceId, TabId, TerminalId};
 use super::{ActiveLayout, LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
 use crate::workbench::ConnectedCoreHandle;
-
-/// What removing the worktree of a Space would mean, read before the question is asked.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreeStateVm {
-    pub path: String,
-    /// Empty when no branch is checked out.
-    pub branch: String,
-    pub changed_files: u32,
-    pub removable: bool,
-    /// Why it cannot be removed, as a sentence. Empty when it can.
-    pub reason: String,
-}
 
 const SPACE_LEFT: &str = "The worktree is gone, but its Space did not close with all its programs. Delete what is left from the sidebar.";
 

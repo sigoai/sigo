@@ -3,8 +3,7 @@
 //! The Service keeps one link per computer. Two running Sigos on one computer ask the person which
 //! one stays, and only on that computer.
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
+pub use crate::bindings::computers::snapshot::{ComputerConflictSnapshot, TakePlaceResult};
 use sigo_environment_client::LinkAccountResult;
 use sigo_service_client::environment_origin::{EnvironmentOrigin, ReportedEnvironmentOrigin};
 use sigo_service_client::environments::{AccountEnvironment, ActiveComputer};
@@ -55,33 +54,6 @@ impl From<LinkAccountResult> for LinkAnswer {
             _ => Self::Failed,
         }
     }
-}
-
-/// The question that Settings > Devices asks on this Computer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct ComputerConflictSnapshot {
-    /// `"listedTwice"` | `"notInAccount"`
-    pub kind: String,
-    /// Name and link generation of the other Sigo. Empty when it left the Account in the meantime.
-    pub other_name: String,
-    pub other_generation: String,
-    pub other_online: bool,
-    /// This Computer was in the Account until the other one took its place.
-    pub replaced: bool,
-    /// Signing in on this Computer found it.
-    pub at_sign_in: bool,
-}
-
-/// How an attempt to give this Computer its place ended.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct TakePlaceResult {
-    /// `"done"` | `"changed"` (another link has the place now, and it is named here) | `"full"` (the
-    /// Account has no room) | `"failed"`
-    pub outcome: String,
-    pub other_name: String,
-    pub other_generation: String,
 }
 
 impl TakePlaceResult {

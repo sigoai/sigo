@@ -5,10 +5,8 @@
 //! effects; WebKit callbacks carry the generation they were created for, so an event from a
 //! replaced view cannot change the current one.
 
+pub use crate::bindings::web_surface::snapshot::{WebHostFailure, WebHostPhase};
 use std::time::{Duration, Instant};
-
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 
 /// Loading longer than this tells the user it is slow; the load itself continues.
 pub(crate) const SLOW_AFTER: Duration = Duration::from_secs(10);
@@ -16,43 +14,11 @@ pub(crate) const SLOW_AFTER: Duration = Duration::from_secs(10);
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(15);
 
-/// Why the Web surface host cannot show content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[prop(tag = "kind")]
-pub enum WebHostFailure {
-    /// Development build started without a launch configuration.
-    OriginMissing,
-    /// Installed app without its bundled Web app.
-    BundleMissing,
-    /// The Web app could not be loaded.
-    Unreachable,
-    /// The WebKit content process crashed repeatedly.
-    Crashed,
-}
-
 impl WebHostFailure {
     /// Whether loading again can succeed without changing the installation.
     fn is_recoverable(self) -> bool {
         matches!(self, Self::Unreachable | Self::Crashed)
     }
-}
-
-/// What the Web surface host is doing.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[prop(tag = "kind")]
-pub enum WebHostPhase {
-    /// No Web surface was requested yet.
-    #[default]
-    Dormant,
-    Loading {
-        slow: bool,
-    },
-    Ready,
-    Failed {
-        reason: WebHostFailure,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

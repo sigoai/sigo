@@ -4,13 +4,13 @@
 //! has at most one card, for its newest Explainer. The card goes when the person opens it, puts it
 //! off, or types in that terminal.
 
-use crate::binding_id::JsId;
-use sigo_types::id::{EnvironmentId, ExplainerId, PaneId};
+pub use crate::bindings::explainer_ready::snapshot::{
+    ExplainerReadyCardVm, ExplainerReadySnapshot,
+};
+use sigo_types::id::{EnvironmentId, PaneId};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::ReadyExplainer;
 use sigo_service_client::ServiceClient;
 use sigo_terminal_client::TerminalAddress;
@@ -30,27 +30,6 @@ const MAX_CARDS: usize = 16;
 
 /// Output can move the cursor in every frame; a card follows it at most this often.
 const CURSOR_LINE_INTERVAL: Duration = Duration::from_millis(100);
-
-/// One card, as TSX reads it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct ExplainerReadyCardVm {
-    pub pane_id: JsId<PaneId>,
-    pub explainer_id: JsId<ExplainerId>,
-    pub title: String,
-    /// `data:` URL of the picture, or empty while there is none.
-    pub thumbnail: String,
-    /// The line with the cursor, in points from the top of the pane. The card stays off it.
-    pub cursor_top: u32,
-    pub cursor_bottom: u32,
-}
-
-/// The cards whose terminal is on a pane now.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct ExplainerReadySnapshot {
-    pub cards: Vec<ExplainerReadyCardVm>,
-}
 
 /// What a card needs from the pane that shows its terminal.
 struct PaneFeed {
