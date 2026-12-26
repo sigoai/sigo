@@ -192,7 +192,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
 
     let mut scene = empty_layout_scene("core-local", vec![main_space, wt_space, home_space]);
     scene.repositories.insert(
-        String::from("sp-main"),
+        "sp-main".parse().unwrap(),
         SpaceRepositoryInfo {
             common_dir: String::from("/Users/dev/sigo/.git"),
             branch: Some(String::from("main")),
@@ -209,7 +209,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
         },
     );
     scene.repositories.insert(
-        String::from("sp-wt"),
+        "sp-wt".parse().unwrap(),
         SpaceRepositoryInfo {
             common_dir: String::from("/Users/dev/sigo/.git"),
             branch: Some(String::from("feat/ui")),
@@ -248,7 +248,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
                     machine: Some(ProjectedMachineTargetInfo {
                         id: String::from("mach-gpu").parse().unwrap(),
                         name: String::from("gpu-box"),
-                        source_core_id: Some(String::from("core-gpu")),
+                        source_core_id: Some("core-gpu".parse().unwrap()),
                         state: String::from("connected"),
                         raw_state: None,
                         freshness: Some(DirectoryFreshnessKind::Fresh),
@@ -293,9 +293,12 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
     assert!(mac.spaces[0].is_default_branch);
 
     // Linked worktree nested directly under `sp-main`, non-default branch `feat/ui` behind 3.
-    assert_eq!(mac.spaces[1].space_id, "sp-wt");
+    assert_eq!(mac.spaces[1].space_id.as_str(), "sp-wt");
     assert!(mac.spaces[1].nested);
-    assert_eq!(mac.spaces[1].parent_space_id.as_deref(), Some("sp-main"));
+    assert_eq!(
+        mac.spaces[1].parent_space_id.as_ref().map(AsRef::as_ref),
+        Some("sp-main")
+    );
     assert_eq!(mac.spaces[1].branch.as_deref(), Some("feat/ui"));
     assert!(!mac.spaces[1].is_default_branch);
     assert_eq!(mac.spaces[1].behind, Some(3));
@@ -312,7 +315,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
 
     // Opening the Remote machine lists its Spaces after those of the Computer itself.
     assert!(mac.spaces.iter().all(|space| !space.is_remote_machine));
-    scene.core_id = String::from("core-gpu");
+    scene.core_id = "core-gpu".parse().unwrap();
     projection.set_active_scene(&"env-mac".parse().unwrap(), scene);
     let spaces_slice = projection.sidebar_spaces();
     let machines: Vec<Option<&str>> = spaces_slice.computers[0]
@@ -449,10 +452,21 @@ fn a_target_layout_never_replaces_the_spaces_of_another_target() {
         listed_spaces(&projection),
         ["mac/space", "gpu/space*", "vps/api"]
     );
-    assert_eq!(projection.sidebar_spaces().active_core_id, "gpu");
+    assert_eq!(
+        projection
+            .sidebar_spaces()
+            .active_core_id
+            .as_ref()
+            .unwrap()
+            .as_str(),
+        "gpu"
+    );
     let tabs = projection.tab_bar();
     assert_eq!(
-        (tabs.core_id.as_str(), tabs.space_id.as_str()),
+        (
+            tabs.core_id.as_ref().map_or("", AsRef::as_ref),
+            tabs.space_id.as_ref().map_or("", AsRef::as_ref)
+        ),
         ("gpu", "space")
     );
 
@@ -465,7 +479,15 @@ fn a_target_layout_never_replaces_the_spaces_of_another_target() {
         listed_spaces(&projection),
         ["mac/space", "gpu/space", "gpu/train", "vps/api*"]
     );
-    assert_eq!(projection.window_chrome().active_environment_id, "env-vps");
+    assert_eq!(
+        projection
+            .window_chrome()
+            .active_environment_id
+            .as_ref()
+            .unwrap()
+            .as_str(),
+        "env-vps"
+    );
 }
 
 #[test]
@@ -492,7 +514,7 @@ fn an_offline_target_keeps_its_last_known_spaces() {
     projection.set_core_layout(&"env-mac".parse().unwrap(), &core_layout("gpu", &["train"]));
     assert_eq!(
         projection.reachable_cores(&"env-mac".parse().unwrap()),
-        ["gpu", "idle", "mac"].map(String::from).into()
+        ["gpu", "idle", "mac"].map(|id| id.parse().unwrap()).into()
     );
 
     let status = |machines| EnvironmentStreamEvent::StatusUpdate {
@@ -513,7 +535,7 @@ fn an_offline_target_keeps_its_last_known_spaces() {
     assert_eq!(listed_spaces(&projection), ["mac/sigo", "gpu/train-"]);
     assert_eq!(
         projection.reachable_cores(&"env-mac".parse().unwrap()),
-        ["idle", "mac"].map(String::from).into()
+        ["idle", "mac"].map(|id| id.parse().unwrap()).into()
     );
     let machines: Vec<_> = projection.sidebar_spaces().computers[0]
         .remote_machines
@@ -523,8 +545,8 @@ fn an_offline_target_keeps_its_last_known_spaces() {
     assert_eq!(
         machines,
         [
-            (String::from("gpu"), false, 1),
-            (String::from("idle"), true, 0)
+            (sigo_types::id::CoreId::from_static("gpu"), false, 1),
+            (sigo_types::id::CoreId::from_static("idle"), true, 0)
         ]
     );
 
@@ -571,7 +593,7 @@ fn agent_state_strictly_from_inbox() {
         ],
     };
     let mut scene = empty_layout_scene("core-1", vec![space]);
-    scene.zoomed_pane_id = Some(String::from("pane-agent"));
+    scene.zoomed_pane_id = Some("pane-agent".parse().unwrap());
     projection.set_active_scene(&"env-1".parse().unwrap(), scene);
 
     // Daemon catalog reports `live` and `finished` ONLY; neither may fabricate an `AgentState`.
@@ -765,7 +787,7 @@ fn tab(id: &str, name: Option<&str>, panes: Vec<PaneNode>) -> TabModel {
         id: id.parse().unwrap(),
         name: name.map(str::to_owned),
         root: SplitNode::Split {
-            id: format!("split-{id}"),
+            id: format!("split-{id}").parse().unwrap(),
             axis: sigo_layout_client::SplitAxis::Row,
             title: None,
             children: panes.into_iter().map(SplitNode::Pane).collect(),
@@ -872,8 +894,8 @@ fn set_agent_states(projection: &WorkbenchProjection, states: &[(&str, &str, boo
 #[test]
 fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
     let bar = projection_with_tabs().tab_bar();
-    assert_eq!(bar.environment_id, "env-1");
-    assert_eq!(bar.space_id, "sp-1");
+    assert_eq!(bar.environment_id.as_ref().unwrap().as_str(), "env-1");
+    assert_eq!(bar.space_id.as_ref().unwrap().as_str(), "sp-1");
     assert_eq!(bar.space_name, "Sigo");
 
     let [mixed, named, file] = bar.tabs.as_slice() else {
@@ -884,7 +906,10 @@ fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
     assert_eq!(mixed.explicit_name, None);
     assert_eq!(mixed.program_key.as_deref(), Some("claude"));
     assert!(mixed.is_agent && mixed.active && mixed.available);
-    assert_eq!(mixed.terminal_ids, ["term-a", "term-shell", "term-b"]);
+    assert_eq!(
+        mixed.terminal_ids,
+        ["term-a", "term-shell", "term-b"].map(sigo_types::id::TerminalId::from_static)
+    );
     // Without an Inbox entry there is no state, whatever the terminal catalog says.
     assert_eq!(mixed.agent_state, None);
 
@@ -897,7 +922,7 @@ fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
     assert_eq!(file.explicit_name, None);
     assert_eq!(file.program_key, None);
     assert!(file.available);
-    assert_eq!(file.terminal_ids, Vec::<String>::new());
+    assert!(file.terminal_ids.is_empty());
 }
 
 #[test]
@@ -907,7 +932,7 @@ fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
         let row = spaces.computers[0].spaces[0]
             .terminals
             .iter()
-            .find(|row| row.terminal_id == terminal)
+            .find(|row| row.terminal_id.as_str() == terminal)
             .unwrap();
         (row.given_name.as_deref(), row.title.as_str())
     };
@@ -922,7 +947,7 @@ fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
         let item = palette
             .terminals
             .iter()
-            .find(|item| item.terminal_id == terminal);
+            .find(|item| item.terminal_id.as_str() == terminal);
         item.map(|item| item.title.as_str())
     };
     assert_eq!(title("term-b"), Some("Tests"));
@@ -1092,7 +1117,10 @@ fn tab_bar_without_a_space_or_tabs_and_on_an_offline_computer() {
     );
     let bar = projection.tab_bar();
     assert_eq!(
-        (bar.space_id.as_str(), bar.space_name.as_str()),
+        (
+            bar.space_id.as_ref().map_or("", AsRef::as_ref),
+            bar.space_name.as_str()
+        ),
         ("sp-1", "Sigo")
     );
     assert_eq!(bar.tabs, Vec::new());
@@ -1102,8 +1130,14 @@ fn tab_bar_without_a_space_or_tabs_and_on_an_offline_computer() {
         empty_layout_scene("core-1", Vec::new()),
     );
     let bar = projection.tab_bar();
-    assert_eq!(bar.environment_id, "env-1");
-    assert_eq!((bar.space_id.as_str(), bar.space_name.as_str()), ("", ""));
+    assert_eq!(bar.environment_id.as_ref().unwrap().as_str(), "env-1");
+    assert_eq!(
+        (
+            bar.space_id.as_ref().map_or("", AsRef::as_ref),
+            bar.space_name.as_str()
+        ),
+        ("", "")
+    );
     assert_eq!(bar.tabs, Vec::new());
 }
 
@@ -1133,7 +1167,10 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     // Both online computers are in subscription scope.
     assert_eq!(
         projection.inbox_subscription_targets(),
-        vec![String::from("env-local"), String::from("env-remote")]
+        vec![
+            sigo_types::id::EnvironmentId::from_static("env-local"),
+            sigo_types::id::EnvironmentId::from_static("env-remote")
+        ]
     );
 
     // Local Inbox: Pinned, Needs you (parent + child helper), Done, Snoozed + Approval.
@@ -1184,8 +1221,8 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
         "Helper subagent",
         310,
     );
-    child.parent_core_id = Some(String::from("core-l"));
-    child.parent_terminal_id = Some(String::from("t-parent"));
+    child.parent_core_id = Some("core-l".parse().unwrap());
+    child.parent_terminal_id = Some("t-parent".parse().unwrap());
 
     let done = make_inbox_entry(
         "env-local",
@@ -1212,9 +1249,9 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
         id: String::from("appr-1").parse().unwrap(),
         origin: String::from("explainer"),
         agent: String::from("claude"),
-        environment_id: String::from("env-local").parse().unwrap(),
-        core_id: String::from("core-l").parse().unwrap(),
-        terminal_id: String::from("t-parent").parse().unwrap(),
+        environment_id: Some(String::from("env-local").parse().unwrap()),
+        core_id: Some(String::from("core-l").parse().unwrap()),
+        terminal_id: Some(String::from("t-parent").parse().unwrap()),
         action: String::from("publish"),
         target: String::from("docs/arch"),
         created_at: 350,
@@ -1292,7 +1329,7 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     // Only online `env-local` remains an active stream subscription target.
     assert_eq!(
         projection.inbox_subscription_targets(),
-        vec![String::from("env-local")]
+        vec![sigo_types::id::EnvironmentId::from_static("env-local")]
     );
 
     let inbox = projection.sidebar_inbox();
@@ -1335,7 +1372,7 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
         Some("Run cargo test?")
     );
     assert_eq!(inbox.approvals.len(), 1);
-    assert_eq!(inbox.approvals[0].id, "appr-1");
+    assert_eq!(inbox.approvals[0].id.as_str(), "appr-1");
     assert_eq!(
         inbox.approvals[0]
             .explainer
@@ -1385,7 +1422,7 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
         }],
     };
     let mut scene = empty_layout_scene("core-1", vec![space]);
-    scene.visible_pane_ids = vec![String::from("pane-term"), String::from("pane-file")];
+    scene.visible_pane_ids = vec!["pane-term".parse().unwrap(), "pane-file".parse().unwrap()];
     projection.set_active_scene(&"env-1".parse().unwrap(), scene.clone());
     projection.set_directory(
         &"env-1".parse().unwrap(),
@@ -1473,7 +1510,7 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
         Some("/Users/dev/sigo/README.md")
     );
     assert_eq!(file_pane.title, "README.md");
-    assert_eq!(file_pane.core_id, "core-1");
+    assert_eq!(file_pane.core_id.as_ref().unwrap().as_str(), "core-1");
     assert!(file_pane.visible);
     scene.visible_pane_ids.clear();
     projection.set_active_scene(&"env-1".parse().unwrap(), scene);
@@ -1520,7 +1557,10 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
 
     // Flush at +32ms: cwd and progress flush, title still pending until +50ms.
     let flushed_frame = projection.flush_coalesced(1000 + FRAME_COALESCE_INTERVAL_MS * 2);
-    assert_eq!(flushed_frame, vec![String::from("pane-term")]);
+    assert_eq!(
+        flushed_frame,
+        vec![sigo_types::id::PaneId::from_static("pane-term")]
+    );
     let mid = projection.pane_chrome(&"pane-term".parse().unwrap());
     assert_eq!(mid.title, "t0");
     assert_eq!(mid.cwd.as_deref(), Some("/srv/b"));
@@ -1528,7 +1568,10 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
 
     // Flush at +50ms: title flushes to latest `"t2"`.
     let flushed_title = projection.flush_coalesced(1000 + TITLE_COALESCE_INTERVAL_MS);
-    assert_eq!(flushed_title, vec![String::from("pane-term")]);
+    assert_eq!(
+        flushed_title,
+        vec![sigo_types::id::PaneId::from_static("pane-term")]
+    );
     assert_eq!(
         projection.pane_chrome(&"pane-term".parse().unwrap()).title,
         "t2"
@@ -1863,7 +1906,7 @@ fn bot_task(
 ) -> BotInboxEntryInfo {
     BotInboxEntryInfo {
         kind: String::from("bot_task"),
-        environment_id: String::from("env-local").parse().unwrap(),
+        environment_id: Some("env-local".parse().unwrap()),
         bot_id: bot_id.parse().unwrap(),
         bot_name: format!("Bot {bot_id}"),
         bot_avatar: BotAvatarInfo { seed: 7, tone: 3 },
@@ -1873,7 +1916,9 @@ fn bot_task(
         inbox_group: group.to_owned(),
         unread: true,
         since,
-        ..BotInboxEntryInfo::default()
+        task_number: 0,
+        updated_at: 0,
+        waiting_reason: None,
     }
 }
 
@@ -2014,7 +2059,7 @@ fn a_computer_without_agent_status_hides_no_other_rows() {
     assert_eq!(inbox.entries.len(), 2);
     assert_eq!(inbox.groups.len(), 2);
     assert!(inbox.has_fallback);
-    assert_eq!(inbox.fallback[0].terminal_id, "t-shell");
+    assert_eq!(inbox.fallback[0].terminal_id.as_str(), "t-shell");
 }
 
 #[test]
@@ -2056,7 +2101,7 @@ fn palette_bot_task_row_carries_its_bot_target() {
 #[test]
 fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
     let core = |core_id: &str, name: &str| ProjectedCoreDirectoryInfo {
-        core_id: String::from(core_id),
+        core_id: core_id.parse().unwrap(),
         name: String::from(name),
         machine: None,
         freshness: DirectoryFreshnessKind::Fresh,
@@ -2107,7 +2152,12 @@ fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
             },
         );
         assert_eq!(
-            projection.pane_chrome(&"pane".parse().unwrap()).core_id,
+            projection
+                .pane_chrome(&"pane".parse().unwrap())
+                .core_id
+                .as_ref()
+                .unwrap()
+                .as_str(),
             scene_core
         );
         // The palette closes and renames by pane, so only that core's terminal may name it.
@@ -2118,9 +2168,9 @@ fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
             .map(|terminal| (terminal.core_id, terminal.pane_id, terminal.space_id))
             .collect();
         for (core_id, pane_id, space_id) in placed {
-            let here = core_id == scene_core;
-            assert_eq!(pane_id.as_deref(), here.then_some("pane"));
-            assert_eq!(space_id.as_deref(), here.then_some("sp-1"));
+            let here = core_id.as_str() == scene_core;
+            assert_eq!(pane_id.as_ref().map(AsRef::as_ref), here.then_some("pane"));
+            assert_eq!(space_id.as_ref().map(AsRef::as_ref), here.then_some("sp-1"));
         }
     }
 }
@@ -2134,9 +2184,9 @@ fn approval(
         id: id.parse().unwrap(),
         origin: String::from("MacBook Pro"),
         agent: String::from("claude-code"),
-        environment_id: environment_id.parse().unwrap(),
-        core_id: String::from("core").parse().unwrap(),
-        terminal_id: String::from("t1").parse().unwrap(),
+        environment_id: Some(environment_id.parse().unwrap()),
+        core_id: Some(String::from("core").parse().unwrap()),
+        terminal_id: Some(String::from("t1").parse().unwrap()),
         action: String::from("Delete workspace"),
         target: String::from("payments"),
         created_at: 1_000,
@@ -2176,7 +2226,7 @@ fn only_pending_approvals_need_you_also_without_agents() {
     // Two requests of one agent are one row; one from outside a terminal is another.
     let second = approval("env-local", "second", OperationApprovalStateKind::Pending);
     let outside = OperationApprovalInfo {
-        terminal_id: String::new(),
+        terminal_id: None,
         ..approval("env-local", "outside", OperationApprovalStateKind::Pending)
     };
     projection.set_inbox_snapshot(
@@ -2231,7 +2281,7 @@ fn a_request_expires_without_its_host_but_a_connected_computer_keeps_its_own_clo
             .approvals
             .into_iter()
             .filter(|one| one.state == "pending")
-            .map(|one| one.id)
+            .map(|one| one.id.into_inner())
             .collect();
         assert_eq!(inbox.needs_you_count as usize, pending.len());
         pending

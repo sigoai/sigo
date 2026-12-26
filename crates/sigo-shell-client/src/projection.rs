@@ -4,6 +4,10 @@
 //! Service computer metadata, and publishes 7 fine-grained `PartialEq` view-model slices with
 //! zero-notification deduplication on unchanged slices.
 
+mod time;
+
+pub use time::parse_last_seen_at_ms;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -140,79 +144,6 @@ pub struct PaneRuntimeInput {
     pub machine_name: Option<String>,
     pub exited: bool,
     pub exit_code: Option<i32>,
-}
-
-/// Parses `AccountEnvironment.last_seen_at` (which Service may serialize as Unix milliseconds
-/// integer, numeric string, or ISO-8601 string) into Unix milliseconds when representable.
-#[must_use]
-pub fn parse_last_seen_at_ms(value: Option<&serde_json::Value>) -> Option<i64> {
-    let val = value?;
-    if let Some(n) = val.as_i64() {
-        return Some(n);
-    }
-    if let Some(n) = val.as_u64() {
-        return i64::try_from(n).ok();
-    }
-    if let Some(s) = val.as_str() {
-        let trimmed = s.trim();
-        if let Ok(parsed) = trimmed.parse::<i64>() {
-            return Some(parsed);
-        }
-        return parse_iso8601_utc_ms(trimmed);
-    }
-    None
-}
-
-/// Minimal dependency-free RFC-3339 UTC parser (`YYYY-MM-DDTHH:MM:SS[.sss]Z`) returning Unix ms.
-fn parse_iso8601_utc_ms(raw: &str) -> Option<i64> {
-    let stripped = raw.strip_suffix('Z')?;
-    let (date_part, time_part) = stripped.split_once('T')?;
-    let mut date_iter = date_part.split('-');
-    let year: i64 = date_iter.next()?.parse().ok()?;
-    let month: u32 = date_iter.next()?.parse().ok()?;
-    let day: u32 = date_iter.next()?.parse().ok()?;
-    if date_iter.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-
-    let (hms, frac) = match time_part.split_once('.') {
-        Some((h, f)) => (h, Some(f)),
-        None => (time_part, None),
-    };
-    let mut time_iter = hms.split(':');
-    let hour: i64 = time_iter.next()?.parse().ok()?;
-    let minute: i64 = time_iter.next()?.parse().ok()?;
-    let second: i64 = time_iter.next()?.parse().ok()?;
-    if time_iter.next().is_some()
-        || !(0..=23).contains(&hour)
-        || !(0..=59).contains(&minute)
-        || !(0..=60).contains(&second)
-    {
-        return None;
-    }
-
-    let millis: i64 = match frac {
-        None | Some("") => 0,
-        Some(f) => {
-            let digits: String = f.chars().take(3).collect();
-            let mut val: i64 = digits.parse().ok()?;
-            for _ in digits.len()..3 {
-                val *= 10;
-            }
-            val
-        }
-    };
-
-    // Howard Hinnant's civil-from-days inverse algorithm for days since 1970-01-01.
-    let adjusted_year = if month <= 2 { year - 1 } else { year };
-    let era = adjusted_year.div_euclid(400);
-    let yoe = adjusted_year - era * 400;
-    let m_adj = i64::from(if month > 2 { month - 3 } else { month + 9 });
-    let doy = (153 * m_adj + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second;
-    secs.checked_mul(1_000)?.checked_add(millis)
 }
 
 /// The part of a layout that lists Spaces, for one core.
@@ -1138,9 +1069,9 @@ impl WorkbenchProjection {
         {
             let mut state = self.lock_state();
             state.active_environment_id = Some(environment_id.clone());
-            state.active_space_id = scene.active_space_id.clone();
-            state.active_tab_id = scene.active_tab_id.clone();
-            state.active_pane_id = scene.focused_pane_id.clone();
+            state.active_space_id.clone_from(&scene.active_space_id);
+            state.active_tab_id.clone_from(&scene.active_tab_id);
+            state.active_pane_id.clone_from(&scene.focused_pane_id);
             ensure_computer_record(&mut state, environment_id, environment_id.as_str())
                 .layouts
                 .entry(scene.core_id.clone())
@@ -2421,18 +2352,13 @@ fn project_sidebar_bots(
 mod bots_projection_tests {
     use super::*;
     use crate::slices::{BotTaskTarget, InboxEntrySlice, InboxTarget};
-    use sigo_environment_client::BotAvatarInfo;
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
-        BotSummaryInfo {
-            id: id.parse().unwrap(),
-            environment_id: Some("env-local".parse().unwrap()),
-            name: name.into(),
-            avatar: BotAvatarInfo { seed: 2, tone: 3 },
-            runtime: runtime.into(),
-            status: status.into(),
-            ..Default::default()
-        }
+        serde_json::from_value(serde_json::json!({
+            "id": id, "environmentId": "env-local", "name": name,
+            "avatar": {"seed": 2, "tone": 3}, "runtime": runtime, "status": status
+        }))
+        .unwrap()
     }
 
     #[test]
@@ -2459,19 +2385,15 @@ mod bots_projection_tests {
         proj.set_computer_bots(&"env-local".parse().unwrap(), vec![iris, paused, quota]);
         proj.set_computer_bot_inbox(
             &"env-local".parse().unwrap(),
-            vec![BotInboxEntryInfo {
-                kind: "bot_task".into(),
-                environment_id: Some("env-local".parse().unwrap()),
-                bot_id: "bot-1".parse().unwrap(),
-                bot_name: "Iris".into(),
-                task_id: "task-43".parse().unwrap(),
-                task_number: 43,
-                title: "Guardrail awaiting approval".into(),
-                status: "waiting_for_you".into(),
-                inbox_group: "needs_you".into(),
-                unread: true,
-                ..Default::default()
-            }],
+            vec![
+                serde_json::from_value(serde_json::json!({
+                    "kind": "bot_task", "environmentId": "env-local", "botId": "bot-1",
+                    "botName": "Iris", "taskId": "task-43", "taskNumber": 43,
+                    "title": "Guardrail awaiting approval", "status": "waiting_for_you",
+                    "inboxGroup": "needs_you", "unread": true
+                }))
+                .unwrap(),
+            ],
         );
         proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
             workspace_id: "ws-1".parse().unwrap(),
