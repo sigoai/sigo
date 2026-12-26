@@ -83,8 +83,9 @@ impl ComputersManager {
             account: account.clone(),
             workbench,
         });
+        let trust = account.clone();
         let relay = Arc::new(DesktopRelay::new(
-            Arc::new(account.clone()),
+            Arc::new(account),
             resolve_device_label_name(),
         ));
         let client = client::ComputersManager::new(
@@ -94,7 +95,7 @@ impl ComputersManager {
             relay,
             agent_mode_allowed(),
         );
-        account.bind_device_trust(Arc::new(sign_out_trust::DesktopTrust(
+        trust.bind_device_trust(Arc::new(sign_out_trust::DesktopTrust(
             client.sign_out_trust(),
         )));
         let mut updates = client.subscribe();
@@ -218,15 +219,15 @@ impl ComputersManager {
     }
 
     pub async fn pause_window_work(&self) {
-        self.client.pause_window_work().await
+        self.client.pause_window_work().await;
     }
 
     pub async fn resume_window_work(&self) {
-        self.client.resume_window_work().await
+        self.client.resume_window_work().await;
     }
 
     pub async fn shutdown_async(&self) {
-        self.client.shutdown_async().await
+        self.client.shutdown_async().await;
     }
 
     pub async fn link_local_daemon_if_available(&self) -> Result<bool, ShellError> {
