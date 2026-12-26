@@ -1,0 +1,189 @@
+//! The directory a dispatched agent works in. There is no fallback: a directory that cannot be used
+//! is a failed start that says what to do, and nothing in the owner's checkout changes.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
+use tokio::sync::watch;
+
+use crate::attempt_machine::{AttemptId, WorkDirectory};
+use crate::tasks::worktrees::sanitize_path_segment;
+
+/// Apart from `bot-worktrees`, which is deleted together with its Bot.
+const WORKTREES_FOLDER: &str = "attempt-worktrees";
+const GIT_READ_TIMEOUT: Duration = Duration::from_secs(15);
+/// A large repository takes minutes to check out.
+const GIT_ADD_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_GIT_OUTPUT_BYTES: usize = 64 * 1024;
+const MAX_GIT_WORDS_CHARS: usize = 300;
+
+/// Prepares `directory` for `attempt`. The error tells the owner the reason and the next step.
+pub(super) async fn prepare(
+    state_dir: &Path,
+    attempt: &AttemptId,
+    directory: &WorkDirectory,
+) -> Result<PathBuf, String> {
+    match directory {
+        WorkDirectory::Named(path) => usable(path),
+        WorkDirectory::NewWorktree { repository } => {
+            add_worktree(state_dir, attempt, &usable(repository)?).await
+        }
+    }
+}
+
+/// The real path of a directory the owner chose.
+fn usable(path: &Path) -> Result<PathBuf, String> {
+    let shown = path.display();
+    if !path.is_absolute() {
+        return Err(format!(
+            "{shown} is not a full path. Name the directory from the root, then start the Task again."
+        ));
+    }
+    let real = fs::canonicalize(path)
+        .ok()
+        .filter(|real| real.is_dir())
+        .ok_or_else(|| {
+            format!(
+                "There is no directory at {shown}. Name one that exists, then start the Task again."
+            )
+        })?;
+    not_home(real)
+}
+
+fn not_home(directory: PathBuf) -> Result<PathBuf, String> {
+    let home = std::env::var_os("HOME").and_then(|home| fs::canonicalize(home).ok());
+    if home.as_ref() == Some(&directory) {
+        return Err(
+            "Sigo does not start an agent in your home directory. Name the repository or the \
+             folder of the project, then start the Task again."
+                .to_owned(),
+        );
+    }
+    Ok(directory)
+}
+
+async fn add_worktree(
+    state_dir: &Path,
+    attempt: &AttemptId,
+    repository: &Path,
+) -> Result<PathBuf, String> {
+    let shown = repository.display();
+    let root = rev_parse(repository, "--show-toplevel")
+        .await
+        .ok_or_else(|| {
+            format!(
+                "{shown} is not in a Git repository, so Sigo cannot make a Worktree for the agent. \
+             Choose a repository, or name this directory as the place to work in."
+            )
+        })?;
+    let root = not_home(PathBuf::from(root))?;
+    if rev_parse(&root, "HEAD").await.is_none() {
+        return Err(format!(
+            "{} has no commits yet, so Sigo cannot make a Worktree of it. Make a first commit, \
+             then start the Task again.",
+            root.display()
+        ));
+    }
+    let folder = new_folder(state_dir, attempt).map_err(|error| {
+        format!(
+            "Sigo could not make a folder for the Worktree: {error}. Free some disk space or fix \
+             the permissions of {}, then start the Task again.",
+            state_dir.display()
+        )
+    })?;
+    // The last part names the project wherever the terminal is shown.
+    let worktree = folder.join(root.file_name().unwrap_or("worktree".as_ref()));
+    let Some(path) = worktree.to_str() else {
+        return Err(format!(
+            "The path {} is not valid UTF-8.",
+            worktree.display()
+        ));
+    };
+    let outcome = run_worktree_git(
+        &["add", "--detach", path, "HEAD"],
+        &root,
+        None,
+        GIT_ADD_TIMEOUT,
+    )
+    .await;
+    let said = match outcome {
+        GitRunOutcome::Success { .. } => return Ok(worktree),
+        GitRunOutcome::Failed { stderr, .. } => git_words(&stderr),
+        GitRunOutcome::Timeout => "it took longer than five minutes".to_owned(),
+        GitRunOutcome::MaxBufferExceeded | GitRunOutcome::Cancelled => "it was stopped".to_owned(),
+        GitRunOutcome::SpawnFailed => "Git could not be started".to_owned(),
+    };
+    // What a stopped `git worktree add` leaves is in this new folder and in Git's own list.
+    run_worktree_git(&["remove", "--force", path], &root, None, GIT_READ_TIMEOUT).await;
+    if let Err(error) = fs::remove_dir_all(&folder) {
+        tracing::warn!(%error, folder = %folder.display(), "A failed Worktree is left");
+    }
+    Err(format!(
+        "Sigo could not make a Worktree of {}: {said}. Nothing in your checkout changed. Run `git \
+         worktree add --detach <new folder>` there to see the problem, fix it, then start the Task \
+         again.",
+        root.display()
+    ))
+}
+
+/// A folder that did not exist before. An earlier one of the same Attempt is left alone.
+fn new_folder(state_dir: &Path, attempt: &AttemptId) -> std::io::Result<PathBuf> {
+    let parent = state_dir.join(WORKTREES_FOLDER);
+    sigo_store::ensure_private_dir(&parent).map_err(std::io::Error::other)?;
+    let name = sanitize_path_segment(attempt.as_str());
+    let mut number = 1;
+    loop {
+        let folder = if number == 1 {
+            parent.join(&name)
+        } else {
+            parent.join(format!("{name}-{number}"))
+        };
+        match fs::create_dir(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => number += 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+async fn rev_parse(cwd: &Path, what: &str) -> Option<String> {
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let args: &[&str] = if what.starts_with('-') {
+        &["rev-parse", what]
+    } else {
+        &["rev-parse", "--verify", what]
+    };
+    match run_readonly_git_full(
+        args,
+        cwd,
+        None,
+        MAX_GIT_OUTPUT_BYTES,
+        GIT_READ_TIMEOUT,
+        &mut cancel,
+    )
+    .await
+    {
+        GitRunOutcome::Success { stdout, .. } => String::from_utf8(stdout)
+            .ok()
+            .map(|out| out.trim_end_matches('\n').to_owned())
+            .filter(|out| !out.is_empty()),
+        _ => None,
+    }
+}
+
+/// What Git gave as the reason, without its progress lines.
+fn git_words(stderr: &[u8]) -> String {
+    let said = String::from_utf8_lossy(stderr);
+    let reason = said
+        .lines()
+        .find(|line| line.starts_with("fatal:") || line.starts_with("error:"))
+        .or_else(|| said.lines().find(|line| !line.trim().is_empty()))
+        .unwrap_or("Git gave no reason");
+    reason
+        .trim_end_matches('.')
+        .chars()
+        .take(MAX_GIT_WORDS_CHARS)
+        .collect()
+}

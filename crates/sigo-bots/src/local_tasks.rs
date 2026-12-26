@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, CancelLocalTaskRequest, DeliveryReviewState, EditLocalTaskRequest,
-    LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    OpenTaskDecision, RequestDeliveryChangesRequest, TaskAttempt, TaskAttemptState,
-    TaskDeliveryRevision, open_task_decision::Decision,
+    AcceptDeliveryRequest, AttemptReportOutcome, CancelLocalTaskRequest, DeliveryReviewState,
+    EditLocalTaskRequest, LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse,
+    LocalTask, LocalTaskState, OpenTaskDecision, ReportAttemptRequest,
+    RequestDeliveryChangesRequest, TaskAttempt, TaskAttemptState, TaskDeliveryRevision,
+    open_task_decision::Decision,
 };
 use sigo_rpc::Trailer;
 use sigo_store::{SqliteStore, StoreError};
@@ -18,6 +19,7 @@ use sigo_tasks::{
 };
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId};
+use sigo_types::report_command::ReportOutcome;
 use sigo_types::time::Clock;
 use uuid::Uuid;
 
@@ -30,6 +32,7 @@ use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
 use crate::bots_service::invalid_request;
 
 const MAX_FEEDBACK_CHARS: usize = 20_000;
+const MAX_REPORT_SUMMARY_CHARS: usize = 8_000;
 const MAX_OPERATION_ID_CHARS: usize = 128;
 
 /// The Local Tasks of this computer with the Attempts on them.
@@ -124,16 +127,60 @@ impl LocalTaskWork {
         )
     }
 
-    /// Deletes a Bot together with its Local Tasks, which nothing else shows or works.
+    /// Ends the work on every Task of a Bot. Returns the Tasks, whose terminals still have to be
+    /// stopped.
+    pub(crate) fn end_work_of(&self, bot: &BotId) -> Result<Vec<TaskId>, Trailer> {
+        let bot = bot.clone();
+        self.attempts
+            .transaction(move |attempts, tx, now_ms| {
+                let tasks = Attempts::tasks_of(tx, &bot)?;
+                for task in &tasks {
+                    let (work, _) = attempts.read_in(tx, task)?;
+                    if work.outcome == TaskOutcome::Open {
+                        let event = EventId::new("bot-deleted");
+                        let cancel = AttemptInput::Owner(OwnerCommand::CancelTask);
+                        attempts.apply_in(tx, task, event, cancel, now_ms)?;
+                    }
+                }
+                Ok(tasks)
+            })
+            .map_err(trailer)
+    }
+
+    /// Deletes a Bot together with its Local Tasks, which nothing else shows or works. Refuses
+    /// while a terminal it started may still run, since only the rows deleted here know of it.
     pub(crate) fn delete_bot(&self, bot: &BotId) -> Result<bool, Trailer> {
         let (tasks, bot) = (self.tasks, bot.clone());
         self.attempts
-            .transaction(move |_, tx, _| {
+            .transaction(move |attempts, tx, _| {
                 for task in Attempts::tasks_of(tx, &bot)? {
+                    if attempts.has_bot_terminal(tx, &task)? {
+                        return Err(AttemptsError::TerminalsLeft);
+                    }
                     tasks.delete(tx, &task).map_err(of_task)?;
                 }
                 Ok(crate::store::delete_bot_in(tx, bot.as_str())?)
             })
+            .map_err(trailer)
+    }
+
+    /// Ends an Attempt with what its agent says about it.
+    pub(crate) fn report(&self, request: &ReportAttemptRequest) -> Result<(), Trailer> {
+        let outcome = match request.outcome() {
+            AttemptReportOutcome::Done => ReportOutcome::Done,
+            AttemptReportOutcome::GaveUp => ReportOutcome::GaveUp,
+            AttemptReportOutcome::Unspecified => {
+                return Err(invalid_request("Say whether the work is done or given up."));
+            }
+        };
+        let summary = request.summary.trim();
+        if summary.is_empty() || summary.chars().count() > MAX_REPORT_SUMMARY_CHARS {
+            return Err(invalid_request(format!(
+                "Write a summary of 1 to {MAX_REPORT_SUMMARY_CHARS} characters."
+            )));
+        }
+        self.attempts
+            .report(&request.token, outcome, summary.to_owned())
             .map_err(trailer)
     }
 

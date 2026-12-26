@@ -93,6 +93,24 @@ CREATE TABLE bot_attempt_effects (
 );
 
 CREATE INDEX bot_attempt_effects_task_idx ON bot_attempt_effects (task_id, id);
+
+CREATE TABLE bot_attempt_launches (
+    attempt_id TEXT PRIMARY KEY REFERENCES bot_attempts(id) ON DELETE CASCADE,
+    core_id TEXT NOT NULL,
+    directory TEXT NOT NULL
+);
+
+CREATE TABLE bot_attempt_report_tokens (
+    attempt_id TEXT PRIMARY KEY REFERENCES bot_attempts(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE bot_delivery_evidence (
+    id TEXT PRIMARY KEY,
+    attempt_id TEXT NOT NULL UNIQUE REFERENCES bot_attempts(id) ON DELETE CASCADE,
+    summary TEXT NOT NULL,
+    captured_at INTEGER NOT NULL
+);
 ";
 
 /// Reads and writes the rows of one Task.

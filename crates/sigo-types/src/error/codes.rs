@@ -9,6 +9,8 @@ pub const AGENT_CHANGED: &str = "agent_changed";
 pub const AGENT_GONE: &str = "agent_gone";
 pub const APPROVAL_REQUIRED: &str = "approval_required";
 pub const APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
+pub const ATTEMPT_REPORT_CLOSED: &str = "attempt_report_closed";
+pub const ATTEMPT_REPORT_UNKNOWN: &str = "attempt_report_unknown";
 pub const AUTH_FAILED: &str = "auth_failed";
 pub const BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const BOT_NOT_FOUND: &str = "bot_not_found";
@@ -160,6 +162,8 @@ pub const ALL: &[&str] = &[
     AGENT_GONE,
     APPROVAL_REQUIRED,
     APPROVAL_UNAVAILABLE,
+    ATTEMPT_REPORT_CLOSED,
+    ATTEMPT_REPORT_UNKNOWN,
     AUTH_FAILED,
     BOT_CONVERSATION_VERSION_MISMATCH,
     BOT_NOT_FOUND,

@@ -286,6 +286,22 @@ pub(crate) fn runtime_launcher(home: &Path) -> PathBuf {
     runtime_store_dir(home).join("current").join("sigo")
 }
 
+/// The path of `executable` that still names a Sigo runtime after an update: a selected release is
+/// `<runtime store>/current/sigo`, whichever version that is by then.
+pub fn lasting_executable(executable: &Path) -> PathBuf {
+    let launcher = executable
+        .parent()
+        .and_then(Path::parent)
+        .filter(|versions| versions.ends_with("versions"))
+        .and_then(Path::parent)
+        .map(|store| store.join("current").join("sigo"))
+        .filter(|launcher| {
+            let real = fs::canonicalize(launcher).ok();
+            real.is_some() && real == fs::canonicalize(executable).ok()
+        });
+    launcher.unwrap_or_else(|| executable.to_path_buf())
+}
+
 /// Renders the macOS per-user LaunchAgent plist preserving Desktop attribution and exit classification.
 ///
 /// `ProcessType` is `Interactive` because terminal input and echo cross the daemon. Without it,
@@ -964,6 +980,24 @@ fn create_private_dir(path: &Path) -> Result<(), ServiceError> {
 #[cfg(test)]
 mod tests {
     use sigo_platform::service::FakeServiceManager;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_selected_release_is_named_by_the_path_that_updates_keep() {
+        let store = std::env::temp_dir().join(format!("sigo-lasting-{}", uuid::Uuid::new_v4()));
+        let release = |version: &str| store.join("versions").join(version).join("sigo");
+        for version in ["1.0.0", "1.1.0"] {
+            fs::create_dir_all(release(version).parent().unwrap()).unwrap();
+            fs::write(release(version), version).unwrap();
+        }
+        std::os::unix::fs::symlink("versions/1.1.0", store.join("current")).unwrap();
+        let selected = store.join("current").join("sigo");
+        assert_eq!(lasting_executable(&release("1.1.0")), selected);
+        // Not the selected one, and not a release at all.
+        assert_eq!(lasting_executable(&release("1.0.0")), release("1.0.0"));
+        assert_eq!(lasting_executable(&selected), selected);
+        fs::remove_dir_all(&store).unwrap();
+    }
 
     #[test]
     fn team_pinned_runtime_accepts_only_sigo_signed_by_that_team() {

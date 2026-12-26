@@ -296,6 +296,11 @@ pub(crate) enum Step {
     },
     /// Runs a shell command as the agent's Bash tool, such as the command that reports a result.
     Run(String),
+    /// Runs the report command from its first message, as `Run` does, with these words as the summary.
+    Report {
+        done: bool,
+        summary: String,
+    },
     /// Asks with `AskUserQuestion` and waits. Each option is a label and a description.
     Ask {
         question: String,
@@ -330,6 +335,20 @@ impl Step {
         Self::Run(command.to_owned())
     }
 
+    pub(crate) fn report_done(summary: &str) -> Self {
+        Self::Report {
+            done: true,
+            summary: summary.to_owned(),
+        }
+    }
+
+    pub(crate) fn report_gave_up(summary: &str) -> Self {
+        Self::Report {
+            done: false,
+            summary: summary.to_owned(),
+        }
+    }
+
     pub(crate) fn ask(question: &str, options: &[&str]) -> Self {
         Self::Ask {
             question: question.to_owned(),
@@ -354,6 +373,9 @@ impl Step {
                 json!({ "do": "edit", "path": path, "content": content })
             }
             Self::Run(command) => json!({ "do": "run", "command": command }),
+            Self::Report { done, summary } => {
+                json!({ "do": "report", "done": done, "summary": summary })
+            }
             Self::Ask { question, options } => {
                 let options: Vec<Value> = options
                     .iter()

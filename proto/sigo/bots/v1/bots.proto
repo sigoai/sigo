@@ -75,6 +75,11 @@ service BotsService {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
   }
+  // The agent working an Attempt says that it is done or gave up. The token in the request is the
+  // only proof of which Attempt it works, and it is accepted once.
+  rpc ReportAttempt(ReportAttemptRequest) returns (ReportAttemptResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 // Host daemon-owned Live Preview grant broker service (ADR-0081).
@@ -673,3 +678,18 @@ message CancelLocalTaskRequest {
 message CancelLocalTaskResponse {
   LocalTask task = 1;
 }
+
+enum AttemptReportOutcome {
+  ATTEMPT_REPORT_OUTCOME_UNSPECIFIED = 0;
+  ATTEMPT_REPORT_OUTCOME_DONE = 1;
+  ATTEMPT_REPORT_OUTCOME_GAVE_UP = 2;
+}
+
+message ReportAttemptRequest {
+  // From the requirements Sigo gave the agent.
+  string token = 1;
+  AttemptReportOutcome outcome = 2;
+  string summary = 3;
+}
+
+message ReportAttemptResponse {}

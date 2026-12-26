@@ -5,8 +5,13 @@
 //! transaction. Effects are carried out afterwards, so a crash at any point leaves either nothing or
 //! a stored effect that is handed out again.
 
+mod launcher;
 mod port;
+mod report;
+mod requirements;
 mod rows;
+mod runner;
+mod worktree;
 
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -20,13 +25,16 @@ use sigo_types::id::{BotId, TaskId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
 use thiserror::Error;
+use tokio::sync::watch;
 
+pub(crate) use self::launcher::{AttemptLauncher, LeavePending};
 pub use self::port::TaskPort;
 pub(crate) use self::rows::CREATE_ATTEMPTS;
 use self::rows::Rows;
+pub(crate) use self::runner::EffectRunner;
 use crate::attempt_machine::{
-    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, EventId, SystemEvent, TaskWork,
-    step_attempt,
+    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, EventId, SystemEvent,
+    TaskWork, TerminalHold, step_attempt,
 };
 
 /// Why an input was not applied. Nothing changed.
@@ -39,6 +47,18 @@ pub enum AttemptsError {
     /// Another Task's unfinished Attempt works in it.
     #[error("Another Task is being worked on in this terminal. Finish or cancel that work first.")]
     TerminalBusy,
+    #[error("Sigo has your report already. There is nothing more to do.")]
+    AlreadyReported,
+    #[error("Sigo does not wait for this report any more: the work was canceled or started again.")]
+    ReportTooLate,
+    #[error("Sigo does not know this token.")]
+    ReportUnknown,
+    /// A Bot cannot go while a terminal it started may still run.
+    #[error(
+        "A terminal this Bot started is still running, and Sigo cannot reach herdr-core to stop it. \
+         Start herdr-core, then delete the Bot again."
+    )]
+    TerminalsLeft,
     /// The place that keeps the Task refused.
     #[error("{}", .0.message)]
     Task(DomainError),
@@ -64,9 +84,15 @@ impl From<rusqlite::Error> for AttemptsError {
 
 impl IntoDomainError for AttemptsError {
     fn into_domain_error(self) -> DomainError {
+        let next = self.next_step();
         let (kind, code) = match self {
             Self::Task(error) => return error,
             Self::Store(error) => return error.into_domain_error(),
+            Self::AlreadyReported | Self::ReportTooLate => {
+                (ErrorKind::FailedPrecondition, codes::ATTEMPT_REPORT_CLOSED)
+            }
+            Self::ReportUnknown => (ErrorKind::NotFound, codes::ATTEMPT_REPORT_UNKNOWN),
+            Self::TerminalsLeft => (ErrorKind::Unavailable, codes::CORE_UNAVAILABLE),
             Self::NotFound => (ErrorKind::NotFound, codes::TASK_NOT_FOUND),
             Self::TerminalBusy => (ErrorKind::FailedPrecondition, codes::TERMINAL_UNAVAILABLE),
             Self::Unreadable { .. } | Self::Stopped(_) => {
@@ -81,7 +107,28 @@ impl IntoDomainError for AttemptsError {
                 _ => (ErrorKind::FailedPrecondition, codes::INVALID_REQUEST),
             },
         };
-        DomainError::new(kind, code, self.to_string())
+        let error = DomainError::new(kind, code, self.to_string());
+        match next {
+            Some(next) => error.with_detail("next", next),
+            None => error,
+        }
+    }
+}
+
+impl AttemptsError {
+    /// What the agent that ran the report command should do now.
+    const fn next_step(&self) -> Option<&'static str> {
+        match self {
+            Self::AlreadyReported => Some("Stop here. Do not run the command again."),
+            Self::ReportTooLate => {
+                Some("Stop working on this task and do not run the command again.")
+            }
+            Self::ReportUnknown => Some(
+                "Copy the whole command from the latest message Sigo gave you, with its token, and \
+                 run it again.",
+            ),
+            _ => None,
+        }
     }
 }
 
@@ -140,6 +187,8 @@ pub struct Attempts {
     /// Effects of one Task are carried out one at a time and in order: a terminal must not be
     /// stopped while it is being started.
     lanes: Arc<Mutex<HashMap<TaskId, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Told after every change that can have added effects.
+    changed: watch::Sender<()>,
 }
 
 impl Attempts {
@@ -149,6 +198,7 @@ impl Attempts {
             tasks,
             clock,
             lanes: Arc::default(),
+            changed: watch::Sender::default(),
         }
     }
 
@@ -157,8 +207,25 @@ impl Attempts {
         &self.sqlite
     }
 
-    /// Runs `change` in one write transaction. An error rolls all of it back.
+    /// Runs `change` in one write transaction, then has its effects carried out. An error rolls
+    /// all of it back.
     pub(crate) fn transaction<T: Send + 'static>(
+        &self,
+        change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
+    ) -> Result<T, AttemptsError> {
+        let changed = self.store(change)?;
+        self.changed.send_replace(());
+        Ok(changed)
+    }
+
+    /// Sees every change from now on that can have added effects.
+    pub(crate) fn watch_changes(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
+    /// [`Self::transaction`] for what happens while effects are carried out, which goes on by
+    /// itself.
+    fn store<T: Send + 'static>(
         &self,
         change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
     ) -> Result<T, AttemptsError> {
@@ -263,7 +330,8 @@ impl Attempts {
         })
     }
 
-    /// Applies `input` once: a repeated `id` changes nothing. Call [`Self::carry_out`] afterwards.
+    /// Applies `input` once: a repeated `id` changes nothing. The effects follow by themselves in a
+    /// running Bots service, and with [`Self::carry_out`] elsewhere.
     pub fn apply(
         &self,
         task: &TaskId,
@@ -319,6 +387,25 @@ impl Attempts {
                 |row| row.get(0),
             )?)
         })
+    }
+
+    /// Whether a Bot terminal of `task` may run: one is held, or is still to be started or stopped.
+    pub(crate) fn has_bot_terminal(
+        &self,
+        conn: &Connection,
+        task: &TaskId,
+    ) -> Result<bool, AttemptsError> {
+        let (work, _) = self.read_in(conn, task)?;
+        let held = work.terminals.iter().any(|(terminal, hold)| {
+            matches!(terminal, AttemptTerminal::Bot(_)) && *hold == TerminalHold::Held
+        });
+        let pending = Rows { conn, task }.effects()?.into_iter().any(|(_, it)| {
+            matches!(
+                it,
+                AttemptEffect::StartTerminal { .. } | AttemptEffect::StopTerminal(_)
+            )
+        });
+        Ok(held || pending)
     }
 
     /// The Tasks with effects to carry out: at start, the ones a crash left behind.
@@ -409,7 +496,7 @@ impl Attempts {
         let this = self.clone();
         let (id, task) = (effect.id, effect.task.clone());
         tokio::task::spawn_blocking(move || {
-            this.transaction(move |this, tx, now_ms| {
+            this.store(move |this, tx, now_ms| {
                 let rows = Rows {
                     conn: tx,
                     task: &task,

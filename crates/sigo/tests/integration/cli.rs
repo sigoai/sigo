@@ -315,3 +315,49 @@ fn explainer_publish_help_and_missing_source_note_follow_cli_contract() {
     assert!(message.contains("ruled out"));
     assert!(message.contains("unsure"));
 }
+
+/// Runs the report command an agent was given, against a Sigo that is not there.
+fn report(extra: &[&str]) -> (i32, String) {
+    let nowhere = std::env::temp_dir().join(format!("sigo-nowhere-{}", uuid::Uuid::new_v4()));
+    let ran = sigo_bin()
+        .args(["attempt", "report", "--token", "sgr_x", "--state-dir"])
+        .arg(nowhere)
+        .args(extra)
+        .output()
+        .unwrap();
+    assert_eq!(ran.stdout, Vec::<u8>::new());
+    let stderr = String::from_utf8(ran.stderr).unwrap();
+    assert!(stderr.contains("Not reported."), "{stderr}");
+    (ran.status.code().unwrap(), stderr)
+}
+
+#[test]
+fn a_report_that_cannot_be_read_says_what_is_missing_and_what_to_do() {
+    for (args, reason) in [
+        (&["--done"][..], "--summary"),
+        (&["--summary", "Fixed"], "--done"),
+        (
+            &["--done", "--gave-up", "--summary", "Fixed"],
+            "cannot be used with",
+        ),
+        (&["--done", "--summary", "Fixed", "it"], "'it'"),
+    ] {
+        let (code, stderr) = report(args);
+        assert_eq!(code, 2, "{stderr}");
+        assert!(stderr.contains(reason), "{stderr}");
+        assert!(stderr.contains("Copy the whole command"), "{stderr}");
+        assert!(stderr.contains("sigo attempt report --help"), "{stderr}");
+    }
+}
+
+#[test]
+fn a_report_without_sigo_is_not_called_delivered() {
+    // A summary can start like an option, as a list does.
+    let (code, stderr) = report(&["--gave-up", "--summary", "- no access"]);
+    assert_ne!(code, 0);
+    assert!(
+        stderr.contains("Sigo is not running on this computer."),
+        "{stderr}"
+    );
+    assert!(stderr.contains("run the same command again"), "{stderr}");
+}

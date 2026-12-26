@@ -10,28 +10,24 @@
 //!   Task coordinator serializes them without an unbounded per-terminal lock table.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
-
-#[cfg(unix)]
-use std::os::unix::fs::FileTypeExt;
 
 use herdr_client::error::CoreError;
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::labels::{HERDR_SEEN_LABEL, SIGO_BOT_LABEL};
-use herdr_client::session::{CoreSession, CoreSessionOptions};
+use herdr_client::session::CoreSession;
 use herdr_client::types::{
     AgentStatusState, EventsSubscribeParams, Terminal, TerminalReadParams, TerminalRunParams,
     TerminalSendParams, TerminalState,
 };
-use sigo_host_core::EnvironmentStore;
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+
+use crate::core_sessions::{CORE_RPC_TIMEOUT, connect_core, discover_core_sockets};
 
 use super::asked::{prepare_run_chat_hook, press_run_keys, read_run_asked, shell_quote};
 use super::guardrails::RunAsked;
@@ -39,9 +35,6 @@ use super::store::BotTerminalRef;
 use super::worktrees::{
     ActiveWorktreeEntry, BotWorktreeRegistry, remove_isolated_worktree, run_terminal_key,
 };
-
-const CORE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Terminal fact or lost notification emitted by `RunSupervisor` to the Task coordinator.
 #[derive(Debug)]
@@ -561,15 +554,7 @@ impl RunSupervisorActor {
         }
         let mut last_err = None;
         for socket in sockets {
-            let opts = CoreSessionOptions {
-                framed: true,
-                connect_timeout: CORE_CONNECT_TIMEOUT,
-                handshake_timeout: CORE_CONNECT_TIMEOUT,
-                default_rpc_timeout: CORE_RPC_TIMEOUT,
-                idle_heartbeat: Some(Duration::from_secs(15)),
-                ..Default::default()
-            };
-            match Box::pin(CoreSession::connect(&socket, opts)).await {
+            match connect_core(&socket).await {
                 Ok(session) => {
                     let core_id = session.core_id().to_owned();
                     self.sessions.insert(core_id, session.clone());
@@ -589,15 +574,7 @@ impl RunSupervisorActor {
             return Some(session);
         }
         for socket in discover_core_sockets(&self.state_dir) {
-            let opts = CoreSessionOptions {
-                framed: true,
-                connect_timeout: CORE_CONNECT_TIMEOUT,
-                handshake_timeout: CORE_CONNECT_TIMEOUT,
-                default_rpc_timeout: CORE_RPC_TIMEOUT,
-                idle_heartbeat: Some(Duration::from_secs(15)),
-                ..Default::default()
-            };
-            if let Ok(session) = Box::pin(CoreSession::connect(&socket, opts)).await {
+            if let Ok(session) = connect_core(&socket).await {
                 let id = session.core_id().to_owned();
                 self.sessions.insert(id.clone(), session.clone());
                 self.ensure_monitor(session.clone());
@@ -731,155 +708,6 @@ fn default_command_for_driver(driver: &str, title: &str, args: &[String]) -> Str
         "codex" => format!("codex {escaped}"),
         "opencode" => format!("opencode --prompt {}", shell_quote(title)),
         _ => format!("claude {escaped}"),
-    }
-}
-
-/// Discovers local `herdr-core` Unix sockets matching `sigo-daemon` precedence:
-/// 1. Explicit `HC_SOCKET` (+ optional `SIGO_CORE_SOCKETS` JSON array)
-/// 2. Saved selection in `<state_dir>/environment.sqlite` (`core_selection` table)
-/// 3. Standard local socket directories (`XDG_RUNTIME_DIR/herdr-core`, `XDG_STATE_HOME/herdr-core`, `~/.herdr`)
-pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
-    if let Ok(primary) = std::env::var("HC_SOCKET")
-        && !primary.trim().is_empty()
-    {
-        let mut out = vec![PathBuf::from(primary.trim())];
-        if let Ok(extra_raw) = std::env::var("SIGO_CORE_SOCKETS")
-            && let Ok(extra) = serde_json::from_str::<Vec<String>>(&extra_raw)
-        {
-            for s in extra {
-                let p = PathBuf::from(s.trim());
-                if !s.trim().is_empty() && !out.contains(&p) {
-                    out.push(p);
-                }
-            }
-        }
-        return out;
-    }
-
-    if let Some(saved) = read_saved_core_selection(state_dir) {
-        return vec![saved];
-    }
-
-    scan_local_core_sockets()
-}
-
-fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
-    let socket = EnvironmentStore::new(state_dir)
-        .read_core_selection()
-        .ok()
-        .flatten()?;
-    let p = PathBuf::from(socket.trim());
-    p.is_absolute().then_some(p)
-}
-
-fn scan_local_core_sockets() -> Vec<PathBuf> {
-    let mut raw_paths = Vec::new();
-    if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
-        && !xdg.is_empty()
-        && Path::new(&xdg).is_absolute()
-    {
-        collect_sock_files(&PathBuf::from(&xdg).join("herdr-core"), &mut raw_paths);
-        collect_sock_files(&PathBuf::from(&xdg).join("herdr"), &mut raw_paths);
-    }
-
-    let state_base = std::env::var("XDG_STATE_HOME")
-        .ok()
-        .filter(|v| !v.is_empty() && Path::new(v).is_absolute())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .map(|home| PathBuf::from(home).join(".local").join("state"))
-        });
-
-    if let Some(base) = state_base {
-        let hc_state = base.join("herdr-core");
-        if let Ok(entries) = fs::read_dir(&hc_state) {
-            for entry in entries.flatten() {
-                if entry.file_type().is_ok_and(|ft| ft.is_dir())
-                    && let Some(name) = entry.file_name().to_str()
-                {
-                    let candidate = entry.path().join(format!("{name}.sock"));
-                    if is_candidate_socket(&candidate) {
-                        raw_paths.push(candidate);
-                    }
-                }
-            }
-        }
-        collect_sock_files(&base.join("herdr"), &mut raw_paths);
-    }
-
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        collect_sock_files(&PathBuf::from(&home).join(".herdr"), &mut raw_paths);
-        #[cfg(target_os = "macos")]
-        collect_sock_files(
-            &PathBuf::from(&home).join("Library/Application Support/herdr"),
-            &mut raw_paths,
-        );
-    }
-
-    let session_filter = std::env::var("HC_SESSION")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(|s| format!("{s}.sock"));
-
-    let mut by_canonical: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-    for path in raw_paths {
-        if let Some(ref wanted) = session_filter
-            && path.file_name().and_then(|n| n.to_str()) != Some(wanted.as_str())
-        {
-            continue;
-        }
-        let identity = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        match by_canonical.get(&identity) {
-            Some(existing) if existing.as_os_str().len() <= path.as_os_str().len() => {}
-            _ => {
-                by_canonical.insert(identity, path);
-            }
-        }
-    }
-
-    let mut sockets: Vec<PathBuf> = by_canonical.into_values().collect();
-    sockets.sort();
-    sockets
-}
-
-fn collect_sock_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if is_candidate_socket(&path) {
-                out.push(path);
-            }
-        }
-    }
-}
-
-fn is_candidate_socket(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    if !path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("sock"))
-        || name.contains(".holder.")
-    {
-        return false;
-    }
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        meta.file_type().is_socket()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        false
     }
 }
 

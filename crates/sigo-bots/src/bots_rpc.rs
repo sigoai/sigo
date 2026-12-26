@@ -14,8 +14,9 @@ use sigo_protocol::bots::v1::{
     ListBotTasksRequest, ListBotTasksResponse, ListBotsRequest, ListBotsResponse,
     ListDeliveryProofsRequest, ListDeliveryProofsResponse, ListLocalTasksRequest,
     ListLocalTasksResponse, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
-    ReplyDecisionCardResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
+    ReplyDecisionCardResponse, ReportAttemptRequest, ReportAttemptResponse,
+    RequestDeliveryChangesRequest, RequestDeliveryChangesResponse, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
     StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
     StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
     SubmitDeliveryProofResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
@@ -144,6 +145,7 @@ where
     ) -> Result<DeleteBotResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
+        state.stop_bot_terminals(&request.bot_id).await?;
         state.tasks.cleanup_bot(&request.bot_id).await;
         tokio::task::spawn_blocking(move || state.delete_bot(request))
             .await
@@ -475,5 +477,14 @@ where
     ) -> Result<CancelLocalTaskResponse, Trailer> {
         let task = with_local_tasks(&self.state, move |tasks| tasks.cancel(request)).await?;
         Ok(CancelLocalTaskResponse { task: Some(task) })
+    }
+
+    async fn report_attempt(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReportAttemptRequest,
+    ) -> Result<ReportAttemptResponse, Trailer> {
+        with_local_tasks(&self.state, move |tasks| tasks.report(&request)).await?;
+        Ok(ReportAttemptResponse {})
     }
 }

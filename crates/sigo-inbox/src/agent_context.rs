@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
+use herdr_client::labels::SIGO_BOT_ATTEMPT_LABEL;
 use herdr_client::types::{TerminalListParams, TerminalState};
 use sigo_platform::process::{ProcessIdentity, inspect_process};
 
@@ -135,6 +136,7 @@ fn same_process(expected: &ProcessIdentity, current: Option<&ProcessIdentity>) -
 
 fn has_bot_label(labels: &BTreeMap<String, String>) -> bool {
     labels.contains_key(BOT_OWNED_TERMINAL_LABEL)
+        || labels.contains_key(SIGO_BOT_ATTEMPT_LABEL)
         || labels.contains_key("sigo.bot_task")
         || labels.contains_key("sigo.bot_run")
 }
@@ -606,5 +608,8 @@ mod tests {
         assert!(is_bot_owned_terminal("t-bot-exited", &by_address));
         assert!(is_bot_owned_terminal("t-live-child", &by_address));
         assert!(!is_bot_owned_terminal("t-normal", &by_address));
+        let attempt = BTreeMap::from([("sigo.bot_attempt".to_owned(), "a1".to_owned())]);
+        by_address.insert("t-attempt", (&attempt, None));
+        assert!(is_bot_owned_terminal("t-attempt", &by_address));
     }
 }

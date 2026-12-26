@@ -6,6 +6,7 @@
 pub mod error;
 pub mod id;
 pub mod patch;
+pub mod report_command;
 pub mod reveal;
 pub mod secret;
 pub mod space_name;

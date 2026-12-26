@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use sigo_host_core::lasting_executable;
 use sigo_protocol::bots::v1::{
     BotDocument, BotSummary, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
     DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
@@ -14,8 +15,10 @@ use sigo_types::error::{DomainError, codes};
 use sigo_types::id::BotId;
 use uuid::Uuid;
 
+use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner, LeavePending};
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
+use crate::core_sessions::CoreSessions;
 use crate::error::BotsOpenError;
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
@@ -42,6 +45,8 @@ pub struct BotsServiceState {
     pub proofs: Arc<ProofCoordinator>,
     /// The Local Tasks and the Attempts on them, or the migration drift that keeps them closed.
     local_tasks: Result<LocalTaskWork, DomainError>,
+    /// Set together with `local_tasks`.
+    attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
     pub(crate) migration_blocked: Option<DomainError>,
@@ -66,6 +71,36 @@ impl BotsServiceState {
             config.tracker.clone(),
         );
         tasks.recover_on_startup();
+        let attempt_executor = match &local_tasks {
+            Ok(work) => {
+                let executor = match config.attempt_executor {
+                    Some(executor) => executor,
+                    None => Arc::new(AttemptLauncher {
+                        attempts: work.attempts.clone(),
+                        bots: core.bot_store.clone(),
+                        cores: CoreSessions::new(config.state_dir.clone()),
+                        state_dir: config.state_dir.clone(),
+                        sigo_program: match config.sigo_program {
+                            Some(program) => program,
+                            None => lasting_executable(
+                                &std::env::current_exe().map_err(StoreError::from)?,
+                            ),
+                        },
+                        next: Arc::new(LeavePending),
+                    }),
+                };
+                let runner = EffectRunner {
+                    attempts: work.attempts.clone(),
+                    executor: Arc::clone(&executor),
+                    activity: Arc::clone(&config.activity),
+                };
+                config
+                    .tracker
+                    .spawn(runner.run(config.run_supervisor_token.clone()));
+                Some(executor)
+            }
+            Err(_) => None,
+        };
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
             &config.tracker.clone(),
@@ -93,6 +128,7 @@ impl BotsServiceState {
             tasks,
             proofs,
             local_tasks,
+            attempt_executor,
             skills: config.skills,
             routines: config.routines,
             migration_blocked: config.migration_blocked,
@@ -121,6 +157,13 @@ impl BotsServiceState {
             // Nothing can carry it on, so the Runtime need not wait for it.
             Err(_) => Ok(false),
         }
+    }
+
+    /// Sees every change of Local Task work that can need this Runtime. `None` with migration drift
+    /// in its tables.
+    pub fn watch_local_work(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+        let work = self.local_tasks.as_ref().ok()?;
+        Some(work.attempts.watch_changes())
     }
 
     /// The Local Tasks of this computer with the work on them.
@@ -462,6 +505,26 @@ impl BotsServiceState {
         };
         self.turns.emit_bots_updated();
         Ok(UpdateBotResponse { bot: Some(bot) })
+    }
+
+    /// Ends the work of a Bot that is about to be deleted and stops the terminals it started.
+    pub(crate) async fn stop_bot_terminals(&self, bot_id: &str) -> Result<(), Trailer> {
+        let (Ok(work), Some(executor)) = (&self.local_tasks, &self.attempt_executor) else {
+            return Ok(());
+        };
+        let bot =
+            BotId::try_from(bot_id.to_owned()).map_err(|_| invalid_request("Invalid botId."))?;
+        let ending = work.clone();
+        let tasks = tokio::task::spawn_blocking(move || ending.end_work_of(&bot))
+            .await
+            .map_err(internal_err)??;
+        for task in tasks {
+            work.attempts
+                .carry_out(&task, &**executor)
+                .await
+                .map_err(DomainError::from)?;
+        }
+        Ok(())
     }
 
     pub fn delete_bot(&self, req: DeleteBotRequest) -> Result<DeleteBotResponse, Trailer> {

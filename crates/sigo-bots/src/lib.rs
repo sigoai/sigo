@@ -12,6 +12,7 @@ mod bots_rpc;
 mod bots_service;
 mod config;
 mod core;
+mod core_sessions;
 mod error;
 mod files;
 mod local_tasks;

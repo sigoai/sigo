@@ -143,6 +143,12 @@ Answer the current Request with `sigo agent reply <reference> "Continue with the
 
 Run `sigo agent wait <reference> --until done --timeout 120 --json` to wait for the agent to report Done. The default timeout is 300 seconds. The accepted range is 1 to 3600 seconds. Standard output is NDJSON with an `agent_state` record for the initial unfinished state and each subsequent transition, followed by an `agent_wait` record with `state: "Done"` on success. A timeout ends the stream with an `error` record with code `wait_timeout`. Stop following the agent at any time with Ctrl-C.
 
+## Report on work from a Bot
+
+When a Bot gives a Task to a coding agent, the agent's first message ends with two whole commands: `sigo attempt report ... --done --summary '<text>'` for finished work and `... --gave-up --summary '<text>'` for work that cannot be finished. The agent copies one and replaces only the summary, of up to 8,000 characters. `--token` works once, for that piece of work only. `--state-dir` names the Sigo that gave the Task, so a report reaches the right Host daemon when more than one runs. A person never needs this command.
+
+Every error says what to do next. When a sandbox blocks the connection, run the same command outside it. An agent that stops or exits without a report leaves the work open. `--json` returns one `attempt_report` record with `outcome` `done` or `gave_up`.
+
 ## Approve an operation from an agent
 
 Cross-Computer writes, destructive operations, and device approvals from Agent context create a Request under Needs you in Inbox. A Request shows the agent, originating Computer, target, and action. Use Approve or Decline on a trusted client. The Host daemon holds pending operations for two minutes. Restarting the Host daemon clears pending operations. If the operation is unavailable or the outcome is uncertain, check the target before submitting it again.

@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sigo_bots::{
-    ActivityLease, ActivityPort, BotsRpc, BotsServiceState, BotsStore, Config, ModelAccessPort,
+    ActivityLease, ActivityPort, AttemptEffect, AttemptExecutor, BotsRpc, BotsServiceState,
+    BotsStore, Config, EffectOutcome, ModelAccessPort, PendingEffect,
 };
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
@@ -74,15 +75,37 @@ pub(crate) fn open_state(
     Arc::new(BotsServiceState::open(config).unwrap())
 }
 
-/// Like [`open_state`], with a Bot brain that the program `executable` plays.
+/// Like [`open_state`] for the test bench: with the core there, a Bot brain that the program
+/// `executable` plays, and a stand-in for `sigo` that agents report with.
 pub(crate) fn open_state_with_brain(
     state_dir: &Path,
     activity: &FakeActivity,
     executable: PathBuf,
 ) -> Arc<BotsServiceState> {
-    let config = config(state_dir, "env-bench", Some("Bench Mac"), activity, None)
+    let mut config = config(state_dir, "env-bench", Some("Bench Mac"), activity, None)
+        .with_sigo_program(executable.with_file_name("sigo"))
         .with_model_access(Arc::new(CliModelAccess { executable }));
+    config.attempt_executor = None;
     Arc::new(BotsServiceState::open(config).unwrap())
+}
+
+/// Starts and stops nothing. A test that is not on the test bench must not reach the user's core.
+struct NoTerminals;
+
+impl AttemptExecutor for NoTerminals {
+    fn carry_out<'a>(
+        &'a self,
+        effect: &'a PendingEffect,
+    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+        // Nothing was started, so nothing is left to stop.
+        let stops = matches!(effect.effect, AttemptEffect::StopTerminal(_));
+        let outcome = if stops {
+            EffectOutcome::Done
+        } else {
+            EffectOutcome::NotYet
+        };
+        Box::pin(std::future::ready(outcome))
+    }
 }
 
 fn config(
@@ -93,7 +116,7 @@ fn config(
     clock: Option<Arc<FakeClock>>,
 ) -> Config {
     let store = BotsStore::open_in_state_dir(state_dir).unwrap();
-    let config = Config::new(
+    Config::new(
         state_dir,
         environment_id,
         environment_name.map(ToOwned::to_owned),
@@ -102,11 +125,12 @@ fn config(
         CancellationToken::new(),
         CancellationToken::new(),
         TaskTracker::new(),
-    );
-    match clock {
-        Some(clock) => config.with_clock(clock),
-        None => config.with_clock(Arc::new(SystemClock)),
-    }
+    )
+    .with_attempt_executor(Arc::new(NoTerminals))
+    .with_clock(match clock {
+        Some(clock) => clock,
+        None => Arc::new(SystemClock),
+    })
 }
 
 #[derive(Clone)]
