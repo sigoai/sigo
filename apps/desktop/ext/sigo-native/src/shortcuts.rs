@@ -2099,6 +2099,32 @@ mod tests {
     }
 
     #[test]
+    fn palette_selection_and_restore_target_round_trip_as_desktop_strings() {
+        let dir = temp_dir("palette-target");
+        let controller = ShortcutsController::new(dir.clone());
+        let update = serde_json::from_value(serde_json::json!({
+            "open": true,
+            "selectedId": "terminal:t-1",
+            "restorePaneId": "pane-1"
+        }))
+        .unwrap();
+        let selected = serde_json::to_value(controller.sync_palette_state(update)).unwrap();
+        assert_eq!(selected["paletteSelectedId"], "terminal:t-1");
+        assert_eq!(selected["paletteRestorePaneId"], "pane-1");
+
+        let update = serde_json::from_value(serde_json::json!({
+            "open": false,
+            "selectedId": "",
+            "restorePaneId": ""
+        }))
+        .unwrap();
+        let cleared = serde_json::to_value(controller.sync_palette_state(update)).unwrap();
+        assert_eq!(cleared["paletteSelectedId"], "");
+        assert_eq!(cleared["paletteRestorePaneId"], "");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn settings_reopen_remembers_section_and_directed_entry_takes_precedence() {
         let dir = temp_dir("settings-window");
         let controller = ShortcutsController::new(dir.clone());
