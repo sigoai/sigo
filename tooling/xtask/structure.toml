@@ -2,7 +2,7 @@
 # when the code meets its limit. SIGO-1259 removes the ratchet after the last cleanup.
 [files]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2599, ticket = "SIGO-1257" }
+"apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2598, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2177, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3127, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3142, ticket = "SIGO-1255" }
@@ -32,7 +32,7 @@
 "crates/sigo-workbench/src/layout/edit.rs" = { lines = 1200, ticket = "SIGO-1258" }
 
 [shells]
-sigo-native = { lines = 41182, ticket = "SIGO-1257" }
+sigo-native = { lines = 40292, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
