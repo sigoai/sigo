@@ -154,7 +154,7 @@ impl Owner {
             };
             match command {
                 Some(Command::Open(prompt, reply)) if !reply.is_closed() => {
-                    self.open(prompt, reply)
+                    self.open(prompt, reply);
                 }
                 Some(Command::Resolve(id, decision))
                     if self
@@ -162,7 +162,7 @@ impl Owner {
                         .as_ref()
                         .is_some_and(|(active, _)| *active == id) =>
                 {
-                    self.finish(decision)
+                    self.finish(decision);
                 }
                 #[cfg(any(test, feature = "automation"))]
                 Some(Command::AutoAnswer(decision)) => self.auto_answer = decision,
