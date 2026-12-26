@@ -27,7 +27,7 @@ Create an R2 API token scoped to **Object Read & Write** on the single bucket **
 - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare account ID owning `sigo-desktop-updates`.
 - `R2_UPDATES_ACCESS_KEY_ID` and `R2_UPDATES_SECRET_ACCESS_KEY`: bucket-scoped R2 S3 credentials.
 - `SIGO_DESKTOP_UPDATE_SIGNING_KEY` (secret): Ed25519 PKCS#8 key that signs `latest.json`.
-- `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` (variable): public key pin. Set the same value in both `desktop-signing` and `desktop-release`. The package embeds the pin from `desktop-signing`.
+- `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` (variable): public key pin. Set the same value in `desktop-signing`, in `desktop-release` and at repository scope, which is where the candidate build reads it.
 
 Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDATES_ENDPOINT` (`apps/desktop/scripts/r2-nsh-transport.ts`).
 
@@ -50,7 +50,7 @@ node tooling/bench/desktop-nsh/release-evidence.mjs verify \
   --archive nsh-artifacts/Sigo-<X.Y.Z>-macos-aarch64.tar.gz
 ```
 
-Publication is rejected with explicit reasons when evidence is missing, evidence JSON is invalid, the candidate commit/version/package digest differs, the runner differs from the signed-off reference runner, required scenarios are missing/duplicated or shorter than 300 seconds, quiet validity fails, or any scenario regresses. Regression checks cover zero equal-state menu commits, zero periodic liveness probes on a healthy local connection (and zero extra tray commits in an unchanged window), zero hidden-pane render/frame submissions, disconnected idle Host daemon wakeups `<= 1/min`, ADR-0072 local/sleep recovery budgets, active multi-pane present p95 `<= 8.3 ms` (with existing Gate 1/2/5/7/8/9 key-to-pixel/frame/memory budgets preserved), and signed-off Desktop/Host daemon idle CPU limits. A noisy measurement (`quiet.valid=false`) is never accepted; rerun Gate 10 on the quiet reference runner and re-upload the evidence.
+Publication is rejected with explicit reasons when evidence is missing, evidence JSON is invalid, the candidate commit/version/package digest differs, the runner differs from the signed-off reference runner, required scenarios are missing/duplicated or shorter than their window (300 seconds for the four idle scenarios, 60 for the six recovery ones), quiet validity fails, or any scenario regresses. Regression checks cover zero equal-state menu commits, zero periodic liveness probes on a healthy local connection (and zero extra tray commits in an unchanged window), zero hidden-pane render/frame submissions, disconnected idle Host daemon wakeups `<= 1/min`, ADR-0072 local/sleep recovery budgets, active multi-pane present p95 `<= 8.3 ms` (with existing Gate 1/2/5/7/8/9 key-to-pixel/frame/memory budgets preserved), and signed-off Desktop/Host daemon idle CPU limits. A noisy measurement (`quiet.valid=false`) is never accepted; rerun Gate 10 on the quiet reference runner and re-upload the evidence.
 
 Initial engineering targets are a mean of at most 1% of one core for Desktop and the idle Host daemon (`tooling/bench/desktop-nsh/release-limits.json`). The committed policy starts as `pending-reference-signoff` and blocks publication until a maintainer records repeated controlled reference measurements from the fixed runner. The signoff tool requires at least three passing, quiet, complete Gate 10 reference runs of the same candidate commit/version/package digest on the same fixed Apple Silicon runner (including hc and Node versions), records each evidence SHA-256 and observed values, and derives numeric release limits from the worst observed value across all runs times a documented **1.5 margin**, rounded up to 0.01 (milliseconds or percent as applicable), with a small minimum reporting floor and hard-capped by the 1% engineering targets, 1/min wakeup budget, and ADR-0072/0087 recovery/present budgets. Any observed worst above a cap fails signoff instead of being hidden by clamping. It writes the signed-off limits policy:
 
@@ -63,7 +63,7 @@ node tooling/bench/desktop-nsh/release-evidence.mjs signoff \
   --run <run3>/release-evidence.json
 ```
 
-Commit the signed-off `release-limits.json` with the signoff evidence before the first ADR-0093 Desktop publication. Reuse the same verified signed archive file for the three reference runs so their candidate/package identity matches. Never edit signed-off limits by hand or lower them to accept a noisy or regressing candidate; rerun the gate or investigate the regression.
+Commit the signed-off `release-limits.json` with the signoff evidence before the first ADR-0093 Desktop publication. `gh workflow run desktop-candidate.yml --ref main -f reference-runs=true` measures one signed archive three times on the reference runner and uploads the three files; it seals no candidate. Never edit signed-off limits by hand or lower them to accept a noisy or regressing candidate; rerun the gate or investigate the regression.
 
 ### Terminal control evidence (ADR-0095)
 
@@ -122,7 +122,7 @@ gh workflow run desktop-candidate.yml --ref main -f version=<X.Y.Z>
 | `sign`               | Checks the digest, signs and notarizes (`sign-nsh-mac.sh`). Only this job has credentials; it compiles nothing    |
 | `upgrade-gate`       | Takes over computers that run a published Sigo                                                                    |
 | `native-tests`       | Runs the Desktop smoke test and the terminal control evidence                                                     |
-| `idle-recovery-gate` | Runs Gate 10 on the reference runner                                                                              |
+| `idle-recovery-gate` | Judges the 1 ms terminal hop budget and runs Gate 10 on the reference runner                                      |
 | `seal`               | Waits for `ci-ok` and the macOS checks, then writes `candidate.json`. Without that artifact there is no candidate |
 
 `desktop-candidate-retry.yml` reruns the failed jobs, three times at most, when every one of them lacked a hosted machine. `-f idle-exception=<reason>` skips the idle gate. Use it only for a security or data-loss fix while the reference runner is unavailable; the reason is published.

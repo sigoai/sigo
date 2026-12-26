@@ -163,11 +163,7 @@ export function signOffDesktopIdleReleaseLimits(params: {
         "Reference runs must bind the same candidate commit, version, and package digest.",
       );
     }
-    const completeness = completenessReasons(
-      evidence,
-      IDLE_SCENARIO_IDS,
-      pending.requiredSteadyDurationSec,
-    );
+    const completeness = completenessReasons(evidence, IDLE_SCENARIO_IDS, pending);
     if (completeness.length > 0) {
       throw new Error(`Reference run ${index + 1} is incomplete: ${completeness.join(" ")}`);
     }
@@ -188,6 +184,7 @@ export function signOffDesktopIdleReleaseLimits(params: {
       packageDigestSha256: evidence.candidate.packageDigestSha256,
       recordedAt: evidence.recordedAt,
       steadyDurationSec: evidence.steadyDurationSec,
+      recoveryDurationSec: evidence.recoveryDurationSec,
       quietValid: true,
       observed,
     });
@@ -243,6 +240,7 @@ export function signOffDesktopIdleReleaseLimits(params: {
     hostDaemonCpuPercentMean: proposedLimits.hostDaemonCpuPercentMean,
     disconnectedIdleDaemonWakeupsPerMinute: proposedLimits.disconnectedIdleDaemonWakeupsPerMinute,
     requiredSteadyDurationSec: pending.requiredSteadyDurationSec,
+    requiredRecoveryDurationSec: pending.requiredRecoveryDurationSec,
     hostDaemonRestartWorstCaseMs: proposedLimits.hostDaemonRestartWorstCaseMs,
     sleepWakeRecoveryWorstCaseMs: proposedLimits.sleepWakeRecoveryWorstCaseMs,
     coreRestartWorstCaseMs: proposedLimits.coreRestartWorstCaseMs,

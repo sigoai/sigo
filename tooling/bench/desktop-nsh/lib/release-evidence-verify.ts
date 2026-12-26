@@ -146,7 +146,10 @@ function candidateBindingReasons(
 export function completenessReasons(
   evidence: DesktopIdleReleaseEvidence,
   requiredScenarios: readonly (typeof IDLE_SCENARIO_IDS)[number][],
-  requiredSteadyDurationSec: number,
+  required: Pick<
+    DesktopIdleReleaseLimitsPolicy,
+    "requiredSteadyDurationSec" | "requiredRecoveryDurationSec"
+  >,
 ): string[] {
   const reasons: string[] = [];
   const missingDeclared = requiredScenarios.filter(
@@ -169,9 +172,14 @@ export function completenessReasons(
       reasons.push(`Missing required ADR-0093 scenario result: ${id}.`);
     }
   }
-  if (evidence.steadyDurationSec < requiredSteadyDurationSec) {
+  if (evidence.steadyDurationSec < required.requiredSteadyDurationSec) {
     reasons.push(
-      `Steady window ${evidence.steadyDurationSec}s is shorter than required ${requiredSteadyDurationSec}s.`,
+      `Steady window ${evidence.steadyDurationSec}s is shorter than required ${required.requiredSteadyDurationSec}s.`,
+    );
+  }
+  if (evidence.recoveryDurationSec < required.requiredRecoveryDurationSec) {
+    reasons.push(
+      `Recovery window ${evidence.recoveryDurationSec}s is shorter than required ${required.requiredRecoveryDurationSec}s.`,
     );
   }
   return reasons;
@@ -206,6 +214,7 @@ export function limitsFromPolicy(policy: SignedOffReleasePolicy): IdleGateLimits
     disconnectedIdleDaemonWakeupsPerMinute:
       policy.releaseLimits.disconnectedIdleDaemonWakeupsPerMinute,
     requiredSteadyDurationSec: policy.requiredSteadyDurationSec,
+    requiredRecoveryDurationSec: policy.requiredRecoveryDurationSec,
     hostDaemonRestartWorstCaseMs: policy.releaseLimits.hostDaemonRestartWorstCaseMs,
     sleepWakeRecoveryWorstCaseMs: policy.releaseLimits.sleepWakeRecoveryWorstCaseMs,
     coreRestartWorstCaseMs: policy.releaseLimits.coreRestartWorstCaseMs,
@@ -292,11 +301,7 @@ export function verifyDesktopIdleReleaseEvidence(params: {
     return { valid: false, state: "mismatched-candidate", reasons: binding };
   }
   const requiredScenarios = params.requiredScenarios ?? IDLE_SCENARIO_IDS;
-  const completeness = completenessReasons(
-    evidence,
-    requiredScenarios,
-    policy.requiredSteadyDurationSec,
-  );
+  const completeness = completenessReasons(evidence, requiredScenarios, policy);
   if (completeness.length > 0) {
     return { valid: false, state: "incomplete-scenarios", reasons: completeness };
   }

@@ -50,11 +50,12 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
     const gate = makeGate10Fixture();
     const evidence = buildDesktopIdleReleaseEvidence(gate, "2026-12-21T00:00:00.000Z");
     expect(evidence).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       kind: "sigo.desktop.idle-release-evidence",
       recordedAt: "2026-12-21T00:00:00.000Z",
       candidate: gate.candidate,
       steadyDurationSec: 300,
+      recoveryDurationSec: 60,
       warmupSec: 15,
       requiredScenarios: gate.requestedScenarios,
       scenarios: gate.scenarios,
@@ -67,6 +68,14 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
       /Invalid input|Unrecognized/,
     );
     expect(verify(evidence)).toEqual({ valid: true, state: "ready", reasons: [] });
+  });
+
+  it("requires the full window of every kind of scenario", () => {
+    const evidence = { ...evidenceFromGate10(), recoveryDurationSec: 30 };
+    expect(verify(evidence).state).toBe("incomplete-scenarios");
+    expect(verify(evidence).reasons.join()).toMatch(
+      /Recovery window 30s is shorter than required 60s/,
+    );
   });
 
   it("signs off numeric release limits only from repeated passing controlled reference runs", () => {
@@ -250,7 +259,7 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
     });
     expect(verify(undefined).reasons.join("\n")).toMatch(/evidence is missing.*Gate 10/i);
 
-    const invalid = verify({ schemaVersion: 1, kind: "sigo.desktop.idle-release-evidence" });
+    const invalid = verify({ schemaVersion: 2, kind: "sigo.desktop.idle-release-evidence" });
     expect(invalid.state).toBe("invalid-evidence");
     expect(invalid.reasons.join("\n")).toMatch(/invalid Desktop idle\/recovery evidence/i);
 
@@ -548,6 +557,7 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
     });
     expect(policy.requiredReferenceRuns).toBe(3);
     expect(policy.requiredSteadyDurationSec).toBe(300);
+    expect(policy.requiredRecoveryDurationSec).toBe(60);
     expect(policy.releaseLimits).toBeNull();
 
     const root = mkdtempSync(join(tmpdir(), "sigo-release-evidence-cli-"));

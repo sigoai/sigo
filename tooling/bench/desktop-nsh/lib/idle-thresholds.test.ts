@@ -342,6 +342,12 @@ describe("ADR-0093 idle/recovery gate evaluator", () => {
     const short = scenario("foreground-idle-terminal");
     short.measurement.durationSec = 30;
     expect(evaluateIdleScenario(short).reasons.join("\n")).toMatch(/shorter than required 300s/);
+    // One minute is enough to see a recovery, not to see that nothing wakes up.
+    const recovery = scenario("core-restart");
+    recovery.measurement.durationSec = 60;
+    expect(evaluateIdleScenario(recovery).verdict).toBe("pass");
+    recovery.measurement.durationSec = 59;
+    expect(evaluateIdleScenario(recovery).reasons.join("\n")).toMatch(/shorter than required 60s/);
 
     const active = scenario("active-multipane");
     expect(active.measurement.roles.desktop.cpuPercentMean).toBeGreaterThan(

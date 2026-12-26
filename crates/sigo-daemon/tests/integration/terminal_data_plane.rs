@@ -22,6 +22,8 @@ use sigo_records::records::{
 use sigo_rpc::{OpenHeader, encode_open_header};
 use tokio::net::UnixStream;
 
+use crate::hop_latency;
+
 struct TempDirGuard(PathBuf);
 
 impl TempDirGuard {
@@ -144,20 +146,6 @@ impl Drop for IsolatedHc {
     }
 }
 
-fn nearest_rank_percentile(sorted: &[u64], pct: f64) -> u64 {
-    if sorted.is_empty() {
-        return 0;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss,
-        reason = "nearest-rank percentile over a few thousand latency samples"
-    )]
-    let idx = ((sorted.len() as f64) * pct).ceil() as usize;
-    sorted[idx.saturating_sub(1).min(sorted.len() - 1)]
-}
-
 fn contains_marker(bytes: &[u8], marker: &[u8]) -> bool {
     if bytes.windows(marker.len()).any(|w| w == marker) {
         return true;
@@ -269,7 +257,7 @@ fn valid_1x1_png() -> Vec<u8> {
 async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
     let dir = TempDirGuard::new("sigo-ws-lat");
     let Some(hc) = IsolatedHc::start(dir.path()) else {
-        eprintln!("skipping real-hc loopback ws latency test: `hc` binary not found");
+        hop_latency::skip("`hc` binary not found");
         return;
     };
 
@@ -433,29 +421,8 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
         );
     }
 
-    let (mut input_hops, mut output_hops) = daemon.streams.tracer().snapshot();
-    assert!(input_hops.len() >= 200);
-    assert!(output_hops.len() >= 200);
-    input_hops.drain(..20);
-    output_hops.drain(..20);
-    input_hops.sort_unstable();
-    output_hops.sort_unstable();
-    let in_p99_us = Duration::from_nanos(nearest_rank_percentile(&input_hops, 0.99)).as_secs_f64()
-        * 1_000_000.0;
-    let out_p99_us = Duration::from_nanos(nearest_rank_percentile(&output_hops, 0.99))
-        .as_secs_f64()
-        * 1_000_000.0;
-    eprintln!(
-        "LOOPBACK_WS_DAEMON_HOP_LATENCY input p99={in_p99_us:.1}us | output p99={out_p99_us:.1}us"
-    );
-    assert!(
-        in_p99_us <= 1_000.0,
-        "loopback input hop p99 {in_p99_us:.1}us exceeded 1000us"
-    );
-    assert!(
-        out_p99_us <= 1_000.0,
-        "loopback output hop p99 {out_p99_us:.1}us exceeded 1000us"
-    );
+    let (input_hops, output_hops) = daemon.streams.tracer().snapshot();
+    hop_latency::check("loopback", input_hops, output_hops, 200);
 
     stream.close();
     ws_session.close("test done");

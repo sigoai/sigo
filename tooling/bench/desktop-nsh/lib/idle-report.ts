@@ -59,7 +59,7 @@ export function renderGate10(gate: Gate10Result): string[] {
     `- Package digest (${candidate.packageDigestSource}): \`${candidate.packageDigestSha256}\``,
     `- App bundle digest: \`${candidate.appBundleDigestSha256}\`; executable digest: \`${candidate.appExecutableDigestSha256}\``,
     `- Runner: ${candidate.runner.machine} (${candidate.runner.chip}), ${candidate.runner.os}, \`${candidate.runner.hcVersion}\`, Node ${candidate.runner.nodeVersion} (${candidate.runner.arch})`,
-    `- Steady window: ${gate.steadyDurationSec}s after ${gate.warmupSec}s warm-up; requested scenarios: ${gate.requestedScenarios.join(", ")}`,
+    `- Steady window: ${gate.steadyDurationSec}s idle and ${gate.recoveryDurationSec}s recovery scenarios, after ${gate.warmupSec}s warm-up; requested scenarios: ${gate.requestedScenarios.join(", ")}`,
     `- Gate quiet rule: ${gate.quiet.valid ? "quiet" : "NOISY (invalid; rerun)"} (load ${gate.quiet.loadBefore.toFixed(2)} -> ${gate.quiet.loadDuringMean.toFixed(2)}/${gate.quiet.loadDuringMax.toFixed(2)} -> ${gate.quiet.loadAfter.toFixed(2)}, external CPU ${gate.quiet.externalCpuMean.toFixed(0)}%/${gate.quiet.externalCpuMax.toFixed(0)}%)`,
     "",
     "| Scenario | Verdict | Desktop (CPU mean/peak, wakeups/min, footprint) | Host daemon | herdr-core | WebKit helpers | WindowServer CPU mean/peak | External CPU mean/max | Quiet |",

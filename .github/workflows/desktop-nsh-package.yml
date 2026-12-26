@@ -296,6 +296,7 @@ jobs:
             --mode automation \
             --daemon-bin ".scratch/desktop-nsh-bench/signed-package/Sigo.app/Contents/Resources/host-daemon/sigo" \
             --steady-duration 300 \
+            --recovery-duration 60 \
             --steady-warmup 15 \
             --candidate-commit "$COMMIT" \
             --package-archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \

@@ -226,6 +226,7 @@ function makeGate10() {
     reasons: evaluation.reasons,
     candidate: CANDIDATE,
     steadyDurationSec: 300,
+    recoveryDurationSec: 60,
     warmupSec: 15,
     requestedScenarios: IDLE_SCENARIO_IDS,
     scenarios,
