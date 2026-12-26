@@ -88,6 +88,13 @@ pub(crate) struct JsonReply {
     pub body: Value,
 }
 
+impl JsonReply {
+    /// Whether the endpoint said no. GitHub sends its OAuth errors with HTTP 200.
+    pub(crate) fn is_refused(&self) -> bool {
+        !(200..300).contains(&self.status) || self.body.get("error").is_some_and(Value::is_string)
+    }
+}
+
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
 /// `localhost`, `::1`) and carries no embedded credentials.
 pub(crate) fn assert_allowed_connector_url(raw_url: &str) -> Result<Url, ConnectorHttpError> {

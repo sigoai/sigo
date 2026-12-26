@@ -5,15 +5,17 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
+use sigo_protocol::connectors::v2::poll_connector_device_sign_in_response::Outcome;
 use sigo_protocol::connectors::v2::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectionGrant, ConnectionView, ConnectorsService, DisconnectConnectorRequest,
-    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest,
-    ListConnectorsResponse, McpFrozenManifest, PollConnectorDeviceSignInRequest,
-    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    RemoveMcpServerRequest, RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+    ConnectionGrant, ConnectionView, ConnectorDeviceSignInDone, ConnectorDeviceSignInWaiting,
+    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
+    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, InspectMcpServerRequest,
+    InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest, ListConnectorsResponse,
+    McpFrozenManifest, PollConnectorDeviceSignInRequest, PollConnectorDeviceSignInResponse,
+    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
+    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
     SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
     StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
 };
@@ -42,8 +44,9 @@ use crate::policy::{
     refuse_connection,
 };
 use crate::store::{
-    ConnectorStore, ConnectorStoreError, ExternalAccount, PendingSignIn, SetGrantInput,
-    SignInGrant, SignInRequest, SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
+    ConnectorStore, ConnectorStoreError, DeviceSignInState, ExternalAccount, PendingDeviceSignIn,
+    PendingSignIn, SetGrantInput, SignInGrant, SignInRequest, SignedInConnection,
+    StoredConnectionSecret, UNREADABLE_CREDENTIAL,
 };
 use crate::vault::VaultError;
 
@@ -80,6 +83,8 @@ pub struct ConnectorsServiceState {
     catalog: Arc<[CatalogEntry]>,
     account_service: Arc<dyn AccountServicePort>,
     on_change: Arc<Mutex<Option<ConnectorChangeHook>>>,
+    /// Held while a service is asked about a code.
+    device_sign_ins: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ConnectorsServiceState {
@@ -100,6 +105,7 @@ impl ConnectorsServiceState {
             catalog: config.catalog.into(),
             account_service: config.account_service,
             on_change: Arc::new(Mutex::new(None)),
+            device_sign_ins: Arc::default(),
         })
     }
 

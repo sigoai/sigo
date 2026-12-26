@@ -4,7 +4,7 @@ use serde::Deserialize;
 use sigo_types::secret::SecretString;
 
 use super::{Authorization, ClientAuth, OAuthError, OAuthSession};
-use crate::http::{ConnectorHttpClient, ConnectorHttpError};
+use crate::http::{ConnectorHttpClient, ConnectorHttpError, JsonReply};
 
 #[derive(Debug, Clone)]
 pub(crate) struct IssuedTokens {
@@ -50,9 +50,19 @@ async fn request_tokens(
     session: &OAuthSession,
     grant: &[(&str, &str)],
 ) -> Result<IssuedTokens, OAuthError> {
+    read_tokens(send_grant(http, session, grant).await?)
+}
+
+pub(super) async fn send_grant(
+    http: &ConnectorHttpClient,
+    session: &OAuthSession,
+    grant: &[(&str, &str)],
+) -> Result<JsonReply, ConnectorHttpError> {
     let client_id = session.client.client_id.as_str();
     let mut form = grant.to_vec();
-    form.push(("resource", &session.resource));
+    if let Some(resource) = &session.resource {
+        form.push(("resource", resource));
+    }
     let mut basic = None;
     match &session.client.auth {
         ClientAuth::None => form.push(("client_id", client_id)),
@@ -62,10 +72,11 @@ async fn request_tokens(
         }
         ClientAuth::ClientSecretBasic(secret) => basic = Some((client_id, secret.expose_secret())),
     }
-    let reply = http
-        .post_form(&session.token_endpoint, &form, basic)
-        .await?;
-    if !(200..300).contains(&reply.status) {
+    http.post_form(&session.token_endpoint, &form, basic).await
+}
+
+pub(super) fn read_tokens(reply: JsonReply) -> Result<IssuedTokens, OAuthError> {
+    if reply.is_refused() {
         return Err(OAuthError::from_reply(&reply));
     }
     let reply: TokenReply = serde_json::from_value(reply.body)
@@ -97,6 +108,6 @@ async fn request_tokens(
     clippy::cast_possible_truncation,
     reason = "a float cast saturates, and no token lasts that long"
 )]
-fn seconds_to_ms(seconds: f64) -> i64 {
+pub(super) fn seconds_to_ms(seconds: f64) -> i64 {
     (seconds.max(0.0) * 1000.0).round() as i64
 }

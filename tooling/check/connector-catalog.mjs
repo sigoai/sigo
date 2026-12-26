@@ -14,7 +14,7 @@ export const TS_CATALOG = "contexts/connectors/src/contract/catalog.generated.ts
 
 /** Groups of the catalog that `Add` offers. */
 const CATEGORIES = ["development", "monitoring", "planning", "knowledge", "infrastructure"];
-const SIGN_IN_METHODS = ["oauth", "token"];
+const SIGN_IN_METHODS = ["oauth", "device_code", "token"];
 const FIELDS = new Set([
   "id",
   "name",
@@ -23,6 +23,7 @@ const FIELDS = new Set([
   "mark",
   "serverUrl",
   "signIn",
+  "deviceSignIn",
   "ownWriteTools",
   "ownWriteBasis",
   "account",
@@ -30,6 +31,20 @@ const FIELDS = new Set([
 
 const isText = (value) => typeof value === "string" && value.trim() === value && value.length > 0;
 const isTextList = (value) => Array.isArray(value) && value.every(isText);
+
+const DEVICE_FIELDS = ["clientId", "codeUrl", "tokenUrl"];
+
+/** What signing in with a code needs. A secret has no place here: the client id is public. */
+function isDeviceSignIn(value) {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    Object.keys(value).every((key) => DEVICE_FIELDS.includes(key)) &&
+    isText(value.clientId) &&
+    isServerUrl(value.codeUrl) &&
+    isServerUrl(value.tokenUrl)
+  );
+}
 
 function isServerUrl(value) {
   if (!isText(value) || !URL.canParse(value)) return false;
@@ -55,6 +70,13 @@ function entryProblem(entry) {
     signIn.some((method) => !SIGN_IN_METHODS.includes(method))
   ) {
     return `signIn must list some of ${SIGN_IN_METHODS.join(", ")}`;
+  }
+  if (
+    signIn.includes("device_code")
+      ? !isDeviceSignIn(entry.deviceSignIn)
+      : entry.deviceSignIn !== undefined
+  ) {
+    return `needs deviceSignIn with only ${DEVICE_FIELDS.join(", ")} exactly when signIn has device_code`;
   }
   if (!isTextList(entry.ownWriteTools)) return "ownWriteTools must list tool names";
   // These tools run without a question, so the entry says why each may.
@@ -106,7 +128,7 @@ function renderRust(connectors) {
     "",
     "use std::borrow::Cow;",
     "",
-    "use super::{AccountTool, CatalogEntry};",
+    "use super::{AccountTool, CatalogEntry, DeviceSignIn};",
     "",
     "/// Every connector that ships with this release (ADR-0107).",
     "#[rustfmt::skip]",
@@ -124,6 +146,18 @@ function renderRust(connectors) {
       ...rustTextList("sign_in", entry.signIn),
       ...rustTextList("own_write_tools", entry.ownWriteTools),
     );
+    if (entry.deviceSignIn) {
+      const { clientId, codeUrl, tokenUrl } = entry.deviceSignIn;
+      lines.push(
+        "        device_sign_in: Some(DeviceSignIn {",
+        `            client_id: ${rustText(clientId)},`,
+        `            code_url: Cow::Borrowed(${rustText(codeUrl)}),`,
+        `            token_url: Cow::Borrowed(${rustText(tokenUrl)}),`,
+        "        }),",
+      );
+    } else {
+      lines.push("        device_sign_in: None,");
+    }
     if (entry.account) {
       const { tool, idField, labelField } = entry.account;
       lines.push(
@@ -143,8 +177,11 @@ function renderRust(connectors) {
 }
 
 function renderTypeScript(connectors) {
-  // How the Host daemon learns the account is its own business, and the basis is for maintainers.
-  const entries = connectors.map(({ account: _account, ownWriteBasis: _basis, ...entry }) => entry);
+  // How the Host daemon signs in and learns the account is its own business, and the basis is for
+  // maintainers.
+  const entries = connectors.map(
+    ({ account: _account, deviceSignIn: _device, ownWriteBasis: _basis, ...entry }) => entry,
+  );
   return [
     `// @generated from ${CATALOG_JSON} by tooling/check/connector-catalog.mjs.`,
     "// Do not edit by hand; run `pnpm connectors:generate`.",

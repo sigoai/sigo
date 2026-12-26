@@ -7,9 +7,9 @@ import {
   recommendedConnectorsForPreset,
 } from "./contract.ts";
 
-test("the catalog of this release is GitHub by token and Linear by OAuth or token", () => {
+test("the catalog of this release is GitHub by code or token and Linear by OAuth or token", () => {
   expect(CONNECTOR_CATALOG.map(({ id, serverUrl, signIn }) => [id, serverUrl, signIn])).toEqual([
-    ["github", "https://api.githubcopilot.com/mcp/", ["token"]],
+    ["github", "https://api.githubcopilot.com/mcp/", ["device_code", "token"]],
     ["linear", "https://mcp.linear.app/mcp", ["oauth", "token"]],
   ]);
   for (const entry of CONNECTOR_CATALOG) {

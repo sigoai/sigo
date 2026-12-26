@@ -52,7 +52,7 @@ async fn the_catalog_lists_the_services_that_ship_with_this_release() {
             (
                 "github",
                 "https://api.githubcopilot.com/mcp/",
-                &["token".to_owned()][..]
+                &["device_code".to_owned(), "token".to_owned()][..]
             ),
             (
                 "linear",

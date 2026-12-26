@@ -7,15 +7,15 @@ use url::Url;
 
 use super::connections::check_sign_in_request;
 use super::{
-    CatalogEntry, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
-    ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInRequest,
+    CatalogEntry, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectionGrant,
+    ConnectionView, ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInRequest,
     StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode, StoredConnectionSecret,
     Trailer, codes, internal_err, invalid_request,
 };
 use crate::config::AccountService;
 use crate::oauth::{
-    Authorization, OAuthClient, OAuthError, SignInOffer, discover, error_code, exchange_code,
-    generate_secret, register,
+    Authorization, IssuedTokens, OAuthClient, OAuthError, OAuthSession, SignInOffer, discover,
+    error_code, exchange_code, generate_secret, register,
 };
 
 /// Time to sign in on the page of the service, a second factor included.
@@ -211,7 +211,28 @@ impl ConnectorsServiceState {
                 )));
             }
         };
-        let scopes = tokens.scopes.unwrap_or(authorization.scopes);
+        let Authorization {
+            session, scopes, ..
+        } = authorization;
+        let (connection, grant) = self
+            .save_issued_tokens(entry, request, session, tokens, scopes)
+            .await?;
+        Ok(CompleteConnectorOAuthResponse {
+            connection: Some(connection),
+            grant,
+        })
+    }
+
+    /// Saves the connection that the tokens of a finished sign-in make or repair.
+    pub(super) async fn save_issued_tokens(
+        &self,
+        entry: &CatalogEntry,
+        request: SignInRequest,
+        session: OAuthSession,
+        tokens: IssuedTokens,
+        asked_scopes: Vec<String>,
+    ) -> Result<(ConnectionView, Option<ConnectionGrant>), Trailer> {
+        let scopes = tokens.scopes.unwrap_or(asked_scopes);
         let now_ms = self.clock.now().0;
         let secret = StoredConnectionSecret {
             access_token: Some(tokens.access_token),
@@ -221,25 +242,21 @@ impl ConnectorsServiceState {
                 .expires_in_ms
                 .map(|lasts| now_ms.saturating_add(lasts)),
             bearer_token: None,
-            oauth: Some(authorization.session),
+            oauth: Some(session),
         };
-        let (connection, grant) = self
-            .save_sign_in(entry, request, secret, scopes)
+        self.save_sign_in(entry, request, secret, scopes)
             .await
             .map_err(|error| match error.domain_code.as_str() {
                 codes::AUTH_FAILED | codes::UPSTREAM_ERROR => sign_in_failed(format!(
-                    "{name} signed you in, but did not list its tools. Nothing was changed. Try again."
+                    "{} signed you in, but did not list its tools. Nothing was changed. Try again.",
+                    entry.name
                 )),
                 _ => error,
-            })?;
-        Ok(CompleteConnectorOAuthResponse {
-            connection: Some(connection),
-            grant,
-        })
+            })
     }
 }
 
-fn invalid_state(message: &str) -> Trailer {
+pub(super) fn invalid_state(message: &str) -> Trailer {
     Trailer::error(
         StatusCode::InvalidArgument,
         codes::INVALID_OAUTH_STATE,
@@ -247,7 +264,7 @@ fn invalid_state(message: &str) -> Trailer {
     )
 }
 
-fn sign_in_failed(message: String) -> Trailer {
+pub(super) fn sign_in_failed(message: String) -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
         codes::SIGN_IN_FAILED,
@@ -255,7 +272,7 @@ fn sign_in_failed(message: String) -> Trailer {
     )
 }
 
-fn cannot_sign_in(entry: &CatalogEntry) -> Trailer {
+pub(super) fn cannot_sign_in(entry: &CatalogEntry) -> Trailer {
     let instead = if entry.accepts_token() {
         " Paste an API token instead."
     } else {
@@ -264,14 +281,11 @@ fn cannot_sign_in(entry: &CatalogEntry) -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
         codes::UNSUPPORTED,
-        format!(
-            "Sigo cannot sign in to {} in the browser.{instead}",
-            entry.name
-        ),
+        format!("Sigo cannot sign in to {} this way.{instead}", entry.name),
     )
 }
 
-fn start_failed(entry: &CatalogEntry, error: &OAuthError) -> Trailer {
+pub(super) fn start_failed(entry: &CatalogEntry, error: &OAuthError) -> Trailer {
     match error {
         OAuthError::NotNeeded | OAuthError::Unsupported(_) => cannot_sign_in(entry),
         OAuthError::Refused(_) => sign_in_failed(format!(

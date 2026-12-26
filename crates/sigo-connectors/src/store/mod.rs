@@ -897,7 +897,7 @@ use rows::{
     map_grant_row, query_connection_by_id, read_secret_columns, require_connection,
     save_connection_tx, save_mcp_manifest_tx, save_tool_list_tx,
 };
-pub(crate) use sign_in::{PendingSignIn, SignInRequest};
+pub(crate) use sign_in::{DeviceSignInState, PendingDeviceSignIn, PendingSignIn, SignInRequest};
 
 #[cfg(test)]
 mod tests {
@@ -948,7 +948,7 @@ mod tests {
             oauth: Some(OAuthSession {
                 token_endpoint: String::new(),
                 revocation_endpoint: None,
-                resource: String::new(),
+                resource: Some(String::new()),
                 client: OAuthClient {
                     client_id: String::new(),
                     auth: ClientAuth::ClientSecretBasic(sentinel.clone().into()),

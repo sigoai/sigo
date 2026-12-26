@@ -7,8 +7,14 @@
       "category": "development",
       "mark": "github",
       "serverUrl": "https://api.githubcopilot.com/mcp/",
-      "signIn": ["token"],
-      "ownWriteTools": [],
+      "signIn": ["device_code", "token"],
+      "deviceSignIn": {
+        "clientId": "Iv23liaWb7D5YXBzadsQ",
+        "codeUrl": "https://github.com/login/device/code",
+        "tokenUrl": "https://github.com/login/oauth/access_token"
+      },
+      "ownWriteTools": ["add_comment_to_pending_review", "create_branch", "sub_issue_write"],
+      "ownWriteBasis": "Chosen from the live list of 47 tools, 28 of them marked read-only (SIGO-1367, 2026-12-26). create_branch: a new name for commits that exist already, and it can be deleted. add_comment_to_pending_review: a draft that only its author sees until the review is submitted, which asks. sub_issue_write: which issue belongs under which, and in what order; the same tool puts it back. Left out, so they ask. They notify other people: add_issue_comment, add_reply_to_pull_request_comment, pull_request_review_write, request_copilot_review, issue_write, update_issue_status, create_pull_request, update_pull_request, and update_issue_comment, where a new mention notifies too. They change a branch that may be the default one, which can start a deployment: create_or_update_file, push_files, delete_file, merge_pull_request, update_pull_request_branch. They make something others may see: create_repository, fork_repository.",
       "account": { "tool": "get_me", "idField": "id", "labelField": "login" }
     },
     {
