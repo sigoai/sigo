@@ -63,7 +63,11 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
         let runtime = ShellRuntime::new()?;
         runtime.start_logging(&sigo_environment_client::default_local_state_dir());
 
-        let verified_agent = verify_agent(&runtime);
+        let agent = agent_mode::read_agent_launch_from_process().map(|result| {
+            result.unwrap_or_else(|reason| {
+                agent_output::fail(agent_mode::agent_failure_message(&reason, None))
+            })
+        });
 
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
@@ -78,13 +82,8 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
         let account = AccountController::from_env_with_override(
             &runtime,
             store.clone(),
-            verified_agent.as_ref().map(|v| v.service_origin.clone()),
+            agent.as_ref().map(|config| config.service_origin.clone()),
         )?;
-        if let Some(ref verified) = verified_agent {
-            let _ = runtime.handle().block_on(
-                account.sign_in_agent_token(verified.token.clone(), verified.account.clone()),
-            );
-        }
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         computers.start_background(&runtime);
         layout.attach_computers(computers.clone());
@@ -221,17 +220,17 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
             snapshots,
         };
         #[cfg(feature = "automation")]
-        let socket = root.start_automation(verified_agent.is_some());
-        if let Some(verified) = verified_agent {
+        let socket = root.start_automation(agent.is_some());
+        if let Some(config) = agent {
             #[cfg(feature = "automation")]
             let socket = socket.unwrap_or_else(agent_mode::resolve_agent_automation_socket);
             #[cfg(not(feature = "automation"))]
             let socket = agent_mode::resolve_agent_automation_socket();
-            agent_mode::spawn_agent_link_and_announce(
+            agent_mode::start_agent_session(
                 &root.runtime,
                 root.workbench.clone(),
                 root.account.clone(),
-                verified,
+                config,
                 socket,
             );
         }
@@ -266,39 +265,6 @@ fn desktop_attendance(
             let seconds = 0.0;
             std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default()
         }),
-    }
-}
-
-fn verify_agent(runtime: &ShellRuntime) -> Option<agent_mode::VerifiedAgentSession> {
-    // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
-    match agent_mode::read_agent_launch_from_process() {
-        None => None,
-        Some(Err(reason)) => {
-            agent_output::fail(agent_mode::agent_failure_message(&reason, None));
-        }
-        Some(Ok(config)) => {
-            let origin_for_err = config.service_origin.clone();
-            match runtime
-                .handle()
-                .block_on(agent_mode::verify_agent_token(config))
-            {
-                Ok(verified) => {
-                    if let Some(warning) = agent_mode::agent_expiry_warning(
-                        verified.expires_at_ms,
-                        agent_mode::now_unix_ms(),
-                    ) {
-                        agent_output::warn(warning);
-                    }
-                    Some(verified)
-                }
-                Err(reason) => {
-                    agent_output::fail(agent_mode::agent_failure_message(
-                        &reason,
-                        Some(&origin_for_err),
-                    ));
-                }
-            }
-        }
     }
 }
 

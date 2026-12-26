@@ -220,17 +220,43 @@ pub fn resolve_agent_automation_socket() -> PathBuf {
     base.join(format!("sigo-agent-{}.sock", std::process::id()))
 }
 
-/// Links this computer via the local Host daemon and prints the single `READY` line (`DP-040`).
+/// The launch token must be accepted before it can enter Account state or reach the Host daemon.
+async fn verify_and_sign_in(
+    config: AgentLaunchConfig,
+    account: &AccountController,
+    shutdown: &tokio_util::sync::CancellationToken,
+) -> Option<Result<VerifiedAgentSession, AgentFailureReason>> {
+    shutdown
+        .run_until_cancelled(async {
+            let verified = verify_agent_token(config).await?;
+            account
+                .sign_in_agent_token(verified.token.clone(), verified.account.clone())
+                .await;
+            Ok(verified)
+        })
+        .await
+}
+
+/// Verifies the agent off the engine thread, then links and prints the single `READY` line (`DP-040`).
 /// Exits non-zero if computer linking cannot complete within the startup timeout.
-pub fn spawn_agent_link_and_announce(
+pub(crate) fn start_agent_session(
     runtime: &ShellRuntime,
     workbench: WorkbenchManager,
     account: AccountController,
-    verified: VerifiedAgentSession,
+    config: AgentLaunchConfig,
     automation_socket: PathBuf,
 ) {
     let shutdown = runtime.shutdown_token();
     runtime.spawn_tracked(async move {
+        let origin = config.service_origin.clone();
+        let verified = match verify_and_sign_in(config, &account, &shutdown).await {
+            None => return,
+            Some(Err(reason)) => agent_output::fail(agent_failure_message(&reason, Some(&origin))),
+            Some(Ok(verified)) => verified,
+        };
+        if let Some(warning) = agent_expiry_warning(verified.expires_at_ms, now_unix_ms()) {
+            agent_output::warn(warning);
+        }
         let mut connected_rx = workbench.subscribe_connected_core();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
         let env_client = loop {
@@ -258,15 +284,10 @@ pub fn spawn_agent_link_and_announce(
             );
         };
 
-        let bearer = match account.session_bearer().await {
-            Ok(b) => b,
-            Err(_) => verified.token.clone(),
-        };
-
         match env
             .link_account(
                 verified.service_origin.as_str(),
-                Some(bearer.expose_secret()),
+                Some(verified.token.expose_secret()),
                 None,
             )
             .await
@@ -338,6 +359,51 @@ mod tests {
     use sigo_service_client::generate_personal_access_token;
 
     use super::*;
+
+    #[cfg(feature = "automation")]
+    #[test]
+    fn a_pending_agent_verification_yields_to_shutdown_without_signing_in() {
+        use crate::bindings::account::snapshot::AccountStatus;
+        use tokio::net::TcpListener;
+        use tokio::time::timeout;
+
+        let runtime = ShellRuntime::new().unwrap();
+        runtime.handle().block_on(async {
+            let pending = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let service_origin =
+                ServiceOrigin::parse(&format!("http://{}", pending.local_addr().unwrap())).unwrap();
+            let account = AccountController::from_env_with_override(
+                &runtime,
+                crate::state::ShellStore::new(),
+                Some(service_origin.clone()),
+            )
+            .unwrap();
+            let config = AgentLaunchConfig {
+                service_origin,
+                token: SecretString::new(String::from("test-token")),
+            };
+            let shutdown = runtime.shutdown_token();
+            let (done, result) = tokio::sync::oneshot::channel();
+            let current = account.clone();
+            runtime.spawn_tracked(async move {
+                let _ = done.send(verify_and_sign_in(config, &current, &shutdown).await);
+            });
+            let (_socket, _) = timeout(Duration::from_secs(3), pending.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(account.snapshot().phase, AccountStatus::SignedOut);
+            runtime.shutdown_token().cancel();
+            assert!(
+                timeout(Duration::from_secs(1), result)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(account.snapshot().phase, AccountStatus::SignedOut);
+        });
+    }
 
     #[test]
     fn formats_unix_ms_as_utc_iso8601_on_both_sides_of_the_epoch() {
