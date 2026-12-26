@@ -1,5 +1,5 @@
 //! Types what an agent has to know after its Attempt began: what must change in its work, the owner's
-//! correction of an answer, and the question where its report is.
+//! correction of an answer, that its limit has reset, and the question where its report is.
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -15,13 +15,13 @@ use super::requests::{Records, may_have_arrived};
 use super::terminals::{AttemptTerminalsPort, TerminalCallError};
 use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal as WorksIn};
 use crate::attempts::{
-    AttemptExecutor, Attempts, AttemptsError, EffectOutcome, FEEDBACK_OPENING, NUDGE_OPENING,
-    PendingEffect, correction_text, feedback_text, nudge_text,
+    AttemptExecutor, Attempts, AttemptsError, CONTINUE_OPENING, EffectOutcome, FEEDBACK_OPENING,
+    NUDGE_OPENING, PendingEffect, continue_text, correction_text, feedback_text, nudge_text,
 };
 use crate::store::BotStore;
 
-/// Carries out [`AttemptEffect::SendFeedback`], [`AttemptEffect::SendCorrection`] and
-/// [`AttemptEffect::Nudge`] in Bot terminals, and hands every other effect to `next`.
+/// Carries out [`AttemptEffect::SendFeedback`], [`AttemptEffect::SendCorrection`],
+/// [`AttemptEffect::Continue`] and [`AttemptEffect::Nudge`] in Bot terminals, and hands every other effect to `next`.
 pub(crate) struct Messenger {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
@@ -59,6 +59,7 @@ enum Words {
         changed: Option<TaskRequirements>,
     },
     Nudge,
+    Continue,
     /// The whole message. It has no report command: the one that the agent knows still works.
     Correction(String),
 }
@@ -70,6 +71,7 @@ impl Words {
                 feedback_text(feedback, changed.as_ref(), report)
             }
             Self::Nudge => nudge_text(report),
+            Self::Continue => continue_text(report),
             Self::Correction(text) => text.clone(),
         }
     }
@@ -106,6 +108,7 @@ const fn told(effect: &AttemptEffect) -> Option<&AttemptId> {
     match effect {
         AttemptEffect::SendFeedback { attempt, .. }
         | AttemptEffect::SendCorrection { attempt, .. }
+        | AttemptEffect::Continue { attempt, .. }
         | AttemptEffect::Nudge { attempt } => Some(attempt),
         _ => None,
     }
@@ -127,6 +130,7 @@ impl Messenger {
         let opening = match &letter.words {
             Words::Feedback { .. } => FEEDBACK_OPENING,
             Words::Nudge => NUDGE_OPENING,
+            Words::Continue => CONTINUE_OPENING,
             Words::Correction(text) => {
                 return correct(terminals, letter.terminal, text, &record.messages).await;
             }
@@ -197,6 +201,12 @@ impl Messenger {
                             Some(attempts.requirements_of(&task, &attempt)?)
                         },
                     }
+                }
+                AttemptEffect::Continue {
+                    since_ms: reset_at, ..
+                } => {
+                    since_ms = reset_at;
+                    Words::Continue
                 }
                 _ => Words::Nudge,
             };

@@ -7,7 +7,15 @@ export const MAX_LOCAL_TASK_DESCRIPTION_CHARS = 20_000;
 /** How a Local Task reads to its owner. The Runtime derives it from the work on the Task. */
 export type LocalTaskState = "needs_you" | "working" | "nobody_working" | "done" | "canceled";
 
-export type TaskAttemptState = "queued" | "running" | "delivered" | "gave_up" | "lost" | "canceled";
+/** `queued` waits for a place on the computer, `waiting_for_limit` for the agent's own limit. */
+export type TaskAttemptState =
+  | "queued"
+  | "running"
+  | "waiting_for_limit"
+  | "delivered"
+  | "gave_up"
+  | "lost"
+  | "canceled";
 
 export type DeliveryReviewState =
   | "open"
@@ -29,6 +37,8 @@ export interface TaskAttempt {
   readonly createdAt: number;
   readonly startedAt?: number;
   readonly endedAt?: number;
+  /** Set when the state is `waiting_for_limit`. */
+  readonly limitResetsAt?: number;
 }
 
 export interface TaskDeliveryRevision {

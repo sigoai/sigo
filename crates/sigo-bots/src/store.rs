@@ -14,7 +14,9 @@ use sigo_store::{
     Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, verify_migration_ledger,
 };
 
-use crate::presets::{AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
+use crate::presets::{
+    AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, RETIRED_GUARDRAIL, create_default_bot_guardrails,
+};
 
 /// Counts what waits for the owner and what is being worked on, inside an existing transaction.
 pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result<(), StoreError> {
@@ -370,6 +372,11 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         version: 8,
         name: "record_attempt_requests",
         sql: crate::attempts::RECORD_REQUESTS,
+    },
+    Migration {
+        version: 9,
+        name: "limit_attempts",
+        sql: crate::attempts::LIMIT_ATTEMPTS,
     },
 ];
 
@@ -1001,7 +1008,13 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     let guardrails: Vec<BotGuardrailRule> =
         serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw).map_or_else(
             |_| create_default_bot_guardrails(),
-            |items| items.into_iter().map(BotGuardrailRule::from).collect(),
+            |items| {
+                items
+                    .into_iter()
+                    .filter(|rule| rule.id != RETIRED_GUARDRAIL)
+                    .map(BotGuardrailRule::from)
+                    .collect()
+            },
         );
 
     Ok(BotSummary {
@@ -1239,6 +1252,62 @@ mod tests {
             }
         );
         assert_eq!(evidence.checks, []);
+        upgraded.close();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An agent that was being started when Sigo was upgraded has its place, and a running one counts.
+    #[test]
+    fn upgrade_keeps_unfinished_attempts() {
+        const BEFORE_LIMITS: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(8).0,
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-bots-limits-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join(BOTS_SQLITE_FILE);
+        let old = SqliteStore::open(path, Some(&BEFORE_LIMITS), StoreConfig::default()).unwrap();
+        old.write(|conn| {
+            conn.execute_batch(
+                r#"INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by, guardrails_json)
+                 VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user',
+                    '[{"id":"max_run_duration","label":"Time","description":"","enabled":true,
+                       "nonDelegable":true,"maxDurationMs":7200000},
+                      {"id":"mine","label":"Mine","description":"","enabled":true,
+                       "nonDelegable":true,"pattern":"deploy"}]');
+                 INSERT INTO bot_task_work VALUES ('t1', 'bot_old', 1, 1), ('t2', 'bot_old', 1, 1);
+                 INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                    requirements_version, status, created_at, started_at)
+                 VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'running', 1, 2),
+                    ('a2', 't2', 0, '{"bot":"a2"}', '"dispatched"', 1, 'queued', 1, NULL);
+                 INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
+                 VALUES ('a1', 'core', '/a'), ('a2', 'core', '/b');"#,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        old.close();
+
+        let upgraded = BotStore::open_in_state_dir(&dir).unwrap();
+        let rows: Vec<(bool, Option<i64>, i64)> = upgraded
+            .sqlite()
+            .read(|conn| {
+                let mut rows = conn.prepare(
+                    "SELECT placed, limit_resets_at, limit_waited_ms FROM bot_attempts ORDER BY id",
+                )?;
+                let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .unwrap();
+        assert_eq!(rows, [(true, None, 0), (true, None, 0)]);
+        // The time limit that was stored with the Bot is gone, and the owner's own rule stays.
+        let rules = upgraded.get_bot("bot_old").unwrap().unwrap().guardrails;
+        let ids: Vec<_> = rules.iter().map(|rule| rule.id.as_str()).collect();
+        assert_eq!(ids, ["mine"]);
         upgraded.close();
         let _ = fs::remove_dir_all(&dir);
     }

@@ -17,15 +17,17 @@ import {
   readDeliveryChange,
   requestDeliveryChanges,
 } from "../client.ts";
-import type {
-  AgentRequest,
-  AgentRequestAnswer,
-  DeliveryChange,
-  DeliveryEvidence,
-  LocalTask,
-  ReadDeliveryChangeRequest,
-  TaskAttempt,
-  TaskDeliveryRevision,
+import {
+  attemptWaits,
+  type AgentRequest,
+  type AgentRequestAnswer,
+  type AttemptWait,
+  type DeliveryChange,
+  type DeliveryEvidence,
+  type LocalTask,
+  type ReadDeliveryChangeRequest,
+  type TaskAttempt,
+  type TaskDeliveryRevision,
 } from "../contract.ts";
 import { BotReadOnlyError, botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
@@ -66,7 +68,8 @@ export function delegatedAnswers(tasks: readonly LocalTask[]): readonly Delegate
           task,
           request,
           canCorrect: task.attempts.some(
-            ({ id, state }) => id === request.attemptId && state === "running",
+            ({ id, state }) =>
+              id === request.attemptId && (state === "running" || state === "waiting_for_limit"),
           ),
         })),
     );
@@ -204,6 +207,7 @@ function send(
 export interface LocalTaskDecisions {
   readonly decisions: readonly LocalTaskDecision[];
   readonly answered: readonly DelegatedAnswer[];
+  readonly waits: readonly AttemptWait[];
   /** The Tasks could not be read, so a decision may be missing here. */
   readonly failed: boolean;
   readonly retry: () => void;
@@ -243,6 +247,7 @@ export function useLocalTaskDecisions(
   return {
     decisions: live ? localTaskDecisions(query.data ?? []) : [],
     answered: live ? delegatedAnswers(query.data ?? []) : [],
+    waits: live ? attemptWaits(query.data ?? [], query.dataUpdatedAt) : [],
     failed: live && query.isError,
     retry: () => void query.refetch(),
     change: (request) => deliveryChangeQueryOptions(target, request),

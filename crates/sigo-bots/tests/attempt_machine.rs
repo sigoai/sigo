@@ -342,6 +342,7 @@ fn a_quiet_agent_is_asked_once_before_the_bot_is_woken() {
         evidence: EvidenceId::new("e1"),
     });
     driver.bot(send_back("a1", "a2"));
+    driver.system(started("a2"));
     assert_eq!(driver.system(quiet("a2")), [nudge("a2")]);
 }
 
@@ -355,6 +356,153 @@ fn a_long_attempt_wakes_the_bot_and_stays_running() {
         [Effect::WakeBot(Wake::RanLong(attempt("a1")))]
     );
     assert_eq!(driver.status("a1"), &Status::Running);
+}
+
+#[test]
+fn an_agent_that_shows_no_progress_wakes_the_bot_and_is_told_nothing() {
+    let mut driver = Driver::dispatched();
+    assert_eq!(
+        driver.system(System::StoodStill {
+            attempt: attempt("a1")
+        }),
+        [Effect::WakeBot(Wake::StoodStill(attempt("a1")))]
+    );
+    assert_eq!(driver.status("a1"), &Status::Running);
+}
+
+fn limit_reached(resets_at_ms: i64) -> System {
+    System::LimitReached {
+        attempt: attempt("a1"),
+        resets_at_ms,
+    }
+}
+
+fn limit_reset() -> System {
+    System::LimitReset {
+        attempt: attempt("a1"),
+    }
+}
+
+#[test]
+fn an_agent_at_its_limit_waits_in_silence_and_goes_on_after_the_reset() {
+    let mut driver = Driver::dispatched();
+    assert_eq!(driver.system(limit_reached(5_000)), [], "nobody is told");
+    assert_eq!(
+        driver.status("a1"),
+        &Status::WaitingForLimit {
+            resets_at_ms: 5_000
+        }
+    );
+    assert_eq!(driver.work.display(), TaskDisplay::Working);
+    assert_eq!(driver.work.open_decisions(), []);
+    for event in [
+        System::WentQuiet {
+            attempt: attempt("a1"),
+        },
+        System::StoodStill {
+            attempt: attempt("a1"),
+        },
+        System::RanLong {
+            attempt: attempt("a1"),
+        },
+    ] {
+        assert_eq!(
+            driver.refuse_system(event),
+            Refused::AttemptNotRunning {
+                attempt: attempt("a1")
+            }
+        );
+    }
+
+    // The agent reported a later reset.
+    assert_eq!(driver.system(limit_reached(9_000)), []);
+    assert_eq!(
+        driver.system(limit_reset()),
+        [Effect::Continue {
+            attempt: attempt("a1"),
+            since_ms: 9_000,
+        }]
+    );
+    assert_eq!(driver.status("a1"), &Status::Running);
+    assert_eq!(
+        driver.refuse_system(limit_reset()),
+        Refused::NotAtLimit {
+            attempt: attempt("a1")
+        }
+    );
+    // The wait used up neither the question for its report nor a restart.
+    assert_eq!(
+        driver.system(System::WentQuiet {
+            attempt: attempt("a1")
+        }),
+        [Effect::Nudge {
+            attempt: attempt("a1")
+        }]
+    );
+}
+
+#[test]
+fn an_agent_that_goes_on_before_the_reset_gets_no_message() {
+    let went_on = System::WentOn {
+        attempt: attempt("a1"),
+    };
+    let mut driver = Driver::dispatched();
+    driver.system(limit_reached(5_000));
+    assert_eq!(driver.system(went_on), []);
+    assert_eq!(driver.status("a1"), &Status::Running);
+
+    driver.system(limit_reached(5_000));
+    assert_eq!(
+        driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot)),
+        [Effect::WakeBot(Wake::Asked(request("q1")))]
+    );
+    assert_eq!(driver.status("a1"), &Status::Running);
+}
+
+#[test]
+fn an_attempt_that_waits_for_its_limit_ends_like_a_running_one() {
+    for event in [done("a1"), gave_up("a1"), lost("a1")] {
+        let mut driver = Driver::dispatched();
+        driver.system(limit_reached(5_000));
+        assert_eq!(driver.system(event), [ended("a1")]);
+    }
+    let mut driver = Driver::dispatched();
+    driver.system(limit_reached(5_000));
+    let terminal = driver.bot_terminal("a1");
+    assert_eq!(
+        driver.owner(Owner::CancelTask),
+        [Effect::StopTerminal(terminal)]
+    );
+}
+
+#[test]
+fn only_a_running_attempt_reaches_its_limit() {
+    let mut driver = Driver::default();
+    driver.bot(dispatch("a1"));
+    assert_eq!(
+        driver.refuse_system(limit_reached(5_000)),
+        Refused::AttemptNotRunning {
+            attempt: attempt("a1")
+        }
+    );
+}
+
+#[test]
+fn an_agent_can_go_away_while_its_next_attempt_waits_for_a_place() {
+    let mut driver = Driver::dispatched();
+    driver.system(done("a1"));
+    driver.bot(send_back("a1", "a2"));
+    assert_eq!(driver.system(lost("a2")), [ended("a2")]);
+
+    let mut driver = Driver::default();
+    driver.bot(dispatch("a1"));
+    assert_eq!(
+        driver.refuse_system(lost("a1")),
+        Refused::AttemptNotRunning {
+            attempt: attempt("a1")
+        },
+        "it has no terminal yet"
+    );
 }
 
 #[test]
@@ -750,8 +898,9 @@ fn a_result_sent_back_continues_in_the_same_terminal_at_most_twice() {
     for (result, next) in [("a1", "a2"), ("a2", "a3")] {
         driver.system(done(result));
         assert_eq!(driver.bot(send_back(result, next)), [send_feedback(next)]);
-        assert_eq!(driver.status(next), &Status::Running);
+        assert_eq!(driver.status(next), &Status::Queued, "it needs a place too");
         assert_eq!(driver.bot_terminal(next), terminal);
+        driver.system(started(next));
     }
     driver.system(done("a3"));
     assert_eq!(
@@ -775,6 +924,7 @@ fn only_the_latest_unpresented_result_is_sent_back_or_presented() {
     driver.system(done("a1"));
     driver.bot(send_back("a1", "a2"));
     assert_eq!(driver.refuse_bot(present("a1")), Refused::AlreadySentBack);
+    driver.system(started("a2"));
     driver.system(done("a2"));
     assert_eq!(driver.refuse_bot(send_back("a1", "a3")), not_latest("a1"));
     driver.bot(present("a2"));
@@ -858,8 +1008,10 @@ fn requested_changes_continue_in_the_same_terminal_and_reset_the_send_backs() {
     let terminal = driver.bot_terminal("a1");
     driver.system(done("a1"));
     driver.bot(send_back("a1", "a2"));
+    driver.system(started("a2"));
     driver.system(done("a2"));
     driver.bot(send_back("a2", "a3"));
+    driver.system(started("a3"));
     driver.system(done("a3"));
     driver.bot(present("a3"));
     assert_eq!(
@@ -872,10 +1024,12 @@ fn requested_changes_continue_in_the_same_terminal_and_reset_the_send_backs() {
         ReviewStatus::ChangesRequested
     );
     assert_eq!(driver.refuse_owner(accept(1)), Refused::DecisionClosed);
-    driver.system(done("a4"));
-    driver.bot(send_back("a4", "a5"));
-    driver.system(done("a5"));
-    driver.bot(send_back("a5", "a6"));
+    for (result, next) in [("a4", "a5"), ("a5", "a6")] {
+        driver.system(started(result));
+        driver.system(done(result));
+        driver.bot(send_back(result, next));
+    }
+    driver.system(started("a6"));
     driver.system(done("a6"));
     assert_eq!(
         driver.refuse_bot(send_back("a6", "a7")),

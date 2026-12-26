@@ -165,8 +165,13 @@ pub enum AttemptEnd {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttemptStatus {
+    /// Waits for a place: a computer runs only so many Attempts in Bot terminals at once.
     Queued,
     Running,
+    /// The agent used up its **Agent limit**. The Attempt goes on when the limit resets.
+    WaitingForLimit {
+        resets_at_ms: i64,
+    },
     Ended(AttemptEnd),
 }
 
@@ -456,7 +461,23 @@ pub enum SystemEvent {
     WentQuiet {
         attempt: AttemptId,
     },
+    /// The agent says that it works, and nothing about it has changed for a long time.
+    StoodStill {
+        attempt: AttemptId,
+    },
     RanLong {
+        attempt: AttemptId,
+    },
+    /// The agent stopped because its own **Agent limit** is used up.
+    LimitReached {
+        attempt: AttemptId,
+        resets_at_ms: i64,
+    },
+    LimitReset {
+        attempt: AttemptId,
+    },
+    /// The agent works again before the reset: a person had it go on.
+    WentOn {
         attempt: AttemptId,
     },
     /// Sent once the evidence is captured.
@@ -486,6 +507,7 @@ pub enum AttemptInput {
 pub enum BotWake {
     Asked(RequestId),
     WentQuiet(AttemptId),
+    StoodStill(AttemptId),
     RanLong(AttemptId),
     /// The Attempt delivered, gave up or was lost.
     AttemptEnded(AttemptId),
@@ -522,8 +544,8 @@ pub enum TaskDisplay {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttemptEffect {
-    /// Start an agent with the Task's requirements, once the computer has room for another
-    /// dispatched Attempt. The Attempt is `Queued` until then.
+    /// Start an agent with the Task's requirements, once the computer has a place for it. The
+    /// Attempt is `Queued` until then.
     StartTerminal {
         terminal: BotTerminal,
         directory: WorkDirectory,
@@ -532,7 +554,8 @@ pub enum AttemptEffect {
     GiveRequirements {
         attempt: AttemptId,
     },
-    /// Type what must change, with a new report token, in the same Conversation.
+    /// Type what must change, with a new report token, in the same Conversation. In a Bot terminal
+    /// this too waits for a place.
     SendFeedback {
         attempt: AttemptId,
         feedback: Feedback,
@@ -540,6 +563,11 @@ pub enum AttemptEffect {
     /// Ask the agent, which stopped without a report, to go on or to report. Once in an Attempt.
     Nudge {
         attempt: AttemptId,
+    },
+    /// Have the agent go on after its limit was reset at `since_ms`.
+    Continue {
+        attempt: AttemptId,
+        since_ms: i64,
     },
     /// Let the report command through this one time. Not a **Delegated answer**.
     AllowReport {
@@ -584,6 +612,8 @@ pub enum AttemptRefused {
     AttemptNotQueued { attempt: AttemptId },
     #[error("Attempt {} is not running.", .attempt.as_str())]
     AttemptNotRunning { attempt: AttemptId },
+    #[error("Attempt {} does not wait for a limit.", .attempt.as_str())]
+    NotAtLimit { attempt: AttemptId },
     #[error("No unfinished Attempt works in this terminal.")]
     TerminalIdle,
     #[error("The Bot no longer has this terminal.")]

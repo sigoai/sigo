@@ -9,6 +9,7 @@ mod chat_hook;
 mod cleanup;
 mod evidence_rows;
 mod launcher;
+mod places;
 mod port;
 mod report;
 mod requests;
@@ -34,14 +35,16 @@ use tokio::sync::watch;
 pub(crate) use self::cleanup::{Discarded, discard, others_work_in, was_made_by_sigo};
 pub(crate) use self::evidence_rows::{CAPTURE_EVIDENCE, KeptWorktree};
 pub(crate) use self::launcher::AttemptLauncher;
+pub(crate) use self::places::MAX_PLACES;
 pub use self::port::TaskPort;
 pub(crate) use self::report::{Reporting, redact_report_tokens};
 pub(crate) use self::requests::RunningAttempt;
 pub(crate) use self::requirements::{
-    FEEDBACK_OPENING, NUDGE_OPENING, correction_text, feedback_text, nudge_text,
+    CONTINUE_OPENING, FEEDBACK_OPENING, NUDGE_OPENING, continue_text, correction_text,
+    feedback_text, nudge_text,
 };
 use self::rows::Rows;
-pub(crate) use self::rows::{CREATE_ATTEMPTS, RECORD_REQUESTS};
+pub(crate) use self::rows::{CREATE_ATTEMPTS, LIMIT_ATTEMPTS, RECORD_REQUESTS};
 pub(crate) use self::runner::EffectRunner;
 pub(crate) use self::worktree::check_directory;
 use crate::attempt_machine::{
@@ -157,6 +160,8 @@ pub struct AttemptRecord {
     /// When the agent started. `None` while the Attempt is `Queued`.
     pub started_at_ms: Option<i64>,
     pub ended_at_ms: Option<i64>,
+    /// How long it waited for its agent's limit, without a wait that is not over.
+    pub limit_waited_ms: i64,
 }
 
 /// An effect to carry out.
@@ -463,10 +468,28 @@ impl Attempts {
             AttemptEffect::GiveRequirements { attempt: told }
             | AttemptEffect::SendFeedback { attempt: told, .. }
             | AttemptEffect::Nudge { attempt: told }
+            | AttemptEffect::Continue { attempt: told, .. }
             | AttemptEffect::SendReply { attempt: told, .. }
             | AttemptEffect::SendGuardrailDecision { attempt: told, .. }
             | AttemptEffect::SendCorrection { attempt: told, .. } => told == attempt,
             _ => false,
+        }))
+    }
+
+    /// Whether the Bot still has to be woken to look at the agent of `attempt`.
+    pub(crate) fn has_wake_for(
+        conn: &Connection,
+        task: &TaskId,
+        attempt: &AttemptId,
+    ) -> Result<bool, AttemptsError> {
+        let pending = Rows { conn, task }.effects()?;
+        Ok(pending.iter().any(|(_, effect)| {
+            matches!(
+                effect,
+                AttemptEffect::WakeBot(
+                    BotWake::WentQuiet(it) | BotWake::StoodStill(it) | BotWake::RanLong(it)
+                ) if it == attempt
+            )
         }))
     }
 
@@ -544,6 +567,10 @@ impl Attempts {
                 left += 1;
                 continue;
             }
+            if !self.has_place(&effect).await? {
+                left += 1;
+                continue;
+            }
             match executor.carry_out(&effect).await {
                 EffectOutcome::Done => self.settle_effect(&effect, None).await?,
                 EffectOutcome::Saw(event) => self.settle_effect(&effect, Some(event)).await?,
@@ -579,6 +606,10 @@ impl Attempts {
     ) -> Result<(), AttemptsError> {
         let this = self.clone();
         let (id, task) = (effect.id, effect.task.clone());
+        let ends = matches!(
+            saw,
+            Some(SystemEvent::StartFailed { .. } | SystemEvent::NoDirectory { .. })
+        );
         tokio::task::spawn_blocking(move || {
             this.store(move |this, tx, now_ms| {
                 let rows = Rows {
@@ -602,7 +633,12 @@ impl Attempts {
                 }
             })
         })
-        .await?
+        .await??;
+        if ends {
+            // Its place is free for an Attempt on another Task.
+            self.look_again();
+        }
+        Ok(())
     }
 }
 
@@ -646,6 +682,7 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
         AttemptEffect::GiveRequirements { attempt }
         | AttemptEffect::SendFeedback { attempt, .. }
         | AttemptEffect::Nudge { attempt }
+        | AttemptEffect::Continue { attempt, .. }
         | AttemptEffect::AllowReport { attempt, .. }
         | AttemptEffect::SendCorrection { attempt, .. } => (attempt, true),
         AttemptEffect::SendReply {

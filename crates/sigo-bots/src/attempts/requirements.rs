@@ -10,6 +10,7 @@ pub(crate) const FEEDBACK_OPENING: &str =
     "Message from Sigo: your work on the task was checked, and it needs changes.";
 pub(crate) const NUDGE_OPENING: &str =
     "Message from Sigo: you stopped without a report, so Sigo does not know where the task stands.";
+pub(crate) const CONTINUE_OPENING: &str = "Message from Sigo: your usage limit has reset.";
 
 const CORRECTION_OPENING: &str = "Message from Sigo: the owner corrected an answer that you got.";
 
@@ -98,6 +99,17 @@ pub(crate) fn nudge_text(report: &ReportCommand) -> String {
     format!(
         "{NUDGE_OPENING} If it is not finished, go on with it now. If you wait for a decision, ask for it now. \
 Earlier report commands do not work any more.
+
+{how}",
+        how = how_to_report("check your work against the task", report),
+    )
+}
+
+/// Has an agent go on that stopped at its Agent limit.
+pub(crate) fn continue_text(report: &ReportCommand) -> String {
+    format!(
+        "{CONTINUE_OPENING} Go on with the task from where you stopped. Earlier report commands do not work any \
+more.
 
 {how}",
         how = how_to_report("check your work against the task", report),
