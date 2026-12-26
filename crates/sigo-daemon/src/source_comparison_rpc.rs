@@ -756,9 +756,9 @@ mod tests {
             "2222222222222222222222222222222222222222222222222222222222222222"
                 .parse()
                 .unwrap();
-        crate::test_support::trust_device(&state_dir, &state.access, &device_id);
+        crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
         let watch = state.access.watch_device(&device_id);
-        let added_at = state.access.device_enrollment(&device_id).unwrap();
+        let added_at = state.access.device_enrollment(&device_id).await.unwrap();
         let (trusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
             device_id,
             [8u8; sigo_channel::limits::POINT_SIZE],

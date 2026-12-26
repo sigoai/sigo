@@ -143,6 +143,29 @@ impl AccessManager {
         self.store.is_trusted(device_id)
     }
 
+    pub async fn is_trusted_async(&self, device_id: &DeviceId) -> bool {
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        sigo_store::store::run_sqlite_async(move || store.is_trusted(&device_id))
+            .await
+            .unwrap_or(false)
+    }
+
+    pub async fn device_name(&self, device_id: &DeviceId) -> Option<String> {
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        sigo_store::store::run_sqlite_async(move || {
+            store
+                .list_devices()
+                .into_iter()
+                .find(|d| d.id == device_id)?
+                .name
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     /// Subscribes a live session or stream for `device_id` to immediate revocation notifications.
     ///
     /// If `device_id` is not currently trusted in `access.sqlite`, returns a pre-triggered watch
@@ -158,6 +181,15 @@ impl AccessManager {
         guard
     }
 
+    pub async fn watch_device_async(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<DeviceSessionWatch, AccessError> {
+        let access = self.clone();
+        let device_id = device_id.clone();
+        Ok(sigo_store::store::run_sqlite_async(move || access.watch_device(&device_id)).await?)
+    }
+
     pub fn online_device_ids(&self) -> HashSet<DeviceId> {
         self.watch.online_device_ids()
     }
@@ -167,8 +199,15 @@ impl AccessManager {
     }
 
     /// Enrollment timestamp for a trusted device row (`None` if no row exists).
-    pub fn device_enrollment(&self, device_id: &DeviceId) -> Option<Option<UnixMs>> {
-        self.store.device_enrollment(device_id).map(|stamp| stamp.0)
+    pub async fn device_enrollment(&self, device_id: &DeviceId) -> Option<Option<UnixMs>> {
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        sigo_store::store::run_sqlite_async(move || {
+            store.device_enrollment(&device_id).map(|stamp| stamp.0)
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// Issues a fresh single-use Add-device code for this Environment.

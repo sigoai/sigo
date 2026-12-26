@@ -398,13 +398,10 @@ impl DaemonRouter {
                         SessionCaller::Relay(relay) => {
                             let enrollment = access
                                 .device_enrollment(&relay.device_id)
+                                .await
                                 .flatten()
                                 .map_or(0, |time| time.0);
-                            let device_name = access
-                                .list_trusted_devices()
-                                .into_iter()
-                                .find(|d| d.id == relay.device_id)
-                                .and_then(|d| d.name);
+                            let device_name = access.device_name(&relay.device_id).await;
                             RecordsCaller {
                                 holder: ControlHolder::Device { name: device_name },
                                 controller: Some(ControllerId::Device {
