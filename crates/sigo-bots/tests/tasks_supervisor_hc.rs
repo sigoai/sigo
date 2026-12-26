@@ -92,9 +92,10 @@ impl Drop for IsolatedCore {
     }
 }
 
-fn write_core_selection(state_dir: &Path, socket: &Path) {
+async fn write_core_selection(state_dir: &Path, socket: &Path) {
     EnvironmentStore::new(state_dir)
         .save_core_selection(&socket.to_string_lossy())
+        .await
         .unwrap();
 }
 
@@ -194,7 +195,7 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
     }
 
     let core = IsolatedCore::start(hc_bin, &root);
-    write_core_selection(&state_dir, &core.socket);
+    write_core_selection(&state_dir, &core.socket).await;
 
     let activity = FakeActivity::new();
     let state = open_state(
