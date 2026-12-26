@@ -1,4 +1,5 @@
 use super::*;
+use sigo_types::id::{DecisionCardId, WebhookDeliveryId, WebhookRouteId};
 use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
@@ -17,6 +18,8 @@ impl RoutinesServiceState {
         {
             return Err(invalid_request("Invalid sealed webhook delivery."));
         }
+        let route_id: WebhookRouteId = delivery.route_id.parse().map_err(internal_err)?;
+        let delivery_id: WebhookDeliveryId = delivery.delivery_id.parse().map_err(internal_err)?;
         let sealed_box = delivery
             .r#box
             .ok_or_else(|| invalid_request("delivery.box is required."))?;
@@ -29,7 +32,7 @@ impl RoutinesServiceState {
 
         let endpoint = self
             .store
-            .get_webhook_endpoint_by_route_id(&delivery.route_id)
+            .get_webhook_endpoint_by_route_id(&route_id)
             .await
             .map_err(internal_err)?;
 
@@ -54,7 +57,7 @@ impl RoutinesServiceState {
             return Ok(IngestSealedWebhookResponse {
                 outcome: "ignored".to_owned(),
                 ack: true,
-                routine_id: endpoint.routine_id,
+                routine_id: endpoint.routine_id.to_string(),
                 turn_id: String::new(),
                 has_coalesced_count: false,
                 coalesced_count: 0,
@@ -66,10 +69,10 @@ impl RoutinesServiceState {
             let received_at = delivery.received_at;
             self.store
                 .record_delivery(
-                    &delivery.delivery_id,
-                    &routine.id,
-                    &delivery.route_id,
-                    &routine.bot_id,
+                    &delivery_id,
+                    &endpoint.routine_id,
+                    &route_id,
+                    &endpoint.bot_id,
                     &format!("expired:{}", delivery.delivery_id),
                     "expired",
                     received_at,
@@ -134,10 +137,10 @@ impl RoutinesServiceState {
             let received_at = delivery.received_at;
             self.store
                 .record_delivery(
-                    &delivery.delivery_id,
-                    &routine.id,
-                    &delivery.route_id,
-                    &routine.bot_id,
+                    &delivery_id,
+                    &endpoint.routine_id,
+                    &route_id,
+                    &endpoint.bot_id,
                     &format!("rejected:{}", delivery.delivery_id),
                     "rejected_hmac",
                     received_at,
@@ -161,11 +164,11 @@ impl RoutinesServiceState {
 
         // 4. Deduplicate retries (across idle exits AND full daemon restarts via bots.sqlite WAL).
         let dedup_key =
-            extract_webhook_dedup_key(&delivery.delivery_id, &plaintext.headers, &raw_body_bytes);
+            extract_webhook_dedup_key(&delivery_id, &plaintext.headers, &raw_body_bytes);
 
         let existing = self
             .store
-            .find_delivery_by_dedup_key(&routine.id, &dedup_key)
+            .find_delivery_by_dedup_key(&endpoint.routine_id, &dedup_key)
             .await
             .map_err(internal_err)?;
 
@@ -197,10 +200,10 @@ impl RoutinesServiceState {
             let count = self
                 .store
                 .coalesce_queued_delivery(
-                    &delivery.delivery_id,
-                    &routine.id,
-                    &delivery.route_id,
-                    &routine.bot_id,
+                    &delivery_id,
+                    &endpoint.routine_id,
+                    &route_id,
+                    &endpoint.bot_id,
                     &dedup_key,
                     &entity_key,
                     received_at,
@@ -226,10 +229,10 @@ impl RoutinesServiceState {
         let summary_clone = compact_summary.clone();
         self.store
             .record_delivery(
-                &delivery.delivery_id,
-                &routine.id,
-                &delivery.route_id,
-                &routine.bot_id,
+                &delivery_id,
+                &endpoint.routine_id,
+                &route_id,
+                &endpoint.bot_id,
                 &dedup_key,
                 "queued",
                 received_at,
@@ -250,7 +253,7 @@ impl RoutinesServiceState {
                 true,
                 now_ms,
                 Patch::Keep,
-                Some(delivery.delivery_id.clone()),
+                Some(delivery_id),
             )
             .await?;
 
@@ -277,7 +280,11 @@ impl RoutinesServiceState {
         }
         let notifications_muted = self
             .store
-            .set_bot_muted(&req.bot_id, req.muted, self.now_ms())
+            .set_bot_muted(
+                &req.bot_id.parse().map_err(internal_err)?,
+                req.muted,
+                self.now_ms(),
+            )
             .await
             .map_err(internal_err)?;
         self.notify_changed();
@@ -294,16 +301,17 @@ impl RoutinesServiceState {
         if req.card_id.is_empty() || req.card_id.len() > 128 {
             return Err(invalid_request("Invalid cardId."));
         }
-        let entry = self
-            .pending_proposal_urls
-            .lock_unpoisoned()
-            .remove(&req.card_id);
+        let entry = self.pending_proposal_urls.lock_unpoisoned().remove(
+            &req.card_id
+                .parse::<DecisionCardId>()
+                .map_err(internal_err)?,
+        );
         match entry {
             Some((url, routine_id)) => Ok(ClaimProposalWebhookUrlResponse {
                 has_one_time_webhook_url: true,
                 one_time_webhook_url: url,
                 has_routine_id: true,
-                routine_id,
+                routine_id: routine_id.into_inner(),
             }),
             None => Ok(ClaimProposalWebhookUrlResponse {
                 has_one_time_webhook_url: false,
@@ -378,7 +386,9 @@ impl RoutinesServiceState {
         let pending = self.relay.list_pending_mailbox().await;
         let mut deliveries_processed = 0usize;
         for delivery in pending {
-            let delivery_id = delivery.delivery_id.clone();
+            let Ok(delivery_id) = delivery.delivery_id.parse() else {
+                continue;
+            };
             if let Ok(res) = self
                 .ingest_sealed_webhook(IngestSealedWebhookRequest {
                     delivery: Some(delivery_json_to_proto(delivery)),

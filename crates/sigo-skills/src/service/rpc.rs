@@ -311,7 +311,8 @@ pub(super) fn to_stored_summary(
 ) -> SkillSummary {
     let active_version = row
         .active_version_id
-        .as_deref()
+        .as_ref()
+        .map(sigo_types::id::SkillVersionId::as_str)
         .and_then(|id| versions.iter().find(|v| v.id == id))
         .or_else(|| versions.first());
     let ref_key = format!("skill:{}", row.id);
@@ -320,7 +321,7 @@ pub(super) fn to_stored_summary(
         None => row.enabled,
     };
     SkillSummary {
-        id: row.id.clone(),
+        id: row.id.to_string(),
         slug: row.slug.clone(),
         name: row.name.clone(),
         description: row.description.clone(),
@@ -339,7 +340,7 @@ pub(super) fn to_stored_summary(
             row.tainted,
             row.user_authored_description,
         ),
-        active_version_id: row.active_version_id.clone(),
+        active_version_id: row.active_version_id.as_ref().map(ToString::to_string),
         active_version_number: row.active_version_number,
         version_count: u32::try_from(versions.len()).unwrap_or(u32::MAX),
         reference_count: active_version

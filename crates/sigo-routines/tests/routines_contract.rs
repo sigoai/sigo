@@ -125,7 +125,7 @@ async fn open_state(
     .unwrap();
     let config = Config::new(
         state_dir.to_path_buf(),
-        "01234567-89ab-4cde-8012-3456789abcde",
+        "01234567-89ab-4cde-8012-3456789abcde".parse().unwrap(),
         sqlite,
         Arc::new(FakeActivity::new()),
         Arc::new(FakeBots { active }),
@@ -347,11 +347,11 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
 
     // 3. Public endpoint DTO exposes ingress public key; seal invalid and valid deliveries.
     let endpoint = state
-        .webhook_endpoint_for_routine(&wh_id)
+        .webhook_endpoint_for_routine(&wh_id.parse().unwrap())
         .await
         .unwrap()
         .expect("webhook endpoint");
-    assert_eq!(endpoint.route_id, route_id);
+    assert_eq!(endpoint.route_id.as_str(), route_id);
     assert!(!format!("{endpoint:?}").contains("top-secret-hmac"));
     let body_bytes = br#"{"deploy":"v1.2.3"}"#;
     let hmac_key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"top-secret-hmac");
@@ -368,7 +368,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     );
     let bad_box = seal_webhook_payload(
         &endpoint.ingress_public_key,
-        &route_id,
+        &route_id.parse().unwrap(),
         &WebhookPlaintextEnvelope {
             method: "POST".to_owned(),
             path: "/wh/test".to_owned(),
@@ -406,7 +406,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     good_headers.insert("x-github-delivery".to_owned(), "gh-dedup-42".to_owned());
     let good_box = seal_webhook_payload(
         &endpoint.ingress_public_key,
-        &route_id,
+        &route_id.parse().unwrap(),
         &WebhookPlaintextEnvelope {
             method: "POST".to_owned(),
             path: "/wh/test".to_owned(),
@@ -546,7 +546,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     let restarted = open_state(&state_dir, &clock, true).await;
     let replay_box = seal_webhook_payload(
         &endpoint.ingress_public_key,
-        &route_id,
+        &route_id.parse().unwrap(),
         &WebhookPlaintextEnvelope {
             method: "POST".to_owned(),
             path: "/wh/test".to_owned(),
@@ -837,7 +837,7 @@ async fn deliver(
     secret: Option<&str>,
 ) -> String {
     let endpoint = state
-        .webhook_endpoint_for_routine(routine_id)
+        .webhook_endpoint_for_routine(&routine_id.parse().unwrap())
         .await
         .unwrap()
         .unwrap();
@@ -870,8 +870,8 @@ async fn deliver(
         .ingest_sealed_webhook(IngestSealedWebhookRequest {
             delivery: Some(SealedWebhookDelivery {
                 delivery_id: Uuid::new_v4().to_string(),
-                route_id: endpoint.route_id,
-                bot_id: endpoint.bot_id,
+                route_id: endpoint.route_id.into_inner(),
+                bot_id: endpoint.bot_id.into_inner(),
                 received_at,
                 r#box: Some(SealedWebhookBox {
                     version: sealed.version,
@@ -925,7 +925,7 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
     .unwrap();
     let keys = generate_webhook_crypto_material().unwrap();
     let prepared = HashMap::from([(
-        "rtn_moved1".to_owned(),
+        "rtn_moved1".parse().unwrap(),
         PreparedWebhookKeys {
             ingress_public_key: keys.ingress_public_key,
             ingress_private_key_pkcs8_b64: keys.ingress_private_key_pkcs8_b64,
@@ -933,7 +933,14 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
     )]);
     let conn = rusqlite::Connection::open(state_dir.join("bots.sqlite")).unwrap();
     state
-        .import_migration_routines_tx(&conn, "env", "bot_test1", &bundle, &prepared, now)
+        .import_migration_routines_tx(
+            &conn,
+            &"env".parse().unwrap(),
+            &"bot_test1".parse().unwrap(),
+            &bundle,
+            &prepared,
+            now,
+        )
         .unwrap();
     drop(conn);
 

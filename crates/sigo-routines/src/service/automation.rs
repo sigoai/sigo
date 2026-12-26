@@ -56,8 +56,8 @@ impl RoutinesServiceState {
 
         self.store
             .insert_proposal(InsertRoutineProposal {
-                id: proposal_id.to_string(),
-                bot_id: bot_id.to_string(),
+                id: proposal_id.clone(),
+                bot_id: bot_id.clone(),
                 card_id: None,
                 action: "create".to_owned(),
                 target_routine_id: None,
@@ -82,7 +82,7 @@ impl RoutinesServiceState {
         );
         let card_id = open_card(&proposal_id, &payload).await?;
         self.store
-            .attach_proposal_card_id(proposal_id.as_str(), card_id.as_str())
+            .attach_proposal_card_id(&proposal_id, &card_id)
             .await?;
         Ok((proposal_id, Some(card_id)))
     }
@@ -107,7 +107,7 @@ impl RoutinesServiceState {
         )?;
         let existing = self
             .store
-            .get_routine(input.routine_id.as_str())
+            .get_routine(&input.routine_id)
             .await?
             .ok_or_else(|| AutomationError::RoutineNotFound(input.routine_id.to_string()))?;
         let expected_version = input
@@ -158,11 +158,14 @@ impl RoutinesServiceState {
 
         self.store
             .insert_proposal(InsertRoutineProposal {
-                id: proposal_id.to_string(),
-                bot_id: existing.bot_id.clone(),
+                id: proposal_id.clone(),
+                bot_id: existing
+                    .bot_id
+                    .parse()
+                    .map_err(|_| AutomationError::Invalid("Invalid Bot ID."))?,
                 card_id: None,
                 action: "update".to_owned(),
-                target_routine_id: Some(existing.id.clone()),
+                target_routine_id: Some(input.routine_id.clone()),
                 expected_version: Some(expected_version),
                 proposal_json,
                 now_ms,
@@ -184,7 +187,7 @@ impl RoutinesServiceState {
         );
         let card_id = open_card(&proposal_id, &payload).await?;
         self.store
-            .attach_proposal_card_id(proposal_id.as_str(), card_id.as_str())
+            .attach_proposal_card_id(&proposal_id, &card_id)
             .await?;
         Ok((proposal_id, Some(card_id)))
     }
@@ -204,7 +207,7 @@ impl RoutinesServiceState {
         let input: Delete = ToolArgumentError::decode(args)?;
         let existing = self
             .store
-            .get_routine(input.routine_id.as_str())
+            .get_routine(&input.routine_id)
             .await?
             .ok_or_else(|| AutomationError::RoutineNotFound(input.routine_id.to_string()))?;
         let expected_version = input
@@ -230,11 +233,14 @@ impl RoutinesServiceState {
 
         self.store
             .insert_proposal(InsertRoutineProposal {
-                id: proposal_id.to_string(),
-                bot_id: existing.bot_id.clone(),
+                id: proposal_id.clone(),
+                bot_id: existing
+                    .bot_id
+                    .parse()
+                    .map_err(|_| AutomationError::Invalid("Invalid Bot ID."))?,
                 card_id: None,
                 action: "delete".to_owned(),
-                target_routine_id: Some(existing.id.clone()),
+                target_routine_id: Some(input.routine_id.clone()),
                 expected_version: Some(expected_version),
                 proposal_json,
                 now_ms,
@@ -256,7 +262,7 @@ impl RoutinesServiceState {
         );
         let card_id = open_card(&proposal_id, &payload).await?;
         self.store
-            .attach_proposal_card_id(proposal_id.as_str(), card_id.as_str())
+            .attach_proposal_card_id(&proposal_id, &card_id)
             .await?;
         Ok((proposal_id, Some(card_id)))
     }
@@ -267,7 +273,7 @@ impl RoutinesServiceState {
     ) -> Result<(), AutomationError> {
         let now_ms = self.now_ms();
 
-        let proposal = self.store.get_proposal_by_card_id(card_id.as_str()).await?;
+        let proposal = self.store.get_proposal_by_card_id(card_id).await?;
         let Some(proposal) = proposal else {
             return Ok(());
         };
@@ -297,9 +303,12 @@ impl RoutinesServiceState {
                     && let Some(routine) = created.routine
                 {
                     self.register_pending_proposal_url(
-                        card_id.to_string(),
+                        card_id.clone(),
                         created.one_time_webhook_url,
-                        routine.id,
+                        routine
+                            .id
+                            .parse()
+                            .map_err(|_| AutomationError::Invalid("Invalid Routine ID."))?,
                     );
                 }
                 Ok(())
@@ -363,7 +372,7 @@ impl RoutinesServiceState {
     }
 
     pub async fn reject_proposal_by_card_id(&self, card_id: &DecisionCardId) {
-        if let Ok(Some(proposal)) = self.store.get_proposal_by_card_id(card_id.as_str()).await
+        if let Ok(Some(proposal)) = self.store.get_proposal_by_card_id(card_id).await
             && proposal.status == "pending"
         {
             let _ = self
@@ -503,15 +512,15 @@ enum StoredProposal {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredCreate {
-    bot_id: Option<String>,
+    bot_id: Option<BotId>,
     #[serde(flatten)]
     args: Create,
 }
 
 impl Create {
-    fn into_request(self, bot_id: String) -> Result<CreateRoutineRequest, AutomationError> {
+    fn into_request(self, bot_id: BotId) -> Result<CreateRoutineRequest, AutomationError> {
         Ok(CreateRoutineRequest {
-            bot_id,
+            bot_id: bot_id.into_inner(),
             name: self.name,
             instructions: self.instructions,
             trigger: Some(self.trigger.into_input()?.2),

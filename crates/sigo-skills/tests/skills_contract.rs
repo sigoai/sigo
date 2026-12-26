@@ -124,6 +124,30 @@ async fn read_skill_rejects_bad_arguments_before_emitting_activity() {
         assert!(result.activity_receipt.is_none());
         assert!(!result.tainted_output);
     }
+    for (field, value, path) in [
+        ("derivedFromSkillId", json!(42), "derivedFromSkillId"),
+        (
+            "references",
+            json!([{"path": "guide.md"}]),
+            "references[0].content",
+        ),
+        ("extra", json!(true), "extra"),
+    ] {
+        let mut args =
+            json!({"slug": "bad-save", "name": "Save", "description": "Test", "body": "# Save"});
+        args[field] = value;
+        let result = state
+            .execute_save_skill(
+                &"bot_test1".parse().unwrap(),
+                &"turn_1".parse().unwrap(),
+                false,
+                &args,
+            )
+            .await;
+        assert!(result.result.is_error);
+        assert!(result.result.text.contains(path), "{}", result.result.text);
+        assert!(result.activity_receipt.is_none());
+    }
     assert!(events.events().is_empty());
     drop(state);
     fs::remove_dir_all(root).unwrap();
@@ -141,7 +165,7 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
 
     // 1. Official skill binding and listing.
     state
-        .bind_preset_official_skill(&bot_id, "issue-to-pr")
+        .bind_preset_official_skill(&bot_id.parse().unwrap(), "issue-to-pr")
         .await;
     let listed = state
         .list_skills(&ListSkillsRequest {
@@ -308,7 +332,12 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .iter()
             .any(|e| e.slug == "deploy-check")
     );
-    assert!(state.prompt_section_for_bot(&bot_id).await.is_some());
+    assert!(
+        state
+            .prompt_section_for_bot(&bot_id.parse().unwrap())
+            .await
+            .is_some()
+    );
     let export_dir = root.join("exports");
     let exported = state
         .export_skill(&ExportSkillRequest {
@@ -394,7 +423,7 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         SkillRuntimeEvent::SkillSaved { slug, .. } if slug == "bot-saved"
     )));
     let preprocessed = state
-        .preprocess_user_message(&bot_id, "/issue-to-pr-custom Fix billing")
+        .preprocess_user_message(&bot_id.parse().unwrap(), "/issue-to-pr-custom Fix billing")
         .await
         .expect("slash invocation");
     assert!(preprocessed.content.contains("User request: Fix billing"));
@@ -438,7 +467,7 @@ async fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     assert!(discovered.skills[0].read_only);
 
     // 7. Deleting Bot bindings removes only Bot-scoped state.
-    state.delete_bot_bindings(&bot_id).await;
+    state.delete_bot_bindings(&bot_id.parse().unwrap()).await;
     let after = state
         .list_skills(&ListSkillsRequest {
             bot_id: Some(bot_id),
