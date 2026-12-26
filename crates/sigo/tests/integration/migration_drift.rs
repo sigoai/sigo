@@ -240,6 +240,7 @@ async fn drift_in_one_store_keeps_terminals_and_the_other_capabilities() {
                 assert!(
                     EnvironmentStore::new(&state_dir)
                         .read_environment_id()
+                        .await
                         .is_err()
                 );
             }
@@ -260,8 +261,8 @@ async fn drift_in_one_store_keeps_terminals_and_the_other_capabilities() {
 }
 
 /// The updater runs this on copies of the stores and does not install a release that fails it.
-#[test]
-fn drift_in_one_namespace_does_not_fail_the_migration_rehearsal_of_an_update() {
+#[tokio::test]
+async fn drift_in_one_namespace_does_not_fail_the_migration_rehearsal_of_an_update() {
     let root = temp_dir("sigo-drift-rehearsal");
     let rehearse = || {
         Command::new(sigo_bin())
@@ -277,6 +278,7 @@ fn drift_in_one_namespace_does_not_fail_the_migration_rehearsal_of_an_update() {
         .unwrap();
     EnvironmentStore::new(&root)
         .load_or_create_environment_id()
+        .await
         .unwrap();
     assert!(rehearse().status.success());
 

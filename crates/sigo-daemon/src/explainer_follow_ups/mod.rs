@@ -1450,7 +1450,7 @@ mod tests {
         };
         {
             let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
-            env_store.set_environment_id("test-env").unwrap();
+            env_store.set_environment_id("test-env").await.unwrap();
             env_store
                 .save_account_link_at("http://127.0.0.1:1", "test-account", 1000, None, None)
                 .await

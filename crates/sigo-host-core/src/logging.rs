@@ -442,7 +442,9 @@ pub fn init_runtime_logging(state_dir: &Path) -> io::Result<()> {
 /// Desktop owns the worker outside the global subscriber. A full queue drops
 /// file records so a slow disk cannot stall AppKit or terminal rendering.
 #[derive(Clone)]
-struct DesktopWriter(Arc<Mutex<Option<std::sync::mpsc::SyncSender<(String, SystemTime)>>>>);
+struct DesktopWriter(Arc<Mutex<Option<DesktopSender>>>);
+
+type DesktopSender = std::sync::mpsc::SyncSender<(String, SystemTime)>;
 
 impl<'a> MakeWriter<'a> for DesktopWriter {
     type Writer = RedactingEventWriter;

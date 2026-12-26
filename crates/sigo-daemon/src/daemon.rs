@@ -707,7 +707,7 @@ pub async fn start_daemon_speaking(
     let files = crate::files_wiring::new_files_manager(
         &streams,
         &agents,
-        crate::files_wiring::resolve_environment_id(&options.state_dir, &streams).await,
+        streams.local_environment_id().await,
         tracker.clone(),
     );
     let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
@@ -934,7 +934,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    fn migration_drift_is_reported_with_a_command_that_keeps_the_data() {
+    async fn migration_drift_is_reported_with_a_command_that_keeps_the_data() {
         let dir = std::env::temp_dir().join(format!("sigo-daemon-drift-{}", uuid::Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
         for OwnedStore { file, plan, .. } in owned_stores() {

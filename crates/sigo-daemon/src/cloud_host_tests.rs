@@ -40,7 +40,7 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
     dir
 }
 
-fn seed_environment_sqlite(
+async fn seed_environment_sqlite(
     state_dir: &Path,
     env_id: &str,
     service_origin: &str,
@@ -157,7 +157,7 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
     let origin = format!("http://127.0.0.1:{port}");
     let env_id = Uuid::new_v4().to_string();
     let signer = EnvironmentSigner::generate().unwrap();
-    seed_environment_sqlite(&state, &env_id, &origin, "acc-cloud", &signer);
+    seed_environment_sqlite(&state, &env_id, &origin, "acc-cloud", &signer).await;
     let wake_at = SystemClock.now().0 + 1_800_000;
     seed_scheduled_routine(&state, wake_at);
 
@@ -363,7 +363,8 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
         origin.as_str(),
         &worker.fixture.account_id,
         &signer,
-    );
+    )
+    .await;
     let scheduled_wake_at = SystemClock.now().0 + 600_000;
     seed_scheduled_routine(&state, scheduled_wake_at);
 

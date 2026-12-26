@@ -1285,6 +1285,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     // Seed environment.sqlite to confirm rollback preserves live state.
     EnvironmentStore::new(&state_dir)
         .set_environment_id("preserve-me")
+        .await
         .unwrap();
 
     // Stage healthy v1.0.0 in runtime store and start live v1.0.0 daemon.
@@ -1466,6 +1467,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     // Confirm original environment.sqlite row survived all crash/hang rollbacks and final upgrade!
     let val = EnvironmentStore::new(&state_dir)
         .read_environment_id()
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(val, "preserve-me");

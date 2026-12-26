@@ -42,7 +42,7 @@ fn write_private_file(path: &Path, content: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-fn seed_full_state(state: &Path, service: &str, account_id: &str, receipt_id: &str) {
+async fn seed_full_state(state: &Path, service: &str, account_id: &str, receipt_id: &str) {
     fs::create_dir_all(state).unwrap();
     #[cfg(unix)]
     fs::set_permissions(state, fs::Permissions::from_mode(0o700)).unwrap();
@@ -97,6 +97,7 @@ fn seed_full_state(state: &Path, service: &str, account_id: &str, receipt_id: &s
     let linked_at: i64 = 1_700_000_000_123;
     sigo_host_core::EnvironmentStore::new(state)
         .save_account_link_at(service, account_id, linked_at, None, None)
+        .await
         .unwrap();
 
     // Remote agents
@@ -215,8 +216,8 @@ fn run_complete(
     )
 }
 
-#[test]
-fn empty_state_returns_empty_output_with_exit_zero() {
+#[tokio::test]
+async fn empty_state_returns_empty_output_with_exit_zero() {
     let root = temp_dir("empty");
     let state = root.join("missing");
     let (code, stdout, stderr) = run_complete(
@@ -231,12 +232,12 @@ fn empty_state_returns_empty_output_with_exit_zero() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn completes_computers_tasks_local_and_remote_agents_from_cache() {
+#[tokio::test]
+async fn completes_computers_tasks_local_and_remote_agents_from_cache() {
     let root = temp_dir("full");
     let state = root.join("state");
     let service = "http://127.0.0.1:1";
-    seed_full_state(&state, service, "sample-account", "legacy");
+    seed_full_state(&state, service, "sample-account", "legacy").await;
 
     // 1. Computer bash
     let (code, stdout, stderr) =
@@ -345,12 +346,12 @@ fn completes_computers_tasks_local_and_remote_agents_from_cache() {
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn rejects_insecure_permissions_and_revoked_receipts() {
+#[tokio::test]
+async fn rejects_insecure_permissions_and_revoked_receipts() {
     let root = temp_dir("security");
     let state = root.join("state");
     let service = "http://127.0.0.1:1";
-    seed_full_state(&state, service, "sample-account", "legacy");
+    seed_full_state(&state, service, "sample-account", "legacy").await;
 
     // Revoke the receipt in workspace-replica.sqlite
     {

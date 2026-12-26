@@ -69,7 +69,7 @@ fn log_invalid_row(
 
 /// Parses one snapshot item, logging it when it does not match the contract.
 pub(crate) fn parse_snapshot_item(
-    workspace_id: &str,
+    workspace_id: &sigo_types::id::WorkspaceId,
     collection: &str,
     item: serde_json::Value,
 ) -> Result<Option<ReplicaEntity>, ReplicaValidationError> {
@@ -77,8 +77,14 @@ pub(crate) fn parse_snapshot_item(
         .get("id")
         .and_then(serde_json::Value::as_str)
         .map(ToOwned::to_owned);
-    parse_replica_entity(collection, item)
-        .inspect_err(|error| log_invalid_row(workspace_id, collection, entity_id.as_deref(), error))
+    parse_replica_entity(collection, item).inspect_err(|error| {
+        log_invalid_row(
+            workspace_id.as_str(),
+            collection,
+            entity_id.as_deref(),
+            error,
+        )
+    })
 }
 
 /// Projects one change into the replica, logging it when it does not match the contract.
@@ -131,6 +137,9 @@ pub(crate) async fn pull_workspace_replica(
         return PullOutcome::Offline;
     };
 
+    let Ok(workspace) = sigo_types::id::WorkspaceId::try_from(workspace_id.to_owned()) else {
+        return PullOutcome::Unavailable;
+    };
     let mut require_snapshot = false;
     for _attempt in 0..2 {
         if *cancel.borrow() {
@@ -167,7 +176,7 @@ pub(crate) async fn pull_workspace_replica(
             Err(_) => return PullOutcome::Offline,
         };
         let pulled = match store
-            .stage_pull(&credential.scope, workspace_id, response, cancel.clone())
+            .stage_pull(&credential.scope, &workspace, response, cancel.clone())
             .await
         {
             Ok(pulled) => pulled,
@@ -468,8 +477,12 @@ where
                 }
                 let mut entities = Vec::with_capacity(items.len().min(SNAPSHOT_CHUNK_BATCH));
                 let mut failed = None;
+                let Ok(workspace) = sigo_types::id::WorkspaceId::try_from(workspace_id.to_owned())
+                else {
+                    break StreamOutcome::InvalidRow;
+                };
                 for item in items {
-                    match parse_snapshot_item(workspace_id, &collection, item) {
+                    match parse_snapshot_item(&workspace, &collection, item) {
                         Ok(Some(entity)) => {
                             entities.push(entity);
                             if entities.len() >= SNAPSHOT_CHUNK_BATCH {

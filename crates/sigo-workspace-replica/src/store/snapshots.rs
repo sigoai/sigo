@@ -17,7 +17,7 @@ impl WorkspaceReplicaStore {
     pub(crate) async fn stage_pull(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &sigo_types::id::WorkspaceId,
         response: sigo_service_client::workspaces::StreamedPull,
         cancel: tokio::sync::watch::Receiver<bool>,
     ) -> Result<sigo_service_client::workspaces::StreamedPullHeader, crate::sync::PullOutcome> {
@@ -26,18 +26,18 @@ impl WorkspaceReplicaStore {
 
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let workspace_id = workspace_id.to_owned();
+        let workspace = workspace_id.clone();
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())?
-                    || read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none()
+                    || read_workspace_tx(&tx, &scope_id, workspace.as_str())?.is_none()
                 {
                     return Ok(Err(PullOutcome::Unavailable));
                 }
                 tx.execute(
                 "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
-                params![scope_id, workspace_id],
+                params![scope_id, workspace.as_str()],
             )?;
                 let mut failure = PullOutcome::Offline;
                 let parsed = response.parse(|collection, item| {
@@ -48,12 +48,12 @@ impl WorkspaceReplicaStore {
                         return Ok(());
                     }
                     let entity =
-                        parse_snapshot_item(&workspace_id, collection, item).map_err(|err| {
+                        parse_snapshot_item(&workspace, collection, item).map_err(|err| {
                             failure = PullOutcome::InvalidRow;
                             SnapshotItemError::from(err.to_string())
                         })?;
                     if let Some(entity) = entity {
-                        insert_staging(&tx, &scope_id, &workspace_id, vec![entity])
+                        insert_staging(&tx, &scope_id, workspace.as_str(), vec![entity])
                             .map_err(|err| SnapshotItemError::from(err.to_string()))?;
                     }
                     Ok(())

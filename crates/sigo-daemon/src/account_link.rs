@@ -6,7 +6,7 @@
 //! and `relay_link.rs`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sigo_host_core::{
@@ -23,7 +23,7 @@ use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::sync::MutexExt;
+
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
@@ -506,7 +506,9 @@ impl AccountLinker {
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::sync::MutexExt;
     use std::fs;
+    use std::sync::Mutex;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
