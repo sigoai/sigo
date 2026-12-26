@@ -10,6 +10,12 @@ use super::{
     UpdateRoutineRequest, codes, format_trigger_summary, short_hex_12,
 };
 
+// Match the deployed sorted-key encoding even when another crate enables preserve_order.
+fn proposal_bytes(mut value: serde_json::Value) -> String {
+    value.sort_all_objects();
+    value.to_string()
+}
+
 impl RoutinesServiceState {
     pub async fn propose_create_from_tool<F>(
         &self,
@@ -48,11 +54,10 @@ impl RoutinesServiceState {
                 serde_json::Value::String(bot_id.to_string()),
             );
         }
-        let proposal_json = serde_json::json!({
+        let proposal_json = proposal_bytes(serde_json::json!({
             "action": "create",
             "input": stored_input,
-        })
-        .to_string();
+        }));
 
         self.store
             .insert_proposal(InsertRoutineProposal {
@@ -150,11 +155,10 @@ impl RoutinesServiceState {
                 serde_json::Value::from(expected_version),
             );
         }
-        let proposal_json = serde_json::json!({
+        let proposal_json = proposal_bytes(serde_json::json!({
             "action": "update",
             "input": stored_input,
-        })
-        .to_string();
+        }));
 
         self.store
             .insert_proposal(InsertRoutineProposal {
@@ -224,12 +228,11 @@ impl RoutinesServiceState {
         let proposal_id: RoutineProposalId = format!("rprop_{}", short_hex_12())
             .parse()
             .map_err(|_| AutomationError::Invalid("Invalid proposal ID."))?;
-        let proposal_json = serde_json::json!({
+        let proposal_json = proposal_bytes(serde_json::json!({
             "action": "delete",
             "routineId": existing.id,
             "expectedVersion": expected_version,
-        })
-        .to_string();
+        }));
 
         self.store
             .insert_proposal(InsertRoutineProposal {

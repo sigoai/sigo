@@ -3,6 +3,7 @@
 //! Binds exclusively to `127.0.0.1:0`, authenticates every request with a 32-byte CSPRNG Bearer
 //! token verified in constant time, writes a `0600` temporary `--mcp-config` file for strict
 //! isolation, and routes `tools/call` strictly to declared Sigo Bot / Connector tools.
+use sigo_types::id::ToolCallId;
 
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
@@ -44,7 +45,7 @@ pub(crate) struct McpToolCallResult {
 pub(crate) trait McpToolExecutor: Send + Sync {
     fn execute<'a>(
         &'a self,
-        call_id: &'a str,
+        call_id: &'a ToolCallId,
         name: &'a str,
         arguments: Value,
     ) -> BoxFuture<'a, McpToolCallResult>;
@@ -56,7 +57,7 @@ struct UnavailableToolExecutor;
 impl McpToolExecutor for UnavailableToolExecutor {
     fn execute<'a>(
         &'a self,
-        _call_id: &'a str,
+        _call_id: &'a ToolCallId,
         name: &'a str,
         _arguments: Value,
     ) -> BoxFuture<'a, McpToolCallResult> {
@@ -417,7 +418,9 @@ async fn handle_mcp_http_conn(
                 let seq = state.call_seq.fetch_add(1, Ordering::Relaxed) + 1;
                 let mut hex_buf = Uuid::encode_buffer();
                 let hex = Uuid::new_v4().simple().encode_lower(&mut hex_buf);
-                let call_id = format!("mcp_{seq}_{}", &hex[..8]);
+                let call_id = format!("mcp_{seq}_{}", &hex[..8])
+                    .parse()
+                    .map_err(std::io::Error::other)?;
                 let result = state.executor.execute(&call_id, name, args).await;
                 serde_json::json!({
                     "jsonrpc": "2.0",
@@ -470,7 +473,7 @@ mod tests {
     impl McpToolExecutor for EchoExecutor {
         fn execute<'a>(
             &'a self,
-            call_id: &'a str,
+            call_id: &'a ToolCallId,
             name: &'a str,
             arguments: Value,
         ) -> BoxFuture<'a, McpToolCallResult> {

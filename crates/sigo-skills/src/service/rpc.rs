@@ -270,7 +270,7 @@ pub(super) fn to_official_detail(
 
 pub(super) fn to_checkout_summary(record: &CheckoutSkillRecord) -> SkillSummary {
     SkillSummary {
-        id: record.id.clone(),
+        id: record.id.to_string(),
         slug: record.slug.clone(),
         name: record.name.clone(),
         description: record.description.clone(),

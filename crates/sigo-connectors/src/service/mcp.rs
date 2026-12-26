@@ -122,7 +122,7 @@ impl ConnectorsServiceState {
             )
         });
         let upsert_in = UpsertConnectionInput {
-            connector_id: "mcp".parse().expect("MCP connector ID"),
+            connector_id: sigo_types::id::ConnectorId::from_static("mcp"),
             kind: "mcp".to_owned(),
             display_name: server_name.clone(),
             external_account_id: normalized_url

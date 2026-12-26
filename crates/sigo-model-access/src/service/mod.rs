@@ -179,9 +179,7 @@ impl ModelAccessServiceState {
             let brain = StoredSlotTarget {
                 mode: "subscription_cli".to_owned(),
                 provider: brain_adapter_for_cli_kind(cli_kind).to_owned(),
-                model_id: CODING_PLAN_DEFAULT_MODEL_ID
-                    .parse()
-                    .expect("default model ID"),
+                model_id: ModelId::from_static(CODING_PLAN_DEFAULT_MODEL_ID),
                 credential_id: None,
                 cli_kind: Some(cli_kind.to_owned()),
                 effort: None,

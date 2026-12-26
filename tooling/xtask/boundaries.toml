@@ -22,53 +22,6 @@ ticket = "SIGO-1242"
 "src/jwt.rs" = 2
 "src/ports.rs" = 1
 
-[ids.sigo-bots]
-ticket = "SIGO-1240"
-"src/bots_service.rs" = 1
-"src/config.rs" = 18
-"src/core.rs" = 3
-"src/files.rs" = 5
-"src/presets.rs" = 1
-"src/proofs/mod.rs" = 3
-"src/proofs/store.rs" = 7
-"src/snapshots/crypto.rs" = 14
-"src/snapshots/migration.rs" = 2
-"src/snapshots/migration_helpers.rs" = 1
-"src/snapshots/publisher.rs" = 1
-"src/store.rs" = 12
-"src/tasks/mod.rs" = 6
-"src/tasks/runs.rs" = 3
-"src/tasks/service.rs" = 2
-"src/tasks/store/helpers.rs" = 15
-"src/tasks/store/mod.rs" = 1
-"src/tasks/store/runs.rs" = 6
-"src/tasks/store/tasks.rs" = 13
-"src/tasks/store/types.rs" = 17
-"src/tasks/supervisor.rs" = 10
-"src/tasks/worktrees.rs" = 8
-"src/turn_machine/helpers.rs" = 3
-"src/turn_machine/lifecycle.rs" = 3
-"src/turn_machine/types.rs" = 17
-"src/turns/adapters/antigravity.rs" = 1
-"src/turns/adapters/claude.rs" = 1
-"src/turns/adapters/codex.rs" = 1
-"src/turns/adapters/mcp_bridge.rs" = 1
-"src/turns/adapters/mod.rs" = 3
-"src/turns/compaction.rs" = 1
-"src/turns/execution.rs" = 2
-"src/turns/lifecycle.rs" = 10
-"src/turns/provider.rs" = 1
-"src/turns/store/cards.rs" = 9
-"src/turns/store/helpers.rs" = 14
-"src/turns/store/machine.rs" = 3
-"src/turns/store/mod.rs" = 1
-"src/turns/store/tools.rs" = 15
-"src/turns/store/turns.rs" = 22
-"src/turns/store/types.rs" = 16
-"src/turns/supervisor.rs" = 22
-"src/turns/taint.rs" = 4
-"src/turns/tools.rs" = 2
-
 [ids.sigo-channel]
 ticket = "SIGO-1241"
 "src/handshake.rs" = 2
@@ -241,28 +194,11 @@ ticket = "SIGO-1242"
 "src/carrier.rs" = 1
 "src/noise.rs" = 4
 
-[ids.sigo-routines]
-ticket = "SIGO-1240"
-"src/config.rs" = 1
-"src/crypto.rs" = 3
-"src/migration.rs" = 8
-"src/relay_http.rs" = 4
-"src/schedule.rs" = 2
-"src/service/automation.rs" = 3
-"src/service/mod.rs" = 5
-"src/store/mod.rs" = 20
-"src/store/webhooks.rs" = 24
-
 [ids.sigo-rpc]
 ticket = "SIGO-1241"
 "src/client.rs" = 1
 "src/server.rs" = 1
 "src/trace.rs" = 1
-
-[ids.sigo-runtime]
-ticket = "SIGO-1240"
-"src/server.rs" = 1
-"src/state_publisher.rs" = 1
 
 [ids.sigo-service-client]
 ticket = "SIGO-1242"
@@ -290,16 +226,6 @@ ticket = "SIGO-1242"
 "src/palette.rs" = 6
 "src/projection.rs" = 25
 "src/slices.rs" = 53
-
-[ids.sigo-skills]
-ticket = "SIGO-1240"
-"src/lib.rs" = 2
-"src/official.rs" = 2
-"src/service/mod.rs" = 5
-"src/service/queries.rs" = 1
-"src/service/tools.rs" = 3
-"src/store/mod.rs" = 11
-"src/store/revocation.rs" = 2
 
 [ids.sigo-terminal-client]
 ticket = "SIGO-1242"
@@ -364,7 +290,7 @@ ticket = "SIGO-1246"
 ticket = "SIGO-1245"
 "src/bots_service.rs" = 17
 "src/config.rs" = 2
-"src/proofs/mod.rs" = 20
+"src/proofs/mod.rs" = 18
 "src/snapshots/migration.rs" = 14
 "src/snapshots/migration_helpers.rs" = 5
 "src/snapshots/service.rs" = 5
@@ -520,7 +446,7 @@ ticket = "SIGO-1245"
 "src/config.rs" = 7
 "src/core.rs" = 3
 "src/presets.rs" = 2
-"src/proofs/mod.rs" = 20
+"src/proofs/mod.rs" = 18
 "src/proofs/store.rs" = 4
 "src/snapshots/migration.rs" = 13
 "src/snapshots/migration_helpers.rs" = 7
@@ -529,7 +455,7 @@ ticket = "SIGO-1245"
 "src/store.rs" = 22
 "src/stream_inbox.rs" = 5
 "src/tasks/guardrails.rs" = 4
-"src/tasks/mod.rs" = 5
+"src/tasks/mod.rs" = 3
 "src/tasks/store/mod.rs" = 1
 "src/turns/mod.rs" = 8
 "src/turns/store/helpers.rs" = 3

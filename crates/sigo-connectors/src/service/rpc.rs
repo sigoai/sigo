@@ -149,7 +149,7 @@ pub(super) fn parse_connection_id(raw: &str) -> Result<ConnectionId, Trailer> {
 }
 
 pub(super) fn parse_tool_ids(
-    req: &super::ExecuteConnectorToolRequest,
+    req: &ExecuteConnectorToolRequest,
 ) -> Result<(BotId, ConnectionId), Trailer> {
     let bot_id = req
         .bot_id

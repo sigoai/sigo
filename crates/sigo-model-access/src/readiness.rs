@@ -281,7 +281,7 @@ pub(crate) fn coding_plan_readiness(
             let brain = StoredSlotTarget {
                 mode: "subscription_cli".to_owned(),
                 provider: brain_adapter_for_cli_kind(coding_plan).to_owned(),
-                model_id: coding_plan.parse().expect("coding plan ID"),
+                model_id: sigo_types::id::ModelId::from_static(coding_plan),
                 credential_id: None,
                 cli_kind: Some(coding_plan.to_owned()),
                 effort: None,

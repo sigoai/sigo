@@ -772,10 +772,6 @@ fn requires_hmac(routine: &RoutineSummary) -> bool {
     )
 }
 
-fn is_valid_bot_id(id: &str) -> bool {
-    id.parse::<BotId>().is_ok()
-}
-
 fn is_uuid_lower(value: &str) -> bool {
     let bytes = value.as_bytes();
     if bytes.len() != 36 {

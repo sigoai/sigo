@@ -292,8 +292,12 @@ fn map_quota_queue_row(row: &Row<'_>) -> rusqlite::Result<CoalescedQuotaEvent> {
         subscription_key: row.get(1)?,
         target_key: row.get(2)?,
         bot_id: row_id::<BotId>(row, 3)?.into_inner(),
-        task_id: task_id.map(|id| id.into_inner()).unwrap_or_default(),
-        routine_id: routine_id.map(|id| id.into_inner()).unwrap_or_default(),
+        task_id: task_id
+            .map(sigo_types::id::TaskId::into_inner)
+            .unwrap_or_default(),
+        routine_id: routine_id
+            .map(sigo_types::id::RoutineId::into_inner)
+            .unwrap_or_default(),
         source: row.get(6)?,
         entity_key: row.get(7)?,
         latest_payload_json: row.get(8)?,

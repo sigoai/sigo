@@ -16,7 +16,7 @@ pub(crate) struct OfficialSkillDef {
     pub slug: &'static str,
     pub name: &'static str,
     pub description: &'static str,
-    pub preset_id: &'static str,
+    pub preset: &'static str,
     pub version: &'static str,
     pub skill_markdown: &'static str,
     pub references: &'static [OfficialReferenceDef],
@@ -28,7 +28,7 @@ pub(crate) const OFFICIAL_SKILLS: &[OfficialSkillDef] = &[
         slug: "issue-to-pr",
         name: "Issue -> PR",
         description: "Turn a Linear or GitHub issue into a verified pull request with clean branch hygiene and delivery evidence.",
-        preset_id: "issue-to-pr",
+        preset: "issue-to-pr",
         version: "1.0.0",
         skill_markdown: concat!(
             "---\n",
@@ -69,7 +69,7 @@ pub(crate) const OFFICIAL_SKILLS: &[OfficialSkillDef] = &[
         slug: "sentry-hotfix",
         name: "Sentry hotfix",
         description: "Triage a Sentry production error, reproduce the crash on a branch, and prepare a verified hotfix pull request.",
-        preset_id: "sentry-hotfix",
+        preset: "sentry-hotfix",
         version: "1.0.0",
         skill_markdown: concat!(
             "---\n",
@@ -110,7 +110,7 @@ pub(crate) const OFFICIAL_SKILLS: &[OfficialSkillDef] = &[
         slug: "pr-acceptance",
         name: "PR acceptance",
         description: "Verify a pull request against its acceptance criteria, run checks, and report clear delivery evidence.",
-        preset_id: "pr-acceptance",
+        preset: "pr-acceptance",
         version: "1.0.0",
         skill_markdown: concat!(
             "---\n",
@@ -164,7 +164,5 @@ pub(crate) fn is_official_skill_slug(slug: &str) -> bool {
 
 /// Resolves the Official skill referenced by a Bot creation preset (`blank` returns `None`).
 pub(crate) fn official_skill_for_preset(preset: &str) -> Option<&'static OfficialSkillDef> {
-    OFFICIAL_SKILLS
-        .iter()
-        .find(|skill| skill.preset_id == preset)
+    OFFICIAL_SKILLS.iter().find(|skill| skill.preset == preset)
 }

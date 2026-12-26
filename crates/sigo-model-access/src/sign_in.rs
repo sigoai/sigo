@@ -228,7 +228,7 @@ where
     Ok(StartCodingPlanSignInResponse {
         terminal: Some(TerminalRef {
             environment_id: environment_id.into_inner(),
-            core_id,
+            core_id: core_id.into_inner(),
             terminal_id: address,
         }),
         command: setup.sign_in_command.to_owned(),

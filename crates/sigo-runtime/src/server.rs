@@ -89,19 +89,8 @@ impl RuntimeLifecycle {
 #[derive(Debug, Clone)]
 pub struct RuntimeHostConfig {
     pub state_dir: PathBuf,
-    pub environment_id: String,
+    pub environment_id: sigo_types::id::EnvironmentId,
     pub environment_name: Option<String>,
-}
-
-impl RuntimeHostConfig {
-    fn parse_environment_id(&self) -> Result<sigo_types::id::EnvironmentId, RuntimeHostError> {
-        sigo_types::id::EnvironmentId::try_from(self.environment_id.clone()).map_err(|err| {
-            RuntimeHostError::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                err.to_string(),
-            ))
-        })
-    }
 }
 
 /// Errors emitted while bootstrapping or serving the Runtime host process.
@@ -442,13 +431,12 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         .map(|drift| DomainError::from(drift.clone()));
     let bots_store = database.bots;
     let activity = RuntimeActivityTracker::new();
-    let environment_id_value = config.parse_environment_id()?;
     let model_access_state = database
         .model_access
         .try_map(async |()| {
             ModelAccessServiceState::open(
                 sigo_model_access::Config::new(
-                    environment_id_value.clone(),
+                    config.environment_id.clone(),
                     config.state_dir.clone(),
                     lifecycle.tracker.clone(),
                 ),
@@ -480,7 +468,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         .try_map(async |()| {
             ConnectorsServiceState::open(
                 sigo_connectors::Config::new(
-                    environment_id_value.clone(),
+                    config.environment_id.clone(),
                     config.state_dir.clone(),
                     lifecycle.tracker.clone(),
                 )

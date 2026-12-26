@@ -774,7 +774,7 @@ impl ConnectorStore {
                         state.state,
                         env_id.as_str(),
                         state.connector_id.as_str(),
-                        state.bot_id.as_ref().map(|id| id.as_str()),
+                        state.bot_id.as_ref().map(BotId::as_str),
                         state.code_verifier.expose_secret(),
                         state.redirect_uri,
                         state.return_to,

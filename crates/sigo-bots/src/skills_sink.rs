@@ -47,7 +47,7 @@ impl RuntimeEventSink for BotSkillsEventSink {
                 bot_id = bot_id.as_str(),
                 skill_id = skill_ref.as_str(),
                 slug,
-                version_id,
+                version_id = version_id.as_str(),
                 tainted,
                 "skill saved"
             ),

@@ -105,7 +105,7 @@ pub(crate) async fn probe_model_provider(
     };
     let model_id = model_id_override
         .cloned()
-        .unwrap_or_else(|| def.recommended_model.parse().expect("catalog model ID"));
+        .unwrap_or_else(|| ModelId::from_static(def.recommended_model));
 
     let endpoints: Vec<(String, Option<String>)> = if let Some(override_url) = base_url_override {
         vec![(

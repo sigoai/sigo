@@ -1,5 +1,6 @@
 //! SQLite WAL persistence for Bot Tasks, Runs, DelegatedAnswers, Bot Policy,
 //! and Bot Inbox projection.
+use sigo_types::id::EnvironmentId;
 
 mod helpers;
 mod runs;
@@ -28,11 +29,11 @@ pub(crate) use crate::turns::taint::compute_intent_hash;
 #[derive(Clone)]
 pub struct TaskStore {
     pub(super) sqlite: SqliteStore,
-    pub(super) environment_id: String,
+    pub(super) environment_id: EnvironmentId,
 }
 
 impl TaskStore {
-    pub fn new(sqlite: SqliteStore, environment_id: String) -> Self {
+    pub fn new(sqlite: SqliteStore, environment_id: EnvironmentId) -> Self {
         Self {
             sqlite,
             environment_id,

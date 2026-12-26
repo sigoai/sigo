@@ -136,7 +136,7 @@ pub(crate) fn import_bot_grants(
                 |r| row_id::<ConnectionId>(r, 0),
             )
             .optional()? { id } else {
-            let id: ConnectionId = format!("conn_{}", short_hex_12()).parse().expect("generated connection ID");
+            let id: ConnectionId = format!("conn_{}", short_hex_12()).parse().map_err(std::io::Error::other)?;
             let api_base_url = if record.kind == "mcp" {
                 record.external_account_id.as_str()
             } else {

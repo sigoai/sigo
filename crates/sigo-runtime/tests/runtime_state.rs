@@ -50,7 +50,7 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
         server_sock,
         RuntimeHostConfig {
             state_dir: state_dir.clone(),
-            environment_id: "env-runtime-state".to_owned(),
+            environment_id: "env-runtime-state".parse().unwrap(),
             environment_name: Some("State Test".to_owned()),
         },
         lifecycle.clone(),
@@ -263,7 +263,7 @@ async fn empty_runtime_drain_leaves_no_snapshot_file() {
         server_sock,
         RuntimeHostConfig {
             state_dir: state_dir.clone(),
-            environment_id: "env-empty-state".to_owned(),
+            environment_id: "env-empty-state".parse().unwrap(),
             environment_name: None,
         },
     ));
@@ -299,7 +299,7 @@ async fn deleting_last_bot_removes_snapshot_file() {
         server_sock,
         RuntimeHostConfig {
             state_dir: state_dir.clone(),
-            environment_id: "env-del-state".to_owned(),
+            environment_id: "env-del-state".parse().unwrap(),
             environment_name: None,
         },
     ));

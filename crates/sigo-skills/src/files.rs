@@ -12,6 +12,7 @@ use tokio::io::AsyncWriteExt;
 use std::os::unix::fs::PermissionsExt;
 
 use sigo_protocol::skills::v1::{SkillBundle, SkillReferenceFile};
+use sigo_types::id::SkillId;
 
 use crate::error::SkillError;
 use crate::model::{
@@ -23,7 +24,7 @@ use crate::model::{
 /// Discovered read-only checkout skill loaded from `<checkoutRoot>/.agents/skills/<slug>/SKILL.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckoutSkillRecord {
-    pub id: String,
+    pub id: SkillId,
     pub slug: String,
     pub name: String,
     pub description: String,
@@ -522,8 +523,11 @@ async fn discover_checkout_skill_records(checkout_root: &Path) -> Vec<CheckoutSk
             continue;
         }
         if let Ok(loaded) = read_skill_directory(&candidate_dir).await {
+            let Ok(id) = format!("checkout:{}", loaded.slug).parse() else {
+                continue;
+            };
             results.push(CheckoutSkillRecord {
-                id: format!("checkout:{}", loaded.slug),
+                id,
                 slug: loaded.slug,
                 name: loaded.name,
                 description: loaded.description,

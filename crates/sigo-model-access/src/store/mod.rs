@@ -360,7 +360,7 @@ impl ModelAccessStore {
     ) -> Result<StoredCredential, ModelStoreError> {
         let id: CredentialId = format!("cred_{}", short_hex_12())
             .parse()
-            .expect("generated credential ID");
+            .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
         let key_last4 = extract_key_last4(input.api_key.expose_secret());
         let aad = credential_aad(&self.environment_id, &id);
         let encrypted = seal_envelope(input.api_key.expose_secret(), &self.master_key, &aad)?;

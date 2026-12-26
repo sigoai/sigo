@@ -470,19 +470,19 @@ impl ModelAccessServiceState {
             .parse()
             .map_err(|_| invalid_request("Invalid credentialId."))?;
         let replacement = req.replacement.map(validate_slot_target).transpose()?;
-        if let Some(ref replacement) = replacement {
-            if replacement.credential_id.as_ref() == Some(&cred_id) {
-                return Err(model_error_trailer(NormalizedModelError {
-                    kind: "invalid_request".to_owned(),
-                    code: "invalid_replacement_model".to_owned(),
-                    message: "Choose a different model than the credential being disconnected."
-                        .to_owned(),
-                    retryable: false,
-                    billing_mode: None,
-                    resets_at: None,
-                    http_status: None,
-                }));
-            }
+        if let Some(ref replacement) = replacement
+            && replacement.credential_id.as_ref() == Some(&cred_id)
+        {
+            return Err(model_error_trailer(NormalizedModelError {
+                kind: "invalid_request".to_owned(),
+                code: "invalid_replacement_model".to_owned(),
+                message: "Choose a different model than the credential being disconnected."
+                    .to_owned(),
+                retryable: false,
+                billing_mode: None,
+                resets_at: None,
+                http_status: None,
+            }));
         }
 
         let outcome = self

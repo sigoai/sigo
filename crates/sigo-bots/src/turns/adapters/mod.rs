@@ -1,6 +1,7 @@
 //! Coding-plan CLI subprocess adapters (`claude-agent-sdk`, `codex-app-server`,
 //! `antigravity-acp`), turn supervision deadlines, error classification, and ephemeral loopback
 //! MCP bridge (ADR-0032, ADR-0057, ADR-0072, SIGO-869).
+use sigo_types::id::{CliSessionId, ModelId, ToolCallId};
 
 pub(crate) mod antigravity;
 pub(crate) mod claude;
@@ -102,7 +103,7 @@ pub(crate) fn format_prompt_payload(
             "assistant" => parts.push(format!("[Assistant]: {}", msg.text)),
             _ => {
                 let name = msg.tool_name.as_deref().unwrap_or("tool");
-                let call_id = msg.tool_call_id.as_deref().unwrap_or("");
+                let call_id = msg.tool_call_id.as_ref().map_or("", |id| id.as_str());
                 parts.push(format!("[ToolResult {name} ({call_id})]: {}", msg.text));
             }
         }
@@ -110,8 +111,8 @@ pub(crate) fn format_prompt_payload(
     parts.join("\n\n")
 }
 
-pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &str) -> bool {
-    let norm = model_id.trim().to_ascii_lowercase();
+pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &ModelId) -> bool {
+    let norm = model_id.as_str().trim().to_ascii_lowercase();
     if norm.is_empty() || norm == "default" {
         return true;
     }
@@ -131,10 +132,10 @@ pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &str) -> boo
 
 pub(crate) fn build_cli_args(
     adapter: &str,
-    model_id: &str,
+    model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
-    cli_session_id: Option<&str>,
+    cli_session_id: Option<&CliSessionId>,
     mcp_config_path: Option<&Path>,
     prompt: &str,
 ) -> Vec<String> {
@@ -281,7 +282,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     req: &ProviderInvokeRequest,
     adapter: &str,
     executable_path: &str,
-    model_id: &str,
+    model_id: &ModelId,
     effort: Option<&str>,
     deadlines: CliTurnDeadlines,
     mcp_executor: Option<Arc<dyn McpToolExecutor>>,
@@ -311,7 +312,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         model_id,
         effort,
         req.mode_delta,
-        req.cli_session_id.as_deref(),
+        req.cli_session_id.as_ref(),
         mcp_bridge.as_ref().map(|b| b.config_path.as_path()),
         &prompt,
     );
@@ -481,7 +482,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                 .and_then(Value::as_str)
                 && !sid.is_empty()
             {
-                captured_session_id = Some(sid.to_owned());
+                captured_session_id = sid.parse().ok();
             }
 
             // Antigravity (`agy --output-format stream-json`) envelope format: `{ event: ... }`.
@@ -508,7 +509,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                         if let Some(cid) = res.get("conversation_id").and_then(Value::as_str)
                             && !cid.is_empty()
                         {
-                            captured_session_id = Some(cid.to_owned());
+                            captured_session_id = cid.parse().ok();
                         }
                         let status = res
                             .get("status")
@@ -549,7 +550,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                         .and_then(Value::as_str)
                         && !cid.is_empty()
                     {
-                        captured_session_id = Some(cid.to_owned());
+                        captured_session_id = cid.parse().ok();
                     }
                     continue;
                 }
@@ -652,10 +653,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                     }
                 }
                 "tool_call" => {
-                    if let (Some(id), Some(name)) = (
-                        obj.get("id").and_then(Value::as_str),
-                        obj.get("name").and_then(Value::as_str),
-                    ) {
+                    if let Some((call_id, name)) = native_tool_ids(&obj) {
                         if !allowed_tool_names.is_empty() && !allowed_tool_names.contains(name) {
                             terminal_error = Some((
                                 "model_error",
@@ -675,7 +673,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                             .filter(Value::is_object)
                             .unwrap_or_else(|| serde_json::json!({}));
                         tool_calls.push(ModelToolCall {
-                            id: id.to_owned(),
+                            id: call_id,
                             name: name.to_owned(),
                             arguments,
                         });
@@ -883,6 +881,12 @@ pub(crate) async fn invoke_coding_plan_cli(
         tool_calls,
         cli_session_id: captured_session_id,
     }
+}
+
+fn native_tool_ids(value: &Value) -> Option<(ToolCallId, &str)> {
+    let call_id = value.get("id")?.as_str()?.parse().ok()?;
+    let name = value.get("name")?.as_str()?;
+    Some((call_id, name))
 }
 
 fn signal_child(pid: Option<u32>, adapter: &str) {

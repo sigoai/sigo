@@ -224,7 +224,7 @@ pub(super) fn upsert_connection_tx(
 
     let id: ConnectionId = format!("conn_{}", short_hex_12())
         .parse()
-        .expect("generated connection ID");
+        .map_err(std::io::Error::other)?;
     let env_blob = encrypt_secret_opt(
         vault,
         environment_id,

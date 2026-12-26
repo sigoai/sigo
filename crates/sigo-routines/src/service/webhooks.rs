@@ -1,5 +1,5 @@
 use super::*;
-use sigo_types::id::{DecisionCardId, WebhookDeliveryId, WebhookRouteId};
+use sigo_types::id::{BotId, DecisionCardId, WebhookDeliveryId, WebhookRouteId};
 use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
@@ -13,7 +13,7 @@ impl RoutinesServiceState {
             .ok_or_else(|| invalid_request("delivery is required."))?;
         if !is_uuid_lower(&delivery.delivery_id)
             || !is_uuid_lower(&delivery.route_id)
-            || !is_valid_bot_id(&delivery.bot_id)
+            || delivery.bot_id.parse::<BotId>().is_err()
             || delivery.received_at < 0
         {
             return Err(invalid_request("Invalid sealed webhook delivery."));
@@ -275,16 +275,13 @@ impl RoutinesServiceState {
         &self,
         req: SetBotRoutineMuteRequest,
     ) -> Result<SetBotRoutineMuteResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
         let notifications_muted = self
             .store
-            .set_bot_muted(
-                &req.bot_id.parse().map_err(internal_err)?,
-                req.muted,
-                self.now_ms(),
-            )
+            .set_bot_muted(&bot_id, req.muted, self.now_ms())
             .await
             .map_err(internal_err)?;
         self.notify_changed();

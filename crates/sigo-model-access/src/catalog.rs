@@ -16,9 +16,7 @@ pub(crate) const LEGACY_CODING_PLAN_MODEL_IDS: &[&str] =
 /// Normalizes legacy coding plan placeholder IDs to `"default"`.
 pub(crate) fn coding_plan_model_id(model_id: ModelId) -> ModelId {
     if LEGACY_CODING_PLAN_MODEL_IDS.contains(&model_id.as_str()) {
-        CODING_PLAN_DEFAULT_MODEL_ID
-            .parse()
-            .expect("default model ID")
+        ModelId::from_static(CODING_PLAN_DEFAULT_MODEL_ID)
     } else {
         model_id
     }

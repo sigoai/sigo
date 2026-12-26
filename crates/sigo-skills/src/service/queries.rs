@@ -95,7 +95,7 @@ impl SkillsServiceState {
             if let Some(ws) = SkillFileStore::discover_checkout_skills(root)
                 .await
                 .into_iter()
-                .find(|item| item.slug == ws_slug || item.id == reference)
+                .find(|item| item.slug == ws_slug || item.id.as_str() == reference)
             {
                 return Ok(Some(to_checkout_detail(&ws)));
             }
