@@ -59,6 +59,18 @@ pub fn open_query_only_existing(
     Ok(conn)
 }
 
+/// Dispatches a self-contained SQLite operation for an owner with its own
+/// connection policy (for example, an offline snapshot or migration check).
+/// The operation must own the full open/query/close sequence. Use the resident
+/// store's read and write queues for pooled connections.
+pub async fn run_sqlite_async<T: Send + 'static>(
+    operation: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, StoreError> {
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|_| StoreError::ReaderClosed)
+}
+
 /// Runs a one-off read of an existing database without opening a writer or creating a file.
 /// Used for databases owned by another process where this process only inspects a snapshot.
 pub async fn read_existing_async<R, E>(
@@ -70,15 +82,14 @@ where
     R: Send + 'static,
     E: From<StoreError> + Send + 'static,
 {
-    tokio::task::spawn_blocking(move || {
+    run_sqlite_async(move || {
         if !path.exists() {
             return Ok(None);
         }
         let conn = open_query_only_existing(&path, -1024, busy_timeout)?;
         read(&conn).map(Some)
     })
-    .await
-    .map_err(|_| StoreError::ReaderClosed)?
+    .await?
 }
 
 /// A short-lived writer for a database with no resident pool. The owner supplies

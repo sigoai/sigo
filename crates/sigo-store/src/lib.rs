@@ -15,7 +15,10 @@ pub use instance_lock::{
 pub use ledger::{LedgerMismatch, MigrationDrift, verify_migration_ledger};
 pub use migrations::{Migration, SchemaPlan, rehearse_and_apply, snapshot_sqlite_database};
 pub use permissions::{enforce_private_file_mode, ensure_private_dir, verify_private_dir_meta};
-pub use store::{SqliteStore, StoreConfig, open_query_only_existing, verify_existing_wal_database};
+pub use store::{
+    SqliteStore, StoreConfig, open_query_only_existing, run_sqlite_async,
+    verify_existing_wal_database,
+};
 
 #[cfg(test)]
 mod tests {
