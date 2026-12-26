@@ -7,7 +7,9 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
-use crate::binding_id::{JsId, OptionalJsId};
+pub use crate::bindings::computers::snapshot::{
+    ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersSnapshot,
+};
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, SpaceId, TerminalId};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -16,7 +18,6 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
-use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_daemon_client::LocalHost;
 use sigo_environment_client::{
@@ -57,96 +58,6 @@ use sign_out_trust::SignOutTrust;
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
 const DEFAULT_IMAGE_PASTE_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// Acyclic view-model summary of one Space on a Computer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct ComputerSpaceSnapshot {
-    pub id: JsId<SpaceId>,
-    pub name: String,
-    pub core_id: JsId<CoreId>,
-    pub checkout_directory: String,
-    pub first_terminal_id: OptionalJsId<TerminalId>,
-}
-
-/// Acyclic view-model summary of one aggregated Inbox row across Computers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct ComputerInboxEntrySnapshot {
-    pub environment_id: JsId<EnvironmentId>,
-    pub computer_name: String,
-    pub core_id: JsId<CoreId>,
-    pub terminal_id: JsId<TerminalId>,
-    pub title: String,
-    pub agent: String,
-    pub state: String,
-    pub group: String,
-    pub space_name: String,
-}
-
-/// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct ComputerEntrySnapshot {
-    pub environment_id: JsId<EnvironmentId>,
-    pub name: String,
-    pub is_self: bool,
-    /// It is a development instance, listed under `Development` in Settings > Devices.
-    pub development: bool,
-    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
-    /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
-    pub status: String,
-    /// Whether Service reports the computer connected to the Relay.
-    pub service_online: bool,
-    pub last_seen_at_ms: Option<i64>,
-    pub latency_ms: Option<u64>,
-    pub generation: String,
-    pub verification_code: String,
-    pub pending_expires_at_ms: i64,
-    pub status_message: String,
-    pub can_create: bool,
-    pub can_remove: bool,
-    pub spaces: Vec<ComputerSpaceSnapshot>,
-    pub terminal_count: u32,
-    /// The day (`2027-01-24`) by which Sigo on it must be updated. The Service sets it.
-    pub update_by: Option<String>,
-}
-
-/// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct ComputersSnapshot {
-    pub signed_in: bool,
-    /// `computers` is what the Account's Service answered, and not the state before its answer.
-    pub listed: bool,
-    pub quota: u64,
-    pub active_environment_id: OptionalJsId<EnvironmentId>,
-    pub active_space_id: OptionalJsId<SpaceId>,
-    pub active_pane_id: OptionalJsId<PaneId>,
-    pub active_terminal_id: OptionalJsId<TerminalId>,
-    pub opening: bool,
-    pub opening_environment_id: OptionalJsId<EnvironmentId>,
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
-    pub remove_confirm_environment_id: OptionalJsId<EnvironmentId>,
-    pub remove_confirm_name: String,
-    pub computers: Vec<ComputerEntrySnapshot>,
-    /// Development instances that a release build lists in Settings > Devices and nowhere else.
-    /// This app does not connect to them.
-    pub settings_only: Vec<ComputerEntrySnapshot>,
-    pub inbox: Vec<ComputerInboxEntrySnapshot>,
-    /// Another Sigo on this computer has, or shares, its place in the Account.
-    pub conflict: Option<ComputerConflictSnapshot>,
-    pub revision: u64,
-}
 
 /// Request parameters for opening a terminal on any local or remote Computer.
 #[derive(Debug, Clone, Deserialize)]

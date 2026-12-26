@@ -1,0 +1,124 @@
+use crate::login_item::LoginItemIssue;
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+
+/// One connection log entry. `scope`, `stage`, `code` and `outcome` stay wire tokens; the labels
+/// people read belong to the view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreLogEntryVm {
+    pub at_ms: i64,
+    pub kind: String,
+    pub detail: String,
+    pub scope: Option<String>,
+    pub stage: Option<String>,
+    pub code: Option<String>,
+    pub duration_ms: Option<u32>,
+    pub attempt: Option<u32>,
+    pub generation: Option<u32>,
+    pub outcome: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct DegradedModuleSnapshot {
+    pub module: String,
+    pub code: String,
+    pub message: String,
+    pub recovery_action: String,
+}
+
+/// Acyclic, read-only view-model snapshot of `This computer` exposed to NSH TSX via `SigoComputer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
+pub struct ComputerSnapshot {
+    /// What the service does, which decides the page of the main window (ADR-0101).
+    pub service: HostService,
+    pub action_error: String,
+    pub action_in_flight: bool,
+    /// Active Host daemon PID (`0` when none).
+    pub daemon_pid: u64,
+    /// Single global transport-reconnecting banner flag (`DP-024`; suppressed on planned restart).
+    pub transport_banner_visible: bool,
+    /// `true` during a planned `PrepareRestart` drain (`DP-023`).
+    pub planned_restart_in_flight: bool,
+    /// `DeskStateCoreLost` phase (`connected`, `not_found`, `grace`, `reconnecting`, `warning`).
+    pub core_phase: String,
+    /// Selected or active local `herdr-core` socket path, if known.
+    pub core_socket: String,
+    /// Local core source kind (`explicit`, `selected`, `scanned`).
+    pub core_source_kind: String,
+    /// Number of discovered local `herdr-core` candidates.
+    pub core_count: u32,
+    /// Directory projection freshness (`fresh`, `syncing`, `stale`; DP-002).
+    pub directory_freshness: String,
+    /// Power monitor state (`idle`, `suspended`, `probing`; DP-001).
+    pub power_state: String,
+    /// Whether terminal input may be delivered (false while disconnected/reconnecting).
+    pub input_allowed: bool,
+    /// Count of degraded daemon modules (`DP-006`).
+    pub degraded_count: u32,
+    /// Summary of degraded modules for quick display.
+    pub degraded_summary: String,
+    pub degraded_modules: Vec<DegradedModuleSnapshot>,
+    /// Whether launch-at-login is currently enabled (`DP-020`).
+    pub open_at_login: bool,
+    /// Login-item policy (`autoFollow` or `manualOverride`).
+    pub login_item_policy: String,
+    /// What keeps launch-at-login from the user's choice, for Settings to explain.
+    pub login_item_issue: LoginItemIssue,
+    /// Whether Desktop launched hidden at login (`DP-021`).
+    pub started_hidden: bool,
+    /// Whether the main window is currently open (`DP-016`, `DP-021`).
+    pub window_open: bool,
+    /// Current tray status line (`Online`, `Signed out`, `Computer service running via CLI`, etc.).
+    pub tray_status: String,
+    /// Number of event-driven `EnvironmentStreamService` events processed (`DP-015`).
+    pub directory_event_count: u64,
+    /// Monotonic revision incremented on every snapshot update.
+    pub revision: u64,
+}
+
+/// What this computer's service is doing, in the states of the `DeskComputer*` boards.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[prop(tag = "kind")]
+pub enum HostService {
+    /// Sigo looks at the service, or works on it for less than a second.
+    #[default]
+    Loading,
+    Starting,
+    Updating,
+    Running,
+    /// It runs, but the other devices of the Account lost it.
+    Unreachable {
+        lost_at_ms: i64,
+    },
+    /// The bundled version did not take over.
+    UpdateFailed {
+        /// Whether the version that still runs can open terminals here.
+        terminals_open: bool,
+        details: String,
+    },
+    /// macOS does not let Sigo run in the background.
+    Blocked {
+        terminals_open: bool,
+    },
+    TurnedOff,
+    StartFailed {
+        attempts: u32,
+        /// The bundled runtime failed verification, so only a new installation helps.
+        damaged: bool,
+        details: String,
+    },
+    /// A newer service runs that this app cannot use.
+    UpdateDesktop,
+}

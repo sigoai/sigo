@@ -5,7 +5,10 @@
 //! 100% safe Rust and never imports `sigo_protocol` (all protobuf encoding/decoding is delegated
 //! to Layer 3 `sigo-account-client`).
 
-use crate::binding_id::{JsId, OptionalJsId};
+use crate::binding_id::OptionalJsId;
+pub use crate::bindings::web_surface::snapshot::{
+    WebRightPanel, WebSurfacePresentation, WebSurfaceSnapshot, WebTabVm,
+};
 use sigo_types::id::{AccountId, BotId, OperationId, PaneId, TabId};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -14,7 +17,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_account_client::{
     AccountClient, BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeRightPanel,
@@ -43,29 +45,6 @@ pub const MAX_WEB_TABS: usize = 8;
 /// Maximum queued outgoing frames before `WebSurfaceReady` arrives.
 const MAX_PENDING_OUTGOING_FRAMES: usize = 32;
 
-/// Acyclic Web tab summary exposed to NSH TSX signals.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WebTabVm {
-    pub tab_id: JsId<TabId>,
-    pub route: String,
-    pub title: String,
-    pub active: bool,
-    /// What the page last reported. The page owns the panel.
-    pub right_panel: WebRightPanel,
-}
-
-/// What a Web page has at its right edge, for the one command that shows and hides it.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[prop(tag = "kind")]
-pub enum WebRightPanel {
-    #[default]
-    None,
-    BotHomeClosed,
-    BotHomeOpen,
-}
-
 impl From<BridgeRightPanel> for WebRightPanel {
     fn from(panel: BridgeRightPanel) -> Self {
         match panel {
@@ -74,16 +53,6 @@ impl From<BridgeRightPanel> for WebRightPanel {
             BridgeRightPanel::BotHomeOpen => Self::BotHomeOpen,
         }
     }
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[prop(tag = "kind")]
-pub enum WebSurfacePresentation {
-    #[default]
-    Workbench,
-    Page,
-    Peek,
 }
 
 impl WebSurfacePresentation {
@@ -96,43 +65,6 @@ impl WebSurfacePresentation {
     pub const fn shows_terminals(self) -> bool {
         matches!(self, Self::Workbench | Self::Peek)
     }
-}
-
-/// Acyclic, secret-free Web surface snapshot exposed from Rust to NSH TSX signals.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WebSurfaceSnapshot {
-    pub host: WebHostPhase,
-    pub presentation: WebSurfacePresentation,
-    pub active_tab_id: OptionalJsId<TabId>,
-    pub active_route: String,
-    pub active_title: String,
-    pub mounted_tabs: u32,
-    pub open_tabs: Vec<WebTabVm>,
-    /// The panel of the page in front; `None` when no page is.
-    pub right_panel: WebRightPanel,
-    pub peek_tab_id: OptionalJsId<TabId>,
-    pub peek_route: String,
-    pub peek_title: String,
-    /// The page in front is a dialog over the whole window (New Bot), so the stage keeps showing
-    /// what was open before: the page at `behind_route`, or the terminals when that is empty.
-    pub dialog: bool,
-    pub behind_route: String,
-    pub theme: String,
-    pub resolved_theme: String,
-    pub density: String,
-    /// Zoom of all Web content, from 50 to 200.
-    pub page_zoom_percent: u32,
-    pub reduced_motion: bool,
-    pub service_origin: String,
-    pub account_id: OptionalJsId<AccountId>,
-    pub last_focus_target: String,
-    pub blocked_bridge_count: u64,
-    pub blocked_navigation_count: u64,
-    pub store_wipe_count: u64,
-    pub last_wiped_account_id: OptionalJsId<AccountId>,
-    pub last_wiped_store_uuid: String,
-    pub revision: u64,
 }
 
 impl Default for WebSurfaceSnapshot {
@@ -2061,18 +1993,11 @@ impl WebSurfaceController {
     }
 }
 
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(
-        clippy::needless_pass_by_value,
-        reason = "AppKit takes the frame by value on macOS; other platforms drop it"
-    )
-)]
 fn deliver_b64(b64: String) {
     #[cfg(target_os = "macos")]
     crate::appkit::webview::deliver_bridge_frame_b64(b64);
     #[cfg(not(target_os = "macos"))]
-    let _ = b64;
+    drop(b64);
 }
 
 fn normalize_web_route(raw: &str) -> String {

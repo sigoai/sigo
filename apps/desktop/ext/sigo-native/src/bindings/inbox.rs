@@ -1,0 +1,107 @@
+use super::run;
+use nsh_core::prelude::module;
+pub(crate) mod snapshot;
+
+use crate::binding_id::JsId;
+use crate::composition::root;
+use crate::{
+    HandoffStateVm, InboxJumpResultVm, InboxTargetVm, ShellError, TerminalTargetVm, inbox,
+    operation_approvals,
+};
+use nsh_core::prelude::ModuleCx;
+use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId};
+
+/// Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`.
+///
+/// Only actions: the window reads the items of every Computer from `SigoProjection.sidebarInbox()`
+/// (SIGO-1104).
+#[module]
+pub struct SigoInbox;
+
+#[module]
+impl SigoInbox {
+    pub async fn device_approvals() -> Result<Vec<inbox::InboxDeviceApproval>, ShellError> {
+        run(|active| active.inbox.read_device_approvals()).await?
+    }
+
+    pub async fn approve_device(
+        environment_id: JsId<EnvironmentId>,
+        device_id: JsId<DeviceId>,
+        code: String,
+        expires_at_ms: i64,
+    ) -> Result<bool, ShellError> {
+        run(|active| async move {
+            active
+                .inbox
+                .approve_device(
+                    environment_id.into_inner(),
+                    device_id.into_inner(),
+                    code,
+                    expires_at_ms,
+                )
+                .await
+        })
+        .await?
+    }
+
+    /// Decides an operation approval on the Computer that asked, and returns the state its Host
+    /// reports. Fails without sending anything when that Computer is not connected.
+    pub async fn decide_operation_approval(
+        environment_id: JsId<EnvironmentId>,
+        request_id: JsId<ApprovalRequestId>,
+        decision: String,
+    ) -> Result<String, ShellError> {
+        run(|active| async move {
+            operation_approvals::decide(
+                &active.computers,
+                environment_id.as_ref(),
+                request_id.as_ref(),
+                &decision,
+            )
+            .await
+            .map(str::to_owned)
+        })
+        .await?
+    }
+
+    /// Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), or a Bot's page.
+    pub async fn open_entry(target: InboxTargetVm) -> Result<InboxJumpResultVm, ShellError> {
+        run(|active| async move { active.inbox.open_target_async(&target.into()).await }).await?
+    }
+
+    /// Ends the program of a terminal, wherever it runs, and takes its entry out of the list.
+    pub async fn end_terminal(target: TerminalTargetVm) -> Result<(), ShellError> {
+        run(|active| async move { active.inbox.end_terminal_async(&target.into()).await }).await?
+    }
+
+    /// Deletes a Bot with what it runs, and closes its page.
+    pub async fn delete_bot(
+        environment_id: JsId<EnvironmentId>,
+        bot_id: JsId<BotId>,
+    ) -> Result<(), ShellError> {
+        run(|active| async move {
+            active
+                .inbox
+                .delete_bot_async(environment_id.as_ref(), bot_id.as_ref())
+                .await
+        })
+        .await?
+    }
+
+    /// Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`,
+    /// `unmute`, `pin`, `unpin`).
+    pub async fn mark_terminal(target: TerminalTargetVm, action: String) -> Result<(), ShellError> {
+        run(|active| async move {
+            active
+                .inbox
+                .mark_terminal_async(&target.into(), &action)
+                .await
+        })
+        .await?
+    }
+
+    /// Returns the current Desktop handoff controller snapshot (`DP-051`).
+    pub fn handoff_state(_cx: &mut ModuleCx) -> Result<HandoffStateVm, ShellError> {
+        Ok(root()?.handoff.snapshot())
+    }
+}
