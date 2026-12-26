@@ -1,6 +1,6 @@
 //! Owner-scope `AgentService` RPC handlers and Quick reply validation.
 
-use std::sync::Arc;
+use sigo_types::id::{CoreId, TerminalId};
 use std::time::Duration;
 
 use herdr_client::session::CoreRpcCallOptions;
@@ -15,7 +15,6 @@ use sigo_protocol::terminals::v1::{
 };
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, TerminalOwnerCall, Trailer};
 use sigo_types::error::codes;
-use sigo_types::peer::PeerCredentials;
 use sigo_types::sync::MutexExt;
 
 use crate::approvals::{
@@ -24,7 +23,6 @@ use crate::approvals::{
 use crate::inbox::{
     AgentState, InboxEntry, InboxRequest, InboxResolution, ProjectedInbox, TerminalReference,
 };
-use crate::ports::CallerIdentityPort;
 use crate::proto::entry_to_proto;
 
 use super::AgentProjectionManager;
@@ -113,7 +111,7 @@ pub fn is_valid_quick_reply_keys(keys: &[String]) -> bool {
             .all(|key| QUICK_REPLY_SEQUENCE_KEYS.contains(&key.as_str()))
 }
 impl AgentProjectionManager {
-    fn handler_since(&self, core_id: &str, address: &str, blocked_at: u64) -> bool {
+    fn handler_since(&self, core_id: &CoreId, address: &TerminalId, blocked_at: u64) -> bool {
         let key = format!("{core_id}\0{address}");
         self.inner
             .handlers
@@ -122,7 +120,7 @@ impl AgentProjectionManager {
             .is_some_and(|&at| at >= blocked_at)
     }
 
-    fn record_handler(&self, core_id: &str, address: &str, at: u64) -> Option<u64> {
+    fn record_handler(&self, core_id: &CoreId, address: &TerminalId, at: u64) -> Option<u64> {
         let key = format!("{core_id}\0{address}");
         let mut guard = self.inner.handlers.lock_unpoisoned();
         if guard.len() >= MAX_HANDLER_RECORDS
@@ -137,7 +135,7 @@ impl AgentProjectionManager {
         guard.insert(key, at)
     }
 
-    fn restore_handler(&self, core_id: &str, address: &str, previous: Option<u64>) {
+    fn restore_handler(&self, core_id: &CoreId, address: &TerminalId, previous: Option<u64>) {
         let key = format!("{core_id}\0{address}");
         let mut guard = self.inner.handlers.lock_unpoisoned();
         match previous {
@@ -234,7 +232,7 @@ impl AgentProjectionManager {
         let expected_created_at = req.has_created_at.then_some(req.created_at);
         let local_env_id = self.local_environment_id().await;
 
-        if target.environment_id.to_string() != local_env_id {
+        if target.environment_id != local_env_id {
             let msg = map_response(WaitAgentResponse {
                 kind: WaitAgentEventKind::Error as i32,
                 entry: None,
@@ -443,7 +441,7 @@ impl AgentProjectionManager {
                 agent: None,
             };
         };
-        if reference.environment_id.to_string() != self.local_environment_id().await {
+        if reference.environment_id != self.local_environment_id().await {
             return ReplyAgentResponse {
                 status: String::new(),
                 error_code: "agent_gone".to_owned(),
@@ -467,8 +465,8 @@ impl AgentProjectionManager {
         );
 
         let already_handled = self.handler_since(
-            reference.core_id.as_str(),
-            reference.address.as_str(),
+            &reference.core_id,
+            &reference.address,
             inbox_request.blocked_at,
         );
         {
@@ -541,8 +539,8 @@ impl AgentProjectionManager {
         };
 
         let previous_handler = self.record_handler(
-            request.reference.core_id.as_str(),
-            request.reference.address.as_str(),
+            &request.reference.core_id,
+            &request.reference.address,
             self.inner.config.now_ms(),
         );
 
@@ -591,8 +589,8 @@ impl AgentProjectionManager {
                 };
             }
             self.restore_handler(
-                request.reference.core_id.as_str(),
-                request.reference.address.as_str(),
+                &request.reference.core_id,
+                &request.reference.address,
                 previous_handler,
             );
             if let Some((after, _)) = self.read_inbox_fresh().await {
@@ -664,7 +662,7 @@ impl AgentProjectionManager {
                 error_code: "agent_gone".to_owned(),
             };
         };
-        if reference.environment_id.to_string() != self.local_environment_id().await {
+        if reference.environment_id != self.local_environment_id().await {
             return StopAgentResponse {
                 stopped: false,
                 error_code: "agent_gone".to_owned(),
@@ -734,8 +732,8 @@ impl AgentProjectionManager {
         {
             Ok(result) => {
                 let _ = self.record_handler(
-                    reference.core_id.as_str(),
-                    reference.address.as_str(),
+                    &reference.core_id,
+                    &reference.address,
                     self.inner.config.now_ms(),
                 );
                 if result.outcome == InterruptOutcome::Stopped {
@@ -783,11 +781,10 @@ fn stale_reply_response(
     }
 }
 
-/// Generated `sigo.terminals.v1.AgentService` wrapper with injected approval and identity ports.
+/// Generated `sigo.terminals.v1.AgentService` wrapper with injected approval gate.
 pub struct AgentRpcService {
     agents: AgentProjectionManager,
     approvals: OperationApprovals,
-    identity: Arc<dyn CallerIdentityPort>,
     allow_remote_writes: bool,
 }
 
@@ -795,21 +792,13 @@ impl AgentRpcService {
     pub fn new(
         agents: AgentProjectionManager,
         approvals: OperationApprovals,
-        identity: Arc<dyn CallerIdentityPort>,
         allow_remote_writes: bool,
     ) -> Self {
         Self {
             agents,
             approvals,
-            identity,
             allow_remote_writes,
         }
-    }
-
-    fn peer_of(&self, caller: &impl TerminalOwnerCall) -> Result<PeerCredentials, Trailer> {
-        self.identity
-            .identify(caller.terminal_peer())
-            .ok_or_else(|| OperationAdmissionError::CallerIdentityUnavailable.into_trailer())
     }
 }
 
@@ -848,12 +837,12 @@ where
         request: ReplyAgentRequest,
     ) -> Result<ReplyAgentResponse, Trailer> {
         let is_machine = match request.request.as_ref().and_then(|r| r.reference.as_ref()) {
-            Some(r) => {
-                self.agents
-                    .core()
-                    .is_machine_target(&r.core_id, &r.terminal_id)
-                    .await
-            }
+            Some(r) => match (r.core_id.parse(), r.terminal_id.parse()) {
+                (Ok(core), Ok(terminal)) => {
+                    self.agents.core().is_machine_target(&core, &terminal).await
+                }
+                _ => false,
+            },
             None => false,
         };
         if is_machine {
@@ -876,7 +865,7 @@ where
                 action: "Reply to agent".to_owned(),
                 target: target_label,
             };
-            let peer = self.peer_of(&caller)?;
+            let peer = caller.terminal_peer();
             let agents_immediate = self.agents.clone();
             let immediate_req = request.clone();
             let agents_deferred = self.agents.clone();
@@ -911,12 +900,12 @@ where
         request: StopAgentRequest,
     ) -> Result<StopAgentResponse, Trailer> {
         let is_machine = match request.reference.as_ref() {
-            Some(r) => {
-                self.agents
-                    .core()
-                    .is_machine_target(&r.core_id, &r.terminal_id)
-                    .await
-            }
+            Some(r) => match (r.core_id.parse(), r.terminal_id.parse()) {
+                (Ok(core), Ok(terminal)) => {
+                    self.agents.core().is_machine_target(&core, &terminal).await
+                }
+                _ => false,
+            },
             None => false,
         };
         if is_machine {
@@ -935,7 +924,7 @@ where
                 action: "Stop agent".to_owned(),
                 target: target_label,
             };
-            let peer = self.peer_of(&caller)?;
+            let peer = caller.terminal_peer();
             let agents_immediate = self.agents.clone();
             let immediate_req = request.clone();
             let agents_deferred = self.agents.clone();

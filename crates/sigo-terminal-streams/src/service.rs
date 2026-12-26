@@ -34,11 +34,12 @@ where
         request: SendInputRequest,
     ) -> Result<SendInputResponse, Trailer> {
         let is_machine = match request.reference.as_ref() {
-            Some(reference) => {
-                self.streams
-                    .is_machine_target(&reference.core_id, &reference.terminal_id)
-                    .await
-            }
+            Some(reference) => match (reference.core_id.parse(), reference.terminal_id.parse()) {
+                (Ok(core_id), Ok(terminal_id)) => {
+                    self.streams.is_machine_target(&core_id, &terminal_id).await
+                }
+                _ => false,
+            },
             None => false,
         };
         if !is_machine {
@@ -62,11 +63,12 @@ where
         request: ExecProgramRequest,
     ) -> Result<ExecProgramResponse, Trailer> {
         let is_machine = match request.reference.as_ref() {
-            Some(reference) => {
-                self.streams
-                    .is_machine_target(&reference.core_id, &reference.terminal_id)
-                    .await
-            }
+            Some(reference) => match (reference.core_id.parse(), reference.terminal_id.parse()) {
+                (Ok(core_id), Ok(terminal_id)) => {
+                    self.streams.is_machine_target(&core_id, &terminal_id).await
+                }
+                _ => false,
+            },
             None => false,
         };
         if !is_machine {

@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use sigo_host_core::EnvironmentStore;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
+use sigo_types::id::ApprovalRequestId;
 use sigo_types::peer::PeerCredentials;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
@@ -27,7 +28,7 @@ use uuid::Uuid;
 use crate::agent_context::AgentContext;
 use crate::config::{Config, InboxEvent};
 use crate::inbox::TerminalReference;
-use crate::ports::{ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort};
+use crate::ports::CallerClassifierPort;
 
 pub const MAX_APPROVAL_REQUESTS: usize = 64;
 pub const APPROVAL_REQUEST_LIFETIME_MS: u64 = 120_000;
@@ -71,7 +72,7 @@ pub enum OperationApprovalDecision {
 /// User-facing approval card surfaced in `InboxSnapshot.approvals`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationApproval {
-    pub id: String,
+    pub id: ApprovalRequestId,
     pub origin: String,
     pub agent: String,
     pub terminal: TerminalReference,
@@ -103,7 +104,7 @@ pub struct OperationApprovalFacts {
 /// Admission error returned when a guarded operation does not run immediately.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OperationAdmissionError {
-    ApprovalRequired { request_id: String },
+    ApprovalRequired { request_id: ApprovalRequestId },
     CallerIdentityUnavailable,
     ApprovalUnavailable,
 }
@@ -114,7 +115,7 @@ impl OperationAdmissionError {
         match self {
             Self::ApprovalRequired { request_id } => {
                 let mut details = HashMap::new();
-                details.insert("request_id".to_owned(), request_id);
+                details.insert("request_id".to_owned(), request_id.into_inner());
                 Trailer::error(
                     StatusCode::FailedPrecondition,
                     codes::APPROVAL_REQUIRED,
@@ -191,8 +192,8 @@ struct PendingEntry {
 
 struct ApprovalsInner {
     /// Records in insertion order; `snapshot()` returns reversed (newest first).
-    order: Vec<String>,
-    records: HashMap<String, PendingEntry>,
+    order: Vec<ApprovalRequestId>,
+    records: HashMap<ApprovalRequestId, PendingEntry>,
     shutdown: bool,
 }
 
@@ -234,15 +235,32 @@ pub async fn account_link_scope(state_dir: &Path) -> String {
     }
 }
 
+/// The authorization fence sampled before and after classification and before execution.
+#[derive(Clone)]
+pub enum ApprovalScope {
+    /// The CLI can update the link in another process. Read the durable value at every guard.
+    AccountLink(PathBuf),
+    Watched(watch::Receiver<String>),
+}
+
+impl ApprovalScope {
+    async fn current(&self) -> String {
+        match self {
+            Self::AccountLink(state_dir) => account_link_scope(state_dir).await,
+            Self::Watched(scope) => scope.borrow().clone(),
+        }
+    }
+}
+
 /// Shared Operation Approval registry and admission gate.
 #[derive(Clone)]
 pub struct OperationApprovals {
     inner: Arc<StdMutex<ApprovalsInner>>,
     version_tx: Arc<watch::Sender<u64>>,
     config: Config,
-    origin: Arc<dyn ApprovalOriginPort>,
+    origin: String,
     classifier: Arc<dyn CallerClassifierPort>,
-    scope: Arc<dyn ApprovalScopePort>,
+    scope: ApprovalScope,
     shutdown_rx: watch::Receiver<bool>,
     request_lifetime: Duration,
     settled_lifetime: Duration,
@@ -255,8 +273,8 @@ impl OperationApprovals {
     pub fn new(
         config: Config,
         classifier: Arc<dyn CallerClassifierPort>,
-        origin: Arc<dyn ApprovalOriginPort>,
-        scope: Arc<dyn ApprovalScopePort>,
+        origin: String,
+        scope: ApprovalScope,
         shutdown_rx: watch::Receiver<bool>,
     ) -> Self {
         Self::with_timings(
@@ -279,8 +297,8 @@ impl OperationApprovals {
     pub fn with_timings(
         config: Config,
         classifier: Arc<dyn CallerClassifierPort>,
-        origin: Arc<dyn ApprovalOriginPort>,
-        scope: Arc<dyn ApprovalScopePort>,
+        origin: String,
+        scope: ApprovalScope,
         shutdown_rx: watch::Receiver<bool>,
         request_lifetime: Duration,
         settled_lifetime: Duration,
@@ -355,7 +373,7 @@ impl OperationApprovals {
     fn settle_entry(
         &self,
         entry: &mut PendingEntry,
-        id: &str,
+        id: &ApprovalRequestId,
         state: OperationApprovalState,
         decided_by: Option<String>,
     ) -> OperationApproval {
@@ -380,7 +398,7 @@ impl OperationApprovals {
         view
     }
 
-    fn remove_record(&self, id: &str) {
+    fn remove_record(&self, id: &ApprovalRequestId) {
         let removed = {
             let mut guard = self.inner.lock_unpoisoned();
             if let Some(mut entry) = guard.records.remove(id) {
@@ -398,7 +416,7 @@ impl OperationApprovals {
         }
     }
 
-    fn expire_if_pending(&self, id: &str) {
+    fn expire_if_pending(&self, id: &ApprovalRequestId) {
         let changed = {
             let mut guard = self.inner.lock_unpoisoned();
             match guard.records.get_mut(id) {
@@ -442,7 +460,7 @@ impl OperationApprovals {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
 
-        let captured_scope = self.scope.scope().await;
+        let captured_scope = self.scope.current().await;
         let context = self.classifier.classify(peer.clone()).await;
         // Boxed: this future holds `immediate`'s future a second time.
         Box::pin(self.admit_classified(context, captured_scope, facts, None, immediate, deferred))
@@ -464,7 +482,7 @@ impl OperationApprovals {
         FD: FnOnce() -> FutD + Send + 'static,
         FutD: Future<Output = ApprovalExecutionOutcome> + Send + 'static,
     {
-        if captured_scope != self.scope.scope().await || *self.shutdown_rx.borrow() {
+        if captured_scope != self.scope.current().await || *self.shutdown_rx.borrow() {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
         match context {
@@ -473,13 +491,16 @@ impl OperationApprovals {
             }
             AgentContext::Ordinary => Ok(immediate().await),
             AgentContext::Agent(pane) => {
-                let id = Uuid::new_v4().to_string();
+                let id = Uuid::new_v4()
+                    .to_string()
+                    .parse::<ApprovalRequestId>()
+                    .map_err(|_| OperationAdmissionError::ApprovalUnavailable)?;
                 let created_at = UnixMs(self.config.clock.now().0);
                 let lifetime_ms =
                     u64::try_from(self.request_lifetime.as_millis()).unwrap_or(u64::MAX);
                 let view = OperationApproval {
                     id: id.clone(),
-                    origin: sanitize_display(&self.origin.origin().await, "This computer"),
+                    origin: sanitize_display(&self.origin, "This computer"),
                     agent: sanitize_display(pane.agent.as_deref().unwrap_or(""), "Coding agent"),
                     terminal: pane.terminal,
                     action: sanitize_display(&facts.action, "Operation"),
@@ -530,7 +551,7 @@ impl OperationApprovals {
     /// view without executing again (strict one-time consumption).
     pub async fn decide(
         &self,
-        id: &str,
+        id: &ApprovalRequestId,
         decision: OperationApprovalDecision,
         authority: ApprovalAuthority,
     ) -> Option<OperationApproval> {
@@ -600,7 +621,7 @@ impl OperationApprovals {
                 let mut rev_rx = authority.revocation_rx.clone();
                 let max_execution = self.max_execution;
 
-                let final_state = if self.scope.scope().await != expected_scope
+                let final_state = if self.scope.current().await != expected_scope
                     || !authority.active().await
                     || *shutdown_rx.borrow()
                 {
@@ -666,22 +687,6 @@ mod tests {
         }
     }
 
-    struct FakeOrigin;
-
-    impl ApprovalOriginPort for FakeOrigin {
-        fn origin(&self) -> BoxFuture<'_, String> {
-            Box::pin(async move { "My Mac".to_owned() })
-        }
-    }
-
-    struct FakeScope(Arc<StdMutex<String>>);
-
-    impl ApprovalScopePort for FakeScope {
-        fn scope(&self) -> BoxFuture<'_, String> {
-            Box::pin(async move { self.0.lock().unwrap().clone() })
-        }
-    }
-
     fn sample_peer() -> PeerCredentials {
         PeerCredentials {
             uid: 501,
@@ -712,17 +717,17 @@ mod tests {
 
     fn make_approvals(
         context: AgentContext,
-        scope: Arc<StdMutex<String>>,
+        scope: watch::Receiver<String>,
         lifetime: Duration,
         settled: Duration,
     ) -> (OperationApprovals, watch::Sender<bool>) {
         let (tx, rx) = watch::channel(false);
-        let config = Config::new("env-1", "/tmp", TaskTracker::new());
+        let config = Config::new("env-1".parse().unwrap(), "/tmp", TaskTracker::new());
         let approvals = OperationApprovals::with_timings(
             config,
             Arc::new(FakeClassifier(context)),
-            Arc::new(FakeOrigin),
-            Arc::new(FakeScope(scope)),
+            "My Mac".to_owned(),
+            ApprovalScope::Watched(scope),
             rx,
             lifetime,
             settled,
@@ -735,7 +740,7 @@ mod tests {
     async fn unknown_caller_fails_closed_without_executing() {
         let (approvals, _tx) = make_approvals(
             AgentContext::Unknown,
-            Arc::new(StdMutex::new("scope-1".to_owned())),
+            watch::channel("scope-1".to_owned()).1,
             Duration::from_secs(60),
             Duration::from_secs(30),
         );
@@ -767,7 +772,7 @@ mod tests {
     async fn agent_context_queues_request_and_consumes_one_time_on_approve() {
         let (approvals, _tx) = make_approvals(
             AgentContext::Agent(sample_pane()),
-            Arc::new(StdMutex::new("scope-1".to_owned())),
+            watch::channel("scope-1".to_owned()).1,
             Duration::from_secs(60),
             Duration::from_secs(30),
         );
@@ -823,10 +828,10 @@ mod tests {
 
     #[tokio::test]
     async fn scope_change_blocks_deferred_execution_and_expiry_settles() {
-        let scope_val = Arc::new(StdMutex::new("scope-a".to_owned()));
+        let (scope_val, scope_rx) = watch::channel("scope-a".to_owned());
         let (approvals, _tx) = make_approvals(
             AgentContext::Agent(sample_pane()),
-            Arc::clone(&scope_val),
+            scope_rx,
             Duration::from_millis(80),
             Duration::from_millis(80),
         );
@@ -850,7 +855,7 @@ mod tests {
         else {
             panic!("expected ApprovalRequired");
         };
-        *scope_val.lock().unwrap() = "scope-b".to_owned();
+        scope_val.send_replace("scope-b".to_owned());
         let settled = approvals
             .decide(
                 &request_id,

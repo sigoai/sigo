@@ -32,9 +32,9 @@ fn mk_proj_term(address: &str, name: &str) -> ProjectedTerminal {
 fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_recovered_generation()
 {
     let mut host = HostProjectionState {
-        core_id: "host-1".to_owned(),
+        core_id: "host-1".parse().unwrap(),
         core_name: "host".to_owned(),
-        ..Default::default()
+        ..HostProjectionState::new("host".parse().unwrap(), String::new())
     };
 
     let mut terms = HashMap::from([
@@ -105,9 +105,9 @@ fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_rec
 #[test]
 fn machine_identity_mismatch_locks_target_and_blocks_impostor_core() {
     let mut host = HostProjectionState {
-        core_id: "host-1".to_owned(),
+        core_id: "host-1".parse().unwrap(),
         core_name: "host".to_owned(),
-        ..Default::default()
+        ..HostProjectionState::new("host".parse().unwrap(), String::new())
     };
 
     let mut terms = HashMap::from([
@@ -148,8 +148,14 @@ fn machine_identity_mismatch_locks_target_and_blocks_impostor_core() {
     let alpha = &host.tracked_machines["machine-a"];
     assert_eq!(alpha.state, MachineTargetConnectionState::IdentityMismatch);
     assert_eq!(alpha.freshness, DirectoryFreshness::Stale);
-    assert_eq!(alpha.expected_id.as_deref(), Some("machine-a"));
-    assert_eq!(alpha.actual_id.as_deref(), Some("machine-a-new"));
+    assert_eq!(
+        alpha.expected_id.as_ref().map(CoreId::as_str),
+        Some("machine-a")
+    );
+    assert_eq!(
+        alpha.actual_id.as_ref().map(CoreId::as_str),
+        Some("machine-a-new")
+    );
     assert!(!host.tracked_machines.contains_key("machine-a-new"));
     assert!(host.blocked_names.contains("alpha"));
     assert_eq!(host.machine_terminals["machine-a"].len(), 1);

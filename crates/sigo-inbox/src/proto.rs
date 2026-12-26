@@ -162,7 +162,7 @@ pub(crate) fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
 
 pub(crate) fn operation_approval_to_proto(approval: &OperationApproval) -> ProtoOperationApproval {
     ProtoOperationApproval {
-        id: approval.id.clone(),
+        id: approval.id.to_string(),
         origin: approval.origin.clone(),
         agent: approval.agent.clone(),
         terminal: Some(ref_to_proto(&approval.terminal)),

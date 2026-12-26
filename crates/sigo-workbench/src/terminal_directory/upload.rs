@@ -1,4 +1,5 @@
 use super::*;
+use sigo_types::id::CoreId;
 
 // --- Local core chunked file transfer (for StageScreenshot) ---
 
@@ -62,7 +63,7 @@ pub(super) async fn verify_live_instance(
 
 pub(super) async fn upload_local_core_file(
     socket_path: &Path,
-    expected_core_id: &str,
+    expected_core_id: &CoreId,
     address: &str,
     name: &str,
     bytes: &[u8],

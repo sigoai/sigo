@@ -2,6 +2,7 @@
 //! (ADR-0082 section 4). Owns connections and heartbeat monitors; no async lock is held across
 //! `CoreSession::connect().await`.
 
+use sigo_types::id::CoreId;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::slice;
@@ -20,14 +21,14 @@ use tokio::task::AbortHandle;
 use tokio_util::task::TaskTracker;
 
 use crate::config::{CoreHostPort, core_session_timing};
-use crate::events::{CoreStreamEvent, parse_core_id};
+use crate::events::CoreStreamEvent;
 use crate::handoff::{HandoffCore, HandoffCredit};
 
 #[cfg(unix)]
 pub(crate) struct ExportedTerminalCores {
     pub cores: Vec<HandoffCore>,
     pub fds: Vec<InheritableFd>,
-    pub ids: HashSet<String>,
+    pub ids: HashSet<CoreId>,
 }
 
 pub(crate) struct CoreConnectionEntry {
@@ -37,19 +38,19 @@ pub(crate) struct CoreConnectionEntry {
 
 enum Command {
     LiveControl {
-        reply: oneshot::Sender<Vec<(String, PathBuf, CoreSession)>>,
+        reply: oneshot::Sender<Vec<(CoreId, PathBuf, CoreSession)>>,
     },
     FindControl {
-        core_id: String,
+        core_id: CoreId,
         reply: oneshot::Sender<Option<(PathBuf, CoreSession)>>,
     },
     TerminalSession {
-        core_id: String,
+        core_id: CoreId,
         socket_path: PathBuf,
         reply: oneshot::Sender<Option<CoreSession>>,
     },
     InsertTerminal {
-        core_id: String,
+        core_id: CoreId,
         socket_path: PathBuf,
         session: CoreSession,
         reply: oneshot::Sender<()>,
@@ -94,14 +95,14 @@ impl CoreConnectionPool {
         rx.await.ok()
     }
 
-    pub(crate) async fn live_control(&self) -> Vec<(String, PathBuf, CoreSession)> {
+    pub(crate) async fn live_control(&self) -> Vec<(CoreId, PathBuf, CoreSession)> {
         let (reply, rx) = oneshot::channel();
         self.request(Command::LiveControl { reply }, rx)
             .await
             .unwrap_or_default()
     }
 
-    pub(crate) async fn find_control(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+    pub(crate) async fn find_control(&self, core_id: &CoreId) -> Option<(PathBuf, CoreSession)> {
         let (reply, rx) = oneshot::channel();
         self.request(
             Command::FindControl {
@@ -116,7 +117,7 @@ impl CoreConnectionPool {
 
     pub(crate) async fn terminal_session(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         socket_path: &Path,
     ) -> Option<CoreSession> {
         let (reply, rx) = oneshot::channel();
@@ -134,7 +135,7 @@ impl CoreConnectionPool {
 
     pub(crate) async fn insert_terminal(
         &self,
-        core_id: String,
+        core_id: CoreId,
         socket_path: PathBuf,
         session: CoreSession,
     ) {
@@ -175,10 +176,10 @@ struct CorePoolActor {
     port: Arc<dyn CoreHostPort>,
     tasks: TaskTracker,
     events: broadcast::Sender<CoreStreamEvent>,
-    control: HashMap<String, CoreConnectionEntry>,
-    terminal: HashMap<String, CoreConnectionEntry>,
+    control: HashMap<CoreId, CoreConnectionEntry>,
+    terminal: HashMap<CoreId, CoreConnectionEntry>,
     heartbeats: tokio::task::JoinSet<()>,
-    heartbeat_aborts: HashMap<String, AbortHandle>,
+    heartbeat_aborts: HashMap<CoreId, AbortHandle>,
 }
 
 impl CorePoolActor {
@@ -255,13 +256,13 @@ impl CorePoolActor {
         }
     }
 
-    fn remove_heartbeat(&mut self, core_id: &str) {
+    fn remove_heartbeat(&mut self, core_id: &CoreId) {
         if let Some(handle) = self.heartbeat_aborts.remove(core_id) {
             handle.abort();
         }
     }
 
-    fn spawn_heartbeat(&mut self, core_id: String, socket: PathBuf, session: &CoreSession) {
+    fn spawn_heartbeat(&mut self, core_id: CoreId, socket: PathBuf, session: &CoreSession) {
         let port = Arc::clone(&self.port);
         let events = self.events.clone();
         let mut hb_rx = session.subscribe_heartbeats();
@@ -305,14 +306,13 @@ impl CorePoolActor {
                                             );
                                         }
                                         port.notify_core_lost("identity", "identity_changed");
-                                        if let Some(id) = parse_core_id(&core_id_for_task) {
                                             let _ = events.send(CoreStreamEvent::CoreLost {
-                                                core_id: id,
+                                                core_id: core_id_for_task.clone(),
                                                 stage: "identity".to_owned(),
                                                 code: "identity_changed".to_owned(),
                                                 at: SystemClock.now(),
                                             });
-                                        }
+
                                         break;
                                     }
                                     HeartbeatOutcome::Failed(code) => {
@@ -326,14 +326,13 @@ impl CorePoolActor {
                                             );
                                         }
                                         port.notify_core_lost("heartbeat", &code_str);
-                                        if let Some(id) = parse_core_id(&core_id_for_task) {
                                             let _ = events.send(CoreStreamEvent::CoreLost {
-                                                core_id: id,
+                                                core_id: core_id_for_task.clone(),
                                                 stage: "heartbeat".to_owned(),
                                                 code: code_str,
                                                 at: SystemClock.now(),
                                             });
-                                        }
+
                                         break;
                                     }
                                 }
@@ -348,9 +347,9 @@ impl CorePoolActor {
         self.heartbeat_aborts.insert(core_id, handle);
     }
 
-    async fn refresh_control(&mut self) -> Vec<(String, PathBuf, CoreSession)> {
+    async fn refresh_control(&mut self) -> Vec<(CoreId, PathBuf, CoreSession)> {
         let sockets = self.port.resolved_sockets();
-        let keys_to_drop: Vec<String> = self
+        let keys_to_drop: Vec<CoreId> = self
             .control
             .iter()
             .filter(|(_, entry)| !entry.session.is_open() || !sockets.contains(&entry.socket_path))
@@ -393,13 +392,12 @@ impl CorePoolActor {
                     }
                     self.remove_heartbeat(&core_id);
                     self.spawn_heartbeat(core_id.clone(), socket.clone(), &session);
-                    if let Some(id) = parse_core_id(&core_id) {
-                        let _ = self.events.send(CoreStreamEvent::CoreConnected {
-                            core_id: id,
-                            socket_path: socket.clone(),
-                            at: SystemClock.now(),
-                        });
-                    }
+                    let _ = self.events.send(CoreStreamEvent::CoreConnected {
+                        core_id: core_id.clone(),
+                        socket_path: socket.clone(),
+                        at: SystemClock.now(),
+                    });
+
                     self.control.insert(
                         core_id,
                         CoreConnectionEntry {
@@ -414,7 +412,7 @@ impl CorePoolActor {
             }
         }
 
-        let live: Vec<(String, PathBuf, CoreSession)> = self
+        let live: Vec<(CoreId, PathBuf, CoreSession)> = self
             .control
             .iter()
             .map(|(id, entry)| (id.clone(), entry.socket_path.clone(), entry.session.clone()))
@@ -439,7 +437,7 @@ impl CorePoolActor {
         live
     }
 
-    async fn find_control(&mut self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+    async fn find_control(&mut self, core_id: &CoreId) -> Option<(PathBuf, CoreSession)> {
         if let Some(entry) = self.control.get(core_id)
             && entry.session.is_open()
         {
@@ -452,7 +450,11 @@ impl CorePoolActor {
             .map(|(_, path, session)| (path, session))
     }
 
-    async fn terminal_session(&mut self, core_id: &str, socket_path: &Path) -> Option<CoreSession> {
+    async fn terminal_session(
+        &mut self,
+        core_id: &CoreId,
+        socket_path: &Path,
+    ) -> Option<CoreSession> {
         if let Some(entry) = self.terminal.get(core_id)
             && entry.session.is_open()
             && entry.socket_path == socket_path
@@ -484,7 +486,7 @@ impl CorePoolActor {
 
     #[cfg(unix)]
     async fn export_terminal(&mut self) -> ExportedTerminalCores {
-        let sessions: Vec<(String, CoreConnectionEntry)> = self.terminal.drain().collect();
+        let sessions: Vec<(CoreId, CoreConnectionEntry)> = self.terminal.drain().collect();
         let mut cores = Vec::new();
         let mut fds = Vec::new();
         let mut ids = HashSet::new();
@@ -530,7 +532,7 @@ impl CorePoolActor {
 fn handoff_core_from_metadata(meta: CoreHandoffMetadata, fd: i32) -> HandoffCore {
     HandoffCore {
         socket_path: meta.socket_path.to_string_lossy().into_owned(),
-        core_id: meta.core_id,
+        core_id: meta.core_id.into_inner(),
         has_core_name: meta.core_name.is_some(),
         core_name: meta.core_name.unwrap_or_default(),
         has_core_version: meta.core_version.is_some(),
@@ -563,14 +565,14 @@ pub(crate) fn handoff_session_options(framed: bool) -> CoreSessionOptions {
 }
 
 /// Reconstructs the handoff metadata owned by a [`HandoffCore`] row.
-pub(crate) fn handoff_metadata(core: &HandoffCore) -> CoreHandoffMetadata {
+pub(crate) fn handoff_metadata(core: &HandoffCore) -> Option<CoreHandoffMetadata> {
     let mut outstanding_credit = std::collections::BTreeMap::new();
     for credit in &core.outstanding_credit {
         outstanding_credit.insert(credit.channel, credit.owed_bytes);
     }
-    CoreHandoffMetadata {
+    Some(CoreHandoffMetadata {
         socket_path: PathBuf::from(&core.socket_path),
-        core_id: core.core_id.clone(),
+        core_id: core.core_id.parse().ok()?,
         core_name: core.has_core_name.then(|| core.core_name.clone()),
         core_version: core.has_core_version.then(|| core.core_version.clone()),
         framed: core.framed,
@@ -580,7 +582,7 @@ pub(crate) fn handoff_metadata(core: &HandoffCore) -> CoreHandoffMetadata {
         next_rpc_id: core.next_rpc_id,
         unparsed_inbound: core.unparsed_inbound.clone(),
         outstanding_credit,
-    }
+    })
 }
 
 /// Rehydrates a `CoreConnectionHandoff` from an adopted file descriptor and metadata.

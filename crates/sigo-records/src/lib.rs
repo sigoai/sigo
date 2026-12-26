@@ -29,6 +29,15 @@ impl<T> WireId<T> {
     }
 }
 
+impl<T> From<&str> for WireId<T> {
+    fn from(value: &str) -> Self {
+        Self {
+            value: value.into(),
+            kind: PhantomData,
+        }
+    }
+}
+
 impl<T> From<String> for WireId<T> {
     fn from(value: String) -> Self {
         Self {

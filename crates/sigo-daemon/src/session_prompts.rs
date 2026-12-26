@@ -176,6 +176,7 @@ time.sleep(600)
         let (stop, shutdown) = watch::channel(false);
         let agents = crate::inbox_wiring::wire_inbox_default(
             streams.local_environment_id().await,
+            "This computer".to_owned(),
             &root.join("state"),
             &streams,
             sigo_host_core::SupervisionRegistry::new(),

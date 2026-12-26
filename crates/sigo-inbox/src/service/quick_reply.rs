@@ -83,7 +83,7 @@ impl InboxService {
                 "Invalid Inbox request.",
             ));
         };
-        if request.reference.environment_id.as_str() != self.agents.local_environment_id().await {
+        if request.reference.environment_id != self.agents.local_environment_id().await {
             return Ok(PreviewInboxResponse {
                 status: InboxRequestStatus::TerminalUnavailable as i32,
                 tail: Vec::new(),
@@ -125,8 +125,8 @@ impl InboxService {
                 tail: Vec::new(),
                 agent: agent_summary_of(&projected, &request.reference),
                 handler: self.handler_since(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     request.blocked_at,
                 ),
                 permission: None,
@@ -142,9 +142,7 @@ impl InboxService {
             .filter(|app| self.screen.asks_silently(app))
             .map(ToOwned::to_owned);
 
-        let (tail, permission) = if let Some(session) =
-            sessions.get(request.reference.core_id.as_ref())
-        {
+        let (tail, permission) = if let Some(session) = sessions.get(&request.reference.core_id) {
             match tokio::time::timeout(
                 QUICK_REPLY_TIMEOUT,
                 session.terminal_read(TerminalReadParams {
@@ -198,7 +196,7 @@ impl InboxService {
     pub async fn reply_inbox(
         &self,
         req: ReplyInboxRequest,
-        session_id: &str,
+        session_id: &sigo_types::id::WorkbenchSession,
         ctx: &RpcContext,
     ) -> Result<ReplyInboxResponse, Trailer> {
         let holder = self.access.holder(session_id).await;
@@ -265,7 +263,7 @@ impl InboxService {
             }
         };
 
-        if request.reference.environment_id.as_str() != self.agents.local_environment_id().await {
+        if request.reference.environment_id != self.agents.local_environment_id().await {
             return Ok(ReplyInboxResponse {
                 status: InboxRequestStatus::TerminalUnavailable as i32,
                 agent: None,
@@ -283,10 +281,7 @@ impl InboxService {
 
         // Serialize concurrent replies targeting the same terminal so the first answer wins and
         // any losing racer sees the request already handled without sending duplicate keys.
-        let reply_lock = self.terminal_lock(
-            request.reference.core_id.as_ref(),
-            request.reference.address.as_ref(),
-        );
+        let reply_lock = self.terminal_lock(&request.reference.core_id, &request.reference.address);
         let _reply_guard = reply_lock.lock().await;
 
         // Record that this device is replying before sending input so the push loop will not send
@@ -324,8 +319,8 @@ impl InboxService {
                 status: stale_status as i32,
                 agent: agent_summary_of(&projected, &request.reference),
                 handler: self.handler_since(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     request.blocked_at,
                 ),
             });
@@ -339,7 +334,7 @@ impl InboxService {
             ));
         }
 
-        let Some(session) = sessions.get(request.reference.core_id.as_ref()) else {
+        let Some(session) = sessions.get(&request.reference.core_id) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
                 codes::CORE_UNAVAILABLE,
@@ -360,8 +355,8 @@ impl InboxService {
         // Such an agent's request is answered once; plain terminals may keep getting Quick replies to the same one.
         if screen_app.is_some()
             && let Some(existing_handler) = self.answered_request_handler(
-                request.reference.core_id.as_ref(),
-                request.reference.address.as_ref(),
+                &request.reference.core_id,
+                &request.reference.address,
                 request.turn,
                 request.blocked_at,
             )
@@ -415,8 +410,8 @@ impl InboxService {
                     status: status as i32,
                     agent: agent_summary_of(&projected, &request.reference),
                     handler: self.handler_since(
-                        request.reference.core_id.as_ref(),
-                        request.reference.address.as_ref(),
+                        &request.reference.core_id,
+                        &request.reference.address,
                         request.blocked_at,
                     ),
                 });
@@ -428,8 +423,8 @@ impl InboxService {
             QuickReply::Key(_) | QuickReply::Text(_) => Some(input.clone()),
         };
         let previous_handler = self.record_handler(
-            request.reference.core_id.as_ref(),
-            request.reference.address.as_ref(),
+            &request.reference.core_id,
+            &request.reference.address,
             InboxHandlerRecord {
                 holder: holder.clone(),
                 at: self.config.now_ms(),
@@ -521,8 +516,8 @@ impl InboxService {
             }
             Ok(Err(_)) => {
                 self.restore_handler(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     previous_handler,
                 );
                 if let Ok(Some((after, _))) =
@@ -534,8 +529,8 @@ impl InboxService {
                         status: stale_status as i32,
                         agent: agent_summary_of(&after, &request.reference),
                         handler: self.handler_since(
-                            request.reference.core_id.as_ref(),
-                            request.reference.address.as_ref(),
+                            &request.reference.core_id,
+                            &request.reference.address,
                             request.blocked_at,
                         ),
                     });
@@ -548,8 +543,8 @@ impl InboxService {
             }
             Ok(Ok(())) => {
                 self.record_answered_request(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     (request.turn, request.blocked_at),
                     holder,
                     recorded_input,

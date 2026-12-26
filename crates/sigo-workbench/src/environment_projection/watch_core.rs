@@ -6,15 +6,16 @@ use super::{
     SharedFeedOrigin, StreamEnvironmentResponse, SystemClock, TerminalListParams, TerminalStreams,
     project_core_terminal, reconcile_host_machines, stream_environment_response, watch,
 };
+use sigo_types::id::{CoreId, EnvironmentId};
 
 impl EnvironmentProjectionHub {
     pub(super) async fn watch_core(
         &self,
         streams: TerminalStreams,
-        core_id: String,
+        core_id: CoreId,
         socket_path: std::path::PathBuf,
         session: CoreSession,
-        environment_id: String,
+        environment_id: EnvironmentId,
         mut shutdown: watch::Receiver<bool>,
     ) {
         let core_name = crate::terminal_directory::core_display_name(&socket_path);
@@ -219,10 +220,10 @@ impl EnvironmentProjectionHub {
     async fn check_machines(
         &self,
         streams: &TerminalStreams,
-        core_id: &str,
+        core_id: &CoreId,
         core_name: &str,
         session: &CoreSession,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) {
         let Ok(machines) = session.machine_list().await.map(|list| list.machines) else {
             return;
@@ -269,29 +270,23 @@ impl EnvironmentProjectionHub {
     pub(super) async fn apply_full_host_sync(
         &self,
         streams: &TerminalStreams,
-        core_id: &str,
+        core_id: &CoreId,
         core_name: &str,
         core_name_opt: Option<String>,
         session: &CoreSession,
         seq: u64,
         terminals: &[CoreTerminal],
         machines: &[MachineView],
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         reason: EnvironmentSnapshotReason,
     ) {
         let now = SystemClock.now().0;
         let name = self.inner.environment_scope.local_environment().await.name;
         let (blocked_names, snapshot, machine_ids) = {
             let mut g = self.inner.state.lock_unpoisoned();
-            let host = g
-                .hosts
-                .entry(core_id.to_owned())
-                .or_insert_with(|| HostProjectionState {
-                    core_id: core_id.to_owned(),
-                    core_name: core_name.to_owned(),
-                    freshness: DirectoryFreshness::Fresh,
-                    ..Default::default()
-                });
+            let host = g.hosts.entry(core_id.to_owned()).or_insert_with(|| {
+                HostProjectionState::new(core_id.to_owned(), core_name.to_owned())
+            });
             core_name.clone_into(&mut host.core_name);
             host.freshness = DirectoryFreshness::Fresh;
             host.terminal_event_seqs.retain(|_, &mut s| s > seq);
@@ -316,7 +311,7 @@ impl EnvironmentProjectionHub {
             host.local_terminals = local_terms;
             reconcile_host_machines(host, machines, &mut machine_terms_by_name, now);
             let blocked = host.blocked_names.clone();
-            let connected_machine_ids: Vec<String> = host
+            let connected_machine_ids: Vec<CoreId> = host
                 .tracked_machines
                 .values()
                 .filter(|m| {
@@ -376,7 +371,7 @@ impl EnvironmentProjectionHub {
     pub(super) async fn apply_terminal_event(
         &self,
         session: &CoreSession,
-        host_core_id: &str,
+        host_core_id: &CoreId,
         seq: u64,
         event_type: CoreEventType,
         terminal: String,
@@ -445,7 +440,7 @@ impl EnvironmentProjectionHub {
                 let delta = EnvironmentDelta {
                     revision: rev,
                     generation: g.generation,
-                    core_id: target_core_id,
+                    core_id: target_core_id.to_string(),
                     upserts: Vec::new(),
                     removes: vec![stripped_addr],
                     core: None,
@@ -494,7 +489,7 @@ impl EnvironmentProjectionHub {
                     let delta = EnvironmentDelta {
                         revision: rev,
                         generation: g.generation,
-                        core_id: target_core_id.clone(),
+                        core_id: target_core_id.to_string(),
                         upserts: vec![proj],
                         removes: Vec::new(),
                         core: None,
@@ -604,7 +599,7 @@ impl EnvironmentProjectionHub {
             let delta = EnvironmentDelta {
                 revision: rev,
                 generation: g.generation,
-                core_id: target_core_id,
+                core_id: target_core_id.to_string(),
                 upserts,
                 removes,
                 core: None,

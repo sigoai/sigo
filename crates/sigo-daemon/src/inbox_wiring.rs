@@ -1,17 +1,16 @@
 //! Host-daemon wiring and narrow Port adapters for the extracted `sigo-inbox` Layer 3 crate
 //! (ADR-0082 section 3).
 
-use std::any::Any;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use sigo_conversations::AgentScreen;
 use sigo_inbox::{
-    AgentContext, AgentProjectionManager, AgentScreenPort, ApprovalAuthority, ApprovalOriginPort,
-    ApprovalScopePort, CallerClassifierPort, CallerIdentityPort, Config, CoreFeedEvent,
-    CoreFeedOrigin, CoreSessionRef, DesktopHandoffTracker, HandlerHolder, InboxAccessPort,
-    InboxMarksStore, InboxNotificationsPort, InboxPermissionOption, InboxPermissionPrompt,
-    InboxScreen, InboxService, OperationApprovals, TerminalCorePort,
+    AgentContext, AgentProjectionManager, AgentScreenPort, ApprovalAuthority, ApprovalScope,
+    CallerClassifierPort, Config, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef,
+    DesktopHandoffTracker, HandlerHolder, InboxAccessPort, InboxMarksStore, InboxNotificationsPort,
+    InboxPermissionOption, InboxPermissionPrompt, InboxScreen, InboxService, OperationApprovals,
+    TerminalCorePort,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::DeviceId;
@@ -184,43 +183,6 @@ impl CallerClassifierPort for DaemonCallerClassifier {
     }
 }
 
-struct DaemonApprovalOriginPort {
-    state_dir: PathBuf,
-}
-
-impl ApprovalOriginPort for DaemonApprovalOriginPort {
-    fn origin(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move {
-            sigo_host_core::EnvironmentStore::new(&self.state_dir)
-                .computer_name()
-                .await
-        })
-    }
-}
-
-struct DaemonApprovalScopePort {
-    state_dir: PathBuf,
-}
-
-impl ApprovalScopePort for DaemonApprovalScopePort {
-    fn scope(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move { sigo_inbox::account_link_scope(&self.state_dir).await })
-    }
-}
-
-/// Identity port converting opaque Local-owner peer tokens into Inbox caller credentials.
-pub(crate) struct DaemonCallerIdentityPort;
-
-impl CallerIdentityPort for DaemonCallerIdentityPort {
-    fn identify(&self, peer: Arc<dyn Any + Send + Sync>) -> Option<PeerCredentials> {
-        peer.downcast_ref::<PeerCredentials>().cloned()
-    }
-}
-
-pub(crate) fn session_device_id(session: &str) -> Option<DeviceId> {
-    session.strip_prefix("relay:")?.parse().ok()
-}
-
 /// Workbench access-authority port backed by `AccessManager` and the caller `session_id`.
 pub(crate) struct DaemonInboxAccessPort {
     access: AccessManager,
@@ -242,17 +204,20 @@ pub(crate) async fn holder(access: &AccessManager, device: Option<DeviceId>) -> 
 }
 
 impl InboxAccessPort for DaemonInboxAccessPort {
-    fn holder<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, HandlerHolder> {
-        Box::pin(holder(&self.access, session_device_id(session_id)))
+    fn holder<'a>(
+        &'a self,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, HandlerHolder> {
+        Box::pin(holder(&self.access, session_id.device_id().cloned()))
     }
 
     fn is_authorized_workbench<'a>(
         &'a self,
-        session_id: &'a str,
+        session_id: &'a sigo_types::id::WorkbenchSession,
         context: &'a sigo_rpc::RpcContext,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
-            let trusted = match session_device_id(session_id) {
+            let trusted = match session_id.device_id().cloned() {
                 Some(id) => self.access.is_trusted_async(&id).await,
                 None => true,
             };
@@ -262,11 +227,11 @@ impl InboxAccessPort for DaemonInboxAccessPort {
 
     fn approval_authority<'a>(
         &'a self,
-        session_id: &'a str,
+        session_id: &'a sigo_types::id::WorkbenchSession,
         context: &'a sigo_rpc::RpcContext,
     ) -> BoxFuture<'a, ApprovalAuthority> {
         Box::pin(async move {
-            let Some(device_id) = session_device_id(session_id) else {
+            let Some(device_id) = session_id.device_id().cloned() else {
                 return ApprovalAuthority::local_owner();
             };
             let label = self
@@ -304,11 +269,13 @@ impl DaemonNotificationsPort {
 }
 
 impl InboxNotificationsPort for DaemonNotificationsPort {
-    fn record_replied(&self, session_id: &str, request: &sigo_inbox::InboxRequest) {
-        if let Some(raw) = session_id.strip_prefix("relay:")
-            && let Ok(device_id) = DeviceId::try_from(raw.to_owned())
-        {
-            self.notifications.record_replied(&device_id, request);
+    fn record_replied(
+        &self,
+        session_id: &sigo_types::id::WorkbenchSession,
+        request: &sigo_inbox::InboxRequest,
+    ) {
+        if let Some(device_id) = session_id.device_id() {
+            self.notifications.record_replied(device_id, request);
         }
     }
 }
@@ -355,6 +322,7 @@ pub(crate) struct InboxStack {
 )]
 pub(crate) fn build_inbox_stack(
     environment_id: String,
+    origin: String,
     state_dir: &Path,
     streams: &TerminalStreamManager,
     supervision: SupervisionRegistry,
@@ -379,12 +347,8 @@ pub(crate) fn build_inbox_stack(
         Arc::new(DaemonCallerClassifier {
             core: Arc::clone(&core),
         }),
-        Arc::new(DaemonApprovalOriginPort {
-            state_dir: state_dir.to_path_buf(),
-        }),
-        Arc::new(DaemonApprovalScopePort {
-            state_dir: state_dir.to_path_buf(),
-        }),
+        origin,
+        ApprovalScope::AccountLink(state_dir.to_path_buf()),
         shutdown_rx,
     );
     let notifications = make_notifications(&agents, &marks, &access, &handoff);
@@ -415,12 +379,7 @@ pub(crate) fn agent_rpc_service(
     operation_approvals: OperationApprovals,
     allow_remote_writes: bool,
 ) -> sigo_inbox::AgentRpcService {
-    sigo_inbox::AgentRpcService::new(
-        stack_agents,
-        operation_approvals,
-        Arc::new(DaemonCallerIdentityPort),
-        allow_remote_writes,
-    )
+    sigo_inbox::AgentRpcService::new(stack_agents, operation_approvals, allow_remote_writes)
 }
 
 /// Wires the Host daemon Inbox stack with the default production notifications manager.
@@ -430,6 +389,7 @@ pub(crate) fn agent_rpc_service(
 )]
 pub(crate) fn wire_inbox_default(
     environment_id: String,
+    origin: String,
     state_dir: &Path,
     streams: &TerminalStreamManager,
     supervision: SupervisionRegistry,
@@ -444,6 +404,7 @@ pub(crate) fn wire_inbox_default(
     let shutdown_for_notifications = shutdown_rx.clone();
     build_inbox_stack(
         environment_id,
+        origin,
         state_dir,
         streams,
         supervision,

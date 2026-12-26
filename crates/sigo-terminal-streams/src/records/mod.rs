@@ -519,7 +519,11 @@ impl TerminalStreams {
                         if matches!(holder, ControlHolder::Device { .. }) {
                             let cb = self.inner.on_device_observe.lock_unpoisoned().clone();
                             if let Some(callback) = cb {
-                                callback(&reference.core_id, &reference.address);
+                                if let (Ok(core_id), Ok(address)) =
+                                    (reference.core_id.try_id(), reference.address.try_id())
+                                {
+                                    callback(&core_id, &address);
+                                }
                             }
                         }
 

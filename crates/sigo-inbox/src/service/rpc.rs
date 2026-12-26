@@ -101,6 +101,13 @@ where
                 "Invalid approval request ID.",
             ));
         }
+        let request_id = request.request_id.parse().map_err(|_| {
+            Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_REQUEST,
+                "Invalid approval request ID.",
+            )
+        })?;
         let decision = match ProtoOperationApprovalDecision::try_from(request.decision) {
             Ok(ProtoOperationApprovalDecision::Approve) => OperationApprovalDecision::Approve,
             Ok(ProtoOperationApprovalDecision::Decline) => OperationApprovalDecision::Decline,
@@ -121,7 +128,7 @@ where
         let Some(approval) = self
             .inbox
             .approvals
-            .decide(&request.request_id, decision, authority)
+            .decide(&request_id, decision, authority)
             .await
         else {
             return Err(Trailer::error(

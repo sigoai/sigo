@@ -204,7 +204,7 @@ impl InboxPort for Nobody {
     fn answering<'a>(
         &'a self,
         _: &'a TerminalRef,
-        _: &'a str,
+        _: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async {
             let none: Box<dyn Send> = Box::new(());
@@ -212,22 +212,32 @@ impl InboxPort for Nobody {
         })
     }
 
-    fn typed<'a>(&'a self, _: &'a TerminalRef, _: &'a str) -> BoxFuture<'a, ()> {
+    fn typed<'a>(
+        &'a self,
+        _: &'a TerminalRef,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(std::future::ready(()))
     }
 
-    fn answered<'a>(&'a self, _: &'a TerminalRef, _: u64, _: u64, _: &'a str) -> BoxFuture<'a, ()> {
+    fn answered<'a>(
+        &'a self,
+        _: &'a TerminalRef,
+        _: u64,
+        _: u64,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(std::future::ready(()))
     }
 }
 
 impl AccessPort for Nobody {
     /// A device that may only watch can still read the list.
-    fn may_type<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+    fn may_type<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, bool> {
         Box::pin(std::future::ready(false))
     }
 
-    fn device_name<'a>(&'a self, _: &'a str) -> BoxFuture<'a, String> {
+    fn device_name<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, String> {
         Box::pin(std::future::ready(String::new()))
     }
 }
@@ -235,7 +245,7 @@ impl AccessPort for Nobody {
 impl CallerContextPort for Nobody {
     fn native_caller_input(
         &self,
-        _: Arc<dyn std::any::Any + Send + Sync>,
+        _: sigo_types::peer::PeerCredentials,
     ) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(async { NativeCallerInput::default() })
     }

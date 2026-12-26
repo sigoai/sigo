@@ -8,6 +8,7 @@
 //! Layout watch shares `AgentProjectionManager`'s single per-core `events.subscribe` stream via
 //! `DocInvalidatedEvent` broadcasts (zero dedicated document connections per core).
 
+use sigo_types::id::{CoreId, LayoutIntentId};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -285,11 +286,11 @@ fn build_layout_view_value(
 
 pub fn select_machine_by_id<'a>(
     machines: &'a [MachineView],
-    core_id: &str,
+    core_id: &CoreId,
 ) -> Option<&'a MachineView> {
     let mut first: Option<&MachineView> = None;
     for machine in machines {
-        if machine.id == core_id && !machine.name.is_empty() {
+        if machine.id == core_id.as_str() && !machine.name.is_empty() {
             if machine.state == MachineState::Connected {
                 return Some(machine);
             }
@@ -306,9 +307,9 @@ pub fn select_machine_by_id<'a>(
 pub struct LayoutManager {
     config: Config,
     streams: TerminalStreams,
-    feeds: Arc<StdMutex<HashMap<String, Arc<CoreLayoutFeed>>>>,
-    topic_replays: Arc<StdMutex<HashMap<Vec<String>, LayoutTopicReplay>>>,
-    creates: Arc<StdMutex<HashMap<(String, String), CreateProgress>>>,
+    feeds: Arc<StdMutex<HashMap<CoreId, Arc<CoreLayoutFeed>>>>,
+    topic_replays: Arc<StdMutex<HashMap<Vec<CoreId>, LayoutTopicReplay>>>,
+    creates: Arc<StdMutex<HashMap<(CoreId, LayoutIntentId), CreateProgress>>>,
 }
 
 #[derive(Clone)]
@@ -325,7 +326,7 @@ struct CreateBinding {
 }
 
 struct CoreLayoutFeed {
-    core_id: String,
+    core_id: CoreId,
     latest: watch::Sender<VersionedSnapshot>,
     subscribers: AtomicUsize,
     stop_tx: watch::Sender<bool>,

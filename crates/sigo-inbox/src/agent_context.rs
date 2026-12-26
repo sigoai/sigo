@@ -5,6 +5,7 @@
 //! in the chain after querying core to defeat TOCTOU PID reuse, and classifies the caller as
 //! `Ordinary`, `Agent(CallerPane)`, or `Unknown` (fail closed).
 
+use sigo_types::id::EnvironmentId;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
@@ -221,7 +222,7 @@ pub fn classify_lineage(
 /// pane is missing its root PID.
 pub async fn read_caller_panes(
     core: &dyn TerminalCorePort,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
 ) -> Result<Vec<CallerPane>, &'static str> {
     let cores = core.live_core_sessions().await;
     if cores.is_empty() {
@@ -283,12 +284,13 @@ pub async fn read_caller_panes(
                 .as_deref()
                 .filter(|p| !p.contains('/'))
                 .map(ToOwned::to_owned);
-            let Some(terminal) = TerminalReference::try_new(
-                environment_id.to_owned(),
-                core_id.clone(),
-                term.address.clone(),
-            ) else {
-                return Err("Local core returned an invalid terminal address.");
+            let Ok(address) = term.address.parse() else {
+                continue;
+            };
+            let terminal = TerminalReference {
+                environment_id: environment_id.clone(),
+                core_id: core_id.clone(),
+                address,
             };
             panes.push(CallerPane {
                 terminal,
@@ -310,7 +312,7 @@ pub async fn read_caller_panes(
 pub async fn classify_native_caller(
     caller: &PeerCredentials,
     core: &dyn TerminalCorePort,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
 ) -> AgentContext {
     #[cfg(not(unix))]
     {

@@ -62,9 +62,9 @@ impl LastControlEntry {
     fn new(terminal: &TerminalReference, last: &LastControl) -> Option<Self> {
         Some(Self {
             controller: Some(HandoffController::from_id(&last.client.caller)?),
-            environment_id: terminal.environment_id.clone(),
-            core_id: terminal.core_id.clone(),
-            address: terminal.address.clone(),
+            environment_id: terminal.environment_id.to_string(),
+            core_id: terminal.core_id.to_string(),
+            address: terminal.address.to_string(),
             pty_pid: last.pty.map_or(0, |pty| pty.pid),
             pty_created_ms: last.pty.map_or(0, |pty| pty.created_ms),
             client_instance: last.client.instance.0.to_vec(),
@@ -73,9 +73,9 @@ impl LastControlEntry {
     }
 
     fn is_for(&self, terminal: &TerminalReference) -> bool {
-        self.address == terminal.address
-            && self.core_id == terminal.core_id
-            && self.environment_id == terminal.environment_id
+        self.address == terminal.address.as_str()
+            && self.core_id == terminal.core_id.as_str()
+            && self.environment_id == terminal.environment_id.as_str()
     }
 
     fn last_control(&self) -> Option<LastControl> {
