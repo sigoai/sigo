@@ -7,16 +7,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sigo_protocol::chat::v1::{ChatDetail, ChatStep};
+use sigo_protocol::runtime::v1::AttemptRecord;
 
 use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFile, TerminalFacts};
 use crate::claude::subagent_source;
 use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
 use crate::log::{Change, Line, LineParser, Log};
 use crate::model::{Entry, PermissionEntry, ToolCallEntry, ToolKind};
+use crate::record::record;
 
 const UNREADABLE: &str = "Sigo could not read this conversation.";
 /// A turn longer than this shows from its middle on.
 const LONGEST_TURN: u64 = 32 * 1024 * 1024;
+/// A Bot checks an Attempt that can be many turns long.
+const LONGEST_RECORD: u64 = 128 * 1024 * 1024;
 /// How far a permission report and the state core has may be apart to be about the same request.
 const SAME_REQUEST_MS: i64 = 30_000;
 
@@ -160,6 +164,33 @@ impl Reader {
 
     pub(crate) fn watch(&self) -> &[PathBuf] {
         self.open.as_ref().map_or(&[], |open| &open.watch)
+    }
+
+    /// What the agent did since `since`. `None` without a conversation.
+    pub(crate) fn record(&mut self, since: i64) -> Option<AttemptRecord> {
+        let open = self.open.as_mut()?;
+        let reaches = |entries: &[Entry]| {
+            let mut times = entries.iter().map(Entry::at_ms);
+            times.find(|at| *at > 0).is_some_and(|at| at < since)
+        };
+        let mut grew = false;
+        while !reaches(open.log.entries())
+            && open.log.span() < LONGEST_RECORD
+            && open.log.grow().unwrap_or(false)
+        {
+            grew = true;
+        }
+        if grew {
+            open.read_subagents();
+            self.version += 1;
+        }
+        let nested = open.nested();
+        let mut transcripts = vec![open.log.entries()];
+        transcripts.extend(nested.values().copied());
+        Some(AttemptRecord {
+            cut_off: open.log.start() > 0 && !reaches(open.log.entries()),
+            ..record(&transcripts, since)
+        })
     }
 
     /// Whether the transcript has more before the rows of [`Reader::fold`].

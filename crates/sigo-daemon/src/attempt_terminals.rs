@@ -10,10 +10,12 @@ use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
     ChatServiceAnswerRequest, ChatServiceSendRequest, ChatStatus, ChatUnavailableReason,
 };
+use sigo_protocol::runtime::v1::read_attempt_record_response::Result as RecordResult;
 use sigo_protocol::runtime::v1::{
     AnswerAttemptRequest, AnswerAttemptResponse, AttemptTerminal, AttemptTerminalService,
-    LookAtAttemptRequest, LookAtAttemptResponse, SendToAttemptRequest, SendToAttemptResponse,
-    WatchAttemptRequest, WatchAttemptResponse,
+    LookAtAttemptRequest, LookAtAttemptResponse, ReadAttemptRecordRequest,
+    ReadAttemptRecordResponse, SendToAttemptRequest, SendToAttemptResponse, WatchAttemptRequest,
+    WatchAttemptResponse,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{LocalOwnerCall, ResponseSink, RpcAuthorizer, StatusCode, Trailer};
@@ -166,6 +168,21 @@ where
         let (terminal, _) = self.find(&caller, request.terminal).await?;
         let status = Some(of_live(self.chats.status(&terminal).await)?);
         Ok(LookAtAttemptResponse { status })
+    }
+
+    async fn read_attempt_record(
+        &self,
+        caller: A::LocalOwnerCtx,
+        request: ReadAttemptRecordRequest,
+    ) -> Result<ReadAttemptRecordResponse, Trailer> {
+        let (terminal, _) = self.find(&caller, request.terminal).await?;
+        let result = match self.chats.record(&terminal, request.since).await {
+            Ok(record) => RecordResult::Record(record),
+            Err(why) => RecordResult::Unreadable(why.0),
+        };
+        Ok(ReadAttemptRecordResponse {
+            result: Some(result),
+        })
     }
 
     async fn send_to_attempt(
