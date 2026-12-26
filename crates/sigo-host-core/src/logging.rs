@@ -201,6 +201,10 @@ impl SinkState {
 
     fn write_record(&mut self, raw: &[u8], now: SystemTime) -> io::Result<()> {
         let sanitized = sanitize_record(raw);
+        self.write_sanitized(&sanitized, now)
+    }
+
+    fn write_sanitized(&mut self, sanitized: &str, now: SystemTime) -> io::Result<()> {
         let bytes = sanitized.as_bytes();
         let next_size = self.current_size.saturating_add(bytes.len() as u64);
         let day = utc_day(now);
@@ -271,6 +275,7 @@ pub type LogForwarder = fn(Level, &str, &str);
 
 enum EventSink {
     File(Arc<Mutex<SinkState>>),
+    Desktop(DesktopWriter),
     Forward {
         forward: LogForwarder,
         level: Level,
@@ -324,6 +329,12 @@ impl Drop for RedactingEventWriter {
                 let _ = state
                     .lock_unpoisoned()
                     .write_record(&self.buffer, SystemTime::now());
+            }
+            EventSink::Desktop(writer) => {
+                let record = sanitize_record(&self.buffer);
+                if let Some(sender) = writer.0.lock_unpoisoned().as_ref() {
+                    let _ = sender.try_send((record, SystemTime::now()));
+                }
             }
             EventSink::Forward {
                 forward,
@@ -428,12 +439,45 @@ pub fn init_runtime_logging(state_dir: &Path) -> io::Result<()> {
 /// Installs the global `tracing` subscriber of the Desktop native layer, which writes to
 /// [`desktop_log_path`] and hands every warning and error to `forward`. When the file cannot be
 /// opened, warnings are still forwarded and the error is returned.
-pub fn init_desktop_logging(state_dir: &Path, forward: LogForwarder) -> io::Result<()> {
+/// Desktop owns the worker outside the global subscriber. A full queue drops
+/// file records so a slow disk cannot stall AppKit or terminal rendering.
+#[derive(Clone)]
+struct DesktopWriter(Arc<Mutex<Option<DesktopSender>>>);
+
+type DesktopSender = std::sync::mpsc::SyncSender<(String, SystemTime)>;
+
+impl<'a> MakeWriter<'a> for DesktopWriter {
+    type Writer = RedactingEventWriter;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        RedactingEventWriter::new(EventSink::Desktop(self.clone()))
+    }
+}
+
+/// Stops submissions and flushes accepted records before Desktop shuts down.
+pub struct DesktopLogGuard {
+    writer: DesktopWriter,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for DesktopLogGuard {
+    fn drop(&mut self) {
+        self.writer.0.lock_unpoisoned().take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+pub fn init_desktop_logging(
+    state_dir: &Path,
+    forward: LogForwarder,
+) -> io::Result<DesktopLogGuard> {
     let config = LogRotationConfig::for_desktop(state_dir);
     match build_desktop_subscriber(config, env_filter_spec().as_deref(), forward) {
-        Ok(subscriber) => {
+        Ok((subscriber, guard)) => {
             let _ = tracing::subscriber::set_global_default(subscriber);
-            Ok(())
+            Ok(guard)
         }
         Err(err) => {
             let subscriber = tracing_subscriber::registry().with(forward_layer(forward));
@@ -449,15 +493,34 @@ pub fn build_desktop_subscriber(
     config: LogRotationConfig,
     filter_spec: Option<&str>,
     forward: LogForwarder,
-) -> io::Result<impl Subscriber + Send + Sync> {
+) -> io::Result<(impl Subscriber + Send + Sync, DesktopLogGuard)> {
+    let mut sink = SinkState::open(config)?;
+    let (sender, receiver) = std::sync::mpsc::sync_channel::<(String, SystemTime)>(256);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Desktop owns and joins a dedicated worker for file rotation and flushes"
+    )]
+    let worker = std::thread::Builder::new()
+        .name("sigo-desktop-log".into())
+        .spawn(move || {
+            while let Ok((record, now)) = receiver.recv() {
+                let _ = sink.write_sanitized(&record, now);
+            }
+        })?;
+    let writer = DesktopWriter(Arc::new(Mutex::new(Some(sender))));
+    let guard = DesktopLogGuard {
+        writer: writer.clone(),
+        worker: Some(worker),
+    };
     let file_filter = parse_log_filter(filter_spec).and(filter_fn(is_sigo_event_or_warning));
     let file_layer = tracing_subscriber::fmt::layer()
-        .with_writer(RotatingOwnerLogWriter::new(config)?)
+        .with_writer(writer)
         .with_ansi(false)
         .with_filter(file_filter);
-    Ok(tracing_subscriber::registry()
+    let subscriber = tracing_subscriber::registry()
         .with(file_layer)
-        .with(forward_layer(forward)))
+        .with(forward_layer(forward));
+    Ok((subscriber, guard))
 }
 
 /// Formats warnings and errors without time, level and target: the receiver adds its own.
@@ -1155,8 +1218,9 @@ mod tests {
         let log_path = desktop_log_path(&state);
         let log = |message: &str| {
             let config = LogRotationConfig::for_desktop(&state);
-            let subscriber = build_desktop_subscriber(config, None, |_, _, _| {}).unwrap();
+            let (subscriber, guard) = build_desktop_subscriber(config, None, |_, _, _| {}).unwrap();
             tracing::subscriber::with_default(subscriber, || tracing::info!("{message}"));
+            drop(guard);
         };
         log("yesterday");
         File::options()
@@ -1181,7 +1245,7 @@ mod tests {
         static FORWARDED: Mutex<Vec<(Level, String, String)>> = Mutex::new(Vec::new());
         let state = temp_state("sigo-desktop-log-forward");
         let config = LogRotationConfig::for_desktop(&state);
-        let subscriber = build_desktop_subscriber(
+        let (subscriber, guard) = build_desktop_subscriber(
             config,
             Some("sigo_terminal_client=debug"),
             |level, target, message| {
@@ -1201,6 +1265,7 @@ mod tests {
                 tracing::warn!(target: "sigo_native", token = "owner-secret", "needs attention");
             });
         });
+        drop(guard);
 
         assert_eq!(
             *FORWARDED.lock_unpoisoned(),
@@ -1220,11 +1285,13 @@ mod tests {
     fn desktop_log_drops_verbose_dependency_events() {
         let state = temp_state("sigo-desktop-log-deps");
         let config = LogRotationConfig::for_desktop(&state);
-        let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+        let (subscriber, guard) =
+            build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
         tracing::subscriber::with_default(subscriber, || {
             tracing::trace!(target: "h2::codec", "x-goog-api-key: provider-secret");
             tracing::debug!(target: "sigo_native", url = "http://127.0.0.1:1/preview/redeem?grant=once-secret", "own event");
         });
+        drop(guard);
         let contents = fs::read_to_string(desktop_log_path(&state)).unwrap();
         assert!(contents.contains("own event"));
         assert!(!contents.contains("provider-secret") && !contents.contains("once-secret"));

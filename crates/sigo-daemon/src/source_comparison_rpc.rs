@@ -148,6 +148,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         .try_acquire()
                         .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
                     let linked = read_environment_snapshot(&machine.state_dir)
+                        .await
                         .ok()
                         .flatten()
                         .filter(|link| link.ended.is_none());
@@ -188,6 +189,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                     canonical_root,
                                     core_id,
                                 )
+                                .await
                                 .map_err(|_| {
                                     FilesError::unavailable(
                                         "Could not persist follow-up authorization.",
@@ -754,9 +756,9 @@ mod tests {
             "2222222222222222222222222222222222222222222222222222222222222222"
                 .parse()
                 .unwrap();
-        crate::test_support::trust_device(&state_dir, &state.access, &device_id);
+        crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
         let watch = state.access.watch_device(&device_id);
-        let added_at = state.access.device_enrollment(&device_id).unwrap();
+        let added_at = state.access.device_enrollment(&device_id).await.unwrap();
         let (trusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
             device_id,
             [8u8; sigo_channel::limits::POINT_SIZE],

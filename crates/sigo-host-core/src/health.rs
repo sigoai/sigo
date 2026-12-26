@@ -1,9 +1,12 @@
 //! ADR-0068 startup health record, classified exit codes, exponential backoff, and monotonic versions.
 
+use sigo_types::time::{Clock, SystemClock};
 use std::cmp::Ordering;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use std::time::Duration;
+use tokio::sync::watch;
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -207,6 +210,31 @@ pub fn startup_retry_delay_ms(consecutive_failures: u32) -> u64 {
         .filter(|&v| v >= base)
         .unwrap_or(DEFAULT_MAX_RETRY_MS.max(base));
     startup_retry_delay_ms_with_bounds(consecutive_failures, base, max)
+}
+
+/// Records a managed startup failure and waits the ADR-0068 exponential backoff delay
+/// (interruptible immediately by `shutdown`).
+pub async fn record_failure_and_backoff(
+    state_dir: &Path,
+    version: &str,
+    code: &str,
+    message: &str,
+    mut shutdown: watch::Receiver<bool>,
+    on_backoff: impl FnOnce(u32, u64),
+) {
+    let Ok(StartupHealth::Failed {
+        consecutive_failures,
+        ..
+    }) = record_startup_failure(state_dir, version, Some(code), message, SystemClock.now().0)
+    else {
+        return;
+    };
+    let wait_ms = startup_retry_delay_ms(consecutive_failures);
+    if wait_ms == 0 {
+        return;
+    }
+    on_backoff(consecutive_failures, wait_ms);
+    let _ = tokio::time::timeout(Duration::from_millis(wait_ms), shutdown.wait_for(|&v| v)).await;
 }
 
 /// Strictly validated semantic version (`major.minor.patch`) for monotonic runtime convergence (ADR-0068).

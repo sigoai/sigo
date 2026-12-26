@@ -20,7 +20,6 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::peer::PeerCredentials;
-use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
 use sigo_host_core::SupervisionRegistry;
@@ -86,8 +85,8 @@ fn map_feed_event(event: sigo_workbench::SharedCoreFeedEvent) -> CoreFeedEvent {
 }
 
 impl TerminalCorePort for DaemonTerminalCorePort {
-    fn local_environment_id(&self) -> String {
-        self.streams.local_environment_id()
+    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.streams.local_environment_id().await })
     }
 
     fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
@@ -175,19 +174,13 @@ pub(crate) fn inbox_core_port(
 }
 
 struct DaemonCallerClassifier {
-    state_dir: PathBuf,
     core: Arc<dyn TerminalCorePort>,
 }
 
 impl CallerClassifierPort for DaemonCallerClassifier {
     fn classify(&self, peer: PeerCredentials) -> BoxFuture<'_, AgentContext> {
         Box::pin(async move {
-            let env_id = read_environment_snapshot(&self.state_dir)
-                .ok()
-                .flatten()
-                .map(|snapshot| snapshot.environment_id)
-                .filter(|id| !id.is_empty())
-                .unwrap_or_else(|| self.core.local_environment_id());
+            let env_id = self.core.local_environment_id().await;
             sigo_inbox::classify_native_caller(&peer, self.core.as_ref(), &env_id).await
         })
     }
@@ -198,8 +191,12 @@ struct DaemonApprovalOriginPort {
 }
 
 impl ApprovalOriginPort for DaemonApprovalOriginPort {
-    fn origin(&self) -> String {
-        sigo_host_core::EnvironmentStore::new(&self.state_dir).computer_name()
+    fn origin(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            sigo_host_core::EnvironmentStore::new(&self.state_dir)
+                .computer_name()
+                .await
+        })
     }
 }
 
@@ -208,8 +205,8 @@ struct DaemonApprovalScopePort {
 }
 
 impl ApprovalScopePort for DaemonApprovalScopePort {
-    fn scope(&self) -> String {
-        sigo_inbox::account_link_scope(&self.state_dir)
+    fn scope(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { sigo_inbox::account_link_scope(&self.state_dir).await })
     }
 }
 
@@ -222,9 +219,8 @@ impl CallerIdentityPort for DaemonCallerIdentityPort {
     }
 }
 
-fn session_device_id(session_id: &str) -> Option<DeviceId> {
-    let raw = session_id.strip_prefix("relay:")?;
-    DeviceId::try_from(raw.to_owned()).ok()
+pub(crate) fn session_device_id(session: &str) -> Option<DeviceId> {
+    session.strip_prefix("relay:")?.parse().ok()
 }
 
 /// Workbench access-authority port backed by `AccessManager` and the caller `session_id`.
@@ -238,52 +234,63 @@ impl DaemonInboxAccessPort {
     }
 }
 
+pub(crate) async fn holder(access: &AccessManager, device: Option<DeviceId>) -> HandlerHolder {
+    let Some(id) = device else {
+        return HandlerHolder::Computer;
+    };
+    HandlerHolder::Device {
+        name: access.device_name(&id).await,
+    }
+}
+
 impl InboxAccessPort for DaemonInboxAccessPort {
-    fn holder(&self, session_id: &str) -> HandlerHolder {
-        let Some(device_id) = session_device_id(session_id) else {
-            return HandlerHolder::Computer;
-        };
-        let name = self
-            .access
-            .list_trusted_devices()
-            .into_iter()
-            .find(|device| device.id == device_id)
-            .and_then(|device| device.name);
-        HandlerHolder::Device { name }
+    fn holder<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, HandlerHolder> {
+        Box::pin(holder(&self.access, session_device_id(session_id)))
     }
 
-    fn is_authorized_workbench(&self, session_id: &str, context: &sigo_rpc::RpcContext) -> bool {
-        if context.is_revoked() {
-            return false;
-        }
-        match session_device_id(session_id) {
-            Some(device_id) => self.access.is_trusted(&device_id),
-            None => true,
-        }
+    fn is_authorized_workbench<'a>(
+        &'a self,
+        session_id: &'a str,
+        context: &'a sigo_rpc::RpcContext,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let trusted = match session_device_id(session_id) {
+                Some(id) => self.access.is_trusted_async(&id).await,
+                None => true,
+            };
+            trusted && !context.is_revoked()
+        })
     }
 
-    fn approval_authority(
-        &self,
-        session_id: &str,
-        context: &sigo_rpc::RpcContext,
-    ) -> ApprovalAuthority {
-        let Some(device_id) = session_device_id(session_id) else {
-            return ApprovalAuthority::local_owner();
-        };
-        let holder = self.holder(session_id);
-        let label = match holder {
-            HandlerHolder::Device { name: Some(name) } if !name.is_empty() => name,
-            _ => "Trusted device".to_owned(),
-        };
-        let access = self.access.clone();
-        let check_id = device_id;
-        let check_ctx = context.clone();
-        ApprovalAuthority {
-            label,
-            revocation_rx: None,
-            cancel_token: Some(context.cancellation_token().clone()),
-            is_active: Box::new(move || !check_ctx.is_revoked() && access.is_trusted(&check_id)),
-        }
+    fn approval_authority<'a>(
+        &'a self,
+        session_id: &'a str,
+        context: &'a sigo_rpc::RpcContext,
+    ) -> BoxFuture<'a, ApprovalAuthority> {
+        Box::pin(async move {
+            let Some(device_id) = session_device_id(session_id) else {
+                return ApprovalAuthority::local_owner();
+            };
+            let label = self
+                .access
+                .device_name(&device_id)
+                .await
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "Trusted device".to_owned());
+            let access = self.access.clone();
+            let check_ctx = context.clone();
+            ApprovalAuthority {
+                label,
+                revocation_rx: None,
+                cancel_token: Some(context.cancellation_token().clone()),
+                is_active: Box::new(move || {
+                    let access = access.clone();
+                    let id = device_id.clone();
+                    let ctx = check_ctx.clone();
+                    Box::pin(async move { access.is_trusted_async(&id).await && !ctx.is_revoked() })
+                }),
+            }
+        })
     }
 }
 
@@ -372,7 +379,6 @@ pub(crate) fn build_inbox_stack(
     let operation_approvals = OperationApprovals::new(
         config.clone(),
         Arc::new(DaemonCallerClassifier {
-            state_dir: state_dir.to_path_buf(),
             core: Arc::clone(&core),
         }),
         Arc::new(DaemonApprovalOriginPort {

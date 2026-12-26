@@ -67,8 +67,12 @@ impl Reader {
     }
 
     /// Finds the conversation and reads what is new in it. An error is one sentence that says why it cannot be read.
-    pub(crate) fn read(&mut self, terminal: &TerminalFacts) -> Result<(), &'static str> {
-        let found = match (self.adapter.find)(terminal, &self.paths) {
+    pub(crate) fn read(
+        &mut self,
+        terminal: &TerminalFacts,
+        stops: &tokio_util::sync::CancellationToken,
+    ) -> Result<(), &'static str> {
+        let found = match (self.adapter.find)(terminal, &self.paths, stops) {
             Found::Open(found) => *found,
             Found::NotStarted => {
                 self.close();

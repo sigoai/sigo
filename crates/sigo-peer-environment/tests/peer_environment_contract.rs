@@ -215,16 +215,16 @@ struct FakeIdentity {
 }
 
 impl PeerIdentityPort for FakeIdentity {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        self.linked.clone()
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move { self.linked.clone() })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        self.public_key.clone()
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move { self.public_key.clone() })
     }
 
-    fn local_environment_id(&self) -> String {
-        self.environment_id.clone()
+    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.environment_id.clone() })
     }
 }
 
@@ -233,34 +233,43 @@ struct StoreIdentity {
 }
 
 impl PeerIdentityPort for StoreIdentity {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        let snapshot = EnvironmentStore::new(&self.state_dir)
-            .read_link_snapshot()
-            .ok()
-            .flatten()?;
-        Some(LinkedEnvironment {
-            environment_id: snapshot.environment_id.parse().ok()?,
-            service_origin: snapshot.service_origin,
-            account_id: snapshot.account_id.parse().ok()?,
-            linked_at: UnixMs(snapshot.linked_at),
-            unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
-            identity_pkcs8: snapshot.identity_pkcs8,
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move {
+            let snapshot = EnvironmentStore::new(&self.state_dir)
+                .read_link_snapshot()
+                .await
+                .ok()
+                .flatten()?;
+            Some(LinkedEnvironment {
+                environment_id: snapshot.environment_id.parse().ok()?,
+                service_origin: snapshot.service_origin,
+                account_id: snapshot.account_id.parse().ok()?,
+                linked_at: UnixMs(snapshot.linked_at),
+                unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
+                identity_pkcs8: snapshot.identity_pkcs8,
+            })
         })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        EnvironmentStore::new(&self.state_dir)
-            .read_environment_public_key_b64u()
-            .ok()
-            .flatten()
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move {
+            EnvironmentStore::new(&self.state_dir)
+                .read_environment_public_key_b64u()
+                .await
+                .ok()
+                .flatten()
+        })
     }
 
-    fn local_environment_id(&self) -> String {
-        EnvironmentStore::new(&self.state_dir)
-            .read_environment_id()
-            .ok()
-            .flatten()
-            .unwrap_or_default()
+    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            EnvironmentStore::new(&self.state_dir)
+                .read_environment_id()
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        })
     }
 }
 
@@ -920,10 +929,11 @@ async fn apply_remote_update_enforces_link_validation_and_single_flight() {
     // Seed `environment.sqlite` with local Environment identity & Account link.
     {
         let env_store = EnvironmentStore::new(&state_dir);
-        env_store.set_environment_id("env-target").unwrap();
-        env_store.save_relay_identity(&target_signer).unwrap();
+        env_store.set_environment_id("env-target").await.unwrap();
+        env_store.save_relay_identity(&target_signer).await.unwrap();
         env_store
             .save_account_link_at(&service_origin, "acct-1", 1000, None, Some("Tester"))
+            .await
             .unwrap();
     }
 

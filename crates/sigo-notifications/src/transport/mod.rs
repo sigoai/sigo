@@ -192,11 +192,11 @@ impl PushTransport {
         );
     }
 
-    fn linked_gateway(&self) -> Option<LinkedGateway> {
+    async fn linked_gateway(&self) -> Option<LinkedGateway> {
         if self.config.direct_expo {
             return None;
         }
-        let snapshot = self.link.linked_environment()?;
+        let snapshot = self.link.linked_environment().await?;
         if snapshot.unlinked_at.is_some() || snapshot.service_origin.is_empty() {
             return None;
         }
@@ -210,8 +210,8 @@ impl PushTransport {
         })
     }
 
-    fn active_linked_gateway(&self) -> Option<LinkedGateway> {
-        let gw = self.linked_gateway()?;
+    async fn active_linked_gateway(&self) -> Option<LinkedGateway> {
+        let gw = self.linked_gateway().await?;
         let origin = gw.service.origin().ascii_serialization();
         self.supports_origin(&origin).then_some(gw)
     }
@@ -315,10 +315,10 @@ impl PushTransport {
         if self.config.direct_expo || !self.store.db_exists() {
             return;
         }
-        let Some(gw) = self.linked_gateway() else {
+        let Some(gw) = self.linked_gateway().await else {
             return;
         };
-        let active_service = self.active_linked_gateway().map(|g| g.service);
+        let active_service = self.active_linked_gateway().await.map(|g| g.service);
         let active_origin = active_service
             .as_ref()
             .map(|u| u.origin().ascii_serialization());
@@ -493,7 +493,7 @@ impl PushTransport {
         }
 
         // 2. Linked Service push gateway if synced.
-        if let Some(gw) = self.active_linked_gateway() {
+        if let Some(gw) = self.active_linked_gateway().await {
             let service_origin = gw.service.origin().ascii_serialization();
             if self.store.is_gateway_synced(
                 recipient.device.as_str(),
@@ -709,7 +709,7 @@ impl PushTransport {
     }
 
     async fn gateway_receipts(&self, via: &str, ticket_ids: &[&str]) -> Option<Value> {
-        let gw = self.active_linked_gateway()?;
+        let gw = self.active_linked_gateway().await?;
         if gw.service.origin().ascii_serialization() != via {
             return None;
         }

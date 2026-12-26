@@ -35,6 +35,7 @@ sigo-workbench.workspace = true
 sigo-workspace-replica.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = [
+  "fs",
   "io-util",
   "net",
   "process",

@@ -531,7 +531,7 @@ impl FilesManager {
             )
             .await?
         } else {
-            resolve_local_terminal_path(target, cancel).await?
+            resolve_local_terminal_path(self.watcher.scans(), target, cancel).await?
         };
 
         let Some(entry) = resolved_entry else {

@@ -60,8 +60,8 @@ impl PushTransport {
         if self.config.direct_expo || !self.store.db_exists() {
             return;
         }
-        let linked = self.linked_gateway();
-        let active_gw = self.active_linked_gateway();
+        let linked = self.linked_gateway().await;
+        let active_gw = self.active_linked_gateway().await;
         if linked.is_none() {
             return;
         }
@@ -318,7 +318,7 @@ impl PushTransport {
             }
         }
         if let Some(state) = service_reported
-            && let Some(gw) = self.linked_gateway()
+            && let Some(gw) = self.linked_gateway().await
             && let Ok(service_url) = Url::parse(&state.origin)
         {
             let path = push_gateway_path(&gw.environment_id, &["live-activity"]);

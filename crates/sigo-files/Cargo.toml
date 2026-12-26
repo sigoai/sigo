@@ -19,7 +19,7 @@ sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-util.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 

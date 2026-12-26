@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_types::BoxFuture;
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
@@ -25,7 +26,7 @@ pub struct StoredReplicaCredential {
 
 /// Narrow port injected by the host shell to read stored account credentials lazily.
 pub trait ReplicaCredentialPort: Send + Sync {
-    fn read(&self, service: &str) -> Option<StoredReplicaCredential>;
+    fn read<'a>(&'a self, service: &'a str) -> BoxFuture<'a, Option<StoredReplicaCredential>>;
 }
 
 /// Active account link exposed by the host shell without this crate reading `environment.sqlite`.
@@ -37,14 +38,14 @@ pub struct ActiveAccountLink {
 
 /// Narrow port for the host's active account link.
 pub trait ActiveAccountLinkPort: Send + Sync {
-    fn active_account_link(&self) -> Option<ActiveAccountLink>;
+    fn active_account_link(&self) -> BoxFuture<'_, Option<ActiveAccountLink>>;
 }
 
 struct NoActiveAccountLink;
 
 impl ActiveAccountLinkPort for NoActiveAccountLink {
-    fn active_account_link(&self) -> Option<ActiveAccountLink> {
-        None
+    fn active_account_link(&self) -> BoxFuture<'_, Option<ActiveAccountLink>> {
+        Box::pin(async { None })
     }
 }
 

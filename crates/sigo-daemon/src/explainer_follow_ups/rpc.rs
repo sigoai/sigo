@@ -78,7 +78,7 @@ async fn find_assignment(
     state: &ExplainerDeps,
     peer: &PeerCredentials,
 ) -> Result<Option<(String, ledger::Attempt)>, Trailer> {
-    let Some(link) = current_link(&state.state_dir) else {
+    let Some(link) = current_link(&state.state_dir).await else {
         return Ok(None);
     };
     let scope = ledger::scope(&link);
@@ -88,16 +88,23 @@ async fn find_assignment(
         return Ok(None);
     };
     let created = pane.created_at.ok_or_else(permission_denied)?;
-    if current_link(&state.state_dir).is_none_or(|current| ledger::scope(&current) != scope) {
+    if current_link(&state.state_dir)
+        .await
+        .is_none_or(|current| ledger::scope(&current) != scope)
+    {
         return Err(permission_denied());
     }
-    let attempt = ledger::for_pane(
-        &ledger::open(&state.state_dir).map_err(|_| unavailable())?,
-        &scope,
-        pane.terminal.core_id.as_str(),
-        pane.terminal.address.as_str(),
-        created,
-    )
+    let (key, terminal) = (scope.clone(), pane.terminal.clone());
+    let attempt = ledger::with_db(&state.state_dir, move |db| {
+        ledger::for_pane(
+            db,
+            &key,
+            terminal.core_id.as_str(),
+            terminal.address.as_str(),
+            created,
+        )
+    })
+    .await
     .map_err(|_| unavailable())?;
     if let Some(attempt) = attempt {
         return Ok(Some((scope, attempt)));
@@ -204,7 +211,6 @@ impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
             if request.checked && attempt.kind != FollowUpKind::CodeCheck {
                 return Err(invalid_answer());
             }
-            let db = ledger::open(&self.state.state_dir).map_err(|_| unavailable())?;
             let response = AnswerResponse {
                 follow_up_id: attempt.claim.follow_up_id.clone(),
             };
@@ -263,8 +269,11 @@ impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
                     checked_commit,
                 }
             });
-            if ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
-                let _ = clean_bundle(&self.state.state_dir, &scope, &result);
+            if ledger::save_async(&self.state.state_dir, &scope, &attempt, &result)
+                .await
+                .map_err(|_| unavailable())?
+            {
+                let _ = clean_bundle(&self.state.state_dir, &scope, &result).await;
                 self.state.wake_follow_ups();
                 return Ok(response);
             }

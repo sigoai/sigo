@@ -34,6 +34,7 @@ use crate::local_files::{LocalFileAction, LocalFileCommand, LocalFileError};
 use crate::runtime::RuntimeSpawner;
 use crate::terminal_interactions::FilePeekState;
 use crate::workbench::WorkbenchManager;
+use crate::worker::Worker;
 
 mod snapshot_store;
 mod terminal_insert;
@@ -487,6 +488,7 @@ impl FilesConnector for DesktopFilesConnector {
 /// Thin native controller that names the computer behind each Files entry point.
 #[derive(Clone)]
 pub struct FilesController {
+    local_files: Worker,
     runtime: RuntimeSpawner,
     workbench: WorkbenchManager,
     layout: Option<crate::layout::LayoutController>,
@@ -522,6 +524,8 @@ impl FilesController {
             runtime,
             workbench,
             layout: None,
+            // Keep macOS package checks and /usr/bin/open off NSH and the snapshot writer.
+            local_files: Worker::new("sigo-local-files", 4),
             rail_wait: Arc::new(Mutex::new(shutdown.child_token())),
         }
     }
@@ -870,13 +874,12 @@ impl FilesController {
         path: String,
     ) -> Result<(), LocalFileError> {
         let store = self.workbench.store().clone();
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runtime.spawn_blocking_tracked(move || {
-            let result =
-                LocalFileCommand::resolve(action, &path).and_then(|command| command.run(&store));
-            let _ = tx.send(result);
-        });
-        rx.await.unwrap_or(Err(LocalFileError::Failed))
+        self.local_files
+            .run(move || {
+                LocalFileCommand::resolve(action, &path).and_then(|command| command.run(&store))
+            })
+            .await
+            .unwrap_or(Err(LocalFileError::Failed))
     }
 
     /// Opens the file of a `PaneContent::File` pane (Entry point #4) on the Environment and core

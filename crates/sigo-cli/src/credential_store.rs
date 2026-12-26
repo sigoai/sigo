@@ -81,6 +81,22 @@ pub struct AccountCredentialStore<K: KeychainBackend = SystemKeychain> {
 }
 
 impl AccountCredentialStore<SystemKeychain> {
+    /// Keychain access may wait for user consent. Keep it and the private-file
+    /// fallback under the same cross-process lock on a credential-owned thread.
+    pub(crate) async fn run<T: Send + 'static>(
+        state_dir: &Path,
+        service_origin: &str,
+        operation: impl FnOnce(&Self) -> Result<T, KeychainError> + Send + 'static,
+    ) -> Result<T, KeychainError> {
+        let state_dir = state_dir.to_owned();
+        let service_origin = service_origin.to_owned();
+        let worker = sigo_host_core::OwnedWorker::new("sigo-account-credential", 1);
+        worker
+            .run(move || operation(&Self::open(&state_dir, &service_origin)))
+            .await
+            .map_err(|err| KeychainError::Other(err.to_string()))?
+    }
+
     pub fn open(state_dir: &Path, service_origin: &str) -> Self {
         Self::with_backend(
             state_dir,

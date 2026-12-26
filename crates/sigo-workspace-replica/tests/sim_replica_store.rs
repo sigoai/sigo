@@ -663,15 +663,16 @@ impl Model {
     }
 }
 
-fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
+async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
     for target in targets() {
         let workspace_id = target.workspace_id;
         let scope = Model::scope_for(workspace_id);
         if model.is_revoked(workspace_id) {
-            assert!(store.receipt_revoked(&scope).unwrap());
-            assert_eq!(store.catalog(&scope).unwrap(), None);
+            assert!(store.receipt_revoked(&scope).await.unwrap());
+            assert_eq!(store.catalog(&scope).await.unwrap(), None);
             let result = store
                 .read_task_list(&scope, workspace_id, &TaskFilters::default())
+                .await
                 .unwrap();
             assert_eq!(result, Err(ReadContentError::WorkspaceUnavailable));
             continue;
@@ -681,6 +682,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         }
         let task_list = store
             .read_task_list(&scope, workspace_id, &TaskFilters::default())
+            .await
             .unwrap()
             .expect("synced workspace");
         assert_eq!(
@@ -693,6 +695,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             let expected_task = overlay_tasks.get(task_id);
             let actual = store
                 .read_task_view(&scope, workspace_id, None, Some(task_id))
+                .await
                 .unwrap();
             match expected_task {
                 Some(task) if task.deleted_at.is_none() => {
@@ -730,6 +733,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         let expected_docs = model.expected_document_overlay(workspace_id);
         let actual_docs = store
             .read_document_list(&scope, workspace_id)
+            .await
             .unwrap()
             .expect("synced workspace");
         let mut actual_sorted = actual_docs.documents.clone();
@@ -769,6 +773,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             };
             let actual = store
                 .read_document_view(&scope, workspace_id, doc_id)
+                .await
                 .unwrap();
             match expected {
                 Some((title, short_id)) => {
@@ -791,6 +796,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         sort_workspace_projects(&mut expected_projects);
         let actual_projects = store
             .read_project_list(&scope, workspace_id)
+            .await
             .unwrap()
             .expect("synced workspace");
         assert_eq!(
@@ -800,6 +806,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
         for base in model.workspaces[workspace_id].projects.values() {
             let view = store
                 .read_project_view(&scope, workspace_id, &base.id)
+                .await
                 .unwrap()
                 .expect("project view");
             assert_eq!(view.project.name, base.name);
@@ -808,7 +815,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
     }
 }
 
-fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
+async fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
     let clock = Arc::new(FakeClock::new(UnixMs(FIXED_NOW)));
     let store = WorkspaceReplicaStore::open_in_memory(Arc::<FakeClock>::clone(&clock)).unwrap();
     let owner = owner_scope();
@@ -835,6 +842,7 @@ fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
                     workspace(GUEST_WS, "GST", "Guest", WorkspaceRole::Guest),
                 ],
             )
+            .await
             .unwrap()
     );
     assert!(
@@ -848,6 +856,7 @@ fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
                     WorkspaceRole::Owner
                 )],
             )
+            .await
             .unwrap()
     );
     let mut model = Model {
@@ -894,6 +903,7 @@ fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
                         role: ws.role,
                     },
                 )
+                .await
                 .unwrap(),
             SyncResult::Ok
         );
@@ -1173,8 +1183,9 @@ proptest! {
     fn sim_replica_store_matches_reference_model_under_full_operation_sequences(
         ops in prop::collection::vec(op_strategy(), 1..=16),
     ) {
-        let (store, mut model, clock) = setup();
-        assert_reads(&store, &model);
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+        let (store, mut model, clock) = setup().await;
+        assert_reads(&store, &model).await;
 
         for op in ops {
             let now = clock.now().0;
@@ -1184,7 +1195,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let (store_change, _entity, _collection) = build_change(change);
                     let actual = store
-                        .apply_delta(&scope, target.workspace_id, seq, store_change)
+                        .apply_delta(&scope, target.workspace_id, seq, store_change).await
                         .unwrap();
                     let expected = if model.is_revoked(target.workspace_id) {
                         SyncResult::Unavailable
@@ -1207,7 +1218,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let entries = snapshot_entries(variant);
                     let begin = store
-                        .begin_snapshot_staging(&scope, target.workspace_id)
+                        .begin_snapshot_staging(&scope, target.workspace_id).await
                         .unwrap();
                     if model.is_revoked(target.workspace_id) {
                         prop_assert_eq!(begin, SyncResult::Unavailable);
@@ -1216,7 +1227,7 @@ proptest! {
                         for chunk in entries.chunks(3) {
                             prop_assert_eq!(
                                 store
-                                    .stage_snapshot_chunk(&scope, target.workspace_id, chunk.to_vec())
+                                    .stage_snapshot_chunk(&scope, target.workspace_id, chunk.to_vec()).await
                                     .unwrap(),
                                 SyncResult::Ok
                             );
@@ -1225,7 +1236,7 @@ proptest! {
                             .staged
                             .insert(target.workspace_id.to_owned(), entries.clone());
                         // Staging must not change visible reads before atomic commit.
-                        assert_reads(&store, &model);
+                        assert_reads(&store, &model).await;
                         match action % 3 {
                             0 => {
                                 let commit_seq = 2 + i64::from(variant % 10);
@@ -1240,7 +1251,7 @@ proptest! {
                                             target.workspace_id,
                                             commit_seq,
                                             metadata
-                                        )
+                                        ).await
                                         .unwrap(),
                                     SyncResult::Ok
                                 );
@@ -1253,7 +1264,7 @@ proptest! {
                             }
                             1 => {
                                 store
-                                    .abort_snapshot_staging(&scope, target.workspace_id)
+                                    .abort_snapshot_staging(&scope, target.workspace_id).await
                                     .unwrap();
                                 model.staged.remove(target.workspace_id);
                             }
@@ -1266,7 +1277,7 @@ proptest! {
                     let scope = Model::scope_for(target.workspace_id);
                     let mutation = build_mutation(mid, kind, variant);
                     let actual = store
-                        .enqueue(&scope, target.workspace_id, mutation.clone())
+                        .enqueue(&scope, target.workspace_id, mutation.clone()).await
                         .unwrap();
                     let expected = if model.is_revoked(target.workspace_id) {
                         EnqueueResult::Unavailable
@@ -1298,17 +1309,17 @@ proptest! {
                     let target = target_index(target);
                     let scope = Model::scope_for(target.workspace_id);
                     if model.is_revoked(target.workspace_id) {
-                        prop_assert_eq!(store.next_mutation(&scope).unwrap(), None);
+                        prop_assert_eq!(store.next_mutation(&scope).await.unwrap(), None);
                     } else {
                         let scope_key = scope.scope_key();
                         let pending_index = model.outbox.iter().position(|entry| {
                             entry.scope_key == scope_key && entry.outcome.is_none()
                         });
                         match pending_index {
-                            None => prop_assert_eq!(store.next_mutation(&scope).unwrap(), None),
+                            None => prop_assert_eq!(store.next_mutation(&scope).await.unwrap(), None),
                             Some(index) => {
                                 let store_entry = store
-                                    .next_mutation(&scope)
+                                    .next_mutation(&scope).await
                                     .unwrap()
                                     .expect("pending mutation");
                                 let expected_entry = &model.outbox[index];
@@ -1321,7 +1332,7 @@ proptest! {
                                     expected_entry.workspace_id.clone()
                                 );
                                 prop_assert_eq!(
-                                    store.begin_attempt(&scope, &store_entry).unwrap(),
+                                    store.begin_attempt(&scope, &store_entry).await.unwrap(),
                                     true
                                 );
                                 let (store_outcome, model_outcome, expected_query) = if outcome % 2 == 0 {
@@ -1344,14 +1355,14 @@ proptest! {
                                     )
                                 };
                                 store
-                                    .finish_mutation(&scope, &store_entry, store_outcome)
+                                    .finish_mutation(&scope, &store_entry, store_outcome).await
                                     .unwrap();
                                 let query = store
                                     .outcome(
                                         &scope,
                                         &store_entry.workspace_id,
                                         &store_entry.mutation.mutation_id,
-                                    )
+                                    ).await
                                     .unwrap();
                                 prop_assert_eq!(query, expected_query);
                                 model.outbox[index].outcome = Some(model_outcome);
@@ -1361,20 +1372,22 @@ proptest! {
                 }
                 Op::Forget => {
                     let scope = revoked_scope();
-                    store.forget(&scope).unwrap();
+                    store.forget(&scope).await.unwrap();
                     model.revoked.insert(scope.scope_key());
                     model
                         .workspaces
                         .remove(REVOKED_WS);
                     model.outbox.retain(|entry| entry.scope_key != scope.scope_key());
                     model.staged.remove(REVOKED_WS);
-                    prop_assert!(store.receipt_revoked(&scope).unwrap());
+                    prop_assert!(store.receipt_revoked(&scope).await.unwrap());
                 }
                 Op::Read => {}
             }
             clock.advance(std::time::Duration::from_millis(1_000));
-            assert_reads(&store, &model);
+            assert_reads(&store, &model).await;
         }
-        store.close();
+        store.close().await;
+        Ok(())
+        })?;
     }
 }

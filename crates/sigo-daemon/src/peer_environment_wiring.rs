@@ -38,43 +38,37 @@ pub(crate) struct PeerEnvironmentDeps {
     pub allow_remote_writes: bool,
 }
 
-impl PeerEnvironmentDeps {
-    pub(crate) fn environment_id(&self) -> String {
-        crate::relay_link::read_environment_snapshot(&self.state_dir)
-            .ok()
-            .flatten()
-            .map(|snapshot| snapshot.environment_id)
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| self.streams.local_environment_id())
-    }
-}
-
 /// Host daemon adapter for Environment identity and Account link reads.
 pub(crate) struct DaemonPeerIdentityPort {
     state: Arc<PeerEnvironmentDeps>,
 }
 
 impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
-    fn linked_environment(&self) -> Option<sigo_peer_environment::LinkedEnvironment> {
-        let snapshot = crate::relay_link::read_environment_snapshot(&self.state.state_dir)
-            .ok()
-            .flatten()?;
-        Some(sigo_peer_environment::LinkedEnvironment {
-            environment_id: snapshot.environment_id.parse().ok()?,
-            service_origin: snapshot.service_origin,
-            account_id: snapshot.account_id.parse().ok()?,
-            linked_at: UnixMs(snapshot.linked_at),
-            unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
-            identity_pkcs8: snapshot.identity_pkcs8,
+    fn linked_environment(
+        &self,
+    ) -> BoxFuture<'_, Option<sigo_peer_environment::LinkedEnvironment>> {
+        Box::pin(async move {
+            let snapshot = crate::relay_link::read_environment_snapshot(&self.state.state_dir)
+                .await
+                .ok()
+                .flatten()?;
+            Some(sigo_peer_environment::LinkedEnvironment {
+                environment_id: snapshot.environment_id.parse().ok()?,
+                service_origin: snapshot.service_origin,
+                account_id: snapshot.account_id.parse().ok()?,
+                linked_at: UnixMs(snapshot.linked_at),
+                unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
+                identity_pkcs8: snapshot.identity_pkcs8,
+            })
         })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        self.state.access.environment_public_key_b64u()
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move { self.state.access.environment_public_key_b64u().await })
     }
 
-    fn local_environment_id(&self) -> String {
-        self.state.environment_id()
+    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(self.state.streams.local_environment_id())
     }
 }
 
@@ -263,17 +257,17 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     ) -> BoxFuture<'static, ()> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
-            let device = device_id
-                .as_deref()
-                .and_then(|raw| raw.parse::<DeviceId>().ok())
-                .map(|device_id| {
-                    let enrollment = state
-                        .access
-                        .device_enrollment(&device_id)
-                        .flatten()
-                        .map_or(0, |time| time.0);
-                    (device_id, enrollment)
-                });
+            let device = if let Some(id) = device_id.and_then(|raw| raw.parse::<DeviceId>().ok()) {
+                let enrollment = state
+                    .access
+                    .device_enrollment(&id)
+                    .await
+                    .flatten()
+                    .map_or(0, |time| time.0);
+                Some((id, enrollment))
+            } else {
+                None
+            };
             let caller = RecordsCaller {
                 holder: ControlHolder::Computer,
                 resume_scope: device.as_ref().map_or_else(

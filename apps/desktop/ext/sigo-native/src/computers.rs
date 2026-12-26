@@ -24,7 +24,6 @@ use sigo_environment_client::{
 };
 use sigo_host_core::{EnvironmentStore, resolve_environment_origin};
 use sigo_relay_initiator::sanitize_computer_label;
-use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{
     AccountEnvironment, AccountEnvironments, EnvironmentLinkStatusRequest,
 };
@@ -1178,9 +1177,19 @@ impl ComputersManager {
             }
         };
         if replaced {
+            let store = EnvironmentStore::new(self.inner.workbench.state_dir());
+            let account_id = self.inner.account.snapshot().account_id;
+            let origin = resolve_environment_origin(&store, service_origin.as_str(), &account_id)
+                .await
+                .ok();
+            if self.inner.account.service_origin() != service_origin
+                || self.inner.account.snapshot().account_id != account_id
+            {
+                return Ok(listed);
+            }
             settle(Some(PlaceConflict::replaced(
                 &listed.environments,
-                self.local_origin(service_origin.as_str()).as_ref(),
+                origin.as_ref(),
             )));
             return Ok(listed);
         }
@@ -1204,17 +1213,6 @@ impl ComputersManager {
             // No answer about the place: what this app knew still holds.
             LinkAnswer::Full | LinkAnswer::Failed => Ok(listed),
         }
-    }
-
-    /// What the local Environment is on this computer.
-    fn local_origin(&self, service_origin: &str) -> Option<ReportedEnvironmentOrigin> {
-        let store = EnvironmentStore::new(self.inner.workbench.state_dir());
-        let account_id = self.inner.account.snapshot().account_id;
-        resolve_environment_origin(&store, service_origin, &account_id)
-            .inspect_err(
-                |err| tracing::debug!(error = %err, "the origin of this computer is unknown"),
-            )
-            .ok()
     }
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.

@@ -152,7 +152,8 @@ fn record(record: &DownstreamRecord) -> Vec<u8> {
 async fn log_of_lane(name: &str, filter: &str, last: Downstream) -> String {
     let state = std::env::temp_dir().join(format!("sigo-lane-{name}-{}", std::process::id()));
     let config = LogRotationConfig::for_desktop(&state);
-    let subscriber = build_desktop_subscriber(config, Some(filter), |_, _, _| {}).unwrap();
+    let (subscriber, log_guard) =
+        build_desktop_subscriber(config, Some(filter), |_, _, _| {}).unwrap();
     let guard = tracing::subscriber::set_default(subscriber);
 
     let streams = Streams::default();
@@ -219,6 +220,7 @@ async fn log_of_lane(name: &str, filter: &str, last: Downstream) -> String {
     client.shutdown().await;
 
     drop(guard);
+    drop(log_guard);
     let log = std::fs::read_to_string(desktop_log_path(&state)).unwrap();
     let _ = std::fs::remove_dir_all(&state);
     for secret in [SCREEN, TYPED, PASTED, BEARER] {

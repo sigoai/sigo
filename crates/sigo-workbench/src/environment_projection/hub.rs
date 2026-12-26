@@ -216,6 +216,7 @@ impl EnvironmentProjectionHub {
             }
         }
 
+        let name = self.inner.environment_scope.local_environment().await.name;
         let g = self.inner.state.lock_unpoisoned();
         if (!g.ready || g.hosts.is_empty()) && g.last_snapshot.is_none() {
             return None;
@@ -318,7 +319,6 @@ impl EnvironmentProjectionHub {
             }
         }
 
-        let name = self.inner.environment_scope.local_environment().name;
         let snap = g.build_snapshot(environment_id, &name, EnvironmentSnapshotReason::Initial);
         let mut frames = vec![StreamEnvironmentResponse {
             event: Some(stream_environment_response::Event::Snapshot(snap)),
@@ -356,16 +356,16 @@ impl EnvironmentProjectionHub {
     }
 
     /// Returns the currently projected `ListDirectoryResponse` without issuing any `terminal.list` RPC.
-    pub fn current_directory(
+    pub async fn current_directory(
         &self,
         environment_id: &str,
         _name: &str,
     ) -> Option<ListDirectoryResponse> {
+        let name = self.inner.environment_scope.local_environment().await.name;
         let g = self.inner.state.lock_unpoisoned();
         if !g.ready || g.hosts.is_empty() {
             return None;
         }
-        let name = self.inner.environment_scope.local_environment().name;
         let snap = g.build_snapshot(environment_id, &name, EnvironmentSnapshotReason::Initial);
         let mut dir = snap.directory?;
         environment_id.clone_into(&mut dir.environment_id);
@@ -440,7 +440,7 @@ impl EnvironmentProjectionHub {
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    pub fn apply_manual_refresh(
+    pub async fn apply_manual_refresh(
         &self,
         streams: &TerminalStreams,
         core_id: &str,
@@ -462,7 +462,8 @@ impl EnvironmentProjectionHub {
             machines,
             environment_id,
             EnvironmentSnapshotReason::Resync,
-        );
+        )
+        .await;
     }
 
     /// Merges a `terminal.list` backfill captured at `backfill_seq` without resurrecting
@@ -581,16 +582,16 @@ impl EnvironmentProjectionHub {
     }
 
     /// Returns a fresh snapshot of the current projected state (e.g. after subscriber lag).
-    pub fn current_snapshot(
+    pub async fn current_snapshot(
         &self,
         environment_id: &str,
         reason: EnvironmentSnapshotReason,
     ) -> Option<EnvironmentSnapshot> {
+        let name = self.inner.environment_scope.local_environment().await.name;
         let g = self.inner.state.lock_unpoisoned();
         if !g.ready || g.hosts.is_empty() {
             return None;
         }
-        let name = self.inner.environment_scope.local_environment().name;
         Some(g.build_snapshot(environment_id, &name, reason))
     }
 

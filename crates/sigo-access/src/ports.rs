@@ -14,10 +14,10 @@ pub struct EnvironmentLink {
 
 /// Environment identity facts needed by Access services and grant verification.
 pub trait EnvironmentPort: Send + Sync + 'static {
-    fn environment_id(&self) -> String;
-    fn environment_name(&self) -> String;
-    fn active_link(&self) -> Option<EnvironmentLink>;
-    fn environment_public_key_b64u(&self) -> Option<String>;
+    fn environment_id(&self) -> BoxFuture<'_, String>;
+    fn environment_name(&self) -> BoxFuture<'_, String>;
+    fn active_link(&self) -> BoxFuture<'_, Option<EnvironmentLink>>;
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>>;
 }
 
 /// Deferred operation executed after a human approves it in Inbox.

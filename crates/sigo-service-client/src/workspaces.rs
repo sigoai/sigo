@@ -150,22 +150,8 @@ pub enum StreamedPullHeader {
     },
 }
 
-/// Why a snapshot consumer stopped the stream.
-#[derive(Debug, Error)]
-#[error("{0}")]
-pub struct SnapshotItemError(String);
-
-impl From<String> for SnapshotItemError {
-    fn from(reason: String) -> Self {
-        Self(reason)
-    }
-}
-
-impl From<&str> for SnapshotItemError {
-    fn from(reason: &str) -> Self {
-        Self(reason.to_owned())
-    }
-}
+mod pull;
+pub use pull::{SnapshotItemError, StreamedPull};
 
 fn parse_streamed_pull_envelope<F>(
     bytes: &[u8],
@@ -788,16 +774,12 @@ impl ServiceClient {
     /// Calls `POST /v1/workspaces/:id/sync/rpc/pull` and streams snapshot collection items directly
     /// into `on_snapshot_item` while deserializing, avoiding buffering thousands of `serde_json::Value`
     /// DOM objects simultaneously in memory.
-    pub async fn pull_workspace_streaming<F>(
+    pub async fn pull_workspace_streaming(
         &self,
         bearer: &str,
         workspace_id: &str,
         since_seq: i64,
-        on_snapshot_item: F,
-    ) -> ServiceResult<StreamedPullHeader>
-    where
-        F: FnMut(&str, Value) -> Result<(), SnapshotItemError>,
-    {
+    ) -> ServiceResult<StreamedPull> {
         let response = self
             .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
             .await?;
@@ -827,7 +809,7 @@ impl ServiceClient {
             });
         }
         let body = response.bytes().await?;
-        parse_streamed_pull_envelope(&body, on_snapshot_item)
+        Ok(StreamedPull(body))
     }
 
     /// Calls `POST /v1/workspaces/:id/sync/rpc/mutate` using the oRPC JSON envelope.

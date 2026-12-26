@@ -3,31 +3,28 @@
 //! Every crate in the workspace reads and writes `environment.sqlite` exclusively through
 //! [`EnvironmentStore`] and its [`ENVIRONMENT_SCHEMA_PLAN`].
 
-use std::fs::{self, Metadata};
+use std::fs;
 use std::io;
-#[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags, params};
+use rusqlite::{Connection, ErrorCode as SqliteErrorCode, params};
 use sigo_service_client::signing::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
     random_token_b64u,
 };
 use sigo_service_client::{ServiceError, ServiceOrigin};
 use sigo_store::{
-    Migration, SchemaPlan, StoreError, enforce_private_file_mode, open_query_only_existing,
-    rehearse_and_apply, verify_migration_ledger,
+    Migration, SchemaPlan, StoreError, enforce_private_file_mode, rehearse_and_apply,
+    verify_migration_ledger,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::secret::{SecretBytes, SecretString};
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
-use url::Url;
 use uuid::Uuid;
 
 use crate::environment_origin::default_environment_name;
@@ -313,53 +310,78 @@ impl EnvironmentStore {
         &ENVIRONMENT_SCHEMA_PLAN
     }
 
-    fn ensure_state_dir(&self) -> Result<(), EnvironmentStoreError> {
-        if self.state_dir.exists() {
-            return Ok(());
-        }
-        let mut builder = fs::DirBuilder::new();
+    async fn read<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<Option<T>, EnvironmentStoreError> + Send + 'static,
+    ) -> Result<Option<T>, EnvironmentStoreError> {
+        let path = self.db_path();
+        sigo_store::store::read_existing_async(path.clone(), Duration::from_secs(2), move |conn| {
+            verify_migration_ledger(&path, conn, &ENVIRONMENT_SCHEMA_PLAN)?;
+            read(conn)
+        })
+        .await
+        .map(Option::flatten)
+    }
+
+    async fn ensure_state_dir(&self) -> Result<(), EnvironmentStoreError> {
+        let mut builder = tokio::fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
         builder.mode(0o700);
         builder
             .create(&self.state_dir)
+            .await
             .map_err(EnvironmentStoreError::CreateStateDir)
     }
 
-    fn open_ro(&self) -> Result<Option<Connection>, EnvironmentStoreError> {
-        let db_path = self.db_path();
-        if !db_path.exists() {
-            return Ok(None);
-        }
-        let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))?;
-        verify_migration_ledger(&db_path, &conn, &ENVIRONMENT_SCHEMA_PLAN)?;
-        Ok(Some(conn))
+    async fn write<T: Send + 'static>(
+        &self,
+        write: impl FnOnce(&Connection) -> Result<T, EnvironmentStoreError> + Send + 'static,
+    ) -> Result<T, EnvironmentStoreError> {
+        let path = self.db_path();
+        self.ensure_state_dir().await?;
+        sigo_store::store::write_once_async(path.clone(), move |mut conn| {
+            enforce_private_file_mode(&path)?;
+            let _ = conn.busy_timeout(Duration::from_secs(5));
+            let _ = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+            rehearse_and_apply(&path, &mut conn, &ENVIRONMENT_SCHEMA_PLAN)?;
+            ensure_account_name_column(&conn)?;
+            write(&conn)
+        })
+        .await
     }
 
-    fn open_rw(&self) -> Result<Connection, EnvironmentStoreError> {
-        self.ensure_state_dir()?;
-        let db_path = self.db_path();
-        let mut conn = Connection::open_with_flags(
-            &db_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE
-                | OpenFlags::SQLITE_OPEN_CREATE
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(EnvironmentStoreError::Open)?;
-        enforce_private_file_mode(&db_path)?;
-        let _ = conn.busy_timeout(Duration::from_secs(5));
-        let _ = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
-        rehearse_and_apply(&db_path, &mut conn, &ENVIRONMENT_SCHEMA_PLAN)?;
-        ensure_account_name_column(&conn)?;
-        Ok(conn)
+    /// Zero-Tokio CLI overview and stopped status inspect the existing database.
+    fn offline<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<Option<T>, EnvironmentStoreError>,
+    ) -> Result<Option<T>, EnvironmentStoreError> {
+        let path = self.db_path();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let conn = sigo_store::open_query_only_existing(&path, -1024, Duration::from_secs(2))?;
+        verify_migration_ledger(&path, &conn, &ENVIRONMENT_SCHEMA_PLAN)?;
+        read(&conn)
+    }
+
+    pub fn read_account_link_offline(
+        &self,
+    ) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
+        self.offline(read_account_link_from_conn)
+    }
+
+    pub fn read_environment_id_offline(&self) -> Result<Option<String>, EnvironmentStoreError> {
+        self.offline(Self::environment_id)
     }
 
     /// Reads the persisted `environment.id` without creating any files.
-    pub fn read_environment_id(&self) -> Result<Option<String>, EnvironmentStoreError> {
-        let Some(conn) = self.open_ro()? else {
-            return Ok(None);
-        };
-        if !table_exists(&conn, "environment") {
+    pub async fn read_environment_id(&self) -> Result<Option<String>, EnvironmentStoreError> {
+        self.read(Self::environment_id).await
+    }
+
+    fn environment_id(conn: &Connection) -> Result<Option<String>, EnvironmentStoreError> {
+        if !table_exists(conn, "environment") {
             return Ok(None);
         }
         match conn.query_row(
@@ -377,8 +399,8 @@ impl EnvironmentStore {
     ///
     /// Adopts a valid UUID from `<state_dir>/local-environment-id` when present so an unlinked
     /// Local workbench Environment ID stays stable across account linking.
-    pub fn load_or_create_environment_id(&self) -> Result<String, EnvironmentStoreError> {
-        if let Some(existing) = self.read_environment_id()?
+    pub async fn load_or_create_environment_id(&self) -> Result<String, EnvironmentStoreError> {
+        if let Some(existing) = self.read_environment_id().await?
             && !existing.is_empty()
         {
             return Ok(existing);
@@ -386,23 +408,27 @@ impl EnvironmentStore {
 
         let seed = self
             .read_local_environment_id_file()
+            .await
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
-        let conn = self.open_rw()?;
-        conn.execute(
-            "INSERT OR IGNORE INTO environment (singleton, id) VALUES (1, ?1)",
-            params![seed],
-        )?;
-        conn.query_row(
-            "SELECT id FROM environment WHERE singleton = 1",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(EnvironmentStoreError::from)
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT OR IGNORE INTO environment (singleton, id) VALUES (1, ?1)",
+                params![seed],
+            )?;
+            conn.query_row(
+                "SELECT id FROM environment WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(EnvironmentStoreError::from)
+        })
+        .await
     }
 
-    fn read_local_environment_id_file(&self) -> Option<String> {
-        fs::read_to_string(self.state_dir.join(LOCAL_ENV_ID_FILE))
+    async fn read_local_environment_id_file(&self) -> Option<String> {
+        tokio::fs::read_to_string(self.state_dir.join(LOCAL_ENV_ID_FILE))
+            .await
             .ok()
             .map(|s| s.trim().to_ascii_lowercase())
             .filter(|s| Uuid::parse_str(s).is_ok())
@@ -410,117 +436,121 @@ impl EnvironmentStore {
 
     /// The Environment ID while the store cannot be read. Terminal references carry it, so it is
     /// kept in `<state_dir>/local-environment-id`, which a new store later adopts.
-    pub fn fallback_environment_id(&self) -> String {
-        if let Some(id) = self.read_local_environment_id_file() {
+    pub async fn fallback_environment_id(&self) -> String {
+        if let Some(id) = self.read_local_environment_id_file().await {
             return id;
         }
         let id = Uuid::new_v4().to_string();
         let path = self.state_dir.join(LOCAL_ENV_ID_FILE);
         // Linking a complete file into place never replaces the ID of a concurrent caller.
         let temporary = self.state_dir.join(format!("{LOCAL_ENV_ID_FILE}.{id}"));
-        let _ = fs::write(&temporary, &id).and_then(|()| fs::hard_link(&temporary, &path));
-        let _ = fs::remove_file(&temporary);
-        self.read_local_environment_id_file().unwrap_or(id)
+        let _ = tokio::fs::write(&temporary, &id).await;
+        let _ = tokio::fs::hard_link(&temporary, &path).await;
+        let _ = tokio::fs::remove_file(&temporary).await;
+        self.read_local_environment_id_file().await.unwrap_or(id)
     }
 
     /// Explicitly sets or replaces the canonical `environment.id`.
-    pub fn set_environment_id(&self, id: &str) -> Result<(), EnvironmentStoreError> {
-        let conn = self.open_rw()?;
-        conn.execute(
-            "INSERT OR REPLACE INTO environment (singleton, id) VALUES (1, ?1)",
-            params![id],
-        )?;
-        Ok(())
+    pub async fn set_environment_id(&self, id: &str) -> Result<(), EnvironmentStoreError> {
+        let id = id.to_owned();
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO environment (singleton, id) VALUES (1, ?1)",
+                params![id],
+            )?;
+            Ok(())
+        })
+        .await
     }
 
     /// Reads `relay_identity` without creating any files.
-    pub fn read_relay_identity(
+    pub async fn read_relay_identity(
         &self,
     ) -> Result<Option<StoredRelayIdentity>, EnvironmentStoreError> {
-        let Some(conn) = self.open_ro()? else {
-            return Ok(None);
-        };
-        if !table_exists(&conn, "relay_identity") {
-            return Ok(None);
-        }
-        match conn.query_row(
-            "SELECT secret, public FROM relay_identity WHERE singleton = 1",
-            [],
-            |row| {
-                Ok(StoredRelayIdentity {
-                    secret: SecretBytes::new(row.get(0)?),
-                    public: row.get(1)?,
-                })
-            },
-        ) {
-            Ok(row) => Ok(Some(row)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(err) => Err(EnvironmentStoreError::from(err)),
-        }
+        self.read(|conn| {
+            if !table_exists(conn, "relay_identity") {
+                return Ok(None);
+            }
+            match conn.query_row(
+                "SELECT secret, public FROM relay_identity WHERE singleton = 1",
+                [],
+                |row| {
+                    Ok(StoredRelayIdentity {
+                        secret: SecretBytes::new(row.get(0)?),
+                        public: row.get(1)?,
+                    })
+                },
+            ) {
+                Ok(row) => Ok(Some(row)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(err) => Err(EnvironmentStoreError::from(err)),
+            }
+        })
+        .await
     }
 
     /// Reads the validated Environment P-256 identity public key (87-char base64url) without
     /// creating files or initializing `aws-lc-rs` when the stored `public` column is valid.
-    pub fn read_environment_public_key_b64u(
+    pub async fn read_environment_public_key_b64u(
         &self,
     ) -> Result<Option<String>, EnvironmentStoreError> {
-        let Some(conn) = self.open_ro()? else {
-            return Ok(None);
-        };
-        if !table_exists(&conn, "relay_identity") {
-            return Ok(None);
-        }
-        let row: Option<(Option<String>, Option<SecretBytes>)> = match conn.query_row(
-            "SELECT public, secret FROM relay_identity WHERE singleton = 1",
-            [],
-            |row| {
-                Ok((
-                    row.get::<_, Option<String>>(0)?,
-                    row.get::<_, Option<Vec<u8>>>(1)?.map(SecretBytes::new),
-                ))
-            },
-        ) {
-            Ok(pair) => Some(pair),
-            Err(rusqlite::Error::QueryReturnedNoRows) => None,
-            Err(err) => return Err(EnvironmentStoreError::from(err)),
-        };
+        self.read(|conn| {
+            if !table_exists(conn, "relay_identity") {
+                return Ok(None);
+            }
+            let row: Option<(Option<String>, Option<SecretBytes>)> = match conn.query_row(
+                "SELECT public, secret FROM relay_identity WHERE singleton = 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<Vec<u8>>>(1)?.map(SecretBytes::new),
+                    ))
+                },
+            ) {
+                Ok(pair) => Some(pair),
+                Err(rusqlite::Error::QueryReturnedNoRows) => None,
+                Err(err) => return Err(EnvironmentStoreError::from(err)),
+            };
 
-        let Some((public, secret)) = row else {
-            return Ok(None);
-        };
-        if let Some(pin) = public.filter(|p| !p.is_empty())
-            && URL_SAFE_NO_PAD.decode(pin.as_bytes()).is_ok_and(|raw| {
-                raw.len() == P256_UNCOMPRESSED_POINT_SIZE && raw.first() == Some(&0x04)
-            })
-        {
-            return Ok(Some(pin));
-        }
-        if let Some(pkcs8) = secret
-            && let Ok(signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())
-        {
-            return Ok(Some(signer.public_key_b64u().to_owned()));
-        }
-        Ok(None)
+            let Some((public, secret)) = row else {
+                return Ok(None);
+            };
+            if let Some(pin) = public.filter(|p| !p.is_empty())
+                && URL_SAFE_NO_PAD.decode(pin.as_bytes()).is_ok_and(|raw| {
+                    raw.len() == P256_UNCOMPRESSED_POINT_SIZE && raw.first() == Some(&0x04)
+                })
+            {
+                return Ok(Some(pin));
+            }
+            if let Some(pkcs8) = secret
+                && let Ok(signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())
+            {
+                return Ok(Some(signer.public_key_b64u().to_owned()));
+            }
+            Ok(None)
+        })
+        .await
     }
 
     /// Loads or creates the persistent ECDSA P-256 `relay_identity` keypair.
-    pub fn load_or_create_relay_identity(
+    pub async fn load_or_create_relay_identity(
         &self,
     ) -> Result<EnvironmentSigner, EnvironmentStoreError> {
-        let conn = self.open_rw()?;
-        let existing = conn
-            .query_row(
-                "SELECT secret FROM relay_identity WHERE singleton = 1",
-                [],
-                |row| row.get(0).map(SecretBytes::new),
-            )
-            .ok();
-        if let Some(secret) = existing {
-            return Ok(EnvironmentSigner::from_pkcs8(secret.expose_secret())?);
-        }
+        self.write(move |conn| {
+            let existing = conn
+                .query_row(
+                    "SELECT secret FROM relay_identity WHERE singleton = 1",
+                    [],
+                    |row| row.get(0).map(SecretBytes::new),
+                )
+                .ok();
+            if let Some(secret) = existing {
+                return Ok(EnvironmentSigner::from_pkcs8(secret.expose_secret())?);
+            }
 
-        let generated = EnvironmentSigner::generate()?;
-        conn.execute(
+            let generated = EnvironmentSigner::generate()?;
+            conn.execute(
             "INSERT OR IGNORE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
             params![
                 generated.pkcs8_der().expose_secret(),
@@ -528,121 +558,132 @@ impl EnvironmentStore {
             ],
         )?;
 
-        let stored_secret = conn.query_row(
-            "SELECT secret FROM relay_identity WHERE singleton = 1",
-            [],
-            |row| row.get(0).map(SecretBytes::new),
-        )?;
-        Ok(EnvironmentSigner::from_pkcs8(
-            stored_secret.expose_secret(),
-        )?)
+            let stored_secret = conn.query_row(
+                "SELECT secret FROM relay_identity WHERE singleton = 1",
+                [],
+                |row| row.get(0).map(SecretBytes::new),
+            )?;
+            Ok(EnvironmentSigner::from_pkcs8(
+                stored_secret.expose_secret(),
+            )?)
+        })
+        .await
     }
 
     /// Persists an explicit `relay_identity` keypair.
-    pub fn save_relay_identity(
+    pub async fn save_relay_identity(
         &self,
         signer: &EnvironmentSigner,
     ) -> Result<(), EnvironmentStoreError> {
-        let conn = self.open_rw()?;
-        conn.execute(
+        let signer = EnvironmentSigner::from_pkcs8(signer.pkcs8_der().expose_secret())?;
+        self.write(move |conn| {
+            conn.execute(
             "INSERT OR REPLACE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
             params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
         )?;
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// Loads or creates the active signed `ChannelKeyCertificate` for `identity`.
-    pub fn load_or_create_channel_key_certificate(
+    pub async fn load_or_create_channel_key_certificate(
         &self,
         environment_id: &str,
         identity: &EnvironmentSigner,
     ) -> Result<ChannelKeyCertificate, EnvironmentStoreError> {
-        let pair = self.load_or_rotate_channel_keys(environment_id, identity)?;
+        let pair = self
+            .load_or_rotate_channel_keys(environment_id, identity)
+            .await?;
         Ok(pair.current.certificate)
     }
 
     /// Loads (and rotates if missing or expiring within 24 hours) the `[current, previous]`
     /// static channel keys from `environment.sqlite`.
-    pub fn load_or_rotate_channel_keys(
+    pub async fn load_or_rotate_channel_keys(
         &self,
         environment_id: &str,
         identity: &EnvironmentSigner,
     ) -> Result<StoredChannelKeyPair, EnvironmentStoreError> {
-        let conn = self.open_rw()?;
-        let now = SystemClock.now().0;
-        let pin = identity.public_key_b64u();
-        let rotate_at = now + CHANNEL_KEY_ROTATE_BEFORE_MS;
+        let environment_id = environment_id.to_owned();
+        let identity = EnvironmentSigner::from_pkcs8(identity.pkcs8_der().expose_secret())?;
+        self.write(move |conn| {
+            let now = SystemClock.now().0;
+            let pin = identity.public_key_b64u();
+            let rotate_at = now + CHANNEL_KEY_ROTATE_BEFORE_MS;
 
-        let _ = conn.execute(
-            "DELETE FROM relay_channel_keys WHERE not_after <= ?1",
-            params![now],
-        );
+            let _ = conn.execute(
+                "DELETE FROM relay_channel_keys WHERE not_after <= ?1",
+                params![now],
+            );
 
-        let existing = read_top_two_channel_keys(&conn, pin, now)?;
-        let newest_not_after = existing.first().map_or(0, |row| row.0);
-        let newest_valid = existing
-            .first()
-            .is_some_and(|row| serde_json::from_str::<ChannelKeyCertificate>(&row.2).is_ok());
+            let existing = read_top_two_channel_keys(conn, pin, now)?;
+            let newest_not_after = existing.first().map_or(0, |row| row.0);
+            let newest_valid = existing
+                .first()
+                .is_some_and(|row| serde_json::from_str::<ChannelKeyCertificate>(&row.2).is_ok());
 
-        if newest_not_after <= rotate_at || !newest_valid {
-            let channel_key = EnvironmentSigner::generate()?;
-            let cert = ChannelKeyCertificate::sign(
-                identity,
-                environment_id,
-                channel_key.public_key_b64u(),
-                now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
-            )?;
-            let cert_json = serde_json::to_string(&cert)?;
-            conn.execute(
-                "INSERT INTO relay_channel_keys (identity_pin, not_after, secret, certificate)
+            if newest_not_after <= rotate_at || !newest_valid {
+                let channel_key = EnvironmentSigner::generate()?;
+                let cert = ChannelKeyCertificate::sign(
+                    &identity,
+                    &environment_id,
+                    channel_key.public_key_b64u(),
+                    now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
+                )?;
+                let cert_json = serde_json::to_string(&cert)?;
+                conn.execute(
+                    "INSERT INTO relay_channel_keys (identity_pin, not_after, secret, certificate)
                  SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
                      SELECT 1 FROM relay_channel_keys WHERE identity_pin = ?1 AND not_after > ?5
                  )",
-                params![
-                    pin,
-                    cert.not_after,
-                    channel_key.pkcs8_der().expose_secret(),
-                    cert_json,
-                    rotate_at
-                ],
-            )?;
-        }
+                    params![
+                        pin,
+                        cert.not_after,
+                        channel_key.pkcs8_der().expose_secret(),
+                        cert_json,
+                        rotate_at
+                    ],
+                )?;
+            }
 
-        let rows = read_top_two_channel_keys(&conn, pin, now)?;
-        let mut iter = rows.into_iter();
-        let first = iter
-            .next()
-            .ok_or(EnvironmentStoreError::MissingChannelKey)?;
-        let current = StoredChannelKey {
-            not_after: first.0,
-            secret: first.1,
-            certificate: serde_json::from_str(&first.2)?,
-        };
-        let previous = iter.next().and_then(|row| {
-            let certificate = serde_json::from_str(&row.2).ok()?;
-            Some(StoredChannelKey {
-                not_after: row.0,
-                secret: row.1,
-                certificate,
-            })
-        });
-        Ok(StoredChannelKeyPair { current, previous })
+            let rows = read_top_two_channel_keys(conn, pin, now)?;
+            let mut iter = rows.into_iter();
+            let first = iter
+                .next()
+                .ok_or(EnvironmentStoreError::MissingChannelKey)?;
+            let current = StoredChannelKey {
+                not_after: first.0,
+                secret: first.1,
+                certificate: serde_json::from_str(&first.2)?,
+            };
+            let previous = iter.next().and_then(|row| {
+                let certificate = serde_json::from_str(&row.2).ok()?;
+                Some(StoredChannelKey {
+                    not_after: row.0,
+                    secret: row.1,
+                    certificate,
+                })
+            });
+            Ok(StoredChannelKeyPair { current, previous })
+        })
+        .await
     }
 
     /// Reads the `account_link` row without creating any files.
-    pub fn read_account_link(&self) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
-        let Some(conn) = self.open_ro()? else {
-            return Ok(None);
-        };
-        read_account_link_from_conn(&conn)
+    pub async fn read_account_link(
+        &self,
+    ) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
+        self.read(read_account_link_from_conn).await
     }
 
     /// Reads the active (not unlinked) `account_link` row without creating any files.
-    pub fn read_active_account_link(
+    pub async fn read_active_account_link(
         &self,
     ) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
         Ok(self
-            .read_account_link()?
+            .read_account_link()
+            .await?
             .filter(|link| link.ended.is_none()))
     }
 
@@ -676,14 +717,17 @@ impl EnvironmentStore {
     }
 
     /// Saves or updates the local `account_link` row with monotonically increasing `linked_at`.
-    pub fn save_account_link(
+    pub async fn save_account_link(
         &self,
         service: &str,
         account_id: &str,
         account_name: Option<&str>,
     ) -> Result<(), EnvironmentStoreError> {
-        let conn = self.open_rw()?;
-        let trimmed_name = account_name.map(str::trim).filter(|s| !s.is_empty());
+        let service = service.to_owned();
+        let account_id = account_id.to_owned();
+        let account_name = account_name.map(str::to_owned);
+        self.write(move |conn| {
+        let trimmed_name = account_name.as_deref().map(str::trim).filter(|s| !s.is_empty());
         conn.execute(
             "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at, account_name)
              VALUES (1, ?1, ?2, ?3, NULL, ?4)
@@ -697,10 +741,11 @@ impl EnvironmentStore {
             params![service, account_id, SystemClock.now().0, trimmed_name],
         )?;
         Ok(())
+    }).await
     }
 
     /// Persists an explicit `account_link` row with caller-chosen timestamps.
-    pub fn save_account_link_at(
+    pub async fn save_account_link_at(
         &self,
         service: &str,
         account_id: &str,
@@ -708,31 +753,38 @@ impl EnvironmentStore {
         unlinked_at: Option<i64>,
         account_name: Option<&str>,
     ) -> Result<(), EnvironmentStoreError> {
-        let conn = self.open_rw()?;
-        let trimmed_name = account_name.map(str::trim).filter(|s| !s.is_empty());
-        conn.execute(
-            "INSERT OR REPLACE INTO account_link
+        let service = service.to_owned();
+        let account_id = account_id.to_owned();
+        let account_name = account_name.map(str::to_owned);
+        self.write(move |conn| {
+            let trimmed_name = account_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            conn.execute(
+                "INSERT OR REPLACE INTO account_link
              (singleton, service, account_id, linked_at, unlinked_at, account_name)
              VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-            params![service, account_id, linked_at, unlinked_at, trimmed_name],
-        )?;
-        Ok(())
+                params![service, account_id, linked_at, unlinked_at, trimmed_name],
+            )?;
+            Ok(())
+        })
+        .await
     }
 
     /// The name that every client shows for this Computer: the one that the Service lists it under
     /// in the linked Account, else the default name.
-    pub fn computer_name(&self) -> String {
+    pub async fn computer_name(&self) -> String {
         self.read_listed_name()
+            .await
             .ok()
             .flatten()
             .unwrap_or_else(|| default_environment_name(&self.state_dir))
     }
 
-    fn read_listed_name(&self) -> Result<Option<String>, EnvironmentStoreError> {
-        let Some(conn) = self.open_ro()? else {
-            return Ok(None);
-        };
-        if !table_exists(&conn, "listed_name") || !table_exists(&conn, "account_link") {
+    async fn read_listed_name(&self) -> Result<Option<String>, EnvironmentStoreError> {
+        self.read(|conn| {
+        if !table_exists(conn, "listed_name") || !table_exists(conn, "account_link") {
             return Ok(None);
         }
         match conn.query_row(
@@ -745,35 +797,43 @@ impl EnvironmentStore {
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
             Err(err) => Err(err.into()),
         }
+    }).await
     }
 
     /// Records the name that the Service lists this Computer under in one Account.
-    pub fn save_listed_name(
+    pub async fn save_listed_name(
         &self,
         service: &str,
         account_id: &str,
         name: &str,
     ) -> Result<(), EnvironmentStoreError> {
-        self.open_rw()?.execute(
+        let service = service.to_owned();
+        let account_id = account_id.to_owned();
+        let name = name.to_owned();
+        self.write(move |conn| {
+        conn.execute(
             "INSERT OR REPLACE INTO listed_name (singleton, service, account_id, name) VALUES (1, ?1, ?2, ?3)",
             params![service, account_id, name],
         )?;
         Ok(())
+    }).await
     }
 
     /// Marks the active `account_link` row as ended using CAS semantics on
     /// `(service, account_id, linked_at)`. Returns `true` if a row was updated.
-    pub fn mark_account_link_ended_cas(
+    pub async fn mark_account_link_ended_cas(
         &self,
         service: &str,
         account_id: &str,
         linked_at: i64,
         ended: EndedLink,
     ) -> Result<bool, EnvironmentStoreError> {
-        if !self.db_path().exists() {
+        if !tokio::fs::try_exists(self.db_path()).await.unwrap_or(false) {
             return Ok(false);
         }
-        let conn = self.open_rw()?;
+        let service = service.to_owned();
+        let account_id = account_id.to_owned();
+        self.write(move |conn| {
         let updated = conn.execute(
             "UPDATE account_link SET unlinked_at = ?1, superseded = ?5
              WHERE singleton = 1 AND service = ?2 AND account_id = ?3 AND linked_at = ?4 AND unlinked_at IS NULL",
@@ -786,17 +846,15 @@ impl EnvironmentStore {
             ],
         )?;
         Ok(updated > 0)
+    }).await
     }
 
     /// Reads a combined read-only snapshot of `environment`, `account_link`, and `relay_identity`
     /// without creating or mutating any database files.
-    pub fn read_link_snapshot(
+    pub async fn read_link_snapshot(
         &self,
     ) -> Result<Option<EnvironmentLinkSnapshot>, EnvironmentStoreError> {
-        let Some(conn) = self.open_ro()? else {
-            return Ok(None);
-        };
-        Self::link_snapshot(&conn)
+        self.read(Self::link_snapshot).await
     }
 
     fn link_snapshot(
@@ -840,30 +898,12 @@ impl EnvironmentStore {
         }))
     }
 
-    /// Reads the same snapshot on the store's blocking pool without creating a database.
-    pub async fn read_linked_signer_async(
-        &self,
-    ) -> Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError> {
-        let path = self.db_path();
-        let snapshot = sigo_store::store::read_existing_async(
-            path.clone(),
-            Duration::from_secs(2),
-            move |conn| {
-                verify_migration_ledger(&path, conn, &ENVIRONMENT_SCHEMA_PLAN)?;
-                Self::link_snapshot(conn)
-            },
-        )
-        .await?
-        .flatten();
-        Ok(Self::linked_signer(snapshot))
-    }
-
     /// Reads active linked environment credentials (`environment_id`, parsed `ServiceOrigin`, and
     /// `EnvironmentSigner`) in query-only mode without creating files.
-    pub fn read_linked_signer(
+    pub async fn read_linked_signer(
         &self,
     ) -> Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError> {
-        Ok(Self::linked_signer(self.read_link_snapshot()?))
+        Ok(Self::linked_signer(self.read_link_snapshot().await?))
     }
 
     fn linked_signer(snapshot: Option<EnvironmentLinkSnapshot>) -> Option<LinkedEnvironmentSigner> {
@@ -886,85 +926,91 @@ impl EnvironmentStore {
     }
 
     /// Reads the persisted `core_selection.socket` without creating files.
-    pub fn read_core_selection(&self) -> Result<Option<String>, EnvironmentStoreError> {
-        let Some(conn) = self.open_ro()? else {
-            return Ok(None);
-        };
-        if !table_exists(&conn, "core_selection") {
-            return Ok(None);
-        }
-        match conn.query_row(
-            "SELECT socket FROM core_selection WHERE singleton = 1",
-            [],
-            |row| row.get(0),
-        ) {
-            Ok(socket) => Ok(Some(socket)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(err) => Err(EnvironmentStoreError::from(err)),
-        }
+    pub async fn read_core_selection(&self) -> Result<Option<String>, EnvironmentStoreError> {
+        self.read(|conn| {
+            if !table_exists(conn, "core_selection") {
+                return Ok(None);
+            }
+            match conn.query_row(
+                "SELECT socket FROM core_selection WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            ) {
+                Ok(socket) => Ok(Some(socket)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(err) => Err(EnvironmentStoreError::from(err)),
+            }
+        })
+        .await
     }
 
     /// Persists the selected `herdr-core` socket path into `core_selection`.
-    pub fn save_core_selection(&self, socket: &str) -> Result<(), EnvironmentStoreError> {
-        let conn = self.open_rw()?;
+    pub async fn save_core_selection(&self, socket: &str) -> Result<(), EnvironmentStoreError> {
+        let socket = socket.to_owned();
+        self.write(move |conn| {
         conn.execute(
             "INSERT OR REPLACE INTO core_selection (singleton, socket, selected_at) VALUES (1, ?1, ?2)",
             params![socket, SystemClock.now().0],
         )?;
         Ok(())
+    }).await
     }
 
     /// Loads or creates the random secret that stands in for the platform ID on a computer without a
     /// readable one (ADR-0100). It lives as long as this state directory.
-    pub(crate) fn load_or_create_host_key_fallback(
+    pub(crate) async fn load_or_create_host_key_fallback(
         &self,
     ) -> Result<SecretString, EnvironmentStoreError> {
-        let conn = self.open_rw()?;
-        let read = |conn: &Connection| {
-            conn.query_row(
-                "SELECT secret FROM host_key_fallback WHERE singleton = 1",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-        };
-        let secret = match read(&conn) {
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                conn.execute(
+        self.write(move |conn| {
+            let read = |conn: &Connection| {
+                conn.query_row(
+                    "SELECT secret FROM host_key_fallback WHERE singleton = 1",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+            };
+            let secret = match read(conn) {
+                Err(rusqlite::Error::QueryReturnedNoRows) => {
+                    conn.execute(
                     "INSERT OR IGNORE INTO host_key_fallback (singleton, secret) VALUES (1, ?1)",
                     params![random_token_b64u()?],
                 )?;
-                read(&conn)?
-            }
-            other => other?,
-        };
-        Ok(SecretString::new(secret))
+                    read(conn)?
+                }
+                other => other?,
+            };
+            Ok(SecretString::new(secret))
+        })
+        .await
     }
 
     /// Acquires the cross-process `account-link.lock` (`BEGIN IMMEDIATE`) waiting up to `timeout`.
-    pub fn acquire_account_link_lock(
+    pub async fn acquire_account_link_lock(
         &self,
         timeout: Duration,
     ) -> Result<AccountLinkLock, EnvironmentStoreError> {
-        self.ensure_state_dir()?;
+        self.ensure_state_dir().await?;
         let lock_path = self.state_dir.join(ACCOUNT_LINK_LOCK_FILE);
-        let conn = Connection::open(&lock_path).map_err(EnvironmentStoreError::OpenLock)?;
-        let _ = enforce_private_file_mode(&lock_path);
-        let _ = conn.busy_timeout(Duration::from_millis(0));
-        let deadline = Instant::now() + timeout;
-        loop {
-            match conn.execute_batch("BEGIN IMMEDIATE") {
-                Ok(()) => return Ok(AccountLinkLock { _conn: conn }),
-                Err(rusqlite::Error::SqliteFailure(err, _))
-                    if matches!(
-                        err.code,
-                        SqliteErrorCode::DatabaseBusy | SqliteErrorCode::DatabaseLocked
-                    ) && Instant::now() < deadline =>
-                {
-                    std::thread::sleep(Duration::from_millis(25));
+        sigo_store::store::write_once_async(lock_path.clone(), move |conn| {
+            let _ = enforce_private_file_mode(&lock_path);
+            let _ = conn.busy_timeout(Duration::from_millis(0));
+            let deadline = Instant::now() + timeout;
+            loop {
+                match conn.execute_batch("BEGIN IMMEDIATE") {
+                    Ok(()) => return Ok(AccountLinkLock { _conn: conn }),
+                    Err(rusqlite::Error::SqliteFailure(err, _))
+                        if matches!(
+                            err.code,
+                            SqliteErrorCode::DatabaseBusy | SqliteErrorCode::DatabaseLocked
+                        ) && Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(err) => return Err(EnvironmentStoreError::AcquireLock(err)),
                 }
-                Err(err) => return Err(EnvironmentStoreError::AcquireLock(err)),
             }
-        }
+        })
+        .await
     }
 }
 
@@ -1101,59 +1147,9 @@ fn read_top_two_channel_keys(
     Ok(out)
 }
 
-fn read_sqlite_snapshot<T>(
-    path: &Path,
-    initial: &Metadata,
-    read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
-) -> Option<T> {
-    let mut wal_os = path.as_os_str().to_os_string();
-    wal_os.push("-wal");
-    let wal_path = PathBuf::from(wal_os);
-    let has_wal = wal_path.exists();
-
-    let conn = if has_wal {
-        Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .ok()?
-    } else {
-        let mut uri = Url::from_file_path(path).ok()?;
-        uri.set_query(Some("immutable=1"));
-        Connection::open_with_flags(
-            uri.as_str(),
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-                | OpenFlags::SQLITE_OPEN_URI
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .ok()?
-    };
-    let _ = conn.busy_timeout(Duration::ZERO);
-    let value = read(&conn).ok()?;
-    drop(conn);
-
-    if !has_wal {
-        let current = fs::symlink_metadata(path).ok()?;
-        if !same_file_snapshot(initial, &current) || wal_path.exists() {
-            return None;
-        }
-    }
-    Some(value)
-}
-
-fn same_file_snapshot(a: &Metadata, b: &Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        a.ino() == b.ino()
-            && a.len() == b.len()
-            && a.mtime() == b.mtime()
-            && a.mtime_nsec() == b.mtime_nsec()
-    }
-    #[cfg(not(unix))]
-    {
-        a.len() == b.len() && a.modified().ok() == b.modified().ok()
-    }
-}
+pub(crate) mod channel_keys;
+mod snapshot;
+use snapshot::read_sqlite_snapshot;
 
 #[cfg(test)]
 mod tests {

@@ -1,13 +1,14 @@
 //! Owned Tokio runtime, panic log hook, and structured concurrency root for `sigo-native`
 //! (ADR-0082, ADR-0087 §3).
 
+use sigo_types::sync::MutexExt;
 use std::fmt::Write as _;
 use std::fs::OpenOptions;
 use std::future::Future;
 use std::io::Write as _;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -124,9 +125,13 @@ pub fn install_panic_hook() {
 
 /// Starts `<state_dir>/logs/desktop.log`. Warnings and errors also go to NSH, which shows them in
 /// the `nsh run` terminal.
-pub fn init_logging(state_dir: &Path) {
-    if let Err(error) = sigo_host_core::init_desktop_logging(state_dir, forward_to_nsh) {
-        tracing::warn!(%error, state_dir = %state_dir.display(), "could not open desktop.log");
+fn init_logging(state_dir: &Path) -> Option<sigo_host_core::DesktopLogGuard> {
+    match sigo_host_core::init_desktop_logging(state_dir, forward_to_nsh) {
+        Ok(guard) => Some(guard),
+        Err(error) => {
+            tracing::warn!(%error, state_dir = %state_dir.display(), "could not open desktop.log");
+            None
+        }
     }
 }
 
@@ -140,7 +145,7 @@ fn forward_to_nsh(level: tracing::Level, target: &str, message: &str) {
     log::log!(target: target, level, "{message}");
 }
 
-/// Cloneable handle for spawning tracked tasks and blocking work onto [`ShellRuntime`]
+/// Cloneable handle for spawning tracked tasks onto [`ShellRuntime`]
 /// (ADR-0082 structured concurrency).
 #[derive(Clone)]
 pub struct RuntimeSpawner {
@@ -163,14 +168,6 @@ impl RuntimeSpawner {
     {
         drop(self.tracker.spawn_on(future, &self.handle));
     }
-
-    /// Spawns a tracked blocking closure on the owned Tokio blocking pool.
-    pub fn spawn_blocking_tracked<F>(&self, f: F)
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        drop(self.tracker.spawn_blocking_on(f, &self.handle));
-    }
 }
 
 /// Process-scoped Tokio runtime owned by the `sigo-native` composition root.
@@ -179,6 +176,7 @@ impl RuntimeSpawner {
 /// shutdown (ADR-0082: no detached `tokio::spawn`).
 pub struct ShellRuntime {
     runtime: Runtime,
+    log: Mutex<Option<sigo_host_core::DesktopLogGuard>>,
     tracker: TaskTracker,
     shutdown: CancellationToken,
 }
@@ -195,9 +193,14 @@ impl ShellRuntime {
         tracing::debug!("initialized sigo-native Tokio runtime");
         Ok(Self {
             runtime,
+            log: Mutex::default(),
             tracker: TaskTracker::new(),
             shutdown: CancellationToken::new(),
         })
+    }
+
+    pub(crate) fn start_logging(&self, state_dir: &Path) {
+        *self.log.lock_unpoisoned() = init_logging(state_dir);
     }
 
     /// Returns a handle to the owned Tokio runtime.
@@ -228,14 +231,6 @@ impl ShellRuntime {
         drop(self.tracker.spawn_on(future, self.runtime.handle()));
     }
 
-    /// Spawns a tracked blocking closure on the owned Tokio blocking pool (ADR-0082).
-    pub fn spawn_blocking_tracked<F>(&self, f: F)
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        drop(self.tracker.spawn_blocking_on(f, self.runtime.handle()));
-    }
-
     /// Runs a tracked async task on the owned Tokio runtime and awaits its output without
     /// blocking the caller's thread (safe to `.await` from NSH's non-Tokio engine executor).
     pub async fn run_tracked<F, T>(&self, future: F) -> Result<T, ShellError>
@@ -255,6 +250,13 @@ impl ShellRuntime {
     pub fn request_shutdown(&self) {
         self.shutdown.cancel();
         self.tracker.close();
+    }
+
+    pub(crate) async fn flush_logging(&self) {
+        let guard = self.log.lock_unpoisoned().take();
+        // Closing the subscriber joins its disk writer, which may still be rotating a file.
+        let worker = crate::worker::Worker::new("sigo-log-shutdown", 1);
+        let _ = worker.run(move || drop(guard)).await;
     }
 }
 

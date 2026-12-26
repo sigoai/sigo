@@ -284,7 +284,7 @@ impl NotificationsManager {
 
         // Re-check device trust after async core read (matches `inbox-api.ts:234`).
         if let Some(dev) = device
-            && !self.inner.access.is_trusted(dev)
+            && !self.inner.access.is_trusted(dev).await
         {
             return Err("session_required");
         }
@@ -331,10 +331,11 @@ impl NotificationsManager {
         self.inner.store.now_ms()
     }
 
-    pub(crate) fn trusted_devices(&self) -> HashSet<String> {
+    pub(crate) async fn trusted_devices(&self) -> HashSet<String> {
         self.inner
             .access
             .trusted_device_ids()
+            .await
             .into_iter()
             .map(DeviceId::into_inner)
             .collect()

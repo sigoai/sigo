@@ -33,7 +33,7 @@ impl TerminalStreams {
                 error_code: "terminal_unavailable".to_owned(),
             };
         };
-        if reference.environment_id != self.local_environment_id()
+        if reference.environment_id != self.local_environment_id().await
             || reference.terminal_id.contains('/')
         {
             return SendInputResponse {
@@ -136,7 +136,7 @@ impl TerminalStreams {
         let Some(reference) = req.reference else {
             return err_resp("terminal_unavailable");
         };
-        if reference.environment_id != self.local_environment_id()
+        if reference.environment_id != self.local_environment_id().await
             || reference.terminal_id.contains('/')
             || req.argv.is_empty()
         {

@@ -1184,7 +1184,7 @@ impl RuntimeSupervisorActor {
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
         // The Runtime writes the Environment ID into its rows. While the store that holds the ID
         // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
-        let snapshot = match read_environment_snapshot(&self.config.state_dir) {
+        let snapshot = match read_environment_snapshot(&self.config.state_dir).await {
             Err(EnvironmentStoreError::Store(StoreError::MigrationDrift(drift))) => {
                 return Err(RuntimeUnavailable::Refused((*drift).into()));
             }

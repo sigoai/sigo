@@ -6,7 +6,7 @@
 //! and `relay_link.rs`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sigo_host_core::{
@@ -23,7 +23,7 @@ use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::sync::MutexExt;
+
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
@@ -36,23 +36,27 @@ const LINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Reads the persisted `environment.id` from `environment.sqlite` without creating files.
 #[cfg(test)]
-pub(crate) fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
+pub(crate) async fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
     EnvironmentStore::new(state_dir)
         .read_environment_id()
+        .await
         .ok()
         .flatten()
 }
 
 /// Loads or creates the canonical `environment.id` in `environment.sqlite`.
-pub(crate) fn load_or_create_environment_id(
+pub(crate) async fn load_or_create_environment_id(
     state_dir: &Path,
 ) -> Result<String, EnvironmentStoreError> {
-    EnvironmentStore::new(state_dir).load_or_create_environment_id()
+    EnvironmentStore::new(state_dir)
+        .load_or_create_environment_id()
+        .await
 }
 
-fn read_active_linked_info(state_dir: &Path) -> Option<LinkedAccountInfo> {
+async fn read_active_linked_info(state_dir: &Path) -> Option<LinkedAccountInfo> {
     let link = EnvironmentStore::new(state_dir)
         .read_active_account_link()
+        .await
         .ok()
         .flatten()?;
     Some(LinkedAccountInfo {
@@ -119,7 +123,7 @@ struct AccountLinkerInner {
     state_dir: PathBuf,
     relay_state: RelayState,
     shutdown: watch::Receiver<bool>,
-    round: Mutex<RoundState>,
+    round: tokio::sync::Mutex<RoundState>,
     tasks: TaskTracker,
     origin_host: fn() -> Result<OriginHost, EnvironmentStoreError>,
 }
@@ -152,7 +156,7 @@ impl AccountLinker {
                 state_dir,
                 relay_state,
                 shutdown,
-                round: Mutex::new(RoundState {
+                round: tokio::sync::Mutex::new(RoundState {
                     round_id: 0,
                     login: None,
                     cancel_tx: None,
@@ -163,26 +167,29 @@ impl AccountLinker {
         }
     }
 
-    pub fn local_environment(&self) -> GetLocalEnvironmentResponse {
+    pub async fn local_environment(&self) -> GetLocalEnvironmentResponse {
         let id = load_or_create_environment_id(&self.inner.state_dir)
+            .await
             .unwrap_or_else(|_| Uuid::new_v4().to_string());
-        let name = EnvironmentStore::new(&self.inner.state_dir).computer_name();
+        let name = EnvironmentStore::new(&self.inner.state_dir)
+            .computer_name()
+            .await;
         GetLocalEnvironmentResponse { id, name }
     }
 
-    pub fn status(&self) -> GetAccountLinkStatusResponse {
+    pub async fn status(&self) -> GetAccountLinkStatusResponse {
         // Hold the round lock while reading the persisted account_link row so callers never
         // observe a torn snapshot where SQLite reflects a newly linked account while `login`
         // is still `pending`.
-        let guard = self.inner.round.lock_unpoisoned();
-        let linked = read_active_linked_info(&self.inner.state_dir);
+        let guard = self.inner.round.lock().await;
+        let linked = read_active_linked_info(&self.inner.state_dir).await;
         let login = guard.login.clone();
         drop(guard);
         GetAccountLinkStatusResponse { linked, login }
     }
 
-    fn begin_round(&self, service: &str) -> (u64, watch::Receiver<bool>) {
-        let mut guard = self.inner.round.lock_unpoisoned();
+    async fn begin_round(&self, service: &str) -> (u64, watch::Receiver<bool>) {
+        let mut guard = self.inner.round.lock().await;
         if let Some(prev) = guard.cancel_tx.take() {
             let _ = prev.send(true);
         }
@@ -194,8 +201,8 @@ impl AccountLinker {
         (round_id, rx)
     }
 
-    fn set_login_if_current(&self, round_id: u64, next: AccountLinkLogin) {
-        let mut guard = self.inner.round.lock_unpoisoned();
+    async fn set_login_if_current(&self, round_id: u64, next: AccountLinkLogin) {
+        let mut guard = self.inner.round.lock().await;
         if guard.round_id == round_id {
             guard.login = Some(next);
         }
@@ -227,16 +234,17 @@ impl AccountLinker {
 
         let service_str = origin.as_str().to_owned();
         if let Some(token) = bearer {
-            let (round_id, cancel_rx) = self.begin_round(&service_str);
+            let (round_id, cancel_rx) = self.begin_round(&service_str).await;
             let result = self
                 .register_with_bearer(round_id, &origin, token, replaces, cancel_rx)
                 .await;
             let is_linked = matches!(result, RegistrationResult::Linked);
-            self.set_login_if_current(round_id, finished_login(&service_str, result));
+            self.set_login_if_current(round_id, finished_login(&service_str, result))
+                .await;
             if is_linked {
                 self.inner.relay_state.notify_link_changed();
             }
-            let status = self.status();
+            let status = self.status().await;
             return Ok(LinkAccountResponse {
                 linked: status.linked,
                 login: status.login,
@@ -244,10 +252,11 @@ impl AccountLinker {
         }
 
         // Device-code flow (Local workbench): obtain user_code first, then poll in background.
-        let (round_id, mut cancel_rx) = self.begin_round(&service_str);
+        let (round_id, mut cancel_rx) = self.begin_round(&service_str).await;
         let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
-            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"));
-            let status = self.status();
+            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"))
+                .await;
+            let status = self.status().await;
             return Ok(LinkAccountResponse {
                 linked: status.linked,
                 login: status.login,
@@ -255,8 +264,9 @@ impl AccountLinker {
         };
 
         let Ok(code) = client.request_device_code().await else {
-            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"));
-            let status = self.status();
+            self.set_login_if_current(round_id, login_in_state(&service_str, "failed"))
+                .await;
+            let status = self.status().await;
             return Ok(LinkAccountResponse {
                 linked: status.linked,
                 login: status.login,
@@ -280,7 +290,8 @@ impl AccountLinker {
                 expires_at_ms: Some(expires_at_ms),
                 ..login_in_state(&service_str, "pending")
             },
-        );
+        )
+        .await;
 
         let linker = self.clone();
         let mut shutdown_rx = self.inner.shutdown.clone();
@@ -292,7 +303,9 @@ impl AccountLinker {
             let deadline = Instant::now() + Duration::from_secs(code.expires_in.max(1));
             loop {
                 if Instant::now() >= deadline {
-                    linker.set_login_if_current(round_id, login_in_state(&service_str, "expired"));
+                    linker
+                        .set_login_if_current(round_id, login_in_state(&service_str, "expired"))
+                        .await;
                     return;
                 }
                 tokio::select! {
@@ -317,14 +330,14 @@ impl AccountLinker {
                     }
                     Ok(DeviceTokenPoll::AccessDenied) => {
                         linker
-                            .set_login_if_current(round_id, login_in_state(&service_str, "denied"));
+                            .set_login_if_current(round_id, login_in_state(&service_str, "denied"))
+                            .await;
                         return;
                     }
                     Ok(DeviceTokenPoll::ExpiredToken) => {
-                        linker.set_login_if_current(
-                            round_id,
-                            login_in_state(&service_str, "expired"),
-                        );
+                        linker
+                            .set_login_if_current(round_id, login_in_state(&service_str, "expired"))
+                            .await;
                         return;
                     }
                     Ok(DeviceTokenPoll::Token(access_token)) => {
@@ -339,10 +352,12 @@ impl AccountLinker {
                             .await;
                         if !*cancel_rx.borrow() && !*shutdown_rx.borrow() {
                             let is_linked = matches!(result, RegistrationResult::Linked);
-                            linker.set_login_if_current(
-                                round_id,
-                                finished_login(&service_str, result),
-                            );
+                            linker
+                                .set_login_if_current(
+                                    round_id,
+                                    finished_login(&service_str, result),
+                                )
+                                .await;
                             if is_linked {
                                 linker.inner.relay_state.notify_link_changed();
                             }
@@ -352,14 +367,15 @@ impl AccountLinker {
                     }
                     Err(_) => {
                         linker
-                            .set_login_if_current(round_id, login_in_state(&service_str, "failed"));
+                            .set_login_if_current(round_id, login_in_state(&service_str, "failed"))
+                            .await;
                         return;
                     }
                 }
             }
         });
 
-        let status = self.status();
+        let status = self.status().await;
         Ok(LinkAccountResponse {
             linked: status.linked,
             login: status.login,
@@ -386,17 +402,17 @@ impl AccountLinker {
         };
 
         let store = EnvironmentStore::new(&self.inner.state_dir);
-        let Ok(environment_id) = store.load_or_create_environment_id() else {
+        let Ok(environment_id) = store.load_or_create_environment_id().await else {
             return RegistrationResult::Failed;
         };
-        let Ok(identity) = store.load_or_create_relay_identity() else {
+        let Ok(identity) = store.load_or_create_relay_identity().await else {
             return RegistrationResult::Failed;
         };
         let Ok(host) = (self.inner.origin_host)() else {
             return RegistrationResult::Failed;
         };
         let Ok(environment_origin) =
-            resolve_environment_origin_on(&store, origin.as_str(), &account.id, &host)
+            resolve_environment_origin_on(&store, origin.as_str(), &account.id, &host).await
         else {
             return RegistrationResult::Failed;
         };
@@ -411,15 +427,16 @@ impl AccountLinker {
         };
 
         let lock_store = store.clone();
-        let Ok(Ok(_lock)) = tokio::task::spawn_blocking(move || {
-            lock_store.acquire_account_link_lock(ACCOUNT_LINK_LOCK_TIMEOUT)
-        })
-        .await
+        let Ok(_lock) = lock_store
+            .acquire_account_link_lock(ACCOUNT_LINK_LOCK_TIMEOUT)
+            .await
         else {
             return RegistrationResult::Failed;
         };
 
-        let Ok(cert) = store.load_or_create_channel_key_certificate(&environment_id, &identity)
+        let Ok(cert) = store
+            .load_or_create_channel_key_certificate(&environment_id, &identity)
+            .await
         else {
             return RegistrationResult::Failed;
         };
@@ -449,9 +466,10 @@ impl AccountLinker {
                 } else {
                     account.name.as_str()
                 };
-                let mut guard = self.inner.round.lock_unpoisoned();
+                let mut guard = self.inner.round.lock().await;
                 if store
                     .save_account_link(origin.as_str(), &account.id, Some(display_name))
+                    .await
                     .is_err()
                 {
                     return RegistrationResult::Failed;
@@ -488,7 +506,9 @@ impl AccountLinker {
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::sync::MutexExt;
     use std::fs;
+    use std::sync::Mutex;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
@@ -635,10 +655,14 @@ mod tests {
             spawn_recording_service("200 OK", r#"{"name":"Studio 2"}"#).await;
         let service = ServiceOrigin::parse(&origin).unwrap();
         let store = EnvironmentStore::new(&dir);
-        store.load_or_create_environment_id().unwrap();
-        let signer = store.load_or_create_relay_identity().unwrap();
-        store.save_account_link(&origin, "acct-1", None).unwrap();
+        store.load_or_create_environment_id().await.unwrap();
+        let signer = store.load_or_create_relay_identity().await.unwrap();
+        store
+            .save_account_link(&origin, "acct-1", None)
+            .await
+            .unwrap();
         let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+            .await
             .unwrap()
             .unwrap();
         let id = snapshot.environment_id.clone();
@@ -664,7 +688,13 @@ mod tests {
             .await
             .unwrap();
         };
-        wait(&|| linker.local_environment().name == "Studio 2").await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while linker.local_environment().await.name != "Studio 2" {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
 
         // A rename through this daemon is read at once, not after the next interval.
         assert_eq!(requests.lock_unpoisoned().len(), 1);
@@ -687,10 +717,14 @@ mod tests {
         let (origin, requests, server) = spawn_recording_service("204 No Content", r"").await;
         let service = ServiceOrigin::parse(&origin).unwrap();
         let store = EnvironmentStore::new(&dir);
-        store.load_or_create_environment_id().unwrap();
-        let signer = store.load_or_create_relay_identity().unwrap();
-        store.save_account_link(&origin, "acct-1", None).unwrap();
+        store.load_or_create_environment_id().await.unwrap();
+        let signer = store.load_or_create_relay_identity().await.unwrap();
+        store
+            .save_account_link(&origin, "acct-1", None)
+            .await
+            .unwrap();
         let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+            .await
             .unwrap()
             .unwrap();
         let id = snapshot.environment_id.clone();
@@ -726,7 +760,9 @@ mod tests {
         );
 
         // Linking again on the same Service address states the same origin.
-        let linked = resolve_environment_origin(&store, &origin, "acct-1").unwrap();
+        let linked = resolve_environment_origin(&store, &origin, "acct-1")
+            .await
+            .unwrap();
         assert_eq!(serde_json::to_value(&linked).unwrap(), reported);
 
         let (link_service, link_requests, server) =
@@ -773,11 +809,11 @@ mod tests {
         let (_tx, shutdown_rx) = watch::channel(false);
         let linker = AccountLinker::new(dir.clone(), relay_state, shutdown_rx);
 
-        let local = linker.local_environment();
+        let local = linker.local_environment().await;
         assert_eq!(local.id, existing_id);
         assert_ne!(local.name, "");
 
-        let before = linker.status();
+        let before = linker.status().await;
         assert!(before.linked.is_none());
         assert!(before.login.is_none());
 
@@ -802,7 +838,7 @@ mod tests {
         );
 
         // Persisted environment_id matches the original unlinked id.
-        assert_eq!(read_environment_id_if_exists(&dir), Some(existing_id));
+        assert_eq!(read_environment_id_if_exists(&dir).await, Some(existing_id));
 
         server.abort();
         let _ = fs::remove_dir_all(&dir);
@@ -853,7 +889,7 @@ mod tests {
         // Background poller completes the link within ~1.5s.
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let cur = linker.status();
+            let cur = linker.status().await;
             if cur.linked.is_some() {
                 assert_eq!(cur.login.as_ref().map(|l| l.state.as_str()), Some("linked"));
                 break;

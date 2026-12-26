@@ -182,7 +182,34 @@ pub(super) fn open(state: &Path) -> io::Result<Connection> {
     Ok(connection)
 }
 
-pub(crate) fn record_publication(
+/// Each operation opens and closes the ledger on the store worker. A reservation
+/// or authorization consumes its capability in one transaction, even on cancellation.
+pub(super) async fn with_db<T: Send + 'static>(
+    state: &Path,
+    operation: impl FnOnce(&mut Connection) -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let state = state.to_owned();
+    sigo_store::run_sqlite_async(move || operation(&mut open(&state)?))
+        .await
+        .map_err(io::Error::other)?
+}
+
+pub(super) async fn outstanding_async(state: &Path, scope: &str) -> io::Result<Vec<Attempt>> {
+    let scope = scope.to_owned();
+    with_db(state, move |db| outstanding(db, &scope)).await
+}
+
+pub(super) async fn save_async(
+    state: &Path,
+    scope: &str,
+    prior: &Attempt,
+    next: &Attempt,
+) -> io::Result<bool> {
+    let (scope, prior, next) = (scope.to_owned(), prior.clone(), next.clone());
+    with_db(state, move |db| save(db, &scope, &prior, &next)).await
+}
+
+pub(crate) async fn record_publication(
     state_dir: &Path,
     service_origin: &str,
     account_id: &str,
@@ -190,7 +217,10 @@ pub(crate) fn record_publication(
     receipt: &ExplainerPublication,
     pane_created_at: Option<u64>,
 ) -> io::Result<()> {
-    let Some(link) = read_environment_snapshot(state_dir).map_err(io::Error::other)? else {
+    let Some(link) = read_environment_snapshot(state_dir)
+        .await
+        .map_err(io::Error::other)?
+    else {
         return Ok(());
     };
     if link.ended.is_some()
@@ -200,9 +230,15 @@ pub(crate) fn record_publication(
         return Ok(());
     }
     let scope = scope(&link);
-    let db = open(state_dir)?;
-    record_revision(&db, &scope, input.publish_id, receipt)?;
-    let Some(origin) = input.origin else {
+    let publish_id = input.publish_id.to_owned();
+    let id = receipt.id.clone();
+    let version = receipt.version;
+    let html = digest(input.html);
+    let note = digest(input.source_note);
+    let origin = input.origin.cloned();
+    with_db(state_dir, move |db| {
+    record_revision(db, &scope, &publish_id, &id, version)?;
+    let Some(origin) = origin else {
         return Ok(());
     };
     let (Some(environment), Some(repo), Some(conversation), Some(terminal)) = (
@@ -233,9 +269,10 @@ pub(crate) fn record_publication(
     };
     db.execute(
         "INSERT OR IGNORE INTO follow_up_provenance(scope, id, version, html, note, data) VALUES (?, ?, ?, ?, ?, ?)",
-        params![scope, receipt.id, receipt.version, digest(input.html), digest(input.source_note), serde_json::to_string(&provenance)?],
+        params![scope, id, version, html, note, serde_json::to_string(&provenance)?],
     ).map_err(io::Error::other)?;
     Ok(())
+}).await
 }
 
 pub(super) fn provenance(
@@ -297,31 +334,6 @@ pub(super) fn outstanding(db: &Connection, scope: &str) -> io::Result<Vec<Attemp
     .collect()
 }
 
-pub(super) fn active_for_pane(
-    db: &Connection,
-    scope: &str,
-    core: &str,
-    address: &str,
-    created: u64,
-) -> io::Result<Option<Attempt>> {
-    let created = i64::try_from(created).map_err(io::Error::other)?;
-    let data: Option<String> = db
-        .query_row(
-            "SELECT data FROM follow_up_attempts WHERE scope = ?
-          AND json_extract(data, '$.phase') IN ('Active', 'SendingToOriginal')
-          AND json_extract(data, '$.terminal.coreId') = ?
-          AND json_extract(data, '$.terminal.address') = ?
-          AND json_extract(data, '$.pane_created_at') = ?
-          ORDER BY rowid DESC LIMIT 1",
-            params![scope, core, address, created],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(io::Error::other)?;
-    data.map(|value| serde_json::from_str(&value).map_err(io::Error::other))
-        .transpose()
-}
-
 pub(super) fn for_pane(
     db: &Connection,
     scope: &str,
@@ -329,9 +341,6 @@ pub(super) fn for_pane(
     address: &str,
     created: u64,
 ) -> io::Result<Option<Attempt>> {
-    if let Some(active) = active_for_pane(db, scope, core, address, created)? {
-        return Ok(Some(active));
-    }
     let created = i64::try_from(created).map_err(io::Error::other)?;
     let data: Option<String> = db
         .query_row(
@@ -340,7 +349,7 @@ pub(super) fn for_pane(
           AND json_extract(data, '$.terminal.coreId') = ?
           AND json_extract(data, '$.terminal.address') = ?
           AND json_extract(data, '$.pane_created_at') = ?
-          ORDER BY rowid DESC LIMIT 1",
+          ORDER BY json_extract(data, '$.phase') IN ('Active', 'SendingToOriginal') DESC, rowid DESC LIMIT 1",
             params![scope, core, address, created],
             |row| row.get(0),
         )
@@ -354,7 +363,8 @@ fn record_revision(
     db: &Connection,
     scope: &str,
     publish_id: &str,
-    receipt: &ExplainerPublication,
+    id: &str,
+    version: u32,
 ) -> io::Result<()> {
     let data: Option<String> = db.query_row(
         "SELECT data FROM follow_up_attempts WHERE scope = ? AND json_extract(data, '$.claim.attempt') = ?",
@@ -362,12 +372,12 @@ fn record_revision(
     ).optional().map_err(io::Error::other)?;
     let Some(data) = data else { return Ok(()) };
     let attempt: Attempt = serde_json::from_str(&data)?;
-    if attempt.claim.id != receipt.id {
+    if attempt.claim.id != id {
         return Err(io::Error::other("Publication belongs to another Explainer"));
     }
     db.execute(
         "INSERT OR IGNORE INTO follow_up_revisions(scope, attempt, claim, version) VALUES (?, ?, ?, ?)",
-        params![scope, publish_id, serde_json::to_string(&attempt.claim)?, receipt.version],
+        params![scope, publish_id, serde_json::to_string(&attempt.claim)?, version],
     ).map_err(io::Error::other)?;
     Ok(())
 }
@@ -603,8 +613,8 @@ mod tests {
                 thumbnail: None,
                 warning: None,
             };
-            record_revision(&db, scope, &nonce, &receipt).unwrap();
-            record_revision(&db, scope, &nonce, &receipt).unwrap();
+            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
+            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
             assert_eq!(revisions(&db, scope).unwrap(), vec![(attempt.claim, 2)]);
             revision_reported(&db, scope, &nonce).unwrap();
             assert_eq!(
@@ -614,8 +624,9 @@ mod tests {
         }
         fs::remove_dir_all(state).unwrap();
     }
-    #[test]
-    fn exit_without_an_answer_cleans_bundle_before_service_ack_and_only_new_revision_can_retry() {
+    #[tokio::test]
+    async fn exit_without_an_answer_cleans_bundle_before_service_ack_and_only_new_revision_can_retry()
+     {
         let state =
             std::env::temp_dir().join(format!("sigo-follow-up-exit-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&state).unwrap();
@@ -660,6 +671,7 @@ mod tests {
             &attempt,
             sigo_service_client::explainer_delivery::FollowUpFailure::AgentExited,
         )
+        .await
         .unwrap();
         assert!(!bundle.exists());
 

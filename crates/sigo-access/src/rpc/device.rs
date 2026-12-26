@@ -9,6 +9,7 @@ use sigo_protocol::access::v1::{
     RevokeDeviceRequest, RevokeDeviceResponse, SetPolicyRequest, SetPolicyResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_store::store::run_sqlite_async;
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::time::UnixMs;
@@ -144,21 +145,22 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         })
     }
 
-    fn redeem_add_device_code(
+    async fn redeem_add_device_code(
         &self,
         caller: RelayDeviceCtx,
         request: RedeemAddDeviceCodeRequest,
-    ) -> impl Future<Output = Result<RedeemAddDeviceCodeResponse, Trailer>> + Send {
-        std::future::ready(self.redeem_add_device_code_now(&caller, request))
+    ) -> Result<RedeemAddDeviceCodeResponse, Trailer> {
+        self.redeem_add_device_code_now(&caller, request).await
     }
 
-    fn get_approval_status(
+    async fn get_approval_status(
         &self,
         caller: RelayDeviceCtx,
         _request: GetApprovalStatusRequest,
-    ) -> impl Future<Output = Result<GetApprovalStatusResponse, Trailer>> + Send {
-        std::future::ready({
-            let (state, expires_at_ms) = match caller.device().poll_approval_status(&self.access) {
+    ) -> Result<GetApprovalStatusResponse, Trailer> {
+        let access = self.access.clone();
+        run_sqlite_async(move || {
+            let (state, expires_at_ms) = match caller.device().poll_approval_status(&access) {
                 ApprovalPollStatus::Pending { expires_at } => {
                     (ApprovalState::Pending, expires_at.0)
                 }
@@ -173,34 +175,43 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
                 supports_add_device_approval: true,
             })
         })
+        .await
+        .map_err(|err| internal(err.into()))?
     }
 
-    fn list_devices(
+    async fn list_devices(
         &self,
         caller: TrustedRelayCtx,
         _request: ListDevicesRequest,
-    ) -> impl Future<Output = Result<ListDevicesResponse, Trailer>> + Send {
-        let access = &self.access;
-        std::future::ready(
+    ) -> Result<ListDevicesResponse, Trailer> {
+        let access = self.access.clone();
+        run_sqlite_async(move || {
             access
                 .store()
                 .require_readable()
                 .map_err(internal)
                 .map(|()| ListDevicesResponse {
                     current_device_id: caller.device().device_id.clone().into_inner(),
-                    devices: trusted_devices(access),
+                    devices: trusted_devices(&access),
                     policy: access.store().policy().as_str().to_owned(),
-                    approvals: pending_approvals(access),
-                }),
-        )
+                    approvals: pending_approvals(&access),
+                })
+        })
+        .await
+        .map_err(|err| internal(err.into()))?
     }
 
-    fn set_policy(
+    async fn set_policy(
         &self,
         _caller: TrustedRelayCtx,
         request: SetPolicyRequest,
-    ) -> impl Future<Output = Result<SetPolicyResponse, Trailer>> + Send {
-        std::future::ready(self.set_policy_now(&request))
+    ) -> Result<SetPolicyResponse, Trailer> {
+        let handler = Self {
+            access: self.access.clone(),
+        };
+        run_sqlite_async(move || handler.set_policy_now(&request))
+            .await
+            .map_err(|err| internal(err.into()))?
     }
 
     async fn approve_device(
@@ -226,34 +237,48 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         Ok(DenyDeviceResponse { denied: true })
     }
 
-    fn confirm_device(
+    async fn confirm_device(
         &self,
         _caller: TrustedRelayCtx,
         request: ConfirmDeviceRequest,
-    ) -> impl Future<Output = Result<ConfirmDeviceResponse, Trailer>> + Send {
-        std::future::ready(self.confirm_device_now(&request))
+    ) -> Result<ConfirmDeviceResponse, Trailer> {
+        let handler = Self {
+            access: self.access.clone(),
+        };
+        run_sqlite_async(move || handler.confirm_device_now(&request))
+            .await
+            .map_err(|err| internal(err.into()))?
     }
 
-    fn revoke_device(
+    async fn revoke_device(
         &self,
         caller: TrustedRelayCtx,
         request: RevokeDeviceRequest,
-    ) -> impl Future<Output = Result<RevokeDeviceResponse, Trailer>> + Send {
-        std::future::ready(self.revoke_device_now(&caller, &request))
+    ) -> Result<RevokeDeviceResponse, Trailer> {
+        let handler = Self {
+            access: self.access.clone(),
+        };
+        run_sqlite_async(move || handler.revoke_device_now(&caller, &request))
+            .await
+            .map_err(|err| internal(err.into()))?
     }
 
-    fn logout(
+    async fn logout(
         &self,
         caller: RelayDeviceCtx,
         _request: LogoutRequest,
-    ) -> impl Future<Output = Result<LogoutResponse, Trailer>> + Send {
-        std::future::ready(self.logout_now(&caller))
+    ) -> Result<LogoutResponse, Trailer> {
+        let handler = Self {
+            access: self.access.clone(),
+        };
+        run_sqlite_async(move || handler.logout_now(&caller))
+            .await
+            .map_err(|err| internal(err.into()))?
     }
 }
 
-// Handlers that complete without awaiting; the trait methods return them as ready futures.
 impl DeviceAccess {
-    fn redeem_add_device_code_now(
+    async fn redeem_add_device_code_now(
         &self,
         caller: &RelayDeviceCtx,
         request: RedeemAddDeviceCodeRequest,
@@ -268,15 +293,19 @@ impl DeviceAccess {
             ));
         }
         let redeemed = if request.supports_approval {
-            access.enroll_channel_ticket(
-                &relay.device_id,
-                &relay.public_key,
-                &relay.environment_key_b64u,
-                &request.code,
-                label.as_ref(),
-            )
+            access
+                .enroll_channel_ticket(
+                    &relay.device_id,
+                    &relay.public_key,
+                    &relay.environment_key_b64u,
+                    &request.code,
+                    label.as_ref(),
+                )
+                .await
         } else {
-            Ok(access.redeem_channel_ticket(&relay.device_id, &request.code, label.as_ref()))
+            Ok(access
+                .redeem_channel_ticket(&relay.device_id, &request.code, label.as_ref())
+                .await)
         };
         let receipt = matches!(redeemed, Ok(TicketRedemptionOutcome::Pending { .. }))
             .then(|| SecretString::new(request.code));

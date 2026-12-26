@@ -55,7 +55,12 @@ where
         request: RerunTerminalRequest,
     ) -> Result<RerunTerminalResponse, Trailer> {
         let may_control = caller.is_local_owner() || self.directory.config.allow_remote_writes;
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory
             .rerun_terminal(request, &env_id, may_control)
             .await
@@ -67,7 +72,12 @@ where
         request: EndTerminalRequest,
     ) -> Result<EndTerminalResponse, Trailer> {
         let may_control = caller.is_local_owner() || self.directory.config.allow_remote_writes;
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory
             .end_terminal(request, &env_id, may_control)
             .await
@@ -79,7 +89,12 @@ where
         request: ReconnectMachineRequest,
     ) -> Result<ReconnectMachineResponse, Trailer> {
         let may_control = caller.is_local_owner() || self.directory.config.allow_remote_writes;
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory
             .reconnect_machine(request, &env_id, may_control)
             .await
@@ -91,7 +106,12 @@ where
         request: RemoveMachineRequest,
     ) -> Result<RemoveMachineResponse, Trailer> {
         let may_control = caller.is_local_owner() || self.directory.config.allow_remote_writes;
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory
             .remove_machine(request, &env_id, may_control)
             .await
@@ -102,7 +122,12 @@ where
         caller: A::WorkbenchCtx,
         request: ReadFinishedScreenRequest,
     ) -> Result<ReadFinishedScreenResponse, Trailer> {
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory
             .read_finished_screen(request, &env_id, caller.rpc_context())
             .await
@@ -113,7 +138,12 @@ where
         _caller: A::WorkbenchCtx,
         request: ReadTerminalPreviewsRequest,
     ) -> Result<ReadTerminalPreviewsResponse, Trailer> {
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory
             .read_terminal_previews(request, &env_id)
             .await
@@ -125,7 +155,12 @@ where
         request: StreamTerminalPreviewsRequest,
         responses: ResponseSink<StreamTerminalPreviewsResponse>,
     ) -> Result<(), Trailer> {
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory
             .stream_terminal_previews(request, responses, caller.rpc_context(), env_id)
             .await
@@ -136,7 +171,12 @@ where
         _caller: A::LocalOwnerCtx,
         request: StageScreenshotRequest,
     ) -> Result<StageScreenshotResponse, Trailer> {
-        let env_id = self.directory.config.environment_scope.environment_id();
+        let env_id = self
+            .directory
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.directory.stage_screenshot(request, &env_id).await
     }
 }

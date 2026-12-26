@@ -59,7 +59,7 @@ pub enum CoreFeedEvent {
 
 /// Narrow port for `herdr-core` sessions and terminal facts needed by Inbox.
 pub trait TerminalCorePort: Send + Sync + 'static {
-    fn local_environment_id(&self) -> String;
+    fn local_environment_id(&self) -> BoxFuture<'_, String>;
 
     fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>>;
 
@@ -82,15 +82,17 @@ pub trait TerminalCorePort: Send + Sync + 'static {
 
 /// Narrow access-authority port for Workbench caller identity and per-device approvals.
 pub trait InboxAccessPort: Send + Sync + 'static {
-    fn holder(&self, session_id: &str) -> HandlerHolder;
-
-    fn is_authorized_workbench(&self, session_id: &str, context: &sigo_rpc::RpcContext) -> bool;
-
-    fn approval_authority(
-        &self,
-        session_id: &str,
-        context: &sigo_rpc::RpcContext,
-    ) -> ApprovalAuthority;
+    fn holder<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, HandlerHolder>;
+    fn is_authorized_workbench<'a>(
+        &'a self,
+        session_id: &'a str,
+        context: &'a sigo_rpc::RpcContext,
+    ) -> BoxFuture<'a, bool>;
+    fn approval_authority<'a>(
+        &'a self,
+        session_id: &'a str,
+        context: &'a sigo_rpc::RpcContext,
+    ) -> BoxFuture<'a, ApprovalAuthority>;
 }
 
 /// Narrow notification hook invoked before a quick reply is sent.
@@ -110,12 +112,12 @@ pub trait CallerClassifierPort: Send + Sync + 'static {
 
 /// Narrow origin display-name port for Operation Approval cards.
 pub trait ApprovalOriginPort: Send + Sync + 'static {
-    fn origin(&self) -> String;
+    fn origin(&self) -> BoxFuture<'_, String>;
 }
 
 /// Narrow account-link scope fence port for pending Operation Approvals.
 pub trait ApprovalScopePort: Send + Sync + 'static {
-    fn scope(&self) -> String;
+    fn scope(&self) -> BoxFuture<'_, String>;
 }
 
 /// Narrow title lookup port for Desktop handoff resolution (daemon uses projection/core; tests use fake).

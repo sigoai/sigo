@@ -8,6 +8,8 @@
 /// Four zero bytes prefixing JSON control notices on the `AttachTerminal` record stream.
 pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
 
+#[cfg(unix)]
+mod bundled_runtime;
 mod client;
 mod command_shim;
 mod diff_support;
@@ -24,12 +26,19 @@ mod service_cutover;
 mod supervisor;
 mod update_lines;
 mod updater;
+#[cfg(unix)]
+pub use bundled_runtime::{BundledRuntime, BundledRuntimeError, VerifiedRuntime};
+mod worker;
+pub use worker::OwnedWorker;
 
 pub use client::{IssuedAddDeviceCode, LocalClientError, LocalDaemonClient, OwnerAddDeviceStatus};
 pub use command_shim::{CommandShimError, install_command_shim};
 pub use environment_origin::{
     OriginHost, account_state_dir, default_environment_name, default_environment_name_on,
     resolve_environment_origin, resolve_environment_origin_on,
+};
+pub use environment_store::channel_keys::{
+    ChannelKeyError, ChannelKeySet, EnvironmentChannelKey, load_or_rotate_channel_keys,
 };
 pub use environment_store::{
     AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EndedLink,
@@ -40,12 +49,13 @@ pub use environment_store::{
 pub use files_root::{ResolvedFilesRootPath, resolve_local_root_path};
 pub use health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,
-    STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_startup_failure,
-    record_startup_serving, startup_retry_delay_ms, startup_retry_delay_ms_with_bounds,
+    STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_failure_and_backoff,
+    record_startup_failure, record_startup_serving, startup_retry_delay_ms,
+    startup_retry_delay_ms_with_bounds,
 };
 pub use logging::{
     DAEMON_LOG_DIR_NAME, DAEMON_LOG_FILE_NAME, DEFAULT_MAX_LOG_FILE_BYTES, DEFAULT_MAX_LOG_FILES,
-    DESKTOP_LOG_FILE_NAME, DESKTOP_MAX_LOG_FILES, LogForwarder, LogRotationConfig,
+    DESKTOP_LOG_FILE_NAME, DESKTOP_MAX_LOG_FILES, DesktopLogGuard, LogForwarder, LogRotationConfig,
     MAX_LOG_LINE_BYTES, RUNTIME_LOG_FILE_NAME, RedactedTerminalPayload, RedactingEventWriter,
     RotatingOwnerLogWriter, build_daemon_subscriber, build_desktop_subscriber, daemon_log_path,
     desktop_log_path, init_daemon_logging, init_desktop_logging, init_runtime_logging,
@@ -86,6 +96,6 @@ pub use updater::{
     install_verified_archive_release, installed_runtime_version, is_valid_version_link,
     noop_platform_verifier, register_remote_updater, rehearse_store_migrations_on_copy,
     rollback_failed_activation, run_internal_runtime_cutover, spawn_detached_runtime_cutover,
-    stage_and_rehearse_verified_archive, stage_bundled_release, stage_verified_archive,
-    swap_symlink, unregister_remote_updater,
+    stage_and_rehearse_verified_archive, stage_bundled_release, stage_downloaded_archive,
+    stage_verified_archive, swap_symlink, unregister_remote_updater,
 };

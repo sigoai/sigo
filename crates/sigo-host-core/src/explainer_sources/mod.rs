@@ -194,9 +194,8 @@ pub async fn verify_repository_checkout(
         return Err(SourceError::BaselineUnavailable);
     }
     let canonical_path = PathBuf::from(root);
-    tokio::task::spawn_blocking(move || std::fs::canonicalize(canonical_path))
+    tokio::fs::canonicalize(canonical_path)
         .await
-        .map_err(|_| SourceError::RepositoryUnavailable)?
         .map_err(|_| SourceError::RepositoryUnavailable)
 }
 

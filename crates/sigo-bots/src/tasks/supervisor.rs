@@ -555,7 +555,7 @@ impl RunSupervisorActor {
             self.ensure_monitor(session.clone());
             return Ok(session);
         }
-        let sockets = discover_core_sockets(&self.state_dir);
+        let sockets = discover_core_sockets(&self.state_dir).await;
         if sockets.is_empty() {
             return Err(SpawnRunError::NoCore);
         }
@@ -588,7 +588,7 @@ impl RunSupervisorActor {
             self.ensure_monitor(session.clone());
             return Some(session);
         }
-        for socket in discover_core_sockets(&self.state_dir) {
+        for socket in discover_core_sockets(&self.state_dir).await {
             let opts = CoreSessionOptions {
                 framed: true,
                 connect_timeout: CORE_CONNECT_TIMEOUT,
@@ -738,7 +738,7 @@ fn default_command_for_driver(driver: &str, title: &str, args: &[String]) -> Str
 /// 1. Explicit `HC_SOCKET` (+ optional `SIGO_CORE_SOCKETS` JSON array)
 /// 2. Saved selection in `<state_dir>/environment.sqlite` (`core_selection` table)
 /// 3. Standard local socket directories (`XDG_RUNTIME_DIR/herdr-core`, `XDG_STATE_HOME/herdr-core`, `~/.herdr`)
-pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
+pub(crate) async fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
     if let Ok(primary) = std::env::var("HC_SOCKET")
         && !primary.trim().is_empty()
     {
@@ -756,16 +756,17 @@ pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
         return out;
     }
 
-    if let Some(saved) = read_saved_core_selection(state_dir) {
+    if let Some(saved) = read_saved_core_selection(state_dir).await {
         return vec![saved];
     }
 
     scan_local_core_sockets()
 }
 
-fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
+async fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
     let socket = EnvironmentStore::new(state_dir)
         .read_core_selection()
+        .await
         .ok()
         .flatten()?;
     let p = PathBuf::from(socket.trim());

@@ -46,6 +46,7 @@ pub struct TerminalStreams {
 
 pub(crate) struct TerminalStreamsInner {
     pub(crate) state_dir: PathBuf,
+    environment_id: Arc<tokio::sync::OnceCell<String>>,
     host: Arc<dyn CoreHostPort>,
     pub(crate) blocked_machines: StdMutex<HashMap<String, HashSet<String>>>,
     pub(crate) daemon_id: StdMutex<String>,
@@ -74,6 +75,7 @@ impl TerminalStreams {
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: config.state_dir,
+                environment_id: Arc::new(tokio::sync::OnceCell::new()),
                 host,
                 blocked_machines: StdMutex::new(HashMap::new()),
                 daemon_id: StdMutex::new(daemon_id),
@@ -100,6 +102,7 @@ impl TerminalStreams {
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: self.inner.state_dir.clone(),
+                environment_id: self.inner.environment_id.clone(),
                 host: Arc::clone(&self.inner.host),
                 blocked_machines: StdMutex::new(HashMap::new()),
                 daemon_id: StdMutex::new(self.daemon_id()),
@@ -182,8 +185,12 @@ impl TerminalStreams {
         self.inner.generation.load(Ordering::Acquire)
     }
 
-    pub fn local_environment_id(&self) -> String {
-        resolve_local_environment_id(&self.inner.state_dir)
+    pub async fn local_environment_id(&self) -> String {
+        self.inner
+            .environment_id
+            .get_or_init(|| resolve_local_environment_id(&self.inner.state_dir))
+            .await
+            .clone()
     }
 
     pub async fn live_core_sessions(&self) -> Vec<(String, PathBuf, CoreSession)> {
@@ -281,7 +288,7 @@ impl TerminalStreams {
         screen_only: bool,
         grid: TerminalGrid,
     ) -> Result<(Arc<SharedTerminalStream>, u64, bool), UnmountReason> {
-        if reference.environment_id != self.local_environment_id() {
+        if reference.environment_id != self.local_environment_id().await {
             return Err(UnmountReason::TerminalUnavailable);
         }
 

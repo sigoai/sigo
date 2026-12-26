@@ -1,5 +1,6 @@
 //! Constructor-injected configuration and narrow Port traits (ADR-0082 sections 3 and 4).
 
+use sigo_types::BoxFuture;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,9 +31,9 @@ pub trait CoreStatePort: Send + Sync {
 /// Narrow port over the host daemon's local environment identity.
 pub trait EnvironmentScopePort: Send + Sync {
     /// Local environment identity used by TerminalDirectory and Workbench catalog projection.
-    fn local_environment(&self) -> LocalEnvironment;
+    fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment>;
     /// Active environment ID used by RPC scope checks.
-    fn environment_id(&self) -> String;
+    fn environment_id(&self) -> BoxFuture<'_, String>;
 }
 
 /// Reason a shared core document was invalidated on the `events.subscribe` stream.

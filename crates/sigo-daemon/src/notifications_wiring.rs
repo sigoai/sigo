@@ -215,12 +215,12 @@ impl DaemonDeviceAccessPort {
 }
 
 impl DeviceAccessPort for DaemonDeviceAccessPort {
-    fn trusted_device_ids(&self) -> Vec<DeviceId> {
-        self.access.trusted_device_ids()
+    fn trusted_device_ids(&self) -> BoxFuture<'_, Vec<DeviceId>> {
+        Box::pin(self.access.trusted_device_ids())
     }
 
-    fn is_trusted(&self, device_id: &DeviceId) -> bool {
-        self.access.is_trusted(device_id)
+    fn is_trusted<'a>(&'a self, device_id: &'a DeviceId) -> BoxFuture<'a, bool> {
+        Box::pin(self.access.is_trusted_async(device_id))
     }
 
     fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent> {
@@ -278,16 +278,18 @@ impl DaemonLinkedEnvironmentPort {
 }
 
 impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        let snapshot = read_environment_snapshot(&self.state_dir).ok()??;
-        let environment_id = EnvironmentId::try_from(snapshot.environment_id).ok()?;
-        Some(LinkedEnvironment {
-            environment_id,
-            service_origin: snapshot.service_origin,
-            unlinked_at: snapshot
-                .ended
-                .map(|ended| sigo_types::time::UnixMs(ended.at)),
-            identity_pkcs8: snapshot.identity_pkcs8,
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move {
+            let snapshot = read_environment_snapshot(&self.state_dir).await.ok()??;
+            let environment_id = EnvironmentId::try_from(snapshot.environment_id).ok()?;
+            Some(LinkedEnvironment {
+                environment_id,
+                service_origin: snapshot.service_origin,
+                unlinked_at: snapshot
+                    .ended
+                    .map(|ended| sigo_types::time::UnixMs(ended.at)),
+                identity_pkcs8: snapshot.identity_pkcs8,
+            })
         })
     }
 }

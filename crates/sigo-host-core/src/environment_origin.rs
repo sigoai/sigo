@@ -63,16 +63,16 @@ pub fn account_state_dir() -> Result<PathBuf, EnvironmentStoreError> {
 ///
 /// The state directory alone decides between `installed` and `development`, so a caller cannot
 /// choose.
-pub fn resolve_environment_origin(
+pub async fn resolve_environment_origin(
     store: &EnvironmentStore,
     service_origin: &str,
     account_id: &str,
 ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
-    resolve_environment_origin_on(store, service_origin, account_id, &OriginHost::current()?)
+    resolve_environment_origin_on(store, service_origin, account_id, &OriginHost::current()?).await
 }
 
 /// [`resolve_environment_origin`] on a computer that the caller describes.
-pub fn resolve_environment_origin_on(
+pub async fn resolve_environment_origin_on(
     store: &EnvironmentStore,
     service_origin: &str,
     account_id: &str,
@@ -82,7 +82,7 @@ pub fn resolve_environment_origin_on(
     let platform_id = if let Some(id) = &host.platform_id {
         id
     } else {
-        fallback = store.load_or_create_host_key_fallback()?;
+        fallback = store.load_or_create_host_key_fallback().await?;
         &fallback
     };
     let host_key = derive_host_key(platform_id, service_origin, account_id, &host.os_user_id);
@@ -256,14 +256,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_state_directory_decides_the_kind_and_keeps_the_host_key() {
+    #[tokio::test]
+    async fn the_state_directory_decides_the_kind_and_keeps_the_host_key() {
         let root = Root::new();
-        let origin = |path: &str| {
+        let origin = async |path: &str| {
             let host = root.host(Some(PLATFORM_ID));
-            resolve_environment_origin_on(&root.store(path), SERVICE, "acct-1", &host).unwrap()
+            resolve_environment_origin_on(&root.store(path), SERVICE, "acct-1", &host)
+                .await
+                .unwrap()
         };
-        let installed = origin(".sigo-host");
+        let installed = origin(".sigo-host").await;
         // The value of the shared vector for the same input.
         assert_eq!(
             installed,
@@ -272,20 +274,22 @@ mod tests {
             }
         );
         std::fs::create_dir_all(root.0.join("other")).unwrap();
-        let other = origin("other/state");
+        let other = origin("other/state").await;
         assert_eq!(host_key(&other), host_key(&installed));
         assert_eq!(label(other).as_deref(), Some("state"));
         // Another spelling of the default directory is still the default directory.
-        assert_eq!(origin("other/../.sigo-host/."), installed);
+        assert_eq!(origin("other/../.sigo-host/.").await, installed);
     }
 
-    #[test]
-    fn a_daemon_with_another_home_is_never_the_installed_one() {
+    #[tokio::test]
+    async fn a_daemon_with_another_home_is_never_the_installed_one() {
         let root = Root::new();
         // The default state directory of a process with `HOME=<root>/fake-home`.
         std::fs::create_dir_all(root.0.join("fake-home/.sigo-host")).unwrap();
         let store = root.store("fake-home/.sigo-host");
-        let origin = resolve_environment_origin(&store, SERVICE, "acct-1").unwrap();
+        let origin = resolve_environment_origin(&store, SERVICE, "acct-1")
+            .await
+            .unwrap();
         assert_eq!(label(origin).as_deref(), Some("fake-home"));
 
         let account_home = sigo_platform::host::current_user()
@@ -298,60 +302,70 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_host_key_changes_with_account_service_and_os_user() {
+    #[tokio::test]
+    async fn the_host_key_changes_with_account_service_and_os_user() {
         let root = Root::new();
         let store = root.store(".sigo-host");
-        let key = |service: &str, account: &str, user: &str| {
+        let key = async |service: &str, account: &str, user: &str| {
             let mut host = root.host(Some(PLATFORM_ID));
             host.os_user_id = user.to_owned();
-            host_key(&resolve_environment_origin_on(&store, service, account, &host).unwrap())
-                .to_owned()
+            host_key(
+                &resolve_environment_origin_on(&store, service, account, &host)
+                    .await
+                    .unwrap(),
+            )
+            .to_owned()
         };
-        let base = key(SERVICE, "acct-1", "501");
-        assert_eq!(key(SERVICE, "acct-1", "501"), base);
-        assert_ne!(key(SERVICE, "acct-2", "501"), base);
-        assert_ne!(key("https://sigo.example", "acct-1", "501"), base);
-        assert_ne!(key(SERVICE, "acct-1", "502"), base);
+        let base = key(SERVICE, "acct-1", "501").await;
+        assert_eq!(key(SERVICE, "acct-1", "501").await, base);
+        assert_ne!(key(SERVICE, "acct-2", "501").await, base);
+        assert_ne!(key("https://sigo.example", "acct-1", "501").await, base);
+        assert_ne!(key(SERVICE, "acct-1", "502").await, base);
     }
 
-    #[test]
-    fn a_computer_without_a_platform_id_keeps_one_key_per_state_directory() {
+    #[tokio::test]
+    async fn a_computer_without_a_platform_id_keeps_one_key_per_state_directory() {
         let root = Root::new();
-        let key = |path: &str, account: &str| {
+        let key = async |path: &str, account: &str| {
             let origin = resolve_environment_origin_on(
                 &root.store(path),
                 SERVICE,
                 account,
                 &root.host(None),
             )
+            .await
             .unwrap();
             host_key(&origin).to_owned()
         };
-        let first = key(".sigo-host", "acct-1");
+        let first = key(".sigo-host", "acct-1").await;
         // Every call opens the store again, as a restarted daemon does.
-        assert_eq!(key(".sigo-host", "acct-1"), first);
-        assert_ne!(key(".sigo-host", "acct-2"), first);
-        assert_ne!(key("other", "acct-1"), first);
+        assert_eq!(key(".sigo-host", "acct-1").await, first);
+        assert_ne!(key(".sigo-host", "acct-2").await, first);
+        assert_ne!(key("other", "acct-1").await, first);
     }
 
-    #[test]
-    fn a_development_label_is_the_computer_name_then_the_worktree_then_the_directory() {
+    #[tokio::test]
+    async fn a_development_label_is_the_computer_name_then_the_worktree_then_the_directory() {
         let root = Root::new();
         std::fs::create_dir_all(root.0.join("feat-1293/.scratch/dev/state")).unwrap();
         std::fs::write(root.0.join("feat-1293/.git"), "gitdir: elsewhere").unwrap();
         let store = root.store("feat-1293/.scratch/dev/state");
-        let resolve_label = |name: Option<&str>| {
+        let resolve_label = async |name: Option<&str>| {
             let mut host = root.host(Some(PLATFORM_ID));
             host.name_override = name.map(str::to_owned);
-            label(resolve_environment_origin_on(&store, SERVICE, "acct-1", &host).unwrap()).unwrap()
+            label(
+                resolve_environment_origin_on(&store, SERVICE, "acct-1", &host)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap()
         };
-        assert_eq!(resolve_label(None), "feat-1293");
-        assert_eq!(resolve_label(Some("Studio")), "Studio");
+        assert_eq!(resolve_label(None).await, "feat-1293");
+        assert_eq!(resolve_label(Some("Studio")).await, "Studio");
     }
 
-    #[test]
-    fn a_development_environment_adds_its_worktree_to_the_name() {
+    #[tokio::test]
+    async fn a_development_environment_adds_its_worktree_to_the_name() {
         let root = Root::new();
         let state = root.0.join("feat-1293/.scratch/dev/state");
         std::fs::create_dir_all(&state).unwrap();
@@ -370,7 +384,9 @@ mod tests {
         std::fs::create_dir(&git).unwrap();
         assert_eq!(name(&host), "MacBook Pro (main)");
         let store = EnvironmentStore::new(&state);
-        let origin = resolve_environment_origin_on(&store, SERVICE, "acct-1", &host).unwrap();
+        let origin = resolve_environment_origin_on(&store, SERVICE, "acct-1", &host)
+            .await
+            .unwrap();
         assert_eq!(label(origin).as_deref(), Some("feat-1293"));
 
         host.computer_name = "\u{7535}\u{8111}".repeat(32);
@@ -381,8 +397,8 @@ mod tests {
         assert_eq!(name(&host), "Studio");
     }
 
-    #[test]
-    fn a_label_always_has_a_shape_that_the_service_accepts() {
+    #[tokio::test]
+    async fn a_label_always_has_a_shape_that_the_service_accepts() {
         assert_eq!(normalize_label(" \u{feff}终端\n工作台\t "), "终端工作台");
         assert_eq!(normalize_label("\u{7}\u{85} "), "development");
         // 64 UTF-16 code units hold 32 of these.

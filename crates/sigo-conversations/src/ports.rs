@@ -24,7 +24,7 @@ pub enum InputFailure {
 
 /// A terminal as Chat reads it and types into it.
 pub trait TerminalPort: Send + Sync {
-    fn environment_id(&self) -> String;
+    fn environment_id(&self) -> BoxFuture<'_, String>;
 
     /// None when there is no such terminal.
     fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>>;
@@ -75,17 +75,23 @@ pub trait InboxPort: Send + Sync {
     ) -> BoxFuture<'a, Box<dyn Send + 'a>>;
 
     /// This device typed into the terminal.
-    fn typed(&self, terminal: &TerminalRef, session_id: &str);
+    fn typed<'a>(&'a self, terminal: &'a TerminalRef, session_id: &'a str) -> BoxFuture<'a, ()>;
 
     /// This device answered the request the terminal has waited on since `blocked_at`.
-    fn answered(&self, terminal: &TerminalRef, turn: u64, blocked_at: u64, session_id: &str);
+    fn answered<'a>(
+        &'a self,
+        terminal: &'a TerminalRef,
+        turn: u64,
+        blocked_at: u64,
+        session_id: &'a str,
+    ) -> BoxFuture<'a, ()>;
 }
 
 /// What the device behind a session may do, and its name.
 pub trait AccessPort: Send + Sync {
-    fn may_type(&self, session_id: &str) -> bool;
+    fn may_type<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, bool>;
     /// As people know it: "MacBook Pro". Empty when it has none.
-    fn device_name(&self, session_id: &str) -> String;
+    fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String>;
 }
 
 /// Host-side native caller attribution input (daemon adapter).

@@ -35,11 +35,10 @@ use tokio_util::task::TaskTracker;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
-use crate::relay_responder::{
-    accept_relay_channel_with_token, load_or_rotate_channel_keys, relay_data_channel_to_carrier,
-};
+use crate::relay_responder::{accept_relay_channel_with_token, relay_data_channel_to_carrier};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
+use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_host_core::{
     EndedLink, EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
 };
@@ -53,31 +52,8 @@ const LINK_POLL_INTERVAL: Duration = Duration::from_mins(5);
 const CLOCK_JUMP_THRESHOLD: Duration = Duration::from_secs(2);
 const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT;
 
-/// Configurable timing knobs for Relay heartbeat, wake detection, and fast reconnect.
-#[derive(Debug, Clone)]
-pub(crate) struct RelayTimingConfig {
-    pub heartbeat_interval: Duration,
-    pub pong_timeout: Duration,
-    pub wake_probe_timeout: Duration,
-    pub wake_check_interval: Duration,
-    pub initial_reconnect_delay: Duration,
-    pub max_reconnect_delay: Duration,
-    pub connect_timeout: Duration,
-}
-
-impl Default for RelayTimingConfig {
-    fn default() -> Self {
-        Self {
-            heartbeat_interval: Duration::from_secs(10),
-            pong_timeout: Duration::from_millis(2_500),
-            wake_probe_timeout: Duration::from_millis(400),
-            wake_check_interval: Duration::from_secs(1),
-            initial_reconnect_delay: Duration::from_millis(50),
-            max_reconnect_delay: Duration::from_secs(8),
-            connect_timeout: Duration::from_secs(5),
-        }
-    }
-}
+mod timing;
+pub(crate) use timing::RelayTimingConfig;
 
 /// Local account link + identity snapshot read from `environment.sqlite` (read-only).
 #[derive(Debug, Clone)]
@@ -177,13 +153,18 @@ impl RelayState {
 ///
 /// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without sidecar
 /// files are readable without mutating the database.
-pub(crate) fn read_environment_snapshot(
+pub(crate) async fn read_environment_snapshot(
     state_dir: &Path,
 ) -> Result<Option<LinkedEnvironmentSnapshot>, EnvironmentStoreError> {
-    let Some(snapshot) = EnvironmentStore::new(state_dir).read_link_snapshot()? else {
+    let Some(snapshot) = EnvironmentStore::new(state_dir)
+        .read_link_snapshot()
+        .await?
+    else {
         return Ok(None);
     };
-    let trusted_devices = read_trusted_device_count(state_dir);
+    let trusted_devices = sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir))
+        .trusted_device_count()
+        .await;
 
     Ok(Some(LinkedEnvironmentSnapshot {
         environment_id: snapshot.environment_id,
@@ -194,10 +175,6 @@ pub(crate) fn read_environment_snapshot(
         identity_pkcs8: snapshot.identity_pkcs8,
         trusted_devices,
     }))
-}
-
-fn read_trusted_device_count(state_dir: &Path) -> u32 {
-    sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir)).trusted_device_count()
 }
 
 /// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->
@@ -215,7 +192,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                 break;
             }
 
-            let snapshot = match read_environment_snapshot(&rpc_state.state_dir) {
+            let snapshot = match read_environment_snapshot(&rpc_state.state_dir).await {
                 Ok(Some(snap)) if snap.ended.is_none() => snap,
                 Ok(_) => {
                     rpc_state.relay_state.set(RelayHealthState::Unconfigured);
@@ -397,7 +374,7 @@ async fn run_linked_relay_loop(
             break;
         }
         // Re-check local sqlite link state before each connect attempt.
-        if !link_still_matches(&rpc_state.state_dir, &snapshot) {
+        if !link_still_matches(&rpc_state.state_dir, &snapshot).await {
             break;
         }
 
@@ -453,7 +430,8 @@ async fn run_linked_relay_loop(
                     rpc_state.supervision.recover("relay");
                     break;
                 }
-                if link_token.is_cancelled() || !link_still_matches(&rpc_state.state_dir, &snapshot)
+                if link_token.is_cancelled()
+                    || !link_still_matches(&rpc_state.state_dir, &snapshot).await
                 {
                     break;
                 }
@@ -470,7 +448,7 @@ async fn run_linked_relay_loop(
                         continue;
                     }
                     () = rpc_state.relay_state.link_notify.notified() => {
-                        if !link_still_matches(&rpc_state.state_dir, &snapshot) {
+                        if !link_still_matches(&rpc_state.state_dir, &snapshot).await {
                             break;
                         }
                         backoff = timing.initial_reconnect_delay;
@@ -499,8 +477,8 @@ enum HoldOutcome {
 /// Ignores `linked_at`: linking again to the same account raises it, and must not drop a Relay
 /// connection that stays valid. The unlink CAS still uses it, so a late "unlinked" answer cannot
 /// undo a newer link.
-fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapshot) -> bool {
-    let Ok(Some(current)) = read_environment_snapshot(state_dir) else {
+async fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapshot) -> bool {
+    let Ok(Some(current)) = read_environment_snapshot(state_dir).await else {
         return false;
     };
     current.ended.is_none()
@@ -517,7 +495,7 @@ async fn link_changed(
 ) {
     loop {
         relay_state.link_notify.notified().await;
-        if !link_still_matches(state_dir, expected) {
+        if !link_still_matches(state_dir, expected).await {
             return;
         }
     }
@@ -556,12 +534,14 @@ async fn verify_link_removed(
                 ?reason,
                 "Service reported that this Computer is no longer linked"
             );
-            let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
-                &snapshot.service_origin,
-                &snapshot.account_id,
-                snapshot.linked_at,
-                EndedLink::now(reason),
-            );
+            let _ = EnvironmentStore::new(state_dir)
+                .mark_account_link_ended_cas(
+                    &snapshot.service_origin,
+                    &snapshot.account_id,
+                    snapshot.linked_at,
+                    EndedLink::now(reason),
+                )
+                .await;
             true
         }
         _ => false,
@@ -586,36 +566,37 @@ pub(crate) async fn report_origin(
         ..
     } = snapshot;
     loop {
-        let retry = match resolve_environment_origin(&store, service_origin.as_str(), &account_id) {
-            Ok(origin) => {
-                let report = client.report_environment_origin(
-                    &identity,
-                    &environment_id,
-                    &account_id,
-                    &origin,
-                );
-                let reported = tokio::select! {
-                    biased;
-                    () = link_token.cancelled() => return,
-                    res = report => res,
-                };
-                match reported {
-                    Ok(()) => return,
-                    Err(err) => {
-                        tracing::debug!(error = %err, "environment origin report will retry");
-                        if matches!(err, ServiceError::NotFound) {
-                            ORIGIN_UNKNOWN_RETRY_INTERVAL
-                        } else {
-                            ORIGIN_RETRY_INTERVAL
+        let retry =
+            match resolve_environment_origin(&store, service_origin.as_str(), &account_id).await {
+                Ok(origin) => {
+                    let report = client.report_environment_origin(
+                        &identity,
+                        &environment_id,
+                        &account_id,
+                        &origin,
+                    );
+                    let reported = tokio::select! {
+                        biased;
+                        () = link_token.cancelled() => return,
+                        res = report => res,
+                    };
+                    match reported {
+                        Ok(()) => return,
+                        Err(err) => {
+                            tracing::debug!(error = %err, "environment origin report will retry");
+                            if matches!(err, ServiceError::NotFound) {
+                                ORIGIN_UNKNOWN_RETRY_INTERVAL
+                            } else {
+                                ORIGIN_RETRY_INTERVAL
+                            }
                         }
                     }
                 }
-            }
-            Err(err) => {
-                tracing::debug!(error = %err, "environment origin will be resolved again");
-                ORIGIN_RETRY_INTERVAL
-            }
-        };
+                Err(err) => {
+                    tracing::debug!(error = %err, "environment origin will be resolved again");
+                    ORIGIN_RETRY_INTERVAL
+                }
+            };
         tokio::select! {
             biased;
             () = link_token.cancelled() => return,
@@ -645,7 +626,9 @@ pub(crate) async fn follow_listed_name(
         };
         match read {
             Ok(name) if known.as_ref() != Some(&name) => {
-                match store.save_listed_name(&snapshot.service_origin, &snapshot.account_id, &name)
+                match store
+                    .save_listed_name(&snapshot.service_origin, &snapshot.account_id, &name)
+                    .await
                 {
                     Ok(()) => known = Some(name),
                     Err(err) => tracing::debug!(error = %err, "computer name was not saved"),
@@ -670,16 +653,21 @@ async fn publish_channel_keys_loop(
     client: ServiceClient,
     link_token: CancellationToken,
 ) {
+    let Ok(environment_id) = environment_id.parse::<sigo_types::id::EnvironmentId>() else {
+        return;
+    };
     loop {
         if link_token.is_cancelled() {
             break;
         }
-        let next_wait = match load_or_rotate_channel_keys(&state_dir, &environment_id, &identity) {
+        let next_wait = match load_or_rotate_channel_keys(&state_dir, &environment_id, &identity)
+            .await
+        {
             Ok(keys) => {
                 let publish_res = tokio::select! {
                     biased;
                     () = link_token.cancelled() => None,
-                    res = client.rotate_channel_key(&environment_id, &keys.current.certificate) => Some(res),
+                    res = client.rotate_channel_key(environment_id.as_str(), &keys.current.certificate) => Some(res),
                 };
                 match publish_res {
                     None => break,
@@ -1133,24 +1121,30 @@ mod tests {
 
     const SERVICE: &str = "https://api.sigo.test";
 
-    fn linked(account: &str) -> (PathBuf, EnvironmentStore, LinkedEnvironmentSnapshot) {
+    async fn linked(account: &str) -> (PathBuf, EnvironmentStore, LinkedEnvironmentSnapshot) {
         let dir = PathBuf::from("/tmp").join(format!("sigo-relay-link-{}", uuid::Uuid::new_v4()));
         sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
         let store = EnvironmentStore::new(&dir);
-        store.load_or_create_environment_id().unwrap();
-        store.save_account_link(SERVICE, account, None).unwrap();
-        let snapshot = read_environment_snapshot(&dir).unwrap().unwrap();
+        store.load_or_create_environment_id().await.unwrap();
+        store
+            .save_account_link(SERVICE, account, None)
+            .await
+            .unwrap();
+        let snapshot = read_environment_snapshot(&dir).await.unwrap().unwrap();
         (dir, store, snapshot)
     }
 
     #[tokio::test]
     async fn linking_the_same_account_again_keeps_the_connection() {
-        let (dir, store, snapshot) = linked("acct-1");
+        let (dir, store, snapshot) = linked("acct-1").await;
         let state = RelayState::new();
-        store.save_account_link(SERVICE, "acct-1", None).unwrap();
-        let relinked = read_environment_snapshot(&dir).unwrap().unwrap();
+        store
+            .save_account_link(SERVICE, "acct-1", None)
+            .await
+            .unwrap();
+        let relinked = read_environment_snapshot(&dir).await.unwrap().unwrap();
         assert!(relinked.linked_at > snapshot.linked_at);
-        assert!(link_still_matches(&dir, &snapshot));
+        assert!(link_still_matches(&dir, &snapshot).await);
 
         state.notify_link_changed();
         let waited = tokio::time::timeout(
@@ -1162,7 +1156,10 @@ mod tests {
             "an unchanged link ended the connection"
         );
 
-        store.save_account_link(SERVICE, "acct-2", None).unwrap();
+        store
+            .save_account_link(SERVICE, "acct-2", None)
+            .await
+            .unwrap();
         state.notify_link_changed();
         tokio::time::timeout(
             Duration::from_secs(1),
@@ -1173,32 +1170,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn a_late_unlinked_answer_cannot_undo_a_newer_link() {
-        let (dir, store, old) = linked("acct-1");
-        store.save_account_link(SERVICE, "acct-1", None).unwrap();
-        let _ = store.mark_account_link_ended_cas(
-            SERVICE,
-            "acct-1",
-            old.linked_at,
-            EndedLink {
-                at: 1,
-                reason: LinkEnd::Unlinked,
-            },
-        );
-        assert!(link_still_matches(&dir, &old));
+    #[tokio::test]
+    async fn a_late_unlinked_answer_cannot_undo_a_newer_link() {
+        let (dir, store, old) = linked("acct-1").await;
+        store
+            .save_account_link(SERVICE, "acct-1", None)
+            .await
+            .unwrap();
+        let _ = store
+            .mark_account_link_ended_cas(
+                SERVICE,
+                "acct-1",
+                old.linked_at,
+                EndedLink {
+                    at: 1,
+                    reason: LinkEnd::Unlinked,
+                },
+            )
+            .await;
+        assert!(link_still_matches(&dir, &old).await);
 
-        let current = read_environment_snapshot(&dir).unwrap().unwrap();
-        let _ = store.mark_account_link_ended_cas(
-            SERVICE,
-            "acct-1",
-            current.linked_at,
-            EndedLink {
-                at: 1,
-                reason: LinkEnd::Unlinked,
-            },
-        );
-        assert!(!link_still_matches(&dir, &old));
+        let current = read_environment_snapshot(&dir).await.unwrap().unwrap();
+        let _ = store
+            .mark_account_link_ended_cas(
+                SERVICE,
+                "acct-1",
+                current.linked_at,
+                EndedLink {
+                    at: 1,
+                    reason: LinkEnd::Unlinked,
+                },
+            )
+            .await;
+        assert!(!link_still_matches(&dir, &old).await);
         let _ = std::fs::remove_dir_all(dir);
     }
 

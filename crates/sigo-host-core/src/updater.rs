@@ -1,8 +1,10 @@
 //! Signed runtime store management, consistent SQLite snapshot migration rehearsal,
 //! seamless `PrepareRestart` upgrade cutover, and automatic rollback (ADR-0062, ADR-0068, ADR-0072).
 
+mod worker;
+
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -12,14 +14,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags};
 use sigo_release::{
     ArchiveLimits, ReleaseArtifact, ReleaseError, SemVer, verify_and_extract_archive,
 };
 use sigo_store::{
-    StoreError, is_process_alive, read_instance_holder, snapshot_sqlite_database,
+    StoreError, is_process_alive, read_instance_holder_async, snapshot_sqlite_database,
     verify_existing_wal_database,
 };
 use sigo_types::BoxFuture;
@@ -31,7 +33,7 @@ use uuid::Uuid;
 
 use crate::client::{LocalClientError, LocalDaemonClient};
 use crate::health::record_startup_failure;
-use crate::paths::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, current_euid, runtime_store_dir};
+use crate::paths::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, runtime_store_dir};
 use crate::service::{
     ServiceController, ServiceError, ServiceRegistration, daemon_registration,
     has_service_definition, query_service_status, resolve_current_runtime, run_selected_runtime,
@@ -135,11 +137,11 @@ fn format_rollback_suffix(rolled_back_to: Option<&str>) -> String {
 }
 
 /// Platform signature verifier callback (defaults to Apple Developer ID + notarization on macOS).
-pub type PlatformVerifier = Box<dyn Fn(&Path) -> Result<(), UpdateError> + Send + Sync>;
+pub type PlatformVerifier = Arc<dyn Fn(&Path) -> Result<(), UpdateError> + Send + Sync>;
 
 /// Returns the default platform verifier enforcing Apple Developer ID + notarization on macOS.
 pub fn default_platform_verifier() -> PlatformVerifier {
-    Box::new(|exe: &Path| {
+    Arc::new(|exe: &Path| {
         verify_runtime_signature(exe)
             .map_err(|err| UpdateError::PlatformVerificationFailed(err.to_string()))
     })
@@ -147,7 +149,7 @@ pub fn default_platform_verifier() -> PlatformVerifier {
 
 /// Returns a no-op platform verifier for isolated loopback test feeds and unsigned dev fixtures.
 pub fn noop_platform_verifier() -> PlatformVerifier {
-    Box::new(|_exe: &Path| Ok(()))
+    Arc::new(|_exe: &Path| Ok(()))
 }
 
 /// Outcome of rehearsing candidate store migrations on an isolated SQLite online-backup snapshot.
@@ -994,12 +996,8 @@ pub async fn activate_staged_candidate(
     let target_rel = format!("versions/{candidate_version}");
     let candidate_exe = tx.root().join(&target_rel).join("sigo");
 
-    let live_holder = read_instance_holder(state_dir, false)
-        .ok()
-        .flatten()
-        .filter(|h| h.host == "cli");
-
-    let Some(holder) = live_holder else {
+    let live_holder = read_instance_holder_async(state_dir).await.ok().flatten();
+    let Some(holder) = live_holder.filter(|h| h.host == "cli") else {
         tx.swap_current_link(&target_rel)?;
         refresh_service_definition(state_dir);
         return Ok(ActivationOutcome {
@@ -1083,7 +1081,7 @@ enum Supervision {
 /// Finds whether the installed service for `state_dir` runs the daemon process `pid`.
 async fn supervision_of(state_dir: &Path, pid: u32) -> Supervision {
     let state_dir = state_dir.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    worker::run(move || {
         let reg = daemon_registration(&state_dir).ok()?;
         let status = query_service_status(&reg).ok()?;
         (status.pid == Some(pid)).then_some(reg)
@@ -1114,7 +1112,7 @@ fn refresh_service_definition(state_dir: &Path) {
 /// Restarts the service so the service manager launches the selected runtime. Returns the new
 /// process when the manager already reports it.
 async fn restart_supervised_daemon(reg: ServiceRegistration) -> Result<Option<u32>, CutoverError> {
-    tokio::task::spawn_blocking(move || run_selected_runtime(&reg))
+    worker::run(move || run_selected_runtime(&reg))
         .await
         .map_err(|err| CutoverError::ServiceRestart(err.to_string()))?
         .map(|status| status.pid)
@@ -1154,6 +1152,33 @@ pub fn stage_and_rehearse_verified_archive(
     verify_platform: &PlatformVerifier,
     on_progress: Option<&mut dyn FnMut(&str)>,
 ) -> Result<StagedCandidateHandoff, UpdateError> {
+    let (_, staged) = stage_archive(
+        home,
+        state_dir,
+        version,
+        minimum_version,
+        archive_path,
+        artifact,
+        verify_platform,
+        on_progress,
+    )?;
+    Ok(staged)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared staging inputs for local and remote updates"
+)]
+fn stage_archive(
+    home: &Path,
+    state_dir: &Path,
+    version: &str,
+    minimum_version: Option<SemVer>,
+    archive_path: &Path,
+    artifact: &ReleaseArtifact,
+    verify_platform: &PlatformVerifier,
+    on_progress: Option<&mut dyn FnMut(&str)>,
+) -> Result<(RuntimeStoreTransaction, StagedCandidateHandoff), UpdateError> {
     let candidate_semver = SemVer::parse(version)?;
     if let Some(min_ver) = minimum_version
         && candidate_semver < min_ver
@@ -1195,12 +1220,43 @@ pub fn stage_and_rehearse_verified_archive(
         None
     };
 
-    Ok(StagedCandidateHandoff {
-        version: candidate_semver.to_string(),
-        previous_rel,
-        changed,
-        migration_duration_ms,
+    Ok((
+        tx,
+        StagedCandidateHandoff {
+            version: candidate_semver.to_string(),
+            previous_rel,
+            changed,
+            migration_duration_ms,
+        },
+    ))
+}
+
+/// Remote updates own the downloaded archive until staging finishes, including
+/// the cancellation path. The helper starts only after the update lock is released.
+pub async fn stage_downloaded_archive(
+    home: PathBuf,
+    state_dir: PathBuf,
+    version: String,
+    minimum_version: Option<SemVer>,
+    archive: PathBuf,
+    artifact: ReleaseArtifact,
+    verifier: PlatformVerifier,
+) -> std::io::Result<Result<StagedCandidateHandoff, UpdateError>> {
+    worker::run(move || {
+        let result = stage_and_rehearse_verified_archive(
+            &home,
+            &state_dir,
+            &version,
+            minimum_version,
+            &archive,
+            &artifact,
+            &verifier,
+            None,
+        );
+        let _ = fs::remove_file(archive);
+        result
     })
+    .await
 }
 
 /// Spawns a detached `--internal-runtime-cutover` helper process after staging, verification,
@@ -1284,58 +1340,54 @@ pub async fn install_verified_archive_release(
     cutover_options: &CutoverOptions,
     on_progress: Option<&mut dyn FnMut(&str)>,
 ) -> Result<RuntimeInstallResult, UpdateError> {
-    let candidate_semver = SemVer::parse(version)?;
-    if let Some(min_ver) = minimum_version
-        && candidate_semver < min_ver
-    {
-        return Err(UpdateError::DowngradeRejected {
-            installed: min_ver,
-            candidate: candidate_semver,
-        });
-    }
-
-    let tx = RuntimeStoreTransaction::acquire(home)?;
-    if let Some(installed) = installed_runtime_version(home)
-        && candidate_semver < installed
-    {
-        return Err(UpdateError::DowngradeRejected {
-            installed,
-            candidate: candidate_semver,
-        });
-    }
-
-    let previous = tx.read_current_link()?;
-    let target_rel = format!("versions/{candidate_semver}");
-    let changed = previous.as_deref() != Some(target_rel.as_str());
-
-    let candidate_exe = stage_verified_archive(
-        &tx,
-        &candidate_semver.to_string(),
-        archive_path,
-        artifact,
-        verify_platform,
-    )?;
-
-    let migration_duration_ms = if changed {
-        let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
-        opts.on_progress = on_progress;
-        let rehearsal = rehearse_store_migrations_on_copy(opts)?;
-        Some(rehearsal.duration_ms)
-    } else {
-        None
-    };
-
+    let home = home.to_owned();
+    let state = state_dir.to_owned();
+    let version = version.to_owned();
+    let archive_path = archive_path.to_owned();
+    let artifact = artifact.clone();
+    let verifier = Arc::clone(verify_platform);
+    let mut on_progress = on_progress;
+    let (tx, staged) = worker::progress(
+        move |events| {
+            let mut progress = |message: &str| {
+                let _ = events.blocking_send(message.to_owned());
+            };
+            stage_archive(
+                &home,
+                &state,
+                &version,
+                minimum_version,
+                &archive_path,
+                &artifact,
+                &verifier,
+                Some(&mut progress),
+            )
+        },
+        |message: String| {
+            if let Some(report) = on_progress.as_mut() {
+                report(&message);
+            }
+        },
+    )
+    .await
+    .map_err(|err| UpdateError::MigrationRehearsalFailed(err.to_string()))??;
+    let StagedCandidateHandoff {
+        version,
+        previous_rel,
+        changed,
+        migration_duration_ms,
+    } = staged;
     if changed {
         let outcome = activate_staged_candidate(
             &tx,
             state_dir,
-            &candidate_semver.to_string(),
-            previous.as_deref(),
+            &version,
+            previous_rel.as_deref(),
             cutover_options,
         )
         .await?;
         Ok(RuntimeInstallResult {
-            version: candidate_semver.to_string(),
+            version,
             changed: true,
             active: outcome.active,
             migration_duration_ms,
@@ -1343,15 +1395,9 @@ pub async fn install_verified_archive_release(
             service: None,
         })
     } else {
-        let active = converge_serving_daemon(
-            &tx,
-            state_dir,
-            &candidate_semver.to_string(),
-            cutover_options,
-        )
-        .await?;
+        let active = converge_serving_daemon(&tx, state_dir, &version, cutover_options).await?;
         Ok(RuntimeInstallResult {
-            version: candidate_semver.to_string(),
+            version,
             changed: false,
             active,
             migration_duration_ms: None,
@@ -1416,38 +1462,69 @@ pub async fn install_bundled_runtime(
     cutover_options: &CutoverOptions,
     on_progress: &mut dyn FnMut(UpdateProgress),
 ) -> Result<RuntimeInstallResult, UpdateError> {
-    let bundled_semver = SemVer::parse(version)?;
-    verify_platform(source_executable)?;
+    let home = home.to_owned();
+    let state = state_dir.to_owned();
+    let version = version.to_owned();
+    let source_executable = source_executable.to_owned();
+    let source_web_dir = source_web_dir.map(Path::to_owned);
+    let verifier = Arc::clone(verify_platform);
+    let (tx, previous, installed, selected, bundled_semver, migration_duration_ms) =
+        worker::progress(
+            move |events| {
+                let report = |progress| {
+                    let _ = events.blocking_send(progress);
+                };
+                let verify_platform = &verifier;
+                let source_executable = source_executable.as_path();
+                let source_web_dir = source_web_dir.as_deref();
+                let state_dir = state.as_path();
 
-    let tx = RuntimeStoreTransaction::acquire(home)?;
-    let previous = tx.read_current_link()?;
-    let installed = installed_runtime_version(home);
-    let selected = installed.filter(|installed| *installed >= bundled_semver);
+                let bundled_semver = SemVer::parse(&version)?;
+                verify_platform(source_executable)?;
 
-    let migration_duration_ms = if selected.is_some() {
-        None
-    } else {
-        on_progress(UpdateProgress::new(
-            UpdateStage::Installing,
-            format!("Installing Sigo {bundled_semver}."),
-        ));
-        let candidate_exe = stage_bundled_release(
-            &tx,
-            &bundled_semver.to_string(),
-            source_executable,
-            source_web_dir,
-            verify_platform,
-        )?;
-        on_progress(UpdateProgress::new(
-            UpdateStage::CheckingData,
-            "Checking that your data works with this version.",
-        ));
-        let mut on_migration =
-            |message: &str| on_progress(UpdateProgress::new(UpdateStage::CheckingData, message));
-        let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
-        opts.on_progress = Some(&mut on_migration);
-        Some(rehearse_store_migrations_on_copy(opts)?.duration_ms)
-    };
+                let tx = RuntimeStoreTransaction::acquire(&home)?;
+                let previous = tx.read_current_link()?;
+                let installed = installed_runtime_version(&home);
+                let selected = installed.filter(|installed| *installed >= bundled_semver);
+
+                let migration_duration_ms = if selected.is_some() {
+                    None
+                } else {
+                    report(UpdateProgress::new(
+                        UpdateStage::Installing,
+                        format!("Installing Sigo {bundled_semver}."),
+                    ));
+                    let candidate_exe = stage_bundled_release(
+                        &tx,
+                        &bundled_semver.to_string(),
+                        source_executable,
+                        source_web_dir,
+                        verify_platform,
+                    )?;
+                    report(UpdateProgress::new(
+                        UpdateStage::CheckingData,
+                        "Checking that your data works with this version.",
+                    ));
+                    let mut on_migration = |message: &str| {
+                        report(UpdateProgress::new(UpdateStage::CheckingData, message));
+                    };
+                    let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
+                    opts.on_progress = Some(&mut on_migration);
+                    Some(rehearse_store_migrations_on_copy(opts)?.duration_ms)
+                };
+                Ok::<_, UpdateError>((
+                    tx,
+                    previous,
+                    installed,
+                    selected,
+                    bundled_semver,
+                    migration_duration_ms,
+                ))
+            },
+            &mut *on_progress,
+        )
+        .await
+        .map_err(|err| UpdateError::MigrationRehearsalFailed(err.to_string()))??;
     let version = selected.unwrap_or(bundled_semver);
     let result = |active, new_pid, service| RuntimeInstallResult {
         version: version.to_string(),
@@ -1701,134 +1778,11 @@ async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
     !is_process_alive(pid)
 }
 
-fn ensure_private_directory(path: &Path) -> Result<(), UpdateError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => {
-            if !meta.file_type().is_dir() {
-                return Err(UpdateError::InvalidRuntimeStore(format!(
-                    "The Sigo runtime path must be a real directory: {}",
-                    path.display()
-                )));
-            }
-            #[cfg(unix)]
-            {
-                if meta.uid() != current_euid() || (meta.permissions().mode() & 0o022) != 0 {
-                    return Err(UpdateError::InvalidRuntimeStore(
-                        "The Sigo runtime directory must be private to this user.".to_owned(),
-                    ));
-                }
-            }
-            Ok(())
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => create_private_dir_exact(path),
-        Err(err) => Err(UpdateError::Io(err)),
-    }
-}
-
-fn create_private_dir_exact(path: &Path) -> Result<(), UpdateError> {
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    builder.mode(0o700);
-    builder.create(path)?;
-    #[cfg(unix)]
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    Ok(())
-}
-
-fn read_symlink_target(path: &Path) -> Result<Option<String>, UpdateError> {
-    match fs::read_link(path) {
-        Ok(target) => Ok(Some(target.to_string_lossy().into_owned())),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(UpdateError::Io(err)),
-    }
-}
-
-fn cleanup_abandoned_scratch(root: &Path) {
-    let pending = root.join("pending");
-    if let Ok(Some(target)) = read_symlink_target(&pending) {
-        let _ = fs::remove_file(&pending);
-        if is_scratch_name(&target) {
-            let _ = fs::remove_dir_all(root.join(target));
-        }
-    }
-    if let Ok(entries) = fs::read_dir(root) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if let Some(name_str) = name.to_str()
-                && is_scratch_name(name_str)
-            {
-                let _ = fs::remove_dir_all(entry.path());
-            }
-        }
-    }
-}
-
-fn is_scratch_name(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix(".update-") else {
-        return false;
-    };
-    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric())
-}
-
-fn is_valid_staged_release_dir(dir: &Path) -> Result<bool, UpdateError> {
-    let meta = match fs::symlink_metadata(dir) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(err) => return Err(UpdateError::Io(err)),
-    };
-    if !meta.file_type().is_dir() {
-        return Ok(false);
-    }
-    #[cfg(unix)]
-    if meta.uid() != current_euid() || (meta.permissions().mode() & 0o022) != 0 {
-        return Err(UpdateError::InvalidRuntimeStore(
-            "The staged Sigo runtime directory is invalid.".to_owned(),
-        ));
-    }
-    let exe = dir.join("sigo");
-    let exe_meta = match fs::symlink_metadata(&exe) {
-        Ok(m) => m,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(err) => return Err(UpdateError::Io(err)),
-    };
-    if !exe_meta.file_type().is_file() {
-        return Ok(false);
-    }
-    #[cfg(unix)]
-    if (exe_meta.permissions().mode() & 0o111) == 0 || (exe_meta.permissions().mode() & 0o022) != 0
-    {
-        return Ok(false);
-    }
-    Ok(true)
-}
-
-fn copy_dir_no_symlinks(src: &Path, dst: &Path) -> Result<(), UpdateError> {
-    create_private_dir_exact(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let src_path = entry.path();
-        let meta = fs::symlink_metadata(&src_path)?;
-        let file_type = meta.file_type();
-        if file_type.is_symlink() {
-            return Err(UpdateError::InvalidRuntimeStore(format!(
-                "Refusing to copy symlink in web assets: {}",
-                src_path.display()
-            )));
-        }
-        let dst_path = dst.join(entry.file_name());
-        if file_type.is_dir() {
-            copy_dir_no_symlinks(&src_path, &dst_path)?;
-        } else if file_type.is_file() {
-            let mut src_file = File::open(&src_path)?;
-            let mut dst_file = File::create(&dst_path)?;
-            std::io::copy(&mut src_file, &mut dst_file)?;
-            #[cfg(unix)]
-            fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o644))?;
-        }
-    }
-    Ok(())
-}
+mod paths;
+use paths::{
+    cleanup_abandoned_scratch, copy_dir_no_symlinks, create_private_dir_exact,
+    ensure_private_directory, is_valid_staged_release_dir, read_symlink_target,
+};
 
 #[cfg(test)]
 mod tests {

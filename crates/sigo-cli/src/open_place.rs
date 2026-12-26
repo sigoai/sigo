@@ -141,38 +141,43 @@ fn web_search_text(id: &str) -> String {
 
 /// The Service that a browser reaches the place through. This computer uses the Service it is linked
 /// to, whatever `SIGO_SERVICE_ORIGIN` says; another one uses the account that listed it.
-fn service_of(
+async fn service_of(
     place: &Place,
     state_dir: &Path,
     account_service: Option<&ServiceOrigin>,
-    signed_in: impl FnOnce() -> bool,
+    signed_in: impl AsyncFnOnce() -> bool,
 ) -> Result<ServiceOrigin, CliError> {
     let Some(environment_id) = place.environment_id() else {
         return read_service_origin();
     };
-    let this_computer =
-        read_environment_id_if_exists(state_dir).is_some_and(|local| local == environment_id);
+    let this_computer = read_environment_id_if_exists(state_dir)
+        .await
+        .is_some_and(|local| local == environment_id);
     let service = if this_computer {
         read_active_account_link(state_dir)
+            .await
             .and_then(|link| ServiceOrigin::parse(&link.service).ok())
     } else {
         account_service.cloned()
     };
-    service.ok_or_else(|| {
-        if this_computer && (account_service.is_some() || signed_in()) {
-            CliError::new(
-                ErrorCode::AccountMismatch,
-                "The browser reaches a Computer through your account, and this Computer is not linked to it.",
-                "sigo computer link",
-            )
-        } else {
-            CliError::new(
-                ErrorCode::SignInRequired,
-                "The browser reaches a Computer through your account. Sign in first.",
-                "sigo login",
-            )
-        }
-    })
+    let Some(service) = service else {
+        return Err(
+            if this_computer && (account_service.is_some() || signed_in().await) {
+                CliError::new(
+                    ErrorCode::AccountMismatch,
+                    "The browser reaches a Computer through your account, and this Computer is not linked to it.",
+                    "sigo computer link",
+                )
+            } else {
+                CliError::new(
+                    ErrorCode::SignInRequired,
+                    "The browser reaches a Computer through your account. Sign in first.",
+                    "sigo login",
+                )
+            },
+        );
+    };
+    Ok(service)
 }
 
 /// Opens or prints `place`. `account_service` is the Service of the signed-in account, if the command read one.
@@ -183,9 +188,10 @@ pub(crate) async fn open_place(
     flags: OpenFlags,
 ) -> Result<Opened, CliError> {
     let web_url = async || {
-        let service = service_of(place, state_dir, account_service, || {
-            has_account_credential(state_dir)
-        })?;
+        let service = service_of(place, state_dir, account_service, async || {
+            has_account_credential(state_dir).await
+        })
+        .await?;
         resolve_service_web_origin(&service)
             .await
             .and_then(|web| place.web_url(&web, &service).ok())
@@ -289,8 +295,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn desktop_links() {
+    #[tokio::test]
+    async fn desktop_links() {
         let computer = Place::Computer {
             environment_id: "env/1".to_owned(),
         };
@@ -309,8 +315,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn web_links_name_their_service() {
+    #[tokio::test]
+    async fn web_links_name_their_service() {
         let service = ServiceOrigin::parse("https://api.self.example").unwrap();
         let link = |place: Place| place.web_url("https://self.example", &service).unwrap();
         let named = "service=https%3A%2F%2Fapi.self.example";
@@ -438,10 +444,12 @@ mod tests {
         assert_eq!(failed.next, "sigo login");
     }
 
-    #[test]
-    fn this_computer_uses_the_service_it_is_linked_to() {
+    #[tokio::test]
+    async fn this_computer_uses_the_service_it_is_linked_to() {
         let state = std::env::temp_dir().join(format!("sigo-open-{}", uuid::Uuid::new_v4()));
-        let environment_id = crate::local_state::load_or_create_environment_id(&state).unwrap();
+        let environment_id = crate::local_state::load_or_create_environment_id(&state)
+            .await
+            .unwrap();
         let here = terminal(&environment_id, "t7");
         let account = ServiceOrigin::parse("https://api.other.example").unwrap();
         for (account, signed_in, next) in [
@@ -449,7 +457,9 @@ mod tests {
             (None, true, "sigo computer link"),
             (None, false, "sigo login"),
         ] {
-            let unlinked = service_of(&here, &state, account, || signed_in).unwrap_err();
+            let unlinked = service_of(&here, &state, account, async || signed_in)
+                .await
+                .unwrap_err();
             assert_eq!(unlinked.next, next);
         }
 
@@ -459,17 +469,23 @@ mod tests {
             "account-1",
             None,
         )
+        .await
         .unwrap();
-        let service = |place: &Place, account| {
-            service_of(place, &state, account, || false).map(|service| service.as_str().to_owned())
+        let service = async |place: &Place, account| {
+            service_of(place, &state, account, async || false)
+                .await
+                .map(|service| service.as_str().to_owned())
         };
-        assert_eq!(service(&here, None).unwrap(), "https://api.self.example");
+        assert_eq!(
+            service(&here, None).await.unwrap(),
+            "https://api.self.example"
+        );
         let elsewhere = terminal("another", "t7");
         assert_eq!(
-            service(&elsewhere, Some(&account)).unwrap(),
+            service(&elsewhere, Some(&account)).await.unwrap(),
             "https://api.other.example"
         );
-        assert!(service(&elsewhere, None).is_err());
+        assert!(service(&elsewhere, None).await.is_err());
         std::fs::remove_dir_all(&state).unwrap();
     }
 }

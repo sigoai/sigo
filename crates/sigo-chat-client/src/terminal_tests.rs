@@ -302,7 +302,8 @@ async fn desktop_log_says_why_a_stream_ended_and_never_what_the_chat_says() {
     const SAID: &str = "sentinel-chat-text";
     let state = std::env::temp_dir().join(format!("sigo-chat-log-{}", std::process::id()));
     let config = LogRotationConfig::for_desktop(&state);
-    let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+    let (subscriber, guard) =
+        build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
     let logging = tracing::subscriber::set_default(subscriber);
 
     let computer = Arc::new(Computer::default());
@@ -319,6 +320,7 @@ async fn desktop_log_says_why_a_stream_ended_and_never_what_the_chat_says() {
         .unwrap();
     settle().await;
     drop(logging);
+    drop(guard);
     let contents = std::fs::read_to_string(desktop_log_path(&state)).unwrap();
     let _ = std::fs::remove_dir_all(&state);
 

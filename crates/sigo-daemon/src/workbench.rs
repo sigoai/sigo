@@ -60,7 +60,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
     streams: &TerminalStreamManager,
     local_owner: bool,
 ) -> EnvironmentCatalog {
-    let environment_id = streams.local_environment_id();
+    let environment_id = streams.local_environment_id().await;
     let cores = streams.list_core_sessions().await;
     let mut targets = Vec::new();
 
@@ -172,7 +172,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
 
     EnvironmentCatalog {
         environment_id,
-        name: streams.account_linker().local_environment().name,
+        name: streams.account_linker().local_environment().await.name,
         targets,
     }
 }
@@ -189,7 +189,7 @@ pub(crate) async fn handle_read_screen(
             "Missing Terminal reference.",
         ));
     };
-    if reference.environment_id != streams.local_environment_id()
+    if reference.environment_id != streams.local_environment_id().await
         || reference.core_id.is_empty()
         || reference.terminal_id.is_empty()
         || reference.terminal_id.contains('/')
@@ -360,6 +360,7 @@ async fn read_spaces_for_target(
         return (Vec::new(), "ready");
     };
 
+    let local_home = resolve_local_git.then(resolve_local_home).flatten();
     let mut checkout_cache: HashMap<String, Option<String>> = HashMap::new();
     let mut spaces = Vec::with_capacity(spaces_val.len());
 
@@ -413,26 +414,17 @@ async fn read_spaces_for_target(
             first_cwd = space_folder.map(ToOwned::to_owned);
         }
 
-        let checkout_directory = if resolve_local_git {
-            if let Some(ref dir) = first_cwd
-                && Path::new(dir).is_absolute()
-            {
-                if let Some(cached) = checkout_cache.get(dir) {
-                    cached.clone()
-                } else {
-                    let resolved = checkout_root(dir).await;
-                    checkout_cache.insert(dir.clone(), resolved.clone());
-                    resolved
-                }
+        let checkout_directory = if resolve_local_git
+            && let Some(ref dir) = first_cwd
+            && Path::new(dir).is_absolute()
+        {
+            if let Some(cached) = checkout_cache.get(dir) {
+                cached.clone()
             } else {
-                None
+                let resolved = checkout_root(dir).await;
+                checkout_cache.insert(dir.clone(), resolved.clone());
+                resolved
             }
-        } else {
-            None
-        };
-
-        let local_home = if resolve_local_git {
-            resolve_local_home()
         } else {
             None
         };
@@ -502,30 +494,29 @@ fn collect_panes(
 /// The working tree root that contains `cwd`, read from the file system. Desktop waits for the
 /// catalog before it can show a terminal, so this must not spawn `git` once per Space.
 async fn checkout_root(cwd: &str) -> Option<String> {
-    let cwd = PathBuf::from(cwd);
-    let lookup = tokio::task::spawn_blocking(move || find_checkout_root(&cwd));
-    // A directory on an unresponsive network volume must not hold up the catalog.
+    // Let the catalog abandon a stalled network volume independently of filesystem I/O.
+    let lookup = find_checkout_root(Path::new(cwd));
     let root = tokio::time::timeout(std::time::Duration::from_secs(3), lookup)
         .await
-        .ok()?
         .ok()??;
     root.into_os_string().into_string().ok()
 }
 
-fn find_checkout_root(cwd: &Path) -> Option<PathBuf> {
-    let cwd = cwd.canonicalize().ok()?;
+async fn find_checkout_root(cwd: &Path) -> Option<PathBuf> {
+    let cwd = tokio::fs::canonicalize(cwd).await.ok()?;
     for dir in cwd.ancestors() {
         let marker = dir.join(".git");
-        if marker.is_file() {
+        let metadata = tokio::fs::metadata(&marker).await;
+        if metadata.is_ok_and(|meta| meta.is_file()) {
             // Linked worktrees and submodules point at their Git directory.
-            let text = std::fs::read_to_string(&marker).ok()?;
+            let text = tokio::fs::read_to_string(&marker).await.ok()?;
             let target = text.strip_prefix("gitdir:")?.trim();
-            return is_git_dir(&dir.join(target)).then(|| dir.to_owned());
+            return is_git_dir(&dir.join(target)).await.then(|| dir.to_owned());
         }
-        if is_git_dir(&marker) {
+        if is_git_dir(&marker).await {
             return Some(dir.to_owned());
         }
-        if is_git_dir(dir) {
+        if is_git_dir(dir).await {
             // Inside a bare repository or a Git directory there is no working tree.
             return None;
         }
@@ -533,10 +524,18 @@ fn find_checkout_root(cwd: &Path) -> Option<PathBuf> {
     None
 }
 
-fn is_git_dir(dir: &Path) -> bool {
-    dir.join("HEAD").symlink_metadata().is_ok()
-        && (dir.join("commondir").is_file()
-            || (dir.join("objects").is_dir() && dir.join("refs").is_dir()))
+async fn is_git_dir(dir: &Path) -> bool {
+    let head = tokio::fs::symlink_metadata(dir.join("HEAD")).await;
+    if head.is_err() {
+        return false;
+    }
+    let common = tokio::fs::metadata(dir.join("commondir")).await;
+    if common.is_ok_and(|meta| meta.is_file()) {
+        return true;
+    }
+    let objects = tokio::fs::metadata(dir.join("objects")).await;
+    let refs = tokio::fs::metadata(dir.join("refs")).await;
+    objects.is_ok_and(|meta| meta.is_dir()) && refs.is_ok_and(|meta| meta.is_dir())
 }
 
 fn resolve_local_home() -> Option<String> {
@@ -598,8 +597,8 @@ mod tests {
         output.status.success().then(|| text.trim_end().into())
     }
 
-    #[test]
-    fn checkout_root_agrees_with_git_for_every_repository_layout() {
+    #[tokio::test]
+    async fn checkout_root_agrees_with_git_for_every_repository_layout() {
         let root = std::env::temp_dir().join(format!("sigo-checkout-root-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let root = root.as_path();
@@ -647,7 +646,7 @@ mod tests {
                 .then(|| git(&cwd, &["rev-parse", "--show-toplevel"]))
                 .flatten();
             assert_eq!(expected.is_some(), inside, "git: {dir}");
-            assert_eq!(find_checkout_root(&cwd), expected, "{dir}");
+            assert_eq!(find_checkout_root(&cwd).await, expected, "{dir}");
         }
         std::fs::remove_dir_all(root).unwrap();
     }

@@ -59,6 +59,18 @@ pub fn open_query_only_existing(
     Ok(conn)
 }
 
+/// Dispatches a self-contained SQLite operation for an owner with its own
+/// connection policy (for example, an offline snapshot or migration check).
+/// The operation must own the full open/query/close sequence. Use the resident
+/// store's read and write queues for pooled connections.
+pub async fn run_sqlite_async<T: Send + 'static>(
+    operation: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, StoreError> {
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|_| StoreError::ReaderClosed)
+}
+
 /// Runs a one-off read of an existing database without opening a writer or creating a file.
 /// Used for databases owned by another process where this process only inspects a snapshot.
 pub async fn read_existing_async<R, E>(
@@ -70,15 +82,33 @@ where
     R: Send + 'static,
     E: From<StoreError> + Send + 'static,
 {
-    tokio::task::spawn_blocking(move || {
+    run_sqlite_async(move || {
         if !path.exists() {
             return Ok(None);
         }
         let conn = open_query_only_existing(&path, -1024, busy_timeout)?;
         read(&conn).map(Some)
     })
+    .await?
+}
+
+/// A short-lived writer for a database with no resident pool. The owner supplies
+/// its schema and transaction. Opening, migration, commit and close stay together,
+/// including when the caller stops waiting for the result.
+pub async fn write_once_async<R, E>(
+    path: PathBuf,
+    write: impl FnOnce(Connection) -> Result<R, E> + Send + 'static,
+) -> Result<R, E>
+where
+    R: Send + 'static,
+    E: From<StoreError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let conn = Connection::open(path).map_err(StoreError::from)?;
+        write(conn)
+    })
     .await
-    .map_err(|_| StoreError::ReaderClosed)?
+    .map_err(|_| StoreError::WriterClosed)?
 }
 
 /// Validates an existing SQLite WAL database without mutating it (ADR-0068).
@@ -380,6 +410,22 @@ impl SqliteStore {
                 reader_workers: Mutex::new(None),
             }),
         })
+    }
+
+    /// Opening includes integrity checks, migration rehearsal and writer startup.
+    pub async fn open_async(
+        path: PathBuf,
+        plan: Option<&'static SchemaPlan>,
+        config: StoreConfig,
+    ) -> Result<Self, StoreError> {
+        tokio::task::spawn_blocking(move || Self::open(path, plan, config))
+            .await
+            .map_err(|_| StoreError::WriterClosed)?
+    }
+
+    /// Drain and join the writer off the executor before releasing the store.
+    pub async fn close_async(self) {
+        let _ = tokio::task::spawn_blocking(move || self.close()).await;
     }
 
     pub fn path(&self) -> &Path {

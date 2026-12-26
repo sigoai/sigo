@@ -314,6 +314,7 @@ pub(crate) fn should_invalidate_from_watch(notice: &WatchNotification) -> bool {
 }
 
 async fn build_git_path_index(
+    scans: &crate::scans::Scans,
     root_path: &Path,
     deadline: Duration,
     cancel: &mut watch::Receiver<bool>,
@@ -350,39 +351,41 @@ async fn build_git_path_index(
     };
 
     let cancel_parse = cancel.clone();
-    tokio::task::spawn_blocking(move || -> Result<RootPathIndex, FilesError> {
-        let mut seen = HashSet::new();
-        let mut entries = Vec::new();
-        for (count, raw) in stdout.split(|&b| b == 0).enumerate() {
-            if (count & (SCAN_ABORT_CHECK_STRIDE - 1)) == 0 && *cancel_parse.borrow() {
-                return Err(FilesError::cancelled());
+    scans
+        .run(move || -> Result<RootPathIndex, FilesError> {
+            let mut seen = HashSet::new();
+            let mut entries = Vec::new();
+            for (count, raw) in stdout.split(|&b| b == 0).enumerate() {
+                if (count & (SCAN_ABORT_CHECK_STRIDE - 1)) == 0 && *cancel_parse.borrow() {
+                    return Err(FilesError::cancelled());
+                }
+                if raw.is_empty() {
+                    continue;
+                }
+                let item = String::from_utf8_lossy(raw);
+                let Ok(checked) = validate_relative_path(&item) else {
+                    continue;
+                };
+                if checked.is_empty() {
+                    continue;
+                }
+                let owned = checked.to_owned();
+                if seen.insert(owned.clone()) {
+                    entries.push(to_indexed_entry(owned, FilesEntryKind::File));
+                }
             }
-            if raw.is_empty() {
-                continue;
-            }
-            let item = String::from_utf8_lossy(raw);
-            let Ok(checked) = validate_relative_path(&item) else {
-                continue;
-            };
-            if checked.is_empty() {
-                continue;
-            }
-            let owned = checked.to_owned();
-            if seen.insert(owned.clone()) {
-                entries.push(to_indexed_entry(owned, FilesEntryKind::File));
-            }
-        }
-        Ok(RootPathIndex {
-            entries,
-            paths: seen,
-            index_truncated: false,
+            Ok(RootPathIndex {
+                entries,
+                paths: seen,
+                index_truncated: false,
+            })
         })
-    })
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to parse repository path index."))?
+        .await
+        .ok_or_else(|| FilesError::internal_error("Failed to parse repository path index."))?
 }
 
 async fn build_non_repo_path_index(
+    scans: &crate::scans::Scans,
     root_path: &Path,
     max_files: usize,
     max_depth: usize,
@@ -393,110 +396,112 @@ async fn build_non_repo_path_index(
     }
     let root_owned = root_path.to_path_buf();
     let cancel_walk = cancel.clone();
-    tokio::task::spawn_blocking(move || -> Result<RootPathIndex, FilesError> {
-        struct QueueItem {
-            abs_dir: PathBuf,
-            rel_dir: String,
-            depth: usize,
-        }
-
-        let root_real = fs::canonicalize(&root_owned)
-            .map_err(|_| FilesError::unavailable("Could not inspect Files root."))?;
-
-        let mut entries = Vec::new();
-        let mut index_truncated = false;
-        let mut queue = VecDeque::new();
-        queue.push_back(QueueItem {
-            abs_dir: root_real.clone(),
-            rel_dir: String::new(),
-            depth: 0,
-        });
-
-        while let Some(current) = queue.pop_front() {
-            if *cancel_walk.borrow() {
-                return Err(FilesError::cancelled());
+    scans
+        .run(move || -> Result<RootPathIndex, FilesError> {
+            struct QueueItem {
+                abs_dir: PathBuf,
+                rel_dir: String,
+                depth: usize,
             }
-            let Ok(read_dir) = fs::read_dir(&current.abs_dir) else {
-                continue;
-            };
 
-            let mut child_dirs: Vec<QueueItem> = Vec::new();
-            let mut child_files: Vec<IndexedPathEntry> = Vec::new();
+            let root_real = fs::canonicalize(&root_owned)
+                .map_err(|_| FilesError::unavailable("Could not inspect Files root."))?;
 
-            for entry_res in read_dir {
+            let mut entries = Vec::new();
+            let mut index_truncated = false;
+            let mut queue = VecDeque::new();
+            queue.push_back(QueueItem {
+                abs_dir: root_real.clone(),
+                rel_dir: String::new(),
+                depth: 0,
+            });
+
+            while let Some(current) = queue.pop_front() {
                 if *cancel_walk.borrow() {
                     return Err(FilesError::cancelled());
                 }
-                let Ok(entry) = entry_res else {
+                let Ok(read_dir) = fs::read_dir(&current.abs_dir) else {
                     continue;
                 };
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name == ".git" {
-                    continue;
-                }
-                let rel_path = if current.rel_dir.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{}/{name}", current.rel_dir)
-                };
-                let Ok(checked) = validate_relative_path(&rel_path) else {
-                    continue;
-                };
-                if checked.is_empty() {
-                    continue;
-                }
-                let Ok(ft) = entry.file_type() else {
-                    continue;
-                };
-                if ft.is_symlink() {
-                    // List symlinks without recursing into symlinked directories.
-                    child_files.push(to_indexed_entry(
-                        checked.to_owned(),
-                        FilesEntryKind::Symlink,
-                    ));
-                } else if ft.is_dir() {
-                    if current.depth.saturating_add(1) < max_depth {
-                        let abs_child = current.abs_dir.join(&name);
-                        if is_inside_root(&root_real, &abs_child) {
-                            child_dirs.push(QueueItem {
-                                abs_dir: abs_child,
-                                rel_dir: checked.to_owned(),
-                                depth: current.depth.saturating_add(1),
-                            });
-                        }
-                    }
-                } else {
-                    child_files.push(to_indexed_entry(checked.to_owned(), FilesEntryKind::File));
-                }
-            }
 
-            child_files.sort_by(|a, b| a.path.cmp(&b.path));
-            for item in child_files {
-                if entries.len() >= max_files {
-                    index_truncated = true;
+                let mut child_dirs: Vec<QueueItem> = Vec::new();
+                let mut child_files: Vec<IndexedPathEntry> = Vec::new();
+
+                for entry_res in read_dir {
+                    if *cancel_walk.borrow() {
+                        return Err(FilesError::cancelled());
+                    }
+                    let Ok(entry) = entry_res else {
+                        continue;
+                    };
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name == ".git" {
+                        continue;
+                    }
+                    let rel_path = if current.rel_dir.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{}/{name}", current.rel_dir)
+                    };
+                    let Ok(checked) = validate_relative_path(&rel_path) else {
+                        continue;
+                    };
+                    if checked.is_empty() {
+                        continue;
+                    }
+                    let Ok(ft) = entry.file_type() else {
+                        continue;
+                    };
+                    if ft.is_symlink() {
+                        // List symlinks without recursing into symlinked directories.
+                        child_files.push(to_indexed_entry(
+                            checked.to_owned(),
+                            FilesEntryKind::Symlink,
+                        ));
+                    } else if ft.is_dir() {
+                        if current.depth.saturating_add(1) < max_depth {
+                            let abs_child = current.abs_dir.join(&name);
+                            if is_inside_root(&root_real, &abs_child) {
+                                child_dirs.push(QueueItem {
+                                    abs_dir: abs_child,
+                                    rel_dir: checked.to_owned(),
+                                    depth: current.depth.saturating_add(1),
+                                });
+                            }
+                        }
+                    } else {
+                        child_files
+                            .push(to_indexed_entry(checked.to_owned(), FilesEntryKind::File));
+                    }
+                }
+
+                child_files.sort_by(|a, b| a.path.cmp(&b.path));
+                for item in child_files {
+                    if entries.len() >= max_files {
+                        index_truncated = true;
+                        break;
+                    }
+                    entries.push(item);
+                }
+                if index_truncated {
                     break;
                 }
-                entries.push(item);
-            }
-            if index_truncated {
-                break;
+
+                child_dirs.sort_by(|a, b| a.rel_dir.cmp(&b.rel_dir));
+                for sub in child_dirs {
+                    queue.push_back(sub);
+                }
             }
 
-            child_dirs.sort_by(|a, b| a.rel_dir.cmp(&b.rel_dir));
-            for sub in child_dirs {
-                queue.push_back(sub);
-            }
-        }
-
-        let paths = entries.iter().map(|e| e.path.clone()).collect();
-        Ok(RootPathIndex {
-            entries,
-            paths,
-            index_truncated,
+            let paths = entries.iter().map(|e| e.path.clone()).collect();
+            Ok(RootPathIndex {
+                entries,
+                paths,
+                index_truncated,
+            })
         })
-    })
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to build non-repository path index."))?
+        .await
+        .ok_or_else(|| FilesError::internal_error("Failed to build non-repository path index."))?
 }
 
 type IndexBuildResultSlot = Arc<Mutex<Option<Result<Arc<RootPathIndex>, FilesError>>>>;
@@ -670,11 +675,18 @@ impl FilesPathIndex {
                 let tasks = self.tasks.clone();
 
                 tasks.spawn(async move {
+                    let scans = watcher_bg.scans();
                     let built = if kind_bg == FilesRootKind::Git {
-                        build_git_path_index(&root_bg, deadline, &mut build_cancel_rx).await
+                        build_git_path_index(scans, &root_bg, deadline, &mut build_cancel_rx).await
                     } else {
-                        build_non_repo_path_index(&root_bg, max_files, max_depth, &build_cancel_rx)
-                            .await
+                        build_non_repo_path_index(
+                            scans,
+                            &root_bg,
+                            max_files,
+                            max_depth,
+                            &build_cancel_rx,
+                        )
+                        .await
                     }
                     .map(Arc::new);
 
@@ -771,116 +783,118 @@ impl FilesPathIndex {
 
         let root_handle_owned = root_handle.to_owned();
         let cancel_scan = cancel.clone();
-        tokio::task::spawn_blocking(move || -> Result<Vec<SearchResponse>, FilesError> {
-            let mut tier0: Vec<FilesSearchEntry> = Vec::new();
-            let mut tier1: Vec<FilesSearchEntry> = Vec::new();
-            let mut tier2: Vec<FilesSearchEntry> = Vec::new();
-            let mut total_matches = 0u64;
+        let scans = self.watcher.scans();
+        scans
+            .run(move || -> Result<Vec<SearchResponse>, FilesError> {
+                let mut tier0: Vec<FilesSearchEntry> = Vec::new();
+                let mut tier1: Vec<FilesSearchEntry> = Vec::new();
+                let mut tier2: Vec<FilesSearchEntry> = Vec::new();
+                let mut total_matches = 0u64;
 
-            for (i, indexed) in index.entries.iter().enumerate() {
-                if (i & (SCAN_ABORT_CHECK_STRIDE - 1)) == 0 && *cancel_scan.borrow() {
-                    return Err(FilesError::cancelled());
+                for (i, indexed) in index.entries.iter().enumerate() {
+                    if (i & (SCAN_ABORT_CHECK_STRIDE - 1)) == 0 && *cancel_scan.borrow() {
+                        return Err(FilesError::cancelled());
+                    }
+                    let Some(matched) = match_indexed_path(indexed, &parsed) else {
+                        continue;
+                    };
+                    total_matches = total_matches.saturating_add(1);
+                    match matched.tier {
+                        0 => {
+                            if tier0.len() < effective_limit {
+                                tier0.push(matched.entry);
+                            }
+                        }
+                        1 => {
+                            if tier1.len() < effective_limit {
+                                tier1.push(matched.entry);
+                            }
+                        }
+                        _ => {
+                            if tier2.len() < effective_limit {
+                                tier2.push(matched.entry);
+                            }
+                        }
+                    }
                 }
-                let Some(matched) = match_indexed_path(indexed, &parsed) else {
-                    continue;
-                };
-                total_matches = total_matches.saturating_add(1);
-                match matched.tier {
-                    0 => {
-                        if tier0.len() < effective_limit {
-                            tier0.push(matched.entry);
-                        }
-                    }
-                    1 => {
-                        if tier1.len() < effective_limit {
-                            tier1.push(matched.entry);
-                        }
-                    }
-                    _ => {
-                        if tier2.len() < effective_limit {
-                            tier2.push(matched.entry);
-                        }
-                    }
-                }
-            }
 
-            let mut selected: Vec<FilesSearchEntry> = Vec::with_capacity(
-                usize::try_from(total_matches)
-                    .map_or(effective_limit, |total| effective_limit.min(total)),
-            );
-            for bucket in [tier0, tier1, tier2] {
-                for item in bucket {
+                let mut selected: Vec<FilesSearchEntry> = Vec::with_capacity(
+                    usize::try_from(total_matches)
+                        .map_or(effective_limit, |total| effective_limit.min(total)),
+                );
+                for bucket in [tier0, tier1, tier2] {
+                    for item in bucket {
+                        if selected.len() >= effective_limit {
+                            break;
+                        }
+                        selected.push(item);
+                    }
                     if selected.len() >= effective_limit {
                         break;
                     }
-                    selected.push(item);
                 }
-                if selected.len() >= effective_limit {
-                    break;
+
+                let truncated = total_matches > selected.len() as u64;
+                if selected.is_empty() {
+                    return Ok(vec![SearchResponse {
+                        root: root_handle_owned,
+                        seq: 0,
+                        entries: Vec::new(),
+                        ancestors: Vec::new(),
+                        done: true,
+                        total_matches: 0,
+                        truncated: false,
+                        index_truncated: index.index_truncated,
+                    }]);
                 }
-            }
 
-            let truncated = total_matches > selected.len() as u64;
-            if selected.is_empty() {
-                return Ok(vec![SearchResponse {
-                    root: root_handle_owned,
-                    seq: 0,
-                    entries: Vec::new(),
-                    ancestors: Vec::new(),
-                    done: true,
-                    total_matches: 0,
-                    truncated: false,
-                    index_truncated: index.index_truncated,
-                }]);
-            }
+                let mut chunks = Vec::new();
+                let mut seen_ancestors = HashSet::new();
+                let mut seq = 0u64;
+                let mut cursor = 0usize;
 
-            let mut chunks = Vec::new();
-            let mut seen_ancestors = HashSet::new();
-            let mut seq = 0u64;
-            let mut cursor = 0usize;
-
-            while cursor < selected.len() {
-                if *cancel_scan.borrow() {
-                    return Err(FilesError::cancelled());
-                }
-                let mut batch_entries = Vec::new();
-                let mut batch_paths = Vec::new();
-                let mut estimated_bytes = 256usize;
-
-                while batch_entries.len() < FILES_SEARCH_CHUNK_SIZE
-                    && let Some(item) = selected.get(cursor)
-                {
-                    let next_bytes = estimate_entry_bytes(item);
-                    if !batch_entries.is_empty()
-                        && estimated_bytes.saturating_add(next_bytes) > DEFAULT_MAX_CHUNK_BYTES
-                    {
-                        break;
+                while cursor < selected.len() {
+                    if *cancel_scan.borrow() {
+                        return Err(FilesError::cancelled());
                     }
-                    estimated_bytes = estimated_bytes.saturating_add(next_bytes);
-                    batch_paths.push(item.path.clone());
-                    batch_entries.push(item.clone());
-                    cursor = cursor.saturating_add(1);
+                    let mut batch_entries = Vec::new();
+                    let mut batch_paths = Vec::new();
+                    let mut estimated_bytes = 256usize;
+
+                    while batch_entries.len() < FILES_SEARCH_CHUNK_SIZE
+                        && let Some(item) = selected.get(cursor)
+                    {
+                        let next_bytes = estimate_entry_bytes(item);
+                        if !batch_entries.is_empty()
+                            && estimated_bytes.saturating_add(next_bytes) > DEFAULT_MAX_CHUNK_BYTES
+                        {
+                            break;
+                        }
+                        estimated_bytes = estimated_bytes.saturating_add(next_bytes);
+                        batch_paths.push(item.path.clone());
+                        batch_entries.push(item.clone());
+                        cursor = cursor.saturating_add(1);
+                    }
+
+                    let ancestors = collect_ancestor_dirs(&batch_paths, &mut seen_ancestors);
+                    let done = cursor >= selected.len();
+                    chunks.push(SearchResponse {
+                        root: root_handle_owned.clone(),
+                        seq,
+                        entries: batch_entries,
+                        ancestors,
+                        done,
+                        total_matches,
+                        truncated,
+                        index_truncated: done && index.index_truncated,
+                    });
+                    seq = seq.saturating_add(1);
                 }
 
-                let ancestors = collect_ancestor_dirs(&batch_paths, &mut seen_ancestors);
-                let done = cursor >= selected.len();
-                chunks.push(SearchResponse {
-                    root: root_handle_owned.clone(),
-                    seq,
-                    entries: batch_entries,
-                    ancestors,
-                    done,
-                    total_matches,
-                    truncated,
-                    index_truncated: done && index.index_truncated,
-                });
-                seq = seq.saturating_add(1);
-            }
-
-            Ok(chunks)
-        })
-        .await
-        .map_err(|_| FilesError::internal_error("Failed to execute path search."))?
+                Ok(chunks)
+            })
+            .await
+            .ok_or_else(|| FilesError::internal_error("Failed to execute path search."))?
     }
 }
 

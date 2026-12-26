@@ -66,7 +66,11 @@ pub(crate) static ADAPTER: Adapter = Adapter {
 };
 
 /// The rollout its process holds open; what the hook wrote is second best.
-fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
+fn find(
+    terminal: &TerminalFacts,
+    paths: &AdapterPaths,
+    _: &tokio_util::sync::CancellationToken,
+) -> Found {
     let sessions = fs::canonicalize(paths.codex_home.join("sessions")).ok();
     let open = terminal
         .pid
@@ -275,7 +279,7 @@ impl Settings for CodexSettings {
         ]
     }
 
-    fn choices(&mut self, setting: &str) -> Choices {
+    fn choices(&mut self, setting: &str, _: &tokio_util::sync::CancellationToken) -> Choices {
         let models = self.models();
         let current = self.current(&models);
         let choices = if setting == "model" {
@@ -305,7 +309,12 @@ impl Settings for CodexSettings {
         Choices::Known(choices, "/model")
     }
 
-    fn change(&mut self, setting: &str, choice: &str) -> Option<Change> {
+    fn change(
+        &mut self,
+        setting: &str,
+        choice: &str,
+        _: &tokio_util::sync::CancellationToken,
+    ) -> Option<Change> {
         let models = self.models();
         let level = self.now.as_ref().map(|(_, level)| level.as_str());
         let (model, level) = match setting {
@@ -333,7 +342,12 @@ impl Settings for CodexSettings {
 const LIMIT_FILES: usize = 8;
 const LIMIT_TAIL_BYTES: u64 = 512 * 1024;
 
-fn limits(_: &TerminalFacts, paths: &AdapterPaths, transcript: &Path) -> Option<Reading> {
+fn limits(
+    _: &TerminalFacts,
+    paths: &AdapterPaths,
+    transcript: &Path,
+    _: &tokio_util::sync::CancellationToken,
+) -> Option<Reading> {
     read_limits(transcript).or_else(|| {
         recent_rollouts(&paths.codex_home.join("sessions"))
             .iter()
@@ -471,7 +485,9 @@ mod tests {
             shown.iter().map(|s| s.value.as_str()).collect::<Vec<_>>(),
             ["GPT-6.3-Astra", "High"]
         );
-        let Choices::Known(models, _) = settings.choices("model") else {
+        let Choices::Known(models, _) =
+            settings.choices("model", &tokio_util::sync::CancellationToken::new())
+        else {
             panic!("the catalog names them");
         };
         assert_eq!(
@@ -483,15 +499,29 @@ mod tests {
         );
         let typed = |text: &str| Some(Change::Type(text.to_owned()));
         assert_eq!(
-            settings.change("effort", "low"),
+            settings.change("effort", "low", &tokio_util::sync::CancellationToken::new()),
             typed("/model gpt-6.3-astra --reasoning=low")
         );
         assert_eq!(
-            settings.change("model", "gpt-6-luna"),
+            settings.change(
+                "model",
+                "gpt-6-luna",
+                &tokio_util::sync::CancellationToken::new()
+            ),
             typed("/model gpt-6-luna")
         );
-        assert_eq!(settings.change("model", "gpt-6-luna; rm"), None);
-        assert_eq!(settings.change("effort", "max"), None);
+        assert_eq!(
+            settings.change(
+                "model",
+                "gpt-6-luna; rm",
+                &tokio_util::sync::CancellationToken::new()
+            ),
+            None
+        );
+        assert_eq!(
+            settings.change("effort", "max", &tokio_util::sync::CancellationToken::new()),
+            None
+        );
     }
 
     #[test]

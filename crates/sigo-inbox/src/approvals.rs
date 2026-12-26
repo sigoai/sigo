@@ -149,7 +149,7 @@ pub struct ApprovalAuthority {
     pub label: String,
     pub revocation_rx: Option<watch::Receiver<bool>>,
     pub cancel_token: Option<tokio_util::sync::CancellationToken>,
-    pub is_active: Box<dyn Fn() -> bool + Send + Sync>,
+    pub is_active: Box<dyn Fn() -> BoxFuture<'static, bool> + Send + Sync>,
 }
 
 impl ApprovalAuthority {
@@ -158,11 +158,14 @@ impl ApprovalAuthority {
             label: "This computer".to_owned(),
             revocation_rx: None,
             cancel_token: None,
-            is_active: Box::new(|| true),
+            is_active: Box::new(|| Box::pin(std::future::ready(true))),
         }
     }
 
-    pub fn active(&self) -> bool {
+    pub async fn active(&self) -> bool {
+        if !(self.is_active)().await {
+            return false;
+        }
         if self.revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
             return false;
         }
@@ -173,7 +176,7 @@ impl ApprovalAuthority {
         {
             return false;
         }
-        (self.is_active)()
+        true
     }
 }
 
@@ -218,8 +221,8 @@ pub fn sanitize_display(value: &str, fallback: &str) -> String {
 
 /// Computes the account-link scope string used to fence pending Operation Approvals across
 /// unlink/re-link transitions (mirrors `daemon-workbench-services.ts`).
-pub fn account_link_scope(state_dir: &Path) -> String {
-    match EnvironmentStore::new(state_dir).read_link_snapshot() {
+pub async fn account_link_scope(state_dir: &Path) -> String {
+    match EnvironmentStore::new(state_dir).read_link_snapshot().await {
         Ok(Some(snap)) => format!(
             "{}\0{}\0{}\0{:?}",
             snap.service_origin,
@@ -439,7 +442,7 @@ impl OperationApprovals {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
 
-        let captured_scope = self.scope.scope();
+        let captured_scope = self.scope.scope().await;
         let context = self.classifier.classify(peer.clone()).await;
         // Boxed: this future holds `immediate`'s future a second time.
         Box::pin(self.admit_classified(context, captured_scope, facts, None, immediate, deferred))
@@ -461,7 +464,7 @@ impl OperationApprovals {
         FD: FnOnce() -> FutD + Send + 'static,
         FutD: Future<Output = ApprovalExecutionOutcome> + Send + 'static,
     {
-        if *self.shutdown_rx.borrow() || captured_scope != self.scope.scope() {
+        if captured_scope != self.scope.scope().await || *self.shutdown_rx.borrow() {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
         match context {
@@ -476,7 +479,7 @@ impl OperationApprovals {
                     u64::try_from(self.request_lifetime.as_millis()).unwrap_or(u64::MAX);
                 let view = OperationApproval {
                     id: id.clone(),
-                    origin: sanitize_display(&self.origin.origin(), "This computer"),
+                    origin: sanitize_display(&self.origin.origin().await, "This computer"),
                     agent: sanitize_display(pane.agent.as_deref().unwrap_or(""), "Coding agent"),
                     terminal: pane.terminal,
                     action: sanitize_display(&facts.action, "Operation"),
@@ -540,7 +543,7 @@ impl OperationApprovals {
             },
         }
 
-        if !authority.active() || *self.shutdown_rx.borrow() {
+        if !authority.active().await || *self.shutdown_rx.borrow() {
             return None;
         }
         let actor = sanitize_display(&authority.label, "Trusted device");
@@ -597,9 +600,9 @@ impl OperationApprovals {
                 let mut rev_rx = authority.revocation_rx.clone();
                 let max_execution = self.max_execution;
 
-                let final_state = if !authority.active()
+                let final_state = if self.scope.scope().await != expected_scope
+                    || !authority.active().await
                     || *shutdown_rx.borrow()
-                    || self.scope.scope() != expected_scope
                 {
                     OperationApprovalState::Unavailable
                 } else {
@@ -666,16 +669,16 @@ mod tests {
     struct FakeOrigin;
 
     impl ApprovalOriginPort for FakeOrigin {
-        fn origin(&self) -> String {
-            "My Mac".to_owned()
+        fn origin(&self) -> BoxFuture<'_, String> {
+            Box::pin(async move { "My Mac".to_owned() })
         }
     }
 
     struct FakeScope(Arc<StdMutex<String>>);
 
     impl ApprovalScopePort for FakeScope {
-        fn scope(&self) -> String {
-            self.0.lock().unwrap().clone()
+        fn scope(&self) -> BoxFuture<'_, String> {
+            Box::pin(async move { self.0.lock().unwrap().clone() })
         }
     }
 

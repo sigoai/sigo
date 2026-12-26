@@ -397,12 +397,16 @@ impl FakeAccess {
 }
 
 impl DeviceAccessPort for FakeAccess {
-    fn trusted_device_ids(&self) -> Vec<DeviceId> {
-        self.trusted.lock_unpoisoned().iter().cloned().collect()
+    fn trusted_device_ids(&self) -> BoxFuture<'_, Vec<DeviceId>> {
+        Box::pin(std::future::ready(
+            self.trusted.lock_unpoisoned().iter().cloned().collect(),
+        ))
     }
 
-    fn is_trusted(&self, device_id: &DeviceId) -> bool {
-        self.trusted.lock_unpoisoned().contains(device_id)
+    fn is_trusted<'a>(&'a self, device_id: &'a DeviceId) -> BoxFuture<'a, bool> {
+        Box::pin(std::future::ready(
+            self.trusted.lock_unpoisoned().contains(device_id),
+        ))
     }
 
     fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent> {
@@ -436,8 +440,8 @@ impl FakeLink {
 }
 
 impl LinkedEnvironmentPort for FakeLink {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        self.current.lock_unpoisoned().clone()
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move { self.current.lock_unpoisoned().clone() })
     }
 }
 

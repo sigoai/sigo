@@ -372,13 +372,17 @@ impl Service {
     }
 }
 
-fn link(state_dir: &Path, origin: &str) -> String {
+async fn link(state_dir: &Path, origin: &str) -> String {
     let store = EnvironmentStore::new(state_dir);
-    let environment_id = store.load_or_create_environment_id().unwrap();
+    let environment_id = store.load_or_create_environment_id().await.unwrap();
     store
         .save_relay_identity(&EnvironmentSigner::generate().unwrap())
+        .await
         .unwrap();
-    store.save_account_link(origin, "account", None).unwrap();
+    store
+        .save_account_link(origin, "account", None)
+        .await
+        .unwrap();
     environment_id
 }
 
@@ -401,7 +405,7 @@ async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSn
 async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
     let computer = Computer::new("env-source").await;
     let service = Service::default();
-    let env = link(&computer.dir, &service.start().await);
+    let env = link(&computer.dir, &service.start().await).await;
     let bot = computer.create_bot().await;
     let revocations = Revocations::default();
     let publisher = open_publisher(&computer, &revocations).await;
@@ -480,7 +484,7 @@ async fn a_new_key_counts_as_published_only_after_every_upload() {
     };
     let computer = Computer::new("env-source").await;
     let service = Service::default();
-    link(&computer.dir, &service.start().await);
+    link(&computer.dir, &service.start().await).await;
     computer.create_bot().await;
     let publisher = open_publisher(&computer, &Revocations::default()).await;
 

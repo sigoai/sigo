@@ -289,7 +289,7 @@ async fn worktree_scratch_and_availability_end_to_end_with_zero_runtime_wakeups(
     else {
         panic!("failed to start daemon")
     };
-    let env_id = daemon.streams.local_environment_id();
+    let env_id = daemon.streams.local_environment_id().await;
 
     let (_session, rpc) = connect_rpc(&daemon.socket_path).await;
     let call_opts = RpcCallOptions {

@@ -51,7 +51,7 @@ impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
         }
         let action = NativeExplainerAction::try_from(request.action)
             .map_err(|_| invalid("Invalid Explainer action."))?;
-        let service = NativeExplainerClient::new(&self.state.state_dir, &request)?;
+        let service = NativeExplainerClient::new(&self.state.state_dir, &request).await?;
         let context = crate::inbox_wiring::classify_caller(
             peer,
             &self.state.streams,
@@ -76,12 +76,13 @@ struct NativeExplainerClient {
 }
 
 impl NativeExplainerClient {
-    fn new(
+    async fn new(
         state_dir: &Path,
         request: &NativeExplainerServiceExecuteRequest,
     ) -> Result<Self, Trailer> {
-        let scope = account_link_scope(state_dir);
+        let scope = account_link_scope(state_dir).await;
         let link = read_environment_snapshot(state_dir)
+            .await
             .ok()
             .flatten()
             .filter(|link| {
@@ -105,7 +106,7 @@ impl NativeExplainerClient {
     }
 
     async fn send(&self, input: Value) -> Result<Value, Trailer> {
-        if account_link_scope(&self.state_dir) != self.scope {
+        if account_link_scope(&self.state_dir).await != self.scope {
             return Err(link_unavailable());
         }
         self.client

@@ -3,6 +3,7 @@
 //! Drives the generated RPC services through `RpcRouter` over in-memory mux sessions with
 //! constructor-injected fake ports, `FakeClock`, and a temporary state directory/SQLite store.
 
+use sigo_types::BoxFuture;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -101,11 +102,11 @@ struct FakeEnvironmentScope {
 }
 
 impl EnvironmentScopePort for FakeEnvironmentScope {
-    fn local_environment(&self) -> LocalEnvironment {
-        self.environment.clone()
+    fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
+        Box::pin(async move { self.environment.clone() })
     }
-    fn environment_id(&self) -> String {
-        self.environment.id.clone()
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.environment.id.clone() })
     }
 }
 
@@ -260,10 +261,11 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 }
 
 impl Harness {
-    fn new(local_owner: bool, allow_remote_writes: bool) -> Self {
+    async fn new(local_owner: bool, allow_remote_writes: bool) -> Self {
         let state_dir = temp_state_dir("sigo-workbench-contract");
         let environment_id = EnvironmentStore::new(&state_dir)
             .load_or_create_environment_id()
+            .await
             .unwrap();
         assert!(state_dir.join("environment.sqlite").exists());
         let clock = Arc::new(FakeClock::new(UnixMs(1_735_000_000_000)));
@@ -357,7 +359,7 @@ fn domain_code(err: RpcError) -> (i32, String) {
 
 #[tokio::test]
 async fn layout_and_directory_services_reject_missing_core_and_invalid_requests() {
-    let harness = Harness::new(true, false);
+    let harness = Harness::new(true, false).await;
     assert_eq!(harness.environment_id.len(), 36);
 
     let read_err = harness
@@ -449,7 +451,7 @@ async fn layout_and_directory_services_reject_missing_core_and_invalid_requests(
 
 #[tokio::test]
 async fn worktree_service_requires_control_permission_for_non_owner() {
-    let harness = Harness::new(false, false);
+    let harness = Harness::new(false, false).await;
     let err = harness
         .rpc
         .unary::<_, sigo_protocol::terminals::v1::SummonScratchResponse>(
@@ -565,7 +567,7 @@ async fn worktree_service_requires_control_permission_for_non_owner() {
 
 #[tokio::test]
 async fn worktree_catalog_validates_requests_without_waking_runtime() {
-    let harness = Harness::new(true, false);
+    let harness = Harness::new(true, false).await;
 
     let catalog_err = harness
         .rpc

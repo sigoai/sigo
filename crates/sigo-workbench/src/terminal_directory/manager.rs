@@ -44,8 +44,13 @@ impl TerminalDirectoryManager {
 
     /// Lists all local cores, Remote machines, and their live/finished terminals.
     pub async fn list_directory(&self, refresh: bool) -> Result<ListDirectoryResponse, Trailer> {
-        let env_info = self.config.environment_scope.local_environment();
-        if !refresh && let Some(cached) = self.hub.current_directory(&env_info.id, &env_info.name) {
+        let env_info = self.config.environment_scope.local_environment().await;
+        if !refresh
+            && let Some(cached) = self
+                .hub
+                .current_directory(&env_info.id, &env_info.name)
+                .await
+        {
             return Ok(cached);
         }
 
@@ -99,15 +104,17 @@ impl TerminalDirectoryManager {
                 .unwrap_or_default();
 
             if refresh {
-                self.hub.apply_manual_refresh(
-                    &self.streams,
-                    &core_id,
-                    &core_name,
-                    &session,
-                    &list.terminals,
-                    &machines_list,
-                    &env_info.id,
-                );
+                self.hub
+                    .apply_manual_refresh(
+                        &self.streams,
+                        &core_id,
+                        &core_name,
+                        &session,
+                        &list.terminals,
+                        &machines_list,
+                        &env_info.id,
+                    )
+                    .await;
             }
 
             projected_cores.push(ProjectedCoreDirectory {

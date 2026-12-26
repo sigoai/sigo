@@ -83,7 +83,7 @@ impl InboxService {
                 "Invalid Inbox request.",
             ));
         };
-        if request.reference.environment_id.to_string() != self.agents.local_environment_id() {
+        if request.reference.environment_id.as_str() != self.agents.local_environment_id().await {
             return Ok(PreviewInboxResponse {
                 status: InboxRequestStatus::TerminalUnavailable as i32,
                 tail: Vec::new(),
@@ -201,7 +201,7 @@ impl InboxService {
         session_id: &str,
         ctx: &RpcContext,
     ) -> Result<ReplyInboxResponse, Trailer> {
-        let holder = self.access.holder(session_id);
+        let holder = self.access.holder(session_id).await;
         let Some(proto_request) = req.request else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
@@ -265,7 +265,7 @@ impl InboxService {
             }
         };
 
-        if request.reference.environment_id.to_string() != self.agents.local_environment_id() {
+        if request.reference.environment_id.as_str() != self.agents.local_environment_id().await {
             return Ok(ReplyInboxResponse {
                 status: InboxRequestStatus::TerminalUnavailable as i32,
                 agent: None,
@@ -273,7 +273,7 @@ impl InboxService {
             });
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,
                 codes::SESSION_REQUIRED,
@@ -331,7 +331,7 @@ impl InboxService {
             });
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,
                 codes::SESSION_REQUIRED,
@@ -557,7 +557,7 @@ impl InboxService {
             }
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::SESSION_ENDED,

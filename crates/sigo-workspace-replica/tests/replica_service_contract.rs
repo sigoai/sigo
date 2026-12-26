@@ -107,12 +107,17 @@ struct FakeCredentialPort {
 }
 
 impl ReplicaCredentialPort for FakeCredentialPort {
-    fn read(&self, service: &str) -> Option<StoredReplicaCredential> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        (service == SERVICE).then(|| StoredReplicaCredential {
-            bearer: SecretString::new("fixture-bearer".to_owned()),
-            account_id: "acct-1".to_owned(),
-            receipt_id: "rcpt-1".to_owned(),
+    fn read<'a>(
+        &'a self,
+        service: &'a str,
+    ) -> sigo_types::BoxFuture<'a, Option<StoredReplicaCredential>> {
+        Box::pin(async move {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            (service == SERVICE).then(|| StoredReplicaCredential {
+                bearer: SecretString::new("fixture-bearer".to_owned()),
+                account_id: "acct-1".to_owned(),
+                receipt_id: "rcpt-1".to_owned(),
+            })
         })
     }
 }
@@ -120,10 +125,12 @@ impl ReplicaCredentialPort for FakeCredentialPort {
 struct FakeAccountLinkPort;
 
 impl ActiveAccountLinkPort for FakeAccountLinkPort {
-    fn active_account_link(&self) -> Option<ActiveAccountLink> {
-        Some(ActiveAccountLink {
-            service: SERVICE.to_owned(),
-            account_id: AccountId::try_from("acct-1".to_owned()).expect("valid account id"),
+    fn active_account_link(&self) -> sigo_types::BoxFuture<'_, Option<ActiveAccountLink>> {
+        Box::pin(async {
+            Some(ActiveAccountLink {
+                service: SERVICE.to_owned(),
+                account_id: AccountId::try_from("acct-1".to_owned()).expect("valid account id"),
+            })
         })
     }
 }
@@ -142,8 +149,10 @@ fn scope() -> WorkspaceReplicaScope {
     }
 }
 
-fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
-    let store = WorkspaceReplicaStore::open_with_clock(dir, clock).unwrap();
+async fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
+    let store = WorkspaceReplicaStore::open_with_clock(dir, clock)
+        .await
+        .unwrap();
     let scope = scope();
     let workspace = Workspace {
         id: "ws-sim".to_owned(),
@@ -158,7 +167,7 @@ fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
         created_at: 1_700_000_000_000,
         updated_at: 1_700_000_000_000,
     };
-    assert!(store.save_catalog(&scope, vec![workspace]).unwrap());
+    assert!(store.save_catalog(&scope, vec![workspace]).await.unwrap());
     let mut entities: Vec<_> = default_task_statuses()
         .into_iter()
         .map(|status| {
@@ -200,8 +209,9 @@ fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
     );
     store
         .apply_snapshot(&scope, "ws-sim", 1, entities, slog_meta())
+        .await
         .unwrap();
-    store.close();
+    store.close().await;
 }
 
 fn slog_meta() -> sigo_workspace_replica::WorkspaceSyncMetadata {
@@ -229,7 +239,7 @@ fn cram_config(dir: &Path, clock: Arc<FakeClock>, tasks: TaskTracker) -> Config 
 async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_ports() {
     let dir = temp_state_dir("sigo-replica-service");
     let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
-    seed_replica(&dir, Arc::clone(&clock));
+    seed_replica(&dir, Arc::clone(&clock)).await;
     let tracker = TaskTracker::new();
     let manager =
         WorkspaceReplicaManager::new(cram_config(&dir, Arc::clone(&clock), tracker.clone()));
@@ -337,8 +347,9 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
     let dir = temp_state_dir("sigo-replica-resume");
     let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
     {
-        let store =
-            WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock)).unwrap();
+        let store = WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock))
+            .await
+            .unwrap();
         let scope = scope();
         let workspace = Workspace {
             id: "ws-sim".to_owned(),
@@ -353,7 +364,7 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
             created_at: 1_700_000_000_000,
             updated_at: 1_700_000_000_000,
         };
-        assert!(store.save_catalog(&scope, vec![workspace]).unwrap());
+        assert!(store.save_catalog(&scope, vec![workspace]).await.unwrap());
         assert_eq!(
             store
                 .enqueue(
@@ -368,10 +379,11 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
                         }),
                     },
                 )
+                .await
                 .unwrap(),
             sigo_workspace_replica::EnqueueResult::Ok
         );
-        store.close();
+        store.close().await;
     }
     let tracker = TaskTracker::new();
     let reads = Arc::new(AtomicUsize::new(0));

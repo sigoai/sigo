@@ -79,7 +79,7 @@ pub(crate) async fn run_workspace_outbox<F>(
     can_send: F,
 ) -> Result<(), SyncContractMismatch>
 where
-    F: Fn() -> bool + Send + Sync,
+    F: AsyncFn() -> bool + Send + Sync,
 {
     let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
         return Ok(());
@@ -89,8 +89,8 @@ where
     };
 
     let mut retry_ms = INITIAL_RETRY_MS;
-    while !*cancel.borrow() && can_send() {
-        let Ok(Some(entry)) = store.next_mutation(&credential.scope) else {
+    while !*cancel.borrow() && can_send().await {
+        let Ok(Some(entry)) = store.next_mutation(&credential.scope).await else {
             return Ok(());
         };
 
@@ -98,18 +98,20 @@ where
             && SystemClock.now().0 - first_attempt_at
                 >= WORKSPACE_MUTATION_RETENTION_MS - RETENTION_MARGIN_MS
         {
-            let _ = store.finish_mutation(
-                &credential.scope,
-                &entry,
-                MutationOutcome::Rejected {
-                    code: "unconfirmed".to_owned(),
-                    message: None,
-                },
-            );
+            let _ = store
+                .finish_mutation(
+                    &credential.scope,
+                    &entry,
+                    MutationOutcome::Rejected {
+                        code: "unconfirmed".to_owned(),
+                        message: None,
+                    },
+                )
+                .await;
             continue;
         }
 
-        match store.begin_attempt(&credential.scope, &entry) {
+        match store.begin_attempt(&credential.scope, &entry).await {
             Ok(true) => {}
             _ => continue,
         }
@@ -138,14 +140,16 @@ where
                     continue;
                 }
                 if !*cancel.borrow() {
-                    let _ = store.finish_mutation(
-                        &credential.scope,
-                        &entry,
-                        MutationOutcome::Confirmed {
-                            seq: ack.seq,
-                            result: ack.result,
-                        },
-                    );
+                    let _ = store
+                        .finish_mutation(
+                            &credential.scope,
+                            &entry,
+                            MutationOutcome::Confirmed {
+                                seq: ack.seq,
+                                result: ack.result,
+                            },
+                        )
+                        .await;
                 }
                 retry_ms = INITIAL_RETRY_MS;
             }
@@ -157,7 +161,9 @@ where
                     return Err(SyncContractMismatch { required_version });
                 }
                 if let Some(rejected) = classify_rejection(&err, &entry.mutation.mutation_type) {
-                    let _ = store.finish_mutation(&credential.scope, &entry, rejected);
+                    let _ = store
+                        .finish_mutation(&credential.scope, &entry, rejected)
+                        .await;
                     retry_ms = INITIAL_RETRY_MS;
                     continue;
                 }

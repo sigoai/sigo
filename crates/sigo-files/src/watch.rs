@@ -213,6 +213,7 @@ struct ActiveRootWatch {
 }
 
 struct WatcherInner {
+    scans: crate::scans::Scans,
     backend: Box<dyn FsWatcherBackend>,
     tasks: TaskTracker,
     roots: Mutex<HashMap<PathBuf, ActiveRootWatch>>,
@@ -277,12 +278,17 @@ impl Drop for LocalWatchSubscription {
 }
 
 impl LocalFilesWatcher {
+    pub(crate) fn scans(&self) -> &crate::scans::Scans {
+        &self.inner.scans
+    }
+
     pub(crate) fn with_backend(
         backend: impl FsWatcherBackend + 'static,
         tasks: TaskTracker,
     ) -> Self {
         Self {
             inner: Arc::new(WatcherInner {
+                scans: crate::scans::Scans::default(),
                 backend: Box::new(backend),
                 tasks,
                 roots: Mutex::new(HashMap::new()),

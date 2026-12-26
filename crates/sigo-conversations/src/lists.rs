@@ -14,7 +14,7 @@ use sigo_protocol::chat::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::sync::MutexExt as _;
 use tokio::sync::watch;
-use tokio::task::spawn_blocking;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::adapter::{Adapter, AdapterPaths, TerminalFacts, adapter};
@@ -108,6 +108,7 @@ type Query = Arc<dyn Fn() -> Listed + Send + Sync>;
 pub(crate) struct Lists {
     slots: Arc<Mutex<HashMap<Key, Slot>>>,
     tasks: TaskTracker,
+    readers: crate::worker::Readers,
     fresh_for: Duration,
 }
 
@@ -138,9 +139,10 @@ enum Next {
 }
 
 impl Lists {
-    pub(crate) fn new(tasks: TaskTracker) -> Self {
+    pub(crate) fn new(tasks: TaskTracker, stops: CancellationToken) -> Self {
         Self {
             slots: Arc::default(),
+            readers: crate::worker::Readers::new(tasks.clone(), stops),
             tasks,
             fresh_for: FRESH_FOR,
         }
@@ -155,7 +157,9 @@ impl Lists {
         query: Query,
     ) -> Listed {
         let came = Instant::now();
-        let print = spawn_blocking(move || fingerprint(places()))
+        let print = self
+            .readers
+            .read(move |_| fingerprint(places()))
             .await
             .unwrap_or_default();
         loop {
@@ -207,8 +211,10 @@ impl Lists {
         let started = Instant::now();
         let (done, result) = watch::channel(None);
         let (query, slots) = (Arc::clone(query), Arc::clone(&self.slots));
+        let readers = self.readers.clone();
         self.tasks.spawn(async move {
-            let listed = spawn_blocking(move || query())
+            let listed = readers
+                .read(move |_| query())
                 .await
                 .unwrap_or(Err(QueryFailed::NoAnswer));
             let mut listed = listed.map(Arc::new);
@@ -331,7 +337,7 @@ mod tests {
             Self {
                 lists: Lists {
                     fresh_for,
-                    ..Lists::new(TaskTracker::new())
+                    ..Lists::new(TaskTracker::new(), CancellationToken::new())
                 },
                 homes: TestDir::new(),
                 times: Arc::default(),
@@ -357,7 +363,8 @@ mod tests {
             let skills = key.homes.claude_home.join("skills");
             let places = move || vec![skills];
             let query = move || {
-                std::thread::sleep(Duration::from_millis(100));
+                tokio::runtime::Handle::current()
+                    .block_on(tokio::time::sleep(Duration::from_millis(100)));
                 let time = times.fetch_add(1, Ordering::Relaxed) + 1;
                 if fails.contains(&time) {
                     return Err(QueryFailed::TookTooLong);

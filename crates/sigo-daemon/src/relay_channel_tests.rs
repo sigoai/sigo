@@ -14,12 +14,13 @@ use crate::account_link::AccountLinker;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use crate::relay_responder::{load_or_rotate_channel_keys, relay_data_channel_to_carrier};
+use crate::relay_responder::relay_data_channel_to_carrier;
 use serde::Deserialize;
 use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions};
+use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_host_core::{EnvironmentStore, LocalDaemonClient, OriginHost, ensure_private_socket_dir};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
@@ -127,7 +128,7 @@ impl RunningWorker {
     }
 }
 
-fn seed_linked_environment_db(
+async fn seed_linked_environment_db(
     state_dir: &Path,
     environment_id: &str,
     service_origin: &str,
@@ -136,8 +137,8 @@ fn seed_linked_environment_db(
     signer: &EnvironmentSigner,
 ) {
     let env_store = EnvironmentStore::new(state_dir);
-    env_store.set_environment_id(environment_id).unwrap();
-    env_store.save_relay_identity(signer).unwrap();
+    env_store.set_environment_id(environment_id).await.unwrap();
+    env_store.save_relay_identity(signer).await.unwrap();
     env_store
         .save_account_link_at(
             service_origin,
@@ -146,6 +147,7 @@ fn seed_linked_environment_db(
             None,
             Some(account_name),
         )
+        .await
         .unwrap();
 }
 
@@ -167,8 +169,11 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         &worker.fixture.account_id,
         &worker.fixture.account_name,
         &signer,
-    );
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &signer).unwrap();
+    )
+    .await;
+    let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &signer)
+        .await
+        .unwrap();
 
     // 1. Link Environment to Account on real Miniflare Service.
     let reported = ReportedEnvironmentOrigin::Installed {
@@ -457,7 +462,10 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let snap = read_environment_snapshot(&state_dir).unwrap().unwrap();
+    let snap = read_environment_snapshot(&state_dir)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         snap.ended.is_some(),
         "local account_link should be marked unlinked"
@@ -544,9 +552,10 @@ impl Checkout {
         }
     }
 
-    fn environment_id(&self) -> String {
+    async fn environment_id(&self) -> String {
         EnvironmentStore::new(&self.0)
             .read_environment_id()
+            .await
             .unwrap()
             .unwrap()
     }
@@ -590,14 +599,17 @@ async fn real_miniflare_replaced_daemon_stops_and_stays_stopped_after_a_restart(
     let conflict = next.link(fixture, None).await;
     assert_eq!(conflict.state, "computer_active");
     let active = conflict.computer.unwrap();
-    assert_eq!(active.id, old.environment_id());
+    assert_eq!(active.id, old.environment_id().await);
     assert_eq!(next.link_state().await, "not_linked");
     assert_eq!(old_daemon.relay_health(), RelayHealthState::Connected);
 
     let replaced = next.link(fixture, Some(&active.generation)).await;
     assert_eq!(replaced.state, "linked");
     wait_for_connection(&next_daemon).await;
-    assert_eq!(listed_ids(&client, fixture).await, [next.environment_id()]);
+    assert_eq!(
+        listed_ids(&client, fixture).await,
+        [next.environment_id().await]
+    );
 
     // The old daemon stops trying, and still answers on this computer.
     old.wait_for_link_state("superseded").await;
@@ -611,13 +623,16 @@ async fn real_miniflare_replaced_daemon_stops_and_stays_stopped_after_a_restart(
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(old.link_state().await, "superseded");
     assert_eq!(old_daemon.relay_reconnect_count(), 0);
-    assert_eq!(listed_ids(&client, fixture).await, [next.environment_id()]);
+    assert_eq!(
+        listed_ids(&client, fixture).await,
+        [next.environment_id().await]
+    );
     assert_eq!(next_daemon.relay_health(), RelayHealthState::Connected);
 
     // Signing in on it again asks first, and an old answer does not count.
     let again = old.link(fixture, Some(&active.generation)).await;
     assert_eq!(again.state, "computer_active");
-    assert_eq!(again.computer.unwrap().id, next.environment_id());
+    assert_eq!(again.computer.unwrap().id, next.environment_id().await);
     assert_eq!(old.link_state().await, "superseded");
 
     // With the other one stopped, the same sign-in takes the place without a question.
@@ -631,7 +646,10 @@ async fn real_miniflare_replaced_daemon_stops_and_stays_stopped_after_a_restart(
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     wait_for_connection(&old_daemon).await;
-    assert_eq!(listed_ids(&client, fixture).await, [old.environment_id()]);
+    assert_eq!(
+        listed_ids(&client, fixture).await,
+        [old.environment_id().await]
+    );
 
     old_daemon.stop().await;
     worker.stop().await;
@@ -663,6 +681,7 @@ async fn real_miniflare_links_a_computer_without_a_readable_platform_id() {
         let listed = client.list_environments(&fixture.pat).await.unwrap();
         let id = EnvironmentStore::new(state_dir)
             .read_environment_id()
+            .await
             .unwrap()
             .unwrap();
         listed

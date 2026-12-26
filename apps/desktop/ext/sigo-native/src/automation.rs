@@ -30,7 +30,9 @@ use crate::shortcuts::{
     ShortcutsController,
 };
 use crate::state::{ShellError, ShellIntent, ShellStore};
-use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
+use crate::updater::{
+    TestInstallBehavior, UpdaterError, UpdaterSnapshot, UpdaterStore, WindowBounds,
+};
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
 use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
@@ -1310,7 +1312,7 @@ async fn dispatch_method(
         "test.loginItem.get" => RpcResponse::ok(id, json!(computer.login_item().snapshot())),
         "test.loginItem.set" => {
             let raw = params.get("openAtLogin").cloned().unwrap_or(Value::Null);
-            match computer.set_login_item_json(&raw) {
+            match computer.set_login_item_json(&raw).await {
                 Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
                 Err(err) => rpc_shell_error(id, &err),
             }
@@ -1366,9 +1368,9 @@ async fn dispatch_method(
         },
         "updater.check" => handle_updater_check(id, &params, updater, tracker),
         "updater.download" => handle_updater_download(id, updater, tracker),
-        "updater.install" => handle_updater_install(id, &params, updater),
-        "updater.dismiss" => handle_updater_dismiss(id, &params, updater),
-        "updater.setAutoCheck" => handle_updater_set_auto_check(id, &params, updater),
+        "updater.install" => handle_updater_install(id, &params, updater).await,
+        "updater.dismiss" => handle_updater_dismiss(id, &params, updater).await,
+        "updater.setAutoCheck" => set_auto_check(id, &params, updater).await,
         "updater.clearComplete" => match updater.clear_update_complete() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_updater_error(id, &err),
@@ -2548,7 +2550,7 @@ async fn handle_tray_click(
                 let _ = updater.open_download_url();
             }
             "readyToRestart" => {
-                let _ = updater.install_and_restart(false);
+                let _ = updater.install_and_restart(false).await;
             }
             _ => {
                 let updater_clone = updater.clone();
@@ -2580,6 +2582,13 @@ async fn handle_tray_click(
     }
 }
 
+fn updater_response(id: Value, result: Result<UpdaterSnapshot, UpdaterError>) -> RpcResponse {
+    match result {
+        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+        Err(err) => rpc_updater_error(id, &err),
+    }
+}
+
 fn handle_updater_check(
     id: Value,
     params: &Value,
@@ -2594,10 +2603,7 @@ fn handle_updater_check(
     drop(tracker.spawn(async move {
         let _ = updater_clone.run_check(manual).await;
     }));
-    match updater.snapshot() {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
-        Err(err) => rpc_updater_error(id, &err),
-    }
+    updater_response(id, updater.snapshot())
 }
 
 fn handle_updater_download(
@@ -2609,31 +2615,25 @@ fn handle_updater_download(
     drop(tracker.spawn(async move {
         let _ = updater_clone.run_download().await;
     }));
-    match updater.snapshot() {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
-        Err(err) => rpc_updater_error(id, &err),
-    }
+    updater_response(id, updater.snapshot())
 }
 
-fn handle_updater_install(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
+async fn handle_updater_install(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
     let silent = params
         .get("silent")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    match updater.install_and_restart(silent) {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
-        Err(err) => rpc_updater_error(id, &err),
-    }
+    updater_response(id, updater.install_and_restart(silent).await)
 }
 
-fn handle_updater_dismiss(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
+async fn handle_updater_dismiss(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
     let result = if let Some(version_value) = params.get("version") {
         let Some(version) = version_value.as_str() else {
             return rpc_updater_error(id, &UpdaterError::InvalidVersion);
         };
-        updater.dismiss_version(version)
+        updater.dismiss_version(version).await
     } else {
-        updater.dismiss_update_prompt()
+        updater.dismiss_update_prompt().await
     };
     match result {
         Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
@@ -2641,11 +2641,11 @@ fn handle_updater_dismiss(id: Value, params: &Value, updater: &UpdaterStore) -> 
     }
 }
 
-fn handle_updater_set_auto_check(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
+async fn set_auto_check(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
     let Some(enabled) = params.get("enabled").and_then(Value::as_bool) else {
         return rpc_updater_error(id, &UpdaterError::InvalidSetting);
     };
-    match updater.set_auto_check_preference(enabled) {
+    match updater.set_auto_check_preference(enabled).await {
         Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
         Err(err) => rpc_updater_error(id, &err),
     }

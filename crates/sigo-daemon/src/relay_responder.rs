@@ -1,36 +1,30 @@
 //! Relay v2 Noise NK + mux responder and `/api/channel/local` loopback channel handler (ADR-0072).
 //!
-//! All `aws-lc-rs` crypto operations live in this module and are invoked lazily only when a
+//! The responder loads channel keys lazily only when a
 //! Computer is linked and serving Relay tunnels — never on local daemon startup or `hello`.
 
-use sigo_types::secret::SecretKey32;
 use std::fmt::Write as _;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use prost::Message as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
-use sigo_channel::crypto::{AwsLcCryptoProvider, CryptoProvider};
-use sigo_channel::error::{HandshakeError, MuxError};
+use sigo_channel::error::MuxError;
 use sigo_channel::handshake::{
     DeviceAdmission, KeySelection, PeerAdmission, ResponderConfig, ResponderKeySelector,
-    StaticEnvironmentKey,
 };
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions};
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_protocol::terminals::v1::{InboxCursor, StreamInboxRequest, inbox_service};
 use sigo_rpc::decode_open_header;
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
-use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner, random_token_b64u};
+use sigo_service_client::signing::{EnvironmentSigner, random_token_b64u};
 use sigo_types::BoxFuture;
 use sigo_types::id::DeviceId;
 use sigo_types::sync::MutexExt;
@@ -57,20 +51,6 @@ const P256_SPKI_HEADER: [u8; 26] = [
     0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
 ];
 
-/// Loaded static P-256 channel key pair and its Environment-signed certificate.
-#[derive(Debug, Clone)]
-pub(crate) struct EnvironmentChannelKey {
-    pub static_key: StaticEnvironmentKey,
-    pub certificate: ChannelKeyCertificate,
-}
-
-/// Active current (and optional previous) certified channel keys for Noise NK responder termination.
-#[derive(Debug, Clone)]
-pub(crate) struct ChannelKeySet {
-    pub current: EnvironmentChannelKey,
-    pub previous: Option<EnvironmentChannelKey>,
-}
-
 /// Computes the canonical 64-char hex device fingerprint matching TS `identifyChannelDevice`
 /// (`SHA-256(SPKI_DER(point))`).
 pub(crate) fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
@@ -83,165 +63,6 @@ pub(crate) fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     hex
-}
-
-/// Why this Computer's channel keys could not be loaded or rotated.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum ChannelKeyError {
-    #[error(transparent)]
-    Store(#[from] EnvironmentStoreError),
-
-    /// The stored private key is not a P-256 PKCS#8 document.
-    #[error("{0}")]
-    Pkcs8(&'static str),
-
-    #[error("invalid channel key base64url: {0}")]
-    PublicKeyEncoding(#[source] base64::DecodeError),
-
-    #[error("channel public key must be 65 bytes")]
-    PublicKeyLength,
-
-    #[error("failed to derive channel public key: {0}")]
-    DerivePublicKey(#[source] HandshakeError),
-
-    #[error("channel private scalar does not match certificate public key")]
-    KeyMismatch,
-}
-
-/// Extracts the 32-byte big-endian P-256 private scalar from RFC 5958 PKCS#8 DER
-/// (compatible with both `aws-lc-rs` and Node WebCrypto PKCS#8 exports).
-pub(crate) fn extract_p256_scalar_from_pkcs8(
-    pkcs8_der: &[u8],
-) -> Result<SecretKey32, ChannelKeyError> {
-    let (tag, outer, rest) = read_der_tlv(pkcs8_der)?;
-    if tag != 0x30 || !rest.is_empty() {
-        return Err(ChannelKeyError::Pkcs8(
-            "PKCS#8 outer structure must be a DER SEQUENCE",
-        ));
-    }
-    // version INTEGER (0)
-    let (v_tag, _v_val, after_ver) = read_der_tlv(outer)?;
-    if v_tag != 0x02 {
-        return Err(ChannelKeyError::Pkcs8("PKCS#8 missing version INTEGER"));
-    }
-    // privateKeyAlgorithm SEQUENCE
-    let (alg_tag, _alg_val, after_alg) = read_der_tlv(after_ver)?;
-    if alg_tag != 0x30 {
-        return Err(ChannelKeyError::Pkcs8(
-            "PKCS#8 missing AlgorithmIdentifier SEQUENCE",
-        ));
-    }
-    // privateKey OCTET STRING (wrapping RFC 5915 ECPrivateKey SEQUENCE)
-    let (pk_tag, pk_val, _trailing) = read_der_tlv(after_alg)?;
-    if pk_tag != 0x04 {
-        return Err(ChannelKeyError::Pkcs8(
-            "PKCS#8 missing privateKey OCTET STRING",
-        ));
-    }
-    let (ec_tag, ec_inner, _) = read_der_tlv(pk_val)?;
-    if ec_tag != 0x30 {
-        return Err(ChannelKeyError::Pkcs8(
-            "ECPrivateKey must be a DER SEQUENCE",
-        ));
-    }
-    // ECPrivateKey.version INTEGER (1)
-    let (ec_ver_tag, _ec_ver, after_ec_ver) = read_der_tlv(ec_inner)?;
-    if ec_ver_tag != 0x02 {
-        return Err(ChannelKeyError::Pkcs8(
-            "ECPrivateKey missing version INTEGER",
-        ));
-    }
-    // ECPrivateKey.privateKey OCTET STRING (up to 32 bytes, left-padded if leading zero stripped)
-    let (scalar_tag, scalar_bytes, _) = read_der_tlv(after_ec_ver)?;
-    if scalar_tag != 0x04 || scalar_bytes.is_empty() || scalar_bytes.len() > 32 {
-        return Err(ChannelKeyError::Pkcs8(
-            "ECPrivateKey scalar must be a 1..=32-byte OCTET STRING",
-        ));
-    }
-    SecretKey32::try_init(|scalar| {
-        // Left-pad: the checks above bound `scalar_bytes` to 1..=32 bytes.
-        let start = scalar.len().saturating_sub(scalar_bytes.len());
-        for (slot, &byte) in scalar.iter_mut().skip(start).zip(scalar_bytes) {
-            *slot = byte;
-        }
-        Ok(())
-    })
-}
-
-fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), ChannelKeyError> {
-    let (&tag, rest) = input
-        .split_first()
-        .ok_or(ChannelKeyError::Pkcs8("truncated DER tag"))?;
-    let (&first_len, rest) = rest
-        .split_first()
-        .ok_or(ChannelKeyError::Pkcs8("truncated DER length"))?;
-    let (len, rest) = if first_len < 0x80 {
-        (usize::from(first_len), rest)
-    } else {
-        let num_bytes = usize::from(first_len & 0x7f);
-        let unsupported = ChannelKeyError::Pkcs8("unsupported DER length encoding");
-        if num_bytes == 0 || num_bytes > 4 {
-            return Err(unsupported);
-        }
-        let (len_bytes, rest) = rest.split_at_checked(num_bytes).ok_or(unsupported)?;
-        let mut len = 0usize;
-        for &b in len_bytes {
-            len = (len << 8) | usize::from(b);
-        }
-        (len, rest)
-    };
-    let (value, rest) = rest
-        .split_at_checked(len)
-        .ok_or(ChannelKeyError::Pkcs8("truncated DER value"))?;
-    Ok((tag, value, rest))
-}
-
-fn restore_channel_key(
-    environment_id: &str,
-    secret_pkcs8: &[u8],
-    certificate: ChannelKeyCertificate,
-) -> Result<EnvironmentChannelKey, ChannelKeyError> {
-    let decoded = URL_SAFE_NO_PAD
-        .decode(&certificate.public_key)
-        .map_err(ChannelKeyError::PublicKeyEncoding)?;
-    let public_key: [u8; POINT_SIZE] = decoded
-        .try_into()
-        .map_err(|_| ChannelKeyError::PublicKeyLength)?;
-    let private_scalar = extract_p256_scalar_from_pkcs8(secret_pkcs8)?;
-    let derived_pub = AwsLcCryptoProvider
-        .public_point_from_scalar(private_scalar.expose_secret())
-        .map_err(ChannelKeyError::DerivePublicKey)?;
-    if derived_pub != public_key {
-        return Err(ChannelKeyError::KeyMismatch);
-    }
-    Ok(EnvironmentChannelKey {
-        static_key: StaticEnvironmentKey {
-            environment_id: environment_id.to_owned(),
-            public_key,
-            private_scalar,
-        },
-        certificate,
-    })
-}
-
-/// Loads (and rotates if missing or expiring within 24 hours) the `[current, previous]`
-/// static channel keys from `environment.sqlite`.
-pub(crate) fn load_or_rotate_channel_keys(
-    state_dir: &Path,
-    environment_id: &str,
-    identity: &EnvironmentSigner,
-) -> Result<ChannelKeySet, ChannelKeyError> {
-    let pair =
-        EnvironmentStore::new(state_dir).load_or_rotate_channel_keys(environment_id, identity)?;
-    let current = restore_channel_key(
-        environment_id,
-        pair.current.secret.expose_secret(),
-        pair.current.certificate,
-    )?;
-    let previous = pair.previous.and_then(|row| {
-        restore_channel_key(environment_id, row.secret.expose_secret(), row.certificate).ok()
-    });
-    Ok(ChannelKeySet { current, previous })
 }
 
 struct RelayCarrierSender {
@@ -384,15 +205,19 @@ pub(crate) async fn accept_relay_channel_with_token(
     session_token: CancellationToken,
 ) {
     let rpc_state = Arc::clone(router.host());
-    let key_set =
-        match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity) {
-            Ok(set) => set,
-            Err(err) => {
-                tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
-                carrier.closer.close("channel key unavailable");
-                return;
-            }
-        };
+    let Ok(key_id) = environment_id.parse() else {
+        carrier.closer.close("invalid environment id");
+        return;
+    };
+    let key_set = match load_or_rotate_channel_keys(&rpc_state.state_dir, &key_id, &identity).await
+    {
+        Ok(set) => set,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
+            carrier.closer.close("channel key unavailable");
+            return;
+        }
+    };
 
     let Ok(current_cert_json) = serde_json::to_vec(&key_set.current.certificate) else {
         carrier.closer.close("channel certificate encode error");
@@ -502,9 +327,11 @@ pub(crate) async fn accept_relay_channel_with_token(
         return;
     };
     let initial_watch = if peer_device.admission == PeerAdmission::Trusted {
-        let watch = rpc_state.access.watch_device(&device_id);
-        let enrollment = rpc_state.access.device_enrollment(&device_id);
-        if let (false, Some(added_at)) = (watch.is_revoked(), enrollment) {
+        let watch = rpc_state.access.watch_device_async(&device_id).await;
+        let enrollment = rpc_state.access.device_enrollment(&device_id).await;
+        if let (Ok(watch), Some(added_at)) = (watch, enrollment)
+            && !watch.is_revoked()
+        {
             Some((watch, added_at))
         } else {
             session_token.cancel();
@@ -528,12 +355,11 @@ pub(crate) async fn accept_relay_channel_with_token(
         commitment,
         initial_watch,
     );
-    relay_ctx.set_session_attachment(
-        rpc_state
-            .explainer_outbox()
-            .and_then(|outbox| outbox.scope())
-            .map(SessionAttachment::new),
-    );
+    let scope = match rpc_state.explainer_outbox() {
+        Some(outbox) => outbox.scope().await,
+        None => None,
+    };
+    relay_ctx.set_session_attachment(scope.map(SessionAttachment::new));
 
     let session_tracker = TaskTracker::new();
     if peer_device.admission == PeerAdmission::Trusted
@@ -833,22 +659,14 @@ mod tests {
         dir
     }
 
-    #[test]
-    fn extracts_p256_scalar_from_pkcs8_and_derives_matching_point() {
-        let signer = EnvironmentSigner::generate().unwrap();
-        let scalar = extract_p256_scalar_from_pkcs8(signer.pkcs8_der().expose_secret()).unwrap();
-        let derived = AwsLcCryptoProvider
-            .public_point_from_scalar(scalar.expose_secret())
-            .unwrap();
-        assert_eq!(derived.as_slice(), signer.public_key_bytes());
-    }
-
     #[tokio::test]
     async fn noise_nk_responder_serves_hello_and_ping_and_rejects_untrusted_privileged_rpcs() {
         let state_dir = temp_state_dir("sigo-relay-resp");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
+            .await
+            .unwrap();
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -882,7 +700,7 @@ mod tests {
         // The recovery command of a damaged store names the state directory.
         fs::write(state_dir.join("bots.sqlite"), b"not a database").unwrap();
         let supervision = SupervisionRegistry::new();
-        crate::daemon::supervise_non_core_stores(&state_dir, &supervision);
+        crate::daemon::supervise_non_core_stores(&state_dir, &supervision).await;
         let access = access_mgr.clone();
         let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),
@@ -1029,7 +847,7 @@ mod tests {
             .unary(
                 device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
                 &RedeemAddDeviceCodeRequest {
-                    code: access.issue_add_device_code().unwrap().code,
+                    code: access.issue_add_device_code().await.unwrap().code,
                     device: None,
                     supports_approval: false,
                 },
@@ -1059,14 +877,16 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-revoke");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
+            .await
+            .unwrap();
         let access = daemon_access(state_dir.clone());
 
         let device = AwsLcDeviceSigner::generate().unwrap();
         let device_id: DeviceId = identify_channel_device(&device.public_key())
             .parse()
             .unwrap();
-        crate::test_support::trust_device(&state_dir, &access, &device_id);
+        crate::test_support::trust_device(&state_dir, &access, &device_id).await;
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -1412,14 +1232,16 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-early-inbox");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
+            .await
+            .unwrap();
         let access = daemon_access(state_dir.clone());
 
         let trusted_device = AwsLcDeviceSigner::generate().unwrap();
         let trusted_id: DeviceId = identify_channel_device(&trusted_device.public_key())
             .parse()
             .unwrap();
-        crate::test_support::trust_device(&state_dir, &access, &trusted_id);
+        crate::test_support::trust_device(&state_dir, &access, &trusted_id).await;
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,

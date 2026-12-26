@@ -1,6 +1,6 @@
-use std::cell::RefCell;
 use std::error::Error as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Mutex;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ const CAPTURE_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Default)]
 pub struct PublicHttpSource {
-    current: RefCell<Option<String>>,
+    current: Mutex<Option<String>>,
 }
 
 impl PublicHttpSource {
@@ -35,7 +35,9 @@ pub async fn capture_public(html: &str) -> Result<String, CaptureError> {
             Err(CaptureError::Offline {
                 resource: source
                     .current
-                    .take()
+                    .into_inner()
+                    .ok()
+                    .flatten()
                     .unwrap_or_else(|| "linked assets".into()),
             })
         })
@@ -45,7 +47,9 @@ impl ResourceSource for PublicHttpSource {
     async fn fetch(&self, url: Url) -> Result<Resource, CaptureError> {
         let mut target = url;
         for hop in 0..=MAX_REDIRECTS {
-            *self.current.borrow_mut() = Some(resource_name(target.as_str()));
+            if let Ok(mut current) = self.current.lock() {
+                *current = Some(resource_name(target.as_str()));
+            }
             let response = tokio::time::timeout(FETCH_TIMEOUT, request(&target))
                 .await
                 .map_err(|_| offline(&target))??;

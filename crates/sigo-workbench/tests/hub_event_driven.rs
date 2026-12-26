@@ -1,6 +1,7 @@
 //! Event-driven Environment projection supervisor: no periodic core rescans while waiting for
 //! a local `herdr-core` socket, and immediate rescan on filesystem change or selection update.
 
+use sigo_types::BoxFuture;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -69,14 +70,16 @@ impl CoreStatePort for RootsCoreState {
 struct TestScope;
 
 impl EnvironmentScopePort for TestScope {
-    fn local_environment(&self) -> LocalEnvironment {
-        LocalEnvironment {
-            id: "env-test".to_owned(),
-            name: "test-env".to_owned(),
-        }
+    fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
+        Box::pin(async move {
+            LocalEnvironment {
+                id: "env-test".to_owned(),
+                name: "test-env".to_owned(),
+            }
+        })
     }
-    fn environment_id(&self) -> String {
-        "env-test".to_owned()
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { "env-test".to_owned() })
     }
 }
 

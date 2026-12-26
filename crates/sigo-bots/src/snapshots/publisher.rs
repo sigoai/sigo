@@ -135,7 +135,7 @@ pub fn split_conversation_archive_pages(
 
 async fn read_linked_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
     EnvironmentStore::new(state_dir)
-        .read_linked_signer_async()
+        .read_linked_signer()
         .await
         .ok()
         .flatten()

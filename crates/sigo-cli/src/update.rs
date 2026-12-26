@@ -18,14 +18,13 @@ use sigo_host_core::{
     daemon_registration, default_platform_verifier, install_bundled_runtime, install_command_shim,
     install_verified_archive_release, installed_runtime_version, installed_state_dir,
     noop_platform_verifier, run_internal_runtime_cutover as execute_internal_cutover,
-    spawn_detached_runtime_cutover, stage_and_rehearse_verified_archive,
-    unregister_legacy_ts_services,
+    spawn_detached_runtime_cutover, stage_downloaded_archive, unregister_legacy_ts_services,
 };
 use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
-use sigo_store::read_instance_holder;
+use sigo_store::read_instance_holder_async;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use url::Url;
 use uuid::Uuid;
@@ -172,7 +171,7 @@ pub enum SignedUpdateError {
     #[error("Failed syncing downloaded release archive: {0}")]
     ArchiveSync(std::io::Error),
     #[error("Remote update staging task panicked: {0}")]
-    StagingTask(tokio::task::JoinError),
+    StagingTask(std::io::Error),
     #[error("Could not locate the running Sigo executable: {0}")]
     CurrentExecutable(std::io::Error),
     #[error(transparent)]
@@ -437,29 +436,17 @@ pub async fn trigger_remote_signed_update(
         default_platform_verifier()
     };
 
-    let stage_home = home.clone();
-    let stage_state_dir = state_dir.clone();
-    let stage_version = manifest.version.clone();
-    let stage_archive = temp_archive.clone();
-    let stage_artifact = artifact.clone();
-    let staged_res = tokio::task::spawn_blocking(move || {
-        let res = stage_and_rehearse_verified_archive(
-            &stage_home,
-            &stage_state_dir,
-            &stage_version,
-            minimum,
-            &stage_archive,
-            &stage_artifact,
-            &verifier,
-            None,
-        );
-        let _ = fs::remove_file(&stage_archive);
-        res
-    })
+    let staged = stage_downloaded_archive(
+        home,
+        state_dir.clone(),
+        manifest.version.clone(),
+        minimum,
+        temp_archive,
+        artifact.clone(),
+        verifier,
+    )
     .await
-    .map_err(SignedUpdateError::StagingTask)?;
-
-    let staged = staged_res?;
+    .map_err(SignedUpdateError::StagingTask)??;
     let running_older = match (
         SemVer::parse(&cfg.version).ok(),
         SemVer::parse(&staged.version).ok(),
@@ -779,7 +766,7 @@ pub async fn maybe_update_older_local_daemon_if_running(
     let Ok(cli_ver) = SemVer::parse(&cfg.version) else {
         return Ok(false);
     };
-    let Some(holder) = read_instance_holder(state_dir, false).ok().flatten() else {
+    let Some(holder) = read_instance_holder_async(state_dir).await.ok().flatten() else {
         return Ok(false);
     };
     if holder.host != "cli" {
