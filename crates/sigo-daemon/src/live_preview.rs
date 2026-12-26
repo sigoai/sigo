@@ -42,7 +42,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::runtime_supervisor::RuntimeSupervisor;
-use sigo_access::{AccessManager, DeviceTrust, SessionCaller};
+use sigo_access::{AccessManager, SessionCaller};
 
 /// Relay control-frame prefix for incoming Remote Live Preview requests (matches `@sigo/cloud-environments/contract`).
 pub(crate) const RELAY_PREVIEW_REQUEST: &str = "preview:req ";
@@ -326,22 +326,23 @@ impl LivePreviewBroker {
 
     /// Whether the owner of a grant or session may still use it. `None` is this computer. An
     /// untrusted device loses all its grants and sessions.
-    fn owner_is_trusted(&self, device_id: Option<&str>) -> bool {
+    async fn owner_is_trusted(&self, device_id: Option<&str>) -> bool {
         let (Some(device_id), Some(access)) = (device_id, &self.access) else {
             return true;
         };
-        let trusted = sigo_types::id::DeviceId::try_from(device_id.to_owned())
-            .is_ok_and(|id| access.check_device_trust(&id) == DeviceTrust::Trusted);
-        if !trusted {
-            self.revoke_device(device_id);
+        if let Ok(id) = device_id.parse()
+            && access.is_trusted_async(&id).await
+        {
+            return true;
         }
-        trusted
+        self.revoke_device(device_id);
+        false
     }
 
     /// Extends the caller's session by a full session lifetime and returns its new expiry.
     /// `None` when `caller_device_id` has no such live session.
-    pub(crate) fn renew(&self, session_id: &str, caller_device_id: Option<&str>) -> Option<i64> {
-        if !self.owner_is_trusted(caller_device_id) {
+    async fn renew(&self, session_id: &str, caller_device_id: Option<&str>) -> Option<i64> {
+        if !self.owner_is_trusted(caller_device_id).await {
             return None;
         }
         let now = self.clock.now().0;
@@ -419,7 +420,7 @@ impl LivePreviewBroker {
             if method != "GET" {
                 return json_error_outcome(405, "method_not_allowed", &[("Allow", "GET")]);
             }
-            return self.process_redeem(query_with_q);
+            return self.process_redeem(query_with_q).await;
         }
 
         if let Some(rest) = path_only.strip_prefix(PROXY_PATH_PREFIX) {
@@ -427,7 +428,7 @@ impl LivePreviewBroker {
                 Some(idx) => (&rest[..idx], &rest[idx..]),
                 None => (rest, "/"),
             };
-            let Some(target) = self.authorize(session_id, cookie) else {
+            let Some(target) = self.authorize(session_id, cookie).await else {
                 return json_error_outcome(401, "preview_auth_required", &[]);
             };
             if method != "GET" && method != "HEAD" {
@@ -441,14 +442,14 @@ impl LivePreviewBroker {
         json_error_outcome(404, "not_found", &[])
     }
 
-    fn process_redeem(&self, query_with_q: &str) -> PreviewOutcome {
+    async fn process_redeem(&self, query_with_q: &str) -> PreviewOutcome {
         let Some(grant_token) = extract_query_param(query_with_q, "grant") else {
             return json_error_outcome(403, "preview_grant_invalid", &[]);
         };
         if grant_token.len() < 16 || grant_token.len() > 512 {
             return json_error_outcome(403, "preview_grant_invalid", &[]);
         }
-        let Some(redeemed) = self.redeem(&grant_token) else {
+        let Some(redeemed) = self.redeem(&grant_token).await else {
             return json_error_outcome(403, "preview_grant_invalid", &[]);
         };
 
@@ -475,7 +476,7 @@ impl LivePreviewBroker {
         }
     }
 
-    fn redeem(&self, grant_token: &str) -> Option<RedeemedPreviewSession> {
+    async fn redeem(&self, grant_token: &str) -> Option<RedeemedPreviewSession> {
         let now = self.clock.now().0;
         let digest_key = sha256_hex(grant_token.as_bytes());
         let record = {
@@ -487,7 +488,7 @@ impl LivePreviewBroker {
         if record.expires_at <= now {
             return None;
         }
-        if !self.owner_is_trusted(record.device_id.as_deref()) {
+        if !self.owner_is_trusted(record.device_id.as_deref()).await {
             return None;
         }
 
@@ -520,7 +521,7 @@ impl LivePreviewBroker {
         })
     }
 
-    fn authorize(
+    async fn authorize(
         &self,
         session_id: &str,
         cookie_header: Option<&str>,
@@ -538,7 +539,7 @@ impl LivePreviewBroker {
             self.state.lock_unpoisoned().sessions.remove(session_id);
             return None;
         }
-        if !self.owner_is_trusted(session.device_id.as_deref()) {
+        if !self.owner_is_trusted(session.device_id.as_deref()).await {
             return None;
         }
 
@@ -628,20 +629,21 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
         })
     }
 
-    fn renew_live_preview(
+    async fn renew_live_preview(
         &self,
         caller: WorkbenchCtx,
         request: RenewLivePreviewRequest,
-    ) -> impl Future<Output = Result<RenewLivePreviewResponse, Trailer>> + Send {
+    ) -> Result<RenewLivePreviewResponse, Trailer> {
         let expires_at = self
             .state
             .runtime
             .live_preview()
-            .renew(&request.session_id, caller_device_id(&caller).as_deref());
-        std::future::ready(Ok(RenewLivePreviewResponse {
+            .renew(&request.session_id, caller_device_id(&caller).as_deref())
+            .await;
+        Ok(RenewLivePreviewResponse {
             renewed: expires_at.is_some(),
             expires_at: expires_at.unwrap_or_default(),
-        }))
+        })
     }
 
     fn end_live_preview(
@@ -1008,7 +1010,7 @@ async fn proxy_loopback_http_inner(
         {
             content_length = Some(parsed_len);
         }
-        if is_stripped_upstream_header(&lower) {
+        if STRIPPED_UPSTREAM_HEADERS.contains(&lower.as_str()) {
             continue;
         }
         headers.insert(key.to_owned(), value.to_owned());
@@ -1170,10 +1172,6 @@ async fn read_chunked_body(
 }
 
 // ---- HTTP Formatting & Security Utilities ----
-
-fn is_stripped_upstream_header(lower_name: &str) -> bool {
-    STRIPPED_UPSTREAM_HEADERS.contains(&lower_name)
-}
 
 pub(crate) fn json_error_outcome(
     status: u16,
@@ -1646,14 +1644,14 @@ mod tests {
 
         clock.set(UnixMs(1_000_000 + 14 * MINUTE_MS));
         assert_eq!(
-            broker.renew(&renewed.id, None),
+            broker.renew(&renewed.id, None).await,
             Some(1_000_000 + 29 * MINUTE_MS)
         );
 
         clock.set(UnixMs(1_000_000 + 28 * MINUTE_MS));
         assert_eq!(page_status(&broker, &renewed).await, 200);
         assert_eq!(page_status(&broker, &left).await, 401);
-        assert_eq!(broker.renew(&left.id, None), None);
+        assert_eq!(broker.renew(&left.id, None).await, None);
 
         clock.set(UnixMs(1_000_000 + 29 * MINUTE_MS));
         assert_eq!(page_status(&broker, &renewed).await, 401);
@@ -1668,15 +1666,15 @@ mod tests {
         let local = open_session(&broker, &target_url, None).await;
 
         for (session, stranger) in [(&phone, Some(OTHER)), (&phone, None), (&local, Some(PHONE))] {
-            assert_eq!(broker.renew(&session.id, stranger), None);
+            assert_eq!(broker.renew(&session.id, stranger).await, None);
             broker.end(&session.id, stranger);
             assert_eq!(page_status(&broker, session).await, 200);
         }
-        assert!(broker.renew(&phone.id, Some(PHONE)).is_some());
+        assert!(broker.renew(&phone.id, Some(PHONE)).await.is_some());
 
         broker.end(&phone.id, Some(PHONE));
         assert_eq!(page_status(&broker, &phone).await, 401);
-        assert_eq!(broker.renew(&phone.id, Some(PHONE)), None);
+        assert_eq!(broker.renew(&phone.id, Some(PHONE)).await, None);
         assert_eq!(page_status(&broker, &local).await, 200);
         upstream.abort();
     }
@@ -1695,10 +1693,10 @@ mod tests {
         crate::test_support::trust_device(&state_dir, &access, &phone_id).await;
         let broker = LivePreviewBroker::with_access(access.clone());
         let phone = open_session(&broker, &target_url, Some(PHONE)).await;
-        assert!(broker.renew(&phone.id, Some(PHONE)).is_some());
+        assert!(broker.renew(&phone.id, Some(PHONE)).await.is_some());
 
         access.revoke_device(&phone_id).unwrap();
-        assert_eq!(broker.renew(&phone.id, Some(PHONE)), None);
+        assert_eq!(broker.renew(&phone.id, Some(PHONE)).await, None);
         assert!(!broker.has_active_sessions());
         upstream.abort();
         let _ = std::fs::remove_dir_all(&state_dir);

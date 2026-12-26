@@ -212,15 +212,19 @@ impl InboxPort for Nobody {
         })
     }
 
-    fn typed(&self, _: &TerminalRef, _: &str) {}
+    fn typed<'a>(&'a self, _: &'a TerminalRef, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
 
-    fn answered(&self, _: &TerminalRef, _: u64, _: u64, _: &str) {}
+    fn answered<'a>(&'a self, _: &'a TerminalRef, _: u64, _: u64, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
 }
 
 impl AccessPort for Nobody {
     /// A device that may only watch can still read the list.
-    fn may_type(&self, _: &str) -> bool {
-        false
+    fn may_type<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(std::future::ready(false))
     }
 
     fn device_name<'a>(&'a self, _: &'a str) -> BoxFuture<'a, String> {

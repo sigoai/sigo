@@ -201,7 +201,7 @@ impl InboxService {
         session_id: &str,
         ctx: &RpcContext,
     ) -> Result<ReplyInboxResponse, Trailer> {
-        let holder = self.access.holder(session_id);
+        let holder = self.access.holder(session_id).await;
         let Some(proto_request) = req.request else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
@@ -273,7 +273,7 @@ impl InboxService {
             });
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,
                 codes::SESSION_REQUIRED,
@@ -331,7 +331,7 @@ impl InboxService {
             });
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,
                 codes::SESSION_REQUIRED,
@@ -557,7 +557,7 @@ impl InboxService {
             }
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::SESSION_ENDED,

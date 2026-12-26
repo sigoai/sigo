@@ -82,15 +82,17 @@ pub trait TerminalCorePort: Send + Sync + 'static {
 
 /// Narrow access-authority port for Workbench caller identity and per-device approvals.
 pub trait InboxAccessPort: Send + Sync + 'static {
-    fn holder(&self, session_id: &str) -> HandlerHolder;
-
-    fn is_authorized_workbench(&self, session_id: &str, context: &sigo_rpc::RpcContext) -> bool;
-
-    fn approval_authority(
-        &self,
-        session_id: &str,
-        context: &sigo_rpc::RpcContext,
-    ) -> ApprovalAuthority;
+    fn holder<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, HandlerHolder>;
+    fn is_authorized_workbench<'a>(
+        &'a self,
+        session_id: &'a str,
+        context: &'a sigo_rpc::RpcContext,
+    ) -> BoxFuture<'a, bool>;
+    fn approval_authority<'a>(
+        &'a self,
+        session_id: &'a str,
+        context: &'a sigo_rpc::RpcContext,
+    ) -> BoxFuture<'a, ApprovalAuthority>;
 }
 
 /// Narrow notification hook invoked before a quick reply is sent.

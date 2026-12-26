@@ -215,12 +215,12 @@ impl DaemonDeviceAccessPort {
 }
 
 impl DeviceAccessPort for DaemonDeviceAccessPort {
-    fn trusted_device_ids(&self) -> Vec<DeviceId> {
-        self.access.trusted_device_ids()
+    fn trusted_device_ids(&self) -> BoxFuture<'_, Vec<DeviceId>> {
+        Box::pin(self.access.trusted_device_ids())
     }
 
-    fn is_trusted(&self, device_id: &DeviceId) -> bool {
-        self.access.is_trusted(device_id)
+    fn is_trusted<'a>(&'a self, device_id: &'a DeviceId) -> BoxFuture<'a, bool> {
+        Box::pin(self.access.is_trusted_async(device_id))
     }
 
     fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent> {

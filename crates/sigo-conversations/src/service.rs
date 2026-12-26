@@ -59,8 +59,8 @@ fn forbidden() -> ChatRefusal {
 }
 
 impl Chats {
-    fn may_type(&self, session_id: &str) -> Result<(), ChatRefusal> {
-        if self.access.may_type(session_id) {
+    async fn may_type(&self, session_id: &str) -> Result<(), ChatRefusal> {
+        if self.access.may_type(session_id).await {
             Ok(())
         } else {
             Err(forbidden())
@@ -73,7 +73,7 @@ impl Chats {
         terminal: &TerminalRef,
         request: &ChatServiceSendRequest,
     ) -> Result<(), ChatRefusal> {
-        self.may_type(session_id)?;
+        self.may_type(session_id).await?;
         self.lease(terminal)
             .with(async |session| {
                 session
@@ -86,7 +86,7 @@ impl Chats {
                     .await
             })
             .await?;
-        self.inbox.typed(terminal, session_id);
+        self.inbox.typed(terminal, session_id).await;
         Ok(())
     }
 
@@ -96,7 +96,7 @@ impl Chats {
         terminal: &TerminalRef,
         request: &ChatServiceAnswerRequest,
     ) -> Result<(), ChatRefusal> {
-        self.may_type(session_id)?;
+        self.may_type(session_id).await?;
         let device = self.access.device_name(session_id).await;
         // A Quick reply to the same request waits, and then finds it gone.
         let _answering = self.inbox.answering(terminal, session_id).await;
@@ -109,7 +109,9 @@ impl Chats {
             })
             .await?;
         let since = u64::try_from(ended.since).unwrap_or(0);
-        self.inbox.answered(terminal, ended.turn, since, session_id);
+        self.inbox
+            .answered(terminal, ended.turn, since, session_id)
+            .await;
         Ok(())
     }
 }
@@ -192,7 +194,7 @@ where
             // shortcut: a device whose access changes is told with the next change; watch the grants once they can be
             // changed while a device is connected.
             if let Some(now) = now
-                && let Some(update) = client.next(&now, self.access.may_type(&session_id))
+                && let Some(update) = client.next(&now, self.access.may_type(&session_id).await)
             {
                 responses
                     .send(&ChatServiceWatchResponse {
@@ -264,7 +266,7 @@ where
         run_to_completion(async move {
             let lease = chats.lease(&terminal(request.terminal)?);
             // Some agents only show them after a command was typed.
-            let read = match chats.may_type(&session_id) {
+            let read = match chats.may_type(&session_id).await {
                 Ok(()) => {
                     lease
                         .with(async |session| session.read_choices(&request.setting).await)
@@ -309,7 +311,7 @@ where
         request: ChatServicePutImageRequest,
     ) -> Result<ChatServicePutImageResponse, Trailer> {
         let terminal = terminal(request.terminal)?;
-        let saved = if let Err(refusal) = self.may_type(&caller.session_id()) {
+        let saved = if let Err(refusal) = self.may_type(&caller.session_id()).await {
             Err(refusal)
         } else if valid_terminal_image(&request.data, &request.media_type) {
             self.host
@@ -367,7 +369,7 @@ where
         };
         let (chats, session_id) = (self.clone(), caller.session_id());
         run_to_completion(async move {
-            let pressed = match chats.may_type(&session_id) {
+            let pressed = match chats.may_type(&session_id).await {
                 Ok(()) => {
                     chats
                         .lease(&terminal)
@@ -377,7 +379,7 @@ where
                 Err(refusal) => Err(refusal),
             };
             if pressed.is_ok() {
-                chats.inbox.typed(&terminal, &session_id);
+                chats.inbox.typed(&terminal, &session_id).await;
             }
             Ok(ChatServicePressResponse {
                 refusal: pressed.err(),
@@ -394,7 +396,7 @@ where
         let terminal = terminal(request.terminal)?;
         let (chats, session_id) = (self.clone(), caller.session_id());
         run_to_completion(async move {
-            let stopped = match chats.may_type(&session_id) {
+            let stopped = match chats.may_type(&session_id).await {
                 Ok(()) => {
                     chats
                         .lease(&terminal)
@@ -418,7 +420,7 @@ where
         let terminal = terminal(request.terminal)?;
         let (chats, session_id) = (self.clone(), caller.session_id());
         run_to_completion(async move {
-            let set = match chats.may_type(&session_id) {
+            let set = match chats.may_type(&session_id).await {
                 Ok(()) => {
                     chats
                         .lease(&terminal)

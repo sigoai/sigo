@@ -32,7 +32,7 @@ impl NotificationsManager {
         let mgr = self.clone();
         self.inner.config.tasks.spawn(async move {
             mgr.inner.store.reset_pending_to_unknown();
-            let trusted = mgr.trusted_devices();
+            let trusted = mgr.trusted_devices().await;
             mgr.inner.store.prune_untrusted(&trusted);
             if let Some((projected, origin)) = mgr.inner.inbox.current_with_origin() {
                 mgr.sync_projection_baseline(&projected, origin);
@@ -129,7 +129,7 @@ impl NotificationsManager {
         if !self.inner.store.db_exists() {
             return false;
         }
-        let trusted: HashSet<String> = self.trusted_devices();
+        let trusted: HashSet<String> = self.trusted_devices().await;
         self.inner.store.prune_untrusted(&trusted);
         self.inner.transport.sync_gateway(&trusted).await;
         self.inner.transport.sync_credentials(&trusted).await;
