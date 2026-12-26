@@ -8,6 +8,7 @@ import { createRoot, type TestInstance } from "test-renderer";
 import { expect, it, vi } from "vitest";
 
 import { noLocalTasks } from "../test/no-local-tasks.ts";
+import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 
 vi.mock("react-native", async () => {
@@ -26,6 +27,7 @@ vi.mock("react-native", async () => {
       ),
     Image: "Image",
     Pressable: "Pressable",
+    ScrollView: "ScrollView",
     StyleSheet: { hairlineWidth: 0.5 },
     Text: "Text",
     TextInput: "TextInput",
@@ -99,6 +101,50 @@ const failure: LocalTask = {
   ],
   revisions: [],
   openDecisions: [{ kind: "failure", attemptId: "a1" }],
+};
+
+const question: LocalTask["agentRequests"][number] = {
+  id: "q1",
+  attemptId: "a1",
+  kind: "question",
+  state: "waits_for_owner",
+  about: "",
+  command: "",
+  files: [],
+  questions: [
+    {
+      text: "Which color?",
+      several: false,
+      options: [
+        { label: "Red", description: "" },
+        { label: "Blue", description: "" },
+      ],
+      ownWords: true,
+    },
+    {
+      text: "Which sizes?",
+      several: true,
+      options: [
+        { label: "S", description: "" },
+        { label: "M", description: "" },
+      ],
+      ownWords: false,
+    },
+  ],
+  canApprove: false,
+  answeredByBot: false,
+  answer: "",
+  correction: "",
+  correctionWaiting: false,
+  askedAt: 2000,
+  cut: false,
+};
+const asking: LocalTask = {
+  ...review,
+  attempts: [{ ...attempt, state: "running" }],
+  revisions: [],
+  openDecisions: [{ kind: "question", requestId: "q1" }],
+  agentRequests: [question],
 };
 
 function textOf(node: TestInstance): string {
@@ -242,5 +288,64 @@ it("shows why work failed and starts it again", async () => {
   await card.press("Try again");
   expect(card.sent).toMatchObject([
     { method: "AnswerTaskFailure", taskId: "t1", attemptId: "a1", restart: true },
+  ]);
+});
+
+/** A new card takes no tap at first, so a tap meant for what was there before is lost. */
+const shownLongEnough = () => act(() => new Promise((done) => setTimeout(done, NEW_CARD_MS + 20)));
+
+it("asks the questions of an agent one by one and sends the answers together", async () => {
+  const card = showCards([asking]);
+  expect(card.text()).toContain("Question 1 of 2");
+  expect(card.button("Red").props.disabled).toBe(true);
+  await shownLongEnough();
+  await card.press("Red");
+  expect(card.text()).toContain("Question 2 of 2");
+  await shownLongEnough();
+  await card.press("M");
+  expect(card.sent).toEqual([]);
+  await card.press("Send 1");
+  expect(card.sent).toMatchObject([
+    {
+      method: "AnswerAgentRequest",
+      requestId: "q1",
+      answers: [{ options: [0] }, { options: [1] }],
+    },
+  ]);
+});
+
+it("shows what a Guardrail stopped and approves it for this one time", async () => {
+  const card = showCards([
+    {
+      ...asking,
+      openDecisions: [{ kind: "guardrail", requestId: "q1" }],
+      agentRequests: [
+        {
+          ...question,
+          kind: "permission",
+          command: "git push origin main",
+          guardrail: "Merge to main",
+          canApprove: true,
+        },
+      ],
+    },
+  ]);
+  expect(card.text()).toContain("git push origin main");
+  expect(card.text()).toContain("Merge to main: always asks you first.");
+  await card.press("Approve");
+  expect(card.sent).toMatchObject([
+    { method: "DecideAgentGuardrail", requestId: "q1", approve: true },
+  ]);
+});
+
+it("corrects an answer of the Bot", async () => {
+  const answered = { ...question, state: "answered", answeredByBot: true, answer: "Red" } as const;
+  const card = showCards([{ ...asking, openDecisions: [], agentRequests: [answered] }]);
+  expect(card.text()).toContain("Iris answered: Red");
+  await card.press("Correct the answer to: Which color?");
+  card.write("Use blue.");
+  await card.press("Send");
+  expect(card.sent).toMatchObject([
+    { method: "CorrectAgentAnswer", requestId: "q1", text: "Use blue." },
   ]);
 });

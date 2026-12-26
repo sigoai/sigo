@@ -2,8 +2,11 @@ import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 
 import {
   acceptDelivery,
+  answerAgentRequest,
   answerTaskFailure,
   cancelLocalTask,
+  correctAgentAnswer,
+  decideAgentGuardrail,
   discardKeptWorktree,
   openFollowUpTask,
   requestDeliveryChanges,
@@ -11,6 +14,8 @@ import {
 import {
   computerSubject,
   followUpTask,
+  type AgentRequestReply,
+  type CorrectAnswer,
   type FailureAnswer,
   type KeptWorktree,
   type LeftoverAnswer,
@@ -30,6 +35,8 @@ export type DecideLocalTask = { readonly task: LocalTask } & (
       readonly answer: Extract<FailureAnswer, { kind: "restart" | "tell" | "cancel_task" }>;
     }
   | { readonly on: "leftover"; readonly kept: KeptWorktree; readonly answer: LeftoverAnswer }
+  | { readonly on: "request"; readonly requestId: string; readonly answer: AgentRequestReply }
+  | { readonly on: "answers"; readonly answer: CorrectAnswer }
 );
 
 export function sendDecision(
@@ -69,6 +76,20 @@ export function sendDecision(
         );
       if (discardToken === undefined) throw new Error("Sigo cannot discard this Worktree");
       return discardKeptWorktree(rpc, { taskId: task.taskId, attemptId, discardToken }, signal);
+    }
+    case "request": {
+      const { answer, requestId } = decision;
+      return answer.kind === "answer"
+        ? answerAgentRequest(rpc, { ...task, requestId, answers: answer.answers }, signal)
+        : decideAgentGuardrail(
+            rpc,
+            { ...task, requestId, approve: answer.kind === "approve" },
+            signal,
+          );
+    }
+    case "answers": {
+      const { requestId, text } = decision.answer;
+      return correctAgentAnswer(rpc, { ...task, requestId, text }, signal);
     }
   }
 }

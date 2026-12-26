@@ -48,12 +48,13 @@ export function CardSurface({
 /** Who asks when that is not already on the screen, what it is, and since when. */
 export function CardHeader({
   place,
-  failed = false,
+  mark,
   what,
   waiting,
 }: {
   readonly place: DecisionCardPlace;
-  readonly failed?: boolean;
+  /** A word in color before the rest. */
+  readonly mark?: "failed" | "guardrail" | undefined;
   readonly what: string | undefined;
   readonly waiting: string;
 }) {
@@ -65,7 +66,10 @@ export function CardHeader({
           <Text className="text-body font-semibold text-fg">{place.bot.name}</Text>
         </>
       )}
-      {failed && <Text className="text-label font-semibold text-danger">Failed</Text>}
+      {mark === "failed" && <Text className="text-label font-semibold text-danger">Failed</Text>}
+      {mark === "guardrail" && (
+        <Text className="text-label font-semibold text-status-attention">Guardrail</Text>
+      )}
       <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
         {what}
       </Text>

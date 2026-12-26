@@ -326,14 +326,18 @@ export {
   OPEN_BOT_CONVERSATION_COMMAND,
 } from "./contract/palette-items.ts";
 
+export * from "./contract/agent-request-view.ts";
 export * from "./contract/answering-view.ts";
 export * from "./contract/failed-question-view.ts";
 export * from "./contract/review-view.ts";
 export {
+  agentRequestView,
+  delegatedAnswerView,
   failedQuestionView,
   followUpTask,
   holdsResult,
   isOpenFailure,
+  isOpenRequest,
   leftoverView,
   reviewView,
   type CardOnScreen,

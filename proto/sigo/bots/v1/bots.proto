@@ -396,6 +396,10 @@ enum LocalTaskWait {
   LOCAL_TASK_WAIT_FAILURE = 2;
   // The Task is done, but its Worktree holds more than the accepted result.
   LOCAL_TASK_WAIT_KEPT_WORKTREE = 3;
+  // An agent asks something that its Bot did not answer.
+  LOCAL_TASK_WAIT_QUESTION = 4;
+  // A guardrail stopped an agent.
+  LOCAL_TASK_WAIT_GUARDRAIL = 5;
 }
 
 message StreamBotsResponse {
@@ -935,7 +939,8 @@ message AttemptRequest {
   repeated AgentRequestQuestion questions = 8;
   // The label of the Guardrail that stopped it. Only the owner decides it.
   optional string guardrail = 9;
-  // Whether `DecideAgentGuardrail` can approve it. Sigo then knows an option for this one time.
+  // Whether `DecideAgentGuardrail` can approve it. Sigo then knows an option for this one time, and
+  // everything that would be allowed is in this message.
   bool can_approve = 10;
   // The Bot gave the answer: a Delegated answer.
   bool answered_by_bot = 11;
@@ -946,6 +951,9 @@ message AttemptRequest {
   bool correction_waiting = 14;
   int64 asked_at = 15 [jstype = JS_NUMBER];
   optional int64 answered_at = 16 [jstype = JS_NUMBER];
+  // Something is too long and left out here. Only the terminal shows all of it, so it is answered
+  // there.
+  bool cut = 17;
 }
 
 message LocalTask {

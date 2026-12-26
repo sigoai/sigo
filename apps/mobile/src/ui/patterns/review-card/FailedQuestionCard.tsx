@@ -76,7 +76,7 @@ export function FailedQuestionCard({
 
   const card = (
     <CardSurface label={`Question, failed: ${title}`} testID="failed-question-card">
-      <CardHeader place={place} failed what={about} waiting={waiting} />
+      <CardHeader place={place} mark="failed" what={about} waiting={waiting} />
       <CardTitle>{title}</CardTitle>
       <CardText>{canceling?.text ?? words.text}</CardText>
       {!canceling && words.said && (

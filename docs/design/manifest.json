@@ -4944,6 +4944,156 @@
       "status": "not-started"
     },
     {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentQuestion|agentPermission|agentGuardrail",
+        "state": "notSent|offline|resolved|resolvedElsewhere|stale",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentQuestion|agentPermission",
+        "state": "note",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentGuardrail",
+        "state": "longText",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentAnswers",
+        "state": "open|note",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/delegated-answers.tsx#DelegatedAnswers"
+      },
+      "fixture": "gallery:delegated-answers",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentQuestion|agentPermission|agentGuardrail",
+        "state": "notSent|offline|resolved|resolvedElsewhere|stale",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentQuestion|agentPermission",
+        "state": "note",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentGuardrail",
+        "state": "longText",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentAnswers",
+        "state": "open|note",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/DelegatedAnswers.tsx#DelegatedAnswers"
+      },
+      "fixture": "mobile-gallery:DelegatedAnswers",
+      "status": "partial"
+    },
+    {
       "board": "ReviewCard",
       "state": {
         "platform": "desk",

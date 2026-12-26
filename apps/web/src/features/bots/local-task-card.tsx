@@ -8,6 +8,8 @@ import { useReviewDiff } from "@sigo/bots/headless";
 import type { Ref } from "react";
 
 import {
+  AgentRequestCard,
+  DelegatedAnswers,
   FailedQuestionCard,
   LeftoverChangesCard,
   ReviewCard,
@@ -62,6 +64,10 @@ export function LocalTaskCard({
       return (
         <LeftoverChangesCard ref={ref} leftover={card.view} place={place} onAnswer={onAnswer} />
       );
+    case "request":
+      return <AgentRequestCard ref={ref} request={card.view} place={place} onAnswer={onAnswer} />;
+    case "answers":
+      return <DelegatedAnswers answers={card.view} botName={botName} onCorrect={onAnswer} />;
   }
 }
 

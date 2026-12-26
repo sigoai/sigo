@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import type { LocalTaskAnswer, LocalTaskCard, LocalTaskCards } from "./use-local-task-cards.ts";
+import type { LocalTaskAnswer, LocalTaskCard } from "./local-task-cards.ts";
+import type { LocalTaskCards } from "./use-local-task-cards.ts";
 
 export interface OneLocalTask {
   /** Undefined while the Tasks are read, and when nothing is left to decide. */

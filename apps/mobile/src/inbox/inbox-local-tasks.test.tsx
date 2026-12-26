@@ -13,12 +13,15 @@ type Answer = Parameters<ReturnType<typeof useLocalTaskCards>["answer"]>[1];
 const computer = vi.hoisted(() => ({
   settled: new Map<string, "here" | "elsewhere">(),
   sent: [] as unknown[],
+  /** A Guardrail stopped the agent. */
+  stopped: false,
 }));
 
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   return {
     Pressable: "Pressable",
+    ScrollView: "ScrollView",
     StyleSheet: { hairlineWidth: 0.5 },
     Text: "Text",
     TextInput: "TextInput",
@@ -57,6 +60,8 @@ vi.mock("../bots/use-bot-local-tasks.ts", () => ({
     if (offline)
       review = { state: "offline", computer: { kind: "own", name: "Studio" }, readAgo: "4m" };
     if (settled) review = { state: "accepted", when: "now", elsewhere: settled === "elsewhere" };
+    if (computer.stopped)
+      return { loading: false, failed: false, cards: [stoppedCard(task)], answer: vi.fn() };
     return {
       loading: false,
       failed: false,
@@ -86,6 +91,27 @@ vi.mock("../bots/use-bot-local-tasks.ts", () => ({
     };
   },
 }));
+
+function stoppedCard(task: LocalTask) {
+  return {
+    kind: "request",
+    key: `${task.id}:q1`,
+    task,
+    open: true,
+    answeredHere: false,
+    requestId: "q1",
+    view: {
+      taskTitle: task.title,
+      waiting: "2m",
+      guardrail: "Merge to main",
+      about: "",
+      command: "git push origin main",
+      files: [],
+      ask: { kind: "approval", question: "Allow this command?" },
+      state: { state: "open", delivery: { state: "idle" } },
+    },
+  };
+}
 
 function waiting(botId: string, since: number, offline = false): WaitingLocalTask {
   return {
@@ -146,6 +172,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   computer.settled.clear();
   computer.sent.length = 0;
+  computer.stopped = false;
 });
 afterEach(() => void vi.useRealTimers());
 
@@ -202,4 +229,13 @@ it("says that the card in front was answered elsewhere, and leaves the next one 
   expect(deck.text()).toContain("Answered elsewhere");
   await deck.press("nova, Review, Task of nova");
   expect(deck.cards()).toEqual(["Review r1: Task of nova"]);
+});
+
+it("shows that a Guardrail waits, and leads to the conversation to decide it", async () => {
+  computer.stopped = true;
+  const deck = await home([waiting("iris", 1)]);
+  expect(deck.text()).toContain("Allow this command?");
+  await expect(deck.press("Approve")).rejects.toThrow("No button");
+  await deck.press("Review");
+  expect(deck.opened).toHaveBeenCalledWith({ environmentId: "env", botId: "iris" });
 });

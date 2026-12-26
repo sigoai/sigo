@@ -12,64 +12,33 @@ import { useState } from "react";
 import { listLocalTasks, readDeliveryChange } from "../client.ts";
 import {
   eagerDiffPaths,
-  failedQuestionView,
-  holdsResult,
-  isOpenFailure,
-  leftoverView,
   reviewDiffView,
-  reviewView,
-  type CapturedChanges,
   type CardOnScreen,
-  type CoreTerminalRef,
   type DeliveryChange,
-  type FailedQuestionView,
-  type FailureAnswer,
   type FilePatch,
-  type KeptWorktree,
-  type LeftoverAnswer,
-  type LeftoverChangesView,
   type LocalTask,
   type LocalTaskViewContext,
   type ReadDeliveryChangeRequest,
-  type ReviewAnswer,
   type ReviewDiffView,
-  type ReviewView,
-  type TaskAttempt,
   type TaskComputerView,
 } from "../contract.ts";
 import { BotReadOnlyError, botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
 import { answerProblem, sendDecision, type DecideLocalTask } from "./local-task-answers.ts";
-
-/** What a Local Task shows its owner. A settled card is one line in the conversation. */
-export type LocalTaskCard = {
-  readonly key: string;
-  readonly task: LocalTask;
-  /** It waits for its owner. */
-  readonly open: boolean;
-  /** This device settled it. */
-  readonly answeredHere: boolean;
-  /** The terminal of the agent. It may be gone; the terminal list of its core says so. */
-  readonly terminal?: CoreTerminalRef;
-} & (
-  | {
-      readonly kind: "review";
-      readonly view: ReviewView;
-      /** What `View all changes` opens. */
-      readonly changes?: ReviewChangesRef;
-    }
-  | { readonly kind: "failure"; readonly view: FailedQuestionView; readonly attemptId: string }
-  | { readonly kind: "leftover"; readonly view: LeftoverChangesView; readonly kept: KeptWorktree }
-);
-
-/** The files that Sigo captured of one result. */
-export interface ReviewChangesRef {
-  readonly taskId: string;
-  readonly attemptId: string;
-  readonly revision: number;
-  readonly captured: CapturedChanges;
-}
+import {
+  answerKey,
+  decisionOf,
+  openKeys,
+  sameAnswer,
+  seeRequests,
+  taskCards,
+  type LocalTaskAnswer,
+  type LocalTaskCard,
+  type ReadScreen,
+  type ReviewChangesRef,
+  type SeenRequests,
+} from "./local-task-cards.ts";
 
 export interface LocalTaskReach {
   /** The computer answers, so its Tasks are read and followed. */
@@ -91,8 +60,6 @@ export interface LocalTaskCards {
   readonly answer: (card: LocalTaskCard, answer: LocalTaskAnswer) => void;
 }
 
-export type LocalTaskAnswer = ReviewAnswer | FailureAnswer | LeftoverAnswer;
-
 interface SentDecision {
   readonly key: string;
   readonly operationId: string;
@@ -102,16 +69,6 @@ interface SentDecision {
 function isSentDecision(variables: unknown): variables is SentDecision {
   return typeof variables === "object" && variables !== null && "operationId" in variables;
 }
-
-/** `answers` are the ones that this kind of card can send. */
-type ReadScreen = <Answer extends string>(
-  key: string,
-  answers: readonly Answer[],
-) => CardOnScreen<Answer>;
-
-const REVIEW_ANSWERS = ["accept", "request_changes"] as const;
-const FAILURE_ANSWERS = ["restart", "tell", "cancel_task"] as const;
-const LEFTOVER_ANSWERS = ["follow_up", "discard"] as const;
 
 export function localTasksQueryOptions(
   target: BotActionTarget,
@@ -166,13 +123,16 @@ export function useLocalTaskCards(
   });
   const sent = useMutationState({
     filters: { mutationKey: queryKey, exact: true },
-    select: ({ state: { error, status, variables } }) =>
-      isSentDecision(variables) ? { ...variables, error, status } : undefined,
+    select: ({ state: { error, status, submittedAt, variables } }) =>
+      isSentDecision(variables) ? { ...variables, error, status, submittedAt } : undefined,
   });
   const lastSent = (key: string) => sent.findLast((entry) => entry?.key === key);
 
   const tasks = query.data ?? [];
   const [seenOpen, setSeenOpen] = useState<ReadonlySet<string>>(new Set());
+  const [seenRequests, setSeenRequests] = useState<SeenRequests>(new Map());
+  const requests = seeRequests(seenRequests, tasks);
+  if (requests !== seenRequests) setSeenRequests(requests);
   const unseen = tasks.flatMap(openKeys).filter((key) => !seenOpen.has(key));
   if (unseen.length > 0) setSeenOpen(new Set([...seenOpen, ...unseen]));
 
@@ -191,17 +151,21 @@ export function useLocalTaskCards(
     return {
       delivery,
       wasOpen: seenOpen.has(key),
-      ...(last?.status === "success" && answer && { answeredHere: answer }),
+      ...(last?.status === "success" &&
+        answer && {
+          answeredHere: answer,
+          sent: { answer: last.decision.answer, at: last.submittedAt },
+        }),
     };
   };
 
   return {
-    cards: tasks.toReversed().flatMap((task) => taskCards(task, context, onScreen)),
+    cards: tasks.toReversed().flatMap((task) => taskCards(task, context, onScreen, requests)),
     loading: live && query.isPending,
     failed: live && query.isError,
     retry: () => void query.refetch(),
     answer(card, answer) {
-      const { key } = card;
+      const key = answerKey(card, answer);
       const decision = decisionOf(card, answer);
       if (!decision) return;
       const last = lastSent(key);
@@ -212,125 +176,6 @@ export function useLocalTaskCards(
       decide.mutate({ key, decision, operationId: again?.operationId ?? newOperationId() });
     },
   };
-}
-
-/** Undefined when this kind of card has no such answer. */
-function decisionOf(card: LocalTaskCard, answer: LocalTaskAnswer): DecideLocalTask | undefined {
-  const { task } = card;
-  switch (answer.kind) {
-    case "accept":
-    case "request_changes":
-      return card.kind === "review"
-        ? { on: "review", task, revision: card.view.revision, answer }
-        : undefined;
-    case "restart":
-    case "tell":
-    case "cancel_task":
-      return card.kind === "failure"
-        ? { on: "failure", task, attemptId: card.attemptId, answer }
-        : undefined;
-    case "follow_up":
-    case "discard":
-      return card.kind === "leftover"
-        ? { on: "leftover", task, kept: card.kept, answer }
-        : undefined;
-    case "retry":
-    case "use_another_model":
-    case "dismiss":
-      return undefined;
-  }
-}
-
-const sameAnswer = (a: DecideLocalTask, b: DecideLocalTask) =>
-  JSON.stringify(a.answer) === JSON.stringify(b.answer);
-
-const reviewKey = (task: LocalTask, revision: number) => `${task.id}:r${revision}`;
-const failureKey = (task: LocalTask, attemptId: string) => `${task.id}:${attemptId}`;
-
-function openKeys(task: LocalTask): readonly string[] {
-  return task.openDecisions.flatMap((open) => {
-    if (open.kind === "review") return [reviewKey(task, open.revision)];
-    if (open.kind === "failure") return [failureKey(task, open.attemptId)];
-    // Questions and Guardrails of an agent come with SIGO-1325.
-    return [];
-  });
-}
-
-/** One Task in the order in which its cards came: results and failures, then what is left after Accept. */
-function taskCards(
-  task: LocalTask,
-  context: LocalTaskViewContext,
-  onScreen: ReadScreen,
-): readonly LocalTaskCard[] {
-  const finished = task.state === "done" || task.state === "canceled";
-  return [
-    ...task.attempts.flatMap((attempt): readonly LocalTaskCard[] => {
-      const revision = task.revisions.find(({ attemptId }) => attemptId === attempt.id);
-      if (revision) {
-        const key = reviewKey(task, revision.number);
-        const screen = onScreen(key, REVIEW_ANSWERS);
-        const open = revision.review === "open";
-        // What was settled while nobody looked is history once the Task is over, but not where its result is.
-        if (!open && finished && !screen.wasOpen && !holdsResult(task, revision)) return [];
-        const captured = attempt.evidence?.changes;
-        return [
-          {
-            kind: "review",
-            key,
-            task,
-            open,
-            answeredHere: screen.answeredHere !== undefined,
-            view: reviewView(task, revision, context, screen),
-            ...(captured?.kind === "captured" && {
-              changes: {
-                taskId: task.id,
-                attemptId: attempt.id,
-                revision: revision.number,
-                captured,
-              },
-            }),
-            ...terminalOf(attempt),
-          },
-        ];
-      }
-      const key = failureKey(task, attempt.id);
-      const screen = onScreen(key, FAILURE_ANSWERS);
-      const open = isOpenFailure(task, attempt.id);
-      if (!open && !screen.wasOpen) return [];
-      return [
-        {
-          kind: "failure",
-          key,
-          task,
-          open,
-          answeredHere: screen.answeredHere !== undefined,
-          attemptId: attempt.id,
-          view: failedQuestionView(task, attempt, context, screen),
-          ...terminalOf(attempt),
-        },
-      ];
-    }),
-    ...task.keptWorktrees.map((kept): LocalTaskCard => {
-      // Other content is another question, also for someone who was about to discard the old one.
-      const key = `${task.id}:kept:${kept.attemptId}:${kept.discardToken ?? ""}`;
-      return {
-        kind: "leftover",
-        key,
-        task,
-        kept,
-        open: true,
-        answeredHere: false,
-        view: leftoverView(task, kept, context, onScreen(key, LEFTOVER_ANSWERS).delivery),
-      };
-    }),
-  ];
-}
-
-function terminalOf({ botTerminal, lentTerminal }: TaskAttempt): {
-  readonly terminal?: CoreTerminalRef;
-} {
-  const terminal = lentTerminal ?? botTerminal;
-  return terminal ? { terminal } : {};
 }
 
 /** The change of one file never changes: a new result has a new Attempt. */

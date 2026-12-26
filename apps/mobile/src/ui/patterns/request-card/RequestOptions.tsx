@@ -8,12 +8,18 @@ import { Icon } from "../../primitives/icon/Icon.tsx";
 import { useChatLook } from "../chat-thread/useChatLook.ts";
 import type { ChatAnswering } from "./useChatAnswer.ts";
 
+type OptionWords = Pick<ChatOption, "id" | "label" | "description">;
+
 export function RequestOptions({
   answering,
   numbers = false,
   scrolls = true,
 }: {
-  readonly answering: ChatAnswering;
+  readonly answering: Pick<ChatAnswering, "ticked" | "choose" | "ready"> & {
+    readonly question:
+      | { readonly several: boolean; readonly options: readonly OptionWords[] }
+      | undefined;
+  };
   /** The number keys choose: shows them. */
   readonly numbers?: boolean | undefined;
   /** A long list scrolls by itself; false where the page around it does. */
@@ -51,7 +57,7 @@ function OptionRow({
   disabled,
   onPress,
 }: {
-  readonly option: ChatOption;
+  readonly option: OptionWords;
   readonly ticked: boolean | undefined;
   readonly digit: number | undefined;
   readonly disabled: boolean;

@@ -15,7 +15,7 @@ const ReplyMarkdown = lazy(async () => {
 });
 
 /** A key pressed this soon was meant for what was here before (rule A6). */
-const KEYS_WAIT_MS = 600;
+export const KEYS_WAIT_MS = 600;
 
 const QUESTION = "m-0 px-4.5 text-body-xl leading-5.5 wrap-anywhere";
 
@@ -143,17 +143,17 @@ export function RequestCard({
 }
 
 /** One tab stop. Arrows move between the options; Enter picks one only after they moved to it (rule A6). */
-function RequestOptions({
+export function RequestOptions({
   options,
   ticked,
   keys,
   onChoose,
 }: {
-  readonly options: readonly ChatOption[];
+  readonly options: readonly Pick<ChatOption, "id" | "label" | "description">[];
   /** Present when several answers fit. */
   readonly ticked: readonly string[] | undefined;
   readonly keys: boolean;
-  readonly onChoose: (option: ChatOption) => void;
+  readonly onChoose: (option: Pick<ChatOption, "id">) => void;
 }) {
   const [entry, setEntry] = useState(0);
   const arrowed = useRef(false);
@@ -195,7 +195,7 @@ function RequestOptions({
             tabIndex={index === entry ? 0 : -1}
             onFocus={() => setEntry(index)}
             onClick={() => onChoose(option)}
-            className="flex min-h-8.5 w-full flex-none cursor-pointer gap-2 rounded-row border-0 bg-transparent py-1.75 pr-2.5 pl-0 text-left text-body-lg text-fg hover:bg-fill-hover focus:bg-fill-hover focus-visible:outline-none"
+            className="flex min-h-8.5 w-full flex-none cursor-pointer gap-2 rounded-row border-0 bg-transparent py-1.75 pr-2.5 pl-0 text-left text-body-lg text-fg hover:bg-fill-hover focus:bg-fill-hover focus-visible:outline-none disabled:cursor-default disabled:bg-transparent disabled:text-fg-disabled"
           >
             {ticked ? (
               <span

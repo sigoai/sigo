@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:8a699408d48cd8dd`
+- Source hash: `sha256:5e3bd114b12c5795`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `kind` | enum | question / guardrail / setting | "question" |
+| `kind` | enum | question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers | "question" |
 | `state` | enum | open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale | "open" |
 | `cause` | enum | none / worktree / gaveUp / lost / model / interrupted | "none" |
 | `focused` | boolean | true / false | false |
@@ -50,6 +50,16 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, kind=question, cause=worktree / gaveUp / lost, state=note / confirm / offline / notSent / resolved / resolvedElsewhere | desktop | partial | 0 |
 | platform=ios, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | ios | not-started | 0 |
 | platform=android, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | android | not-started | 0 |
+| platform=desk, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | desktop | partial | 0 |
+| platform=desk, kind=agentQuestion / agentPermission / agentGuardrail, state=notSent / offline / resolved / resolvedElsewhere / stale, cause=none | desktop | partial | 0 |
+| platform=desk, kind=agentQuestion / agentPermission, state=note, cause=none | desktop | partial | 0 |
+| platform=desk, kind=agentGuardrail, state=longText, cause=none | desktop | partial | 0 |
+| platform=desk, kind=agentAnswers, state=open / note, cause=none | desktop | partial | 0 |
+| platform=ios, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | ios | partial | 0 |
+| platform=ios, kind=agentQuestion / agentPermission / agentGuardrail, state=notSent / offline / resolved / resolvedElsewhere / stale, cause=none | ios | partial | 0 |
+| platform=ios, kind=agentQuestion / agentPermission, state=note, cause=none | ios | partial | 0 |
+| platform=ios, kind=agentGuardrail, state=longText, cause=none | ios | partial | 0 |
+| platform=ios, kind=agentAnswers, state=open / note, cause=none | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):
 
@@ -247,6 +257,106 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=android, kind=question, state=resolvedElsewhere, cause=gaveUp | light | `BotDecisionCard/platform-android__kind-question__state-resolvedElsewhere__cause-gaveUp.light.png` |
 | platform=android, kind=question, state=resolvedElsewhere, cause=lost | dark | `BotDecisionCard/platform-android__kind-question__state-resolvedElsewhere__cause-lost.dark.png` |
 | platform=android, kind=question, state=resolvedElsewhere, cause=lost | light | `BotDecisionCard/platform-android__kind-question__state-resolvedElsewhere__cause-lost.light.png` |
+| platform=desk, kind=agentQuestion, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-open__cause-none.dark.png` |
+| platform=desk, kind=agentQuestion, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-open__cause-none.light.png` |
+| platform=desk, kind=agentSeveral, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentSeveral__state-open__cause-none.dark.png` |
+| platform=desk, kind=agentSeveral, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-agentSeveral__state-open__cause-none.light.png` |
+| platform=desk, kind=agentPermission, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentPermission__state-open__cause-none.dark.png` |
+| platform=desk, kind=agentPermission, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-agentPermission__state-open__cause-none.light.png` |
+| platform=desk, kind=agentGuardrail, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-open__cause-none.dark.png` |
+| platform=desk, kind=agentGuardrail, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-open__cause-none.light.png` |
+| platform=desk, kind=agentTerminal, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentTerminal__state-open__cause-none.dark.png` |
+| platform=desk, kind=agentTerminal, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-agentTerminal__state-open__cause-none.light.png` |
+| platform=desk, kind=agentQuestion, state=notSent, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-notSent__cause-none.dark.png` |
+| platform=desk, kind=agentQuestion, state=notSent, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-notSent__cause-none.light.png` |
+| platform=desk, kind=agentQuestion, state=offline, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-offline__cause-none.dark.png` |
+| platform=desk, kind=agentQuestion, state=offline, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-offline__cause-none.light.png` |
+| platform=desk, kind=agentQuestion, state=resolved, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-resolved__cause-none.dark.png` |
+| platform=desk, kind=agentQuestion, state=resolved, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-resolved__cause-none.light.png` |
+| platform=desk, kind=agentQuestion, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=desk, kind=agentQuestion, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-resolvedElsewhere__cause-none.light.png` |
+| platform=desk, kind=agentQuestion, state=stale, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-stale__cause-none.dark.png` |
+| platform=desk, kind=agentQuestion, state=stale, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-stale__cause-none.light.png` |
+| platform=desk, kind=agentPermission, state=notSent, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentPermission__state-notSent__cause-none.dark.png` |
+| platform=desk, kind=agentPermission, state=notSent, cause=none | light | `BotDecisionCard/platform-desk__kind-agentPermission__state-notSent__cause-none.light.png` |
+| platform=desk, kind=agentPermission, state=offline, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentPermission__state-offline__cause-none.dark.png` |
+| platform=desk, kind=agentPermission, state=offline, cause=none | light | `BotDecisionCard/platform-desk__kind-agentPermission__state-offline__cause-none.light.png` |
+| platform=desk, kind=agentPermission, state=resolved, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentPermission__state-resolved__cause-none.dark.png` |
+| platform=desk, kind=agentPermission, state=resolved, cause=none | light | `BotDecisionCard/platform-desk__kind-agentPermission__state-resolved__cause-none.light.png` |
+| platform=desk, kind=agentPermission, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentPermission__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=desk, kind=agentPermission, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-desk__kind-agentPermission__state-resolvedElsewhere__cause-none.light.png` |
+| platform=desk, kind=agentPermission, state=stale, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentPermission__state-stale__cause-none.dark.png` |
+| platform=desk, kind=agentPermission, state=stale, cause=none | light | `BotDecisionCard/platform-desk__kind-agentPermission__state-stale__cause-none.light.png` |
+| platform=desk, kind=agentGuardrail, state=notSent, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-notSent__cause-none.dark.png` |
+| platform=desk, kind=agentGuardrail, state=notSent, cause=none | light | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-notSent__cause-none.light.png` |
+| platform=desk, kind=agentGuardrail, state=offline, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-offline__cause-none.dark.png` |
+| platform=desk, kind=agentGuardrail, state=offline, cause=none | light | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-offline__cause-none.light.png` |
+| platform=desk, kind=agentGuardrail, state=resolved, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-resolved__cause-none.dark.png` |
+| platform=desk, kind=agentGuardrail, state=resolved, cause=none | light | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-resolved__cause-none.light.png` |
+| platform=desk, kind=agentGuardrail, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=desk, kind=agentGuardrail, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-resolvedElsewhere__cause-none.light.png` |
+| platform=desk, kind=agentGuardrail, state=stale, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-stale__cause-none.dark.png` |
+| platform=desk, kind=agentGuardrail, state=stale, cause=none | light | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-stale__cause-none.light.png` |
+| platform=desk, kind=agentQuestion, state=note, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentQuestion__state-note__cause-none.dark.png` |
+| platform=desk, kind=agentQuestion, state=note, cause=none | light | `BotDecisionCard/platform-desk__kind-agentQuestion__state-note__cause-none.light.png` |
+| platform=desk, kind=agentPermission, state=note, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentPermission__state-note__cause-none.dark.png` |
+| platform=desk, kind=agentPermission, state=note, cause=none | light | `BotDecisionCard/platform-desk__kind-agentPermission__state-note__cause-none.light.png` |
+| platform=desk, kind=agentGuardrail, state=longText, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-longText__cause-none.dark.png` |
+| platform=desk, kind=agentGuardrail, state=longText, cause=none | light | `BotDecisionCard/platform-desk__kind-agentGuardrail__state-longText__cause-none.light.png` |
+| platform=desk, kind=agentAnswers, state=open, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentAnswers__state-open__cause-none.dark.png` |
+| platform=desk, kind=agentAnswers, state=open, cause=none | light | `BotDecisionCard/platform-desk__kind-agentAnswers__state-open__cause-none.light.png` |
+| platform=desk, kind=agentAnswers, state=note, cause=none | dark | `BotDecisionCard/platform-desk__kind-agentAnswers__state-note__cause-none.dark.png` |
+| platform=desk, kind=agentAnswers, state=note, cause=none | light | `BotDecisionCard/platform-desk__kind-agentAnswers__state-note__cause-none.light.png` |
+| platform=ios, kind=agentQuestion, state=open, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentQuestion__state-open__cause-none.dark.png` |
+| platform=ios, kind=agentQuestion, state=open, cause=none | light | `BotDecisionCard/platform-ios__kind-agentQuestion__state-open__cause-none.light.png` |
+| platform=ios, kind=agentSeveral, state=open, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentSeveral__state-open__cause-none.dark.png` |
+| platform=ios, kind=agentSeveral, state=open, cause=none | light | `BotDecisionCard/platform-ios__kind-agentSeveral__state-open__cause-none.light.png` |
+| platform=ios, kind=agentPermission, state=open, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentPermission__state-open__cause-none.dark.png` |
+| platform=ios, kind=agentPermission, state=open, cause=none | light | `BotDecisionCard/platform-ios__kind-agentPermission__state-open__cause-none.light.png` |
+| platform=ios, kind=agentGuardrail, state=open, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-open__cause-none.dark.png` |
+| platform=ios, kind=agentGuardrail, state=open, cause=none | light | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-open__cause-none.light.png` |
+| platform=ios, kind=agentTerminal, state=open, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentTerminal__state-open__cause-none.dark.png` |
+| platform=ios, kind=agentTerminal, state=open, cause=none | light | `BotDecisionCard/platform-ios__kind-agentTerminal__state-open__cause-none.light.png` |
+| platform=ios, kind=agentQuestion, state=notSent, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentQuestion__state-notSent__cause-none.dark.png` |
+| platform=ios, kind=agentQuestion, state=notSent, cause=none | light | `BotDecisionCard/platform-ios__kind-agentQuestion__state-notSent__cause-none.light.png` |
+| platform=ios, kind=agentQuestion, state=offline, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentQuestion__state-offline__cause-none.dark.png` |
+| platform=ios, kind=agentQuestion, state=offline, cause=none | light | `BotDecisionCard/platform-ios__kind-agentQuestion__state-offline__cause-none.light.png` |
+| platform=ios, kind=agentQuestion, state=resolved, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentQuestion__state-resolved__cause-none.dark.png` |
+| platform=ios, kind=agentQuestion, state=resolved, cause=none | light | `BotDecisionCard/platform-ios__kind-agentQuestion__state-resolved__cause-none.light.png` |
+| platform=ios, kind=agentQuestion, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentQuestion__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=ios, kind=agentQuestion, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-ios__kind-agentQuestion__state-resolvedElsewhere__cause-none.light.png` |
+| platform=ios, kind=agentQuestion, state=stale, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentQuestion__state-stale__cause-none.dark.png` |
+| platform=ios, kind=agentQuestion, state=stale, cause=none | light | `BotDecisionCard/platform-ios__kind-agentQuestion__state-stale__cause-none.light.png` |
+| platform=ios, kind=agentPermission, state=notSent, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentPermission__state-notSent__cause-none.dark.png` |
+| platform=ios, kind=agentPermission, state=notSent, cause=none | light | `BotDecisionCard/platform-ios__kind-agentPermission__state-notSent__cause-none.light.png` |
+| platform=ios, kind=agentPermission, state=offline, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentPermission__state-offline__cause-none.dark.png` |
+| platform=ios, kind=agentPermission, state=offline, cause=none | light | `BotDecisionCard/platform-ios__kind-agentPermission__state-offline__cause-none.light.png` |
+| platform=ios, kind=agentPermission, state=resolved, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentPermission__state-resolved__cause-none.dark.png` |
+| platform=ios, kind=agentPermission, state=resolved, cause=none | light | `BotDecisionCard/platform-ios__kind-agentPermission__state-resolved__cause-none.light.png` |
+| platform=ios, kind=agentPermission, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentPermission__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=ios, kind=agentPermission, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-ios__kind-agentPermission__state-resolvedElsewhere__cause-none.light.png` |
+| platform=ios, kind=agentPermission, state=stale, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentPermission__state-stale__cause-none.dark.png` |
+| platform=ios, kind=agentPermission, state=stale, cause=none | light | `BotDecisionCard/platform-ios__kind-agentPermission__state-stale__cause-none.light.png` |
+| platform=ios, kind=agentGuardrail, state=notSent, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-notSent__cause-none.dark.png` |
+| platform=ios, kind=agentGuardrail, state=notSent, cause=none | light | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-notSent__cause-none.light.png` |
+| platform=ios, kind=agentGuardrail, state=offline, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-offline__cause-none.dark.png` |
+| platform=ios, kind=agentGuardrail, state=offline, cause=none | light | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-offline__cause-none.light.png` |
+| platform=ios, kind=agentGuardrail, state=resolved, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-resolved__cause-none.dark.png` |
+| platform=ios, kind=agentGuardrail, state=resolved, cause=none | light | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-resolved__cause-none.light.png` |
+| platform=ios, kind=agentGuardrail, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-resolvedElsewhere__cause-none.dark.png` |
+| platform=ios, kind=agentGuardrail, state=resolvedElsewhere, cause=none | light | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-resolvedElsewhere__cause-none.light.png` |
+| platform=ios, kind=agentGuardrail, state=stale, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-stale__cause-none.dark.png` |
+| platform=ios, kind=agentGuardrail, state=stale, cause=none | light | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-stale__cause-none.light.png` |
+| platform=ios, kind=agentQuestion, state=note, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentQuestion__state-note__cause-none.dark.png` |
+| platform=ios, kind=agentQuestion, state=note, cause=none | light | `BotDecisionCard/platform-ios__kind-agentQuestion__state-note__cause-none.light.png` |
+| platform=ios, kind=agentPermission, state=note, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentPermission__state-note__cause-none.dark.png` |
+| platform=ios, kind=agentPermission, state=note, cause=none | light | `BotDecisionCard/platform-ios__kind-agentPermission__state-note__cause-none.light.png` |
+| platform=ios, kind=agentGuardrail, state=longText, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-longText__cause-none.dark.png` |
+| platform=ios, kind=agentGuardrail, state=longText, cause=none | light | `BotDecisionCard/platform-ios__kind-agentGuardrail__state-longText__cause-none.light.png` |
+| platform=ios, kind=agentAnswers, state=open, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentAnswers__state-open__cause-none.dark.png` |
+| platform=ios, kind=agentAnswers, state=open, cause=none | light | `BotDecisionCard/platform-ios__kind-agentAnswers__state-open__cause-none.light.png` |
+| platform=ios, kind=agentAnswers, state=note, cause=none | dark | `BotDecisionCard/platform-ios__kind-agentAnswers__state-note__cause-none.dark.png` |
+| platform=ios, kind=agentAnswers, state=note, cause=none | light | `BotDecisionCard/platform-ios__kind-agentAnswers__state-note__cause-none.light.png` |
 
 ## Shared components
 
@@ -254,7 +364,7 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-card`, `--surface-float`, `--surface-terminal`
+`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-card`, `--surface-float`, `--surface-terminal`
 
 ## Structure
 
@@ -267,6 +377,14 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{line.title}}”
       - “{{line.note}}”
       - svg
+  - if `{{answers}}`
+    - button aria-expanded=“false” type=“button” “2 earlier answers”
+    - “{{answers.result}}”
+    - “· {{answers.note}}”
+    - “{{answers.asked}}”
+    - if `{{answers.words}}` “{{answers.words}}”
+    - if `{{answers.corrects}}`
+      - button aria-label=“Correct the answer to: {{answers.asked}}” type=“button” “Correct…”
   - if `{{card}}`
     - header
       - if `{{away}}`
@@ -281,8 +399,15 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{closes}}`
         - button aria-label=“Close” type=“button”
           - svg
+    - if `{{card.step}}`
+      - button aria-label=“{{card.step}}. Back to question 1” type=“button”
+        - svg
+        - “{{card.step}}”
     - h3 “{{card.title}}”
-    - p “{{card.about}}”
+    - if `{{card.about}}`
+      - p “{{card.about}}”
+    - if `{{card.codeHead}}`
+      - p “{{card.codeHead}}”
     - if `{{card.code}}`
       - pre aria-label=“{{card.codeLabel}}”
         - “{{card.code}}”
@@ -307,7 +432,10 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{rows}}`
       - div role=“group” aria-label=“Options”
         - each `{{rows}}` as `o`
-          - button type=“button”
+          - button role=“{{o.role}}” aria-checked=“{{o.checked}}” type=“button”
+            - if `{{o.box}}`
+              - if `{{o.on}}`
+                - svg
             - if `{{o.key}}` “{{o.key}}”
             - “{{o.text}}”
     - if `{{note}}`
@@ -336,10 +464,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
+- “2 earlier answers”
+- “· {{answers.note}}”
+- “Correct the answer to: {{answers.asked}}”
+- “Correct…”
 - “Iris”
 - “Guardrail”
 - “Failed”
 - “Close”
+- “{{card.step}}. Back to question 1”
 - “Show full text”
 - “Your message”
 - “Connect {{v.name}}”
@@ -408,6 +541,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.”
 - “Use this one”
 - “Choose another…”
+- “Should the new test cover Chrome too?”
+- “Safari and Chrome”
+- “Answer in your own words…”
+- “Your answer”
+- “Safari now. Chrome goes in a follow-up.”
+- “Question 2 of 2”
+- “Which checks should be done?”
+- “You can choose more than one.”
+- “Unit tests”
+- “Browser tests”
+- “Lint”
+- “Do you want to proceed?”
+- “Add the browser test runner”
+- “Command”
+- “pnpm add -D @playwright/test”
+- “Yes”
+- “Yes, and don’t ask again for pnpm add”
+- “No, and tell the agent what to do differently”
+- “What should the agent do instead?”
+- “Use the runner that is there.”
+- “Add an orders index”
+- “Production writes: always asks you first.”
+- “Answer the agent in its terminal”
+- “Sigo cannot show all of this request, so it cannot be answered here.”
 - “Save a line in MEMORY.md?”
 - “Iris received text from outside, such as from a connected service, so its changes need your approval. To end this, decide here, then start fresh in Bot settings.”
 - “Use pnpm, never npm”
@@ -420,6 +577,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sent again”
 - “Approved”
 - “GitHub Issues connected”
+- “Only Safari, Unit tests, Browser tests”
+- “Answered elsewhere, or the agent went on”
 - “A newer message went through”
 - “You canceled the Task”
 - “Someone else ran it”
@@ -432,9 +591,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris stops working on it. What was changed stays in the Worktree. A canceled Task cannot be opened again.”
 - “Cancel Task”
 - “Keep it”
+- “Review”
 - “Cancel”
 - “Meta+Enter”
 - “Open chat”
+- “You corrected Iris”
+- “The agent does not have it yet”
+- “Iris answered: Yes”
 - “Options”
 - “Actions”
 - “Cut here. 1,083 more characters”

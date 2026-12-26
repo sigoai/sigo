@@ -40,6 +40,18 @@ A Bot now presents a numbered revision that it checked against the checklist, an
 - A failed Question of a Task opens over the page from `Agents`, and is a whole card on Home, like a Review.
 - A setting card stays. It changes a Bot, not a Task.
 
+### What an agent asks
+
+An agent that works for a Bot can ask something that the Bot does not answer: the Bot passes it on, `Ask me everything` is chosen, or a Guardrail stopped it.
+
+- **It is the same card as a question of the Bot**, with the name of the Task in the first line. The options are rows with all their words, as in the agent's own Chat. Several questions are asked one by one and answered together (rule A19).
+- **What a Guardrail stopped is allowed once or declined.** The options of the agent are not offered, because one of them can allow more than this one time. `Decline` takes no note, because the call that decides a Guardrail takes none.
+- **What Sigo cannot show or press whole is answered in the terminal.** The card says so and has no answers. This is also so when a part was left out because it is too long: nobody approves what is not on the screen (rule A8).
+- **It opens in the conversation from `Agents`.** On Home a question is answered on its card, and a Guardrail has only `Review`, which leads to the conversation.
+- **A push opens the Bot.** It has no answers on the lock screen, and names the question or the Guardrail, never the command.
+- **What the Bot answered for the owner is a line, not a card**: `Iris answered: Yes`, what was asked, and `Correct…` while the agent works. The last answer is shown and the earlier ones open. After a correction the line says so, and whether the agent has it yet.
+- A question that ends without an answer from this device says `Answered elsewhere, or the agent went on`. Sigo does not record which.
+
 ### Bot settings
 
 - `When an agent asks` has two levels, `Answer for me` and `Ask me everything`. The sentence of ADR-0104 stands above it, not behind a link: `Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.`

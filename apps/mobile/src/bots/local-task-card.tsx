@@ -9,7 +9,9 @@ import {
 import { backItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
+import { AgentRequestCard } from "../ui/patterns/review-card/AgentRequestCard.tsx";
 import type { DecisionCardPlace } from "../ui/patterns/review-card/cardParts.tsx";
+import { DelegatedAnswers } from "../ui/patterns/review-card/DelegatedAnswers.tsx";
 import { FailedQuestionCard } from "../ui/patterns/review-card/FailedQuestionCard.tsx";
 import { LeftoverChangesCard } from "../ui/patterns/review-card/LeftoverChangesCard.tsx";
 import { ReviewCard } from "../ui/patterns/review-card/ReviewCard.tsx";
@@ -56,6 +58,10 @@ export function LocalTaskCard({
       );
     case "leftover":
       return <LeftoverChangesCard leftover={card.view} place={place} onAnswer={onAnswer} />;
+    case "request":
+      return <AgentRequestCard request={card.view} place={place} onAnswer={onAnswer} />;
+    case "answers":
+      return <DelegatedAnswers answers={card.view} botName={botName} onCorrect={onAnswer} />;
   }
 }
 

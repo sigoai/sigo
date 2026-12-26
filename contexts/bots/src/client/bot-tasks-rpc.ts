@@ -98,6 +98,8 @@ const WAITS: ReadonlyMap<ProtoLocalTaskWait, LocalTaskWait> = new Map([
   [ProtoLocalTaskWait.REVIEW, "review"],
   [ProtoLocalTaskWait.FAILURE, "failure"],
   [ProtoLocalTaskWait.KEPT_WORKTREE, "kept_worktree"],
+  [ProtoLocalTaskWait.QUESTION, "question"],
+  [ProtoLocalTaskWait.GUARDRAIL, "guardrail"],
 ]);
 
 /** Leaves out what a newer Host daemon asks and this client has no card for. */

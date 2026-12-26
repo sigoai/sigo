@@ -179,6 +179,11 @@ export {
 } from "./patterns/bot-decision-card/BotDecisionCard.tsx";
 export type { DecisionCardPlace } from "./patterns/review-card/cardParts.tsx";
 export {
+  AgentRequestCard,
+  type AgentRequestCardProps,
+} from "./patterns/review-card/AgentRequestCard.tsx";
+export { DelegatedAnswers } from "./patterns/review-card/DelegatedAnswers.tsx";
+export {
   FailedQuestionCard,
   type FailedQuestionCardProps,
 } from "./patterns/review-card/FailedQuestionCard.tsx";

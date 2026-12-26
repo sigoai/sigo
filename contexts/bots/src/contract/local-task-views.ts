@@ -1,4 +1,12 @@
 // The one place where the state of a Local Task becomes what its cards show (design decision 0208).
+import {
+  replyWords,
+  type AgentRequestAsk,
+  type AgentRequestReply,
+  type AgentRequestStateView,
+  type AgentRequestView,
+  type DelegatedAnswerView,
+} from "./agent-request-view.ts";
 import { formatBotRelativeTime } from "./bot-helpers.ts";
 import {
   missingChanges,
@@ -12,7 +20,13 @@ import type {
   FailureCauseView,
   FailureStateView,
 } from "./failed-question-view.ts";
-import type { KeptWorktree, LocalTask, TaskAttempt, TaskDeliveryRevision } from "./local-tasks.ts";
+import type {
+  AgentRequest,
+  KeptWorktree,
+  LocalTask,
+  TaskAttempt,
+  TaskDeliveryRevision,
+} from "./local-tasks.ts";
 import type {
   AnswerDelivery,
   ChecklistItemView,
@@ -250,6 +264,87 @@ function failureState(
 
 export function isOpenFailure(task: LocalTask, attemptId: string): boolean {
   return task.openDecisions.some((open) => open.kind === "failure" && open.attemptId === attemptId);
+}
+
+export function isOpenRequest(task: LocalTask, requestId: string): boolean {
+  return task.openDecisions.some(
+    (open) =>
+      (open.kind === "question" || open.kind === "guardrail") && open.requestId === requestId,
+  );
+}
+
+/** `request` may be the last that was read of it: a settled one is not in its Task any more. */
+export function agentRequestView(
+  task: LocalTask,
+  request: AgentRequest,
+  context: LocalTaskViewContext,
+  screen: CardOnScreen<AgentRequestReply["kind"]> & {
+    /** What this screen sent, and when. */
+    readonly replied?: { readonly reply: AgentRequestReply; readonly at: number };
+  },
+): AgentRequestView {
+  const { about, command, files, guardrail } = request;
+  return {
+    taskTitle: task.title,
+    waiting: formatBotRelativeTime(request.askedAt, context.now),
+    ...(guardrail !== undefined && { guardrail }),
+    about,
+    command,
+    files,
+    ask: requestAsk(request),
+    state: requestState(),
+  };
+
+  function requestState(): AgentRequestStateView {
+    if (isOpenRequest(task, request.id))
+      return offlineView(context) ?? { state: "open", delivery: screen.delivery };
+    const ago = (at: number) => formatBotRelativeTime(at, context.now);
+    if (screen.replied) {
+      const { reply, at } = screen.replied;
+      return { state: "answered", answer: replyWords(request.questions, reply), when: ago(at) };
+    }
+    if (!request.answer) return { state: "no_longer_needed" };
+    const when = ago(request.answeredAt ?? context.now);
+    return { state: "answered", answer: request.answer, when, elsewhere: true };
+  }
+}
+
+function requestAsk({
+  kind,
+  cut,
+  guardrail,
+  canApprove,
+  questions,
+}: AgentRequest): AgentRequestAsk {
+  const [first, ...others] = questions;
+  if (cut || kind === "screen" || !first) return { kind: "terminal" };
+  // A question has nothing to approve, so its options answer it also when a Guardrail stopped it.
+  if (guardrail === undefined || kind === "question")
+    return {
+      kind: "questions",
+      questions: [first, ...others],
+      permission: kind === "permission",
+    };
+  return canApprove ? { kind: "approval", question: first.text } : { kind: "terminal" };
+}
+
+export function delegatedAnswerView(
+  task: LocalTask,
+  request: AgentRequest,
+  now: number,
+  delivery: AnswerDelivery<"correct">,
+): DelegatedAnswerView {
+  const { about, answer, command, correction, files } = request;
+  const attempt = task.attempts.find(({ id }) => id === request.attemptId);
+  return {
+    requestId: request.id,
+    asked: command || files[0]?.path || request.questions[0]?.text || about,
+    answer,
+    when: formatBotRelativeTime(request.answeredAt ?? request.askedAt, now),
+    ...(correction && { correction: { text: correction, waiting: request.correctionWaiting } }),
+    canCorrect: attempt?.state === "running" && !correction,
+    delivery,
+  };
 }
 
 export function leftoverView(

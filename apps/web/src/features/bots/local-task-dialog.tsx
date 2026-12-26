@@ -1,5 +1,6 @@
 import {
   failureLine,
+  requestLine,
   reviewLine,
   type SettledLine,
   type TaskComputerView,
@@ -156,6 +157,7 @@ export function LocalTaskDialog({
 
 function settledLine(card: LocalTaskCardModel, botName: string): SettledLine | undefined {
   if (card.kind === "review") return reviewLine(card.view);
+  if (card.kind === "request") return requestLine(card.view);
   return card.kind === "failure" ? failureLine(card.view, botName) : undefined;
 }
 

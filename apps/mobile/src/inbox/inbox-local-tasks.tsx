@@ -22,6 +22,8 @@ const ASKS: Readonly<Record<LocalTaskWait, string>> = {
   review: "Review",
   failure: "Failed",
   kept_worktree: "Changes left",
+  question: "Question",
+  guardrail: "Guardrail",
 };
 
 /** The next result of the same Task is another question. */
@@ -281,6 +283,7 @@ function DeckCard({
 }
 
 function wasNotSent(card: LocalTaskCardModel): boolean {
+  if (card.kind === "answers") return false;
   const state = card.kind === "review" ? card.view.review : card.view.state;
   return state.state === "open" && state.delivery.state === "not_sent";
 }
@@ -301,6 +304,12 @@ function answerDone(answer: LocalTaskAnswer): string {
       return "Follow-up Task";
     case "discard":
       return "Changes discarded";
+    case "approve":
+      return "Approved";
+    case "decline":
+      return "Declined";
+    case "answer":
+    case "correct":
     case "retry":
     case "use_another_model":
     case "dismiss":

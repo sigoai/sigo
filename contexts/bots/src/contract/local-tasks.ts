@@ -121,6 +121,10 @@ export interface AgentRequest {
   readonly correction: string;
   /** The agent does not have the correction yet. */
   readonly correctionWaiting: boolean;
+  readonly askedAt: number;
+  readonly answeredAt?: number;
+  /** Only the terminal shows all of it. */
+  readonly cut: boolean;
 }
 
 /** The answer to one question. `options` are places, counted from 0. */

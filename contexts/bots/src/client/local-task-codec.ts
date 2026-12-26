@@ -270,6 +270,9 @@ function decodeRequest(proto: ProtoAttemptRequest): AgentRequest {
     answer: proto.answer,
     correction: proto.correction,
     correctionWaiting: proto.correctionWaiting,
+    askedAt: proto.askedAt,
+    ...(proto.answeredAt !== undefined && { answeredAt: proto.answeredAt }),
+    cut: proto.cut,
   };
 }
 
