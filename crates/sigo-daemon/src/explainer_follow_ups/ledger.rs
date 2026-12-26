@@ -182,7 +182,173 @@ pub(super) fn open(state: &Path) -> io::Result<Connection> {
     Ok(connection)
 }
 
-pub(crate) fn record_publication(
+/// Each operation opens and closes the ledger on the store worker. A reservation
+/// or authorization consumes its capability in one transaction, even on cancellation.
+async fn with_db<T: Send + 'static>(
+    state: &Path,
+    operation: impl FnOnce(&mut Connection) -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let state = state.to_owned();
+    sigo_store::run_sqlite_async(move || operation(&mut open(&state)?))
+        .await
+        .map_err(io::Error::other)?
+}
+
+pub(super) async fn provenance_async(
+    state: &Path,
+    scope: &str,
+    id: &str,
+    version: u64,
+    html: &str,
+    note: &str,
+) -> io::Result<Option<Provenance>> {
+    let scope = scope.to_owned();
+    let id = id.to_owned();
+    let html = html.to_owned();
+    let note = note.to_owned();
+    with_db(state, move |db| {
+        provenance(db, &scope, &id, version, &html, &note)
+    })
+    .await
+}
+
+pub(super) async fn reserve_async(
+    state: &Path,
+    scope: &str,
+    attempt: &Attempt,
+) -> io::Result<bool> {
+    let scope = scope.to_owned();
+    let attempt = attempt.to_owned();
+    with_db(state, move |db| reserve(db, &scope, &attempt)).await
+}
+
+pub(super) async fn save_async(
+    state: &Path,
+    scope: &str,
+    prior: &Attempt,
+    next: &Attempt,
+) -> io::Result<bool> {
+    let scope = scope.to_owned();
+    let prior = prior.to_owned();
+    let next = next.to_owned();
+    with_db(state, move |db| save(db, &scope, &prior, &next)).await
+}
+
+pub(super) async fn outstanding_async(state: &Path, scope: &str) -> io::Result<Vec<Attempt>> {
+    let scope = scope.to_owned();
+    with_db(state, move |db| outstanding(db, &scope)).await
+}
+
+pub(super) async fn for_pane_async(
+    state: &Path,
+    scope: &str,
+    core: &str,
+    address: &str,
+    created: u64,
+) -> io::Result<Option<Attempt>> {
+    let scope = scope.to_owned();
+    let core = core.to_owned();
+    let address = address.to_owned();
+    with_db(state, move |db| {
+        for_pane(db, &scope, &core, &address, created)
+    })
+    .await
+}
+
+pub(super) async fn revisions_async(
+    state: &Path,
+    scope: &str,
+) -> io::Result<Vec<(FollowUpClaim, u32)>> {
+    let scope = scope.to_owned();
+    with_db(state, move |db| revisions(db, &scope)).await
+}
+
+pub(super) async fn revision_reported_async(
+    state: &Path,
+    scope: &str,
+    attempt: &str,
+) -> io::Result<()> {
+    let scope = scope.to_owned();
+    let attempt = attempt.to_owned();
+    with_db(state, move |db| revision_reported(db, &scope, &attempt)).await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "matches the scoped ledger transaction"
+)]
+pub(super) async fn authorize_async(
+    state: &Path,
+    scope: &str,
+    capability: &str,
+    device: &str,
+    intent_digest: &str,
+    repository_identity: &str,
+    commit_oid: &str,
+    agent: &str,
+    provenance: &Provenance,
+) -> io::Result<()> {
+    let scope = scope.to_owned();
+    let capability = capability.to_owned();
+    let device = device.to_owned();
+    let intent_digest = intent_digest.to_owned();
+    let repository_identity = repository_identity.to_owned();
+    let commit_oid = commit_oid.to_owned();
+    let agent = agent.to_owned();
+    let provenance = provenance.to_owned();
+    with_db(state, move |db| {
+        authorize(
+            db,
+            &scope,
+            &capability,
+            &device,
+            &intent_digest,
+            &repository_identity,
+            &commit_oid,
+            &agent,
+            &provenance,
+        )
+    })
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "matches the scoped ledger transaction"
+)]
+pub(super) async fn consume_authorization_async(
+    state: &Path,
+    scope: &str,
+    capability: &str,
+    device: &str,
+    intent_digest: &str,
+    repository_identity: &str,
+    commit_oid: &str,
+    agent: &str,
+) -> io::Result<Option<Provenance>> {
+    let scope = scope.to_owned();
+    let capability = capability.to_owned();
+    let device = device.to_owned();
+    let intent_digest = intent_digest.to_owned();
+    let repository_identity = repository_identity.to_owned();
+    let commit_oid = commit_oid.to_owned();
+    let agent = agent.to_owned();
+    with_db(state, move |db| {
+        consume_authorization(
+            db,
+            &scope,
+            &capability,
+            &device,
+            &intent_digest,
+            &repository_identity,
+            &commit_oid,
+            &agent,
+        )
+    })
+    .await
+}
+
+pub(crate) async fn record_publication(
     state_dir: &Path,
     service_origin: &str,
     account_id: &str,
@@ -190,7 +356,10 @@ pub(crate) fn record_publication(
     receipt: &ExplainerPublication,
     pane_created_at: Option<u64>,
 ) -> io::Result<()> {
-    let Some(link) = read_environment_snapshot(state_dir).map_err(io::Error::other)? else {
+    let Some(link) = read_environment_snapshot(state_dir)
+        .await
+        .map_err(io::Error::other)?
+    else {
         return Ok(());
     };
     if link.ended.is_some()
@@ -200,9 +369,15 @@ pub(crate) fn record_publication(
         return Ok(());
     }
     let scope = scope(&link);
-    let db = open(state_dir)?;
-    record_revision(&db, &scope, input.publish_id, receipt)?;
-    let Some(origin) = input.origin else {
+    let publish_id = input.publish_id.to_owned();
+    let id = receipt.id.clone();
+    let version = receipt.version;
+    let html = digest(input.html);
+    let note = digest(input.source_note);
+    let origin = input.origin.cloned();
+    with_db(state_dir, move |db| {
+    record_revision(db, &scope, &publish_id, &id, version)?;
+    let Some(origin) = origin else {
         return Ok(());
     };
     let (Some(environment), Some(repo), Some(conversation), Some(terminal)) = (
@@ -233,9 +408,10 @@ pub(crate) fn record_publication(
     };
     db.execute(
         "INSERT OR IGNORE INTO follow_up_provenance(scope, id, version, html, note, data) VALUES (?, ?, ?, ?, ?, ?)",
-        params![scope, receipt.id, receipt.version, digest(input.html), digest(input.source_note), serde_json::to_string(&provenance)?],
+        params![scope, id, version, html, note, serde_json::to_string(&provenance)?],
     ).map_err(io::Error::other)?;
     Ok(())
+}).await
 }
 
 pub(super) fn provenance(
@@ -354,7 +530,8 @@ fn record_revision(
     db: &Connection,
     scope: &str,
     publish_id: &str,
-    receipt: &ExplainerPublication,
+    id: &str,
+    version: u64,
 ) -> io::Result<()> {
     let data: Option<String> = db.query_row(
         "SELECT data FROM follow_up_attempts WHERE scope = ? AND json_extract(data, '$.claim.attempt') = ?",
@@ -362,12 +539,12 @@ fn record_revision(
     ).optional().map_err(io::Error::other)?;
     let Some(data) = data else { return Ok(()) };
     let attempt: Attempt = serde_json::from_str(&data)?;
-    if attempt.claim.id != receipt.id {
+    if attempt.claim.id != id {
         return Err(io::Error::other("Publication belongs to another Explainer"));
     }
     db.execute(
         "INSERT OR IGNORE INTO follow_up_revisions(scope, attempt, claim, version) VALUES (?, ?, ?, ?)",
-        params![scope, publish_id, serde_json::to_string(&attempt.claim)?, receipt.version],
+        params![scope, publish_id, serde_json::to_string(&attempt.claim)?, version],
     ).map_err(io::Error::other)?;
     Ok(())
 }

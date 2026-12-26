@@ -29,12 +29,13 @@ impl StoreBackend {
         Ok(Self::Memory(Arc::new(Mutex::new(Some(conn)))))
     }
 
-    pub(crate) fn read<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
+    pub(crate) async fn read<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
     where
-        F: FnOnce(&Connection) -> Result<R, sigo_store::StoreError>,
+        R: Send + 'static,
+        F: FnOnce(&Connection) -> Result<R, sigo_store::StoreError> + Send + 'static,
     {
         match self {
-            Self::File(store) => store.read(f),
+            Self::File(store) => store.read_async(f).await,
             Self::Memory(conn) => {
                 let guard = conn.lock_unpoisoned();
                 let Some(ref conn) = *guard else {
@@ -45,13 +46,13 @@ impl StoreBackend {
         }
     }
 
-    pub(crate) fn write<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
+    pub(crate) async fn write<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
     where
         R: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<R, sigo_store::StoreError> + Send + 'static,
     {
         match self {
-            Self::File(store) => store.write(f),
+            Self::File(store) => store.write_async(f).await,
             Self::Memory(conn) => {
                 let mut guard = conn.lock_unpoisoned();
                 let Some(ref mut conn) = *guard else {
@@ -62,9 +63,9 @@ impl StoreBackend {
         }
     }
 
-    pub(crate) fn close(&self) {
+    pub(crate) async fn close(&self) {
         match self {
-            Self::File(store) => store.close(),
+            Self::File(store) => store.clone().close_async().await,
             Self::Memory(conn) => {
                 let _ = conn.lock_unpoisoned().take();
             }

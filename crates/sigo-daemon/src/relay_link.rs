@@ -186,7 +186,7 @@ pub(crate) async fn read_environment_snapshot(
     else {
         return Ok(None);
     };
-    let trusted_devices = read_trusted_device_count(state_dir);
+    let trusted_devices = read_trusted_device_count(state_dir).await;
 
     Ok(Some(LinkedEnvironmentSnapshot {
         environment_id: snapshot.environment_id,
@@ -199,8 +199,10 @@ pub(crate) async fn read_environment_snapshot(
     }))
 }
 
-fn read_trusted_device_count(state_dir: &Path) -> u32 {
-    sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir)).trusted_device_count()
+async fn read_trusted_device_count(state_dir: &Path) -> u32 {
+    sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir))
+        .trusted_device_count()
+        .await
 }
 
 /// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->

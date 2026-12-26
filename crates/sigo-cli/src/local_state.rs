@@ -28,76 +28,87 @@ pub fn format_iso_utc_ms(ms: i64) -> String {
 }
 
 /// Reads the local account link from `environment.sqlite` without creating the database.
-pub fn read_local_account_link(state_dir: &Path) -> Option<LocalAccountLink> {
+pub async fn read_local_account_link(state_dir: &Path) -> Option<LocalAccountLink> {
     EnvironmentStore::new(state_dir)
         .read_account_link()
+        .await
         .ok()
         .flatten()
 }
 
 /// Reads the local active (not unlinked) account link, if any.
-pub fn read_active_account_link(state_dir: &Path) -> Option<LocalAccountLink> {
+pub async fn read_active_account_link(state_dir: &Path) -> Option<LocalAccountLink> {
     EnvironmentStore::new(state_dir)
         .read_active_account_link()
+        .await
         .ok()
         .flatten()
 }
 
-pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
+pub async fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
     EnvironmentStore::new(state_dir)
         .read_environment_id()
+        .await
         .ok()
         .flatten()
 }
 
-pub fn load_or_create_environment_id(state_dir: &Path) -> Result<String, LocalStateError> {
-    EnvironmentStore::new(state_dir).load_or_create_environment_id()
+pub async fn load_or_create_environment_id(state_dir: &Path) -> Result<String, LocalStateError> {
+    EnvironmentStore::new(state_dir)
+        .load_or_create_environment_id()
+        .await
 }
 
-pub fn load_or_create_relay_identity(
+pub async fn load_or_create_relay_identity(
     state_dir: &Path,
 ) -> Result<EnvironmentSigner, LocalStateError> {
-    EnvironmentStore::new(state_dir).load_or_create_relay_identity()
+    EnvironmentStore::new(state_dir)
+        .load_or_create_relay_identity()
+        .await
 }
 
-pub fn load_or_create_channel_key_certificate(
+pub async fn load_or_create_channel_key_certificate(
     state_dir: &Path,
     environment_id: &str,
     identity: &EnvironmentSigner,
 ) -> Result<ChannelKeyCertificate, LocalStateError> {
     EnvironmentStore::new(state_dir)
         .load_or_create_channel_key_certificate(environment_id, identity)
+        .await
 }
 
-pub fn save_local_account_link(
+pub async fn save_local_account_link(
     state_dir: &Path,
     service: &str,
     account_id: &str,
     account_name: Option<&str>,
 ) -> Result<(), LocalStateError> {
-    EnvironmentStore::new(state_dir).save_account_link(service, account_id, account_name)
+    EnvironmentStore::new(state_dir)
+        .save_account_link(service, account_id, account_name)
+        .await
 }
 
-pub fn mark_local_account_link_ended(
+pub async fn mark_local_account_link_ended(
     state_dir: &Path,
     link: &LocalAccountLink,
     ended: EndedLink,
 ) -> Result<(), LocalStateError> {
-    let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
-        &link.service,
-        &link.account_id,
-        link.linked_at,
-        ended,
-    )?;
+    let _ = EnvironmentStore::new(state_dir)
+        .mark_account_link_ended_cas(&link.service, &link.account_id, link.linked_at, ended)
+        .await?;
     Ok(())
 }
 
-pub fn acquire_account_link_lock(state_dir: &Path) -> Result<AccountLinkLock, LocalStateError> {
-    EnvironmentStore::new(state_dir).acquire_account_link_lock(CLI_ACCOUNT_LINK_LOCK_TIMEOUT)
+pub async fn acquire_account_link_lock(
+    state_dir: &Path,
+) -> Result<AccountLinkLock, LocalStateError> {
+    EnvironmentStore::new(state_dir)
+        .acquire_account_link_lock(CLI_ACCOUNT_LINK_LOCK_TIMEOUT)
+        .await
 }
 
 /// Best-effort cleanup of local Workspace default selection and stopped replica revocation fence.
-pub fn forget_local_replica_best_effort(
+pub async fn forget_local_replica_best_effort(
     state_dir: &Path,
     service_origin: &str,
     account_id: &str,
@@ -105,7 +116,7 @@ pub fn forget_local_replica_best_effort(
 ) {
     crate::workspace::forget_workspace_default(state_dir, service_origin, account_id);
     let replica_path = state_dir.join(REPLICA_DB_FILE);
-    if !replica_path.exists() {
+    if !tokio::fs::try_exists(replica_path).await.unwrap_or(false) {
         return;
     }
     let Ok(account_id) = AccountId::try_from(account_id.to_owned()) else {
@@ -116,5 +127,5 @@ pub fn forget_local_replica_best_effort(
         account_id,
         receipt_id: Some(receipt_id.to_owned()),
     };
-    let _ = forget_stopped_workspace_replica(state_dir, &scope);
+    let _ = forget_stopped_workspace_replica(state_dir, &scope).await;
 }

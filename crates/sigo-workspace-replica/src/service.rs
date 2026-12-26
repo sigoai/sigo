@@ -131,11 +131,14 @@ where
             .map_err(into_trailer)
     }
 
-    fn forget(
+    async fn forget(
         &self,
         _caller: A::LocalOwnerCtx,
         request: ForgetRequest,
-    ) -> impl Future<Output = Result<ForgetResponse, Trailer>> + Send {
-        std::future::ready(self.manager.handle_forget(request).map_err(into_trailer))
+    ) -> Result<ForgetResponse, Trailer> {
+        self.manager
+            .handle_forget(request)
+            .await
+            .map_err(into_trailer)
     }
 }

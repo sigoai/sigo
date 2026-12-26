@@ -241,18 +241,24 @@ fn is_candidate_socket(path: &Path) -> bool {
 }
 
 /// Reads the persisted core selection from `<state_dir>/environment.sqlite` without mutating disk.
-pub(crate) fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
+pub(crate) async fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
     let socket = EnvironmentStore::new(state_dir)
         .read_core_selection()
+        .await
         .ok()
         .flatten()?;
     validate_core_socket_path(&socket).ok().map(PathBuf::from)
 }
 
 /// Persists the selected core socket into `<state_dir>/environment.sqlite`.
-pub(crate) fn save_core_selection(state_dir: &Path, socket: &str) -> Result<(), SelectCoreError> {
+pub(crate) async fn save_core_selection(
+    state_dir: &Path,
+    socket: &str,
+) -> Result<(), SelectCoreError> {
     let validated = validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
-    EnvironmentStore::new(state_dir).save_core_selection(&validated)?;
+    EnvironmentStore::new(state_dir)
+        .save_core_selection(&validated)
+        .await?;
     Ok(())
 }
 
@@ -475,6 +481,7 @@ impl IntoDomainError for SelectCoreError {
 struct CoreManagerInner {
     state_dir: PathBuf,
     explicit_sockets: Option<Vec<PathBuf>>,
+    selected_socket: Mutex<Option<PathBuf>>,
     supervision: SupervisionRegistry,
     log: CoreLog,
     suspended: AtomicBool,
@@ -511,6 +518,7 @@ impl CoreManager {
             inner: Arc::new(CoreManagerInner {
                 state_dir,
                 explicit_sockets,
+                selected_socket: Mutex::new(None),
                 supervision,
                 log: CoreLog::new(),
                 suspended: AtomicBool::new(false),
@@ -518,6 +526,13 @@ impl CoreManager {
                 selection_tx,
                 power_tx,
             }),
+        }
+    }
+
+    pub(crate) async fn restore_selection(&self) {
+        if self.inner.explicit_sockets.is_none() {
+            let selected = read_saved_core_selection(&self.inner.state_dir).await;
+            *self.inner.selected_socket.lock_unpoisoned() = selected;
         }
     }
 
@@ -552,7 +567,7 @@ impl CoreManager {
                 sockets: explicit.clone(),
             };
         }
-        if let Some(selected) = read_saved_core_selection(&self.inner.state_dir) {
+        if let Some(selected) = self.inner.selected_socket.lock_unpoisoned().clone() {
             return ResolvedCoreSource {
                 kind: CoreSourceKind::Selected,
                 sockets: vec![selected],
@@ -608,7 +623,7 @@ impl CoreManager {
             }
             return roots.into_iter().collect();
         }
-        if let Some(selected) = read_saved_core_selection(&self.inner.state_dir) {
+        if let Some(selected) = self.inner.selected_socket.lock_unpoisoned().clone() {
             if let Some(parent) = selected.parent() {
                 push_dir(parent.to_path_buf(), &mut roots);
             }
@@ -683,7 +698,7 @@ impl CoreManager {
     }
 
     /// Saves a new core selection and bumps the selection generation so live sessions switch.
-    pub fn select_core(&self, socket: &str) -> Result<SelectCoreResponse, SelectCoreError> {
+    pub async fn select_core(&self, socket: &str) -> Result<SelectCoreResponse, SelectCoreError> {
         let validated =
             validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
         let source = self.resolve_source();
@@ -707,7 +722,8 @@ impl CoreManager {
             });
         }
 
-        save_core_selection(&self.inner.state_dir, &validated)?;
+        save_core_selection(&self.inner.state_dir, &validated).await?;
+        *self.inner.selected_socket.lock_unpoisoned() = Some(PathBuf::from(&validated));
         self.inner.log.record_selected(&validated);
         let next = self.inner.selection_gen.fetch_add(1, Ordering::AcqRel) + 1;
         self.inner.selection_tx.send_replace(next);
@@ -969,20 +985,25 @@ impl CoreManagement {
 }
 
 impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
-    fn get_local_environment(
+    async fn get_local_environment(
         &self,
         _caller: LocalOwnerCtx,
         _request: GetLocalEnvironmentRequest,
-    ) -> impl Future<Output = Result<GetLocalEnvironmentResponse, Trailer>> + Send {
-        std::future::ready(Ok(self.state.streams.account_linker().local_environment()))
+    ) -> Result<GetLocalEnvironmentResponse, Trailer> {
+        Ok(self
+            .state
+            .streams
+            .account_linker()
+            .local_environment()
+            .await)
     }
 
-    fn get_account_link_status(
+    async fn get_account_link_status(
         &self,
         _caller: LocalOwnerCtx,
         _request: GetAccountLinkStatusRequest,
-    ) -> impl Future<Output = Result<GetAccountLinkStatusResponse, Trailer>> + Send {
-        std::future::ready(Ok(self.state.streams.account_linker().status()))
+    ) -> Result<GetAccountLinkStatusResponse, Trailer> {
+        Ok(self.state.streams.account_linker().status().await)
     }
 
     async fn link_account(
@@ -1014,18 +1035,17 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         Ok(self.state.streams.core_manager().get_core_state().await)
     }
 
-    fn select_core(
+    async fn select_core(
         &self,
         _caller: LocalOwnerCtx,
         request: SelectCoreRequest,
-    ) -> impl Future<Output = Result<SelectCoreResponse, Trailer>> + Send {
-        std::future::ready(
-            self.state
-                .streams
-                .core_manager()
-                .select_core(&request.socket)
-                .map_err(|err| Trailer::from(DomainError::from(err))),
-        )
+    ) -> Result<SelectCoreResponse, Trailer> {
+        self.state
+            .streams
+            .core_manager()
+            .select_core(&request.socket)
+            .await
+            .map_err(|err| Trailer::from(DomainError::from(err)))
     }
 
     fn get_core_log(
@@ -1161,14 +1181,16 @@ mod tests {
         );
     }
 
-    #[test]
-    fn core_selection_persists_in_environment_sqlite_and_explicit_takes_precedence() {
+    #[tokio::test]
+    async fn core_selection_persists_in_environment_sqlite_and_explicit_takes_precedence() {
         let dir = temp_dir("sigo-core-sel");
-        assert_eq!(read_saved_core_selection(&dir), None);
+        assert_eq!(read_saved_core_selection(&dir).await, None);
 
-        save_core_selection(&dir, "/tmp/herdr-core/core-b.sock").unwrap();
+        save_core_selection(&dir, "/tmp/herdr-core/core-b.sock")
+            .await
+            .unwrap();
         assert_eq!(
-            read_saved_core_selection(&dir),
+            read_saved_core_selection(&dir).await,
             Some(PathBuf::from("/tmp/herdr-core/core-b.sock"))
         );
 
@@ -1180,6 +1202,7 @@ mod tests {
             },
             SupervisionRegistry::new(),
         );
+        scanned_mgr.restore_selection().await;
         let resolved = scanned_mgr.resolve_source();
         assert_eq!(resolved.kind, CoreSourceKind::Selected);
         assert_eq!(
@@ -1222,11 +1245,12 @@ mod tests {
         // Explicit source returns Explicit outcome without overwriting disk.
         let sel = explicit_mgr
             .select_core(&sock_path.to_string_lossy())
+            .await
             .unwrap();
         assert_eq!(sel.outcome, CoreSelectOutcome::Explicit as i32);
 
         // Relative path returns InvalidRequest.
-        let err = explicit_mgr.select_core("relative.sock").unwrap_err();
+        let err = explicit_mgr.select_core("relative.sock").await.unwrap_err();
         assert!(matches!(err, SelectCoreError::InvalidRequest(_)));
 
         // Suspend pauses without counting failure; resume probes immediately.
@@ -1305,7 +1329,7 @@ mod tests {
         );
         let access = crate::access_ports::daemon_access(dir.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            streams.local_environment_id(),
+            streams.local_environment_id().await,
             &dir,
             &streams,
             supervision.clone(),
@@ -1331,7 +1355,7 @@ mod tests {
         let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
             crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 dir.clone(),
-                streams.local_environment_id(),
+                streams.local_environment_id().await,
             ),
             supervision.clone(),
         );

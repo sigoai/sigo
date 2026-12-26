@@ -36,7 +36,7 @@ pub(crate) async fn handle_mutate_environment(
         _ => return error_response(codes::FAILED),
     };
 
-    let Some(link) = read_environment_snapshot(state_dir).ok().flatten() else {
+    let Some(link) = read_environment_snapshot(state_dir).await.ok().flatten() else {
         return error_response(codes::ACCOUNT_MISMATCH);
     };
     if link.ended.is_some() || link.service_origin != req.service_origin {
@@ -68,18 +68,16 @@ pub(crate) async fn handle_mutate_environment(
         Err(_) => return error_response(codes::FAILED),
     }
 
-    // Acquire account-link.lock on a blocking worker thread so we never stall Tokio workers.
     let lock_store = EnvironmentStore::new(state_dir);
-    let Ok(Ok(_lock)) = tokio::task::spawn_blocking(move || {
-        lock_store.acquire_account_link_lock(ACCOUNT_LINK_LOCK_TIMEOUT)
-    })
-    .await
+    let Ok(_lock) = lock_store
+        .acquire_account_link_lock(ACCOUNT_LINK_LOCK_TIMEOUT)
+        .await
     else {
         return error_response(codes::FAILED);
     };
 
     // Re-check local account link under lock (CAS fence).
-    let Some(current) = read_environment_snapshot(state_dir).ok().flatten() else {
+    let Some(current) = read_environment_snapshot(state_dir).await.ok().flatten() else {
         return error_response(codes::LINK_CHANGED);
     };
     if current.ended.is_some()
@@ -120,12 +118,14 @@ pub(crate) async fn handle_mutate_environment(
             {
                 Ok(()) => {
                     if is_local {
-                        let _ = EnvironmentStore::new(state_dir).mark_account_link_ended_cas(
-                            &current.service_origin,
-                            &current.account_id,
-                            current.linked_at,
-                            EndedLink::now(LinkEnd::Unlinked),
-                        );
+                        let _ = EnvironmentStore::new(state_dir)
+                            .mark_account_link_ended_cas(
+                                &current.service_origin,
+                                &current.account_id,
+                                current.linked_at,
+                                EndedLink::now(LinkEnd::Unlinked),
+                            )
+                            .await;
                         relay_state.notify_link_changed();
                     }
                     MutateEnvironmentResponse {
@@ -148,12 +148,12 @@ pub(crate) async fn handle_mutate_environment(
 }
 
 /// Executes `EnvironmentService/RefreshLink`: wakes the Relay supervisor to re-read `environment.sqlite`.
-pub(crate) fn handle_refresh_link(
+pub(crate) async fn handle_refresh_link(
     state_dir: &Path,
     relay_state: &RelayState,
 ) -> RefreshLinkResponse {
     relay_state.notify_link_changed();
-    match read_environment_snapshot(state_dir).ok().flatten() {
+    match read_environment_snapshot(state_dir).await.ok().flatten() {
         None => RefreshLinkResponse {
             link_state: "not_linked".to_owned(),
             environment_id: String::new(),

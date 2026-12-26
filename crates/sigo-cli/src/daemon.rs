@@ -55,15 +55,24 @@ struct DaemonLogsRecord<'a> {
 /// Builds the lazy replica credential reader injected into the foreground Host daemon.
 pub fn replica_credential_reader(
     state_dir: &Path,
-) -> impl Fn(&str) -> Option<StoredReplicaCredential> + Send + Sync + 'static {
+) -> impl Fn(&str) -> sigo_types::BoxFuture<'static, Option<StoredReplicaCredential>>
++ Send
++ Sync
++ 'static {
     let state_dir = state_dir.to_path_buf();
     move |service| {
-        let store = AccountCredentialStore::open(&state_dir, service);
-        let saved = store.read().ok()??;
-        Some(StoredReplicaCredential {
-            receipt_id: saved.receipt_id().to_owned(),
-            bearer: saved.bearer,
-            account_id: saved.account_id,
+        let state_dir = state_dir.clone();
+        let service = service.to_owned();
+        Box::pin(async move {
+            let saved =
+                AccountCredentialStore::run(&state_dir, &service, AccountCredentialStore::read)
+                    .await
+                    .ok()??;
+            Some(StoredReplicaCredential {
+                receipt_id: saved.receipt_id().to_owned(),
+                bearer: saved.bearer,
+                account_id: saved.account_id,
+            })
         })
     }
 }
@@ -168,9 +177,11 @@ fn emit_service_error(err: &ServiceError, output: &mut OutputWriter<'_>) -> Exit
 /// Runs `sigo open [--web] [--print]`.
 pub async fn run_open(flags: OpenFlags, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
-    let place = read_environment_id_if_exists(&state_dir).map_or(Place::Home, |environment_id| {
-        Place::Computer { environment_id }
-    });
+    let place = read_environment_id_if_exists(&state_dir)
+        .await
+        .map_or(Place::Home, |environment_id| Place::Computer {
+            environment_id,
+        });
     match open_place(&place, &state_dir, None, flags).await {
         Ok(opened) => {
             opened.report(output);

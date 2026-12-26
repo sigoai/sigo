@@ -778,7 +778,9 @@ async fn check_account(
     } else if !state_dir.exists() {
         // Fresh state directory cannot hold a completion/fallback credential; avoid creating
         // anything on disk and report signed_out unless a keychain item exists.
-        match AccountCredentialStore::open(state_dir, service.as_str()).read() {
+        match AccountCredentialStore::run(state_dir, service.as_str(), AccountCredentialStore::read)
+            .await
+        {
             Ok(Some(cred)) => (Some(cred.bearer), false),
             Ok(None) => (None, false),
             Err(_) => {
@@ -794,7 +796,9 @@ async fn check_account(
             }
         }
     } else {
-        match AccountCredentialStore::open(state_dir, service.as_str()).read() {
+        match AccountCredentialStore::run(state_dir, service.as_str(), AccountCredentialStore::read)
+            .await
+        {
             Ok(Some(cred)) => (Some(cred.bearer), false),
             Ok(None) => (None, false),
             Err(_) => {
@@ -900,7 +904,7 @@ async fn check_link(
     verified_account_id: Option<&str>,
 ) -> DoctorCheck {
     let retry_link = "sigo computer link";
-    let Some(saved) = read_local_account_link(state_dir) else {
+    let Some(saved) = read_local_account_link(state_dir).await else {
         return DoctorCheck::fail(
             "link",
             "not_linked",
@@ -947,7 +951,7 @@ async fn check_link(
         );
     }
 
-    let Some(environment_id) = read_environment_id_if_exists(state_dir) else {
+    let Some(environment_id) = read_environment_id_if_exists(state_dir).await else {
         return DoctorCheck::fail(
             "link",
             "missing_environment_identity",

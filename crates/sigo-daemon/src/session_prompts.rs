@@ -79,11 +79,7 @@ async fn keep_prompt(
     }
     let pid = TerminalFacts::from_local_terminal(&terminal, false).pid;
     let home = claude_home.to_path_buf();
-    let prompt = tokio::task::spawn_blocking(move || claude_first_prompt(&home, pid))
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let prompt = claude_first_prompt(&home, pid).await.unwrap_or_default();
     let current = terminal
         .labels
         .get(SIGO_PROMPT_LABEL)
@@ -179,7 +175,7 @@ time.sleep(600)
         let tasks = TaskTracker::new();
         let (stop, shutdown) = watch::channel(false);
         let agents = crate::inbox_wiring::wire_inbox_default(
-            streams.local_environment_id(),
+            streams.local_environment_id().await,
             &root.join("state"),
             &streams,
             sigo_host_core::SupervisionRegistry::new(),

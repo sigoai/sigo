@@ -48,11 +48,12 @@ fn seed_environment_sqlite(
     signer: &EnvironmentSigner,
 ) {
     let env_store = EnvironmentStore::new(state_dir);
-    env_store.set_environment_id(env_id).unwrap();
+    env_store.set_environment_id(env_id).await.unwrap();
     env_store
         .save_account_link_at(service_origin, account_id, SystemClock.now().0, None, None)
+        .await
         .unwrap();
-    env_store.save_relay_identity(signer).unwrap();
+    env_store.save_relay_identity(signer).await.unwrap();
 }
 
 fn seed_scheduled_routine(state_dir: &Path, next_run_at_ms: i64) {

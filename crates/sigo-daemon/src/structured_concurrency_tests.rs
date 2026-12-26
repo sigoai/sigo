@@ -263,22 +263,24 @@ async fn cancelling_one_session_token_terminates_only_that_sessions_tasks() {
 async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks() {
     let (state_dir, daemon) = start_test_daemon("sigo-daemon-relay-rev").await;
     let router = daemon.router();
-    let env_id = load_or_create_environment_id(&state_dir).unwrap();
+    let env_id = load_or_create_environment_id(&state_dir).await.unwrap();
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+        .await
+        .unwrap();
 
     let access = &router.host().access;
     let device_a = AwsLcDeviceSigner::generate().unwrap();
     let device_a_id: sigo_types::id::DeviceId = identify_channel_device(&device_a.public_key())
         .parse()
         .unwrap();
-    crate::test_support::trust_device(&state_dir, access, &device_a_id);
+    crate::test_support::trust_device(&state_dir, access, &device_a_id).await;
 
     let device_b = AwsLcDeviceSigner::generate().unwrap();
     let device_b_id: sigo_types::id::DeviceId = identify_channel_device(&device_b.public_key())
         .parse()
         .unwrap();
-    crate::test_support::trust_device(&state_dir, access, &device_b_id);
+    crate::test_support::trust_device(&state_dir, access, &device_b_id).await;
 
     let relay_subsystem_token = daemon.daemon_token().child_token();
     let session_a_token = relay_subsystem_token.child_token();

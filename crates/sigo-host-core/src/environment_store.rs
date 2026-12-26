@@ -354,23 +354,48 @@ impl EnvironmentStore {
         .await
     }
 
+    /// Zero-Tokio CLI overview and stopped status inspect the existing database.
+    fn offline<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<Option<T>, EnvironmentStoreError>,
+    ) -> Result<Option<T>, EnvironmentStoreError> {
+        let path = self.db_path();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let conn = sigo_store::open_query_only_existing(&path, -1024, Duration::from_secs(2))?;
+        verify_migration_ledger(&path, &conn, &ENVIRONMENT_SCHEMA_PLAN)?;
+        read(&conn)
+    }
+
+    pub fn read_account_link_offline(
+        &self,
+    ) -> Result<Option<AccountLinkRecord>, EnvironmentStoreError> {
+        self.offline(read_account_link_from_conn)
+    }
+
+    pub fn read_environment_id_offline(&self) -> Result<Option<String>, EnvironmentStoreError> {
+        self.offline(Self::environment_id)
+    }
+
     /// Reads the persisted `environment.id` without creating any files.
     pub async fn read_environment_id(&self) -> Result<Option<String>, EnvironmentStoreError> {
-        self.read(|conn| {
-            if !table_exists(conn, "environment") {
-                return Ok(None);
-            }
-            match conn.query_row(
-                "SELECT id FROM environment WHERE singleton = 1",
-                [],
-                |row| row.get(0),
-            ) {
-                Ok(id) => Ok(Some(id)),
-                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-                Err(err) => Err(EnvironmentStoreError::from(err)),
-            }
-        })
-        .await
+        self.read(Self::environment_id).await
+    }
+
+    fn environment_id(conn: &Connection) -> Result<Option<String>, EnvironmentStoreError> {
+        if !table_exists(conn, "environment") {
+            return Ok(None);
+        }
+        match conn.query_row(
+            "SELECT id FROM environment WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        ) {
+            Ok(id) => Ok(Some(id)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) => Err(EnvironmentStoreError::from(err)),
+        }
     }
 
     /// Loads or creates the canonical `environment.id`.

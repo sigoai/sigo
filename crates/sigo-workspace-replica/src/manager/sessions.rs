@@ -18,14 +18,17 @@ use crate::store::WorkspaceReplicaStore;
 use crate::sync::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
 
 impl WorkspaceReplicaManager {
-    pub(crate) fn ensure_live(
+    pub(crate) async fn ensure_live(
         &self,
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
     ) -> bool {
         if *self.inner.shutdown_rx.borrow()
-            || !self.link_matches(&credential.scope)
-            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+            || !self.link_matches(&credential.scope).await
+            || store
+                .receipt_revoked(&credential.scope)
+                .await
+                .unwrap_or(true)
         {
             return false;
         }
@@ -123,13 +126,13 @@ impl WorkspaceReplicaManager {
         true
     }
 
-    pub(crate) fn ensure_workspace_stream(
+    pub(crate) async fn ensure_workspace_stream(
         &self,
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
         workspace_id: &str,
     ) {
-        if !self.ensure_live(store, credential) {
+        if !self.ensure_live(store, credential).await {
             return;
         }
         let key = credential.scope.scope_key();
@@ -185,7 +188,7 @@ impl WorkspaceReplicaManager {
                 move || {
                     caught_ref.store(true, Ordering::Release);
                 },
-                move || {
+                async move || {
                     roster_revoked.fetch_add(1, Ordering::Relaxed);
                     {
                         let mut guard = mgr_revoked.inner.state.lock_unpoisoned();
@@ -196,7 +199,9 @@ impl WorkspaceReplicaManager {
                             let _ = entry.cancel_tx.send(true);
                         }
                     }
-                    let _ = store_revoked.remove_workspace(&cred_revoked.scope, &ws_revoked);
+                    let _ = store_revoked
+                        .remove_workspace(&cred_revoked.scope, &ws_revoked)
+                        .await;
                 },
             )
             .await;
@@ -218,110 +223,118 @@ impl WorkspaceReplicaManager {
         });
     }
 
-    pub(crate) fn ensure_outbox(
-        &self,
-        store: &WorkspaceReplicaStore,
-        credential: &ReplicaCredential,
-    ) -> Option<watch::Receiver<bool>> {
-        if *self.inner.shutdown_rx.borrow()
-            || !self.link_matches(&credential.scope)
-            || store.receipt_revoked(&credential.scope).unwrap_or(true)
-        {
-            return None;
-        }
-        store.next_mutation(&credential.scope).ok().flatten()?;
+    pub(crate) fn ensure_outbox<'a>(
+        &'a self,
+        store: &'a WorkspaceReplicaStore,
+        credential: &'a ReplicaCredential,
+    ) -> sigo_types::BoxFuture<'a, Option<watch::Receiver<bool>>> {
+        Box::pin(async move {
+            if *self.inner.shutdown_rx.borrow()
+                || !self.link_matches(&credential.scope).await
+                || store
+                    .receipt_revoked(&credential.scope)
+                    .await
+                    .unwrap_or(true)
+            {
+                return None;
+            }
+            store
+                .next_mutation(&credential.scope)
+                .await
+                .ok()
+                .flatten()?;
 
-        let key = credential.scope.scope_key();
-        let (cancel_rx, wake) = {
-            let mut guard = self.inner.state.lock_unpoisoned();
-            let scope = guard
-                .scopes
-                .entry(key.clone())
-                .or_insert_with(|| ActiveScope {
-                    credential: credential.clone(),
-                    in_flight: 0,
-                    live: None,
-                    outbox: None,
+            let key = credential.scope.scope_key();
+            let (cancel_rx, wake) = {
+                let mut guard = self.inner.state.lock_unpoisoned();
+                let scope = guard
+                    .scopes
+                    .entry(key.clone())
+                    .or_insert_with(|| ActiveScope {
+                        credential: credential.clone(),
+                        in_flight: 0,
+                        live: None,
+                        outbox: None,
+                    });
+                if let Some(ref outbox) = scope.outbox
+                    && !*outbox.cancel_tx.borrow()
+                {
+                    outbox.wake.notify_one();
+                    return Some(outbox.cancel_tx.subscribe());
+                }
+                let (tx, rx) = watch::channel(false);
+                let wake = Arc::new(Notify::new());
+                scope.outbox = Some(OutboxEntryState {
+                    cancel_tx: tx,
+                    wake: Arc::clone(&wake),
                 });
-            if let Some(ref outbox) = scope.outbox
-                && !*outbox.cancel_tx.borrow()
-            {
-                outbox.wake.notify_one();
-                return Some(outbox.cancel_tx.subscribe());
-            }
-            let (tx, rx) = watch::channel(false);
-            let wake = Arc::new(Notify::new());
-            scope.outbox = Some(OutboxEntryState {
-                cancel_tx: tx,
-                wake: Arc::clone(&wake),
-            });
-            (rx, wake)
-        };
+                (rx, wake)
+            };
 
-        let mgr = self.clone();
-        let store_clone = store.clone();
-        let cred_clone = credential.clone();
-        let rx_for_caller = cancel_rx.clone();
-        let key_clone = key;
+            let mgr = self.clone();
+            let store_clone = store.clone();
+            let cred_clone = credential.clone();
+            let rx_for_caller = cancel_rx.clone();
+            let key_clone = key;
 
-        let tasks = self.inner.tasks.clone();
-        tasks.spawn(async move {
-            let mgr_can = mgr.clone();
-            let store_can = store_clone.clone();
-            let scope_can = cred_clone.scope.clone();
-            let drained = run_workspace_outbox(
-                store_clone.clone(),
-                cred_clone.clone(),
-                cancel_rx.clone(),
-                Arc::clone(&wake),
-                move || {
-                    !*mgr_can.inner.shutdown_rx.borrow()
-                        && mgr_can.link_matches(&scope_can)
-                        && !store_can.receipt_revoked(&scope_can).unwrap_or(true)
-                },
-            )
-            .await;
-            if let Err(mismatch) = drained {
-                mgr.set_contract_mismatch(&cred_clone.scope.service, Some(mismatch));
-            }
+            let tasks = self.inner.tasks.clone();
+            tasks.spawn(async move {
+                let mgr_can = mgr.clone();
+                let store_can = store_clone.clone();
+                let scope_can = cred_clone.scope.clone();
+                let drained = run_workspace_outbox(
+                    store_clone.clone(),
+                    cred_clone.clone(),
+                    cancel_rx.clone(),
+                    Arc::clone(&wake),
+                    async move || {
+                        !*mgr_can.inner.shutdown_rx.borrow()
+                            && mgr_can.link_matches(&scope_can).await
+                            && !store_can.receipt_revoked(&scope_can).await.unwrap_or(true)
+                    },
+                )
+                .await;
+                if let Err(mismatch) = drained {
+                    mgr.set_contract_mismatch(&cred_clone.scope.service, Some(mismatch));
+                }
 
-            let mut restart_cred: Option<ReplicaCredential> = None;
-            {
-                let mut guard = mgr.inner.state.lock_unpoisoned();
-                if let Some(scope) = guard.scopes.get_mut(&key_clone) {
-                    let is_same = scope
-                        .outbox
-                        .as_ref()
-                        .is_some_and(|o| Arc::ptr_eq(&o.wake, &wake));
-                    if is_same {
-                        scope.outbox = None;
-                        // A refused contract version stays refused, so restarting would only spin.
-                        if drained.is_ok()
-                            && !*mgr.inner.shutdown_rx.borrow()
-                            && !*cancel_rx.borrow()
-                            && mgr.link_matches(&scope.credential.scope)
-                            && !store_clone
-                                .receipt_revoked(&scope.credential.scope)
-                                .unwrap_or(true)
-                            && store_clone
-                                .next_mutation(&scope.credential.scope)
-                                .ok()
-                                .flatten()
-                                .is_some()
-                        {
-                            restart_cred = Some(scope.credential.clone());
-                        } else if scope.in_flight == 0 && scope.live.is_none() {
+                let mut restart_cred: Option<ReplicaCredential> = None;
+                {
+                    let mut guard = mgr.inner.state.lock_unpoisoned();
+                    if let Some(scope) = guard.scopes.get_mut(&key_clone) {
+                        let is_same = scope
+                            .outbox
+                            .as_ref()
+                            .is_some_and(|o| Arc::ptr_eq(&o.wake, &wake));
+                        if is_same {
+                            scope.outbox = None;
+                            // A refused contract version stays refused, so restarting would only spin.
+                            if drained.is_ok()
+                                && !*mgr.inner.shutdown_rx.borrow()
+                                && !*cancel_rx.borrow()
+                            {
+                                restart_cred = Some(scope.credential.clone());
+                            } else if scope.in_flight == 0 && scope.live.is_none() {
+                                guard.scopes.remove(&key_clone);
+                            }
+                        }
+                    }
+                }
+                if let Some(cred) = restart_cred {
+                    let restarted = mgr.ensure_outbox(&store_clone, &cred).await;
+                    if restarted.is_none() {
+                        let mut guard = mgr.inner.state.lock_unpoisoned();
+                        if guard.scopes.get(&key_clone).is_some_and(|scope| {
+                            scope.in_flight == 0 && scope.live.is_none() && scope.outbox.is_none()
+                        }) {
                             guard.scopes.remove(&key_clone);
                         }
                     }
                 }
-            }
-            if let Some(cred) = restart_cred {
-                mgr.ensure_outbox(&store_clone, &cred);
-            }
-        });
+            });
 
-        Some(rx_for_caller)
+            Some(rx_for_caller)
+        })
     }
 
     pub(crate) async fn refresh_catalog_once(
@@ -332,8 +345,11 @@ impl WorkspaceReplicaManager {
         let key = credential.scope.scope_key();
         let generation = self.generation_of(&key);
         if *self.inner.shutdown_rx.borrow()
-            || !self.link_matches(&credential.scope)
-            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+            || !self.link_matches(&credential.scope).await
+            || store
+                .receipt_revoked(&credential.scope)
+                .await
+                .unwrap_or(true)
         {
             return CatalogRefreshOutcome::Unauthorized;
         }
@@ -368,7 +384,7 @@ impl WorkspaceReplicaManager {
         let rows = match resp {
             Ok(rows) => rows,
             Err(ServiceError::Unauthorized) => {
-                self.forget_scope(store, &credential.scope);
+                self.forget_scope(store, &credential.scope).await;
                 return CatalogRefreshOutcome::Unauthorized;
             }
             Err(_) => return CatalogRefreshOutcome::Offline,
@@ -387,7 +403,7 @@ impl WorkspaceReplicaManager {
         }
 
         let retained: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
-        match store.save_catalog(&credential.scope, rows) {
+        match store.save_catalog(&credential.scope, rows).await {
             Ok(true) => {}
             Ok(false) => return CatalogRefreshOutcome::Unauthorized,
             Err(_) => return CatalogRefreshOutcome::Offline,
@@ -420,25 +436,30 @@ impl WorkspaceReplicaManager {
         service: &str,
         token: &str,
     ) -> Result<(WorkspaceReplicaStore, ReplicaCredential, ScopeGuard), ReplicaError> {
-        let store = self.ensure_store()?;
+        let store = self.ensure_store().await?;
         let credential = self.resolve_credential(service, token).await?;
         if *self.inner.shutdown_rx.borrow() {
             return Err(ReplicaError::sign_in_required());
         }
-        if !self.link_matches(&credential.scope) {
+        if !self.link_matches(&credential.scope).await {
             return Err(ReplicaError::account_mismatch());
         }
-        if store.receipt_revoked(&credential.scope).unwrap_or(true) {
+        if store
+            .receipt_revoked(&credential.scope)
+            .await
+            .unwrap_or(true)
+        {
             return Err(ReplicaError::sign_in_required());
         }
         let key = self.begin_scope_request(&credential);
         if store
             .next_mutation(&credential.scope)
+            .await
             .ok()
             .flatten()
             .is_some()
         {
-            self.ensure_outbox(&store, &credential);
+            self.ensure_outbox(&store, &credential).await;
         }
         Ok((
             store,
@@ -468,7 +489,7 @@ impl WorkspaceReplicaManager {
             match self.refresh_catalog_once(store, credential).await {
                 CatalogRefreshOutcome::Unauthorized => return Err(ReplicaError::sign_in_required()),
                 CatalogRefreshOutcome::Synced => {
-                    if self.ensure_live(store, credential) {
+                    if self.ensure_live(store, credential).await {
                         let mut guard = self.inner.state.lock_unpoisoned();
                         if let Some(live) = guard
                             .scopes
@@ -483,7 +504,10 @@ impl WorkspaceReplicaManager {
             }
         }
         if *self.inner.shutdown_rx.borrow()
-            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+            || store
+                .receipt_revoked(&credential.scope)
+                .await
+                .unwrap_or(true)
         {
             return Err(ReplicaError::sign_in_required());
         }
@@ -539,11 +563,13 @@ impl WorkspaceReplicaManager {
             }
             match pulled {
                 PullOutcome::Unauthorized => {
-                    self.forget_scope(store, &credential.scope);
+                    self.forget_scope(store, &credential.scope).await;
                     return Err(ReplicaError::sign_in_required());
                 }
                 PullOutcome::Revoked => {
-                    let _ = store.remove_workspace(&credential.scope, workspace_id);
+                    let _ = store
+                        .remove_workspace(&credential.scope, workspace_id)
+                        .await;
                     return Err(ReplicaError::unavailable_workspace());
                 }
                 PullOutcome::ContractMismatch(mismatch) => {
@@ -552,14 +578,18 @@ impl WorkspaceReplicaManager {
                 }
                 PullOutcome::Synced { .. } => {
                     self.set_contract_mismatch(&credential.scope.service, None);
-                    self.ensure_workspace_stream(store, credential, workspace_id);
+                    self.ensure_workspace_stream(store, credential, workspace_id)
+                        .await;
                 }
                 PullOutcome::InvalidRow => return Err(ReplicaError::unreadable_sync_data()),
                 PullOutcome::Unavailable | PullOutcome::Offline => {}
             }
         }
         if *self.inner.shutdown_rx.borrow()
-            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+            || store
+                .receipt_revoked(&credential.scope)
+                .await
+                .unwrap_or(true)
         {
             return Err(ReplicaError::sign_in_required());
         }

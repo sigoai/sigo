@@ -262,7 +262,7 @@ impl CloudHostReporter {
             .unwrap_or_else(|| u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000);
         let next_wake_at = self.next_scheduled_wake_at();
 
-        let Some((client, environment_id, signer)) = self.load_signed_client() else {
+        let Some((client, environment_id, signer)) = self.load_signed_client().await else {
             return CloudHeartbeatReport::default();
         };
 
@@ -313,7 +313,7 @@ impl CloudHostReporter {
         let elapsed_seconds = u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000;
         let next_wake_at = self.next_scheduled_wake_at();
 
-        let Some((client, environment_id, signer)) = self.load_signed_client() else {
+        let Some((client, environment_id, signer)) = self.load_signed_client().await else {
             return false;
         };
 
@@ -373,8 +373,9 @@ impl CloudHostReporter {
         self.inner.config.clock.now().0
     }
 
-    fn load_signed_client(&self) -> Option<(ServiceClient, String, EnvironmentSigner)> {
+    async fn load_signed_client(&self) -> Option<(ServiceClient, String, EnvironmentSigner)> {
         let snapshot = read_environment_snapshot(&self.inner.state_dir)
+            .await
             .ok()
             .flatten()
             .filter(|s| s.ended.is_none())?;
@@ -441,15 +442,16 @@ mod tests {
         dir
     }
 
-    fn seed_linked_environment(state_dir: &Path, service_origin: &str) -> String {
+    async fn seed_linked_environment(state_dir: &Path, service_origin: &str) -> String {
         let env_id = Uuid::new_v4().to_string();
         let signer = EnvironmentSigner::generate().unwrap();
         let env_store = sigo_host_core::EnvironmentStore::new(state_dir);
-        env_store.set_environment_id(&env_id).unwrap();
+        env_store.set_environment_id(&env_id).await.unwrap();
         env_store
             .save_account_link_at(service_origin, "acc-1", 1_700_000_000_000, None, None)
+            .await
             .unwrap();
-        env_store.save_relay_identity(&signer).unwrap();
+        env_store.save_relay_identity(&signer).await.unwrap();
         env_id
     }
 
@@ -589,7 +591,7 @@ mod tests {
             r#"{"warning80":false,"quotaExhausted":false}"#,
         )
         .await;
-        let _env_id = seed_linked_environment(&state, &origin);
+        let _env_id = seed_linked_environment(&state, &origin).await;
 
         let runtime = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
@@ -640,7 +642,7 @@ mod tests {
             r#"{"warning80":true,"quotaExhausted":true}"#,
         )
         .await;
-        let env_id = seed_linked_environment(&state, &origin);
+        let env_id = seed_linked_environment(&state, &origin).await;
         let future_wake = SystemClock.now().0 + 3_600_000;
         seed_future_routine(&state, future_wake);
 
@@ -748,7 +750,7 @@ mod tests {
             r#"{"warning80":false,"quotaExhausted":false}"#,
         )
         .await;
-        let _env_id = seed_linked_environment(&state, &origin);
+        let _env_id = seed_linked_environment(&state, &origin).await;
 
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let runtime = RuntimeSupervisor::new(

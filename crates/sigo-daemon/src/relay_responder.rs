@@ -226,13 +226,14 @@ fn restore_channel_key(
 
 /// Loads (and rotates if missing or expiring within 24 hours) the `[current, previous]`
 /// static channel keys from `environment.sqlite`.
-pub(crate) fn load_or_rotate_channel_keys(
+pub(crate) async fn load_or_rotate_channel_keys(
     state_dir: &Path,
     environment_id: &str,
     identity: &EnvironmentSigner,
 ) -> Result<ChannelKeySet, ChannelKeyError> {
-    let pair =
-        EnvironmentStore::new(state_dir).load_or_rotate_channel_keys(environment_id, identity)?;
+    let pair = EnvironmentStore::new(state_dir)
+        .load_or_rotate_channel_keys(environment_id, identity)
+        .await?;
     let current = restore_channel_key(
         environment_id,
         pair.current.secret.expose_secret(),
@@ -385,7 +386,7 @@ pub(crate) async fn accept_relay_channel_with_token(
 ) {
     let rpc_state = Arc::clone(router.host());
     let key_set =
-        match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity) {
+        match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity).await {
             Ok(set) => set,
             Err(err) => {
                 tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
@@ -528,12 +529,11 @@ pub(crate) async fn accept_relay_channel_with_token(
         commitment,
         initial_watch,
     );
-    relay_ctx.set_session_attachment(
-        rpc_state
-            .explainer_outbox()
-            .and_then(|outbox| outbox.scope())
-            .map(SessionAttachment::new),
-    );
+    let scope = match rpc_state.explainer_outbox() {
+        Some(outbox) => outbox.scope().await,
+        None => None,
+    };
+    relay_ctx.set_session_attachment(scope.map(SessionAttachment::new));
 
     let session_tracker = TaskTracker::new();
     if peer_device.admission == PeerAdmission::Trusted
@@ -848,7 +848,9 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-resp");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+            .await
+            .unwrap();
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -1029,7 +1031,7 @@ mod tests {
             .unary(
                 device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
                 &RedeemAddDeviceCodeRequest {
-                    code: access.issue_add_device_code().unwrap().code,
+                    code: access.issue_add_device_code().await.unwrap().code,
                     device: None,
                     supports_approval: false,
                 },
@@ -1059,14 +1061,16 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-revoke");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+            .await
+            .unwrap();
         let access = daemon_access(state_dir.clone());
 
         let device = AwsLcDeviceSigner::generate().unwrap();
         let device_id: DeviceId = identify_channel_device(&device.public_key())
             .parse()
             .unwrap();
-        crate::test_support::trust_device(&state_dir, &access, &device_id);
+        crate::test_support::trust_device(&state_dir, &access, &device_id).await;
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -1412,14 +1416,16 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-early-inbox");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+            .await
+            .unwrap();
         let access = daemon_access(state_dir.clone());
 
         let trusted_device = AwsLcDeviceSigner::generate().unwrap();
         let trusted_id: DeviceId = identify_channel_device(&trusted_device.public_key())
             .parse()
             .unwrap();
-        crate::test_support::trust_device(&state_dir, &access, &trusted_id);
+        crate::test_support::trust_device(&state_dir, &access, &trusted_id).await;
 
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,

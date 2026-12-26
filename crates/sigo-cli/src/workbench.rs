@@ -469,8 +469,8 @@ pub(crate) async fn read_workbench_catalog(
     };
     let computer_part = parsed_parts.and_then(|p| p.computer);
 
-    let local_id = read_environment_id_if_exists(state_dir);
-    let active_link = read_active_account_link(state_dir);
+    let local_id = read_environment_id_if_exists(state_dir).await;
+    let active_link = read_active_account_link(state_dir).await;
     let need_account = computer_part.is_some() || active_link.is_some();
 
     let local_res = fetch_local_catalog_raw(state_dir).await;

@@ -46,8 +46,9 @@ use sigo_workspace_replica::{
 };
 
 /// Callback injected by the `sigo` binary so the daemon can read stored credentials lazily.
-pub type ReplicaCredentialReader =
-    Arc<dyn Fn(&str) -> Option<StoredReplicaCredential> + Send + Sync>;
+pub type ReplicaCredentialReader = Arc<
+    dyn Fn(&str) -> sigo_types::BoxFuture<'static, Option<StoredReplicaCredential>> + Send + Sync,
+>;
 use sigo_conversations::resolve_claude_home;
 use sigo_host_core::{
     DaemonExitClass, StartupHealth, SupervisionRegistry, record_startup_failure,
@@ -66,7 +67,10 @@ impl std::fmt::Debug for ReplicaCredentialProvider {
 }
 
 impl ReplicaCredentialPort for ReplicaCredentialProvider {
-    fn read(&self, service: &str) -> Option<StoredReplicaCredential> {
+    fn read<'a>(
+        &'a self,
+        service: &'a str,
+    ) -> sigo_types::BoxFuture<'a, Option<StoredReplicaCredential>> {
         (self.0)(service)
     }
 }
@@ -302,8 +306,8 @@ impl RunningDaemon {
         }
 
         // Release SQLite WAL instance lock cleanly right before launching replacement.
-        if let Some(mut lock) = self.instance_lock.take() {
-            lock.release();
+        if let Some(lock) = self.instance_lock.take() {
+            lock.release_async().await;
         }
 
         let exe = match resolve_next_executable(next_executable) {
@@ -464,8 +468,8 @@ impl RunningDaemon {
             let _ = std::fs::remove_file(&socket_path);
         }
         let _ = tokio::time::timeout_at(deadline.hard_deadline(), self.tracker.wait()).await;
-        if let Some(mut lock) = self.instance_lock.take() {
-            lock.release();
+        if let Some(lock) = self.instance_lock.take() {
+            lock.release_async().await;
         }
     }
 }
@@ -556,7 +560,7 @@ pub async fn start_daemon_speaking(
         .and_then(|path| take_handoff_file(path).ok());
 
     // 1. Single-instance lock (core invariant).
-    let instance_lock = match InstanceLock::acquire(&options.state_dir, &options.host) {
+    let instance_lock = match InstanceLock::acquire_async(&options.state_dir, &options.host).await {
         Ok(AcquireOutcome::Acquired(lock)) => lock,
         Ok(AcquireOutcome::Held(holder)) => return DaemonRestartOutcome::AlreadyRunning(holder),
         Err(err) => {
@@ -584,6 +588,7 @@ pub async fn start_daemon_speaking(
         &options.core_config,
         supervision.clone(),
     );
+    core_manager.restore_selection().await;
     let account_linker = AccountLinker::new(
         options.state_dir.clone(),
         relay_state.clone(),
@@ -611,11 +616,13 @@ pub async fn start_daemon_speaking(
         shutdown_rx.clone(),
         relay_state.link_generation(),
         Arc::new(move |ready| projection.announce_explainer_ready(ready)),
-    ) {
+    )
+    .await
+    {
         let _ = explainer_outbox.set(outbox);
     }
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-        streams.local_environment_id(),
+        streams.local_environment_id().await,
         &options.state_dir,
         &streams,
         supervision.clone(),
@@ -642,7 +649,7 @@ pub async fn start_daemon_speaking(
     let runtime = RuntimeSupervisor::with_live_preview_access(
         RuntimeSupervisorConfig::from_env(
             options.state_dir.clone(),
-            streams.local_environment_id(),
+            streams.local_environment_id().await,
         ),
         supervision.clone(),
         access.clone(),
@@ -700,7 +707,7 @@ pub async fn start_daemon_speaking(
     let files = crate::files_wiring::new_files_manager(
         &streams,
         &agents,
-        crate::files_wiring::resolve_environment_id(&options.state_dir, &streams),
+        crate::files_wiring::resolve_environment_id(&options.state_dir, &streams).await,
         tracker.clone(),
     );
     let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
@@ -750,8 +757,8 @@ pub async fn start_daemon_speaking(
             let _ = shutdown_tx.send(true);
             tracker.close();
             tracker.wait().await;
-            let mut lock = instance_lock;
-            lock.release();
+            let lock = instance_lock;
+            lock.release_async().await;
             return DaemonRestartOutcome::Failed {
                 code: "socket_bind_failed",
                 message: format!("Could not bind native Unix socket: {err}"),
@@ -773,11 +780,12 @@ pub async fn start_daemon_speaking(
 
     // 5. Supervise non-core SQLite stores, clean up any legacy local-pairing access schema,
     //    and spawn Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
-    supervise_non_core_stores(&options.state_dir, &supervision);
+    supervise_non_core_stores(&options.state_dir, &supervision).await;
     rpc_state.access.migrate_legacy_if_existing();
     agents.spawn(shutdown_rx.clone());
     let linked_with_trusted_devices =
         crate::relay_link::read_environment_snapshot(&options.state_dir)
+            .await
             .ok()
             .flatten()
             .is_some_and(|snapshot| snapshot.ended.is_none() && snapshot.trusted_devices > 0);
@@ -851,31 +859,36 @@ pub async fn start_daemon_speaking(
 /// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without `-wal`/`-shm`
 /// sidecars pass cleanly, while corrupt non-core stores degrade only their own module without
 /// terminating the daemon.
-pub(crate) fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
-    for &(module, filename) in SUPERVISED_NON_CORE_STORES {
-        let path = state_dir.join(filename);
-        if !path.exists() {
-            continue;
-        }
-        let recovery = format!("rm '{}' && sigo daemon restart", path.display());
-        let _ = supervision.supervise_sync(
-            module,
-            DegradedCapabilityCode::StoreDegraded,
-            &recovery,
-            || verify_existing_wal_database(&path),
-        );
-    }
-    for OwnedStore { module, file, plan } in owned_stores() {
-        if let Some(drift) = find_migration_drift(&state_dir.join(file), &plan) {
-            tracing::error!(module, %drift, "Migration drift");
-            supervision.degrade(
+pub(crate) async fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
+    let state_dir = state_dir.to_owned();
+    let supervision = supervision.clone();
+    let _ = sigo_store::run_sqlite_async(move || {
+        for &(module, filename) in SUPERVISED_NON_CORE_STORES {
+            let path = state_dir.join(filename);
+            if !path.exists() {
+                continue;
+            }
+            let recovery = format!("rm '{}' && sigo daemon restart", path.display());
+            let _ = supervision.supervise_sync(
                 module,
                 DegradedCapabilityCode::StoreDegraded,
-                drift.summary(),
-                drift.recovery_action(),
+                &recovery,
+                || verify_existing_wal_database(&path),
             );
         }
-    }
+        for OwnedStore { module, file, plan } in owned_stores() {
+            if let Some(drift) = find_migration_drift(&state_dir.join(file), &plan) {
+                tracing::error!(module, %drift, "Migration drift");
+                supervision.degrade(
+                    module,
+                    DegradedCapabilityCode::StoreDegraded,
+                    drift.summary(),
+                    drift.recovery_action(),
+                );
+            }
+        }
+    })
+    .await;
 }
 
 /// Compares the ledger of an existing database with `plan` without writing.
@@ -920,7 +933,7 @@ pub(crate) async fn record_failure_and_backoff(
 mod tests {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     fn migration_drift_is_reported_with_a_command_that_keeps_the_data() {
         let dir = std::env::temp_dir().join(format!("sigo-daemon-drift-{}", uuid::Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
@@ -940,7 +953,7 @@ mod tests {
             store.close();
         }
         let supervision = SupervisionRegistry::new();
-        supervise_non_core_stores(&dir, &supervision);
+        supervise_non_core_stores(&dir, &supervision).await;
         let reported: Vec<_> = supervision
             .snapshot()
             .into_iter()
