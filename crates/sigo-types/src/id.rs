@@ -70,6 +70,14 @@ fn is_lower_hex_digest(value: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// The 43-character base64url reference used by Desktop and CLI sign-in.
+fn is_sign_in_reference(value: &str) -> bool {
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 /// `^[a-zA-Z0-9][a-zA-Z0-9_-]+$`
 fn is_slug(value: &str) -> bool {
     value.len() >= 2
@@ -239,12 +247,22 @@ define_ids! {
     GroupId: 256, is_opaque;
     /// A split in a layout.
     SplitId: 256, is_opaque;
+    /// A pane, split or forward-compatible child of a layout split.
+    SplitChildId: 256, is_opaque;
     /// One Host daemon incarnation.
     DaemonId: 256, is_opaque;
     /// A terminal stream within a daemon.
     StreamId: 256, is_opaque;
     /// A pending Inbox operation approval.
     ApprovalRequestId: 256, is_opaque;
+    /// A sign-in request shared by the Desktop and CLI account flows.
+    SignInRequestId: 43, is_sign_in_reference;
+    /// A personal access token's public handle, distinct from the token secret.
+    PersonalAccessTokenId: 128, is_opaque;
+    /// A change record's entity, qualified by its Workspace collection.
+    WorkspaceEntityId: 1024, is_opaque;
+    /// A pending transfer of Workspace ownership.
+    WorkspaceTransferId: 128, is_opaque;
     /// A Workspace mutation, checked for UUID syntax at admission.
     WorkspaceMutationId: 128, is_opaque;
     /// An account credential receipt.
@@ -267,6 +285,14 @@ define_ids! {
     ExplainerPublishId: 128, is_opaque;
     /// The local owner's pending consent for queued publications.
     ExplainerConsentId: 128, is_opaque;
+    /// A follow-up request against an Explainer.
+    FollowUpId: 128, is_opaque;
+    /// An entry referenced by an Explainer comment quote.
+    ExplainerEntryId: 128, is_opaque;
+    /// A discussion thread referenced by an Explainer comment quote.
+    ExplainerThreadId: 128, is_opaque;
+    /// A Cloud usage settlement shared between heartbeat and hibernation.
+    CloudSettlementId: 128, is_opaque;
     /// A **Document**.
     DocumentId: 128, is_opaque;
 }
