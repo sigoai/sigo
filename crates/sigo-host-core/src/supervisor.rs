@@ -1,8 +1,14 @@
 //! Per-module supervision boundary for non-core daemon capabilities (ADR-0068, ADR-0072).
 
+use sigo_store::{
+    MigrationDrift, SchemaPlan, open_query_only_existing, verify_existing_wal_database,
+    verify_migration_ledger,
+};
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use sigo_protocol::environment::v1::DegradedCapability;
 pub use sigo_protocol::environment::v1::DegradedCapabilityCode as DegradedCode;
@@ -24,6 +30,38 @@ pub struct SupervisionRegistry {
 impl SupervisionRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Inspect existing WAL stores and their migration ledgers before starting
+    /// their owners. A drifted module degrades independently of terminal access.
+    pub async fn verify_stores(
+        &self,
+        code: DegradedCode,
+        state_dir: &Path,
+        existing: &'static [(&'static str, &'static str)],
+        owned: impl IntoIterator<Item = (&'static str, &'static str, SchemaPlan)> + Send + 'static,
+    ) {
+        let state_dir = state_dir.to_owned();
+        let supervision = self.clone();
+        let _ = sigo_store::run_sqlite_async(move || {
+            for &(module, filename) in existing {
+                let path = state_dir.join(filename);
+                if !path.exists() {
+                    continue;
+                }
+                let recovery = format!("rm '{}' && sigo daemon restart", path.display());
+                let _ = supervision.supervise_sync(module, code, &recovery, || {
+                    verify_existing_wal_database(&path)
+                });
+            }
+            for (module, file, plan) in owned {
+                if let Some(drift) = find_migration_drift(&state_dir.join(file), &plan) {
+                    tracing::error!(module, %drift, "Migration drift");
+                    supervision.degrade(module, code, drift.summary(), drift.recovery_action());
+                }
+            }
+        })
+        .await;
     }
 
     /// Marks `module` as degraded with a stable capability code and recovery action.
@@ -115,17 +153,16 @@ impl SupervisionRegistry {
     }
 }
 
-/// Stable snake_case diagnostic code string for `DegradedCode`.
-pub fn degraded_code_str(code: i32) -> &'static str {
-    match DegradedCode::try_from(code) {
-        Ok(DegradedCode::CoreUnavailable) => "core_unavailable",
-        Ok(DegradedCode::RelayDisconnected) => "relay_disconnected",
-        Ok(DegradedCode::CredentialUnavailable) => "credential_unavailable",
-        Ok(DegradedCode::StoreDegraded) => "store_degraded",
-        Ok(DegradedCode::WatcherDegraded) => "watcher_degraded",
-        Ok(DegradedCode::RuntimeUnavailable) => "runtime_unavailable",
-        _ => "degraded",
+mod wire;
+pub use wire::degraded_code_str;
+
+fn find_migration_drift(path: &Path, plan: &SchemaPlan) -> Option<MigrationDrift> {
+    if !path.exists() {
+        return None;
     }
+    let conn = open_query_only_existing(path, -1024, Duration::from_millis(500)).ok()?;
+    let err = verify_migration_ledger(path, &conn, plan).err()?;
+    err.migration_drift().cloned()
 }
 
 #[cfg(test)]

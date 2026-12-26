@@ -52,31 +52,8 @@ const LINK_POLL_INTERVAL: Duration = Duration::from_mins(5);
 const CLOCK_JUMP_THRESHOLD: Duration = Duration::from_secs(2);
 const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT;
 
-/// Configurable timing knobs for Relay heartbeat, wake detection, and fast reconnect.
-#[derive(Debug, Clone)]
-pub(crate) struct RelayTimingConfig {
-    pub heartbeat_interval: Duration,
-    pub pong_timeout: Duration,
-    pub wake_probe_timeout: Duration,
-    pub wake_check_interval: Duration,
-    pub initial_reconnect_delay: Duration,
-    pub max_reconnect_delay: Duration,
-    pub connect_timeout: Duration,
-}
-
-impl Default for RelayTimingConfig {
-    fn default() -> Self {
-        Self {
-            heartbeat_interval: Duration::from_secs(10),
-            pong_timeout: Duration::from_millis(2_500),
-            wake_probe_timeout: Duration::from_millis(400),
-            wake_check_interval: Duration::from_secs(1),
-            initial_reconnect_delay: Duration::from_millis(50),
-            max_reconnect_delay: Duration::from_secs(8),
-            connect_timeout: Duration::from_secs(5),
-        }
-    }
-}
+mod timing;
+pub(crate) use timing::RelayTimingConfig;
 
 /// Local account link + identity snapshot read from `environment.sqlite` (read-only).
 #[derive(Debug, Clone)]
@@ -185,7 +162,9 @@ pub(crate) async fn read_environment_snapshot(
     else {
         return Ok(None);
     };
-    let trusted_devices = read_trusted_device_count(state_dir).await;
+    let trusted_devices = sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir))
+        .trusted_device_count()
+        .await;
 
     Ok(Some(LinkedEnvironmentSnapshot {
         environment_id: snapshot.environment_id,
@@ -196,12 +175,6 @@ pub(crate) async fn read_environment_snapshot(
         identity_pkcs8: snapshot.identity_pkcs8,
         trusted_devices,
     }))
-}
-
-async fn read_trusted_device_count(state_dir: &Path) -> u32 {
-    sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir))
-        .trusted_device_count()
-        .await
 }
 
 /// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->
