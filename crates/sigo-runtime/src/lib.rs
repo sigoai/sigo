@@ -24,13 +24,9 @@ pub use server::{
 
 /// Aggregated copy-rehearsed schema plans for the tables owned inside `bots.sqlite`.
 pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
-    vec![
-        sigo_bots::schema_plan(),
-        sigo_model_access::schema_plan(),
-        sigo_connectors::schema_plan(),
-        sigo_routines::schema_plan(),
-        sigo_skills::schema_plan(),
-    ]
+    std::iter::once(sigo_bots::schema_plan())
+        .chain(namespace::capability_plans())
+        .collect()
 }
 
 /// When `bots.sqlite` last changed. Every commit writes the WAL or the database file; the `-shm`

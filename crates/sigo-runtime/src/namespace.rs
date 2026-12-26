@@ -78,51 +78,42 @@ pub(crate) struct BotsDatabase {
 }
 
 impl BotsDatabase {
-    pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
-        let bots = isolate_drift(BotsStore::open_path(path.to_path_buf()))?;
+    pub(crate) async fn open(path: &Path) -> Result<Self, StoreError> {
+        let bots = isolate_drift(BotsStore::open_path(path.to_path_buf()).await)?;
         let sqlite = match bots.ready() {
             Some(store) => store.sqlite().clone(),
-            None => SqliteStore::open(path, None, StoreConfig::default())?,
+            None => {
+                SqliteStore::open_async(path.to_path_buf(), None, StoreConfig::default()).await?
+            }
         };
-        let [model_access, connectors, routines, skills] = capability_plans().map(|plan| {
+        let migrate = async |plan: SchemaPlan| {
             let db_path = path.to_path_buf();
-            isolate_drift(sqlite.write(move |conn| {
-                rehearse_and_apply(&db_path, conn, &plan)?;
-                Ok(())
-            }))
-        });
+            isolate_drift(
+                sqlite
+                    .write_async(move |conn| {
+                        rehearse_and_apply(&db_path, conn, &plan)?;
+                        Ok(())
+                    })
+                    .await,
+            )
+        };
+        let [model_access, connectors, routines, skills] = capability_plans();
         Ok(Self {
-            model_access: model_access?,
-            connectors: connectors?,
-            routines: routines?,
-            skills: skills?,
+            model_access: migrate(model_access).await?,
+            connectors: migrate(connectors).await?,
+            routines: migrate(routines).await?,
+            skills: migrate(skills).await?,
             bots,
             sqlite,
         })
     }
-
-    fn drifts(&self) -> Vec<MigrationDrift> {
-        [
-            self.bots.drift(),
-            self.model_access.drift(),
-            self.connectors.drift(),
-            self.routines.drift(),
-            self.skills.drift(),
-        ]
-        .into_iter()
-        .flatten()
-        .cloned()
-        .collect()
-    }
 }
 
-/// Migrates the copy of `bots.sqlite` at `path` the way a Runtime start does, and returns the
-/// namespaces that would be unavailable after the upgrade.
+/// The zero-Tokio updater migrates its isolated copy using the same plans and
+/// drift policy as Runtime startup, with a single local writer connection.
 pub fn rehearse_bots_store(path: &Path) -> Result<Vec<MigrationDrift>, StoreError> {
-    let database = BotsDatabase::open(path)?;
-    let drifts = database.drifts();
-    database.sqlite.close();
-    Ok(drifts)
+    sigo_bots::repair_bots_for_rehearsal(path)?;
+    sigo_store::migrations::rehearse_namespaces(path, crate::schema_plans())
 }
 
 /// Checks the ledger of every namespace in `bots.sqlite` without writing, for the Host daemon,
@@ -184,7 +175,7 @@ pub(crate) async fn inspect_connectors_async(
 }
 
 /// The namespaces next to `bots`, which opens through its own store.
-fn capability_plans() -> [SchemaPlan; 4] {
+pub(crate) fn capability_plans() -> [SchemaPlan; 4] {
     [
         sigo_model_access::schema_plan(),
         sigo_connectors::schema_plan(),

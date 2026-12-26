@@ -350,8 +350,19 @@ fn an_upgrade_rehearsal_reports_drift_without_failing() {
     let state = StateDir::new();
     let path = state.0.join("bots.sqlite");
     assert_eq!(sigo_runtime::rehearse_bots_store(&path).unwrap(), vec![]);
+    state.drift("bots");
     state.drift("skills");
     let drifts = sigo_runtime::rehearse_bots_store(&path).unwrap();
-    assert_eq!(drifts.len(), 1);
-    assert_eq!(drifts[0].namespace, "skills");
+    assert_eq!(drifts.len(), 2);
+    assert_eq!(drifts[0].namespace, "bots");
+    assert_eq!(drifts[1].namespace, "skills");
+    let unchanged: i64 = state
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM schema_migrations WHERE name = 'from_another_build'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(unchanged, 2);
 }

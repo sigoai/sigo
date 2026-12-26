@@ -188,7 +188,7 @@ async fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsSer
         &state_dir,
         "env-approvals".parse().unwrap(),
         Some("Approval Mac".to_owned()),
-        BotsStore::open_in_state_dir(&state_dir).unwrap(),
+        BotsStore::open_in_state_dir(&state_dir).await.unwrap(),
         Arc::new(FakeActivity::new()),
         CancellationToken::new(),
         CancellationToken::new(),
@@ -377,7 +377,6 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.state.shutdown();
-        self.state.close();
         let _ = fs::remove_dir_all(&self.root);
     }
 }
@@ -466,7 +465,7 @@ async fn approving_after_a_restart_runs_the_parked_connector_action_once() {
     fixture.turn_reaches(&turn_id, "parked_decision").await;
 
     fixture.state.shutdown();
-    fixture.state.close();
+    fixture.state.close().await;
     fixture.state = open_bots(&fixture.root, &fixture.connectors).await;
     assert_eq!(fixture.turn_status(&turn_id).await, "parked_decision");
 

@@ -120,8 +120,8 @@ impl BotsServiceState {
         })
     }
 
-    pub fn close(&self) {
-        self.core.store.close();
+    pub async fn close(&self) {
+        self.core.store.close().await;
     }
 
     pub fn shutdown(&self) {
