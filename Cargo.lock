@@ -3310,6 +3310,17 @@ dependencies = [
 [[package]]
 name = "sigo-command-client"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sigo-platform",
+ "sigo-terminal-client",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
 
 [[package]]
 name = "sigo-connectors"
