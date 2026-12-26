@@ -11,13 +11,13 @@ mod turns;
 mod types;
 
 pub(crate) use helpers::*;
-use sigo_types::id::ModelId;
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;
 
 use serde_json::Value;
 use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_store::{SqliteStore, StoreError};
+use sigo_types::id::ModelId;
 
 use crate::presets::truncate_preview;
 use crate::store::{map_item_row, query_bot_by_id};
@@ -61,7 +61,7 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
         hasher.update(msg.role.as_bytes());
         hasher.update(b"|");
         if let Some(ref call_id) = msg.tool_call_id {
-            hasher.update(call_id.as_bytes());
+            hasher.update(call_id.as_str().as_bytes());
         }
         hasher.update(b"|");
         if let Some(ref tool_name) = msg.tool_name {

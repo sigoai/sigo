@@ -225,7 +225,7 @@ impl TurnStore {
                         .filter(|s| !s.is_empty())
                 {
                     let turn_id = TurnId::try_from(format!("turn_{}", short_hex_12()))
-                        .expect("generated turn ID");
+                        .map_err(std::io::Error::other)?;
                     let title = settled
                         .payload
                         .get("title")

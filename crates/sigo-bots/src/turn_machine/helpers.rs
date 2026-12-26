@@ -7,6 +7,10 @@ use super::types::{
 };
 use crate::turns::taint::sha256_hex;
 
+#[expect(
+    clippy::expect_used,
+    reason = "the fixed prefixes and twelve hexadecimal digits fit all three generated ID types"
+)]
 fn short_id<T>(prefix: &str, seed: &str) -> T
 where
     T: TryFrom<String, Error = sigo_types::id::IdError>,

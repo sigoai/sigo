@@ -809,7 +809,9 @@ fn advance_clock(state: &mut BotDurableState, now: i64) -> Vec<TurnEffect> {
     expiring.sort_unstable();
     let mut effects = Vec::with_capacity(expiring.len());
     for (_, card_id) in expiring {
-        let card = state.card(&card_id).expect("pending card still present");
+        let Some(card) = state.card(&card_id) else {
+            continue;
+        };
         let effect = decide_expire_card_effect(state, card, now);
         apply_effect(state, &effect);
         effects.push(effect);
