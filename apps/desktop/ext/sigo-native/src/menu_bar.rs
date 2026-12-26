@@ -1,7 +1,9 @@
 //! Menu-bar / tray projection (`DF-06`): the rows of `DeskComputerTray.dc.html` for the service
 //! state and the account, written into the `ShellStore` for TSX and the automation seam.
 
+use crate::bindings::shell::snapshot::TrayItemAction;
 use crate::host_service::HostService;
+use nsh_core::prelude::PropEnum;
 use crate::menu_probe::MenuItemId;
 use crate::state::{ShellError, ShellStore, TrayItemProjection, TraySnapshot, tray_action};
 
@@ -19,9 +21,9 @@ impl TrayCommand {
     pub(crate) fn parse(selection: &MenuItemId) -> Option<Self> {
         Some(match selection.as_ref() {
             "Open Sigo" | "open-sigo" => Self::Open,
-            "Turn off on this computer" | tray_action::TURN_OFF => Self::TurnOff,
-            "Turn on" | tray_action::TURN_ON => Self::TurnOn,
-            "Reconnect" | tray_action::RECONNECT => Self::Reconnect,
+            "Turn off on this computer" | "turn-off" => Self::TurnOff,
+            "Turn on" | "turn-on" => Self::TurnOn,
+            "Reconnect" | "reconnect" => Self::Reconnect,
             "Quit Sigo" | "quit-sigo" => Self::Quit,
             _ => return None,
         })
@@ -34,12 +36,12 @@ pub struct MenuBarController {
     shell_store: ShellStore,
 }
 
-fn item(id: &'static str, label: &str, action: &str) -> TrayItemProjection {
+fn item(id: &'static str, label: &str, action: TrayItemAction) -> TrayItemProjection {
     TrayItemProjection {
         id: MenuItemId::from_static(id).into(),
         label: label.to_owned(),
         enabled: action != tray_action::NONE,
-        action: action.to_owned(),
+        action,
     }
 }
 
@@ -47,7 +49,7 @@ fn item(id: &'static str, label: &str, action: &str) -> TrayItemProjection {
 fn head(
     service: &HostService,
     signed_in: bool,
-) -> (&'static str, Option<(&'static str, &'static str)>) {
+) -> (&'static str, Option<(&'static str, TrayItemAction)>) {
     match service {
         HostService::Loading | HostService::Starting => ("Starting\u{2026}", None),
         HostService::Updating => ("Updating\u{2026}", None),
@@ -89,7 +91,7 @@ fn rows(service: &HostService, signed_in: bool, reached: bool) -> Vec<TrayItemPr
     let separator = || item("separator", "---", tray_action::NONE);
     let (status, step) = head(service, signed_in);
     let mut rows = vec![item("status", status, tray_action::NONE)];
-    rows.extend(step.map(|(label, action)| item(action, label, action)));
+    rows.extend(step.map(|(label, action)| item(action.js_name(), label, action)));
     rows.extend([
         separator(),
         item("open-sigo", "Open Sigo", tray_action::OPEN_WINDOW),
@@ -100,7 +102,7 @@ fn rows(service: &HostService, signed_in: bool, reached: bool) -> Vec<TrayItemPr
     rows.push(separator());
     if service.opens_workbench() {
         rows.push(item(
-            tray_action::TURN_OFF,
+            "turn-off",
             "Turn off on this computer",
             tray_action::TURN_OFF,
         ));
@@ -234,7 +236,7 @@ mod tests {
                 let of_tsx = [tray_action::NEW_AGENT, tray_action::SIGN_IN];
                 assert!(
                     !row.enabled
-                        || of_tsx.contains(&row.action.as_str())
+                        || of_tsx.contains(&row.action)
                         || TrayCommand::parse(row.id.as_ref()).is_some(),
                     "nothing runs {}",
                     row.id.as_str()

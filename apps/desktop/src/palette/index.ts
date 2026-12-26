@@ -6,7 +6,7 @@ export type { PaletteActionsOverlayProps } from "./PaletteActionsOverlay.tsx";
 export { buildFallbackPaletteProjection } from "./palette-fallback.ts";
 export {
   advanceQuickSwitch,
-  buildPaletteQueryRequestJson,
+  buildPaletteQueryRequest,
   currentTimestampMs,
   decodeInitialScope,
   encodeScopeStack,
@@ -17,7 +17,6 @@ export {
   itemRefKey,
   loadPaletteFavorites,
   loadPaletteMemory,
-  parsePaletteQueryResult,
   popScope,
   pushScope,
   QUICK_SWITCH_IDLE,

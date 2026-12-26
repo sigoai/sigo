@@ -5,6 +5,7 @@
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
 use crate::bindings::account::snapshot::AccountStatus;
+use crate::computers::ComputerStatus;
 pub use crate::bindings::projection::snapshot::*;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -680,20 +681,6 @@ impl ShellProjectionController {
         &self.projection
     }
 
-    pub fn query_palette_json(
-        &self,
-        request_json: &str,
-    ) -> Result<String, crate::state::ShellError> {
-        let request: sigo_shell_client::PaletteQueryRequest = serde_json::from_str(request_json)
-            .map_err(|err| {
-                crate::state::ShellError::InvalidIntent(format!("invalid palette query: {err}"))
-            })?;
-        let result = self.projection.query_palette(&request);
-        serde_json::to_string(&result).map_err(|err| {
-            crate::state::ShellError::InvalidIntent(format!("palette serialize failed: {err}"))
-        })
-    }
-
     fn spawn_shell_and_account_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
         let account = self.account.clone();
@@ -804,15 +791,15 @@ impl ShellProjectionController {
                     let snap = rx.borrow_and_update().clone();
                     let mut footer_attention = false;
                     for comp in snap.computers {
-                        if comp.status == "pending_approval" || comp.status == "refused" {
+                        if matches!(comp.status, ComputerStatus::PendingApproval | ComputerStatus::Refused) {
                             footer_attention = true;
                         }
-                        let online = comp.status == "online";
+                        let online = comp.status == ComputerStatus::Online;
                         projection.upsert_computer(ComputerMetadataInput {
                             environment_id: comp.environment_id.into_inner(),
                             name: comp.name,
                             is_self: comp.is_self,
-                            status: comp.status,
+                            status: comp.status.label().to_owned(),
                             online,
                             service_online: comp.service_online,
                             last_seen_at_ms: comp.last_seen_at_ms,

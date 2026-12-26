@@ -8,6 +8,7 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use crate::bindings::account::snapshot::AccountStatus;
+pub(crate) use crate::bindings::computers::snapshot::ComputerStatus;
 pub use crate::bindings::computers::snapshot::{
     ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersSnapshot,
 };
@@ -247,23 +248,9 @@ struct PendingRemoval {
     generation: String,
 }
 
-/// How this app and a Computer are connected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ComputerStatus {
-    Online,
-    Offline,
-    Connecting,
-    PendingApproval,
-    Refused,
-    /// The Computer is too old for this app.
-    UpdateComputer,
-    /// This app is too old for the Computer.
-    UpdateApp,
-}
-
 impl ComputerStatus {
     /// The name in view models.
-    const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Online => "online",
             Self::Offline => "offline",
@@ -372,7 +359,7 @@ impl ComputerSessionEntry {
             name: self.name.clone(),
             is_self: self.is_self,
             development: self.development,
-            status: self.status.label().to_owned(),
+            status: self.status,
             service_online: self.service_online,
             last_seen_at_ms: self.last_seen_at_ms,
             latency_ms: self.latency_ms,
@@ -640,8 +627,7 @@ impl ComputersManager {
         account: AccountController,
         workbench: WorkbenchManager,
     ) -> Self {
-        let initial_signed_in =
-            account.snapshot().phase == AccountStatus::SignedIn;
+        let initial_signed_in = account.snapshot().phase == AccountStatus::SignedIn;
         let device_name = resolve_device_label_name();
         let credentials = Arc::new(AccountRelayCredentials::new(account.clone(), device_name));
 
@@ -760,9 +746,7 @@ impl ComputersManager {
         for (environment_id, client) in kept {
             self.spawn_remote_watcher(environment_id, client);
         }
-        if self.inner.account.snapshot().phase
-            == AccountStatus::SignedIn
-        {
+        if self.inner.account.snapshot().phase == AccountStatus::SignedIn {
             let _ = self.refresh_computers().await;
         }
     }
@@ -864,8 +848,7 @@ impl ComputersManager {
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         state.signed_in = true;
                     }
-                } else if next.phase == AccountStatus::SignedOut
-                {
+                } else if next.phase == AccountStatus::SignedOut {
                     manager.on_signed_out().await;
                 }
             }
@@ -1136,8 +1119,7 @@ impl ComputersManager {
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
     pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ShellError> {
-        let signed_in = self.inner.account.snapshot().phase
-            == AccountStatus::SignedIn;
+        let signed_in = self.inner.account.snapshot().phase == AccountStatus::SignedIn;
         let local_env = self.inner.workbench.local_environment();
         let local_catalog = if let Some(ref env) = local_env {
             env.get_catalog().await.ok()

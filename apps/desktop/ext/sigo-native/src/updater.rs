@@ -1303,7 +1303,7 @@ impl UpdaterState {
                         id: MenuItemId::from_static("desktop-update-action").into(),
                         label,
                         enabled,
-                        action: String::from(action),
+                        action,
                     },
                 );
             }
@@ -1888,7 +1888,7 @@ mod tests {
             .find(|item| item.id.as_str() == "desktop-update-action")
             .expect("available update item");
         assert_eq!(update_item.label, "Download Update (v0.2.0)");
-        assert_eq!(update_item.action, "update-download");
+        assert_eq!(update_item.action, tray_action::UPDATE_DOWNLOAD);
 
         // Menu status sync preserves the updater action and publishes only the status change.
         let menu = crate::menu_bar::MenuBarController::new(shell);
@@ -1903,7 +1903,7 @@ mod tests {
             .find(|item| item.id.as_str() == "desktop-update-action")
             .expect("preserved update item");
         assert_eq!(update_item.label, "Download Update (v0.2.0)");
-        assert_eq!(update_item.action, "update-download");
+        assert_eq!(update_item.action, tray_action::UPDATE_DOWNLOAD);
         menu.sync_tray(&crate::host_service::HostService::Running, true, false)
             .unwrap();
         assert!(!rx.has_changed().unwrap());
@@ -1929,7 +1929,7 @@ mod tests {
             .find(|item| item.id.as_str() == "desktop-update-action")
             .expect("ready update item");
         assert_eq!(update_item.label, "Restart to Update (v0.2.0)");
-        assert_eq!(update_item.action, "update-install");
+        assert_eq!(update_item.action, tray_action::UPDATE_INSTALL);
         let _ = fs::remove_dir_all(&dir);
     }
 
