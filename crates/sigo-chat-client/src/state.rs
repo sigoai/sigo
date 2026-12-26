@@ -1,3 +1,4 @@
+use sigo_types::id::{ChatRowId, ChatSendId, CliSessionId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -11,24 +12,28 @@ const CLOCK_JITTER_MS: i64 = 1_000;
 /// One row of a Chat: `json` is its `sigo.chat.v1.ChatRow`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatRow {
-    pub id: Arc<str>,
+    pub id: ChatRowId,
     pub json: Arc<str>,
     /// The Send a `you` row came from; empty on every other row.
-    pub(crate) send_id: String,
+    pub(crate) send_id: Option<ChatSendId>,
 }
 
-impl From<pb::ChatRow> for ChatRow {
-    fn from(row: pb::ChatRow) -> Self {
+impl TryFrom<pb::ChatRow> for ChatRow {
+    type Error = sigo_types::id::IdError;
+
+    fn try_from(row: pb::ChatRow) -> Result<Self, Self::Error> {
         let json = json(&row).into();
         let send_id = match row.kind {
-            Some(pb::chat_row::Kind::You(you)) => you.send_id,
-            _ => String::new(),
+            Some(pb::chat_row::Kind::You(you)) if !you.send_id.is_empty() => {
+                Some(you.send_id.parse()?)
+            }
+            _ => None,
         };
-        Self {
-            id: row.id.into(),
+        Ok(Self {
+            id: row.id.parse()?,
             json,
             send_id,
-        }
+        })
     }
 }
 
@@ -44,7 +49,8 @@ pub(crate) fn json<T: Serialize>(value: &T) -> String {
 pub(crate) struct ChatState {
     pub(crate) agent: String,
     pub(crate) agent_name: String,
-    pub(crate) conversation: String,
+    #[serde(serialize_with = "serialize_conversation")]
+    pub(crate) conversation: Option<CliSessionId>,
     /// Handed on beside the rest, so that a status change does not redraw them.
     #[serde(skip)]
     pub(crate) rows: Arc<[ChatRow]>,
@@ -55,6 +61,14 @@ pub(crate) struct ChatState {
     pub(crate) may_type: bool,
     /// The computer's clock minus this device's, in ms, to count time from the computer's times.
     pub(crate) clock: i64,
+}
+
+#[expect(clippy::ref_option, reason = "Serde passes the field by reference")]
+fn serialize_conversation<S: serde::Serializer>(
+    conversation: &Option<CliSessionId>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(conversation.as_ref().map_or("", CliSessionId::as_str))
 }
 
 /// One update applied, exactly as `applyChatUpdate` in `contexts/conversations` does it: `changed`
@@ -75,17 +89,22 @@ pub(crate) fn apply(
         Some(Update::Changed(changed)) => {
             let mut state = state?;
             if !changed.added.is_empty() || !changed.replaced.is_empty() {
-                let mut replaced: HashMap<Arc<str>, ChatRow> = changed
+                let mut replaced: HashMap<ChatRowId, ChatRow> = changed
                     .replaced
                     .into_iter()
-                    .map(ChatRow::from)
-                    .map(|row| (Arc::clone(&row.id), row))
+                    .filter_map(|row| ChatRow::try_from(row).ok())
+                    .map(|row| (row.id.clone(), row))
                     .collect();
                 state.rows = state
                     .rows
                     .iter()
                     .map(|row| replaced.remove(&row.id).unwrap_or_else(|| row.clone()))
-                    .chain(changed.added.into_iter().map(ChatRow::from))
+                    .chain(
+                        changed
+                            .added
+                            .into_iter()
+                            .filter_map(|row| ChatRow::try_from(row).ok()),
+                    )
                     .collect();
             }
             if let Some(status) = changed.status {
@@ -103,7 +122,14 @@ pub(crate) fn apply(
             status: Some(status),
             may_type,
         })) => {
-            let rows = rows.into_iter().map(ChatRow::from);
+            let conversation = if conversation.is_empty() {
+                None
+            } else {
+                Some(conversation.parse().ok()?)
+            };
+            let rows = rows
+                .into_iter()
+                .filter_map(|row| ChatRow::try_from(row).ok());
             // Older rows this device loaded stay when the new rows go on from them, so a reconnect
             // keeps the reader's place. A watch for the status only brings no rows and says that
             // there are older ones: all the rows here stay.
@@ -142,12 +168,12 @@ pub(crate) fn apply(
 
 /// Rows read with `ReadOlder`, put before the ones shown.
 pub(crate) fn prepend_older(state: &mut ChatState, older: pb::ChatServiceReadOlderResponse) {
-    let loaded: HashSet<&str> = state.rows.iter().map(|row| &*row.id).collect();
+    let loaded: HashSet<&str> = state.rows.iter().map(|row| row.id.as_str()).collect();
     let rows = older
         .rows
         .into_iter()
         .filter(|row| !loaded.contains(row.id.as_str()))
-        .map(ChatRow::from)
+        .filter_map(|row| ChatRow::try_from(row).ok())
         .chain(state.rows.iter().cloned())
         .collect();
     state.rows = rows;
@@ -236,7 +262,7 @@ mod tests {
                 older: false,
             },
         );
-        let ids: Vec<&str> = state.rows.iter().map(|row| &*row.id).collect();
+        let ids: Vec<&str> = state.rows.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, ["a", "b", "c"]);
         assert!(!state.older);
     }

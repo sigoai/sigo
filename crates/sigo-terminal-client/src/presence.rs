@@ -1,6 +1,7 @@
 //! Viewer presence projection and mount-release tracking for `sigo-terminal-client`
 //! (ADR-0014, ADR-0087, DP-075, decision 0063).
 
+use sigo_types::id::PaneId;
 use std::sync::Mutex;
 
 use sigo_records::records::ControlHolder;
@@ -36,15 +37,15 @@ impl SessionPresenceTracker {
     }
 
     /// Updates the reported other viewers for `pane_id`.
-    pub fn update_pane(&self, pane_id: &str, viewers: Vec<ViewerPresence>) {
+    pub fn update_pane(&self, pane_id: &PaneId, viewers: Vec<ViewerPresence>) {
         self.roster
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .set_pane_viewers(pane_id, viewers);
+            .set_pane_viewers(pane_id.clone(), viewers);
     }
 
     /// Removes `pane_id` on unmount or leaving terminal view.
-    pub fn remove_pane(&self, pane_id: &str) {
+    pub fn remove_pane(&self, pane_id: &PaneId) {
         self.roster
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -79,7 +80,7 @@ impl SessionPresenceTracker {
 
     /// Formats the canonical observer presence label for a specific tab's panes.
     #[must_use]
-    pub fn label_for_panes(&self, pane_ids: &[&str]) -> Option<String> {
+    pub fn label_for_panes(&self, pane_ids: &[&PaneId]) -> Option<String> {
         self.roster
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -91,6 +92,7 @@ impl SessionPresenceTracker {
 mod tests {
     use super::*;
     use sigo_types::BoxFuture;
+    use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
     #[test]
     fn maps_holders_and_aggregates_session_presence_without_duplicates() {
@@ -106,14 +108,14 @@ mod tests {
         assert_eq!(mapped.len(), 2);
 
         let tracker = SessionPresenceTracker::new();
-        tracker.update_pane("pane-a", vec![mapped[0].clone()]);
-        tracker.update_pane("pane-b", vec![mapped[0].clone()]);
+        tracker.update_pane(&PaneId::from_static("pane-a"), vec![mapped[0].clone()]);
+        tracker.update_pane(&PaneId::from_static("pane-b"), vec![mapped[0].clone()]);
         assert_eq!(
             tracker.label(),
             Some(String::from("Ada's iPhone is observing"))
         );
 
-        tracker.remove_pane("pane-a");
+        tracker.remove_pane(&PaneId::from_static("pane-a"));
         assert_eq!(
             tracker.label(),
             Some(String::from("Ada's iPhone is observing"))
@@ -186,11 +188,11 @@ mod tests {
         .unwrap();
 
         let cfg = TerminalPaneConfig::new(
-            "pane-1",
+            PaneId::from_static("pane-1"),
             TerminalAddress {
-                environment_id: String::from("env-1"),
-                core_id: String::from("core-1"),
-                terminal_id: String::from("t7"),
+                environment_id: EnvironmentId::from_static("env-1"),
+                core_id: CoreId::from_static("core-1"),
+                terminal_id: TerminalId::from_static("t7"),
             },
             sigo_terminal_machine::GridSize::new(80, 24),
         );

@@ -2,6 +2,7 @@
 //! (`Interactive` for focused pane, `Background` for unfocused panes per ADR-0087 Gate 7) and
 //! structured concurrency (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`).
 
+use sigo_types::id::{EnvironmentId, PaneId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,8 +48,8 @@ struct ActiveLanes {
 pub(crate) struct SessionInner {
     lanes: Mutex<ActiveLanes>,
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
-    panes_by_name: Mutex<HashMap<String, Arc<TerminalPane>>>,
-    pane_priorities: Mutex<HashMap<String, TerminalStreamPriority>>,
+    panes_by_name: Mutex<HashMap<PaneId, Arc<TerminalPane>>>,
+    pane_priorities: Mutex<HashMap<PaneId, TerminalStreamPriority>>,
     presence: Arc<SessionPresenceTracker>,
     next_mount_id: AtomicU32,
     /// Whether anybody wants the streams. A closed window does not.
@@ -268,7 +269,7 @@ impl TerminalSession {
 
     /// Looks up a mounted pane by its UI pane id.
     #[must_use]
-    pub fn pane(&self, pane_id: &str) -> Option<Arc<TerminalPane>> {
+    pub fn pane(&self, pane_id: &PaneId) -> Option<Arc<TerminalPane>> {
         self.inner
             .panes_by_name
             .lock()
@@ -304,7 +305,7 @@ impl TerminalSession {
     }
 
     /// Unmounts `pane_id`, sending `UpstreamRecord::Unmount` and detaching it from the session.
-    pub fn unmount_pane(&self, pane_id: &str) -> Result<(), TerminalClientError> {
+    pub fn unmount_pane(&self, pane_id: &PaneId) -> Result<(), TerminalClientError> {
         let pane = self
             .inner
             .panes_by_name
@@ -365,7 +366,7 @@ impl TerminalSession {
 
     /// Returns the aggregated canonical observer presence label for a specific subset of panes.
     #[must_use]
-    pub fn viewers_label_for_panes(&self, pane_ids: &[&str]) -> Option<String> {
+    pub fn viewers_label_for_panes(&self, pane_ids: &[&PaneId]) -> Option<String> {
         self.inner.presence.label_for_panes(pane_ids)
     }
 
@@ -571,7 +572,10 @@ pub(crate) fn streams_span(env: &EnvironmentClient) -> tracing::Span {
     let snapshot = env.snapshot();
     tracing::info_span!(
         "terminal_streams",
-        environment_id = snapshot.environment_id,
+        environment_id = snapshot
+            .environment_id
+            .as_ref()
+            .map_or("", EnvironmentId::as_str),
         generation = snapshot.generation
     )
 }
@@ -790,6 +794,7 @@ fn lookup_mount(
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::id::{CoreId, TerminalId};
     use std::sync::atomic::AtomicUsize;
 
     use sigo_environment_client::EnvironmentClientError;
@@ -909,11 +914,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: "env-1".to_owned(),
-                        core_id: "core-1".to_owned(),
-                        terminal_id: "t7".to_owned(),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     sigo_terminal_machine::GridSize::new(90, 28),
                 ),
@@ -969,14 +974,14 @@ mod tests {
         });
         let session = TerminalSession::from_streams(stream, None).await.unwrap();
         let address = TerminalAddress {
-            environment_id: "env-1".to_owned(),
-            core_id: "core-1".to_owned(),
-            terminal_id: "t7".to_owned(),
+            environment_id: EnvironmentId::from_static("env-1"),
+            core_id: CoreId::from_static("core-1"),
+            terminal_id: TerminalId::from_static("t7"),
         };
         let grid = sigo_terminal_machine::GridSize::new(90, 28);
         let pane = session
             .mount_pane(
-                TerminalPaneConfig::new("pane-0", address, grid),
+                TerminalPaneConfig::new(PaneId::from_static("pane-0"), address, grid),
                 TerminalStreamPriority::Interactive,
             )
             .unwrap();
@@ -1022,11 +1027,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: "env-1".to_owned(),
-                        core_id: "core-1".to_owned(),
-                        terminal_id: "t7".to_owned(),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     sigo_terminal_machine::GridSize::new(90, 28),
                 ),
@@ -1121,11 +1126,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: "env-1".to_owned(),
-                        core_id: "core-1".to_owned(),
-                        terminal_id: "t7".to_owned(),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     sigo_terminal_machine::GridSize::new(90, 28),
                 ),
@@ -1154,7 +1159,10 @@ mod tests {
             UpstreamRecord::Mount { mount_id: 1, .. }
         ));
         assert!(!session.inner.lane_ended());
-        assert!(Arc::ptr_eq(&pane, &session.pane("pane-0").unwrap()));
+        assert!(Arc::ptr_eq(
+            &pane,
+            &session.pane(&PaneId::from_static("pane-0")).unwrap()
+        ));
         replacement_downstream
             .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
             .unwrap();
@@ -1196,11 +1204,11 @@ mod tests {
         let session = TerminalSession::from_streams(stream, None).await.unwrap();
 
         let config = TerminalPaneConfig::new(
-            "pane-0",
+            PaneId::from_static("pane-0"),
             TerminalAddress {
-                environment_id: String::from("env-1"),
-                core_id: String::from("core-1"),
-                terminal_id: String::from("t7"),
+                environment_id: EnvironmentId::from_static("env-1"),
+                core_id: CoreId::from_static("core-1"),
+                terminal_id: TerminalId::from_static("t7"),
             },
             sigo_terminal_machine::GridSize::new(90, 28),
         );

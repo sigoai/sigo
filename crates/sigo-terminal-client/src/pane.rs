@@ -1,6 +1,7 @@
 //! Single-pane VT, input encoding, scrollback, selection, search, links, mouse reporting,
 //! Kitty graphics, file upload, and control-lease driver for `sigo-terminal-client`.
 
+use sigo_types::id::PaneId;
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -127,7 +128,7 @@ static NEXT_MOUNT_KEY: AtomicU32 = AtomicU32::new(1);
 /// Owns `sigo-vt::Terminal`, `KeyEncoder`, `MouseController`, `ScrollbackState`, `SelectionState`,
 /// `SearchController`, and `TerminalMachine`. Terminal bytes never cross into JS.
 pub struct TerminalPane {
-    pane_id: String,
+    pane_id: PaneId,
     mount_id: u32,
     mount_key: u32,
     address: TerminalAddress,
@@ -311,7 +312,7 @@ impl TerminalPane {
 
     /// Stable UI pane identifier.
     #[must_use]
-    pub fn pane_id(&self) -> &str {
+    pub fn pane_id(&self) -> &PaneId {
         &self.pane_id
     }
 

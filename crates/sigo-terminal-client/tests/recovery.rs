@@ -2,6 +2,7 @@
 //! generation, with growing pauses while that fails, and with nothing at all to do while the
 //! channel is healthy. Asserts what reaches a fake connector and a fake Host daemon.
 
+use sigo_types::id::{CoreId, EnvironmentId};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -180,7 +181,7 @@ impl EnvironmentConnectionPort for FakeConnection {
                 app_version: app_version.to_owned(),
                 features: vec![],
                 daemon: Some(DaemonDescriptorInfo {
-                    environment_id: String::from("env-fake"),
+                    environment_id: EnvironmentId::from_static("env-fake"),
                     app_version: String::from("0.1.0"),
                     pid: 1000,
                     started_at_ms: 1_000,
@@ -217,7 +218,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn read_layout<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         self.host.with(|state| state.calls += 1);
@@ -226,7 +227,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn create_terminal<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _expected_revision: u64,
         _spec: CreateTerminalSpec,
         _timeout: Duration,
@@ -321,11 +322,12 @@ fn mount(
     visible: bool,
 ) -> Arc<TerminalPane> {
     let address = TerminalAddress {
-        environment_id: String::from("env-1"),
-        core_id: String::from("core-1"),
-        terminal_id: terminal.to_owned(),
+        environment_id: EnvironmentId::from_static("env-1"),
+        core_id: CoreId::from_static("core-1"),
+        terminal_id: terminal.parse().unwrap(),
     };
-    let mut config = TerminalPaneConfig::new(terminal, address, GridSize::new(100, 30));
+    let mut config =
+        TerminalPaneConfig::new(terminal.parse().unwrap(), address, GridSize::new(100, 30));
     config.visible = visible;
     session.mount_pane(config, priority).unwrap()
 }
