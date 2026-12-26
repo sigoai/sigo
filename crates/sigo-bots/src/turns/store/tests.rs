@@ -296,7 +296,7 @@ async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     });
     bot_store
         .sqlite()
-        .write(move |conn| {
+        .write_async(move |conn| {
             conn.execute(
                 "INSERT INTO bot_decision_cards
                     (id, scope_id, kind, intent_hash, status, payload_json, created_at, updated_at)
@@ -305,6 +305,7 @@ async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
             )?;
             Ok(())
         })
+        .await
         .unwrap();
 
     store.reconcile_on_startup(2_000, "Mac").await.unwrap();
