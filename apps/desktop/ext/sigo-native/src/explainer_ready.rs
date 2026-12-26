@@ -21,8 +21,8 @@ pub struct ExplainerReadyController(client::ExplainerReadyController);
 impl ExplainerReadyController {
     #[must_use]
     pub fn new(
-        store: ShellStore,
-        spawner: RuntimeSpawner,
+        store: &ShellStore,
+        spawner: &RuntimeSpawner,
         workbench: WorkbenchManager,
         account: &AccountController,
         web_surface: WebSurfaceController,
