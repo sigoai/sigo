@@ -5,7 +5,13 @@ export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "token"] as const;
 export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
 
-export const CONNECTION_STATUSES = ["active", "reauth_required", "disconnected"] as const;
+/** `changed`: a server that the owner added changed its tools, and none runs until the review. */
+export const CONNECTION_STATUSES = [
+  "active",
+  "changed",
+  "reauth_required",
+  "disconnected",
+] as const;
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 
 export const CONNECTION_GRANT_LEVELS = ["off", "read", "write"] as const;
@@ -71,12 +77,7 @@ export interface McpFrozenManifest {
   readonly liveManifestHash?: string | undefined;
 }
 
-export type McpToolDriftKind =
-  | "added"
-  | "removed"
-  | "description_changed"
-  | "schema_changed"
-  | "effect_changed";
+export type McpToolDriftKind = "added" | "removed" | "description_changed" | "schema_changed";
 
 /** Individual schema or description drift item surfaced for user review. */
 export interface McpToolDriftItem {

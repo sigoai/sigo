@@ -19,7 +19,14 @@
       "mark": "linear",
       "serverUrl": "https://mcp.linear.app/mcp",
       "signIn": ["oauth", "token"],
-      "ownWriteTools": []
+      "ownWriteTools": [
+        "save_comment",
+        "save_document",
+        "save_issue",
+        "save_milestone",
+        "save_project"
+      ],
+      "ownWriteBasis": "Everyday work on issues, comments, documents, milestones and projects: it can be edited back, and SIGO-1351 (story 23) counts editing an issue and adding a comment as the owner's own, although Linear may notify teammates. Left out, so they ask: every delete, retire and restore; merge and review of a diff; sharing an issue; status updates; customers, initiatives, releases, labels and attachments. The names come from public lists of other vendors' gateways (Speakeasy and Composio, read 2026-12-26), because Linear's own documentation names no tool; none is checked against the live list yet. A name the server does not have does nothing, and the real tool then asks each time."
     }
   ]
 }

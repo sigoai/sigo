@@ -6,6 +6,8 @@ use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
+use crate::store::{SetGrantInput, upsert_grant_tx};
+
 /// Where a connection's server comes from. The aliases are the names in bundles written before
 /// version 3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +24,15 @@ impl ConnectionKind {
         match self {
             Self::Catalog => "catalog",
             Self::OwnerAdded => "owner_added",
+        }
+    }
+
+    /// The level a Bot moved from another computer gets. Bundles written before every tool of an
+    /// added server asked each time can hold `read` for one, which would leave nothing to use.
+    fn level(self, moved: &str) -> &str {
+        match (self, moved) {
+            (Self::OwnerAdded, "read") => "write",
+            _ => moved,
         }
     }
 }
@@ -131,17 +142,18 @@ pub(crate) fn import_bot_grants(
         // Tokens never move between computers. A connection that has none here waits for the owner
         // to sign in, and the Bot gets no access until then.
         let (connection_id, level) = match existing {
-            Some((id, status)) if status == "active" => (id, record.level.as_str()),
+            Some((id, status)) if status == "active" => (id, record.kind.level(&record.level)),
             Some((id, _)) => (id, "off"),
             None => (insert_placeholder(conn, env_id, record, timestamp)?, "off"),
         };
-        conn.execute(
-            "INSERT INTO conn_grants (bot_id, connection_id, level, updated_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (bot_id, connection_id) DO UPDATE SET
-                level = excluded.level,
-                updated_at = excluded.updated_at",
-            params![bot_id, connection_id, level, timestamp],
+        upsert_grant_tx(
+            conn,
+            SetGrantInput {
+                bot_id: bot_id.to_owned(),
+                connection_id,
+                level: level.to_owned(),
+                now_ms: timestamp,
+            },
         )?;
     }
     Ok(())

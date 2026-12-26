@@ -1,8 +1,9 @@
-import type { ConnectionGrantLevel } from "@sigo/connectors/contract";
+import type { ConnectionGrantLevel, ConnectionKind } from "@sigo/connectors/contract";
 import {
   connectorErrorText,
   formatConnectionStatus,
   formatGrantLevelLabel,
+  grantLevelsOf,
   type BotServiceRow,
 } from "@sigo/connectors/headless";
 import { ChevronRight, Plug } from "lucide-react";
@@ -22,15 +23,15 @@ import {
 import { ConnectorAuthForm } from "./connector-auth-form.tsx";
 import { savePendingConnectorOAuth, type useBotConnectors } from "./connectors-api.ts";
 
-const GRANT_LEVELS: readonly ConnectionGrantLevel[] = ["off", "read", "write"];
-
 type ConnectorApi = ReturnType<typeof useBotConnectors>;
 
 export function GrantSelector({
+  kind,
   level,
   disabled,
   onChangeLevel,
 }: {
+  readonly kind: ConnectionKind;
   readonly level: ConnectionGrantLevel;
   readonly disabled: boolean;
   readonly onChangeLevel: (next: ConnectionGrantLevel) => void;
@@ -44,9 +45,9 @@ export function GrantSelector({
       <div
         role="radiogroup"
         aria-labelledby={labelId}
-        className="grid grid-cols-3 gap-0.5 rounded-capsule bg-fill-segment p-0.5"
+        className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-capsule bg-fill-segment p-0.5"
       >
-        {GRANT_LEVELS.map((opt) => {
+        {grantLevelsOf(kind).map((opt) => {
           const active = level === opt;
           return (
             <button
@@ -230,6 +231,7 @@ export function ConnectorServiceRows({
                 className={BOT_SETTINGS_ROW_DETAILS_CLASS}
               >
                 <GrantSelector
+                  kind={connection.kind}
                   level={grantLevel}
                   disabled={setGrant.isPending}
                   onChangeLevel={(level) => setGrant.mutate({ connectionId: connection.id, level })}

@@ -3,6 +3,7 @@
 import {
   CONNECTORS_UNREADABLE,
   formatConnectionStatus,
+  grantLevelsOf,
   projectBotConnectors,
   useBotConnectors,
   type ConnectionGrant,
@@ -108,10 +109,10 @@ function ConnectorRow({
           {state}
         </Text>
       </View>
-      {connection.status === "active" && (
+      {(connection.status === "active" || connection.status === "changed") && (
         <Segmented
           small
-          options={LEVELS}
+          options={LEVELS.filter(({ value }) => grantLevelsOf(connection.kind).includes(value))}
           value={grant?.level ?? "off"}
           onChange={onChangeLevel}
           accessibilityLabel={`Access to ${name}`}

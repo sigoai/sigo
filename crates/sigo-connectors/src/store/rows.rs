@@ -266,13 +266,23 @@ pub(super) fn grant_sign_in_tx(
     .map(Some)
 }
 
-pub(super) fn upsert_grant_tx(
+/// Writes one grant. Call it in a transaction: a level other than `off` first turns off the grant the
+/// Bot has on another connection of the same connector.
+pub(crate) fn upsert_grant_tx(
     conn: &Connection,
     input: SetGrantInput,
 ) -> Result<ConnectionGrant, StoreError> {
+    if input.level != "off" {
+        conn.execute(
+            "UPDATE conn_grants SET level = 'off', updated_at = ?3
+             WHERE bot_id = ?1 AND connection_id != ?2 AND level != 'off'
+               AND connector_key = (SELECT connector_key FROM conn_connections WHERE id = ?2)",
+            params![input.bot_id, input.connection_id, input.now_ms],
+        )?;
+    }
     conn.execute(
-        "INSERT INTO conn_grants (bot_id, connection_id, level, updated_at)
-         VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO conn_grants (bot_id, connection_id, connector_key, level, updated_at)
+         VALUES (?1, ?2, (SELECT connector_key FROM conn_connections WHERE id = ?2), ?3, ?4)
          ON CONFLICT (bot_id, connection_id) DO UPDATE SET
            level = excluded.level,
            updated_at = excluded.updated_at",
@@ -413,6 +423,12 @@ pub(super) fn map_connection_row(
     let scopes_raw: String = row.get(8)?;
     let scopes: Vec<String> = serde_json::from_str(&scopes_raw).unwrap_or_default();
     let mcp_manifest = manifests.get(&id).cloned();
+    // Stored apart, so that a changed server whose sign-in expired is still changed after the owner
+    // signs in again.
+    let changed = mcp_manifest
+        .as_ref()
+        .is_some_and(|manifest| manifest.has_drift);
+    let status: String = row.get(9)?;
     Ok(ConnectionView {
         id,
         environment_id: row.get(1)?,
@@ -423,7 +439,11 @@ pub(super) fn map_connection_row(
         external_account_label: row.get(6)?,
         server_url: row.get(7)?,
         scopes,
-        status: row.get(9)?,
+        status: if changed && status == "active" {
+            "changed".to_owned()
+        } else {
+            status
+        },
         last_error: row.get(10)?,
         authorized_at: row.get(11)?,
         updated_at: row.get(12)?,

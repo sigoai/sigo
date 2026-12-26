@@ -159,7 +159,6 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
         serverName: inspected.serverName,
         expectedManifestHash: inspected.manifestHash,
         botId,
-        grantLevel: "read",
       });
       expect(saveRes.status).toBe(200);
       const savedMcp = saveMcpServerResponseSchema.parse(await saveRes.json());

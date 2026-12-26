@@ -92,7 +92,7 @@ message McpFrozenManifest {
 
 message McpToolDriftItem {
   string tool_name = 1;
-  // added, removed, description_changed, schema_changed or effect_changed.
+  // added, removed, description_changed or schema_changed.
   string kind = 2;
   optional string frozen_description = 3;
   optional string live_description = 4;
@@ -121,7 +121,8 @@ message ConnectionView {
   string external_account_id = 6;
   string external_account_label = 7;
   repeated string scopes = 8;
-  // "active", "reauth_required" or "disconnected".
+  // "active", "changed" (a server that the owner added no longer offers the tools that were
+  // reviewed, so none of them runs), "reauth_required" or "disconnected".
   string status = 9;
   optional string last_error = 10;
   optional int64 authorized_at = 11 [jstype = JS_NUMBER];
@@ -134,7 +135,8 @@ message ConnectionView {
 message ConnectionGrant {
   string bot_id = 1;
   string connection_id = 2;
-  // "off", "read" or "write".
+  // "off", "read" or "write". A server that the owner added has no "read": each of its tools asks
+  // every time. A Bot has at most one grant that is not "off" for each connector.
   string level = 3;
   int64 updated_at = 4 [jstype = JS_NUMBER];
 }
@@ -209,6 +211,7 @@ message DisconnectConnectorResponse {
   ConnectionView connection = 1;
 }
 
+// Any level but "off" turns off the grant that the Bot has on another connection of the connector.
 message SetConnectionGrantRequest {
   string bot_id = 1;
   string connection_id = 2;

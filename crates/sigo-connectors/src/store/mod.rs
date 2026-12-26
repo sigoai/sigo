@@ -209,6 +209,64 @@ CREATE TABLE conn_tool_lists (
 );
 ";
 
+/// A Bot uses at most one connection of a connector, and a server that the owner added is on or off
+/// (ADR-0107).
+///
+/// - `connector_key` names the connector of a connection: its catalog id, or the address of an added
+///   server. A grant holds it too, tied to its connection by the foreign key, so that one index can
+///   allow a Bot a single grant that is not `off` for each connector.
+/// - A Bot with several of them keeps the one that works, else the one the owner set last.
+/// - Every tool of an added server asks each time. One that ran at once because its server called it
+///   read-only asks too, and `read`, which would leave nothing to use, becomes `write`.
+const MIG_V4_SQL: &str = "
+ALTER TABLE conn_connections ADD COLUMN connector_key TEXT
+    GENERATED ALWAYS AS (COALESCE(server_url, connector_id)) VIRTUAL;
+CREATE UNIQUE INDEX conn_connections_key_idx ON conn_connections (id, connector_key);
+
+CREATE TABLE conn_grants_new (
+    bot_id TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    connector_key TEXT NOT NULL,
+    level TEXT NOT NULL CHECK (level IN ('off', 'read', 'write')),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, connection_id),
+    FOREIGN KEY (connection_id, connector_key) REFERENCES conn_connections (id, connector_key)
+        ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+INSERT INTO conn_grants_new (bot_id, connection_id, connector_key, level, updated_at)
+SELECT bot_id, connection_id, connector_key,
+       CASE WHEN level = 'off' OR place > 1 THEN 'off'
+            WHEN kind = 'owner_added' THEN 'write'
+            ELSE level END,
+       updated_at
+FROM (
+    SELECT g.bot_id, g.connection_id, c.connector_key, c.kind, g.level, g.updated_at,
+           ROW_NUMBER() OVER (
+               PARTITION BY g.bot_id, c.connector_key
+               ORDER BY g.level = 'off',
+                        CASE c.status WHEN 'active' THEN 0 WHEN 'reauth_required' THEN 1 ELSE 2 END,
+                        g.updated_at DESC, c.updated_at DESC, g.connection_id
+           ) AS place
+    FROM conn_grants g
+    JOIN conn_connections c ON c.id = g.connection_id
+);
+
+DROP TABLE conn_grants;
+ALTER TABLE conn_grants_new RENAME TO conn_grants;
+CREATE INDEX conn_grants_conn_idx ON conn_grants (connection_id, connector_key);
+CREATE UNIQUE INDEX conn_grants_one_connection_idx
+    ON conn_grants (bot_id, connector_key) WHERE level != 'off';
+
+UPDATE conn_mcp_manifests
+SET tools_json = (
+    SELECT json_group_array(json_replace(
+        value, '$.effect', 'external_send', '$.liveEffect', 'external_send'))
+    FROM json_each(tools_json)
+)
+WHERE json_valid(tools_json) AND json_type(tools_json) = 'array';
+";
+
 const CONNECTORS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -219,6 +277,11 @@ const CONNECTORS_MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "connectors_remote_mcp_catalog",
         sql: MIG_V2_SQL,
+    },
+    Migration {
+        version: 4,
+        name: "connectors_one_connection_per_connector",
+        sql: MIG_V4_SQL,
     },
 ];
 
@@ -532,8 +595,15 @@ impl ConnectorStore {
         })
     }
 
+    /// Sets the level of one Bot. Any level but `off` turns off the Bot's other connection of the same
+    /// connector.
     pub(crate) fn set_grant(&self, input: SetGrantInput) -> Result<ConnectionGrant, StoreError> {
-        self.sqlite.write(move |conn| upsert_grant_tx(conn, input))
+        self.sqlite.write(move |conn| {
+            let tx = conn.transaction()?;
+            let grant = upsert_grant_tx(&tx, input)?;
+            tx.commit()?;
+            Ok(grant)
+        })
     }
 
     /// Saves a sign-in to a catalog service with the tools its server listed.
@@ -782,10 +852,11 @@ impl ConnectorStore {
 }
 
 mod rows;
+pub(crate) use rows::upsert_grant_tx;
 use rows::{
     SecretRow, decrypt_secret_row, grant_sign_in_tx, load_all_manifests, map_connection_row,
     map_grant_row, query_connection_by_id, read_secret_columns, require_connection,
-    save_connection_tx, save_mcp_manifest_tx, save_tool_list_tx, upsert_grant_tx,
+    save_connection_tx, save_mcp_manifest_tx, save_tool_list_tx,
 };
 
 #[cfg(test)]

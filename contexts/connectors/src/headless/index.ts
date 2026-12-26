@@ -1,12 +1,14 @@
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 
-import type {
-  ConnectionGrant,
-  ConnectionGrantLevel,
-  ConnectionStatus,
-  ConnectionView,
-  ConnectorCatalogEntry,
-  ListConnectorsResponse,
+import {
+  CONNECTION_GRANT_LEVELS,
+  type ConnectionGrant,
+  type ConnectionGrantLevel,
+  type ConnectionKind,
+  type ConnectionStatus,
+  type ConnectionView,
+  type ConnectorCatalogEntry,
+  type ListConnectorsResponse,
 } from "../contract.ts";
 
 export * from "../contract.ts";
@@ -80,6 +82,11 @@ export function projectBotConnectors(
   return { services, ownerAdded };
 }
 
+/** The levels a Bot can have on a connection. Every tool of an added server asks each time. */
+export function grantLevelsOf(kind: ConnectionKind): readonly ConnectionGrantLevel[] {
+  return kind === "owner_added" ? ["off", "write"] : CONNECTION_GRANT_LEVELS;
+}
+
 /** Human-readable label for a per-Bot ConnectionGrant level (Design Decision 0137). */
 export function formatGrantLevelLabel(level: ConnectionGrantLevel): string {
   switch (level) {
@@ -97,6 +104,8 @@ export function formatConnectionStatus(status: ConnectionStatus): string {
   switch (status) {
     case "active":
       return "Connected";
+    case "changed":
+      return "Changed";
     case "reauth_required":
       return "Sign-in expired";
     case "disconnected":

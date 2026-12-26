@@ -8,7 +8,9 @@ use sigo_bots::{
     ActivityLease as BotActivityLease, ActivityPort as BotActivityPort, ConnectorsPort,
     ModelAccessPort, ProposalCardOpener, RoutinesPort, SkillsPort,
 };
-use sigo_connectors::{BotConnectorTools, ConnectorsError, ConnectorsServiceState};
+use sigo_connectors::{
+    BotConnectorTools, ConnectorsError, ConnectorsServiceState, ConversationKind,
+};
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::connectors::v2::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
@@ -189,7 +191,8 @@ impl ConnectorsPort for ConnectorsAdapter {
         request: ExecuteConnectorToolRequest,
     ) -> Pin<Box<dyn Future<Output = Result<ExecuteConnectorToolResponse, Trailer>> + Send + 'a>>
     {
-        Box::pin(async move { self.state.execute_tool(request).await })
+        // Every turn belongs to the owner's conversation until Outside conversations exist (SIGO-1338).
+        Box::pin(self.state.execute_tool(ConversationKind::Owner, request))
     }
 }
 
