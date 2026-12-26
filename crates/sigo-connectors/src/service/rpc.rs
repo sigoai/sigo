@@ -1,4 +1,4 @@
-//! Generated `sigo.connectors.v1.ConnectorsService` implementation.
+//! Generated `sigo.connectors.v2.ConnectorsService` implementation.
 
 use super::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
@@ -12,7 +12,7 @@ use super::{
     StartConnectorOAuthRequest, StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
 };
 
-/// Generated RPC service adapter for `sigo.connectors.v1.ConnectorsService`.
+/// Generated RPC service adapter for `sigo.connectors.v2.ConnectorsService`.
 pub struct ConnectorsRpc {
     state: Arc<ConnectorsServiceState>,
 }
@@ -46,9 +46,7 @@ where
     ) -> Result<StartConnectorOAuthResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.start_oauth(request))
-            .await
-            .map_err(internal_err)?
+        state.start_oauth(&request)
     }
 
     async fn complete_connector_o_auth(
@@ -57,7 +55,7 @@ where
         request: CompleteConnectorOAuthRequest,
     ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.complete_oauth(request).await
+        self.state.complete_oauth(&request)
     }
 
     async fn connect_connector_token(

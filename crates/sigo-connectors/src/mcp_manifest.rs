@@ -8,7 +8,7 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sigo_protocol::connectors::v1::{
+use sigo_protocol::connectors::v2::{
     McpFrozenManifest, McpFrozenTool, McpManifestDiff, McpToolDriftItem,
 };
 
@@ -25,6 +25,13 @@ pub(crate) struct McpLiveTool {
     pub read_only_hint: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destructive_hint: Option<bool>,
+}
+
+impl McpLiveTool {
+    /// Whether the server says that the tool only reads.
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.read_only_hint == Some(true) && self.destructive_hint != Some(true)
+    }
 }
 
 /// Deterministic canonical JSON serializer (recursively sorted object keys) for stable SHA-256 hashing.
@@ -58,7 +65,7 @@ pub(crate) fn canonical_json(value: &Value) -> String {
 /// Classifies a remote MCP tool conservatively: read-only hints map to `read`; everything else
 /// defaults to `external_send`.
 pub(crate) fn classify_mcp_tool_effect(tool: &McpLiveTool) -> &'static str {
-    if tool.read_only_hint == Some(true) && tool.destructive_hint != Some(true) {
+    if tool.is_read_only() {
         "read"
     } else {
         "external_send"

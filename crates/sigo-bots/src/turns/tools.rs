@@ -186,13 +186,13 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
         },
         BrainToolSpec {
             name: "connectors_open_settings_card".to_owned(),
-            description: "Show an inline Connect services SettingsCard in the Bot conversation so the user can authorize GitHub, Linear, Sentry, or Slack.".to_owned(),
+            description: "Show an inline Connect services SettingsCard in the Bot conversation so the user can connect a service.".to_owned(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "connectorIds": {
                         "type": "array",
-                        "items": { "type": "string", "enum": ["github", "linear", "sentry", "slack"] }
+                        "items": { "type": "string", "enum": sigo_connectors::catalog_ids().collect::<Vec<_>>() }
                     },
                     "preset": { "type": "string" }
                 }

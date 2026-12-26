@@ -54,6 +54,8 @@ export interface BotHomePanelProps {
   readonly initialSettingsOpen?: boolean | undefined;
   /** The `Bot model` section shown first in Bot settings (decision 0122). */
   readonly modelSettings?: ReactNode;
+  /** The `Connectors` section below it (ADR-0107). */
+  readonly connectors?: ReactNode;
 }
 
 export function BotHomeContent({
@@ -76,6 +78,7 @@ export function BotHomeContent({
   onSettingsOpenChange,
   initialSettingsOpen = false,
   modelSettings,
+  connectors,
 }: BotHomePanelProps) {
   const colors = useThemeColors();
   const [activeTab, setActiveTab] = useState<HomeTab>("tasks");
@@ -129,6 +132,7 @@ export function BotHomeContent({
         <BotHomeSettings
           bot={bot}
           modelSettings={modelSettings}
+          connectors={connectors}
           freshStart={freshStart}
           onFreshStarted={onFreshStarted}
           onUpdateAutonomy={onUpdateAutonomy}

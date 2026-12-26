@@ -8,6 +8,8 @@ use sigo_types::id::EnvironmentId;
 use sigo_types::time::{Clock, SystemClock};
 use tokio_util::task::TaskTracker;
 
+use crate::catalog::{self, CatalogEntry};
+
 /// Opaque lease guard keeping the Runtime process alive while a long-running handler runs.
 pub struct ActivityLease {
     _inner: Box<dyn Send + Sync>,
@@ -36,6 +38,7 @@ pub struct Config {
     pub environment_id: EnvironmentId,
     pub clock: Arc<dyn Clock>,
     pub tasks: TaskTracker,
+    pub catalog: Vec<CatalogEntry>,
 }
 
 impl Config {
@@ -45,11 +48,18 @@ impl Config {
             environment_id,
             clock: Arc::new(SystemClock),
             tasks,
+            catalog: catalog::bundled(),
         }
     }
 
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Replaces the catalog of this release, so a test can point it at a fake service.
+    pub fn with_catalog(mut self, catalog: Vec<CatalogEntry>) -> Self {
+        self.catalog = catalog;
         self
     }
 }

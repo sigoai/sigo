@@ -1,7 +1,7 @@
 //! Connector authorization policy evaluation.
 
 use serde_json::{Value, json};
-use sigo_protocol::connectors::v1::{ConnectionGrant, ConnectionView};
+use sigo_protocol::connectors::v2::{ConnectionGrant, ConnectionView};
 
 use crate::mcp_manifest::{canonical_json, sha256_hex};
 
@@ -34,44 +34,45 @@ pub(crate) fn compute_intent_hash(value: &Value) -> String {
     sha256_hex(canonical_json(value).as_bytes())
 }
 
-/// Evaluates environment `Connection` status, per-Bot `ConnectionGrant`, `EffectClass`, and turn
-/// taint before executing any connector tool.
-pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyDecision {
-    if input.connection.status == "reauth_required" {
-        return PolicyDecision::Deny {
-            code: "connection_reauth_required",
-            reason: format!(
-                "{} needs re-authorization in Connected services.",
-                input.connection.display_name
-            ),
-        };
+/// Refuses a call that no tool of the connection may answer: its sign-in is gone, or this Bot has no
+/// grant. Checked before the service is contacted.
+pub(crate) fn refuse_connection(
+    connection: &ConnectionView,
+    grant: Option<&ConnectionGrant>,
+) -> Option<(&'static str, String)> {
+    let name = &connection.display_name;
+    if connection.status == "reauth_required" {
+        return Some((
+            "connection_reauth_required",
+            format!("The sign-in to {name} expired. Reconnect it in Connectors."),
+        ));
     }
-    if input.connection.status != "active" {
-        return PolicyDecision::Deny {
-            code: "connection_not_active",
-            reason: format!(
-                "{} is {}.",
-                input.connection.display_name, input.connection.status
-            ),
-        };
+    if connection.status != "active" {
+        return Some((
+            "connection_not_active",
+            format!("{name} is {}.", connection.status),
+        ));
     }
+    grant.is_none_or(|grant| grant.level == "off").then(|| {
+        (
+            "grant_off",
+            format!("This Bot does not have access to {name}."),
+        )
+    })
+}
 
-    let level = input.grant.map_or("off", |g| g.level.as_str());
-    if level == "off" {
-        return PolicyDecision::Deny {
-            code: "grant_off",
-            reason: format!(
-                "This Bot does not have access to {}.",
-                input.connection.display_name
-            ),
-        };
+/// Decides one tool call from the connection's status, the Bot's grant, the effect of the tool, and
+/// whether the turn holds outside text.
+pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyDecision {
+    if let Some((code, reason)) = refuse_connection(input.connection, input.grant) {
+        return PolicyDecision::Deny { code, reason };
     }
 
     if input.effect == "read" {
         return PolicyDecision::Allow;
     }
 
-    if level == "read" {
+    if input.grant.is_some_and(|grant| grant.level == "read") {
         return PolicyDecision::Deny {
             code: "grant_read_only",
             reason: format!(
@@ -95,24 +96,7 @@ pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyD
                     "tool": input.tool_name,
                     "args": input.args,
                 })),
-                detail: "The Bot received text from outside, so changes in a connected service need your approval.".to_owned(),
-            };
-        }
-        let own_write_auto = input.grant.is_some_and(|g| g.own_write_auto);
-        if !own_write_auto {
-            return PolicyDecision::ParkForDecision {
-                rule_id: "own_write_approval",
-                intent_hash: compute_intent_hash(&json!({
-                    "gate": "connector_own_write",
-                    "botId": input.bot_id,
-                    "connectionId": input.connection.id,
-                    "tool": input.tool_name,
-                    "args": input.args,
-                })),
-                detail: format!(
-                    "Automatic own-write is off for {}.",
-                    input.connection.display_name
-                ),
+                detail: "The Bot received text from outside, so changes in a connector need your approval.".to_owned(),
             };
         }
         return PolicyDecision::Allow;

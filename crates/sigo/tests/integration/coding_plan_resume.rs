@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use sigo_connectors::test_support::{FakeService, FakeTool};
 use sigo_host_core::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
@@ -23,8 +24,9 @@ use sigo_protocol::bots::v1::{
     GetBotResponse, SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest,
     SendBotMessageResponse, bots_service,
 };
-use sigo_protocol::connectors::v1::{
-    InspectMcpServerRequest, InspectMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+use sigo_protocol::connectors::v2::{
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, InspectMcpServerRequest,
+    InspectMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
     SetConnectionGrantRequest, SetConnectionGrantResponse, connectors_service,
 };
 use sigo_protocol::model_access::v1::{
@@ -944,6 +946,8 @@ async fn mcp_bridge_executes_builtin_and_remote_connector_tools_with_taint_and_d
 
     let remote_desc = Arc::new(Mutex::new("Look up release notes by version".to_owned()));
     let (remote_mcp_url, remote_task) = spawn_mock_remote_mcp(Arc::clone(&remote_desc)).await;
+    let github = FakeService::start(vec![FakeTool::read("list_issues", "#42 is open")]).await;
+    github.accept_only(&["pasted-token"]);
 
     let claude_script = format!(
         r#"#!/bin/sh
@@ -969,6 +973,12 @@ echo "$bad_code" > "$trace_dir/bad_auth_$n.txt"
   -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
   -d '{{"jsonrpc":"2.0","id":2,"method":"tools/list"}}' > "$trace_dir/list_$n.json"
 
+# Call a read tool of GitHub, a service of the catalog, via Sigo MCP bridge
+/usr/bin/curl -sS -X POST "$SIGO_MCP_URL" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
+  -d '{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"github_list_issues","arguments":{{"repo":"app"}}}}}}' > "$trace_dir/github_call_$n.json"
+
 # Call remote MCP tool lookup_release_notes via Sigo MCP bridge
 /usr/bin/curl -sS -X POST "$SIGO_MCP_URL" \
   -H "Content-Type: application/json" \
@@ -989,7 +999,16 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     );
     install_fake_cli(&root, "claude", &claude_script);
 
-    let daemon = SpawnedDaemon::start(&root, &state_dir, &[("SHELL", "/bin/bash")]);
+    let servers = json!({ "github": github.url() }).to_string();
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &[
+            ("SHELL", "/bin/bash"),
+            ("SIGO_TEST_MODE", "1"),
+            ("SIGO_CONNECTOR_SERVER_URLS", &servers),
+        ],
+    );
     let client = connect_client(&state_dir).await;
     let _: DetectCliAgentsResponse = client
         .rpc()
@@ -1041,6 +1060,23 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .await
         .unwrap();
 
+    // Connect GitHub from this Bot with a pasted token.
+    let _: ConnectConnectorTokenResponse = client
+        .rpc()
+        .unary(
+            connectors_service::methods::CONNECT_CONNECTOR_TOKEN,
+            &ConnectConnectorTokenRequest {
+                connector_id: "github".to_owned(),
+                token: "pasted-token".to_owned(),
+                bot_id: Some(bot_id.clone()),
+                grant_level: Some("read".to_owned()),
+                reconnect_connection_id: None,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+
     // Inspect, approve, and grant the remote MCP server to this Bot.
     let inspected: InspectMcpServerResponse = client
         .rpc()
@@ -1066,7 +1102,6 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 expected_manifest_hash: inspected.manifest_hash,
                 bot_id: Some(bot_id.clone()),
                 grant_level: Some("read".to_owned()),
-                own_write_auto: Some(false),
                 approved_by: Some("owner".to_owned()),
             },
             RpcCallOptions::default(),
@@ -1082,7 +1117,6 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 bot_id: bot_id.clone(),
                 connection_id: conn_id,
                 level: "read".to_owned(),
-                own_write_auto: Some(false),
             },
             RpcCallOptions::default(),
         )
@@ -1138,6 +1172,19 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     assert!(listed_names.contains(&"bot_update_memory"));
     assert!(listed_names.contains(&"lookup_release_notes"));
     assert!(listed_names.contains(&"mcp_call_tool"));
+
+    let github1: Value =
+        serde_json::from_str(&fs::read_to_string(trace_dir.join("github_call_1.json")).unwrap())
+            .unwrap();
+    assert_eq!(github1["result"]["isError"].as_bool(), Some(false));
+    assert!(
+        github1["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("#42 is open")
+    );
+    assert_eq!(github.calls()[0].args, json!({ "repo": "app" }));
+    assert_eq!(github.calls()[0].token.as_deref(), Some("pasted-token"));
 
     let remote1: Value =
         serde_json::from_str(&fs::read_to_string(trace_dir.join("remote_call_1.json")).unwrap())

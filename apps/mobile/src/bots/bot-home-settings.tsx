@@ -1,4 +1,4 @@
-// Bot home settings panel: model settings, autonomy level, guardrails, pause, and delete.
+// Bot home settings panel: model settings, connectors, autonomy level, guardrails, pause, and delete.
 import type { BotAutonomyLevel, BotSummary } from "@sigo/bots/contract";
 import { BOT_AUTONOMY_LEVELS } from "@sigo/bots/contract";
 import type { FreshStart } from "@sigo/bots/headless";
@@ -21,6 +21,7 @@ type FailurePlace = "autonomy" | "guardrails" | "actions";
 export function BotHomeSettings({
   bot,
   modelSettings,
+  connectors,
   freshStart,
   onFreshStarted,
   onUpdateAutonomy,
@@ -30,6 +31,7 @@ export function BotHomeSettings({
 }: {
   readonly bot: BotSummary;
   readonly modelSettings: ReactNode;
+  readonly connectors: ReactNode;
   readonly freshStart: FreshStart;
   readonly onFreshStarted: () => void;
   readonly onUpdateAutonomy: (level: BotAutonomyLevel) => Promise<void>;
@@ -64,6 +66,7 @@ export function BotHomeSettings({
   return (
     <View testID="bot-home-settings" className="gap-3">
       {modelSettings}
+      {connectors}
       <View className="gap-2 rounded-card bg-surface-card p-3.5">
         <Text className="text-label font-semibold text-fg-muted">Autonomy level</Text>
         {BOT_AUTONOMY_LEVELS.map((level) => (

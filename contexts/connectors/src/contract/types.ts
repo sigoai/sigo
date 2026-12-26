@@ -1,18 +1,11 @@
-export const FIRST_PARTY_CONNECTOR_IDS = ["github", "linear", "sentry", "slack"] as const;
-export type FirstPartyConnectorId = (typeof FIRST_PARTY_CONNECTOR_IDS)[number];
+/** Where the server of a connection comes from. */
+export const CONNECTION_KINDS = ["catalog", "owner_added"] as const;
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
-export const CONNECTOR_KINDS = ["first_party", "mcp"] as const;
-export type ConnectorKind = (typeof CONNECTOR_KINDS)[number];
+export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "token"] as const;
+export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
 
-export const CONNECTOR_AUTH_MODES = ["oauth_pkce", "token", "mcp_bearer", "mcp_none"] as const;
-export type ConnectorAuthMode = (typeof CONNECTOR_AUTH_MODES)[number];
-
-export const CONNECTION_STATUSES = [
-  "authorizing",
-  "active",
-  "reauth_required",
-  "disconnected",
-] as const;
+export const CONNECTION_STATUSES = ["active", "reauth_required", "disconnected"] as const;
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 
 export const CONNECTION_GRANT_LEVELS = ["off", "read", "write"] as const;
@@ -21,30 +14,21 @@ export type ConnectionGrantLevel = (typeof CONNECTION_GRANT_LEVELS)[number];
 export const CONNECTOR_EFFECT_CLASSES = ["read", "own_write", "external_send"] as const;
 export type ConnectorEffectClass = (typeof CONNECTOR_EFFECT_CLASSES)[number];
 
-/** Tool declared by a first-party Connector manifest with a fixed `EffectClass`. */
-export interface ConnectorToolManifest {
+/** One service of the catalog that ships with the Host daemon (ADR-0107). */
+export interface ConnectorCatalogEntry {
+  readonly id: string;
   readonly name: string;
-  readonly title: string;
+  /** One line for the owner. */
   readonly description: string;
-  readonly effect: ConnectorEffectClass;
-  readonly providerAction: string;
-  readonly inputSchema: Record<string, unknown>;
-}
-
-/** Definition of a first-party external service Connector. */
-export interface ConnectorManifest {
-  readonly id: FirstPartyConnectorId;
-  readonly name: string;
-  readonly shortCode: string;
-  readonly summary: string;
-  readonly kind: "first_party";
-  readonly supportsOAuth: boolean;
-  readonly supportsToken: boolean;
-  readonly defaultApiBaseUrl: string;
-  readonly oauthAuthorizeUrl: string;
-  readonly oauthTokenUrl: string;
-  readonly defaultScopes: readonly string[];
-  readonly tools: readonly ConnectorToolManifest[];
+  readonly category: string;
+  /** Name of the brand mark to draw. */
+  readonly mark: string;
+  /** Address of the service's remote MCP server. */
+  readonly serverUrl: string;
+  /** The preferred way first. */
+  readonly signIn: readonly ConnectorSignInMethod[];
+  /** Tools of the server that only change something of the Bot's own. */
+  readonly ownWriteTools: readonly string[];
 }
 
 export const MCP_DRIFT_KINDS = ["added", "changed", "removed"] as const;
@@ -119,18 +103,20 @@ export interface McpManifestDiff {
 export interface ConnectionView {
   readonly id: string;
   readonly environmentId: string;
+  /** A catalog id, whose entry may be missing, or `mcp` for a server that the owner added. */
   readonly connectorId: string;
-  readonly kind: ConnectorKind;
+  readonly kind: ConnectionKind;
   readonly displayName: string;
+  /** Empty while the service has not said whose account it is. */
   readonly externalAccountId: string;
   readonly externalAccountLabel: string;
-  readonly apiBaseUrl: string;
   readonly scopes: readonly string[];
   readonly status: ConnectionStatus;
   readonly lastError?: string | undefined;
   readonly authorizedAt?: number | undefined;
   readonly updatedAt: number;
-  readonly mcpServerUrl?: string | undefined;
+  /** Set with `mcpManifest` for a server that the owner added. */
+  readonly serverUrl?: string | undefined;
   readonly mcpManifest?: McpFrozenManifest | undefined;
 }
 
@@ -139,34 +125,12 @@ export interface ConnectionGrant {
   readonly botId: string;
   readonly connectionId: string;
   readonly level: ConnectionGrantLevel;
-  readonly ownWriteAuto: boolean;
   readonly updatedAt: number;
-}
-
-/** Exported Bot grant metadata consumed by Stage 6 `BotMigrationBundle` (SIGO-379). */
-export interface BotMigrationGrantRecord {
-  readonly connectionId: string;
-  readonly connectorId: string;
-  readonly kind: ConnectorKind;
-  readonly externalAccountId: string;
-  readonly externalAccountLabel: string;
-  readonly level: ConnectionGrantLevel;
-  readonly ownWriteAuto: boolean;
 }
 
 /** Structured `details` payload attached to a conversational `settingKind: "connect"` SettingsCard. */
 export type ConnectServicesSettingDetails = {
-  readonly connectorIds: readonly FirstPartyConnectorId[];
+  readonly connectorIds: readonly string[];
   readonly preset?: string | undefined;
   readonly requestedBy?: "onboarding" | "conversation" | undefined;
 };
-
-/** Deterministic read-only condition probe result for Stage 5 Routines (`@sigo/routines`). */
-export interface ConnectorConditionReading {
-  readonly connectionId: string;
-  readonly connectorId: string;
-  readonly metric: string;
-  readonly value: number;
-  readonly items: readonly Record<string, unknown>[];
-  readonly checkedAt: number;
-}

@@ -26,7 +26,7 @@ use sigo_protocol::terminals::v1::{
 use sigo_protocol::workspaces::v1::WorkspaceReplicaServiceServer;
 use sigo_protocol::{
     METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
-    METHOD_TERMINAL_RECORDS, is_runtime_method,
+    METHOD_TERMINAL_RECORDS, is_runtime_method, retired_feature,
 };
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{
@@ -510,6 +510,15 @@ impl DaemonRouter {
                 return;
             }
         };
+        if let Some(feature) = retired_feature(&header_method) {
+            let trailer = Trailer::error(
+                StatusCode::FailedPrecondition,
+                sigo_types::error::codes::UPDATE_CLIENT,
+                format!("Update Sigo on this device to use {feature}."),
+            );
+            answer_with_trailer(&stream, &trailer).await;
+            return;
+        }
         if let Ok(hdr) = decode_open_header(&stream.options().metadata)
             && is_runtime_method(&hdr.method)
         {
@@ -547,14 +556,18 @@ impl DaemonRouter {
 }
 
 async fn reject_draining(stream: &MuxStream) {
-    if stream.is_cancelled() {
-        return;
-    }
     let trailer = Trailer::error(
         StatusCode::Unavailable,
         sigo_types::error::codes::UNAVAILABLE,
         "Host daemon is draining.",
     );
-    let _ = stream.send(encode_trailer_frame(&trailer)).await;
+    answer_with_trailer(stream, &trailer).await;
+}
+
+async fn answer_with_trailer(stream: &MuxStream, trailer: &Trailer) {
+    if stream.is_cancelled() {
+        return;
+    }
+    let _ = stream.send(encode_trailer_frame(trailer)).await;
     stream.close_and_flush().await;
 }

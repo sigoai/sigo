@@ -154,7 +154,7 @@ export function OAuthCallbackPage({
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-surface-ground p-6 text-center"
     >
       <h1 className="m-0 text-title font-semibold text-fg">
-        {asyncStatus.status === "error" ? "Authorization failed" : "Connected services"}
+        {asyncStatus.status === "error" ? "Authorization failed" : "Connectors"}
       </h1>
       <p className="m-0 max-w-120 text-body text-fg-muted">{asyncStatus.message}</p>
       {asyncStatus.status === "error" && (

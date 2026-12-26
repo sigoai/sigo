@@ -58,7 +58,7 @@ pub const CARRIER_SERVICE_TABLE: &[(&str, CarrierServicePolicy)] = &[
         CarrierServicePolicy::Allow,
     ),
     (
-        "sigo.connectors.v1.ConnectorsService",
+        "sigo.connectors.v2.ConnectorsService",
         CarrierServicePolicy::Allow,
     ),
     ("sigo.skills.v1.SkillsService", CarrierServicePolicy::Allow),

@@ -10,7 +10,7 @@ use sigo_bots::{
 };
 use sigo_connectors::{BotConnectorTools, ConnectorsError, ConnectorsServiceState};
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
-use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
+use sigo_protocol::connectors::v2::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_protocol::routines::v1::RoutineSummary;
 use sigo_routines::{

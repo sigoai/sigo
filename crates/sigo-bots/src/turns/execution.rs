@@ -1,12 +1,12 @@
 use super::{
-    AsyncMutex, AutomationError, BotConnectorToolRoute, BotConversationItem, BotSummary,
-    BrainMessage, BrainToolSpec, ConnectorCall, ConnectorCallError, ConnectorOutcome,
-    ConnectorsError, DecisionCardView, ExecuteConnectorToolRequest, HashSet, McpToolCallResult,
-    McpToolRoute, McpToolRouting, ModelToolCall, ParkTurnDecisionInput, StoreError, ToolCallFlow,
-    ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError,
-    TurnEngine, Value, bot_item_to_json, bot_summary_to_json, builtin_tool_specs, canonical_json,
-    compute_intent_hash, compute_tool_args_hash, execute_builtin_tool,
-    render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
+    AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
+    ConnectorCall, ConnectorCallError, ConnectorOutcome, ConnectorsError, DecisionCardView,
+    ExecuteConnectorToolRequest, HashSet, McpToolCallResult, McpToolRoute, McpToolRouting,
+    ModelToolCall, ParkTurnDecisionInput, StoreError, ToolCallFlow, ToolEffect,
+    ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError, TurnEngine, Value,
+    bot_item_to_json, bot_summary_to_json, builtin_tool_specs, canonical_json, compute_intent_hash,
+    compute_tool_args_hash, execute_builtin_tool, render_compaction_mirror_section, short_hex_12,
+    tool_effect_for_name, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
 
@@ -196,7 +196,7 @@ impl TurnEngine {
         bot_id: &str,
         args: &Value,
     ) -> tools::ExecutedToolOutcome {
-        let allowed = ["github", "linear", "sentry", "slack"];
+        let allowed: Vec<&str> = sigo_connectors::catalog_ids().collect();
         let requested: Vec<String> = args
             .get("connectorIds")
             .and_then(Value::as_array)
@@ -370,19 +370,10 @@ impl TurnEngine {
                 parameters,
             });
             let effect = ToolEffect::from_str_lossy(&tool.effect);
-            let route = match tool.route {
-                BotConnectorToolRoute::FirstParty { connection_id } => McpToolRoute::FirstParty {
-                    connection_id,
-                    effect,
-                },
-                BotConnectorToolRoute::RemoteMcpDirect {
-                    connection_id,
-                    remote_tool_name,
-                } => McpToolRoute::RemoteMcpDirect {
-                    connection_id,
-                    remote_tool_name,
-                    effect,
-                },
+            let route = McpToolRoute::RemoteMcpDirect {
+                connection_id: tool.connection_id,
+                remote_tool_name: tool.remote_tool_name,
+                effect,
             };
             routing.routes.insert(tool.name, route);
         }
@@ -390,7 +381,7 @@ impl TurnEngine {
         if catalog.has_mcp_connection && seen.insert("mcp_call_tool".to_owned()) {
             specs.push(BrainToolSpec {
                 name: "mcp_call_tool".to_owned(),
-                description: "Call an owner-approved, non-drifted tool on an existing remote MCP server added in Connected services.".to_owned(),
+                description: "Call an owner-approved, non-drifted tool on an existing remote MCP server the owner added in Connectors.".to_owned(),
                 parameters: serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -490,20 +481,6 @@ impl TurnEngine {
         };
         let nested_args = || arguments.get("args").filter(|v| v.is_object()).cloned();
         Ok(match route {
-            McpToolRoute::FirstParty {
-                connection_id,
-                effect,
-            } => ConnectorCall {
-                call_id,
-                connection_id: non_empty("connectionId").unwrap_or_else(|| connection_id.clone()),
-                effect: *effect,
-                args: nested_args().unwrap_or_else(|| {
-                    let mut own = arguments.as_object().cloned().unwrap_or_default();
-                    own.remove("connectionId");
-                    Value::Object(own)
-                }),
-                tool_name: name,
-            },
             McpToolRoute::RemoteMcpDirect {
                 connection_id,
                 remote_tool_name,

@@ -171,6 +171,9 @@ importers:
       '@sigo/commands':
         specifier: workspace:*
         version: link:../../packages/commands
+      '@sigo/connectors':
+        specifier: workspace:*
+        version: link:../../contexts/connectors
       '@sigo/conversations':
         specifier: workspace:*
         version: link:../../contexts/conversations

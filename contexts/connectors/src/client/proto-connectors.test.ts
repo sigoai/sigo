@@ -52,25 +52,12 @@ describe("proto-connectors client", () => {
         {
           id: "github",
           name: "GitHub",
-          shortCode: "G",
-          summary: "Issues and PRs",
-          kind: "first_party",
-          supportsOauth: true,
-          supportsToken: true,
-          defaultApiBaseUrl: "https://api.github.com",
-          oauthAuthorizeUrl: "https://github.com/login/oauth/authorize",
-          oauthTokenUrl: "https://github.com/login/oauth/access_token",
-          defaultScopes: ["repo"],
-          tools: [
-            {
-              name: "github_list_issues",
-              title: "List issues",
-              description: "List repository issues.",
-              effect: "read",
-              providerAction: "list_issues",
-              inputSchemaJson: JSON.stringify({ type: "object", properties: {} }),
-            },
-          ],
+          description: "Issues and PRs",
+          category: "development",
+          mark: "github",
+          serverUrl: "https://api.githubcopilot.com/mcp/",
+          signIn: ["token"],
+          ownWriteTools: ["star_repository"],
         },
       ],
       connections: [
@@ -78,17 +65,15 @@ describe("proto-connectors client", () => {
           id: "conn_mcp_1",
           environmentId: "env-proto-1",
           connectorId: "mcp",
-          kind: "mcp",
+          kind: "owner_added",
           displayName: "Docs MCP",
           externalAccountId: "http://127.0.0.1:9000/",
           externalAccountLabel: "http://127.0.0.1:9000/",
-          apiBaseUrl: "http://127.0.0.1:9000/",
           scopes: [],
           status: "active",
-          hasAuthorizedAt: true,
           authorizedAt: 1_700_000_000_000,
           updatedAt: 1_700_000_000_500,
-          mcpServerUrl: "http://127.0.0.1:9000/",
+          serverUrl: "http://127.0.0.1:9000/",
           mcpManifest: {
             connectionId: "conn_mcp_1",
             serverUrl: "http://127.0.0.1:9000/",
@@ -117,7 +102,6 @@ describe("proto-connectors client", () => {
           botId: "bot_1",
           connectionId: "conn_mcp_1",
           level: "read",
-          ownWriteAuto: false,
           updatedAt: 1_700_000_000_500,
         },
       ],
@@ -158,7 +142,16 @@ describe("proto-connectors client", () => {
       const listed = await listConnectors(rpc);
       expect(listed).toMatchObject({
         environmentId: "env-proto-1",
-        connections: [{ id: "conn_mcp_1", mcpManifest: { manifestHash, hasDrift: false } }],
+        catalog: [{ id: "github", signIn: ["token"], ownWriteTools: ["star_repository"] }],
+        connections: [
+          {
+            id: "conn_mcp_1",
+            kind: "owner_added",
+            serverUrl: "http://127.0.0.1:9000/",
+            authorizedAt: 1_700_000_000_000,
+            mcpManifest: { manifestHash, hasDrift: false },
+          },
+        ],
         grants: [{ botId: "bot_1", connectionId: "conn_mcp_1", level: "read" }],
       });
 

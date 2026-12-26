@@ -6,17 +6,39 @@ use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
+/// Where a connection's server comes from. The aliases are the names in bundles written before
+/// version 3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionKind {
+    #[serde(alias = "first_party")]
+    Catalog,
+    #[serde(alias = "mcp")]
+    OwnerAdded,
+}
+
+impl ConnectionKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Catalog => "catalog",
+            Self::OwnerAdded => "owner_added",
+        }
+    }
+}
+
+/// Services of older bundles that are connectors no more (ADR-0107).
+const RETIRED_CONNECTORS: &[&str] = &["slack"];
+
 /// Serialized connector grant record inside a Bot migration bundle.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorMigrationGrant {
     pub connection_id: String,
     pub connector_id: String,
-    pub kind: String,
+    pub kind: ConnectionKind,
     pub external_account_id: String,
     pub external_account_label: String,
     pub level: String,
-    pub own_write_auto: bool,
 }
 
 fn table_exists(conn: &Connection, table_name: &str) -> bool {
@@ -43,7 +65,7 @@ pub(crate) fn export_bot_grants(
     }
     let mut stmt = conn.prepare(
         "SELECT g.connection_id, c.connector_id, c.kind, c.external_account_id,
-                c.external_account_label, g.level, g.own_write_auto
+                c.external_account_label, g.level
          FROM conn_grants g
          INNER JOIN conn_connections c ON c.id = g.connection_id
          WHERE g.bot_id = ?1
@@ -53,11 +75,14 @@ pub(crate) fn export_bot_grants(
         Ok(ConnectorMigrationGrant {
             connection_id: row.get(0)?,
             connector_id: row.get(1)?,
-            kind: row.get(2)?,
+            kind: if row.get_ref(2)?.as_str()? == ConnectionKind::Catalog.as_str() {
+                ConnectionKind::Catalog
+            } else {
+                ConnectionKind::OwnerAdded
+            },
             external_account_id: row.get(3)?,
             external_account_label: row.get(4)?,
             level: row.get(5)?,
-            own_write_auto: row.get::<_, i64>(6)? != 0,
         })
     })?;
     let mut out = Vec::new();
@@ -82,109 +107,81 @@ pub(crate) fn import_bot_grants(
     }
     let timestamp = timestamp.0;
     for record in grants {
-        let existing: Option<(String, String, String)> = conn
+        if RETIRED_CONNECTORS.contains(&record.connector_id.as_str()) {
+            continue;
+        }
+        // Two sign-ins whose account nobody knows are not known to be the same one.
+        let existing: Option<(String, String)> = conn
             .query_row(
-                "SELECT id, kind, status FROM conn_connections
-                 WHERE environment_id = ?1 AND connector_id = ?2 AND external_account_id = ?3
+                "SELECT id, status FROM conn_connections
+                 WHERE environment_id = ?1 AND connector_id = ?2 AND kind = ?3
+                   AND external_account_id = ?4 AND external_account_id != ''
+                 ORDER BY status = 'active' DESC, updated_at DESC
                  LIMIT 1",
-                params![env_id, record.connector_id, record.external_account_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                params![
+                    env_id,
+                    record.connector_id,
+                    record.kind.as_str(),
+                    record.external_account_id
+                ],
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
 
-        if let Some((conn_id, kind, status)) = existing
-            && kind == record.kind
-            && status == "active"
-        {
-            conn.execute(
-                "INSERT INTO conn_grants (bot_id, connection_id, level, own_write_auto, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT (bot_id, connection_id) DO UPDATE SET
-                    level = excluded.level,
-                    own_write_auto = excluded.own_write_auto,
-                    updated_at = excluded.updated_at",
-                params![
-                    bot_id,
-                    conn_id,
-                    record.level,
-                    i32::from(record.own_write_auto),
-                    timestamp
-                ],
-            )?;
-            continue;
-        }
-
-        // Never migrate tokens/credentials across environments: create/reuse a reauth_required
-        // placeholder and bind level='off' until owner re-authorizes on this computer.
-        let placeholder_id = if let Some(id) = conn
-            .query_row(
-                "SELECT id FROM conn_connections
-                 WHERE environment_id = ?1 AND connector_id = ?2 AND external_account_id = ?3 AND kind = ?4
-                 LIMIT 1",
-                params![
-                    env_id,
-                    record.connector_id,
-                    record.external_account_id,
-                    record.kind
-                ],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()? { id } else {
-            let id = format!("conn_{}", short_hex_12());
-            let api_base_url = if record.kind == "mcp" {
-                record.external_account_id.as_str()
-            } else {
-                "https://api.invalid"
-            };
-            let mcp_url = (record.kind == "mcp").then_some(record.external_account_id.as_str());
-            let display_name = if record.external_account_label.is_empty() {
-                record.connector_id.clone()
-            } else {
-                record.external_account_label.clone()
-            };
-            conn.execute(
-                "INSERT INTO conn_connections (
-                    id, environment_id, connector_id, kind, display_name,
-                    external_account_id, external_account_label, api_base_url,
-                    scopes_json, status, last_error, mcp_server_url,
-                    authorized_at, created_at, updated_at
-                 ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5,
-                    ?6, ?7, ?8,
-                    '[]', 'reauth_required',
-                    'Re-authorize this service on this computer to resume access.',
-                    ?9, NULL, ?10, ?10
-                 )",
-                params![
-                    id,
-                    env_id,
-                    record.connector_id,
-                    record.kind,
-                    display_name,
-                    record.external_account_id,
-                    record.external_account_label,
-                    api_base_url,
-                    mcp_url,
-                    timestamp,
-                ],
-            )?;
-            id
+        // Tokens never move between computers. A connection that has none here waits for the owner
+        // to sign in, and the Bot gets no access until then.
+        let (connection_id, level) = match existing {
+            Some((id, status)) if status == "active" => (id, record.level.as_str()),
+            Some((id, _)) => (id, "off"),
+            None => (insert_placeholder(conn, env_id, record, timestamp)?, "off"),
         };
-
         conn.execute(
-            "INSERT INTO conn_grants (bot_id, connection_id, level, own_write_auto, updated_at)
-             VALUES (?1, ?2, 'off', ?3, ?4)
+            "INSERT INTO conn_grants (bot_id, connection_id, level, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (bot_id, connection_id) DO UPDATE SET
                 level = excluded.level,
-                own_write_auto = excluded.own_write_auto,
                 updated_at = excluded.updated_at",
-            params![
-                bot_id,
-                placeholder_id,
-                i32::from(record.own_write_auto),
-                timestamp
-            ],
+            params![bot_id, connection_id, level, timestamp],
         )?;
     }
     Ok(())
+}
+
+fn insert_placeholder(
+    conn: &Connection,
+    env_id: &str,
+    record: &ConnectorMigrationGrant,
+    timestamp: i64,
+) -> Result<String, StoreError> {
+    let id = format!("conn_{}", short_hex_12());
+    let display_name = if record.external_account_label.is_empty() {
+        &record.connector_id
+    } else {
+        &record.external_account_label
+    };
+    // The account of a server that the owner added is its address.
+    let server_url =
+        (record.kind == ConnectionKind::OwnerAdded).then_some(&record.external_account_id);
+    conn.execute(
+        "INSERT INTO conn_connections (
+            id, environment_id, connector_id, kind, display_name,
+            external_account_id, external_account_label, server_url,
+            scopes_json, status, last_error, created_at, updated_at
+         ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '[]', 'reauth_required',
+            'Re-authorize this service on this computer to resume access.', ?9, ?9
+         )",
+        params![
+            id,
+            env_id,
+            record.connector_id,
+            record.kind.as_str(),
+            display_name,
+            record.external_account_id,
+            record.external_account_label,
+            server_url,
+            timestamp,
+        ],
+    )?;
+    Ok(id)
 }

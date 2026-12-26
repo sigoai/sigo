@@ -1,10 +1,11 @@
 syntax = "proto3";
 
-package sigo.connectors.v1;
+package sigo.connectors.v2;
 
 import "sigo/rpc/v1/rpc.proto";
 
-// External Connectors, per-Bot grants, and frozen-manifest remote MCP service (ADR-0031, ADR-0072).
+// Connectors: the catalog of remote MCP servers, the owner's connections and the grants of each Bot
+// (ADR-0107). Replaces sigo.connectors.v1; a client that still calls it is told to update.
 service ConnectorsService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
 
@@ -34,28 +35,22 @@ service ConnectorsService {
   rpc RemoveMcpServer(RemoveMcpServerRequest) returns (RemoveMcpServerResponse);
 }
 
-message ConnectorToolManifest {
-  string name = 1;
-  string title = 2;
-  string description = 3;
-  string effect = 4;
-  string provider_action = 5;
-  string input_schema_json = 6;
-}
-
-message ConnectorManifest {
+// One service of the catalog that ships with the Host daemon.
+message ConnectorCatalogEntry {
   string id = 1;
   string name = 2;
-  string short_code = 3;
-  string summary = 4;
-  string kind = 5;
-  bool supports_oauth = 6;
-  bool supports_token = 7;
-  string default_api_base_url = 8;
-  string oauth_authorize_url = 9;
-  string oauth_token_url = 10;
-  repeated string default_scopes = 11;
-  repeated ConnectorToolManifest tools = 12;
+  // One line for the owner.
+  string description = 3;
+  // Group in the catalog, such as "development".
+  string category = 4;
+  // Name of the brand mark that clients draw.
+  string mark = 5;
+  // Address of the service's remote MCP server.
+  string server_url = 6;
+  // Ways to sign in, the preferred one first: "oauth" or "token".
+  repeated string sign_in = 7;
+  // Tools of the server that only change something of the Bot's own.
+  repeated string own_write_tools = 8;
 }
 
 message McpFrozenTool {
@@ -111,31 +106,36 @@ message McpManifestDiff {
   repeated McpToolDriftItem items = 2;
 }
 
+// One sign-in to a connector, shared by the Bots of the computer.
 message ConnectionView {
   string id = 1;
   string environment_id = 2;
+  // A catalog id, or "mcp" for a server that the owner added. The entry of a catalog id may be
+  // missing: an older sign-in waits until this version of Sigo lists its service.
   string connector_id = 3;
+  // "catalog" or "owner_added".
   string kind = 4;
   string display_name = 5;
+  // Empty while the service has not said whose account it is.
   string external_account_id = 6;
   string external_account_label = 7;
-  string api_base_url = 8;
-  repeated string scopes = 9;
-  string status = 10;
-  optional string last_error = 11;
-  bool has_authorized_at = 12;
-  int64 authorized_at = 13 [jstype = JS_NUMBER];
-  int64 updated_at = 14 [jstype = JS_NUMBER];
-  optional string mcp_server_url = 15;
-  McpFrozenManifest mcp_manifest = 16;
+  repeated string scopes = 8;
+  // "active", "reauth_required" or "disconnected".
+  string status = 9;
+  optional string last_error = 10;
+  optional int64 authorized_at = 11 [jstype = JS_NUMBER];
+  int64 updated_at = 12 [jstype = JS_NUMBER];
+  // The next two are set for a server that the owner added.
+  optional string server_url = 13;
+  McpFrozenManifest mcp_manifest = 14;
 }
 
 message ConnectionGrant {
   string bot_id = 1;
   string connection_id = 2;
+  // "off", "read" or "write".
   string level = 3;
-  bool own_write_auto = 4;
-  int64 updated_at = 5 [jstype = JS_NUMBER];
+  int64 updated_at = 4 [jstype = JS_NUMBER];
 }
 
 message InspectedMcpTool {
@@ -153,7 +153,7 @@ message ListConnectorsRequest {
 
 message ListConnectorsResponse {
   string environment_id = 1;
-  repeated ConnectorManifest catalog = 2;
+  repeated ConnectorCatalogEntry catalog = 2;
   repeated ConnectionView connections = 3;
   repeated ConnectionGrant grants = 4;
 }
@@ -162,14 +162,10 @@ message StartConnectorOAuthRequest {
   string connector_id = 1;
   optional string bot_id = 2;
   string return_to = 3;
+  // Defaults to "write" for the Bot that signs in.
   optional string grant_level = 4;
-  optional bool own_write_auto = 5;
-  optional string client_id = 6;
-  repeated string scopes = 7;
-  optional string relay_origin = 8;
-  optional string authorize_url_override = 9;
-  optional string token_url_override = 10;
-  optional string api_base_url_override = 11;
+  // The connection to sign in again. Absent, the sign-in makes a new one.
+  optional string reconnect_connection_id = 5;
 }
 
 message StartConnectorOAuthResponse {
@@ -187,23 +183,21 @@ message CompleteConnectorOAuthRequest {
 message CompleteConnectorOAuthResponse {
   ConnectionView connection = 1;
   ConnectionGrant grant = 2;
-  bool updated_existing = 3;
 }
 
 message ConnectConnectorTokenRequest {
   string connector_id = 1;
   string token = 2;
   optional string bot_id = 3;
+  // Defaults to "write" for the Bot that connects.
   optional string grant_level = 4;
-  optional bool own_write_auto = 5;
-  optional string api_base_url_override = 6;
-  optional string display_name = 7;
+  // The connection to sign in again. Absent, the token makes a new one.
+  optional string reconnect_connection_id = 5;
 }
 
 message ConnectConnectorTokenResponse {
   ConnectionView connection = 1;
   ConnectionGrant grant = 2;
-  bool updated_existing = 3;
 }
 
 message DisconnectConnectorRequest {
@@ -218,7 +212,6 @@ message SetConnectionGrantRequest {
   string bot_id = 1;
   string connection_id = 2;
   string level = 3;
-  optional bool own_write_auto = 4;
 }
 
 message SetConnectionGrantResponse {
@@ -267,8 +260,7 @@ message SaveMcpServerRequest {
   string expected_manifest_hash = 4;
   optional string bot_id = 5;
   optional string grant_level = 6;
-  optional bool own_write_auto = 7;
-  optional string approved_by = 8;
+  optional string approved_by = 7;
 }
 
 message SaveMcpServerResponse {
@@ -289,9 +281,8 @@ message RefreshMcpServerResponse {
 
 message ApproveMcpDriftRequest {
   string connection_id = 1;
-  // Required: McpFrozenManifest.live_manifest_hash of the drift that the owner reviewed. The Host
-  // daemon refuses a request without it, which is what clients before SIGO-1266 send.
-  optional string expected_manifest_hash = 2;
+  // McpFrozenManifest.live_manifest_hash of the drift that the owner reviewed.
+  string expected_manifest_hash = 2;
   optional string approved_by = 3;
 }
 

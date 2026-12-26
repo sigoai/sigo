@@ -1,0 +1,6 @@
+{
+  "adr": "0107",
+  "reason": "sigo.connectors.v2 replaces v1 (SIGO-1354), and sigo.routines.v1 loses the connector source of a condition (SIGO-1355).",
+  "ticket": "SIGO-1351",
+  "removeIn": "the first change to proto/ after SIGO-1351 is on main"
+}

@@ -4,7 +4,7 @@ import type {
   ConnectConnectorTokenResponse as ProtoConnectConnectorTokenResponse,
   ConnectionGrant as ProtoConnectionGrant,
   ConnectionView as ProtoConnectionView,
-  ConnectorManifest as ProtoConnectorManifest,
+  ConnectorCatalogEntry as ProtoConnectorCatalogEntry,
   DisconnectConnectorResponse as ProtoDisconnectConnectorResponse,
   ExecuteConnectorToolResponse as ProtoExecuteConnectorToolResponse,
   InspectMcpServerResponse as ProtoInspectMcpServerResponse,
@@ -22,7 +22,7 @@ import { z } from "zod";
 import {
   connectionGrantSchema,
   connectionViewSchema,
-  connectorManifestSchema,
+  connectorCatalogEntrySchema,
   executeConnectorToolResponseSchema,
   inspectMcpServerResponseSchema,
   mcpFrozenManifestSchema,
@@ -34,7 +34,7 @@ import {
   type ConnectConnectorTokenResponse,
   type ConnectionGrant,
   type ConnectionView,
-  type ConnectorManifest,
+  type ConnectorCatalogEntry,
   type DisconnectConnectorResponse,
   type ExecuteConnectorToolResponse,
   type InspectMcpServerResponse,
@@ -62,27 +62,16 @@ function parseOptionalJson(raw: string | undefined): unknown {
   return JSON.parse(raw) as unknown;
 }
 
-export function decodeProtoConnectorManifest(proto: ProtoConnectorManifest): ConnectorManifest {
-  return connectorManifestSchema.parse({
+export function decodeProtoCatalogEntry(proto: ProtoConnectorCatalogEntry): ConnectorCatalogEntry {
+  return connectorCatalogEntrySchema.parse({
     id: proto.id,
     name: proto.name,
-    shortCode: proto.shortCode,
-    summary: proto.summary,
-    kind: proto.kind,
-    supportsOAuth: proto.supportsOauth,
-    supportsToken: proto.supportsToken,
-    defaultApiBaseUrl: proto.defaultApiBaseUrl,
-    oauthAuthorizeUrl: proto.oauthAuthorizeUrl,
-    oauthTokenUrl: proto.oauthTokenUrl,
-    defaultScopes: [...proto.defaultScopes],
-    tools: proto.tools.map((tool) => ({
-      name: tool.name,
-      title: tool.title,
-      description: tool.description,
-      effect: tool.effect,
-      providerAction: tool.providerAction,
-      inputSchema: parseJsonObject(tool.inputSchemaJson),
-    })),
+    description: proto.description,
+    category: proto.category,
+    mark: proto.mark,
+    serverUrl: proto.serverUrl,
+    signIn: proto.signIn,
+    ownWriteTools: proto.ownWriteTools,
   });
 }
 
@@ -142,13 +131,12 @@ export function decodeProtoConnectionView(proto: ProtoConnectionView): Connectio
     displayName: proto.displayName,
     externalAccountId: proto.externalAccountId,
     externalAccountLabel: proto.externalAccountLabel,
-    apiBaseUrl: proto.apiBaseUrl,
     scopes: [...proto.scopes],
     status: proto.status,
     ...(proto.lastError !== undefined && { lastError: proto.lastError }),
-    ...(proto.hasAuthorizedAt && { authorizedAt: proto.authorizedAt }),
+    ...(proto.authorizedAt !== undefined && { authorizedAt: proto.authorizedAt }),
     updatedAt: proto.updatedAt,
-    ...(proto.mcpServerUrl !== undefined && { mcpServerUrl: proto.mcpServerUrl }),
+    ...(proto.serverUrl !== undefined && { serverUrl: proto.serverUrl }),
     ...(proto.mcpManifest !== undefined && {
       mcpManifest: decodeProtoMcpManifest(proto.mcpManifest),
     }),
@@ -160,7 +148,6 @@ export function decodeProtoConnectionGrant(proto: ProtoConnectionGrant): Connect
     botId: proto.botId,
     connectionId: proto.connectionId,
     level: proto.level,
-    ownWriteAuto: proto.ownWriteAuto,
     updatedAt: proto.updatedAt,
   });
 }
@@ -170,7 +157,7 @@ export function decodeProtoListConnectorsResponse(
 ): ListConnectorsResponse {
   return {
     environmentId: proto.environmentId,
-    catalog: proto.catalog.map(decodeProtoConnectorManifest),
+    catalog: proto.catalog.map(decodeProtoCatalogEntry),
     connections: proto.connections.map(decodeProtoConnectionView),
     grants: proto.grants.map(decodeProtoConnectionGrant),
   };
@@ -194,7 +181,6 @@ export function decodeProtoCompleteOAuthResponse(
   return {
     connection: decodeProtoConnectionView(proto.connection),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
-    updatedExisting: proto.updatedExisting,
   };
 }
 
@@ -205,7 +191,6 @@ export function decodeProtoConnectTokenResponse(
   return {
     connection: decodeProtoConnectionView(proto.connection),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
-    updatedExisting: proto.updatedExisting,
   };
 }
 

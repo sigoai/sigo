@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::Value;
+use sigo_connectors::test_support::{FakeService, FakeTool};
 use sigo_host_core::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
@@ -31,7 +32,7 @@ use sigo_protocol::bots::v1::{
     CompactBotContextResponse, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
     SendBotMessageRequest, SendBotMessageResponse, bots_service,
 };
-use sigo_protocol::connectors::v1::{
+use sigo_protocol::connectors::v2::{
     ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, connectors_service,
 };
 use sigo_protocol::model_access::v1::{
@@ -990,38 +991,6 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let _ = fs::remove_dir_all(&root);
 }
 
-/// Stub GitHub API that counts the comments it was asked to post.
-async fn start_github_stub() -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let comments = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&comments);
-    let task = tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let counter = Arc::clone(&counter);
-            tokio::spawn(async move {
-                let mut buf = [0u8; 4096];
-                let read = stream.read(&mut buf).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buf[..read]);
-                if request.starts_with("POST ") && request.contains("/issues/7/comments") {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                }
-                let body = r#"{"id":707,"login":"octocat","html_url":"https://github.test/c/1"}"#;
-                let _ = stream
-                    .write_all(
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.len()
-                        )
-                        .as_bytes(),
-                    )
-                    .await;
-            });
-        }
-    });
-    (format!("http://127.0.0.1:{port}"), comments, task)
-}
-
 async fn answer_card(
     client: &LocalDaemonClient,
     bot_id: &str,
@@ -1053,14 +1022,14 @@ async fn approve_github_comment(kill_at: Option<&str>) -> usize {
     let barrier_dir = root.join("barriers");
     ensure_private_dir(&state_dir).unwrap();
     ensure_private_dir(&barrier_dir).unwrap();
-    let (github, comments, github_task) = start_github_stub().await;
+    let github = FakeService::start(vec![FakeTool::write("comment_issue", "posted")]).await;
     install_fake_codex(
         &root,
         r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
 if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
-if printf '%s' "$input" | grep -q 'ToolResult github_comment_issue'; then
+if printf '%s' "$input" | grep -q 'ToolResult comment_issue'; then
   echo '{"type":"item.completed","item":{"type":"agent_message","text":"Comment handled."}}'
 else
   /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
@@ -1075,7 +1044,14 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         &root,
         &state_dir,
         &root.join("absent-core.sock"),
-        &[("SIGO_RUNTIME_BARRIER_DIR", barrier_dir.to_str().unwrap())],
+        &[
+            ("SIGO_RUNTIME_BARRIER_DIR", barrier_dir.to_str().unwrap()),
+            ("SIGO_TEST_MODE", "1"),
+            (
+                "SIGO_CONNECTOR_SERVER_URLS",
+                &format!(r#"{{"github":"{}"}}"#, github.url()),
+            ),
+        ],
     );
     let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
@@ -1090,9 +1066,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 token: "test-token".to_owned(),
                 bot_id: Some(bot_id.clone()),
                 grant_level: Some("write".to_owned()),
-                own_write_auto: Some(false),
-                api_base_url_override: Some(github),
-                display_name: None,
+                reconnect_connection_id: None,
             },
             RpcCallOptions::default(),
         )
@@ -1129,7 +1103,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(comments.load(Ordering::SeqCst), 0);
+    assert_eq!(github.calls().len(), 0);
 
     for stage in ["before_tool_exec", "after_tool_exec_before_commit"] {
         let _ = fs::remove_file(barrier_dir.join(format!("{stage}.ready")));
@@ -1161,8 +1135,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
             .unwrap()
             .to_owned();
         assert!(
-            summary.contains("github_comment_issue")
-                && summary.contains("was not retried automatically"),
+            summary.contains("comment_issue") && summary.contains("was not retried automatically"),
             "the card must name the action whose outcome is unknown, got: {summary}"
         );
         ("interrupted", "uncertain")
@@ -1194,8 +1167,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         .unwrap();
     assert_eq!(row, (turn_status.to_owned(), tool_status.to_owned()));
 
-    let posted = comments.load(Ordering::SeqCst);
-    github_task.abort();
+    let posted = github.calls().len();
     daemon.stop();
     let _ = fs::remove_dir_all(&root);
     posted

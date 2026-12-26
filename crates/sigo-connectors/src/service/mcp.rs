@@ -1,12 +1,13 @@
 //! Remote MCP inspection, frozen manifest, refresh, drift approval, and removal handlers.
 
 use super::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, ConnectorHttpError, ConnectorStoreError,
-    ConnectorsServiceState, InspectMcpServerRequest, InspectMcpServerResponse, InspectedMcpTool,
-    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
-    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse, SecretString, StatusCode,
-    StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, UpsertConnectionInput, VaultError,
-    assert_allowed_connector_url, auth_failed, bearer_token, classify_mcp_tool_effect, codes,
+    ApproveMcpDriftRequest, ApproveMcpDriftResponse, ConnectionKind, ConnectorHttpError,
+    ConnectorStoreError, ConnectorsServiceState, ExternalAccount, InspectMcpServerRequest,
+    InspectMcpServerResponse, InspectedMcpTool, McpListing, RefreshMcpServerRequest,
+    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse,
+    SaveMcpServerRequest, SaveMcpServerResponse, SecretString, SignInGrant, SignedInConnection,
+    StatusCode, StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, VaultError,
+    assert_allowed_connector_url, auth_failed, classify_mcp_tool_effect, codes,
     connection_not_found, diff_mcp_manifest, format_untrusted_mcp_description, freeze_mcp_manifest,
     hash_live_mcp_tools, hash_mcp_tool_schema, internal_err, invalid_request, is_valid_grant_level,
     is_valid_id, map_http_err, reapprove_mcp_manifest,
@@ -24,9 +25,13 @@ impl ConnectorsServiceState {
             .map(str::trim)
             .filter(|s| !s.is_empty());
 
-        let (server_name, mut live_tools) = self
+        let McpListing {
+            server_name,
+            tools: mut live_tools,
+            ..
+        } = self
             .http
-            .fetch_mcp_tools_list(&req.server_url, bearer)
+            .list_tools(&req.server_url, bearer)
             .await
             .map_err(map_http_err)?;
         live_tools.sort_by(|a, b| a.name.cmp(&b.name));
@@ -96,14 +101,15 @@ impl ConnectorsServiceState {
             .filter(|s| !s.is_empty())
             .map(|s| SecretString::new(s.to_owned()));
 
-        let (_live_name, live_tools) = self
+        let live_tools = self
             .http
-            .fetch_mcp_tools_list(
+            .list_tools(
                 &req.server_url,
                 bearer.as_ref().map(SecretString::expose_secret),
             )
             .await
-            .map_err(map_http_err)?;
+            .map_err(map_http_err)?
+            .tools;
 
         if hash_live_mcp_tools(&live_tools) != req.expected_manifest_hash {
             return Err(Trailer::error(
@@ -118,24 +124,22 @@ impl ConnectorsServiceState {
             .approved_by
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "local-owner".to_owned());
-        let grant_spec = req.bot_id.map(|bot_id| {
-            (
-                bot_id,
-                req.grant_level.unwrap_or_else(|| "read".to_owned()),
-                req.own_write_auto.unwrap_or(false),
-            )
+        let grant = req.bot_id.map(|bot_id| SignInGrant {
+            bot_id,
+            level: req.grant_level,
+            default_level: "read",
         });
-        let upsert_in = UpsertConnectionInput {
+        let input = SignedInConnection {
+            // The store finds the connection of this address, if there is one.
+            reconnect: None,
             connector_id: "mcp".to_owned(),
-            kind: "mcp".to_owned(),
+            kind: ConnectionKind::OwnerAdded,
             display_name: server_name.clone(),
-            external_account_id: normalized_url.clone(),
-            external_account_label: normalized_url.clone(),
-            api_base_url: normalized_url.clone(),
-            scopes: Vec::new(),
-            status: "active".to_owned(),
-            last_error: None,
-            mcp_server_url: Some(normalized_url.clone()),
+            account: Some(ExternalAccount {
+                id: normalized_url.clone(),
+                label: normalized_url.clone(),
+            }),
+            server_url: Some(normalized_url.clone()),
             secret: bearer.map(|token| StoredConnectionSecret {
                 bearer_token: Some(token),
                 ..Default::default()
@@ -144,8 +148,8 @@ impl ConnectorsServiceState {
         };
         let store = self.store.clone();
         let (connection, manifest, grant) = tokio::task::spawn_blocking(move || {
-            store.save_mcp_connection_and_manifest(
-                upsert_in,
+            store.save_owner_added_connection(
+                input,
                 move |connection_id| {
                     freeze_mcp_manifest(
                         connection_id,
@@ -156,7 +160,7 @@ impl ConnectorsServiceState {
                         now_ms,
                     )
                 },
-                grant_spec,
+                grant,
             )
         })
         .await
@@ -203,10 +207,6 @@ impl ConnectorsServiceState {
         let Some(existing_manifest) = connection.mcp_manifest.clone() else {
             return Err(connection_not_found(&req.connection_id));
         };
-        if connection.kind != "mcp" {
-            return Err(connection_not_found(&req.connection_id));
-        }
-
         let secret = match secret {
             Ok(s) => s,
             Err(ConnectorStoreError::CorruptedCredential) => {
@@ -217,20 +217,17 @@ impl ConnectorsServiceState {
 
         let live_res = self
             .http
-            .fetch_mcp_tools_list(&existing_manifest.server_url, bearer_token(secret.as_ref()))
+            .list_tools(
+                &existing_manifest.server_url,
+                secret.as_ref().and_then(StoredConnectionSecret::token),
+            )
             .await;
 
-        let (_name, live_tools) = match live_res {
-            Ok(v) => v,
+        let live_tools = match live_res {
+            Ok(listing) => listing.tools,
             Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                let store = self.store.clone();
-                let cid = req.connection_id.clone();
-                let msg = message.clone();
-                let now_ms = self.clock.now().0;
-                let _ = tokio::task::spawn_blocking(move || {
-                    store.mark_reauth_required(&cid, &msg, now_ms)
-                })
-                .await;
+                self.mark_reauth_required(&req.connection_id, &message)
+                    .await;
                 return Err(auth_failed(message));
             }
             Err(err) => return Err(map_http_err(err)),
@@ -262,11 +259,6 @@ impl ConnectorsServiceState {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));
         }
-        let Some(expected_manifest_hash) = req.expected_manifest_hash else {
-            return Err(invalid_request(
-                "Approving changed MCP tools needs the hash of the changes you reviewed. Update Sigo on this device, then review them again.",
-            ));
-        };
         let store = self.store.clone();
         let conn_id = req.connection_id.clone();
         let clock_now = self.clock.now().0;
@@ -292,10 +284,6 @@ impl ConnectorsServiceState {
         let Some(existing_manifest) = connection.mcp_manifest.clone() else {
             return Err(connection_not_found(&req.connection_id));
         };
-        if connection.kind != "mcp" {
-            return Err(connection_not_found(&req.connection_id));
-        }
-
         let secret = match secret {
             Ok(s) => s,
             Err(ConnectorStoreError::CorruptedCredential) => {
@@ -304,13 +292,17 @@ impl ConnectorsServiceState {
             Err(err) => return Err(internal_err(err)),
         };
 
-        let (_name, live_tools) = self
+        let live_tools = self
             .http
-            .fetch_mcp_tools_list(&existing_manifest.server_url, bearer_token(secret.as_ref()))
+            .list_tools(
+                &existing_manifest.server_url,
+                secret.as_ref().and_then(StoredConnectionSecret::token),
+            )
             .await
-            .map_err(map_http_err)?;
+            .map_err(map_http_err)?
+            .tools;
 
-        if hash_live_mcp_tools(&live_tools) != expected_manifest_hash {
+        if hash_live_mcp_tools(&live_tools) != req.expected_manifest_hash {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::MANIFEST_CHANGED_DURING_REVIEW,
@@ -355,7 +347,7 @@ impl ConnectorsServiceState {
         let Some(existing) = existing else {
             return Err(connection_not_found(&req.connection_id));
         };
-        if existing.kind != "mcp" {
+        if existing.kind != ConnectionKind::OwnerAdded.as_str() {
             return Err(connection_not_found(&req.connection_id));
         }
         let deleted = self

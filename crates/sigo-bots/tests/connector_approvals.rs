@@ -21,15 +21,13 @@ use sigo_bots::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config, ConnectorsPort,
     ModelAccessPort,
 };
-use sigo_connectors::{
-    BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorsError,
-};
+use sigo_connectors::{BotConnectorTool, BotConnectorTools, ConnectorsError};
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
     GetBotRequest, GetBotResponse, SendBotMessageRequest, StartCleanBotContextRequest,
 };
-use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
+use sigo_protocol::connectors::v2::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::Trailer;
 use sigo_types::id::BotId;
@@ -112,9 +110,8 @@ impl ConnectorsPort for FakeConnectors {
                 "read"
             }
             .to_owned(),
-            route: BotConnectorToolRoute::FirstParty {
-                connection_id: CONNECTION.to_owned(),
-            },
+            connection_id: CONNECTION.to_owned(),
+            remote_tool_name: name.to_owned(),
         };
         Ok(BotConnectorTools {
             tools: vec![tool(WRITE_TOOL), tool(READ_TOOL), tool(FAILING_TOOL)],
@@ -131,8 +128,8 @@ impl ConnectorsPort for FakeConnectors {
             if request.tool_name == WRITE_TOOL && request.guardrail_approved != Some(true) {
                 return Ok(ExecuteConnectorToolResponse {
                     outcome: "park_for_decision".to_owned(),
-                    code: "own_write_approval".to_owned(),
-                    message: "Automatic own-write is off for Linear.".to_owned(),
+                    code: "external_send".to_owned(),
+                    message: "Linear asks before it sends anything.".to_owned(),
                     intent_hash: Some(format!("intent:{}", request.args_json)),
                     ..Default::default()
                 });

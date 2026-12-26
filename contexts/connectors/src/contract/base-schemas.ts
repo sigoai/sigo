@@ -4,19 +4,17 @@ import {
   CONNECTION_GRANT_LEVELS,
   CONNECTION_STATUSES,
   CONNECTOR_EFFECT_CLASSES,
-  CONNECTOR_KINDS,
-  FIRST_PARTY_CONNECTOR_IDS,
+  CONNECTION_KINDS,
+  CONNECTOR_SIGN_IN_METHODS,
   MCP_DRIFT_KINDS,
   type ConnectionGrant,
   type ConnectionGrantLevel,
   type ConnectionStatus,
   type ConnectionView,
   type ConnectorEffectClass,
-  type ConnectorKind,
-  type ConnectorManifest,
-  type ConnectorToolManifest,
+  type ConnectionKind,
+  type ConnectorCatalogEntry,
   type ConnectServicesSettingDetails,
-  type FirstPartyConnectorId,
   type McpFrozenManifest,
   type McpFrozenTool,
   type McpManifestDiff,
@@ -25,37 +23,30 @@ import {
 
 export const idPattern: RegExp = /^[A-Za-z0-9._-]{1,128}$/;
 
-export const firstPartyConnectorIdSchema: z.ZodType<FirstPartyConnectorId> =
-  z.enum(FIRST_PARTY_CONNECTOR_IDS);
-export const connectorKindSchema: z.ZodType<ConnectorKind> = z.enum(CONNECTOR_KINDS);
+export const connectorIdSchema: z.ZodType<string> = z.string().regex(idPattern);
+export const connectionKindSchema: z.ZodType<ConnectionKind> = z.enum(CONNECTION_KINDS);
 export const connectionStatusSchema: z.ZodType<ConnectionStatus> = z.enum(CONNECTION_STATUSES);
 export const connectionGrantLevelSchema: z.ZodType<ConnectionGrantLevel> =
   z.enum(CONNECTION_GRANT_LEVELS);
 export const connectorEffectClassSchema: z.ZodType<ConnectorEffectClass> =
   z.enum(CONNECTOR_EFFECT_CLASSES);
 
-export const connectorToolManifestSchema: z.ZodType<ConnectorToolManifest> = z.object({
-  name: z.string().min(1).max(128),
-  title: z.string().min(1).max(160),
-  description: z.string().min(1).max(1000),
-  effect: connectorEffectClassSchema,
-  providerAction: z.string().min(1).max(128),
-  inputSchema: z.record(z.string(), z.unknown()),
-});
-
-export const connectorManifestSchema: z.ZodType<ConnectorManifest> = z.object({
-  id: firstPartyConnectorIdSchema,
+export const connectorCatalogEntrySchema: z.ZodType<ConnectorCatalogEntry> = z.object({
+  id: connectorIdSchema,
   name: z.string().min(1).max(80),
-  shortCode: z.string().min(1).max(4),
-  summary: z.string().min(1).max(300),
-  kind: z.literal("first_party"),
-  supportsOAuth: z.boolean(),
-  supportsToken: z.boolean(),
-  defaultApiBaseUrl: z.string().url(),
-  oauthAuthorizeUrl: z.string().url(),
-  oauthTokenUrl: z.string().url(),
-  defaultScopes: z.array(z.string().min(1).max(120)),
-  tools: z.array(connectorToolManifestSchema),
+  description: z.string().min(1).max(300),
+  category: z.string().min(1).max(40),
+  mark: z.string().min(1).max(40),
+  serverUrl: z.string().url(),
+  // A way to sign in that a newer Host daemon adds is left out, so the entry stays usable.
+  signIn: z
+    .array(z.string())
+    .transform((methods) =>
+      CONNECTOR_SIGN_IN_METHODS.filter((method) => methods.includes(method)).toSorted(
+        (a, b) => methods.indexOf(a) - methods.indexOf(b),
+      ),
+    ),
+  ownWriteTools: z.array(z.string().min(1).max(160)),
 });
 
 export const mcpFrozenToolSchema: z.ZodType<McpFrozenTool> = z.object({
@@ -108,17 +99,16 @@ export const connectionViewSchema: z.ZodType<ConnectionView> = z.object({
   id: z.string().regex(idPattern),
   environmentId: z.string().min(1).max(128),
   connectorId: z.string().min(1).max(128),
-  kind: connectorKindSchema,
-  displayName: z.string().min(1).max(160),
-  externalAccountId: z.string().min(1).max(256),
-  externalAccountLabel: z.string().min(1).max(256),
-  apiBaseUrl: z.string().url(),
+  kind: connectionKindSchema,
+  displayName: z.string().min(1).max(320),
+  externalAccountId: z.string().max(1024),
+  externalAccountLabel: z.string().max(1024),
   scopes: z.array(z.string().max(120)),
   status: connectionStatusSchema,
   lastError: z.string().max(400).optional(),
   authorizedAt: z.number().int().optional(),
   updatedAt: z.number().int(),
-  mcpServerUrl: z.string().url().optional(),
+  serverUrl: z.string().url().optional(),
   mcpManifest: mcpFrozenManifestSchema.optional(),
 });
 
@@ -126,13 +116,12 @@ export const connectionGrantSchema: z.ZodType<ConnectionGrant> = z.object({
   botId: z.string().regex(idPattern),
   connectionId: z.string().regex(idPattern),
   level: connectionGrantLevelSchema,
-  ownWriteAuto: z.boolean(),
   updatedAt: z.number().int(),
 });
 
 export const connectServicesSettingDetailsSchema: z.ZodType<ConnectServicesSettingDetails> =
   z.object({
-    connectorIds: z.array(firstPartyConnectorIdSchema).min(1).max(8),
+    connectorIds: z.array(connectorIdSchema).min(1).max(8),
     preset: z.string().max(64).optional(),
     requestedBy: z.enum(["onboarding", "conversation"]).optional(),
   });
