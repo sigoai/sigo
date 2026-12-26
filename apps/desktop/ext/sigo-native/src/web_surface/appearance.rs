@@ -1,7 +1,4 @@
-use super::{
-    Arc, MutexGuard, PageZoom, PageZoomLevel, WebSurfaceController, WebSurfaceInner,
-    persist_appearance,
-};
+use super::{Arc, MutexGuard, PageZoom, WebSurfaceController, WebSurfaceInner, persist_appearance};
 
 impl WebSurfaceController {
     /// Zooms the Web content a page or Peek shows. Returns `false` when none is visible.
@@ -64,7 +61,7 @@ impl WebSurfaceController {
 
     /// The current zoom, for a Web view that is being built.
     #[cfg(target_os = "macos")]
-    pub(crate) fn page_zoom(&self) -> PageZoomLevel {
+    pub(crate) fn page_zoom(&self) -> super::PageZoomLevel {
         self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
