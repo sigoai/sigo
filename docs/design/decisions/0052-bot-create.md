@@ -28,7 +28,7 @@ The PRD's original plan made Bot creation one large form that set up identity, r
 - **After creation, the user enters the session.** The Bot's first message guides what to take on:
   - A `"New"` separator (`"Just created · running on <computer>"` or `"Just created · running on the cloud computer"`) introduces the opening greeting: `"I am <name>. What should I take on? Pick a starter, or just tell me in your own words."`
   - Three fixed starter buttons (`role="group"`, `aria-label="Starters"`) replace the old template chips: clicking a starter sends it as the first user message and permanently hides the starters; users can also ignore starters and describe the job in their own words.
-  - One guardrails summary line states: `"Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours."` with a `"View"` action that opens Bot settings to Guardrails.
+  - One guardrails summary line states: `"Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA."` with a `"View"` action that opens Bot settings to Guardrails.
 - **Avatar**: borrows the halftone language of the brand mark. Each Bot gets a unique halftone circle with one accent color. This applies only to Bot avatars; the brand mark ([0042](./0042-brand-mark-halftone-s.md)) itself is unchanged. No cartoon characters ([0019](./0019-icons-inline-svg-no-emoji.md)).
 
 ## Rationale
@@ -48,3 +48,4 @@ Pending check: none yet; relies on design review. Board: [`DeskBotNew`](../DeskB
 ## Revision
 
 - 2026-12-11 (SIGO-641 / SIGO-645): Aligned with the current [`DeskBotNew`](../DeskBotNew.dc.html) board — removed template chips, `"What it is responsible for"`, the standalone Agent row, the dialog file-import link, and the `Cancel` button from the creation dialog. First-message starter prompts replace templates, `SOUL.md` / `MEMORY.md` import moved to Bot `Materials`, and the detected coding agent is displayed only in the `Local` card note.
+- 2026-12-27 (SIGO-1327, [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md)): Removed the time limit of a task session. The Bot is woken for a long one and decides, so the guardrails summary names two guardrails.
