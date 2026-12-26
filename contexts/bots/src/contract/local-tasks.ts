@@ -101,6 +101,11 @@ export interface LocalTask {
   readonly revisions: readonly TaskDeliveryRevision[];
   readonly openDecisions: readonly OpenTaskDecision[];
   readonly keptWorktrees: readonly KeptWorktree[];
+  /**
+   * Where the accepted result is, when it is on no branch. Nothing is left to decide about it, and it is
+   * absent once the folder is gone.
+   */
+  readonly resultDirectory?: string;
 }
 
 export interface EditLocalTaskRequest {

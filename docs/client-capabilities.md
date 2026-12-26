@@ -30,7 +30,7 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 
 ## Bots
 
-A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them through the relay. A `Review` card and a failed `Question` have the same content and actions on every client, and an answer on one settles them on the others ([decision 0208](./design/decisions/0208-one-review-card-and-the-failed-question.md)). SIGO-1328 builds this; until then the Bot conversation has a simpler card.
+A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them through the relay. A `Review` card and a failed `Question` have the same content and actions on every client, and an answer on one settles them on the others ([decision 0208](./design/decisions/0208-one-review-card-and-the-failed-question.md)). Of a computer that this client has not read since it started, Web and Mobile show no Local Tasks at all.
 
 | Where it is shown          | Web                          | Mobile        | Desktop                      |
 | -------------------------- | ---------------------------- | ------------- | ---------------------------- |

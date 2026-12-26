@@ -202,7 +202,7 @@ class Component extends DCLogic {
     const chosen = { question: !failed ? 'Only Safari' : cause === 'gaveUp' ? 'You told Iris what to try' : ofTask ? 'Started again' : 'Sent again', guardrail: 'Approved', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo' }[kind];
     const changed = { question: failed && !ofTask ? 'A newer message went through' : 'You canceled the Task', guardrail: 'Someone else ran it', setting: 'Changed in settings' }[kind];
     const when = this.props.when ?? '2m';
-    const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
+    const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' && failed ? 'Answered elsewhere · ' + when : state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
 
     // Canceling cannot be taken back, so it asks once, in the card (rule D10)
     if (state === 'confirm' && ofTask) Object.assign(c, { title: 'Cancel this Task?', about: 'Iris stops working on it. What was changed stays in the Worktree. A canceled Task cannot be opened again.', code: '', quiet: '', note: null, actions: ['Cancel Task', 'Keep it'] });

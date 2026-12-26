@@ -21,6 +21,7 @@ import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { useCopy } from "../../infra/use-copy/useCopy.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Skeleton } from "../../primitives/skeleton/Skeleton.tsx";
 import {
@@ -173,10 +174,21 @@ export function ReviewCard({
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
       />
-      {review.resultFolder !== undefined && (
-        <Text className="text-body text-fg-muted">{resultFolderText(review.resultFolder)}</Text>
-      )}
+      {review.resultFolder !== undefined && <ResultFolder folder={review.resultFolder} />}
       {expanded && card}
+    </View>
+  );
+}
+
+/** Where an accepted result is that is on no branch. The folder is on the computer, not on the phone. */
+function ResultFolder({ folder }: { readonly folder: string }) {
+  const { copy, isCopied, error } = useCopy();
+  return (
+    <View>
+      <Text className="text-body text-fg-muted">{resultFolderText(folder)}</Text>
+      <CardSmallButton onPress={() => copy(folder)}>
+        {isCopied(folder) ? "Copied" : error === folder ? "Could not copy" : "Copy path"}
+      </CardSmallButton>
     </View>
   );
 }

@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:336c7c065549c6b7`
+- Source hash: `sha256:8a699408d48cd8dd`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -34,8 +34,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, kind=guardrail, state=resolved / resolvedElsewhere / stale | desktop | partial | 0 |
 | platform=ios, kind=question / guardrail / setting, state=open, cause=none | ios | partial | 0 |
 | platform=ios, kind=guardrail, state=resolved / resolvedElsewhere / stale | ios | partial | 0 |
-| platform=desk, kind=question, state=open, cause=model / interrupted | desktop | partial | 2 |
-| platform=ios, kind=question, state=open, cause=model / interrupted | ios | partial | 2 |
+| platform=desk, kind=question, state=open, cause=model / interrupted | desktop | partial | 1 |
+| platform=ios, kind=question, state=open, cause=model / interrupted | ios | partial | 1 |
 | platform=desk, kind=guardrail, state=longText / outsideText | desktop | partial | 0 |
 | platform=desk, kind=question, state=longOptions | desktop | not-started | 0 |
 | platform=desk, kind=guardrail, state=note | desktop | not-started | 0 |
@@ -425,6 +425,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Someone else ran it”
 - “Changed in settings”
 - “No longer needed”
+- “Answered elsewhere ·”
 - “Answered on”
 - “MacBook Pro”
 - “Cancel this Task?”

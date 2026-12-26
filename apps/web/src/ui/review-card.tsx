@@ -42,7 +42,9 @@ import {
   VerdictMark,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { copyText } from "./lib/clipboard.ts";
 import { cn } from "./lib/utils.ts";
+import { useCopied } from "./use-copied.ts";
 
 export interface ReviewCardProps {
   readonly review: ReviewView;
@@ -212,13 +214,25 @@ export function ReviewCard({
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
       />
-      {review.resultFolder && (
-        <p className="m-0 px-2 wrap-anywhere text-fg-muted">
-          {resultFolderText(review.resultFolder)}
-        </p>
-      )}
+      {review.resultFolder && <ResultFolder folder={review.resultFolder} />}
       {expanded && card}
     </div>
+  );
+}
+
+/** Where an accepted result is that is on no branch. A page cannot open a folder of the computer. */
+function ResultFolder({ folder }: { readonly folder: string }) {
+  const [copied, copy] = useCopied();
+  return (
+    <p className="m-0 flex items-center gap-3 text-fg-muted">
+      <span className="min-w-0 flex-1 wrap-anywhere">{resultFolderText(folder)}</span>
+      <CardSmallButton
+        className="self-center"
+        onClick={() => copy(() => copyText(folder, "Could not copy the path"))}
+      >
+        {copied ? "Copied" : "Copy path"}
+      </CardSmallButton>
+    </p>
   );
 }
 

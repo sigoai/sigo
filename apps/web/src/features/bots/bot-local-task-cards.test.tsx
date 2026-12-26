@@ -4,6 +4,7 @@ import {
   ChangedFileKind,
   ChecklistFinding,
   DaemonRpcError,
+  DOMAIN_CODES,
   DeliveryReviewState,
   LocalTaskState,
   StatusCode,
@@ -15,7 +16,7 @@ import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 
@@ -382,13 +383,35 @@ test("what is left after Accept goes on as a Task or is discarded", async () => 
   press("Open follow-up Task");
   await screen.findByText("Not sent. Studio did not reply.");
   press("Discard changes\u2026");
+  const refused = "It holds the accepted result, which is on no branch.";
+  computer.onDecision(
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.INVALID_REQUEST, refused),
+    { ...accepted, keptWorktrees: [kept] },
+  );
+  press("Discard changes");
+  await screen.findByText(`Not sent. ${refused}`);
   computer.onDecision(accepted);
   press("Discard changes");
   await waitFor(() => expect(screen.queryByRole("region")).toBeNull());
   expect(computer.sent).toMatchObject([
     { method: "OpenFollowUpTask", attemptId: "a1", title: "Follow-up: Fix the login page" },
+    { method: "DiscardKeptWorktree" },
     { method: "DiscardKeptWorktree", taskId: "t1", attemptId: "a1", discardToken: "seen" },
   ]);
+});
+
+test("an accepted result on no branch says in which folder it is, also after a reload", async () => {
+  const writeText = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  onTestFinished(() => void Reflect.deleteProperty(navigator, "clipboard"));
+  showCards({ ...accepted, resultDirectory: "/Users/ada/.sigo-host/worktrees/login" });
+  expect(await screen.findByRole("button", { name: /^Accepted r1/u })).toBeVisible();
+  expect(screen.getByText("The result is in /Users/ada/.sigo-host/worktrees/login")).toBeVisible();
+  // It is no leftover: nothing is to be decided.
+  expect(screen.queryByRole("region")).toBeNull();
+  press("Copy path");
+  await screen.findByRole("button", { name: "Copied" });
+  expect(writeText).toHaveBeenCalledWith("/Users/ada/.sigo-host/worktrees/login");
 });
 
 test("the terminal of the work can be opened while it exists", async () => {

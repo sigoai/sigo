@@ -385,6 +385,7 @@ export {
 export {
   failedQuestionView,
   followUpTask,
+  holdsResult,
   isOpenFailure,
   leftoverView,
   reviewView,

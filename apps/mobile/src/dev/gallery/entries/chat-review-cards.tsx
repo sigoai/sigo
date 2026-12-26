@@ -242,6 +242,10 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       ...ANSWERS.map(([state, view]) =>
         review(`platform=ios, place=chat, state=${state}`, { review: view }),
       ),
+      review("platform=ios, place=chat, state=resolvedInFolder", {
+        review: { state: "accepted", when: "2m" },
+        resultFolder: "/Users/ada/.sigo-host/worktrees/shop-pay-click",
+      }),
       review("platform=ios, place=home, state=offline", { review: OFFLINE }, HOME),
     ],
   },

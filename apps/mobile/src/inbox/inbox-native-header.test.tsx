@@ -6,6 +6,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("./inbox-local-tasks.tsx", () => ({ InboxLocalTasks: "InboxLocalTasks" }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios", Version: "26.0" },
   Pressable: "Pressable",

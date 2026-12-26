@@ -30,6 +30,7 @@ A Bot now presents a numbered revision that it checked against the checklist, an
 ### After Accept
 
 - When the Worktree holds more than the accepted revision, one notice in the conversation lists the files, with `Open follow-up Task` and `Discard changes…`. Discarding asks once. Without such changes nothing is shown.
+- When the Worktree holds exactly the accepted revision and no branch has it, that is no notice: the settled line says `The result is in <folder>`, with `Copy path`, until the folder is gone. Nothing is left to decide, but the result must be findable (P1).
 
 ### A failure is a Question
 
@@ -41,7 +42,7 @@ A Bot now presents a numbered revision that it checked against the checklist, an
 
 ### Bot settings
 
-- `When an agent asks` has two levels, `Answer for me` and `Ask me everything`. The sentence of ADR-0104 stands above it, not behind a link: `Iris answers this agent for you. The agent keeps your access; Sigo does not sandbox it.`
+- `When an agent asks` has two levels, `Answer for me` and `Ask me everything`. The sentence of ADR-0104 stands above it, not behind a link: `Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.`
 - `What Sigo guarantees` lists what holds at both levels, and what Sigo cannot make sure.
 
 ### Words that are not shown

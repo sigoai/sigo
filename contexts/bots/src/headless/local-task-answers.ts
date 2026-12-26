@@ -77,7 +77,10 @@ export function sendDecision(
 export function answerProblem(error: unknown, computer: TaskComputerView): string {
   if (error instanceof BotReadOnlyError) return `${computerSubject(computer)} is offline.`;
   if (!isDaemonRpcError(error)) return `${computerSubject(computer)} did not reply.`;
-  return error.domainCode === DOMAIN_CODES.VERSION_CONFLICT
-    ? "Something changed meanwhile. Look at it again."
+  if (error.domainCode === DOMAIN_CODES.VERSION_CONFLICT)
+    return "Something changed meanwhile. Look at it again.";
+  // The computer refuses in words for the owner, such as where a result is that Discard would delete.
+  return error.domainCode === DOMAIN_CODES.INVALID_REQUEST && error.rpcMessage
+    ? error.rpcMessage
     : `${computerSubject(computer)} could not do it.`;
 }

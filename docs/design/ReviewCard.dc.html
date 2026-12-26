@@ -30,6 +30,9 @@ body{margin:0}
       <span style="{{s.lineNote}}">{{line.note}}</span></span>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg>
     </button>
+    <sc-if value="{{folder}}" hint-placeholder-val="{{ false }}">
+      <p style="{{s.folder}}"><span style="flex: 1; min-width: 0; overflow-wrap: anywhere">The result is in {{folder}}</span><button type="button" style="{{s.small}}">Copy path</button></p>
+    </sc-if>
   </sc-if>
 
   <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
@@ -160,7 +163,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -170,6 +173,7 @@ class Component extends DCLogic {
     // chat: in the Bot conversation. needsYou: opened from its row in Agents, over the page. home: on the phone's Home
     const place = this.props.place ?? 'chat', away = place !== 'chat';
     // note: Request changes was pressed. sending: Accept was pressed. notSent: the answer did not leave (rule A14). offline: the computer that keeps the Task cannot be reached.
+    // resolvedInFolder: accepted, and the result is on no branch, so the line says in which folder of the computer it is (ADR-0103); nothing is left to decide. resolvedElsewhere names no device: Sigo does not record it.
     // superseded: r2 arrived while r1 was on the screen; supersededLine: r1 afterwards. resolved, changesRequested, resolvedElsewhere: answered here or on another device.
     // changes: the diff is open. leftover: the Worktree holds more than r1; discard: Discard changes was pressed
     // loading: the first read of the card, whose bones stand where its parts will be; no button is there yet. changesLoading, changesFailed: the first read of the diff, and a read that did not work. Bones come only after 300 ms
@@ -179,7 +183,7 @@ class Component extends DCLogic {
     const repository = !(this.props.repository === false || this.props.repository === 'false');
     // Pictures and a preview, when the agent left some; a card without them is complete
     const pictures = this.props.pictures === true || this.props.pictures === 'true';
-    const settled = ['resolved', 'changesRequested', 'resolvedElsewhere', 'supersededLine'].includes(state);
+    const settled = ['resolved', 'resolvedInFolder', 'changesRequested', 'resolvedElsewhere', 'supersededLine'].includes(state);
     const reading = state === 'loading', diffOpen = ['changes', 'changesLoading', 'changesFailed'].includes(state);
     const own = diffOpen || reading || state === 'leftover' || state === 'discard';
     const gray = state === 'superseded', offline = state === 'offline', sending = state === 'sending';
@@ -202,6 +206,7 @@ class Component extends DCLogic {
       line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
       lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'),
       lineResult: 'flex: none; font-weight: 500; color: var(--fg-muted);', lineTitle: 'flex: 1; ' + one,
+      folder: 'display: flex; align-items: center; gap: 12px; margin: ' + (phone ? '4px 0 0' : '2px 0 0') + '; ' + z.mid + ' color: var(--fg-muted);',
       lineNote: (phone && state === 'resolvedElsewhere' ? 'flex: 1 0 100%; ' : 'flex: none; ') + z.small,
       head: 'display: flex; align-items: center; gap: 10px; color: ' + quietText + ';' + (phone ? ' min-height: 20px;' : ''),
       who: 'flex: 1; min-width: 0; display: flex; ' + (phone ? 'flex-direction: column;' : 'align-items: baseline; gap: 8px;'),
@@ -268,7 +273,7 @@ class Component extends DCLogic {
     const when = this.props.when ?? '2m';
     const revision = 'r' + (this.props.revision ?? 1);
     const next = 'r' + (Number(this.props.revision ?? 1) + 1);
-    const line = !settled ? null : { result: { resolved: 'Accepted ' + revision, changesRequested: 'Changes requested', resolvedElsewhere: 'Accepted ' + revision, supersededLine: 'Superseded by ' + next }[state], title, note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
+    const line = !settled ? null : { result: { resolved: 'Accepted ' + revision, resolvedInFolder: 'Accepted ' + revision, changesRequested: 'Changes requested', resolvedElsewhere: 'Accepted ' + revision, supersededLine: 'Superseded by ' + next }[state], title, note: state === 'resolvedElsewhere' ? 'Answered elsewhere · ' + when : when };
     const noting = state === 'note';
     const names = gray ? null : noting ? [['Request changes', 'main'], ['Cancel', 'plain']] : [[sending ? 'Accepting…' : 'Accept', 'main'], ['Request changes…', 'second']];
     const buttons = names && names.map(([text, tone], i) => ({ text, disabled: offline || sending, style: button(tone, offline || sending), key: !i && !phone && (focused || noting) ? '⌘⏎' : '', shortcut: i ? '' : 'Meta+Enter' }));
@@ -295,7 +300,7 @@ class Component extends DCLogic {
     const leftFiles = [{ name: 'apps/checkout/src/pay-button.tsx', add: 11, del: 3 }, { name: 'apps/checkout/src/pay-copy.ts', add: 7, del: 0 }];
     const discard = state === 'discard';
     return {
-      theme, platform, place, state, s, line, away, inChat: !away, closes: place === 'needsYou', off: offline,
+      theme, platform, place, state, s, line, folder: state === 'resolvedInFolder' ? '/Users/ada/.sigo-host/worktrees/shop-pay-click' : '', away, inChat: !away, closes: place === 'needsYou', off: offline,
       themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       ariaLabel: reading ? 'Review' : own ? (diffOpen ? 'Changes in r1' : 'Changes after r1') : 'Review ' + revision + ': ' + title,
       card: settled || own ? null : { what: away ? 'Review ' + revision + ' · Cloud computer' : 'Review ' + revision, title, about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.' },

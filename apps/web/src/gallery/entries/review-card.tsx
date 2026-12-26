@@ -174,6 +174,15 @@ function ReviewCardAnswersGallery() {
           <Review review={review} />
         </GalleryState>
       ))}
+      <GalleryState
+        title="Where the result is"
+        code="platform=desk place=chat state=resolvedInFolder"
+      >
+        <Review
+          review={{ state: "accepted", when: "2m" }}
+          resultFolder="/Users/ada/.sigo-host/worktrees/shop-pay-click"
+        />
+      </GalleryState>
       <GalleryState title="The Task was canceled">
         <Review review={{ state: "expired" }} />
       </GalleryState>

@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:90e804ba61e59397`
+- Source hash: `sha256:9a5eeaf6c1bf77c0`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -28,8 +28,9 @@ Manifest records (`docs/design/manifest.json`):
 | view=rules / memory | web | implemented | 2 |
 | view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
 | view=import / importError | web | implemented | 1 |
-| view=settings / settingsFix | web | partial | 3 |
-| view=settingsLevel / settingsLimits | web | not-started | 0 |
+| view=settings / settingsFix | web | partial | 2 |
+| view=settingsLevel | web | partial | 0 |
+| view=settingsLimits | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -239,7 +240,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This conversation”
 - “Iris remembers it”
 - “Start fresh…”
-- “Iris answers this agent for you. The agent keeps your access; Sigo does not sandbox it.”
+- “Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
 - “Starts by itself”
 - “Check Sentry for new errors”
 - “Weekdays at 9:00”

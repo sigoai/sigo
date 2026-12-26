@@ -263,6 +263,7 @@ function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     revisions: proto.revisions.map(decodeRevision),
     openDecisions: proto.openDecisions.map(decodeDecision),
     keptWorktrees: proto.keptWorktrees.map(decodeKeptWorktree),
+    ...(proto.resultDirectory !== undefined && { resultDirectory: proto.resultDirectory }),
   };
 }
 

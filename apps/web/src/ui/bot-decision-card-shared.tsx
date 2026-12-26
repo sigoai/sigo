@@ -1,5 +1,4 @@
 import {
-  isTurnErrorCard,
   type BotDecisionCardView,
   type ErrorDecisionPayload,
 } from "@sigo/bots/contract";
@@ -39,7 +38,7 @@ export function kindMetaOf(
     case "delivery":
       return { label: "To review", toneClass: "text-status-attention" };
     case "error":
-      return { label: isTurnErrorCard(card) ? "Error" : "Failed", toneClass: "text-danger" };
+      return { label: "Failed", toneClass: "text-danger" };
     case "setting":
       return { label: "Setting", toneClass: "text-fg-muted" };
   }

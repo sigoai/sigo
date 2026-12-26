@@ -280,11 +280,12 @@ describe("Local Tasks client", () => {
         { attemptId: "a2", directory: "/tmp/v", reason: "Sigo cannot see all of it." },
       ],
     };
-    let shown: object = task;
+    let shown: object = { ...task, resultDirectory: "/tmp/result" };
     const rpc = await serveTestRpc((server) => {
       server.handleUnary(BotsService.method.listLocalTasks, async () => ({ tasks: [shown] }));
     });
     const [read] = await listLocalTasks(rpc, "bot_a");
+    expect(read?.resultDirectory).toBe("/tmp/result");
     expect(read?.attempts[1]).toMatchObject({
       origin: "restarted",
       failure: "terminal_gone",

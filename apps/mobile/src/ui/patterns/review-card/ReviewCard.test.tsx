@@ -28,6 +28,8 @@ vi.mock("react-native", async () => {
     View: "View",
   };
 });
+const clipboard = vi.hoisted(() => ({ setStringAsync: vi.fn(async () => true) }));
+vi.mock("expo-clipboard", () => clipboard);
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
 vi.mock("../../primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
 vi.mock("../../primitives/bot-avatar/BotAvatar.tsx", () => ({ BotAvatar: "BotAvatar" }));
@@ -154,6 +156,23 @@ it("an accepted Review is one line that opens the card without its buttons", () 
   act(() => line?.props.onPress());
   expect(textOf(container)).toContain("Safari held the click back.");
   expect(container.queryAll((node) => node.type === "Button")).toHaveLength(0);
+});
+
+it("an accepted result on no branch says where it is, and copies the path", async () => {
+  const folder = "/Users/ada/.sigo-host/worktrees/login";
+  const { container } = render(
+    <ReviewCard
+      review={{ ...review({ state: "accepted", when: "2m" }), resultFolder: folder }}
+      botName="Iris"
+      place={{ kind: "chat" }}
+      onAnswer={vi.fn()}
+      onOpenChanges={vi.fn()}
+    />,
+  );
+  expect(textOf(container)).toContain(`The result is in ${folder}`);
+  await act(async () => press(container, "Copy path"));
+  expect(clipboard.setStringAsync).toHaveBeenCalledWith(folder);
+  expect(textOf(container)).toContain("Copied");
 });
 
 it("a failed Question asks once before it cancels the Task", () => {

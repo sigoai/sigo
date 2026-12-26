@@ -69,6 +69,14 @@ function offlineView(context: LocalTaskViewContext): ComputerOfflineView | undef
 const elsewhere = (screen: CardOnScreen<unknown>) =>
   screen.wasOpen && screen.answeredHere === undefined ? { elsewhere: true } : {};
 
+/** The accepted result is in a folder of the computer, which only this line tells. */
+export function holdsResult(
+  task: LocalTask,
+  { number }: TaskDeliveryRevision,
+): task is LocalTask & { readonly resultDirectory: string } {
+  return task.resultDirectory !== undefined && task.acceptedRevision === number;
+}
+
 export function reviewView(
   task: LocalTask,
   revision: TaskDeliveryRevision,
@@ -86,6 +94,7 @@ export function reviewView(
     changes: evidence ? changesView(evidence.changes) : { kind: "not_captured" },
     pictures: [],
     review: reviewState(task, revision, context, screen),
+    ...(holdsResult(task, revision) && { resultFolder: task.resultDirectory }),
   };
 }
 
