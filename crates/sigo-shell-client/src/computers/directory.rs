@@ -114,6 +114,9 @@ impl ComputersManager {
 
         {
             let mut state = self.state();
+            if state.listing == ComputerListing::Revoking {
+                return Ok(self.snapshot());
+            }
             state.listing = ComputerListing::Listed;
             state.quota = listed.quota;
 
@@ -276,6 +279,7 @@ impl ComputersManager {
         env_id: &EnvironmentId,
         client: &EnvironmentClient,
     ) {
+        let generation = client.snapshot().generation;
         let catalog_res = client.get_catalog().await;
         let inbox_res = client.get_inbox().await;
         {
@@ -285,19 +289,29 @@ impl ComputersManager {
                 .get_mut(env_id)
                 .filter(|entry| entry.connection.matches(client))
             {
-                match catalog_res {
-                    Ok(cat) => {
-                        entry.catalog = Some(cat);
-                        entry.access = RemoteAccess::Online;
+                let snapshot = client.snapshot();
+                entry.observe(&snapshot);
+                // A reconnect or refusal can overtake a slow catalog or Inbox read.
+                if snapshot.generation == generation && snapshot.connected {
+                    match catalog_res {
+                        Ok(catalog) if &catalog.environment_id == env_id => {
+                            entry.catalog = Some(catalog);
+                        }
+                        Err(error) => {
+                            tracing::debug!(%env_id, %error, "remote catalog refresh failed");
+                        }
+                        Ok(_) => {
+                            tracing::warn!(%env_id, "remote catalog belongs to another Environment");
+                            entry.access = RemoteAccess::Offline;
+                            entry.catalog = None;
+                            entry.inbox = EnvironmentInbox::default();
+                        }
                     }
-                    Err(ref err) => {
-                        let snap = client.snapshot();
-                        entry.observe(&snap);
-                        tracing::debug!(%env_id, error = %err, "remote catalog refresh failed");
+                    if entry.access == RemoteAccess::Online
+                        && let Ok(inbox) = inbox_res
+                    {
+                        entry.inbox = inbox;
                     }
-                }
-                if let Ok(inbox) = inbox_res {
-                    entry.inbox = inbox;
                 }
             }
         }
