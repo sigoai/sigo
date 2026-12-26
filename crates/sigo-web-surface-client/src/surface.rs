@@ -23,7 +23,7 @@ pub struct Outcome {
 type HostCallback = Box<dyn FnOnce(WebHostEffect, u64) + Send>;
 
 enum Request {
-    Apply(Command, Option<mpsc::SyncSender<Outcome>>),
+    Apply(Option<u64>, Command, Option<mpsc::SyncSender<Outcome>>),
     Host(Option<u64>, WebHostEvent, HostCallback),
 }
 
@@ -56,7 +56,10 @@ impl WebSurface {
         if let Err(error) = owner.try_submit(move || {
             for request in requests {
                 let (accepted, reply, effect) = match request {
-                    Request::Apply(command, reply) => (state.apply(command), reply, None),
+                    Request::Apply(generation, command, reply) => {
+                        let current = generation.is_none_or(|value| value == state.generation());
+                        (current && state.apply(command), reply, None)
+                    }
                     Request::Host(generation, event, callback) => (
                         true,
                         None,
@@ -138,14 +141,26 @@ impl WebSurface {
     }
 
     pub fn post(&self, command: Command) -> bool {
-        self.submit(Request::Apply(command, None))
+        self.submit(Request::Apply(None, command, None))
     }
 
     /// Synchronous bindings need the snapshot from this exact command. The worker never
     /// waits on the caller, performs disk IO, or waits for a WebKit callback.
     pub fn apply(&self, command: Command) -> Outcome {
+        self.request(None, command)
+    }
+
+    pub(crate) fn apply_from(&self, generation: u64, command: Command) -> Outcome {
+        self.request(Some(generation), command)
+    }
+
+    pub(crate) fn post_from(&self, generation: u64, command: Command) -> bool {
+        self.submit(Request::Apply(Some(generation), command, None))
+    }
+
+    fn request(&self, generation: Option<u64>, command: Command) -> Outcome {
         let (reply, result) = mpsc::sync_channel(1);
-        if self.submit(Request::Apply(command, Some(reply)))
+        if self.submit(Request::Apply(generation, command, Some(reply)))
             && let Ok(outcome) = result.recv()
         {
             return outcome;
@@ -163,5 +178,59 @@ impl WebSurface {
         callback: impl FnOnce(WebHostEffect, u64) + Send + 'static,
     ) {
         self.submit(Request::Host(generation, event, Box::new(callback)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PageZoom;
+
+    struct View;
+    impl SurfacePort for View {
+        fn deliver(&self, _: String) {}
+        fn picture_page(&self) {}
+        fn zoom(&self, _: PageZoomLevel) {}
+    }
+
+    #[tokio::test]
+    async fn zoom_does_not_wait_for_disk_and_the_last_write_wins() {
+        let dir =
+            std::env::temp_dir().join(format!("sigo-web-surface-zoom-{}", std::process::id()));
+        let surface = WebSurface::new(dir.clone(), Snapshot::default(), Arc::new(View));
+        let disk = surface.appearance_worker();
+        let (resume, blocked) = mpsc::sync_channel(1);
+        let (started, running) = tokio::sync::oneshot::channel();
+        disk.try_submit(move || {
+            let _ = started.send(());
+            let _ = blocked.recv();
+        })
+        .unwrap();
+        running.await.unwrap();
+        surface.apply(Command::OpenPeek {
+            route: "/?explainers=exp-1".into(),
+            title: None,
+        });
+        assert!(surface.post(Command::Zoom(PageZoom::In)));
+        assert!(surface.post(Command::Zoom(PageZoom::In)));
+        let last = surface.apply(Command::Zoom(PageZoom::In));
+        assert_eq!(last.snapshot.page_zoom.percent(), 130);
+        assert!(!dir.join("appearance.json").exists());
+        resume.send(()).unwrap();
+        disk.run(|| ()).await.unwrap();
+        assert_eq!(load_persisted_appearance(&dir).page_zoom.percent(), 130);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn events_from_a_retired_host_cannot_change_the_current_surface() {
+        let surface = WebSurface::new(std::env::temp_dir(), Snapshot::default(), Arc::new(View));
+        surface.transition(None, WebHostEvent::Demanded, |_, _| {});
+        let previous = surface.apply(Command::BeginFocus).snapshot.host_generation;
+        surface.transition(None, WebHostEvent::Replaced, |_, _| {});
+        let result = surface.apply_from(previous, Command::Title("stale".into()));
+        assert_ne!(result.snapshot.host_generation, previous);
+        assert!(!result.accepted);
+        assert_eq!(result.snapshot.active_title, "");
     }
 }

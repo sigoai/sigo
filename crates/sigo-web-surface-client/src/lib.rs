@@ -1,6 +1,7 @@
 //! Web surface lifecycle and zoom for the Desktop workbench.
 
 mod appearance;
+mod bridge;
 mod carrier;
 mod host;
 mod page_zoom;
@@ -10,6 +11,7 @@ mod state;
 mod surface;
 
 pub use appearance::default_data_dir;
+pub use bridge::{BridgeError, BridgePort, BridgeRouter, Incoming, Preview};
 pub use carrier::{CarrierBridge, CarrierBridgeSnapshot, CarrierPort, ResolveError};
 pub use host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostFailure, WebHostPhase};
 pub use page_zoom::{PageZoom, PageZoomLevel};

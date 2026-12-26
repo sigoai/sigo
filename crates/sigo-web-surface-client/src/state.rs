@@ -161,6 +161,10 @@ impl State {
         (self.snapshot.clone(), std::mem::take(&mut self.effects))
     }
 
+    pub(crate) fn generation(&self) -> u64 {
+        self.host.generation()
+    }
+
     pub(crate) fn transition(
         &mut self,
         generation: Option<u64>,

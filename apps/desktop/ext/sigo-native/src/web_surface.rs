@@ -10,15 +10,12 @@ pub use crate::bindings::web_surface::snapshot::{
     WebRightPanel, WebSurfacePresentation, WebSurfaceSnapshot, WebTabVm,
 };
 use nsh_core::prelude::PropEnum;
-use sigo_types::id::{AccountId, BotId, OperationId, PaneId, TabId};
+use sigo_types::id::{AccountId, BotId, PaneId, TabId};
 use std::sync::{Arc, OnceLock};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use sigo_account_client::{
-    AccountClient, BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeRightPanel,
-    BridgeThemePreference, decode_bridge_incoming, encode_bridge_outgoing,
-};
+use sigo_account_client::{AccountClient, BridgeRightPanel};
 use tokio::sync::watch;
 
 use crate::account::AccountController;
@@ -31,6 +28,7 @@ use sigo_web_surface_client::{
     normalize_web_route, settings_section_for_route,
 };
 mod appearance;
+mod bridge;
 use crate::bindings::web_surface::snapshot::WebHostPhase;
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -123,6 +121,7 @@ pub struct WebSurfaceController {
     account: AccountController,
     shortcuts: ShortcutsController,
     carrier: CarrierBridge,
+    bridge: sigo_web_surface_client::BridgeRouter,
 }
 
 impl WebSurfaceController {
@@ -173,6 +172,7 @@ impl WebSurfaceController {
         );
 
         Self {
+            bridge: sigo_web_surface_client::BridgeRouter::new(surface.clone(), carrier.clone()),
             appearance: surface.appearance_worker(),
             surface,
             spawner: Arc::default(),
@@ -277,20 +277,9 @@ impl WebSurfaceController {
                 loop {
                     let snap: crate::ShortcutsSnapshot =
                         shortcuts_rx.borrow_and_update().clone().into();
-                    let globals: Vec<String> = snap
-                        .registered_bindings
-                        .iter()
-                        .filter(|b| b.when == crate::shortcuts::ShortcutWhen::Always)
-                        .map(|b| b.keystroke.clone())
-                        .collect();
-                    controller_sc.push_outgoing(&BridgeOutgoing::SyncShortcuts {
-                        request_id: None,
-                        preferences_json: crate::shortcuts::serialize_preferences(
-                            &snap.preferences,
-                        )
-                        .unwrap_or_default(),
-                        global_keystrokes: globals,
-                    });
+                    controller_sc
+                        .surface
+                        .post(Command::Outgoing(bridge::shortcut_payload(&snap)));
                     tokio::select! {
                         () = shutdown_shortcuts.cancelled() => break 'outer,
                         closed = window_gate.closed() => {
@@ -832,368 +821,8 @@ impl WebSurfaceController {
         (focused && outcome.accepted, outcome.snapshot.into())
     }
 
-    /// Dispatches an incoming base64-encoded `sigo.desktop_bridge.v1.WebToNative` frame received
-    /// directly from `WKScriptMessageHandler` (never crossing TSX).
-    pub fn handle_incoming_bridge_frame_b64(
-        &self,
-        spawner: &RuntimeSpawner,
-        generation: u64,
-        frame_b64: String,
-    ) {
-        if !self.is_current_host(generation) {
-            return;
-        }
-        // Fast-path synchronous FIFO dispatch for carrier stream data/close/reset frames so
-        // Tokio's multi-threaded scheduler can never reorder a request frame past `close_stream`.
-        if let Ok(raw) = BASE64_STD.decode(frame_b64.trim())
-            && let Ok(decoded) = decode_bridge_incoming(&raw)
-        {
-            match decoded {
-                BridgeIncoming::CarrierStreamFrame {
-                    stream_id,
-                    data,
-                    end_stream,
-                    ..
-                } => {
-                    self.carrier
-                        .handle_stream_frame(stream_id, data, end_stream);
-                    return;
-                }
-                BridgeIncoming::CarrierCloseStream { stream_id, .. } => {
-                    self.carrier.handle_close_stream(stream_id);
-                    return;
-                }
-                BridgeIncoming::CarrierResetStream {
-                    stream_id, reason, ..
-                } => {
-                    self.carrier.handle_reset_stream(stream_id, &reason);
-                    return;
-                }
-                // In order too: of two quick reports, the last one is the state of the page.
-                BridgeIncoming::ReportRightPanel { tab_id, panel } => {
-                    if let Err(err) = self.report_right_panel(&tab_id, panel.into()) {
-                        tracing::warn!(error = %err, "rejected right panel report");
-                    }
-                    return;
-                }
-                _ => {}
-            }
-        }
-
-        let controller = self.clone();
-        spawner.spawn_tracked(async move {
-            if let Err(err) = controller
-                .dispatch_bridge_frame(generation, &frame_b64)
-                .await
-            {
-                tracing::warn!(error = %err, "failed to dispatch WebToNative bridge frame");
-            }
-        });
-    }
-
-    /// Processes a single base64-encoded `WebToNative` frame and delivers any reply directly to
-    /// `WKWebView`, returning the optional base64-encoded reply for automation/unit tests.
-    pub async fn dispatch_incoming_bridge_b64(
-        &self,
-        frame_b64: &str,
-    ) -> Result<Option<String>, ShellError> {
-        let generation = self.surface.snapshot().host_generation;
-        self.dispatch_bridge_frame(generation, frame_b64).await
-    }
-
-    /// Follows a page to its new route. Returns whether that page is in front.
-    fn report_web_route(
-        &self,
-        request_id: Option<&OperationId>,
-        tab_id: &TabId,
-        route: String,
-        title: String,
-        peek: bool,
-    ) -> bool {
-        self.surface
-            .apply(Command::Route {
-                request_id: request_id.cloned(),
-                tab_id: tab_id.clone(),
-                route,
-                title,
-                peek,
-            })
-            .accepted
-    }
-
-    fn report_right_panel(&self, tab_id: &TabId, panel: WebRightPanel) -> Result<(), ShellError> {
-        let panel = match panel {
-            WebRightPanel::None => BridgeRightPanel::None,
-            WebRightPanel::BotHomeClosed => BridgeRightPanel::BotHomeClosed,
-            WebRightPanel::BotHomeOpen => BridgeRightPanel::BotHomeOpen,
-        };
-        if self
-            .surface
-            .apply(Command::RightPanel {
-                tab_id: tab_id.clone(),
-                panel,
-            })
-            .accepted
-        {
-            Ok(())
-        } else {
-            Err(ShellError::InvalidIntent(format!(
-                "unknown Web tab: {tab_id}"
-            )))
-        }
-    }
-
     pub fn toggle_right_panel(&self) -> bool {
         self.surface.apply(Command::TogglePanel).accepted
-    }
-
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1255")]
-    async fn dispatch_bridge_frame(
-        &self,
-        generation: u64,
-        frame_b64: &str,
-    ) -> Result<Option<String>, ShellError> {
-        let raw = BASE64_STD.decode(frame_b64.trim()).map_err(|err| {
-            ShellError::InvalidIntent(format!("invalid base64 desktop bridge frame: {err}"))
-        })?;
-        let decoded = decode_bridge_incoming(&raw)
-            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
-
-        match decoded {
-            BridgeIncoming::AccountRequest {
-                request_id,
-                passive_sign_in,
-            } => {
-                let snap = self.snapshot();
-                if passive_sign_in && !snap.presentation.shows_web() {
-                    // Do not launch the system browser while a hidden pre-warmed WKWebView probes auth.
-                    let reply = encode_bridge_outgoing(&BridgeOutgoing::AccountSignedOut {
-                        request_id,
-                        service_origin: snap.service_origin,
-                    });
-                    let b64 = BASE64_STD.encode(reply);
-                    deliver_b64(b64.clone());
-                    return Ok(Some(b64));
-                }
-                let reply_b64 = self.account.dispatch_bridge_frame_b64(frame_b64).await?;
-                deliver_b64(reply_b64.clone());
-                Ok(Some(reply_b64))
-            }
-            BridgeIncoming::OpenLivePreview {
-                environment_id,
-                bot_id,
-                proof_id,
-                title,
-                wake,
-                ..
-            } => {
-                self.open_live_preview(PreviewRequest {
-                    environment_id,
-                    bot_id,
-                    proof_id,
-                    title,
-                    wake,
-                    bot: String::new(),
-                });
-                Ok(None)
-            }
-            BridgeIncoming::OpenTerminalPane {
-                terminal_id, peek, ..
-            } => {
-                let intent = if peek {
-                    LayoutShellIntent::OpenPeek {
-                        terminal_id,
-                        title: None,
-                        parent_terminal_id: None,
-                        parent_title: None,
-                        status: None,
-                        initial_cols: None,
-                        initial_rows: None,
-                        helpers: None,
-                    }
-                } else {
-                    LayoutShellIntent::FocusTerminal {
-                        target: None,
-                        terminal_id,
-                    }
-                };
-                let _ = crate::dispatch_desktop_layout_intent(&self.layout, self, intent).await;
-                if self.snapshot().presentation == WebSurfacePresentation::Workbench {
-                    let _ = self.focus_pane(None).await;
-                }
-                Ok(None)
-            }
-            BridgeIncoming::ReportWebRoute {
-                request_id,
-                tab_id,
-                route,
-                title,
-                peek,
-            } => {
-                if self.report_web_route(request_id.as_ref(), &tab_id, route, title, peek) {
-                    self.focus_reported_page().await;
-                }
-                Ok(None)
-            }
-            BridgeIncoming::ReportRightPanel { tab_id, panel } => {
-                self.report_right_panel(&tab_id, panel.into())?;
-                Ok(None)
-            }
-            BridgeIncoming::UpdatePreferences { preferences, .. } => {
-                let theme = (preferences.theme != BridgeThemePreference::Unspecified)
-                    .then_some(preferences.theme);
-                let density = (preferences.density != BridgeDensityPreference::Unspecified)
-                    .then_some(preferences.density);
-                let _ = self
-                    .set_appearance(theme, density, preferences.reduced_motion)
-                    .await;
-                Ok(None)
-            }
-            BridgeIncoming::UpdateShortcuts {
-                preferences_json, ..
-            } => {
-                self.save_web_shortcuts(&preferences_json);
-                Ok(None)
-            }
-            BridgeIncoming::WebSurfaceReady {
-                route,
-                mounted_tabs,
-                ..
-            } => {
-                if !self.is_current_host(generation) {
-                    return Ok(None);
-                }
-                #[cfg(target_os = "macos")]
-                crate::appkit::webview::sync_active_visibility();
-                if !self
-                    .surface
-                    .apply(Command::Ready {
-                        generation,
-                        route,
-                        mounted_tabs,
-                    })
-                    .accepted
-                {
-                    return Ok(None);
-                }
-                let sc_snap = self.shortcuts.snapshot();
-                let globals: Vec<String> = sc_snap
-                    .registered_bindings
-                    .iter()
-                    .filter(|b| b.when == crate::shortcuts::ShortcutWhen::Always)
-                    .map(|b| b.keystroke.clone())
-                    .collect();
-                let shortcuts = BridgeOutgoing::SyncShortcuts {
-                    request_id: None,
-                    preferences_json: crate::shortcuts::serialize_preferences(&sc_snap.preferences)
-                        .unwrap_or_default(),
-                    global_keystrokes: globals,
-                };
-                let jwt_b64 = if self.account.snapshot().phase == AccountStatus::SignedIn {
-                    self.account.account_jwt_push_frame_b64(false).await.ok()
-                } else {
-                    None
-                };
-
-                self.surface.apply(Command::Synchronize {
-                    generation,
-                    shortcuts,
-                    jwt: jwt_b64,
-                });
-                Ok(None)
-            }
-            BridgeIncoming::CarrierOpenStream {
-                stream_id,
-                environment_id,
-                priority,
-                compressible,
-                open_header,
-                ..
-            } => {
-                let reply = self
-                    .carrier
-                    .handle_open_stream(
-                        stream_id,
-                        environment_id,
-                        priority,
-                        compressible,
-                        open_header,
-                    )
-                    .await;
-                Ok(reply)
-            }
-            BridgeIncoming::CarrierStreamFrame {
-                stream_id,
-                data,
-                end_stream,
-                ..
-            } => {
-                self.carrier
-                    .handle_stream_frame(stream_id, data, end_stream);
-                Ok(None)
-            }
-            BridgeIncoming::CarrierCloseStream { stream_id, .. } => {
-                self.carrier.handle_close_stream(stream_id);
-                Ok(None)
-            }
-            BridgeIncoming::CarrierResetStream {
-                stream_id, reason, ..
-            } => {
-                self.carrier.handle_reset_stream(stream_id, &reason);
-                Ok(None)
-            }
-            BridgeIncoming::OwnerAccessAction {
-                request_id,
-                environment_id,
-                action,
-            } => {
-                let b64 = self
-                    .carrier
-                    .handle_owner_access_action(request_id, environment_id, action)
-                    .await;
-                Ok(Some(b64))
-            }
-            BridgeIncoming::ReportExplainerSummary {
-                available,
-                count,
-                has_unread,
-                ..
-            } => {
-                if let Some(proj) = self.projection.get() {
-                    proj.set_explainer_summary(available, count, has_unread);
-                }
-                Ok(None)
-            }
-            BridgeIncoming::PaletteSearchResponse { items, .. } => {
-                if let Some(proj) = self.projection.get() {
-                    let mapped = items
-                        .into_iter()
-                        .map(|item| sigo_shell_client::PaletteWebResultItem {
-                            kind: item.kind.as_str().to_owned(),
-                            id: item.id,
-                            title: item.title,
-                            subtitle: item.subtitle,
-                            route: item.route,
-                            workspace_id: item.workspace_id,
-                            workspace_name: item.workspace_name,
-                            unread: item.unread,
-                        })
-                        .collect();
-                    proj.set_web_palette_results(mapped);
-                }
-                Ok(None)
-            }
-            BridgeIncoming::Empty { request_id } => {
-                let reply = encode_bridge_outgoing(&BridgeOutgoing::Error {
-                    request_id,
-                    code: "empty_payload".into(),
-                    message: "Desktop bridge frame had no payload.".into(),
-                });
-                let b64 = BASE64_STD.encode(reply);
-                deliver_b64(b64.clone());
-                Ok(Some(b64))
-            }
-        }
     }
 
     async fn handle_account_signed_in(&self, service_origin: &str, account_id: &AccountId) {
@@ -1270,10 +899,6 @@ impl WebSurfaceController {
             let _ = script;
             Err(ShellError::WebViewNotMounted)
         }
-    }
-
-    fn push_outgoing(&self, outgoing: &BridgeOutgoing) {
-        self.surface.post(Command::Outgoing(outgoing.clone()));
     }
 }
 
