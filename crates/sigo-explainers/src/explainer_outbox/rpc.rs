@@ -10,18 +10,18 @@ use sigo_protocol::explainers::v1::{
     decide_publication_consent_request::Choice, submit_publication_response::Outcome,
 };
 use sigo_rpc::{StatusCode, Trailer};
-use sigo_service_client::explainers::{
+use sigo_service_client::{
     ExplainerConversation, ExplainerOrigin, ExplainerRepository, ExplainerTerminal,
 };
 use sigo_types::error::codes;
 use uuid::Uuid;
 
 use crate::explainer_follow_ups::ExplainerDeps;
-use crate::peer::PeerOrigin;
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use crate::source_registry::register_checkout;
 use sigo_access::SessionCaller;
+use sigo_access::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use sigo_explainer_capture::explainer_sources::{read_repository_origin, read_source_origin};
+use sigo_types::peer::PeerOrigin;
 
 use super::store::{Publication, Scope};
 use super::{ExplainerOutbox, PublicationStatus};
@@ -197,14 +197,14 @@ fn validate(request: &SubmitPublicationRequest) -> Result<(), Trailer> {
 
 async fn publication(
     state: &ExplainerDeps,
-    peer: &crate::peer::PeerCredentials,
+    peer: &sigo_types::peer::PeerCredentials,
     scope: &Scope,
     request: SubmitPublicationRequest,
 ) -> Result<Publication, Trailer> {
     let repository = source_repository(state, &request).await?;
     let (context, pane_created_at) = tokio::time::timeout(
         Duration::from_secs(3),
-        state.conversations().caller_context(peer),
+        state.host.callers.caller_context(peer),
     )
     .await
     .ok()
@@ -269,7 +269,8 @@ async fn source_repository(
         if let Ok(source) =
             read_repository_origin(Path::new(root), Some(&commit_lower), &mut receiver).await
         {
-            let _ = register_checkout(&state.state_dir, &source, &mut receiver).await;
+            let _ =
+                register_checkout(state.host.environment.state_dir(), &source, &mut receiver).await;
             return Ok(Some(ExplainerRepository {
                 root: source.root,
                 commit: source.commit,
@@ -300,7 +301,7 @@ async fn source_repository(
     )
     .await
     .map_err(mapped)?;
-    register_checkout(&state.state_dir, &source, &mut receiver)
+    register_checkout(state.host.environment.state_dir(), &source, &mut receiver)
         .await
         .map_err(mapped)?;
     Ok(Some(ExplainerRepository {
@@ -334,7 +335,7 @@ async fn require_human_origin(
             if !peer.is_local_owner || peer.origin != PeerOrigin::UnixSocket {
                 return Err(denied());
             }
-            let context = state.operation_approvals.classify(peer.clone()).await;
+            let context = state.host.operation_approvals.classify(peer.clone()).await;
             if context == sigo_inbox::AgentContext::Ordinary {
                 Ok(())
             } else {
@@ -346,7 +347,7 @@ async fn require_human_origin(
 }
 
 fn outbox(state: &ExplainerDeps) -> Result<ExplainerOutbox, Trailer> {
-    state.explainer_outbox().ok_or_else(unavailable)
+    state.outbox.clone().ok_or_else(unavailable)
 }
 
 fn invalid() -> Trailer {

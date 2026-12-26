@@ -22,7 +22,7 @@ use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, encode_open_header,
     new_trace_id,
 };
-use sigo_service_client::{ServiceOrigin, environment_origin::ReportedEnvironmentOrigin};
+use sigo_service_client::{ReportedEnvironmentOrigin, ServiceOrigin};
 use sigo_types::error::codes;
 use sigo_types::id::{AccountId, ApprovalRequestId, DeviceId};
 use thiserror::Error;

@@ -6,7 +6,7 @@ use crate::types::{
     TaskStatusRow, format_task_identifier,
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_store::StoreError;
 use sigo_types::id::TaskId;
 use sigo_types::id::WorkspaceId;

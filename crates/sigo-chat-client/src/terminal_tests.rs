@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use prost::Message as _;
 use serde_json::{Value, json};
-use sigo_environment_client::transport::RpcResponseStreamPort;
+use sigo_environment_client::RpcResponseStreamPort;
 use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError};
 use sigo_logging::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
 use sigo_protocol::chat::v1 as pb;

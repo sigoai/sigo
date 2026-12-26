@@ -836,8 +836,7 @@ mod tests {
             allow_remote_writes: false,
             remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
+            explainer_outbox: None,
         });
         let router = crate::rpc_router::DaemonRouter::new(&state);
 

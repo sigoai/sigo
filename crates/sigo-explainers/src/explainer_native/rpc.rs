@@ -1,14 +1,14 @@
 use super::{
     Action, NativeExplainer, NativeExplainerClient, Request, check_caller_context, execute, invalid,
 };
-use crate::peer::PeerOrigin;
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
+use sigo_access::{DaemonAuthorizer, LocalOwnerCtx};
 use sigo_protocol::conversations::v1::{
     NativeExplainerAction, NativeExplainerService, NativeExplainerServiceExecuteRequest,
     NativeExplainerServiceExecuteResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
+use sigo_types::peer::PeerOrigin;
 impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
     async fn execute(
         &self,
@@ -41,13 +41,13 @@ impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
             service_origin: request.service_origin,
             confirmed: request.confirmed,
         };
-        let service = NativeExplainerClient::new(&self.state.state_dir, &request).await?;
-        let context = crate::inbox_wiring::classify_caller(
-            peer,
-            &self.state.streams,
-            &service.environment_id,
-        )
-        .await;
+        let service = NativeExplainerClient::new(&self.state.host.environment, &request).await?;
+        let context = self
+            .state
+            .host
+            .callers
+            .classify(peer, &service.environment_id)
+            .await;
         check_caller_context(&context)?;
         let result = execute(&self.state, service, request, action, context, peer).await?;
         Ok(NativeExplainerServiceExecuteResponse {

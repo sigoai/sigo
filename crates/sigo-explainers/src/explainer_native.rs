@@ -1,18 +1,16 @@
 use sigo_types::id::EnvironmentId;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sigo_conversations::ChatTerminal;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::{DomainError, ErrorKind, codes};
 use uuid::Uuid;
 
 use crate::explainer_follow_ups::ExplainerDeps;
-use crate::inbox_wiring::account_link_scope;
-use crate::peer::PeerCredentials;
-use crate::relay_link::read_environment_snapshot;
+use sigo_environment_store::EnvironmentStore;
+use sigo_types::peer::PeerCredentials;
 mod rpc;
 use sigo_inbox::{AgentContext, CallerPane};
 use sigo_inbox::{
@@ -52,7 +50,7 @@ struct Request {
 
 #[derive(Clone)]
 struct NativeExplainerClient {
-    state_dir: PathBuf,
+    environment: EnvironmentStore,
     environment_id: EnvironmentId,
     scope: String,
     client: ServiceClient,
@@ -60,9 +58,10 @@ struct NativeExplainerClient {
 }
 
 impl NativeExplainerClient {
-    async fn new(state_dir: &Path, request: &Request) -> Result<Self, DomainError> {
-        let scope = account_link_scope(state_dir).await;
-        let link = read_environment_snapshot(state_dir)
+    async fn new(environment: &EnvironmentStore, request: &Request) -> Result<Self, DomainError> {
+        let scope = environment.account_link_scope().await;
+        let link = environment
+            .read_link_snapshot()
             .await
             .ok()
             .flatten()
@@ -78,7 +77,7 @@ impl NativeExplainerClient {
         let signer = EnvironmentSigner::from_pkcs8(identity.expose_secret())
             .map_err(|_| link_unavailable())?;
         Ok(Self {
-            state_dir: state_dir.to_owned(),
+            environment: environment.clone(),
             environment_id: link.environment_id,
             scope,
             client,
@@ -87,7 +86,7 @@ impl NativeExplainerClient {
     }
 
     async fn send(&self, input: Value) -> Result<Value, DomainError> {
-        if account_link_scope(&self.state_dir).await != self.scope {
+        if self.environment.account_link_scope().await != self.scope {
             return Err(link_unavailable());
         }
         self.client
@@ -142,7 +141,8 @@ async fn execute(
                 terminal_id: pane.terminal.address.clone(),
             };
             if let Some(conversation) = state
-                .conversations()
+                .host
+                .callers
                 .caller_conversation(pane, &terminal)
                 .await
             {
@@ -162,7 +162,11 @@ async fn execute(
         set_json_field(&mut inspect, "workspaceId", json!(workspace));
     }
     let summary = service.send(inspect).await?;
-    if crate::inbox_wiring::classify_caller(peer, &state.streams, &service.environment_id).await
+    if state
+        .host
+        .callers
+        .classify(peer, &service.environment_id)
+        .await
         != context
     {
         return Err(OperationAdmissionError::CallerIdentityUnavailable.into());
@@ -245,6 +249,7 @@ async fn execute(
     let deferred = service.clone();
     let deferred_command = command.clone();
     state
+        .host
         .operation_approvals
         .admit_classified(
             context,

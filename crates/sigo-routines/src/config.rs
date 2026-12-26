@@ -5,7 +5,7 @@ use sigo_types::id::{BotId, EnvironmentId};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use sigo_service_client::runtime_relay::RuntimeRelay;
+use sigo_service_client::RuntimeRelay;
 use sigo_store::SqliteStore;
 use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock, UnixMs};

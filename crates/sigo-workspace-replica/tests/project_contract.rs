@@ -1,7 +1,7 @@
 //! Black-box contract tests for Workspace Project validation, overlays, links, and progress.
 
 use serde_json::json;
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::WorkspaceRole;
 use sigo_workspace_replica::*;
 
 #[test]

@@ -12,8 +12,8 @@ use sigo_relay_initiator::{
     poll_approval_status, sanitize_computer_label,
 };
 use sigo_rpc::{RpcError, StatusCode};
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentLinkStatusRequest;
+use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
 use sigo_types::id::EnvironmentId;

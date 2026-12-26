@@ -2,9 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sigo_service_client::environment_origin::{
-    MAX_ORIGIN_LABEL, ReportedEnvironmentOrigin, derive_host_key,
-};
+use sigo_service_client::{MAX_ORIGIN_LABEL, ReportedEnvironmentOrigin, derive_host_key};
 use sigo_types::id::{AccountId, OsUserId};
 use sigo_types::secret::SecretString;
 

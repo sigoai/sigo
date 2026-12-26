@@ -15,7 +15,7 @@ use crate::model::{
     WebhookOutcome, WebhookReceipt, WebhookTrigger, WebhookTriggerInput,
 };
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use sigo_service_client::webhooks::SealedWebhookDeliveryJson;
+use sigo_service_client::SealedWebhookDeliveryJson;
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;

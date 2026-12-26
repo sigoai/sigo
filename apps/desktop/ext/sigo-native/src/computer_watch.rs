@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    EnvironmentClient, EnvironmentClientError, EnvironmentStreamEvent, EnvironmentStreamPort,
+    EnvironmentClient, EnvironmentClientError, EnvironmentStream, EnvironmentStreamEvent,
 };
 use sigo_layout_client::LayoutWatchHub;
 use sigo_shell_client::{ShellEnvironmentStreamPort, WorkbenchProjection};
@@ -202,7 +202,7 @@ pub(crate) async fn connected(env: &EnvironmentClient) -> EnvironmentId {
 /// A directory stream that also moves what depends on it: the cores the layout stream covers, and
 /// the terminals of another Computer in front.
 struct DirectoryEvents<'a> {
-    stream: Box<dyn EnvironmentStreamPort>,
+    stream: EnvironmentStream,
     watch: &'a ComputerWatch,
     environment_id: &'a EnvironmentId,
     env: &'a EnvironmentClient,

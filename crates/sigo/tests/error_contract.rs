@@ -26,7 +26,7 @@ use sigo_rpc::{
     RpcAuthorizer, RpcCall, RpcCapability, RpcContext, RpcHandlerFuture, RpcRouter,
     ServiceDispatcher, StatusCode, Trailer, generated,
 };
-use sigo_service_client::pat::generate_personal_access_token;
+use sigo_service_client::generate_personal_access_token;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixListener};
 use uuid::Uuid;

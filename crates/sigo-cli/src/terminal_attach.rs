@@ -34,7 +34,7 @@ use sigo_records::records::{
 use sigo_records::reference::{
     ReferenceResolution, ResourceKind, parse_reference, resolve_reference,
 };
-use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
+use sigo_service_client::{CloudEnvironmentState, CloudWakeOutcome};
 use sigo_service_client::{ServiceClient, ServiceError};
 use tokio::sync::mpsc;
 

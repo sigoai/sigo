@@ -19,27 +19,27 @@ use crate::error::{ServiceError, ServiceResult};
 use crate::origin::ServiceOrigin;
 use crate::signing::{EnvironmentSigner, host_daemon_challenge_message};
 
-pub const RELAY_PROTOCOL_V2: &str = "sigo-v2";
-pub const RELAY_CHALLENGE: &str = "challenge ";
-pub const RELAY_STANDBY_CHALLENGE: &str = "standby-challenge ";
-pub const RELAY_PROOF: &str = "proof ";
-pub const RELAY_READY: &str = "ready";
-pub const RELAY_STANDBY_READY: &str = "standby-ready";
-pub const RELAY_STANDBY_COMMIT: &str = "standby-commit";
-pub const RELAY_LATENCY: &str = "latency ";
-pub const RELAY_POOL: &str = "pool ";
-pub const RELAY_DIAL: &str = "dial ";
-pub const RELAY_PAIRED: &str = "paired";
-pub const RELAY_DATA_RECEIPT: &str = "receipt ";
-pub const RELAY_DATA_RECEIVED: &str = "received";
+pub(crate) const RELAY_PROTOCOL_V2: &str = "sigo-v2";
+pub(crate) const RELAY_CHALLENGE: &str = "challenge ";
+pub(crate) const RELAY_STANDBY_CHALLENGE: &str = "standby-challenge ";
+pub(crate) const RELAY_PROOF: &str = "proof ";
+pub(crate) const RELAY_READY: &str = "ready";
+pub(crate) const RELAY_STANDBY_READY: &str = "standby-ready";
+pub(crate) const RELAY_STANDBY_COMMIT: &str = "standby-commit";
+pub(crate) const RELAY_LATENCY: &str = "latency ";
+pub(crate) const RELAY_POOL: &str = "pool ";
+pub(crate) const RELAY_DIAL: &str = "dial ";
+pub(crate) const RELAY_PAIRED: &str = "paired";
+pub(crate) const RELAY_DATA_RECEIPT: &str = "receipt ";
+pub(crate) const RELAY_DATA_RECEIVED: &str = "received";
 pub const MAX_RELAY_LATENCY_MS: u64 = 60_000;
 pub const MAX_RELAY_CHANNELS: usize = 64;
 pub const RELAY_V2_POOL_SIZE: usize = 2;
 pub const RELAY_V2_DIAL_LIMIT: usize = 4;
 pub const RELAY_V2_DIAL_TIMEOUT_MS: u64 = 5_000;
 pub const RELAY_V2_MAX_FRAME: usize = 64 * 1024;
-pub const RELAY_V2_WINDOW_FRAMES: usize = 16;
-pub const RELAY_V2_WINDOW_BYTES: usize = 256 * 1024;
+pub(crate) const RELAY_V2_WINDOW_FRAMES: usize = 16;
+pub(crate) const RELAY_V2_WINDOW_BYTES: usize = 256 * 1024;
 
 /// Validates a lowercase UUID v4-style Relay ticket / environment identifier.
 pub fn is_relay_id(value: &str) -> bool {

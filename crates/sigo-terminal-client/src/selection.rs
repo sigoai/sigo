@@ -1,10 +1,9 @@
 //! Selected text of a Desktop pane: the shared rules of `sigo-terminal-input` over native history and
 //! screen rows (SIGO-1068, NT-02, DP-092, DP-093).
 
-pub use sigo_terminal_input::selection::{
-    AbsCellPos, SelectionMode, SelectionRange, SelectionState, ViewportSelectionSpan,
-};
+pub use sigo_terminal_input::selection::{AbsCellPos, SelectionMode, ViewportSelectionSpan};
 use sigo_terminal_input::selection::{RowBlock, TextRow, TextRows, selection_text};
+pub(crate) use sigo_terminal_input::selection::{SelectionRange, SelectionState};
 use sigo_vt::{ScrollViewport, Terminal};
 
 /// Reads rows a screenful at a time and keeps the last one: neighbours are asked for next.
@@ -71,7 +70,7 @@ impl TextRows for VtRows<'_> {
 
 /// Extracts UTF-8 text for `range` directly from `vt` (covering both scrollback history and live
 /// viewport rows, joining soft-wrapped lines without artificial newlines).
-pub fn extract_selection_text(vt: &mut Terminal, range: SelectionRange) -> String {
+pub(crate) fn extract_selection_text(vt: &mut Terminal, range: SelectionRange) -> String {
     let (start, end) = range.ordered();
     let mut source = VtRows::new(vt);
     let rows: Vec<TextRow> = (start.abs_row..=end.abs_row)

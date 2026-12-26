@@ -3,14 +3,12 @@
 //! The responder loads channel keys lazily only when a
 //! Computer is linked and serving Relay tunnels — never on local daemon startup or `hello`.
 
-use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
 use sigo_channel::error::MuxError;
 use sigo_channel::handshake::{
@@ -21,12 +19,12 @@ use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions};
 mod rpc;
 use rpc::{decode_early_inbox_request, is_inbox_stream};
 use sigo_rpc::decode_open_header;
-use sigo_service_client::relay::{
+use sigo_service_client::{EnvironmentSigner, random_token_b64u};
+use sigo_service_client::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
-use sigo_service_client::signing::{EnvironmentSigner, random_token_b64u};
 use sigo_types::BoxFuture;
-use sigo_types::id::{DeviceId, EnvironmentId};
+use sigo_types::id::EnvironmentId;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
@@ -34,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use sigo_access::{
-    APPROVAL_LIFETIME_MS, DeviceTrust, RelayDeviceContext, SessionAttachment, SessionCaller,
+    APPROVAL_LIFETIME_MS, DeviceTrust, RelayDeviceContext, SessionCaller, identify_channel_device,
     is_valid_token,
 };
 
@@ -44,28 +42,6 @@ use crate::rpc_router::DaemonRouter;
 
 #[cfg(test)]
 pub(crate) const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
-
-/// ASN.1 DER SubjectPublicKeyInfo header for an uncompressed 65-byte P-256 public point.
-const P256_SPKI_HEADER: [u8; 26] = [
-    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
-    0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
-];
-
-/// Computes the canonical 64-char hex device fingerprint matching TS `identifyChannelDevice`
-/// (`SHA-256(SPKI_DER(point))`).
-pub(crate) fn identify_channel_device(
-    point: &[u8; POINT_SIZE],
-) -> Result<DeviceId, sigo_types::id::IdError> {
-    let mut spki = [0u8; 26 + POINT_SIZE];
-    spki[..26].copy_from_slice(&P256_SPKI_HEADER);
-    spki[26..].copy_from_slice(point);
-    let digest = Sha256::digest(spki);
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    hex.parse()
-}
 
 struct RelayCarrierSender {
     tx: RelayDataSender,
@@ -345,11 +321,9 @@ pub(crate) async fn accept_relay_channel_with_token(
         commitment,
         initial_watch,
     );
-    let scope = match rpc_state.explainer_outbox() {
-        Some(outbox) => outbox.scope().await,
-        None => None,
-    };
-    relay_ctx.set_session_attachment(scope.map(SessionAttachment::new));
+    if let Some(outbox) = &rpc_state.explainer_outbox {
+        outbox.attach_session(&relay_ctx).await;
+    }
 
     let session_tracker = TaskTracker::new();
     if peer_device.admission == PeerAdmission::Trusted
@@ -733,8 +707,7 @@ mod tests {
             allow_remote_writes: false,
             remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
+            explainer_outbox: None,
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -947,8 +920,7 @@ mod tests {
             allow_remote_writes: false,
             remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
+            explainer_outbox: None,
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1101,8 +1073,7 @@ mod tests {
             allow_remote_writes: false,
             remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
+            explainer_outbox: None,
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
@@ -1304,8 +1275,7 @@ mod tests {
             allow_remote_writes: false,
             remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
+            explainer_outbox: None,
         });
 
         // 1. Trusted device sends Flight 1 early inbox subscribe -> immediately receives even stream ID 2.

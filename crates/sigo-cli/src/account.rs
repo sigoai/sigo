@@ -8,8 +8,8 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 use serde::Serialize;
-use sigo_service_client::account::{AccountSession, AccountUser};
-use sigo_service_client::pat::{PersonalAccessTokenError, parse_personal_access_token};
+use sigo_service_client::{AccountSession, AccountUser};
+use sigo_service_client::{PersonalAccessTokenError, parse_personal_access_token};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use uuid::Uuid;
 

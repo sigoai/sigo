@@ -2,21 +2,21 @@
 //! and every Relay channel (ADR-0081 section 2).
 
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use sigo_access::{DeviceAccess, OwnerAccess, SessionCaller};
 use sigo_channel::session::MuxStream;
 use sigo_conversations::Chats;
+use sigo_explainers::{ExplainerHost, ExplainerOutbox, Explainers};
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
 use sigo_protocol::bots::v1::LivePreviewServiceServer;
 use sigo_protocol::chat::v1::ChatServiceServer;
-use sigo_protocol::conversations::v1::{ConversationsServiceServer, NativeExplainerServiceServer};
+use sigo_protocol::conversations::v1::ConversationsServiceServer;
 use sigo_protocol::environment::v1::{
     CoreManagementServiceServer, EnvironmentServiceServer, EnvironmentStreamServiceServer,
     PeerEnvironmentServiceServer, PeerEnvironmentTargetServiceServer,
 };
-use sigo_protocol::explainers::v1::{ExplainerPublicationServiceServer, ExplainerServiceServer};
-use sigo_protocol::files::v1::{FilesServiceServer, SourceComparisonServiceServer};
+use sigo_protocol::files::v1::FilesServiceServer;
 use sigo_protocol::layout::v1::LayoutServiceServer;
 use sigo_protocol::notifications::v1::NotificationsServiceServer;
 use sigo_protocol::terminals::v1::{
@@ -42,11 +42,6 @@ use crate::core_manage::CoreManagementDeps;
 use crate::drain::AdmissionGate;
 use crate::environment_service::EnvironmentDeps;
 use crate::environment_service::{Environment, EnvironmentStream};
-use crate::explainer_follow_ups::ExplainerDeps;
-use crate::explainer_follow_ups::ExplainerFollowUps;
-use crate::explainer_native::NativeExplainer;
-use crate::explainer_outbox::ExplainerOutbox;
-use crate::explainer_outbox::ExplainerPublicationRpc;
 use crate::live_preview::{LivePreview, LivePreviewDeps};
 
 use crate::peer::PeerCredentials;
@@ -55,7 +50,6 @@ use crate::relay_link::RelayState;
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{HostRuntime, RestartRequest};
 use crate::runtime_supervisor::RuntimeSupervisor;
-use crate::source_comparison_rpc::SourceComparison;
 use crate::streams::TerminalStreamManager;
 use crate::workbench::Workbench;
 use sigo_access::AccessManager;
@@ -100,27 +94,10 @@ pub(crate) struct DaemonWiring {
     pub restart_tx: Option<tokio::sync::mpsc::Sender<RestartRequest>>,
     pub allow_remote_writes: bool,
     pub claude_home: PathBuf,
-    pub explainer_outbox: Arc<OnceLock<ExplainerOutbox>>,
-    pub follow_ups_wake: Arc<tokio::sync::Notify>,
+    pub explainer_outbox: Option<ExplainerOutbox>,
 }
 
 impl DaemonWiring {
-    pub(crate) fn explainer_deps(&self) -> Arc<ExplainerDeps> {
-        Arc::new(ExplainerDeps {
-            state_dir: self.state_dir.clone(),
-            access: self.access.clone(),
-            streams: self.streams.clone(),
-            inbox: self.inbox.clone(),
-            operation_approvals: self.operation_approvals.clone(),
-            files: self.files.clone(),
-            claude_home: self.claude_home.clone(),
-            allow_remote_writes: self.allow_remote_writes,
-            explainer_outbox: Arc::clone(&self.explainer_outbox),
-            follow_ups_wake: Arc::clone(&self.follow_ups_wake),
-            link_changes: self.relay_state.link_generation(),
-        })
-    }
-
     pub(crate) fn host_runtime(&self) -> HostRuntime {
         HostRuntime {
             state_dir: self.state_dir.clone(),
@@ -129,7 +106,7 @@ impl DaemonWiring {
             access: self.access.clone(),
             inbox: self.inbox.clone(),
             runtime: self.runtime.clone(),
-            explainer_outbox: Arc::clone(&self.explainer_outbox),
+            explainer_outbox: self.explainer_outbox.clone(),
         }
     }
 }
@@ -138,6 +115,7 @@ impl DaemonWiring {
 pub(crate) struct DaemonRouter {
     host: Arc<HostRuntime>,
     services: RpcRouter<DaemonAuthorizer>,
+    pub(crate) explainers: Explainers,
     peer_environment_pool: PeerEnvironmentPool,
     admission: AdmissionGate,
 }
@@ -169,7 +147,7 @@ impl DaemonRouter {
         });
         let (pool, peer_environment, peer_environment_target) =
             new_peer_environment(&peer_deps, tasks.clone(), shutdown.clone());
-        let services = Self::services(
+        let (services, explainers) = Self::services(
             wiring,
             &peer_environment,
             &peer_environment_target,
@@ -180,6 +158,7 @@ impl DaemonRouter {
         Arc::new(Self {
             host,
             services,
+            explainers,
             peer_environment_pool: pool,
             admission: AdmissionGate::new(),
         })
@@ -206,18 +185,19 @@ impl DaemonRouter {
         });
         let (pool, peer_environment, peer_environment_target) =
             new_peer_environment(&peer_deps, TaskTracker::new(), CancellationToken::new());
-        let services = Self::services(
+        let (services, explainers) = Self::services(
             wiring,
             &peer_environment,
             &peer_environment_target,
             TaskTracker::new(),
             CancellationToken::new(),
-        )
-        .with_service(service);
+        );
+        let services = services.with_service(service);
         let host = Arc::new(wiring.host_runtime());
         Arc::new(Self {
             host,
             services,
+            explainers,
             peer_environment_pool: pool,
             admission: AdmissionGate::new(),
         })
@@ -234,7 +214,7 @@ impl DaemonRouter {
         peer_environment_target: &PeerEnvironmentTargetRpc,
         tasks: TaskTracker,
         shutdown: CancellationToken,
-    ) -> RpcRouter<DaemonAuthorizer> {
+    ) -> (RpcRouter<DaemonAuthorizer>, Explainers) {
         let conversations = Arc::new(ConversationsPort {
             state_dir: wiring.state_dir.clone(),
             claude_home: wiring.claude_home.clone(),
@@ -244,6 +224,20 @@ impl DaemonRouter {
             allow_remote_writes: wiring.allow_remote_writes,
         });
         let paths = conversations.paths();
+        let explainers = Explainers::new(
+            ExplainerHost {
+                environment: sigo_environment_store::EnvironmentStore::new(&wiring.state_dir),
+                access: wiring.access.clone(),
+                streams: wiring.streams.stream_handle(),
+                operation_approvals: wiring.operation_approvals.clone(),
+                files: wiring.files.clone(),
+                allow_remote_writes: wiring.allow_remote_writes,
+                paths: paths.clone(),
+                callers: Arc::<ConversationsPort>::clone(&conversations),
+            },
+            wiring.explainer_outbox.clone(),
+            wiring.relay_state.link_generation(),
+        );
         let chats = Chats::new(
             Arc::<ConversationsPort>::clone(&conversations),
             Arc::<ConversationsPort>::clone(&conversations),
@@ -253,7 +247,6 @@ impl DaemonRouter {
             tasks,
             shutdown,
         );
-        let explainer_deps = wiring.explainer_deps();
         let environment_deps = Arc::new(EnvironmentDeps {
             state_dir: wiring.state_dir.clone(),
             app_version: wiring.app_version.clone(),
@@ -283,7 +276,7 @@ impl DaemonRouter {
             runtime: wiring.runtime.clone(),
         });
         let authorizer = DaemonAuthorizer::new(wiring.access.clone(), wiring.allow_remote_writes);
-        let mut router = RpcRouter::new(authorizer)
+        let router = RpcRouter::new(authorizer)
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
                 &environment_deps,
             ))))
@@ -306,18 +299,6 @@ impl DaemonRouter {
             .with_service(ConversationsServiceServer::new(chats))
             .with_service(FilesServiceServer::new(sigo_files::FilesRpc::new(
                 wiring.files.clone(),
-            )))
-            .with_service(SourceComparisonServiceServer::new(SourceComparison::new(
-                Arc::clone(&explainer_deps),
-            )))
-            .with_service(ExplainerPublicationServiceServer::new(
-                ExplainerPublicationRpc::new(Arc::clone(&explainer_deps)),
-            ))
-            .with_service(NativeExplainerServiceServer::new(NativeExplainer::new(
-                Arc::clone(&explainer_deps),
-            )))
-            .with_service(ExplainerServiceServer::new(ExplainerFollowUps::new(
-                Arc::clone(&explainer_deps),
             )))
             .with_service(PeerEnvironmentServiceServer::new(peer_environment.clone()))
             .with_service(PeerEnvironmentTargetServiceServer::new(
@@ -363,13 +344,14 @@ impl DaemonRouter {
             .with_service(LivePreviewServiceServer::new(LivePreview::new(Arc::clone(
                 &live_deps,
             ))));
+        let mut router = explainers.register(router);
         Self::register_raw_streams(
             &mut router,
             wiring,
             peer_environment,
             peer_environment_target,
         );
-        router
+        (router, explainers)
     }
 
     fn register_raw_streams(

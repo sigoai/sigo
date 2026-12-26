@@ -17,17 +17,16 @@ use sigo_protocol::files::v1::{
     SourceComparisonOrigin, SourceComparisonService,
 };
 use sigo_rpc::Trailer;
-use sigo_service_client::explainer_delivery::FollowUpResponder;
+use sigo_service_client::FollowUpResponder;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};
 
 use crate::explainer_follow_ups::ExplainerDeps;
 use crate::explainer_follow_ups::{probe_responder, save_authorization};
-use crate::relay_link::read_environment_snapshot;
-use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
 use crate::source_registry::{registered_checkout, registered_checkouts};
 use sigo_access::SessionCaller;
+use sigo_access::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
 use sigo_explainer_capture::explainer_sources::{
     DiffHunk, DiffLineKind, SourceChangeKind, SourceError, SourceOrigin, compare_sources,
     read_source_diff, validate_origin, verify_repository_checkout,
@@ -85,9 +84,9 @@ where
         return Err(FilesError::cancelled().into_trailer());
     }
     if let Some(relay) = caller.relay_context() {
-        relay.record_activity(&state.access);
+        relay.record_activity(&state.host.access);
     }
-    let (op_tx, op_rx, _guard) = state.files.register_operation(operation);
+    let (op_tx, op_rx, _guard) = state.host.files.register_operation(operation);
     let fut = make_fut(op_rx);
     tokio::pin!(fut);
     tokio::select! {
@@ -149,7 +148,10 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                     let _permit = limit
                         .try_acquire()
                         .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
-                    let linked = read_environment_snapshot(&machine.state_dir)
+                    let linked = machine
+                        .host
+                        .environment
+                        .read_link_snapshot()
                         .await
                         .ok()
                         .flatten()
@@ -173,7 +175,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         .await
                         {
                             Ok(canonical_root) => {
-                                if !relay.is_active_trusted(&machine.access) {
+                                if !relay.is_active_trusted(&machine.host.access) {
                                     return Err(FilesError::new(
                                         ErrorKind::Unauthenticated,
                                         codes::DEVICE_REVOKED,
@@ -181,7 +183,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                     ));
                                 }
                                 let capability = save_authorization(
-                                    &machine.state_dir,
+                                    &machine.host.environment,
                                     &request.account_id.parse().map_err(|_| {
                                         FilesError::unavailable("Invalid account ID.")
                                     })?,
@@ -487,14 +489,15 @@ async fn authorization_checkouts(
     state: &ExplainerDeps,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Vec<(sigo_types::id::CoreId, PathBuf)>, FilesError> {
-    let mut cores = state.streams.live_core_sessions().await;
+    let mut cores = state.host.streams.live_core_sessions().await;
     cores.sort_by(|left, right| left.0.cmp(&right.0));
     let Some(default_core_id) = cores.first().map(|(core_id, _, _)| core_id.clone()) else {
         return Err(FilesError::unavailable(
             "No live core is available on this Computer.",
         ));
     };
-    let registered = registered_checkouts(&state.state_dir, MAX_ROOTS, cancel).await;
+    let registered =
+        registered_checkouts(state.host.environment.state_dir(), MAX_ROOTS, cancel).await;
     let mut live_core_paths = Vec::new();
     for (core_id, _, session) in cores.into_iter().take(MAX_CORES) {
         let Ok(list) = session
@@ -595,13 +598,13 @@ async fn checkouts(
     origin: &SourceOrigin,
     cancel: &mut watch::Receiver<bool>,
 ) -> Vec<PathBuf> {
-    let local_root = registered_checkout(&state.state_dir, origin, cancel).await;
+    let local_root = registered_checkout(state.host.environment.state_dir(), origin, cancel).await;
     if origin.identity.is_none() {
         return local_root.into_iter().collect();
     }
     let mut roots = BTreeSet::new();
     // A registered root takes priority over current Space folders and terminal working directories.
-    let mut cores = state.streams.live_core_sessions().await;
+    let mut cores = state.host.streams.live_core_sessions().await;
     cores.sort_by(|left, right| left.0.cmp(&right.0));
     for (_, _, session) in cores.into_iter().take(MAX_CORES) {
         let Ok(list) = session
@@ -649,7 +652,6 @@ async fn checkouts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn source_diff_marks_bare_and_mixed_case_secret_suffixes_sensitive() {
@@ -658,17 +660,6 @@ mod tests {
         }
         assert!(!is_sensitive_file_path("src/key.ts"));
     }
-
-    use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-    use sigo_protocol::files::v1::source_comparison_service;
-    use sigo_rpc::RpcClient;
-    use sigo_rpc::{RpcCallOptions, RpcError};
-    use sigo_types::error::codes;
-    use tokio::net::UnixStream;
-
-    use crate::rpc_router::DaemonRouter;
-    use sigo_access::{DeviceId, RelayDeviceContext};
-    use sigo_host_state::ensure_private_socket_dir;
 
     #[test]
     fn merge_authorization_checkouts_prioritizes_registered_over_many_live_cwds_deterministically()
@@ -737,161 +728,5 @@ mod tests {
                 ),
             ]
         );
-    }
-
-    #[tokio::test]
-    async fn authorize_follow_up_rejects_untrusted_relay_before_remote_write_gate_and_after_logout()
-    {
-        let base =
-            PathBuf::from("/tmp").join(format!("sigo-auth-followup-{}", uuid::Uuid::new_v4()));
-        let state_dir = base.join("state");
-        ensure_private_socket_dir(&state_dir).unwrap();
-        let state = crate::test_support::make_test_wiring(&state_dir);
-        assert!(!state.allow_remote_writes);
-
-        let router = DaemonRouter::new(&state);
-
-        // 1. An untrusted/pending Relay device must get session_required (Unauthenticated),
-        //    never probing allow_remote_writes (PermissionDenied).
-        let (untrusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
-            "1111111111111111111111111111111111111111111111111111111111111111"
-                .parse::<DeviceId>()
-                .unwrap(),
-            [9u8; sigo_channel::limits::POINT_SIZE],
-            "env-key".to_owned(),
-            None,
-            None,
-            None,
-        );
-        let (server_sock, client_sock) = UnixStream::pair().unwrap();
-        let server_session = MuxSession::open_local_unix(
-            server_sock,
-            SessionRole::Responder,
-            SessionOptions::default(),
-        )
-        .unwrap();
-        let untrusted_router = Arc::clone(&router);
-        let untrusted_caller = Arc::new(SessionCaller::Relay(Arc::clone(&untrusted_ctx)));
-        let dispatch = tokio::spawn(async move {
-            while let Some(stream) = server_session.accept_stream().await {
-                let router = Arc::clone(&untrusted_router);
-                let caller = Arc::clone(&untrusted_caller);
-                tokio::spawn(async move {
-                    router.dispatch_stream(stream, &caller).await;
-                });
-            }
-        });
-        let client = RpcClient::new(
-            MuxSession::open_local_unix(
-                client_sock,
-                SessionRole::Initiator,
-                SessionOptions::default(),
-            )
-            .unwrap(),
-        );
-        let request = AuthorizeFollowUpRequest {
-            operation_id: "op-1".into(),
-            account_id: "acct".into(),
-            intent_digest: "A".repeat(43),
-            repository_identity: "a".repeat(64),
-            commit: "b".repeat(40),
-            agent: "codex".into(),
-        };
-        let err = client
-            .unary::<_, AuthorizeFollowUpResponse>(
-                source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
-                &request,
-                RpcCallOptions::default(),
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            err,
-            RpcError::Status { status, ref domain_code, .. }
-                if status == sigo_rpc::StatusCode::Unauthenticated as i32
-                    && domain_code == codes::SESSION_REQUIRED
-        ));
-        drop(client);
-        dispatch.abort();
-
-        // 2. A trusted Relay device gets PermissionDenied / remote_write_disabled on
-        //    allow_remote_writes = false, and after Logout it immediately drops back to
-        //    session_required.
-        let device_id: DeviceId =
-            "2222222222222222222222222222222222222222222222222222222222222222"
-                .parse()
-                .unwrap();
-        crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
-        let watch = state.access.watch_device(&device_id);
-        let added_at = state.access.device_enrollment(&device_id).await.unwrap();
-        let (trusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
-            device_id,
-            [8u8; sigo_channel::limits::POINT_SIZE],
-            "env-key".to_owned(),
-            None,
-            None,
-            Some((watch, added_at)),
-        );
-        let (server_sock, client_sock) = UnixStream::pair().unwrap();
-        let server_session = MuxSession::open_local_unix(
-            server_sock,
-            SessionRole::Responder,
-            SessionOptions::default(),
-        )
-        .unwrap();
-        let trusted_router = Arc::clone(&router);
-        let trusted_caller = Arc::new(SessionCaller::Relay(Arc::clone(&trusted_ctx)));
-        let dispatch = tokio::spawn(async move {
-            while let Some(stream) = server_session.accept_stream().await {
-                let router = Arc::clone(&trusted_router);
-                let caller = Arc::clone(&trusted_caller);
-                tokio::spawn(async move {
-                    router.dispatch_stream(stream, &caller).await;
-                });
-            }
-        });
-        let client = RpcClient::new(
-            MuxSession::open_local_unix(
-                client_sock,
-                SessionRole::Initiator,
-                SessionOptions::default(),
-            )
-            .unwrap(),
-        );
-        let err = client
-            .unary::<_, AuthorizeFollowUpResponse>(
-                source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
-                &request,
-                RpcCallOptions::default(),
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            err,
-            RpcError::Status { status, ref domain_code, .. }
-                if status == sigo_rpc::StatusCode::PermissionDenied as i32
-                    && domain_code == codes::REMOTE_WRITE_DISABLED
-        ));
-
-        assert!(trusted_ctx.logout(&state.access));
-        assert!(!trusted_ctx.is_active_trusted(&state.access));
-        let err = client
-            .unary::<_, AuthorizeFollowUpResponse>(
-                source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
-                &request,
-                RpcCallOptions::default(),
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            err,
-            RpcError::Status { status, ref domain_code, .. }
-                if status == sigo_rpc::StatusCode::Unauthenticated as i32
-                    && domain_code == codes::SESSION_REQUIRED
-        ));
-
-        drop(client);
-        dispatch.abort();
-        let _ = fs::remove_dir_all(&base);
     }
 }

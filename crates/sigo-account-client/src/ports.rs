@@ -6,12 +6,10 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_platform::keychain::KeychainBackend;
-use sigo_service_client::account::{AccountSession, AddDeviceLogin, DeleteUserOutcome};
-use sigo_service_client::cloud::CloudUsageSummary;
-use sigo_service_client::environments::{
-    AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
-};
-use sigo_service_client::pat::{
+use sigo_service_client::CloudUsageSummary;
+use sigo_service_client::{AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest};
+use sigo_service_client::{AccountSession, AddDeviceLogin, DeleteUserOutcome};
+use sigo_service_client::{
     CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken, PersonalAccessTokenSummary,
 };
 use sigo_service_client::{ServiceClient, ServiceError};

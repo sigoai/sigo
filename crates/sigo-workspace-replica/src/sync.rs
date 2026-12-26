@@ -1,5 +1,5 @@
 //! HTTP pull (`pull_workspace_replica`) and hibernating WebSocket live sync (`sync_workspace_replica`)
-//! built directly on `sigo_service_client::workspaces` with chunked staging for low peak memory.
+//! built directly on the Service workspace API with chunked staging for low peak memory.
 
 use sigo_types::id::WorkspaceId;
 #[cfg(test)]
@@ -7,11 +7,11 @@ mod tests;
 
 use std::time::Duration;
 
-use sigo_service_client::workspaces::{
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_service_client::{
     StreamedPullHeader, WORKSPACE_SYNC_CONTRACT_VERSION, WorkspaceChangeOp, WorkspaceChangeRecord,
     WorkspaceSyncEvent,
 };
-use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use tokio::sync::watch;
 

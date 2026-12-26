@@ -41,3 +41,20 @@ pub async fn resolve_local_environment_id(
 pub fn rehearse_store(copy_dir: &std::path::Path) -> Result<(), sigo_store::StoreError> {
     sigo_store::maintenance::Database::Environment.rehearse(copy_dir, &ENVIRONMENT_SCHEMA_PLAN)
 }
+
+/// Computes the account-link scope string used to fence pending Operation Approvals across
+/// unlink/re-link transitions (mirrors `daemon-workbench-services.ts`).
+impl EnvironmentStore {
+    pub async fn account_link_scope(&self) -> String {
+        match self.read_link_snapshot().await {
+            Ok(Some(snap)) => format!(
+                "{}\0{}\0{}\0{:?}",
+                snap.service_origin,
+                snap.account_id,
+                snap.linked_at,
+                snap.ended.map(|ended| ended.at)
+            ),
+            _ => String::new(),
+        }
+    }
+}

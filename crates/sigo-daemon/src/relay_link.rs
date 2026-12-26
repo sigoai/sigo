@@ -16,15 +16,13 @@ use std::time::{Duration, Instant, SystemTime};
 #[cfg(unix)]
 use sigo_platform::net::{InterfaceAddress, NetworkMonitor, SystemNetworkMonitor};
 
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
-use sigo_service_client::relay::{
+use sigo_service_client::EnvironmentLinkStatusRequest;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::{
     MAX_RELAY_CHANNELS, MAX_RELAY_LATENCY_MS, RELAY_V2_DIAL_LIMIT, RELAY_V2_DIAL_TIMEOUT_MS,
     RELAY_V2_POOL_SIZE, RelayControlEvent, RelayDataChannel, RelayHostConnection, is_relay_id,
 };
-use sigo_service_client::signing::EnvironmentSigner;
-use sigo_service_client::webhooks::{
-    RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
-};
+use sigo_service_client::{RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc, watch};

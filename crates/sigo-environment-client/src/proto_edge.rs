@@ -538,7 +538,7 @@ pub(crate) fn map_link_account(
         login_reason,
         active_computer: active_computer
             .map(|computer| {
-                Ok::<_, EnvironmentClientError>(sigo_service_client::environments::ActiveComputer {
+                Ok::<_, EnvironmentClientError>(sigo_service_client::ActiveComputer {
                     id: computer.id.parse()?,
                     name: computer.name,
                     generation: computer.generation,

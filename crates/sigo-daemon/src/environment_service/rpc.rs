@@ -59,8 +59,8 @@ use sigo_types::error::{DomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::computer::{Action, Mutation, Outcome, handle_mutate_environment, handle_refresh_link};
-use crate::explainer_outbox::sees_publications;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
+use sigo_explainers::sees_publications;
 
 fn mutation_response(result: Outcome) -> MutateEnvironmentResponse {
     let (outcome, error_code) = match result {
@@ -447,7 +447,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                             if matches!(
                                 msg.event,
                                 Some(stream_environment_response::Event::ExplainerReady(_))
-                            ) && !sees_publications(&self.state.state_dir, caller.caller()).await
+                            ) && !sees_publications(&sigo_environment_store::EnvironmentStore::new(&self.state.state_dir), caller.caller()).await
                             {
                                 continue;
                             }

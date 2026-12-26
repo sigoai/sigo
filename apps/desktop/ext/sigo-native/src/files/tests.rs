@@ -6,11 +6,8 @@ use std::time::Duration;
 
 use sigo_account_client::HttpServiceAccountPort;
 use sigo_environment_client::{
-    CallError, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
-    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, ErrorKind,
-    HelloInfo, LayoutEditOutcome, LayoutSnapshot, LocalEnvironmentInfo, RecordsStreamPort,
-    TerminalStreamPriority, TransportTarget,
+    CallError, ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
+    EnvironmentConnectionPort, EnvironmentConnector, ErrorKind, TransportTarget,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
@@ -92,81 +89,17 @@ struct FakeHost {
 }
 
 impl EnvironmentConnectionPort for FakeHost {
-    fn hello<'a>(
-        &'a self,
-        app_version: &'a str,
-        features: &'a [String],
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-        Box::pin(async move {
-            Ok(HelloInfo {
-                protocol_version: 1,
-                app_version: app_version.to_owned(),
-                features: features.to_vec(),
-                daemon: Some(DaemonDescriptorInfo {
-                    environment_id: EnvironmentId::from_static(ENV),
-                    app_version: String::from("0.1.0"),
-                    pid: 1,
-                    started_at_ms: 1,
-                    host: String::from("cli"),
-                }),
-                degraded: vec![],
-            })
-        })
-    }
-
-    fn status(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn diagnostics(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn get_catalog(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn read_layout<'a>(
-        &'a self,
-        _core_id: &'a CoreId,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn create_terminal<'a>(
-        &'a self,
-        _core_id: &'a CoreId,
-        _version: u64,
-        _spec: CreateTerminalSpec,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn open_terminal_records_stream(
-        &self,
-        _priority: TerminalStreamPriority,
-    ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
-    }
-
     fn unary_rpc_bytes<'a>(
         &'a self,
         method: &'a str,
         request: Vec<u8>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+        if let Some(reply) =
+            sigo_environment_client::local_environment_reply(method, &request, ENV, "Studio")
+        {
+            return Box::pin(async move { reply });
+        }
         let _ = self.calls.send(Call {
             method: method.rsplit('/').next().unwrap_or_default().to_owned(),
             fields: decode(&request),
@@ -177,18 +110,6 @@ impl EnvironmentConnectionPort for FakeHost {
                 "outside_root",
                 "refused",
             )))
-        })
-    }
-
-    fn get_local_environment(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<LocalEnvironmentInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Ok(LocalEnvironmentInfo {
-                id: EnvironmentId::from_static(ENV),
-                name: String::from("Studio"),
-            })
         })
     }
 

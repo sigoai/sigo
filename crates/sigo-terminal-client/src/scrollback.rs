@@ -48,7 +48,7 @@ pub struct ScrollbackSnapshot {
 
 /// Per-pane scrollback viewport controller.
 #[derive(Debug, Clone)]
-pub struct ScrollbackState {
+pub(crate) struct ScrollbackState {
     /// Fraction of a row in `[0, 1)` scrolled up past the integer viewport offset.
     sub_row: f32,
     /// Whether new output or typing snaps to the live bottom.
@@ -72,7 +72,7 @@ impl Default for ScrollbackState {
 
 impl ScrollbackState {
     /// Synchronizes metrics from `vt` after output feed or resize.
-    pub fn sync(&mut self, vt: &mut Terminal) -> ScrollbackSnapshot {
+    pub(crate) fn sync(&mut self, vt: &mut Terminal) -> ScrollbackSnapshot {
         if self.follow_bottom {
             vt.scroll_viewport(ScrollViewport::Bottom);
             self.sub_row = 0.0;
@@ -82,13 +82,13 @@ impl ScrollbackState {
     }
 
     /// Records whether the captured VT has dropped rows at its retention limit.
-    pub fn note_trimmed(&mut self, trimmed: bool) {
+    pub(crate) fn note_trimmed(&mut self, trimmed: bool) {
         self.trimmed = trimmed;
     }
 
     /// Snaps back to the live active area (called on user keyboard input or "Back to latest").
     /// Returns `true` if the viewport moved.
-    pub fn snap_to_bottom(&mut self, vt: &mut Terminal) -> bool {
+    pub(crate) fn snap_to_bottom(&mut self, vt: &mut Terminal) -> bool {
         let was_scrolled = !self.metrics.is_at_bottom() || self.sub_row > 0.0;
         self.follow_bottom = true;
         self.sub_row = 0.0;
@@ -98,7 +98,7 @@ impl ScrollbackState {
     }
 
     /// Jumps to the oldest scrollback row.
-    pub fn scroll_to_top(&mut self, vt: &mut Terminal) -> ScrollbackSnapshot {
+    pub(crate) fn scroll_to_top(&mut self, vt: &mut Terminal) -> ScrollbackSnapshot {
         self.sub_row = 0.0;
         vt.scroll_viewport(ScrollViewport::Top);
         self.metrics = vt.scrollbar();
@@ -107,7 +107,7 @@ impl ScrollbackState {
     }
 
     /// Scrolls the viewport so `abs_row` (0 = oldest scrollback row) is near the top/center.
-    pub fn scroll_to_row(&mut self, vt: &mut Terminal, abs_row: u64) -> ScrollbackSnapshot {
+    pub(crate) fn scroll_to_row(&mut self, vt: &mut Terminal, abs_row: u64) -> ScrollbackSnapshot {
         self.sub_row = 0.0;
         let max_offset = self.metrics.total.saturating_sub(self.metrics.len);
         let target = usize::try_from(abs_row.min(max_offset)).unwrap_or(usize::MAX);
@@ -118,7 +118,11 @@ impl ScrollbackState {
     }
 
     /// Scrolls by signed integer rows (negative = up into history, positive = down toward bottom).
-    pub fn scroll_by_rows(&mut self, vt: &mut Terminal, delta_rows: isize) -> ScrollbackSnapshot {
+    pub(crate) fn scroll_by_rows(
+        &mut self,
+        vt: &mut Terminal,
+        delta_rows: isize,
+    ) -> ScrollbackSnapshot {
         if delta_rows == 0 {
             self.metrics = vt.scrollbar();
             return self.snapshot();
@@ -132,7 +136,7 @@ impl ScrollbackState {
 
     /// Moves the viewport continuously by `rows` (positive: up into older history, as a wheel up),
     /// keeping the fraction of a row for smooth trackpad scrolling. Clamped to the history.
-    pub fn scroll_by(&mut self, vt: &mut Terminal, rows: f64) -> ScrollbackSnapshot {
+    pub(crate) fn scroll_by(&mut self, vt: &mut Terminal, rows: f64) -> ScrollbackSnapshot {
         self.metrics = vt.scrollbar();
         if !rows.is_finite() || rows == 0.0 {
             return self.snapshot();
@@ -179,7 +183,7 @@ impl ScrollbackState {
 
     /// Current scrollback snapshot.
     #[must_use]
-    pub fn snapshot(&self) -> ScrollbackSnapshot {
+    pub(crate) fn snapshot(&self) -> ScrollbackSnapshot {
         let max_offset = self.metrics.total.saturating_sub(self.metrics.len);
         let rows_from_bottom = max_offset.saturating_sub(self.metrics.offset);
         let at_bottom = rows_from_bottom == 0 && self.sub_row == 0.0;

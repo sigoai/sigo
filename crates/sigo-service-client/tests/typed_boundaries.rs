@@ -1,7 +1,7 @@
 //! Service boundary fixtures for typed identifiers.
 
-use sigo_service_client::desktop_sign_in::DesktopSignInRequest;
-use sigo_service_client::signing::{ChannelKeyCertificate, channel_key_certificate_message};
+use sigo_service_client::DesktopSignInRequest;
+use sigo_service_client::{ChannelKeyCertificate, channel_key_certificate_message};
 use sigo_types::id::{EnvironmentId, SignInRequestId};
 
 #[test]

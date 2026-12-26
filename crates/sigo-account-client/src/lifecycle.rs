@@ -6,7 +6,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::account::{AccountProvider, AccountUser};
+use sigo_service_client::{AccountProvider, AccountUser};
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 use url::Url;

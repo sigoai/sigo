@@ -10,19 +10,19 @@ use crate::ServiceClient;
 use crate::account::ACCOUNT_AUTH_PATH;
 use crate::error::{ServiceError, ServiceResult};
 
-pub const PERSONAL_ACCESS_TOKEN_PATH: &str = "/personal-access-token";
+pub(crate) const PERSONAL_ACCESS_TOKEN_PATH: &str = "/personal-access-token";
 pub const PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS: &[u32] = &[7, 30, 90, 365];
 pub const PERSONAL_ACCESS_TOKEN_LIMIT: usize = 50;
 pub const PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE: &str = "PERSONAL_ACCESS_TOKEN_LIMIT_REACHED";
 
-pub const PERSONAL_ACCESS_TOKEN_PREFIX: &str = "sigo_pat_";
+pub(crate) const PERSONAL_ACCESS_TOKEN_PREFIX: &str = "sigo_pat_";
 const RANDOM_LENGTH: usize = 30;
 const CHECKSUM_LENGTH: usize = 6;
 const DISPLAY_RANDOM_LENGTH: usize = 4;
-pub const PERSONAL_ACCESS_TOKEN_LENGTH: usize =
+pub(crate) const PERSONAL_ACCESS_TOKEN_LENGTH: usize =
     PERSONAL_ACCESS_TOKEN_PREFIX.len() + RANDOM_LENGTH + CHECKSUM_LENGTH;
 
-pub const PERSONAL_ACCESS_TOKEN_EXPIRY_WARNING_DAYS: i64 = 7;
+pub(crate) const PERSONAL_ACCESS_TOKEN_EXPIRY_WARNING_DAYS: i64 = 7;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -165,7 +165,7 @@ struct PersonalAccessTokenListResponse {
 /// Request payload for `POST /api/auth/personal-access-token/revoke`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RevokePersonalAccessTokenRequest {
+pub(crate) struct RevokePersonalAccessTokenRequest {
     pub id: PersonalAccessTokenId,
 }
 

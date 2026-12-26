@@ -9,24 +9,22 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
-use sigo_service_client::account::{AccountProvider, SERVICE_METADATA_VERSION};
-use sigo_service_client::documents::{
-    ConflictChoice, DocumentConflictDecision, SaveDocumentEditInput, SaveDocumentEditResult,
-};
-use sigo_service_client::environment_origin::{
-    EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message,
-};
-use sigo_service_client::environments::{
-    EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentLinkStatusRequest,
-};
-use sigo_service_client::relay::RelayHostConnection;
-use sigo_service_client::signing::{
+use sigo_service_client::RelayHostConnection;
+use sigo_service_client::{AccountProvider, SERVICE_METADATA_VERSION};
+use sigo_service_client::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
 };
-use sigo_service_client::workspaces::{
+use sigo_service_client::{
+    ConflictChoice, DocumentConflictDecision, SaveDocumentEditInput, SaveDocumentEditResult,
+};
+use sigo_service_client::{
     CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceMutateInput, WorkspacePullOutput,
     WorkspaceQueryInput, WorkspaceRole, WorkspaceSyncEvent,
 };
+use sigo_service_client::{
+    EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentLinkStatusRequest,
+};
+use sigo_service_client::{EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
@@ -445,7 +443,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             assert_eq!(role, WorkspaceRole::Owner);
             assert_ne!(
                 collections,
-                Vec::<sigo_service_client::workspaces::WorkspaceSnapshotCollection>::new()
+                Vec::<sigo_service_client::WorkspaceSnapshotCollection>::new()
             );
         }
         other @ WorkspacePullOutput::Delta { .. } => {
@@ -581,7 +579,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     };
     assert_ne!(
         conflicts,
-        Vec::<sigo_service_client::documents::DocumentBlockConflict>::new()
+        Vec::<sigo_service_client::DocumentBlockConflict>::new()
     );
 
     let resolved = client
@@ -615,7 +613,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     let created_pat = client
         .create_personal_access_token(
             &f.session_token,
-            &sigo_service_client::pat::CreatePersonalAccessTokenRequest {
+            &sigo_service_client::CreatePersonalAccessTokenRequest {
                 name: "Rust Contract PAT".to_owned(),
                 expires_in_days: Some(30),
             },
@@ -627,7 +625,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     let jwt_pat_err = client
         .create_personal_access_token(
             account_jwt.expose_secret(),
-            &sigo_service_client::pat::CreatePersonalAccessTokenRequest {
+            &sigo_service_client::CreatePersonalAccessTokenRequest {
                 name: "Forbidden JWT PAT".to_owned(),
                 expires_in_days: Some(30),
             },
@@ -654,7 +652,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         .expect("device code should be reviewable");
     assert_eq!(
         review_approve.status,
-        sigo_service_client::account::DeviceReviewStatus::Pending
+        sigo_service_client::DeviceReviewStatus::Pending
     );
     client
         .approve_device_code(&f.session_token, &dev_approve.user_code)

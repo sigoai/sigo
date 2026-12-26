@@ -4,7 +4,7 @@ use crate::types::{
     TaskComment, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
     WorkspaceDocumentListItem,
 };
-use sigo_service_client::workspaces::Workspace;
+use sigo_service_client::Workspace;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncResult {

@@ -16,7 +16,7 @@ pub enum CtrlVDecision {
 
 /// Decides how `Ctrl+V` should be handled based on whether the pane targets a Remote machine alias.
 #[must_use]
-pub const fn decide_ctrl_v(is_remote_machine: bool, composing_ime: bool) -> CtrlVDecision {
+pub(crate) const fn decide_ctrl_v(is_remote_machine: bool, composing_ime: bool) -> CtrlVDecision {
     if composing_ime {
         // Never intercept or duplicate during IME composition (DP-085 / DP-086).
         return CtrlVDecision::PassThroughToPty;

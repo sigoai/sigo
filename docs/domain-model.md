@@ -347,7 +347,7 @@ crates/              native Rust workspace (six-layer DAG, ADR-0103)
                      sigo-skills, sigo-updater;
                      Desktop client domains: sigo-account-client, sigo-environment-client,
                      sigo-terminal-client, sigo-layout-client, sigo-chat-client;
-  Layer 4:           sigo-bots, sigo-shell-client
+  Layer 4:           sigo-bots, sigo-shell-client, sigo-runtime-supervisor, sigo-explainers
   Layer 5:           sigo-web-bindings (Web workbench, ADR-0098),
                      sigo-daemon (thin Host daemon shell), sigo-runtime (on-demand Runtime shell),
                      sigo-cli (CLI library), sigo (thin multi-personality binary),
