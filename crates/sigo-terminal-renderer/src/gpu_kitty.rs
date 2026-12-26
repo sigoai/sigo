@@ -182,6 +182,23 @@ pub fn stale_images<S>(
         .collect()
 }
 
+/// Placed images without cached pixels of the placed generation, each once.
+pub fn missing_images<S: std::hash::BuildHasher>(
+    cached: &std::collections::HashMap<u32, ImageStamp, S>,
+    placements: &[KittyPlacement],
+) -> Vec<u32> {
+    let mut missing = Vec::new();
+    for p in placements {
+        let held = cached
+            .get(&p.image)
+            .is_some_and(|stamp| stamp.generation == p.generation);
+        if !held && !missing.contains(&p.image) {
+            missing.push(p.image);
+        }
+    }
+    missing
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct KittyUniforms {
@@ -446,12 +463,9 @@ impl KittyLayer {
         }
     }
 
-    /// Drop every texture and placement (the screen SAB was replaced; the worker resends pixels for the new one).
-    pub fn clear(&mut self) {
-        self.textures.clear();
-        self.stamps.clear();
-        self.placements.clear();
-        self.stale = true;
+    /// Images of the latest placements whose current pixels this layer does not hold.
+    pub fn missing(&self) -> Vec<u32> {
+        missing_images(&self.stamps, &self.placements)
     }
 
     /// Lines the view is scrolled back into history.

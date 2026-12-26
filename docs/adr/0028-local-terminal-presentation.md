@@ -43,6 +43,8 @@ We set Herdr App's responsiveness as our floor and adopt its architecture: **raw
   - `sigo_vt.zig` reads the cells with Ghostty's own iterator and geometry (`graphics_unicode.zig`), so there is no second diacritic table. It merges the rows of one image into one placement before computing geometry: one quad has no seams between rows and takes one of the 64 slots. As in Ghostty, these placements use `z = -1`.
   - Placeholder cells are packed as blank cells that keep only their background, with or without the image, so text, copy, and accessibility never see them.
   - The word that held the unused grid row count is now `cellScaled`. The VT sizes images for whole-pixel cells, and the renderer stretches these placements to the painted cell so that they stay inside their cells at a fractional display scale.
+  - Desktop's renderer asks the pane for the images it is about to draw and does not hold. The pane used to hand out pixels once per capture, so a frame held back by synchronized output, or a renderer rebuilt for a new font size, lost them for good.
+  - Dropped and uploaded file paths go in as a paste, as design decision 0111 says. Typed in, Claude Code took them for text and attached nothing.
   - Cost: only a screen that holds a virtual placement is scanned, history included. With 10,000 rows a capture takes about 22 us instead of 1 us.
   - Native and browser builds now compile the same `tooling/ghostty/zig/sigo_vt.zig`; the native build used to carry its own copy inside a patch.
   - The Android view draws no images, so it leaves placeholder cells blank too.

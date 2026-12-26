@@ -152,7 +152,7 @@ impl TerminalPane {
             should_insert
         };
         if let Some(escaped_path) = insert_path {
-            let _ = self.send_text(&escaped_path);
+            let _ = self.paste_text(&escaped_path);
         }
     }
 }

@@ -223,15 +223,22 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     }
     assert!(saw_kitty_reply);
 
-    let (placements, uploads) = pane
-        .with_render_frame(true, |state, extras| {
-            (state.placements.len(), extras.kitty_uploads.clone())
+    let placed = pane
+        .with_render_frame(true, |state, _extras| {
+            state
+                .placements
+                .iter()
+                .map(|p| (p.image_id, p.generation))
+                .collect::<Vec<_>>()
         })
         .unwrap();
-    assert_eq!(placements, 1);
-    assert_eq!(uploads.len(), 1);
-    assert_eq!(uploads[0].image_id, 9);
-    assert_eq!(uploads[0].data.rgba, vec![255, 0, 0, 255]);
+    // A skipped frame or a new renderer asks again, so reading the pixels must not use them up.
+    for _ in 0..2 {
+        let image = pane.kitty_image(9).expect("pixels of a placed image");
+        assert_eq!(placed, [(9, image.generation)]);
+        assert_eq!(image.rgba, [255, 0, 0, 255]);
+    }
+    assert_eq!(pane.kitty_image(10), None);
 
     // Trackpad scroll up by 2.5 rows (40 pt at 16 pt rows) detaches from bottom with the next frame.
     let wheel = pane.handle_wheel(&trackpad(WheelPhase::Changed, 40.0), POINTER);
@@ -409,7 +416,7 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         "chunks go on with the sequence of the paste and the mouse report: {img_rec:?}"
     );
 
-    // File upload emits UpstreamRecord::FileUpload; DownstreamRecord::FileUploaded(Done) auto-inserts escaped POSIX path.
+    // File upload emits UpstreamRecord::FileUpload; DownstreamRecord::FileUploaded(Done) pastes the escaped POSIX path.
     let upload_id = pane.upload_file("my shot.png", b"data", true).unwrap();
     let upload_rec = next_upstream(&mut up_rx, &mut dec).await;
     assert!(matches!(
@@ -437,7 +444,7 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
     let inserted = next_upstream(&mut up_rx, &mut dec).await;
     assert!(matches!(
         inserted,
-        UpstreamRecord::Input { ref data, .. } if data == b"'/tmp/remote dir/my shot.png'"
+        UpstreamRecord::Input { ref data, .. } if data == b"\x1b[200~'/tmp/remote dir/my shot.png'\x1b[201~"
     ));
 
     session.shutdown().await;

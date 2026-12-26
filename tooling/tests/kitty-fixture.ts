@@ -66,7 +66,12 @@ const isMagenta = ([r, g, b]: readonly [number, number, number]) => r > 230 && g
 export async function magentaArea(
   page: Page,
 ): Promise<{ top: number; height: number } | undefined> {
-  const shot = decodePng(await page.screenshot());
+  return magentaAreaIn(await page.screenshot());
+}
+
+/** {@link magentaArea} of a PNG screenshot. */
+export function magentaAreaIn(png: Buffer): { top: number; height: number } | undefined {
+  const shot = decodePng(png);
   let [top, bottom] = [Infinity, -1];
   for (let y = 0; y < shot.height; y++)
     for (let x = 0; x < shot.width; x += 2)

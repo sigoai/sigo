@@ -163,3 +163,31 @@ fn stale_images_keep_referenced_and_not_yet_read_pixels() {
     // Image 2 is unreferenced at frame 5; image 3 arrived for frame 9, which this snapshot predates.
     assert_eq!(stale, vec![2]);
 }
+
+#[test]
+fn missing_images_are_placed_ones_without_their_current_pixels() {
+    let mut cached = FxHashMap::default();
+    for (id, generation) in [(1, 1), (2, 1), (4, 1)] {
+        cached.insert(
+            id,
+            ImageStamp {
+                generation,
+                frame: 1,
+            },
+        );
+    }
+    let placements = [
+        placement(1, 0, 0, 0),
+        // The program sent image 2 again.
+        KittyPlacement {
+            generation: 2,
+            ..placement(2, 0, 1, 0)
+        },
+        placement(3, 0, 2, 0),
+        placement(3, 0, 3, 0),
+    ];
+    assert_eq!(missing_images(&cached, &placements), [2, 3]);
+    // A new renderer holds nothing.
+    cached.clear();
+    assert_eq!(missing_images(&cached, &placements), [1, 2, 3]);
+}
