@@ -114,7 +114,7 @@ impl BridgePort for WebSurfaceController {
 
     fn save_shortcuts(&self, preferences: String) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            self.save_web_shortcuts(&preferences);
+            self.save_web_shortcuts(&preferences).await;
         })
     }
 

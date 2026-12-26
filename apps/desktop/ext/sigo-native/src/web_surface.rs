@@ -516,7 +516,7 @@ impl WebSurfaceController {
     ) -> WebSurfaceSnapshot {
         let normalized_route = normalize_web_route(route);
         if let Some(section) = settings_section_for_route(&normalized_route) {
-            self.shortcuts.set_settings_state(true, section);
+            self.shortcuts.try_set_settings_state(true, section);
             return self.snapshot();
         }
         self.surface
@@ -950,7 +950,7 @@ mod tests {
             layout,
             account,
             computers,
-            ShortcutsController::from_env(),
+            ShortcutsController::from_env(runtime),
         )
     }
 

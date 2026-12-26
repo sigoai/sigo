@@ -3,9 +3,9 @@ use super::{LayoutShellIntent, PropEnum, ShellIntent, WebSurfaceSnapshot};
 use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
 
 impl WebSurfaceController {
-    pub(super) fn save_web_shortcuts(&self, preferences_json: &str) {
+    pub(super) async fn save_web_shortcuts(&self, preferences_json: &str) {
         let result = match serde_json::from_str(preferences_json) {
-            Ok(preferences) => self.shortcuts.save_preferences(preferences),
+            Ok(preferences) => self.shortcuts.save_preferences(preferences).await,
             Err(err) => Err(crate::ShortcutError::InvalidPreferences(err.to_string())),
         };
         if let Err(err) = result {
