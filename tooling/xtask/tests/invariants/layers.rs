@@ -1,4 +1,4 @@
-//! The crate layer DAG (ADR-0082 section 1, ADR-0087 section 3).
+//! The crate layer DAG (ADR-0103 section 1).
 
 use crate::support::{Fixture, dependencies};
 use xtask::Rule;
@@ -35,8 +35,15 @@ fn downward_and_allowlisted_same_layer_edges_pass() {
             ("sigo-channel", &["sigo-types"]),
             ("sigo-rpc", &["sigo-channel"]),
             ("sigo-protocol", &["sigo-rpc"]),
-            ("sigo-host-core", &["sigo-protocol", "sigo-platform"]),
-            ("sigo-inbox", &["sigo-host-core"]),
+            ("sigo-daemon-client", &["sigo-protocol", "sigo-platform"]),
+            ("sigo-inbox", &["sigo-daemon-client"]),
+            ("sigo-git", &[]),
+            ("sigo-explainer-capture", &["sigo-git"]),
+            ("sigo-host-state", &["sigo-types", "sigo-platform"]),
+            ("sigo-os-service", &["sigo-host-state"]),
+            ("sigo-updater", &["sigo-os-service"]),
+            ("sigo-cli", &["sigo-updater"]),
+            ("sigo-shell-client", &["sigo-host-state"]),
             ("sigo-notifications", &["sigo-inbox"]),
             ("sigo-daemon", &["sigo-notifications"]),
             ("sigo", &["sigo-daemon"]),
@@ -49,12 +56,15 @@ fn downward_and_allowlisted_same_layer_edges_pass() {
 fn an_upward_edge_fails_at_its_dependency_line() {
     let fixture = graph(
         "layers-upward",
-        &[("sigo-store", &["sigo-host-core"]), ("sigo-host-core", &[])],
+        &[
+            ("sigo-store", &["sigo-daemon-client"]),
+            ("sigo-daemon-client", &[]),
+        ],
     );
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-store/Cargo.toml:6: crate edge 'sigo-store -> sigo-host-core' goes from Layer 1 to Layer 2 (ADR-0082 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
+            "crates/sigo-store/Cargo.toml:6: crate edge 'sigo-store -> sigo-daemon-client' goes from Layer 1 to Layer 2 (ADR-0103 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
         ]
     );
 }
@@ -71,7 +81,7 @@ fn a_forbidden_edge_fails_even_when_it_points_down() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-daemon/Cargo.toml:6: forbidden crate edge 'sigo-daemon -> sigo-terminal-client' (ADR-0082 section 1, ADR-0087 section 3): remove the dependency and move the shared code into a lower-layer crate both may use"
+            "crates/sigo-daemon/Cargo.toml:6: forbidden crate edge 'sigo-daemon -> sigo-terminal-client' (ADR-0103 section 1): remove the dependency and move the shared code into a lower-layer crate both may use"
         ]
     );
 }
@@ -81,11 +91,18 @@ fn disallowed_edges_are_reported() {
     for (from, to) in [
         ("sigo-types", "sigo-store"),
         ("sigo-store", "sigo-channel"),
-        ("sigo-protocol", "sigo-host-core"),
+        ("sigo-protocol", "sigo-daemon-client"),
         ("sigo-inbox", "sigo-notifications"),
         ("sigo-access", "sigo-daemon"),
         ("sigo-daemon", "sigo-runtime"),
         ("sigo-daemon", "sigo-bots"),
+        ("sigo-daemon", "sigo-updater"),
+        ("sigo-peer-environment", "sigo-updater"),
+        ("sigo-daemon", "sigo-os-service"),
+        ("sigo-native", "sigo-updater"),
+        ("sigo-host-state", "sigo-store"),
+        ("sigo-web-bindings", "sigo-host-state"),
+        ("sigo-terminal-client", "sigo-workbench"),
         ("sigo-cli", "sigo-daemon"),
         ("sigo-runtime", "sigo-cli"),
         ("sigo-cli", "sigo-vt"),
@@ -111,7 +128,7 @@ fn a_crate_without_a_layer_fails() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-mystery/Cargo.toml:1: crate 'sigo-mystery' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0082 section 1 layer"
+            "crates/sigo-mystery/Cargo.toml:1: crate 'sigo-mystery' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0103 section 1 layer"
         ]
     );
 }

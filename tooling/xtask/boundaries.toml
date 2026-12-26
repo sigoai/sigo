@@ -251,13 +251,6 @@ ticket = "SIGO-1246"
 "src/terminal_resolve.rs" = 11
 "src/watch.rs" = 18
 
-[wire.sigo-host-core]
-ticket = "SIGO-1243"
-"src/client.rs" = 176
-"src/diff_support.rs" = 13
-"src/explainer_sources/diff.rs" = 2
-"src/supervisor.rs" = 10
-
 [wire.sigo-inbox]
 ticket = "SIGO-1246"
 "src/approvals.rs" = 8
