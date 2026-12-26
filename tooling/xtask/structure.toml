@@ -20,7 +20,7 @@
 "crates/sigo-cli/src/api.rs" = { lines = 1265, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/computer.rs" = { lines = 1749, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/terminal_attach.rs" = { lines = 1411, ticket = "SIGO-1258" }
-"crates/sigo-cli/src/workspace.rs" = { lines = 1519, ticket = "SIGO-1258" }
+"crates/sigo-cli/src/workspace.rs" = { lines = 1515, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/claude/transcript.rs" = { lines = 1280, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/session.rs" = { lines = 1042, ticket = "SIGO-1258" }
 "crates/sigo-daemon/src/explainer_follow_ups/mod.rs" = { lines = 1215, ticket = "SIGO-1247" }
@@ -30,7 +30,7 @@
 "crates/sigo-environment-client/src/files.rs" = { lines = 1216, ticket = "SIGO-1248" }
 "crates/sigo-environment-client/src/transport/local.rs" = { lines = 1209, ticket = "SIGO-1248" }
 "crates/sigo-host-core/src/client.rs" = { lines = 1130, ticket = "SIGO-1243" }
-"crates/sigo-host-core/src/updater.rs" = { lines = 1498, ticket = "SIGO-1243" }
+"crates/sigo-host-core/src/updater.rs" = { lines = 1495, ticket = "SIGO-1243" }
 "crates/sigo-layout-client/src/client.rs" = { lines = 2151, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/edit.rs" = { lines = 1490, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/scene.rs" = { lines = 1232, ticket = "SIGO-1258" }

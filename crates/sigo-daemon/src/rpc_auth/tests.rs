@@ -413,10 +413,13 @@ impl Daemon {
         if trusted {
             crate::test_support::trust_device(&self.state_dir, access, &device_id).await;
         }
-        let keys =
-            load_or_rotate_channel_keys(&self.state_dir, &self.environment_id, &self.identity)
-                .await
-                .unwrap();
+        let keys = load_or_rotate_channel_keys(
+            &self.state_dir,
+            &self.environment_id.parse().unwrap(),
+            &self.identity,
+        )
+        .await
+        .unwrap();
         let (client, server) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
         tokio::spawn(accept_relay_channel(
             server,
@@ -1524,7 +1527,7 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let router = DaemonRouter::new(&state);
 
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+    let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
         .await
         .unwrap();
     let device = AwsLcDeviceSigner::generate().unwrap();

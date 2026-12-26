@@ -205,15 +205,19 @@ pub(crate) async fn accept_relay_channel_with_token(
     session_token: CancellationToken,
 ) {
     let rpc_state = Arc::clone(router.host());
-    let key_set =
-        match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity).await {
-            Ok(set) => set,
-            Err(err) => {
-                tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
-                carrier.closer.close("channel key unavailable");
-                return;
-            }
-        };
+    let Ok(key_id) = environment_id.parse() else {
+        carrier.closer.close("invalid environment id");
+        return;
+    };
+    let key_set = match load_or_rotate_channel_keys(&rpc_state.state_dir, &key_id, &identity).await
+    {
+        Ok(set) => set,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
+            carrier.closer.close("channel key unavailable");
+            return;
+        }
+    };
 
     let Ok(current_cert_json) = serde_json::to_vec(&key_set.current.certificate) else {
         carrier.closer.close("channel certificate encode error");
@@ -660,7 +664,7 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-resp");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
             .await
             .unwrap();
 
@@ -873,7 +877,7 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-revoke");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
             .await
             .unwrap();
         let access = daemon_access(state_dir.clone());
@@ -1228,7 +1232,7 @@ mod tests {
         let state_dir = temp_state_dir("sigo-relay-early-inbox");
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
             .await
             .unwrap();
         let access = daemon_access(state_dir.clone());

@@ -9,6 +9,7 @@ use sigo_channel::error::HandshakeError;
 use sigo_channel::handshake::StaticEnvironmentKey;
 use sigo_channel::limits::POINT_SIZE;
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
+use sigo_types::id::EnvironmentId;
 use sigo_types::secret::SecretKey32;
 
 use super::{EnvironmentStore, EnvironmentStoreError};
@@ -137,7 +138,7 @@ fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), ChannelKeyError> {
 }
 
 fn restore_channel_key(
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     secret_pkcs8: &[u8],
     certificate: ChannelKeyCertificate,
 ) -> Result<EnvironmentChannelKey, ChannelKeyError> {
@@ -156,7 +157,7 @@ fn restore_channel_key(
     }
     Ok(EnvironmentChannelKey {
         static_key: StaticEnvironmentKey {
-            environment_id: environment_id.to_owned(),
+            environment_id: environment_id.to_string(),
             public_key,
             private_scalar,
         },
@@ -168,11 +169,11 @@ fn restore_channel_key(
 /// static channel keys from `environment.sqlite`.
 pub async fn load_or_rotate_channel_keys(
     state_dir: &Path,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     identity: &EnvironmentSigner,
 ) -> Result<ChannelKeySet, ChannelKeyError> {
     let pair = EnvironmentStore::new(state_dir)
-        .load_or_rotate_channel_keys(environment_id, identity)
+        .load_or_rotate_channel_keys(environment_id.as_str(), identity)
         .await?;
     let current = restore_channel_key(
         environment_id,

@@ -8,6 +8,8 @@
 /// Four zero bytes prefixing JSON control notices on the `AttachTerminal` record stream.
 pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
 
+#[cfg(unix)]
+mod bundled_runtime;
 mod client;
 mod command_shim;
 mod diff_support;
@@ -24,6 +26,8 @@ mod service_cutover;
 mod supervisor;
 mod update_lines;
 mod updater;
+#[cfg(unix)]
+pub use bundled_runtime::{BundledRuntime, BundledRuntimeError, VerifiedRuntime};
 mod worker;
 pub use worker::OwnedWorker;
 

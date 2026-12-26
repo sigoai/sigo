@@ -1270,8 +1270,6 @@ async fn check_repository(source: &Provenance) -> bool {
         })
 }
 
-/// Inserts `key` into a JSON object built with `json!({ .. })`; other values are left unchanged.
-
 #[cfg(test)]
 mod tests {
     use super::*;

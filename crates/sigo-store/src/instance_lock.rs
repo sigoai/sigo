@@ -110,6 +110,14 @@ impl Drop for InstanceLock {
     }
 }
 
+/// Inspect the instance lock off the executor, including SQLite recovery and retries.
+pub async fn read_instance_holder_async(
+    state_dir: &Path,
+) -> Result<Option<HolderRecord>, StoreError> {
+    let state_dir = state_dir.to_owned();
+    crate::run_sqlite_async(move || read_instance_holder(&state_dir, false)).await?
+}
+
 /// Reads the live instance lock holder without taking ownership of the lock.
 ///
 /// Never creates `instance.lock` or any directory if the file does not exist.

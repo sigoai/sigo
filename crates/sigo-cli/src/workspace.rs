@@ -26,7 +26,7 @@ use sigo_service_client::workspaces::{
     WorkspaceRole,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use sigo_store::read_instance_holder;
+use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
     CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_STATUSES_COLLECTION,
     TASKS_COLLECTION, TaskComment, TaskFilters, TaskListRow, TaskProjectContext, TaskRow,
@@ -648,11 +648,7 @@ async fn handle_offline_fallback(
     state_dir: &Path,
     action: WorkspaceOperation,
 ) -> Result<WorkspaceReply, CliError> {
-    if read_instance_holder(state_dir, false)
-        .ok()
-        .flatten()
-        .is_some()
-    {
+    if let Ok(Some(_)) = read_instance_holder_async(state_dir).await {
         return Err(CliError::new(
             ErrorCode::ComputerOffline,
             "The Workspace replica is unavailable. Wait for the Computer service and retry.",

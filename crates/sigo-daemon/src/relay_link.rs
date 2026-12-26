@@ -653,6 +653,9 @@ async fn publish_channel_keys_loop(
     client: ServiceClient,
     link_token: CancellationToken,
 ) {
+    let Ok(environment_id) = environment_id.parse::<sigo_types::id::EnvironmentId>() else {
+        return;
+    };
     loop {
         if link_token.is_cancelled() {
             break;
@@ -664,7 +667,7 @@ async fn publish_channel_keys_loop(
                 let publish_res = tokio::select! {
                     biased;
                     () = link_token.cancelled() => None,
-                    res = client.rotate_channel_key(&environment_id, &keys.current.certificate) => Some(res),
+                    res = client.rotate_channel_key(environment_id.as_str(), &keys.current.certificate) => Some(res),
                 };
                 match publish_res {
                     None => break,

@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sigo_platform::process::executable_path;
-use sigo_store::read_instance_holder;
+use sigo_store::read_instance_holder_async;
 use sigo_types::time::{Clock, SystemClock};
 use sigo_types::version::SemVer;
 
@@ -47,7 +47,7 @@ pub(crate) trait CutoverHost {
     fn has_runtime(&self, link: &str) -> bool;
     fn record_failure(&self, version: &str, reason: &str);
     /// PID that holds the state directory, whether or not it answers.
-    fn holder_pid(&self) -> Option<u32>;
+    async fn holder_pid(&self) -> Option<u32>;
     async fn serving(&self) -> Option<Serving>;
     /// Keeps the runtime of a daemon that is not the service in the store, so that a rollback can
     /// run it. Returns its link, or `None` when its file is gone or not older than `candidate`.
@@ -111,7 +111,7 @@ pub(crate) async fn run_in_service<H: CutoverHost>(
         UpdateStage::Starting,
         format!("Starting Sigo {version}."),
     ));
-    let replaced = host.holder_pid();
+    let replaced = host.holder_pid().await;
     let mut kept = None;
     if let Some(pid) = replaced
         && status.pid != Some(pid)
@@ -221,7 +221,7 @@ async fn roll_back<H: CutoverHost>(
             detail,
         };
     };
-    let failed_pid = host.holder_pid();
+    let failed_pid = host.holder_pid().await;
     if let Err(error) = host.select_runtime(previous) {
         return UpdateError::CutoverFailed {
             candidate,
@@ -296,8 +296,9 @@ impl CutoverHost for LocalHost<'_> {
         );
     }
 
-    fn holder_pid(&self) -> Option<u32> {
-        read_instance_holder(self.state_dir, false)
+    async fn holder_pid(&self) -> Option<u32> {
+        read_instance_holder_async(self.state_dir)
+            .await
             .ok()
             .flatten()
             .map(|holder| holder.pid)
@@ -311,7 +312,7 @@ impl CutoverHost for LocalHost<'_> {
             }),
             // A daemon that speaks an older protocol still serves.
             Err(LocalClientError::UpdateDaemon { daemon_version }) => Some(Serving {
-                pid: self.holder_pid()?,
+                pid: self.holder_pid().await?,
                 version: daemon_version.and_then(|version| SemVer::parse(&version).ok()),
             }),
             Err(_) => None,
@@ -492,9 +493,9 @@ mod tests {
             self.log.borrow_mut().push(format!("failed {version}"));
         }
 
-        fn holder_pid(&self) -> Option<u32> {
+        fn holder_pid(&self) -> impl Future<Output = Option<u32>> {
             let service_pid = || self.service().status().ok()?.pid;
-            self.stray.get().map(|stray| stray.pid).or_else(service_pid)
+            std::future::ready(self.stray.get().map(|stray| stray.pid).or_else(service_pid))
         }
 
         fn serving(&self) -> impl Future<Output = Option<Serving>> {

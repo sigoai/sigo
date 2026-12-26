@@ -10,7 +10,7 @@ pub mod store;
 pub use error::StoreError;
 pub use instance_lock::{
     AcquireOutcome, HolderRecord, INSTANCE_LOCK_FILE, InstanceLock, is_process_alive,
-    read_instance_holder,
+    read_instance_holder, read_instance_holder_async,
 };
 pub use ledger::{LedgerMismatch, MigrationDrift, verify_migration_ledger};
 pub use migrations::{Migration, SchemaPlan, rehearse_and_apply, snapshot_sqlite_database};
