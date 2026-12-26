@@ -5,7 +5,7 @@ use super::types::{BotDurableState, CardStatus, DecisionCardState, ToolCallState
 pub fn sorted_turns(state: &BotDurableState) -> BTreeMap<String, TurnState> {
     let mut map = BTreeMap::new();
     for turn in &state.turns {
-        map.insert(turn.id.clone(), turn.clone());
+        map.insert(turn.progress.id.clone(), turn.clone());
     }
     map
 }

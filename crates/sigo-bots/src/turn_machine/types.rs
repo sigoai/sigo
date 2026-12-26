@@ -6,6 +6,8 @@
 //! post-crash [`BotDurableState`] to the startup-recovery effects. The module performs no I/O,
 //! reads no clock, and uses no randomness or UUIDs, so simulations are fully deterministic.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -147,20 +149,61 @@ pub struct ToolExecutionResultState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnState {
-    pub id: String,
-    pub bot_id: String,
+    #[serde(flatten)]
+    pub origin: Arc<TurnOrigin>,
+    #[serde(flatten)]
+    pub progress: TurnProgress,
+}
+
+/// Immutable input shared by the snapshot and effects that can insert a turn.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnOrigin {
     pub operation_id: String,
     pub kind: String,
+    pub started_at: i64,
+    pub prompt_text: Option<String>,
+}
+
+/// The columns that a lifecycle transition may update.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnProgress {
+    pub id: String,
+    pub bot_id: String,
     pub status: TurnStatus,
     pub tainted: bool,
     pub taint_source: Option<String>,
-    pub started_at: i64,
     pub finished_at: Option<i64>,
     pub steering_count: u32,
     pub parked_card_id: Option<String>,
     pub parked_call_id: Option<String>,
-    pub prompt_text: Option<String>,
     pub updated_at: i64,
+}
+
+impl TurnProgress {
+    pub(super) fn settle(&self, status: TurnStatus, now: i64) -> Self {
+        Self {
+            parked_card_id: None,
+            parked_call_id: None,
+            ..self.advance(status, now)
+        }
+    }
+
+    pub(super) fn advance(&self, status: TurnStatus, now: i64) -> Self {
+        Self {
+            id: self.id.clone(),
+            bot_id: self.bot_id.clone(),
+            status,
+            tainted: self.tainted,
+            taint_source: self.taint_source.clone(),
+            finished_at: status.is_terminal().then_some(now),
+            steering_count: self.steering_count,
+            parked_card_id: self.parked_card_id.clone(),
+            parked_call_id: self.parked_call_id.clone(),
+            updated_at: now,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -272,11 +315,11 @@ impl BotDurableState {
     pub fn has_pending_durable_work(&self) -> bool {
         self.turns
             .iter()
-            .any(|turn| turn.status.has_pending_durable_work())
+            .any(|turn| turn.progress.status.has_pending_durable_work())
     }
 
     pub fn turn(&self, turn_id: &str) -> Option<&TurnState> {
-        self.turns.iter().find(|turn| turn.id == turn_id)
+        self.turns.iter().find(|turn| turn.progress.id == turn_id)
     }
 
     pub fn tool_call(&self, bot_id: &str, call_id: &str) -> Option<&ToolCallState> {
@@ -304,11 +347,11 @@ impl BotDurableState {
             });
         checkpoint_tainted
             || self.turns.iter().any(|turn| {
-                turn.tainted
-                    && (!turn.status.is_terminal()
+                turn.progress.tainted
+                    && (!turn.progress.status.is_terminal()
                         || self.items.iter().any(|item| {
                             item.seq > checkpoint_seq
-                                && item.turn_id.as_deref() == Some(turn.id.as_str())
+                                && item.turn_id.as_deref() == Some(turn.progress.id.as_str())
                         }))
             })
     }
@@ -424,7 +467,7 @@ pub enum TurnEffect {
     },
     CommitToolResult {
         tool_call: ToolCallState,
-        turn: TurnState,
+        taint_source: Option<String>,
         message: TurnMessageState,
         tainted_result: bool,
         now: i64,
@@ -441,23 +484,23 @@ pub enum TurnEffect {
     },
     AnswerDecisionCard {
         card: DecisionCardState,
-        parked_turn: Option<TurnState>,
+        parked_turn: Option<TurnProgress>,
         reject_tool_call: Option<ToolCallState>,
         tool_message: Option<TurnMessageState>,
         now: i64,
     },
     ExpireDecisionCard {
         card: DecisionCardState,
-        parked_turn: Option<TurnState>,
+        parked_turn: Option<TurnProgress>,
         expired_tool_call: Option<ToolCallState>,
         now: i64,
     },
     SetTurnStatus {
-        turn: TurnState,
+        turn: TurnProgress,
     },
     CommitCompactionCheckpoint {
         record: CompactionMirrorState,
-        active_turn: Option<TurnState>,
+        active_turn: Option<TurnProgress>,
         delete_cursors_before_epoch: u32,
         now: i64,
     },
@@ -466,26 +509,26 @@ pub enum TurnEffect {
         record: CompactionMirrorState,
     },
     SettleTurnDone {
-        turn: TurnState,
+        turn: TurnProgress,
         items: Vec<ConversationItemState>,
         expired_cards: Vec<DecisionCardState>,
         now: i64,
     },
     SettleTurnAborted {
-        turn: TurnState,
+        turn: TurnProgress,
         items: Vec<ConversationItemState>,
         superseded_cards: Vec<DecisionCardState>,
         now: i64,
     },
     SettleTurnFailed {
-        turn: TurnState,
+        turn: TurnProgress,
         items: Vec<ConversationItemState>,
         error_card: Option<DecisionCardState>,
         card_created: bool,
         now: i64,
     },
     InterruptTurn {
-        turn: TurnState,
+        turn: TurnProgress,
         uncertain_tool_calls: Vec<ToolCallState>,
         error_card: Option<DecisionCardState>,
         card_created: bool,

@@ -90,10 +90,9 @@ pub(crate) fn decide_compaction_commit(
         updated_at: now,
     };
     let active_update = active_turn.map(|turn| {
-        let mut updated = turn.clone();
-        updated.status = TurnStatus::Running;
-        updated.tainted = turn.tainted || tainted;
-        updated.updated_at = now;
+        let mut updated = turn.progress.advance(TurnStatus::Running, now);
+        updated.tainted = turn.progress.tainted || tainted;
+
         updated
     });
     Ok(vec![TurnEffect::CommitCompactionCheckpoint {
@@ -110,9 +109,13 @@ pub(crate) fn decide_start_clean_context(
     state: &BotDurableState,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
-    if let Some(turn) = state.turns.iter().find(|turn| !turn.status.is_terminal()) {
+    if let Some(turn) = state
+        .turns
+        .iter()
+        .find(|turn| !turn.progress.status.is_terminal())
+    {
         return Err(TurnError::TurnNotSettled {
-            turn_id: turn.id.clone(),
+            turn_id: turn.progress.id.clone(),
         });
     }
     let prev_mirror = state.compaction_mirror.as_ref();
@@ -196,12 +199,7 @@ pub(crate) fn decide_model_completed(
             expired
         })
         .collect();
-    let mut done = turn.clone();
-    done.status = TurnStatus::Done;
-    done.finished_at = Some(now);
-    done.parked_card_id = None;
-    done.parked_call_id = None;
-    done.updated_at = now;
+    let done = turn.progress.settle(TurnStatus::Done, now);
     Ok(vec![TurnEffect::SettleTurnDone {
         turn: done,
         items,
@@ -271,7 +269,7 @@ pub(crate) fn decide_stop_turn(
     ));
 
     let mut superseded_cards = Vec::new();
-    if let Some(card_id) = turn.parked_card_id.as_deref()
+    if let Some(card_id) = turn.progress.parked_card_id.as_deref()
         && let Some(card) = state.card(card_id)
         && card.status == CardStatus::Pending
     {
@@ -283,12 +281,7 @@ pub(crate) fn decide_stop_turn(
         superseded.settled_at = Some(now);
         superseded_cards.push(superseded);
     }
-    let mut aborted = turn.clone();
-    aborted.status = TurnStatus::Aborted;
-    aborted.finished_at = Some(now);
-    aborted.parked_card_id = None;
-    aborted.parked_call_id = None;
-    aborted.updated_at = now;
+    let aborted = turn.progress.settle(TurnStatus::Aborted, now);
     Ok(vec![TurnEffect::SettleTurnAborted {
         turn: aborted,
         items,
@@ -384,12 +377,7 @@ pub(crate) fn decide_model_error(
         }
         error_card = Some(card);
     }
-    let mut failed = turn.clone();
-    failed.status = TurnStatus::Failed;
-    failed.finished_at = Some(now);
-    failed.parked_card_id = None;
-    failed.parked_call_id = None;
-    failed.updated_at = now;
+    let failed = turn.progress.settle(TurnStatus::Failed, now);
     Ok(vec![TurnEffect::SettleTurnFailed {
         turn: failed,
         items,

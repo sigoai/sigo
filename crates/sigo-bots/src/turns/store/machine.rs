@@ -12,8 +12,10 @@ use crate::store::{query_bot_by_id, query_items_by_bot};
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
     DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnError, TurnEvent, TurnMessageState, TurnState, TurnStatus, step,
+    TurnError, TurnEvent, TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, step,
 };
+use std::sync::Arc;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_types::time::UnixMs;
 
@@ -23,20 +25,24 @@ fn json_string<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
 
 fn turn_state_from_record(record: TurnRecord) -> TurnState {
     TurnState {
-        id: record.id,
-        bot_id: record.bot_id,
-        operation_id: record.operation_id,
-        kind: record.kind,
-        status: TurnStatus::from_str_lossy(&record.status),
-        tainted: record.tainted,
-        taint_source: record.taint_source,
-        started_at: record.started_at,
-        finished_at: record.finished_at,
-        steering_count: record.steering_count,
-        parked_card_id: record.parked_card_id,
-        parked_call_id: record.parked_call_id,
-        prompt_text: record.prompt_text,
-        updated_at: record.updated_at,
+        origin: Arc::new(TurnOrigin {
+            operation_id: record.operation_id,
+            kind: record.kind,
+            started_at: record.started_at,
+            prompt_text: record.prompt_text,
+        }),
+        progress: TurnProgress {
+            id: record.id,
+            bot_id: record.bot_id,
+            status: TurnStatus::from_str_lossy(&record.status),
+            tainted: record.tainted,
+            taint_source: record.taint_source,
+            finished_at: record.finished_at,
+            steering_count: record.steering_count,
+            parked_card_id: record.parked_card_id,
+            parked_call_id: record.parked_call_id,
+            updated_at: record.updated_at,
+        },
     }
 }
 
@@ -332,26 +338,26 @@ fn insert_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreEr
             prompt_text, updated_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
-            turn.id,
-            turn.bot_id,
-            turn.operation_id,
-            turn.kind,
-            turn.status.as_str(),
-            i32::from(turn.tainted),
-            turn.taint_source,
-            turn.started_at,
-            turn.finished_at,
-            turn.steering_count,
-            turn.parked_card_id,
-            turn.parked_call_id,
-            turn.prompt_text,
-            turn.updated_at,
+            turn.progress.id,
+            turn.progress.bot_id,
+            turn.origin.operation_id,
+            turn.origin.kind,
+            turn.progress.status.as_str(),
+            i32::from(turn.progress.tainted),
+            turn.progress.taint_source,
+            turn.origin.started_at,
+            turn.progress.finished_at,
+            turn.progress.steering_count,
+            turn.progress.parked_card_id,
+            turn.progress.parked_call_id,
+            turn.origin.prompt_text,
+            turn.progress.updated_at,
         ],
     )?;
     Ok(())
 }
 
-fn update_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreError> {
+fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE bot_turns
          SET status = ?1,
@@ -361,9 +367,8 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreEr
              steering_count = ?5,
              parked_card_id = ?6,
              parked_call_id = ?7,
-             prompt_text = ?8,
-             updated_at = ?9
-         WHERE id = ?10",
+             updated_at = ?8
+         WHERE id = ?9",
         params![
             turn.status.as_str(),
             i32::from(turn.tainted),
@@ -372,7 +377,6 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreEr
             turn.steering_count,
             turn.parked_card_id,
             turn.parked_call_id,
-            turn.prompt_text,
             turn.updated_at,
             turn.id,
         ],
@@ -549,7 +553,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
         TurnEffect::ExecuteTool { .. } | TurnEffect::ReplayToolResult { .. } => {}
         TurnEffect::CommitToolResult {
             tool_call,
-            turn,
+            taint_source,
             message,
             tainted_result,
             now,
@@ -560,7 +564,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                     "UPDATE bot_turns
                      SET tainted = 1, taint_source = COALESCE(?1, taint_source), updated_at = ?2
                      WHERE id = ?3",
-                    params![turn.taint_source, now, turn.id],
+                    params![taint_source, now, message.turn_id],
                 )?;
             }
             insert_turn_message_tx(conn, message)?;
@@ -750,12 +754,12 @@ fn insert_turn_if_missing_update(conn: &Connection, turn: &TurnState) -> Result<
     let exists: Option<String> = conn
         .query_row(
             "SELECT id FROM bot_turns WHERE id = ?1",
-            params![turn.id],
+            params![turn.progress.id],
             |row| row.get(0),
         )
         .optional()?;
     if exists.is_some() {
-        update_turn_row_tx(conn, turn)
+        update_turn_row_tx(conn, &turn.progress)
     } else {
         insert_turn_row_tx(conn, turn)
     }
