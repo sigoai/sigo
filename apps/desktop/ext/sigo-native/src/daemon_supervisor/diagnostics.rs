@@ -5,16 +5,12 @@ impl ComputerController {
     /// planned restarts in `DP-023`).
     #[must_use]
     pub fn interruption_notices(&self) -> Vec<String> {
-        self.inner
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .interruption_notices
-            .clone()
+        self.supervisor.snapshot().notices
     }
 
-    /// Clears recorded interruption notices before running a planned-restart test window.
-    pub fn clear_interruption_notices(&self) {
-        self.state_mut().interruption_notices.clear();
+    /// Clears recorded user-facing interruption notices before a planned-restart test.
+    pub async fn clear_interruption_notices(&self) {
+        self.supervisor.clear_notices().await;
     }
 
     /// Returns process IDs for `DF-08` clean teardown verification.

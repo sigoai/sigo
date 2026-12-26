@@ -4,3 +4,4 @@ pub mod bundled_runtime;
 pub mod host_service;
 pub mod host_service_port;
 pub mod login_item;
+pub mod supervisor;

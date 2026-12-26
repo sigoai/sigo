@@ -2892,7 +2892,7 @@ impl ScratchController {
         let mut computer_rx = computer.subscribe();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
-            let initial_computer = computer_rx.borrow_and_update().clone();
+            let initial_computer = computer_rx.borrow_and_update().clone().into();
             let initial_core = core_rx.borrow_and_update().clone();
             this.on_connectivity_changed(&initial_computer, initial_core);
             loop {
@@ -2903,14 +2903,14 @@ impl ScratchController {
                             break;
                         }
                         let core_handle = core_rx.borrow_and_update().clone();
-                        let comp = computer_rx.borrow().clone();
+                        let comp = computer_rx.borrow().clone().into();
                         this.on_connectivity_changed(&comp, core_handle);
                     }
                     res = computer_rx.changed() => {
                         if res.is_err() {
                             break;
                         }
-                        let comp = computer_rx.borrow_and_update().clone();
+                        let comp = computer_rx.borrow_and_update().clone().into();
                         let core_handle = core_rx.borrow().clone();
                         this.on_connectivity_changed(&comp, core_handle);
                     }

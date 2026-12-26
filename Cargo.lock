@@ -3427,6 +3427,7 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "tokio",
+ "tokio-util",
  "tracing",
  "uuid",
 ]

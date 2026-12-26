@@ -4,7 +4,6 @@
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2614, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2177, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1442, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3127, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3142, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1612, ticket = "SIGO-1255" }
