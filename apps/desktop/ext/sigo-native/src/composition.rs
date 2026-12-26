@@ -12,7 +12,7 @@ use crate::{
     LayoutController, PowerEvents, ScratchController, ShellError, ShellProjectionController,
     ShellRuntime, ShellStore, ShortcutsController, SidebarChromeController, UpdaterConfig,
     UpdaterStore, WebSurfaceController, WorkbenchManager, add_phone, agent_mode, agent_output,
-    files, handle_workbench_deep_link, runtime, scratch,
+    files, handle_workbench_deep_link, runtime,
 };
 use nsh_core::prelude::{next_url_scheme_open, spawn};
 use sigo_desktop_updater::Attendance;
@@ -147,7 +147,6 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         runtime.spawner(),
     );
     let shortcuts = ShortcutsController::new(commands, scratch.clone(), sidebar_chrome.clone());
-    scratch::install_global_capture(scratch.clone());
     scratch.start_watchers(&runtime, &computer);
     let explainer_ready = ExplainerReadyController::new(
         &store,

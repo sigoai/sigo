@@ -68,3 +68,71 @@ impl Default for ScratchSnapshot {
         crate::core::ScratchCore::default().snapshot()
     }
 }
+
+impl ScratchSnapshot {
+    /// A capture belongs to the active sheet, never to its mounted terminal.
+    pub fn capture_target(&self, source: Option<&PaneId>) -> Option<crate::CaptureTarget> {
+        if !self.open {
+            return None;
+        }
+        let claim = match self.phase {
+            ScratchPhase::Opening => true,
+            ScratchPhase::Ready => {
+                self.focus_target == "scratch-input" && source != Some(&self.pane_id)
+            }
+            ScratchPhase::Error | ScratchPhase::CoreLost => self.focus_target == "scratch-input",
+            ScratchPhase::Hidden | ScratchPhase::NeedsSpace => false,
+        };
+        claim.then_some(crate::CaptureTarget {
+            generation: self.generation,
+            paste_generation: self.paste_generation,
+        })
+    }
+
+    pub fn capture_current(&self, generation: u64) -> bool {
+        self.generation == generation && (self.open || self.phase == ScratchPhase::NeedsSpace)
+    }
+
+    pub fn owns_focus(&self) -> bool {
+        self.open
+            && self.phase == ScratchPhase::Ready
+            && crate::owns_scratch_focus(&self.focus_target)
+    }
+
+    pub fn can_open_as_pane(&self, source: Option<&PaneId>) -> bool {
+        source.is_none_or(crate::is_scratch_pane_id)
+            && self.owns_focus()
+            && self.placement == PlacementPhase::Idle
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn capture_excludes_the_sheet_terminal_and_rejects_obsolete_generations() {
+        let snapshot = ScratchSnapshot {
+            open: true,
+            phase: ScratchPhase::Ready,
+            focus_target: "scratch-input".to_owned(),
+            generation: 4,
+            paste_generation: 8,
+            ..ScratchSnapshot::default()
+        };
+        assert!(snapshot.capture_target(Some(&snapshot.pane_id)).is_none());
+        let target = snapshot.capture_target(None).unwrap();
+        assert_eq!(target.generation, 4);
+        assert_eq!(target.paste_generation, 8);
+        assert!(snapshot.capture_current(4));
+        assert!(!snapshot.capture_current(3));
+        assert!(snapshot.can_open_as_pane(None));
+        assert!(
+            !ScratchSnapshot {
+                placement: PlacementPhase::Placing,
+                ..snapshot
+            }
+            .can_open_as_pane(None)
+        );
+    }
+}

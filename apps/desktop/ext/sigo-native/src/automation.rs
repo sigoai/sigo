@@ -719,6 +719,7 @@ mod tests {
             computers.clone(),
             workbench.clone(),
             Arc::new(crate::files::FilesSnapshotStore::new(&dir)),
+            Some(layout.clone()),
         );
         listen(
             &runtime,

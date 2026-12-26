@@ -1,8 +1,8 @@
 //! Native Scratch adapters for the session owner in sigo-scratch-client.
 
 use crate::bindings::computer::snapshot::HostService;
+use crate::bindings::scratch::snapshot::ScratchPhase;
 pub use crate::bindings::scratch::snapshot::{OpenAsPaneOutcome, ScratchSnapshot};
-use crate::bindings::scratch::snapshot::{ScratchPhase, ScratchPlacement};
 use crate::daemon_supervisor::{ComputerController, ComputerSnapshot};
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -25,7 +25,7 @@ use sigo_types::{
     BoxFuture,
     id::{EnvironmentId, PaneId, TerminalId},
 };
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::Arc;
 use tokio::sync::watch;
 
 impl From<Error> for ShellError {
@@ -245,53 +245,55 @@ impl ScratchController {
         });
     }
 
-    /// Triggers `Open as pane` from the native `Cmd+Enter` shortcut while Scratch owns focus.
     #[cfg(target_os = "macos")]
-    pub(crate) fn request_open_as_pane_from_shortcut(&self) {
-        let snap = self.snapshot();
-        if !snap.open
-            || snap.phase != ScratchPhase::Ready
-            || snap.placement == ScratchPlacement::Placing
-            || !owns_scratch_focus(&snap.focus_target)
-        {
-            return;
-        }
-        let this = self.clone();
-        self.port.spawner.spawn_tracked(async move {
-            let _ = this.open_as_pane().await;
-        });
+    pub(crate) fn capture_should_claim(&self, source: Option<&PaneId>) -> bool {
+        self.owner.snapshot().capture_target(source).is_some()
     }
 
     #[cfg(target_os = "macos")]
-    fn capture_target(
-        &self,
-        source_pane_id: Option<&PaneId>,
-    ) -> Option<sigo_scratch_client::CaptureTarget> {
-        let snap = self.snapshot();
-        if !snap.open {
-            return None;
-        }
-        let claim = match snap.phase {
-            ScratchPhase::Opening => true,
-            ScratchPhase::Ready => {
-                snap.focus_target == "scratch-input" && source_pane_id != snap.pane_id.as_ref()
-            }
-            ScratchPhase::Error | ScratchPhase::CoreLost => snap.focus_target == "scratch-input",
-            _ => false,
-        };
-        claim.then_some(sigo_scratch_client::CaptureTarget {
-            generation: snap.generation,
-            paste_generation: snap.paste_generation,
-        })
+    pub(crate) fn capture_generation_current(&self, generation: u64) -> bool {
+        self.owner.snapshot().capture_current(generation)
     }
 
     #[cfg(target_os = "macos")]
-    fn handle_native_text(&self, source_pane_id: Option<&PaneId>, text: &str) -> bool {
-        let Some(target) = self.capture_target(source_pane_id) else {
+    pub(crate) fn capture_text(&self, source: Option<&PaneId>, text: &str) -> bool {
+        let Some(target) = self.owner.snapshot().capture_target(source) else {
             return false;
         };
         let _ = self.owner.native_input(target, text.to_owned());
         true
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn capture_paste(&self, source: Option<&PaneId>) -> bool {
+        let Some(target) = self.owner.snapshot().capture_target(source) else {
+            return false;
+        };
+        let owner = self.owner.clone();
+        self.port.spawner.spawn_tracked(async move {
+            let _ = owner.paste(Some(target)).await;
+        });
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn scratch_pane_should_focus(&self, pane: &PaneId) -> bool {
+        is_scratch_pane_id(pane) && self.owner.snapshot().owns_focus()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn capture_should_open_as_pane(&self, source: Option<&PaneId>) -> bool {
+        self.owner.snapshot().can_open_as_pane(source)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn capture_open_as_pane(&self) {
+        if self.capture_should_open_as_pane(None) {
+            let owner = self.owner.clone();
+            self.port.spawner.spawn_tracked(async move {
+                let _ = owner.open_as_pane().await;
+            });
+        }
     }
 }
 
@@ -635,102 +637,5 @@ fn placement_failure(error: &ShellError) -> PlacementFailure {
             ..
         } => PlacementFailure::Unconfirmed,
         _ => PlacementFailure::Rejected,
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Native AppKit input capture hooks (`SIGO-1189` input isolation)
-// ---------------------------------------------------------------------------
-
-static GLOBAL_CAPTURE: OnceLock<RwLock<Option<ScratchController>>> = OnceLock::new();
-
-fn capture_cell() -> &'static RwLock<Option<ScratchController>> {
-    GLOBAL_CAPTURE.get_or_init(|| RwLock::new(None))
-}
-
-/// Installs the process-wide Scratch controller for native AppKit input capture.
-pub(crate) fn install_global_capture(controller: ScratchController) {
-    if let Ok(mut guard) = capture_cell().write() {
-        *guard = Some(controller);
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn global_capture() -> Option<ScratchController> {
-    capture_cell().read().ok().and_then(|guard| guard.clone())
-}
-
-/// Returns whether keys/paste from `source_pane_id` (`None` for capture/web) are currently
-/// aimed at Scratch and must not reach the previously focused pane or editor.
-#[cfg(target_os = "macos")]
-pub(crate) fn capture_should_claim(source_pane_id: Option<&PaneId>) -> bool {
-    global_capture().is_some_and(|c| c.capture_target(source_pane_id).is_some())
-}
-
-/// Returns whether `generation` is still the active open Scratch or Space-chooser generation for
-/// capture handoff.
-#[cfg(target_os = "macos")]
-pub(crate) fn capture_generation_current(generation: u64) -> bool {
-    global_capture().is_some_and(|controller| {
-        let snap = controller.snapshot();
-        snap.generation == generation && (snap.open || snap.phase == ScratchPhase::NeedsSpace)
-    })
-}
-
-/// Routes typed text or a CJK IME commit into Scratch while gated/opening (`SIGO-1189`).
-#[cfg(target_os = "macos")]
-pub(crate) fn capture_text(source_pane_id: Option<&PaneId>, text: &str) -> bool {
-    global_capture().is_some_and(|c| c.handle_native_text(source_pane_id, text))
-}
-
-/// Routes paste into Scratch while `opening`/ready instead of pasting into the old pane.
-#[cfg(target_os = "macos")]
-pub(crate) fn capture_paste(source_pane_id: Option<&PaneId>) -> bool {
-    let Some(controller) = global_capture() else {
-        return false;
-    };
-    let Some(target) = controller.capture_target(source_pane_id) else {
-        return false;
-    };
-    let owner = controller.owner.clone();
-    controller.port.spawner.spawn_tracked(async move {
-        let _ = owner.paste(Some(target)).await;
-    });
-    true
-}
-
-/// Returns whether a mounted Scratch overlay pane currently owns logical focus and should become
-/// the AppKit first responder even though the underlying layout pane stays selected.
-#[cfg(target_os = "macos")]
-pub(crate) fn scratch_pane_should_focus(pane_id: &PaneId) -> bool {
-    if !is_scratch_pane_id(pane_id) {
-        return false;
-    }
-    global_capture().is_some_and(|c| {
-        let snap = c.snapshot();
-        snap.open && snap.phase == ScratchPhase::Ready && owns_scratch_focus(&snap.focus_target)
-    })
-}
-
-/// Returns whether `Cmd+Enter` while Scratch owns focus should trigger `Open as pane`.
-#[cfg(target_os = "macos")]
-pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&PaneId>) -> bool {
-    if source_pane_id.is_some_and(|id| !is_scratch_pane_id(id)) {
-        return false;
-    }
-    global_capture().is_some_and(|c| {
-        let snap = c.snapshot();
-        snap.open
-            && snap.phase == ScratchPhase::Ready
-            && snap.placement == ScratchPlacement::Idle
-            && owns_scratch_focus(&snap.focus_target)
-    })
-}
-
-/// Starts `Open as pane` from the native shortcut path; errors remain on the sheet snapshot.
-#[cfg(target_os = "macos")]
-pub(crate) fn capture_open_as_pane() {
-    if let Some(controller) = global_capture() {
-        controller.request_open_as_pane_from_shortcut();
     }
 }
