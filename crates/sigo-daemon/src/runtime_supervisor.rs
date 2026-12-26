@@ -25,12 +25,7 @@ use sigo_runtime_supervisor::{
     PreviewError, PreviewResult, RuntimeClient, State, StateStream, StateUpdate, WebhookResult,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HostActivity {
-    Idle,
-    BotTurnRunning,
-}
-
+use sigo_host_state::HostActivity;
 use sigo_types::id::{BotId, ProofId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};

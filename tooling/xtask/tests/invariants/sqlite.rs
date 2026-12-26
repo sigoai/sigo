@@ -17,6 +17,7 @@ fn other() { env::EnvironmentStore::new(root); }
         "sigo-cli",
         "sigo-bots",
         "sigo-native",
+        "sigo-environment",
         "sigo-explainers",
         "sigo-relay-host",
     ] {
@@ -25,7 +26,7 @@ fn other() { env::EnvironmentStore::new(root); }
             .write(&format!("crates/{name}/src/lib.rs"), source);
     }
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
-    assert_eq!(errors.len(), 8, "{errors:?}");
+    assert_eq!(errors.len(), 6, "{errors:?}");
     assert!(
         errors
             .iter()
@@ -116,6 +117,13 @@ local = { package = "sigo-environment-store", path = "../sigo-environment-store"
         "sigo-bots",
         r#"
 [dev-dependencies]
+local = { package = "sigo-environment-store", path = "../sigo-environment-store" }
+"#,
+    );
+    fixture.member(
+        "sigo-environment",
+        r#"
+[dependencies]
 local = { package = "sigo-environment-store", path = "../sigo-environment-store" }
 "#,
     );

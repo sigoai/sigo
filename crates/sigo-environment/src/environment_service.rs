@@ -4,22 +4,21 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::runtime_supervisor::HostActivity;
+use sigo_host_state::HostActivity;
 use tokio::sync::watch;
 
-use crate::rpc_server::RestartRequest;
-use crate::streams::TerminalStreamManager;
+use crate::RestartRequest;
 use sigo_environment_store::LinkEnd;
 use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{AgentProjectionManager, OperationApprovals};
 use sigo_relay_host::RelayState;
 
 mod rpc;
-pub(crate) use rpc::relay_health;
+pub use rpc::relay_health;
 
 /// Constructor-injected host dependencies of the `EnvironmentService` and
 /// `EnvironmentStreamService` implementations.
-pub(crate) struct EnvironmentDeps {
+pub struct EnvironmentDeps {
     pub state_dir: PathBuf,
     pub app_version: String,
     pub host: String,
@@ -30,7 +29,10 @@ pub(crate) struct EnvironmentDeps {
     pub workbench_origin: String,
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
-    pub streams: TerminalStreamManager,
+    pub streams: sigo_terminal_streams::TerminalStreams,
+    pub environment_projection: sigo_workbench::EnvironmentProjectionHub,
+    pub core_manager: crate::CoreManager,
+    pub offline_access: sigo_access::OfflineAccess,
     pub operation_approvals: OperationApprovals,
     pub restart_tx: Option<tokio::sync::mpsc::Sender<RestartRequest>>,
     pub allow_remote_writes: bool,
@@ -44,22 +46,22 @@ impl EnvironmentDeps {
     }
 }
 
-pub(crate) struct Environment {
+pub struct Environment {
     state: Arc<EnvironmentDeps>,
 }
 
 impl Environment {
-    pub(crate) fn new(state: Arc<EnvironmentDeps>) -> Self {
+    pub fn new(state: Arc<EnvironmentDeps>) -> Self {
         Self { state }
     }
 }
 
-pub(crate) struct EnvironmentStream {
+pub struct EnvironmentStream {
     state: Arc<EnvironmentDeps>,
 }
 
 impl EnvironmentStream {
-    pub(crate) fn new(state: Arc<EnvironmentDeps>) -> Self {
+    pub fn new(state: Arc<EnvironmentDeps>) -> Self {
         Self { state }
     }
 }

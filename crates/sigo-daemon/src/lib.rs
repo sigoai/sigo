@@ -1,17 +1,11 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
 mod access_ports;
-mod account_link;
 #[cfg(test)]
 mod cloud_host;
-mod computer;
 mod conversations_port;
-mod core_log_rpc;
-mod core_manage;
-mod core_probe;
 mod daemon;
 mod drain;
-mod environment_service;
 mod files_wiring;
 mod foreground;
 mod handoff;
@@ -30,7 +24,6 @@ mod session_prompts;
 mod snapshot_key_rotation;
 mod streams;
 mod supervision;
-mod supervision_rpc;
 #[cfg(test)]
 mod test_support;
 mod workbench;
@@ -65,7 +58,10 @@ pub fn supervised_modules() -> Vec<&'static str> {
         .collect()
 }
 
-pub use core_probe::CoreConfig;
+pub use sigo_environment::CoreConfig;
+
+#[cfg(test)]
+mod core_management_tests;
 pub use daemon::{
     DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
     RestartError, RestartReceipt, RunningDaemon, start_daemon, start_daemon_speaking,
@@ -101,13 +97,13 @@ mod tests {
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
-    use crate::core_probe::CoreConfig;
     use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon, start_daemon_speaking};
     use crate::peer::PeerCredentials;
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_router::DaemonWiring;
     use sigo_daemon_client::{LocalClientError, LocalDaemonClient, LocalHost};
+    use sigo_environment::CoreConfig;
     use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
     use sigo_relay_host::RelayState;
 

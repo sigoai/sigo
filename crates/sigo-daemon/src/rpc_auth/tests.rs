@@ -62,7 +62,7 @@ fn make_rpc_wiring(
 ) -> Arc<crate::rpc_router::DaemonWiring> {
     use sigo_host_state::SupervisionRegistry;
 
-    let core_config = crate::core_probe::CoreConfig {
+    let core_config = sigo_environment::CoreConfig {
         source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
         sockets: vec![],
     };

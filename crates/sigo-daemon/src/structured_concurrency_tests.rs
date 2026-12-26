@@ -7,8 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::account_link::load_or_create_environment_id;
-use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
 use crate::peer::PeerCredentials;
 use crate::rpc_server::serve_authenticated_mux_session_with_token;
@@ -18,6 +16,8 @@ use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_daemon_client::LocalDaemonClient;
+use sigo_environment::CoreConfig;
+use sigo_environment::load_or_create_environment_id;
 use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_protocol::environment::v1::{

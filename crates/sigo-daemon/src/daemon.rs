@@ -8,24 +8,17 @@ use std::sync::Arc;
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
 mod rpc;
-#[derive(Clone, Copy)]
-pub struct RestartReceipt {
-    pub new_pid: u64,
-    pub transferred_streams: u32,
-    pub listener_inherited: bool,
-}
+pub use sigo_environment::{RestartError, RestartReceipt};
 use sigo_store::maintenance::Database;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, SchemaPlan};
-use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+#[cfg(test)]
+use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::access_ports::daemon_access;
-use crate::account_link::AccountLinker;
-use crate::core_manage::CoreManager;
-use crate::core_probe::CoreConfig;
 use crate::drain::{DrainConfig, DrainDeadline};
 use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
@@ -37,6 +30,9 @@ use crate::rpc_server::{
 };
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
+use sigo_environment::AccountLinker;
+use sigo_environment::CoreConfig;
+use sigo_environment::CoreManager;
 use sigo_notifications::NotificationsManager;
 use sigo_relay_host::CloudHostReporter;
 use sigo_relay_host::{RelayState, RelaySupervisor};
@@ -491,29 +487,6 @@ fn spawn_replacement_daemon(
         .stdout(Stdio::null())
         .stderr(Stdio::inherit());
     cmd.spawn()
-}
-
-/// Why a planned restart handoff failed. The waiting RPC caller and the supervisor both get it.
-#[derive(Debug, Clone, thiserror::Error)]
-pub enum RestartError {
-    #[error("RPC listener already stopped.")]
-    ListenerStopped,
-
-    #[error("Failed to write handoff state: {0}")]
-    WriteHandoff(#[source] Arc<io::Error>),
-
-    #[error("Could not resolve current executable: {0}")]
-    CurrentExecutable(#[source] Arc<io::Error>),
-
-    #[error("Failed to spawn replacement daemon: {0}")]
-    Spawn(#[source] Arc<io::Error>),
-}
-
-impl IntoDomainError for RestartError {
-    fn into_domain_error(self) -> DomainError {
-        // Clients have always received this failure without a domain code.
-        DomainError::new(ErrorKind::Internal, "", self.to_string())
-    }
 }
 
 /// Outcome of attempting to start the Host daemon.

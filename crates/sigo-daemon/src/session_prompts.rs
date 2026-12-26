@@ -102,7 +102,7 @@ mod tests {
     use sigo_protocol::environment::v1::CoreSourceKind;
 
     use super::*;
-    use crate::core_probe::CoreConfig;
+    use sigo_environment::CoreConfig;
 
     /// Stands in for Claude Code in a session that it has not named.
     const AGENT: &str = r#"

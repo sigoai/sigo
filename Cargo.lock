@@ -3370,6 +3370,7 @@ dependencies = [
  "sigo-channel",
  "sigo-conversations",
  "sigo-daemon-client",
+ "sigo-environment",
  "sigo-environment-store",
  "sigo-explainers",
  "sigo-files",
@@ -3413,6 +3414,34 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "sigo-environment"
+version = "0.1.0"
+dependencies = [
+ "herdr-client",
+ "serde",
+ "serde_json",
+ "sigo-access",
+ "sigo-environment-store",
+ "sigo-explainers",
+ "sigo-host-state",
+ "sigo-inbox",
+ "sigo-logging",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-relay-host",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-terminal-streams",
+ "sigo-types",
+ "sigo-workbench",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "uuid",
 ]
 

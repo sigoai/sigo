@@ -6,7 +6,7 @@ use serde::Serialize;
 
 mod rpc;
 pub use rpc::CoreConfig;
-pub(crate) use rpc::{describe_core_human, format_core_report_json};
+pub use rpc::{describe_core_human, format_core_report_json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoreSourceKind {
