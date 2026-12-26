@@ -3,7 +3,7 @@
 # Component · PhoneHome phone Home (PhoneHome)
 
 - Source: [PhoneHome.dc.html](../PhoneHome.dc.html)
-- Source hash: `sha256:cb7bcc76c01f23e0`
+- Source hash: `sha256:b785f8cfc5ec214c`
 - Page title: Component · Phone Home
 - Group: Shared components
 - Preview size: 390 × 1000
@@ -17,16 +17,17 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long | "needsYou" |
+| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long | "needsYou" |
 | `handoff` | boolean | true / false | false |
+| `lent` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
+| platform=ios, state=needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
 | platform=ios, handoff=true | ios | not-started | 0 |
-| platform=android, state=needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
+| platform=android, state=needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/PhoneHome/`, 2×, not committed):
 
@@ -40,8 +41,14 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=ios, state=guardrail, handoff=false | light | `PhoneHome/platform-ios__state-guardrail__handoff-false.light.png` |
 | platform=ios, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.dark.png` |
 | platform=ios, state=terminalOnly, handoff=false | light | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.light.png` |
-| platform=ios, state=delivery, handoff=false | dark | `PhoneHome/platform-ios__state-delivery__handoff-false.dark.png` |
-| platform=ios, state=delivery, handoff=false | light | `PhoneHome/platform-ios__state-delivery__handoff-false.light.png` |
+| platform=ios, state=review, handoff=false | dark | `PhoneHome/platform-ios__state-review__handoff-false.dark.png` |
+| platform=ios, state=review, handoff=false | light | `PhoneHome/platform-ios__state-review__handoff-false.light.png` |
+| platform=ios, state=reviewOffline, handoff=false | dark | `PhoneHome/platform-ios__state-reviewOffline__handoff-false.dark.png` |
+| platform=ios, state=reviewOffline, handoff=false | light | `PhoneHome/platform-ios__state-reviewOffline__handoff-false.light.png` |
+| platform=ios, state=reviewAnswered, handoff=false | dark | `PhoneHome/platform-ios__state-reviewAnswered__handoff-false.dark.png` |
+| platform=ios, state=reviewAnswered, handoff=false | light | `PhoneHome/platform-ios__state-reviewAnswered__handoff-false.light.png` |
+| platform=ios, state=failure, handoff=false | dark | `PhoneHome/platform-ios__state-failure__handoff-false.dark.png` |
+| platform=ios, state=failure, handoff=false | light | `PhoneHome/platform-ios__state-failure__handoff-false.light.png` |
 | platform=ios, state=answered, handoff=false | dark | `PhoneHome/platform-ios__state-answered__handoff-false.dark.png` |
 | platform=ios, state=answered, handoff=false | light | `PhoneHome/platform-ios__state-answered__handoff-false.light.png` |
 | platform=ios, state=answeredElsewhere, handoff=false | dark | `PhoneHome/platform-ios__state-answeredElsewhere__handoff-false.dark.png` |
@@ -76,8 +83,14 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=android, state=guardrail, handoff=false | light | `PhoneHome/platform-android__state-guardrail__handoff-false.light.png` |
 | platform=android, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-android__state-terminalOnly__handoff-false.dark.png` |
 | platform=android, state=terminalOnly, handoff=false | light | `PhoneHome/platform-android__state-terminalOnly__handoff-false.light.png` |
-| platform=android, state=delivery, handoff=false | dark | `PhoneHome/platform-android__state-delivery__handoff-false.dark.png` |
-| platform=android, state=delivery, handoff=false | light | `PhoneHome/platform-android__state-delivery__handoff-false.light.png` |
+| platform=android, state=review, handoff=false | dark | `PhoneHome/platform-android__state-review__handoff-false.dark.png` |
+| platform=android, state=review, handoff=false | light | `PhoneHome/platform-android__state-review__handoff-false.light.png` |
+| platform=android, state=reviewOffline, handoff=false | dark | `PhoneHome/platform-android__state-reviewOffline__handoff-false.dark.png` |
+| platform=android, state=reviewOffline, handoff=false | light | `PhoneHome/platform-android__state-reviewOffline__handoff-false.light.png` |
+| platform=android, state=reviewAnswered, handoff=false | dark | `PhoneHome/platform-android__state-reviewAnswered__handoff-false.dark.png` |
+| platform=android, state=reviewAnswered, handoff=false | light | `PhoneHome/platform-android__state-reviewAnswered__handoff-false.light.png` |
+| platform=android, state=failure, handoff=false | dark | `PhoneHome/platform-android__state-failure__handoff-false.dark.png` |
+| platform=android, state=failure, handoff=false | light | `PhoneHome/platform-android__state-failure__handoff-false.light.png` |
 | platform=android, state=answered, handoff=false | dark | `PhoneHome/platform-android__state-answered__handoff-false.dark.png` |
 | platform=android, state=answered, handoff=false | light | `PhoneHome/platform-android__state-answered__handoff-false.light.png` |
 | platform=android, state=answeredElsewhere, handoff=false | dark | `PhoneHome/platform-android__state-answeredElsewhere__handoff-false.dark.png` |
@@ -106,6 +119,9 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{card.who}}, letter={{card.letter}}, size=26)
+- **ReviewCard** (theme={{theme}}, platform={{platform}}, place=home, state={{review}}, checks=unverified)
+- **ReviewCard** (theme={{theme}}, platform={{platform}}, place=home, state=resolvedElsewhere, when=now)
+- **BotDecisionCard** (theme={{theme}}, platform={{platform}}, place=home, kind=question, cause={{failure}}, state=open)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=24)
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 
@@ -155,6 +171,12 @@ Only semantic elements, control flow (if / each) and component references are ke
       - footer
         - each `{{card.quiet}}` as `q`
           - button type=“button” “{{q}}”
+- if `{{review}}`
+  - component **ReviewCard**
+- if `{{settled}}`
+  - component **ReviewCard**
+- if `{{failure}}`
+  - component **BotDecisionCard**
 - each `{{groups}}` as `g`
   - section aria-label=“{{g.label}}”
     - h2 “{{g.label}}”
@@ -212,8 +234,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Split left, and reopen closed tab.”
 - “Change the app to match the keymap, as the docs say”
 - “Change the keymap to match the app, because people already use it”
-- “The Safari pay click is fixed”
-- “Safari 17, Chrome and Firefox pass. VoiceOver needs your check.”
 - “Answered on MacBook Pro”
 - “Not sent. MacBook Pro did not reply.”
 - “L”
@@ -252,5 +272,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Next”
 - “To look at”
 - “Nothing needs you”
+- “thing needs you”
 - “things need you”
 - “No connection. This is from 2 minutes ago.”

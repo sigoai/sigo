@@ -3,7 +3,7 @@
 # iOS · Quick reply (IOSQuickReply)
 
 - Source: [IOSQuickReply.dc.html](../IOSQuickReply.dc.html)
-- Source hash: `sha256:92dc8d5d11fb1648`
+- Source hash: `sha256:58aa060cb1249d88`
 - Page title: Sigo iOS Quick reply
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | question / longOptions / terminalOnly / running | "question" |
+| `lend` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -113,6 +114,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
 - “M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2”
 - “M8.700 3A6 6 0 0 1 18 8a21.300 21.300 0 0 0 .600 5M17 17H3s3-2 3-9a4.670 4.670 0 0 1 .300-1.700M10.300 21a1.940 1.940 0 0 0 3.400 0M2 2l20 20”
+- “M4 12h12M11 7l5 5-5 5M20 5v14”
 - “Pin”
 - “Remind in 1 hour”
 - “Mute”

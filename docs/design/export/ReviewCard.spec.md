@@ -1,0 +1,446 @@
+<!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
+
+# Component · ReviewCard review card (ReviewCard)
+
+- Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
+- Source hash: `sha256:61404e4a7fc6d969`
+- Page title: Component · Review card
+- Group: Shared components
+- Preview size: 680 × 1000
+- Theme: dark / light
+
+## State table
+
+Board attributes (`data-props` in the canvas attribute editor):
+
+| Attribute | Type | Values | Default |
+| --- | --- | --- | --- |
+| `theme` | enum | dark / light | "dark" |
+| `platform` | enum | desk / ios / android | "desk" |
+| `place` | enum | chat / needsYou / home | "chat" |
+| `state` | enum | open / note / sending / notSent / offline / superseded / resolved / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard | "open" |
+| `checks` | enum | met / unverified / notMet / many / none | "unverified" |
+| `repository` | boolean | true / false | true |
+| `pictures` | boolean | true / false | false |
+| `focused` | boolean | true / false | false |
+| `when` | data | — | — |
+| `revision` | data | — | — |
+
+Manifest records (`docs/design/manifest.json`):
+
+| State | Platform | Implementation | Exceptions |
+| --- | --- | --- | --- |
+| platform=desk, place=chat / needsYou, state=open / offline / superseded, checks=unverified | desktop | not-started | 0 |
+| platform=desk, place=chat, state=open, checks=met / notMet / many / none | desktop | not-started | 0 |
+| platform=desk, place=chat, state=open, repository=true / false | desktop | not-started | 0 |
+| platform=desk, place=chat, state=open, pictures=true / false | desktop | not-started | 0 |
+| platform=desk, place=chat, state=note / sending / notSent / resolved / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard | desktop | not-started | 0 |
+| platform=desk, place=chat / needsYou, state=open, focused=true / false | desktop | not-started | 0 |
+| platform=ios, place=chat / home, state=open / offline / superseded, checks=unverified | ios | not-started | 0 |
+| platform=ios, place=chat, state=open, checks=met / notMet / many / none | ios | not-started | 0 |
+| platform=ios, place=chat, state=open, repository=true / false | ios | not-started | 0 |
+| platform=ios, place=chat, state=open, pictures=true / false | ios | not-started | 0 |
+| platform=ios, place=chat, state=note / sending / notSent / resolved / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard | ios | not-started | 0 |
+| platform=android, place=chat / home, state=open / offline / superseded, checks=unverified | android | not-started | 0 |
+| platform=android, place=chat, state=open, checks=met / notMet / many / none | android | not-started | 0 |
+| platform=android, place=chat, state=open, repository=true / false | android | not-started | 0 |
+| platform=android, place=chat, state=open, pictures=true / false | android | not-started | 0 |
+| platform=android, place=chat, state=note / sending / notSent / resolved / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard | android | not-started | 0 |
+
+State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/ReviewCard/`, 2×, not committed):
+
+| State | Theme | File |
+| --- | --- | --- |
+| platform=desk, place=chat, state=open, checks=unverified | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-unverified.dark.png` |
+| platform=desk, place=chat, state=open, checks=unverified | light | `ReviewCard/platform-desk__place-chat__state-open__checks-unverified.light.png` |
+| platform=desk, place=chat, state=offline, checks=unverified | dark | `ReviewCard/platform-desk__place-chat__state-offline__checks-unverified.dark.png` |
+| platform=desk, place=chat, state=offline, checks=unverified | light | `ReviewCard/platform-desk__place-chat__state-offline__checks-unverified.light.png` |
+| platform=desk, place=chat, state=superseded, checks=unverified | dark | `ReviewCard/platform-desk__place-chat__state-superseded__checks-unverified.dark.png` |
+| platform=desk, place=chat, state=superseded, checks=unverified | light | `ReviewCard/platform-desk__place-chat__state-superseded__checks-unverified.light.png` |
+| platform=desk, place=needsYou, state=open, checks=unverified | dark | `ReviewCard/platform-desk__place-needsYou__state-open__checks-unverified.dark.png` |
+| platform=desk, place=needsYou, state=open, checks=unverified | light | `ReviewCard/platform-desk__place-needsYou__state-open__checks-unverified.light.png` |
+| platform=desk, place=needsYou, state=offline, checks=unverified | dark | `ReviewCard/platform-desk__place-needsYou__state-offline__checks-unverified.dark.png` |
+| platform=desk, place=needsYou, state=offline, checks=unverified | light | `ReviewCard/platform-desk__place-needsYou__state-offline__checks-unverified.light.png` |
+| platform=desk, place=needsYou, state=superseded, checks=unverified | dark | `ReviewCard/platform-desk__place-needsYou__state-superseded__checks-unverified.dark.png` |
+| platform=desk, place=needsYou, state=superseded, checks=unverified | light | `ReviewCard/platform-desk__place-needsYou__state-superseded__checks-unverified.light.png` |
+| platform=desk, place=chat, state=open, checks=met | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-met.dark.png` |
+| platform=desk, place=chat, state=open, checks=met | light | `ReviewCard/platform-desk__place-chat__state-open__checks-met.light.png` |
+| platform=desk, place=chat, state=open, checks=notMet | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-notMet.dark.png` |
+| platform=desk, place=chat, state=open, checks=notMet | light | `ReviewCard/platform-desk__place-chat__state-open__checks-notMet.light.png` |
+| platform=desk, place=chat, state=open, checks=many | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-many.dark.png` |
+| platform=desk, place=chat, state=open, checks=many | light | `ReviewCard/platform-desk__place-chat__state-open__checks-many.light.png` |
+| platform=desk, place=chat, state=open, checks=none | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-none.dark.png` |
+| platform=desk, place=chat, state=open, checks=none | light | `ReviewCard/platform-desk__place-chat__state-open__checks-none.light.png` |
+| platform=desk, place=chat, state=open, repository=true | dark | `ReviewCard/platform-desk__place-chat__state-open__repository-true.dark.png` |
+| platform=desk, place=chat, state=open, repository=true | light | `ReviewCard/platform-desk__place-chat__state-open__repository-true.light.png` |
+| platform=desk, place=chat, state=open, repository=false | dark | `ReviewCard/platform-desk__place-chat__state-open__repository-false.dark.png` |
+| platform=desk, place=chat, state=open, repository=false | light | `ReviewCard/platform-desk__place-chat__state-open__repository-false.light.png` |
+| platform=desk, place=chat, state=open, pictures=true | dark | `ReviewCard/platform-desk__place-chat__state-open__pictures-true.dark.png` |
+| platform=desk, place=chat, state=open, pictures=true | light | `ReviewCard/platform-desk__place-chat__state-open__pictures-true.light.png` |
+| platform=desk, place=chat, state=open, pictures=false | dark | `ReviewCard/platform-desk__place-chat__state-open__pictures-false.dark.png` |
+| platform=desk, place=chat, state=open, pictures=false | light | `ReviewCard/platform-desk__place-chat__state-open__pictures-false.light.png` |
+| platform=desk, place=chat, state=note | dark | `ReviewCard/platform-desk__place-chat__state-note.dark.png` |
+| platform=desk, place=chat, state=note | light | `ReviewCard/platform-desk__place-chat__state-note.light.png` |
+| platform=desk, place=chat, state=sending | dark | `ReviewCard/platform-desk__place-chat__state-sending.dark.png` |
+| platform=desk, place=chat, state=sending | light | `ReviewCard/platform-desk__place-chat__state-sending.light.png` |
+| platform=desk, place=chat, state=notSent | dark | `ReviewCard/platform-desk__place-chat__state-notSent.dark.png` |
+| platform=desk, place=chat, state=notSent | light | `ReviewCard/platform-desk__place-chat__state-notSent.light.png` |
+| platform=desk, place=chat, state=resolved | dark | `ReviewCard/platform-desk__place-chat__state-resolved.dark.png` |
+| platform=desk, place=chat, state=resolved | light | `ReviewCard/platform-desk__place-chat__state-resolved.light.png` |
+| platform=desk, place=chat, state=changesRequested | dark | `ReviewCard/platform-desk__place-chat__state-changesRequested.dark.png` |
+| platform=desk, place=chat, state=changesRequested | light | `ReviewCard/platform-desk__place-chat__state-changesRequested.light.png` |
+| platform=desk, place=chat, state=resolvedElsewhere | dark | `ReviewCard/platform-desk__place-chat__state-resolvedElsewhere.dark.png` |
+| platform=desk, place=chat, state=resolvedElsewhere | light | `ReviewCard/platform-desk__place-chat__state-resolvedElsewhere.light.png` |
+| platform=desk, place=chat, state=supersededLine | dark | `ReviewCard/platform-desk__place-chat__state-supersededLine.dark.png` |
+| platform=desk, place=chat, state=supersededLine | light | `ReviewCard/platform-desk__place-chat__state-supersededLine.light.png` |
+| platform=desk, place=chat, state=changes | dark | `ReviewCard/platform-desk__place-chat__state-changes.dark.png` |
+| platform=desk, place=chat, state=changes | light | `ReviewCard/platform-desk__place-chat__state-changes.light.png` |
+| platform=desk, place=chat, state=leftover | dark | `ReviewCard/platform-desk__place-chat__state-leftover.dark.png` |
+| platform=desk, place=chat, state=leftover | light | `ReviewCard/platform-desk__place-chat__state-leftover.light.png` |
+| platform=desk, place=chat, state=discard | dark | `ReviewCard/platform-desk__place-chat__state-discard.dark.png` |
+| platform=desk, place=chat, state=discard | light | `ReviewCard/platform-desk__place-chat__state-discard.light.png` |
+| platform=desk, place=chat, state=open, focused=true | dark | `ReviewCard/platform-desk__place-chat__state-open__focused-true.dark.png` |
+| platform=desk, place=chat, state=open, focused=true | light | `ReviewCard/platform-desk__place-chat__state-open__focused-true.light.png` |
+| platform=desk, place=chat, state=open, focused=false | dark | `ReviewCard/platform-desk__place-chat__state-open__focused-false.dark.png` |
+| platform=desk, place=chat, state=open, focused=false | light | `ReviewCard/platform-desk__place-chat__state-open__focused-false.light.png` |
+| platform=desk, place=needsYou, state=open, focused=true | dark | `ReviewCard/platform-desk__place-needsYou__state-open__focused-true.dark.png` |
+| platform=desk, place=needsYou, state=open, focused=true | light | `ReviewCard/platform-desk__place-needsYou__state-open__focused-true.light.png` |
+| platform=desk, place=needsYou, state=open, focused=false | dark | `ReviewCard/platform-desk__place-needsYou__state-open__focused-false.dark.png` |
+| platform=desk, place=needsYou, state=open, focused=false | light | `ReviewCard/platform-desk__place-needsYou__state-open__focused-false.light.png` |
+| platform=ios, place=chat, state=open, checks=unverified | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-unverified.dark.png` |
+| platform=ios, place=chat, state=open, checks=unverified | light | `ReviewCard/platform-ios__place-chat__state-open__checks-unverified.light.png` |
+| platform=ios, place=chat, state=offline, checks=unverified | dark | `ReviewCard/platform-ios__place-chat__state-offline__checks-unverified.dark.png` |
+| platform=ios, place=chat, state=offline, checks=unverified | light | `ReviewCard/platform-ios__place-chat__state-offline__checks-unverified.light.png` |
+| platform=ios, place=chat, state=superseded, checks=unverified | dark | `ReviewCard/platform-ios__place-chat__state-superseded__checks-unverified.dark.png` |
+| platform=ios, place=chat, state=superseded, checks=unverified | light | `ReviewCard/platform-ios__place-chat__state-superseded__checks-unverified.light.png` |
+| platform=ios, place=home, state=open, checks=unverified | dark | `ReviewCard/platform-ios__place-home__state-open__checks-unverified.dark.png` |
+| platform=ios, place=home, state=open, checks=unverified | light | `ReviewCard/platform-ios__place-home__state-open__checks-unverified.light.png` |
+| platform=ios, place=home, state=offline, checks=unverified | dark | `ReviewCard/platform-ios__place-home__state-offline__checks-unverified.dark.png` |
+| platform=ios, place=home, state=offline, checks=unverified | light | `ReviewCard/platform-ios__place-home__state-offline__checks-unverified.light.png` |
+| platform=ios, place=home, state=superseded, checks=unverified | dark | `ReviewCard/platform-ios__place-home__state-superseded__checks-unverified.dark.png` |
+| platform=ios, place=home, state=superseded, checks=unverified | light | `ReviewCard/platform-ios__place-home__state-superseded__checks-unverified.light.png` |
+| platform=ios, place=chat, state=open, checks=met | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-met.dark.png` |
+| platform=ios, place=chat, state=open, checks=met | light | `ReviewCard/platform-ios__place-chat__state-open__checks-met.light.png` |
+| platform=ios, place=chat, state=open, checks=notMet | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-notMet.dark.png` |
+| platform=ios, place=chat, state=open, checks=notMet | light | `ReviewCard/platform-ios__place-chat__state-open__checks-notMet.light.png` |
+| platform=ios, place=chat, state=open, checks=many | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-many.dark.png` |
+| platform=ios, place=chat, state=open, checks=many | light | `ReviewCard/platform-ios__place-chat__state-open__checks-many.light.png` |
+| platform=ios, place=chat, state=open, checks=none | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-none.dark.png` |
+| platform=ios, place=chat, state=open, checks=none | light | `ReviewCard/platform-ios__place-chat__state-open__checks-none.light.png` |
+| platform=ios, place=chat, state=open, repository=true | dark | `ReviewCard/platform-ios__place-chat__state-open__repository-true.dark.png` |
+| platform=ios, place=chat, state=open, repository=true | light | `ReviewCard/platform-ios__place-chat__state-open__repository-true.light.png` |
+| platform=ios, place=chat, state=open, repository=false | dark | `ReviewCard/platform-ios__place-chat__state-open__repository-false.dark.png` |
+| platform=ios, place=chat, state=open, repository=false | light | `ReviewCard/platform-ios__place-chat__state-open__repository-false.light.png` |
+| platform=ios, place=chat, state=open, pictures=true | dark | `ReviewCard/platform-ios__place-chat__state-open__pictures-true.dark.png` |
+| platform=ios, place=chat, state=open, pictures=true | light | `ReviewCard/platform-ios__place-chat__state-open__pictures-true.light.png` |
+| platform=ios, place=chat, state=open, pictures=false | dark | `ReviewCard/platform-ios__place-chat__state-open__pictures-false.dark.png` |
+| platform=ios, place=chat, state=open, pictures=false | light | `ReviewCard/platform-ios__place-chat__state-open__pictures-false.light.png` |
+| platform=ios, place=chat, state=note | dark | `ReviewCard/platform-ios__place-chat__state-note.dark.png` |
+| platform=ios, place=chat, state=note | light | `ReviewCard/platform-ios__place-chat__state-note.light.png` |
+| platform=ios, place=chat, state=sending | dark | `ReviewCard/platform-ios__place-chat__state-sending.dark.png` |
+| platform=ios, place=chat, state=sending | light | `ReviewCard/platform-ios__place-chat__state-sending.light.png` |
+| platform=ios, place=chat, state=notSent | dark | `ReviewCard/platform-ios__place-chat__state-notSent.dark.png` |
+| platform=ios, place=chat, state=notSent | light | `ReviewCard/platform-ios__place-chat__state-notSent.light.png` |
+| platform=ios, place=chat, state=resolved | dark | `ReviewCard/platform-ios__place-chat__state-resolved.dark.png` |
+| platform=ios, place=chat, state=resolved | light | `ReviewCard/platform-ios__place-chat__state-resolved.light.png` |
+| platform=ios, place=chat, state=changesRequested | dark | `ReviewCard/platform-ios__place-chat__state-changesRequested.dark.png` |
+| platform=ios, place=chat, state=changesRequested | light | `ReviewCard/platform-ios__place-chat__state-changesRequested.light.png` |
+| platform=ios, place=chat, state=resolvedElsewhere | dark | `ReviewCard/platform-ios__place-chat__state-resolvedElsewhere.dark.png` |
+| platform=ios, place=chat, state=resolvedElsewhere | light | `ReviewCard/platform-ios__place-chat__state-resolvedElsewhere.light.png` |
+| platform=ios, place=chat, state=supersededLine | dark | `ReviewCard/platform-ios__place-chat__state-supersededLine.dark.png` |
+| platform=ios, place=chat, state=supersededLine | light | `ReviewCard/platform-ios__place-chat__state-supersededLine.light.png` |
+| platform=ios, place=chat, state=changes | dark | `ReviewCard/platform-ios__place-chat__state-changes.dark.png` |
+| platform=ios, place=chat, state=changes | light | `ReviewCard/platform-ios__place-chat__state-changes.light.png` |
+| platform=ios, place=chat, state=leftover | dark | `ReviewCard/platform-ios__place-chat__state-leftover.dark.png` |
+| platform=ios, place=chat, state=leftover | light | `ReviewCard/platform-ios__place-chat__state-leftover.light.png` |
+| platform=ios, place=chat, state=discard | dark | `ReviewCard/platform-ios__place-chat__state-discard.dark.png` |
+| platform=ios, place=chat, state=discard | light | `ReviewCard/platform-ios__place-chat__state-discard.light.png` |
+| platform=android, place=chat, state=open, checks=unverified | dark | `ReviewCard/platform-android__place-chat__state-open__checks-unverified.dark.png` |
+| platform=android, place=chat, state=open, checks=unverified | light | `ReviewCard/platform-android__place-chat__state-open__checks-unverified.light.png` |
+| platform=android, place=chat, state=offline, checks=unverified | dark | `ReviewCard/platform-android__place-chat__state-offline__checks-unverified.dark.png` |
+| platform=android, place=chat, state=offline, checks=unverified | light | `ReviewCard/platform-android__place-chat__state-offline__checks-unverified.light.png` |
+| platform=android, place=chat, state=superseded, checks=unverified | dark | `ReviewCard/platform-android__place-chat__state-superseded__checks-unverified.dark.png` |
+| platform=android, place=chat, state=superseded, checks=unverified | light | `ReviewCard/platform-android__place-chat__state-superseded__checks-unverified.light.png` |
+| platform=android, place=home, state=open, checks=unverified | dark | `ReviewCard/platform-android__place-home__state-open__checks-unverified.dark.png` |
+| platform=android, place=home, state=open, checks=unverified | light | `ReviewCard/platform-android__place-home__state-open__checks-unverified.light.png` |
+| platform=android, place=home, state=offline, checks=unverified | dark | `ReviewCard/platform-android__place-home__state-offline__checks-unverified.dark.png` |
+| platform=android, place=home, state=offline, checks=unverified | light | `ReviewCard/platform-android__place-home__state-offline__checks-unverified.light.png` |
+| platform=android, place=home, state=superseded, checks=unverified | dark | `ReviewCard/platform-android__place-home__state-superseded__checks-unverified.dark.png` |
+| platform=android, place=home, state=superseded, checks=unverified | light | `ReviewCard/platform-android__place-home__state-superseded__checks-unverified.light.png` |
+| platform=android, place=chat, state=open, checks=met | dark | `ReviewCard/platform-android__place-chat__state-open__checks-met.dark.png` |
+| platform=android, place=chat, state=open, checks=met | light | `ReviewCard/platform-android__place-chat__state-open__checks-met.light.png` |
+| platform=android, place=chat, state=open, checks=notMet | dark | `ReviewCard/platform-android__place-chat__state-open__checks-notMet.dark.png` |
+| platform=android, place=chat, state=open, checks=notMet | light | `ReviewCard/platform-android__place-chat__state-open__checks-notMet.light.png` |
+| platform=android, place=chat, state=open, checks=many | dark | `ReviewCard/platform-android__place-chat__state-open__checks-many.dark.png` |
+| platform=android, place=chat, state=open, checks=many | light | `ReviewCard/platform-android__place-chat__state-open__checks-many.light.png` |
+| platform=android, place=chat, state=open, checks=none | dark | `ReviewCard/platform-android__place-chat__state-open__checks-none.dark.png` |
+| platform=android, place=chat, state=open, checks=none | light | `ReviewCard/platform-android__place-chat__state-open__checks-none.light.png` |
+| platform=android, place=chat, state=open, repository=true | dark | `ReviewCard/platform-android__place-chat__state-open__repository-true.dark.png` |
+| platform=android, place=chat, state=open, repository=true | light | `ReviewCard/platform-android__place-chat__state-open__repository-true.light.png` |
+| platform=android, place=chat, state=open, repository=false | dark | `ReviewCard/platform-android__place-chat__state-open__repository-false.dark.png` |
+| platform=android, place=chat, state=open, repository=false | light | `ReviewCard/platform-android__place-chat__state-open__repository-false.light.png` |
+| platform=android, place=chat, state=open, pictures=true | dark | `ReviewCard/platform-android__place-chat__state-open__pictures-true.dark.png` |
+| platform=android, place=chat, state=open, pictures=true | light | `ReviewCard/platform-android__place-chat__state-open__pictures-true.light.png` |
+| platform=android, place=chat, state=open, pictures=false | dark | `ReviewCard/platform-android__place-chat__state-open__pictures-false.dark.png` |
+| platform=android, place=chat, state=open, pictures=false | light | `ReviewCard/platform-android__place-chat__state-open__pictures-false.light.png` |
+| platform=android, place=chat, state=note | dark | `ReviewCard/platform-android__place-chat__state-note.dark.png` |
+| platform=android, place=chat, state=note | light | `ReviewCard/platform-android__place-chat__state-note.light.png` |
+| platform=android, place=chat, state=sending | dark | `ReviewCard/platform-android__place-chat__state-sending.dark.png` |
+| platform=android, place=chat, state=sending | light | `ReviewCard/platform-android__place-chat__state-sending.light.png` |
+| platform=android, place=chat, state=notSent | dark | `ReviewCard/platform-android__place-chat__state-notSent.dark.png` |
+| platform=android, place=chat, state=notSent | light | `ReviewCard/platform-android__place-chat__state-notSent.light.png` |
+| platform=android, place=chat, state=resolved | dark | `ReviewCard/platform-android__place-chat__state-resolved.dark.png` |
+| platform=android, place=chat, state=resolved | light | `ReviewCard/platform-android__place-chat__state-resolved.light.png` |
+| platform=android, place=chat, state=changesRequested | dark | `ReviewCard/platform-android__place-chat__state-changesRequested.dark.png` |
+| platform=android, place=chat, state=changesRequested | light | `ReviewCard/platform-android__place-chat__state-changesRequested.light.png` |
+| platform=android, place=chat, state=resolvedElsewhere | dark | `ReviewCard/platform-android__place-chat__state-resolvedElsewhere.dark.png` |
+| platform=android, place=chat, state=resolvedElsewhere | light | `ReviewCard/platform-android__place-chat__state-resolvedElsewhere.light.png` |
+| platform=android, place=chat, state=supersededLine | dark | `ReviewCard/platform-android__place-chat__state-supersededLine.dark.png` |
+| platform=android, place=chat, state=supersededLine | light | `ReviewCard/platform-android__place-chat__state-supersededLine.light.png` |
+| platform=android, place=chat, state=changes | dark | `ReviewCard/platform-android__place-chat__state-changes.dark.png` |
+| platform=android, place=chat, state=changes | light | `ReviewCard/platform-android__place-chat__state-changes.light.png` |
+| platform=android, place=chat, state=leftover | dark | `ReviewCard/platform-android__place-chat__state-leftover.dark.png` |
+| platform=android, place=chat, state=leftover | light | `ReviewCard/platform-android__place-chat__state-leftover.light.png` |
+| platform=android, place=chat, state=discard | dark | `ReviewCard/platform-android__place-chat__state-discard.dark.png` |
+| platform=android, place=chat, state=discard | light | `ReviewCard/platform-android__place-chat__state-discard.light.png` |
+
+## Shared components
+
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size={{s.mark}})
+- **DiffLines** (theme={{theme}}, lines={{diff.desk}})
+
+## Token
+
+`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
+
+## Structure
+
+Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
+
+- section aria-label=“{{ariaLabel}}”
+  - if `{{line}}`
+    - button aria-expanded=“false” type=“button”
+      - “{{line.result}}”
+      - “{{line.title}}”
+      - “{{line.note}}”
+      - svg
+  - if `{{card}}`
+    - header
+      - if `{{away}}`
+        - component **MarkIcon**
+        - “Iris”
+        - “{{card.what}}”
+      - if `{{inChat}}` “{{card.what}}”
+      - “18m”
+      - if `{{closes}}`
+        - button aria-label=“Close” type=“button”
+          - svg
+    - h3 “{{card.title}}”
+    - h4 “What the agent says”
+    - p “{{card.about}}”
+    - if `{{notice}}`
+      - div role=“status”
+        - p “{{notice.title}}”
+        - p “{{notice.text}}”
+        - if `{{notice.button}}`
+          - button type=“button” “{{notice.button}}”
+    - if `{{mark}}`
+      - p
+        - if `{{markOpen}}`
+          - svg
+        - if `{{markFailed}}`
+          - svg
+        - “{{mark}}”
+    - if `{{checks}}`
+      - h4 “What you asked for”
+      - ul
+        - each `{{checks}}` as `c`
+          - li
+            - if `{{c.met}}`
+              - svg
+            - if `{{c.unverified}}`
+              - svg
+            - if `{{c.notMet}}`
+              - svg
+            - “{{c.text}}”
+            - “{{c.how}}”
+            - if `{{c.below}}`
+              - button type=“button” “{{c.below}}”
+            - “{{c.result}}”
+      - if `{{more}}`
+        - button aria-expanded=“false” type=“button”
+          - “{{more}}”
+          - svg
+    - if `{{noList}}`
+      - p “{{noList}}”
+    - if `{{shots}}`
+      - div role=“group” aria-label=“Pictures”
+        - each `{{shots}}` as `q`
+          - button aria-label=“Open {{q.label}}” type=“button”
+            - if `{{q.video}}`
+              - svg
+            - “{{q.label}}”
+    - if `{{changes}}`
+      - button aria-label=“View all changes” type=“button”
+        - “6 files”
+        - “+142”
+        - “−38”
+        - “{{changes}}”
+        - svg
+    - if `{{noRepository}}`
+      - p “No repository: changes not captured”
+    - if `{{note}}`
+      - label
+        - “What should change?”
+        - textarea “{{note}}”
+    - if `{{problem}}`
+      - p role=“status” “{{problem}}”
+    - if `{{effect}}`
+      - p “{{effect}}”
+    - if `{{hasFoot}}`
+      - footer
+        - if `{{buttons}}`
+          - span role=“group” aria-label=“Actions”
+            - each `{{buttons}}` as `b`
+              - button type=“button”
+                - “{{b.text}}”
+                - if `{{b.key}}` “{{b.key}}”
+        - if `{{quiet}}`
+          - each `{{quiet}}` as `q`
+            - button type=“button” “{{q}}”
+  - if `{{diff}}`
+    - header
+      - h3 “Changes in r1”
+      - “6 files”
+      - “+142”
+      - “−38”
+      - button aria-label=“Close” type=“button”
+        - svg
+    - p “Everything that changed since the work started: committed, not committed, and new files.”
+    - if `{{diff.desk}}`
+      - component **DiffLines**
+    - if `{{diff.phone}}`
+      - each `{{diff.phone}}` as `f`
+        - section aria-label=“{{f.name}}”
+          - “{{f.name}}”
+          - if `{{f.add}}`
+            - “+{{f.add}}”
+            - “−{{f.del}}”
+          - if `{{f.lines}}`
+            - div role=“table” aria-label=“Changed lines”
+              - each `{{f.lines}}` as `l`
+                - div role=“row”
+                  - “{{l.no}}”
+                  - “{{l.sign}}”
+                  - “{{l.text}}”
+          - if `{{f.note}}`
+            - p “{{f.note}}”
+  - if `{{left}}`
+    - h3 “{{left.title}}”
+    - p “{{left.text}}”
+    - ul aria-label=“Files that changed after r1”
+      - each `{{left.files}}` as `f`
+        - li
+          - “{{f.name}}”
+          - “+{{f.add}}”
+          - “−{{f.del}}”
+    - footer
+      - span role=“group” aria-label=“Actions”
+        - each `{{left.buttons}}` as `b`
+          - button type=“button” “{{b.text}}”
+
+## Copy
+
+### Template
+
+- “Iris”
+- “18m”
+- “Close”
+- “What the agent says”
+- “What you asked for”
+- “Pictures”
+- “Open {{q.label}}”
+- “View all changes”
+- “6 files”
+- “+142”
+- “−38”
+- “No repository: changes not captured”
+- “What should change?”
+- “Actions”
+- “Changes in r1”
+- “Everything that changed since the work started: committed, not committed, and new files.”
+- “+{{f.add}}”
+- “−{{f.del}}”
+- “Changed lines”
+- “Files that changed after r1”
+
+### Script (default data and state-switched copy)
+
+- “Fix Safari pay click”
+- “Met”
+- “Not verified”
+- “Not met”
+- “The label fits in German on a narrow phone”
+- “pnpm test pay-label: 1 of 6 failed”
+- “VoiceOver reads the button label and the price”
+- “No check covers this. Turn on VoiceOver in the preview.”
+- “No check covers this. Try it yourself, or ask for proof.”
+- “Open preview”
+- “The pay window opens within 300 ms in Safari 17”
+- “pnpm test pay-safari: 14 passed”
+- “Chrome and Firefox behave as before”
+- “pnpm test:e2e checkout: 38 passed”
+- “pnpm test pay-label: 6 passed”
+- “The pay window opens when a pop-up blocker is on, also when the person has blocked pop-ups for this site only and opened it from a saved bookmark”
+- “Yen amounts have no decimals”
+- “without a checklist”
+- “with 1 item not verified”
+- “with 1 item not met and 1 not verified”
+- “with 1 item not met and 3 not verified”
+- “Accepted”
+- “Changes requested”
+- “Superseded by”
+- “Answered on”
+- “MacBook Pro”
+- “Request changes”
+- “Cancel”
+- “Accepting…”
+- “Accept”
+- “Request changes…”
+- “Meta+Enter”
+- “Later”
+- “Open chat”
+- “Open terminal”
+- “export function PayButton({ total }) {”
+- “export function usePayClick(pay) {”
+- “test('opens within 300 ms', async ({ page }) => {”
+- “This file is long.”
+- “Show it”
+- “A picture. Its lines cannot be shown.”
+- “Tap to show it.”
+- “Changes in r1”
+- “Changes after r1”
+- “Review”
+- “· Cloud computer”
+- “Safari held the click back. The button now reacts to the press itself, and to the keyboard.”
+- “Iris has a newer result for this Task. This one can no longer be accepted.”
+- “Show”
+- “Computer offline”
+- “The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.”
+- “This Task has no checklist, so nothing was checked against one.”
+- “Safari”
+- “Chrome”
+- “Recording, 0:42”
+- “Shown when it is back”
+- “pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more”
+- “Show the total on the button too, so VoiceOver reads it.”
+- “Not sent. The Cloud computer did not reply.”
+- “Iris goes on in the same terminal and brings you”
+- “Accept finishes the Task”
+- “. It does not merge anything.”
+- “Discard the changes in 2 files?”
+- “They cannot be brought back. What you accepted stays.”
+- “You accepted r1, and these are not in it. They stay in the Worktree until you decide.”
+- “Discard changes”
+- “Open follow-up Task”
+- “Discard changes…”

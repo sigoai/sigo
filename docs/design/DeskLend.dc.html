@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Lend a terminal</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+  <!-- A terminal is lent from its row in Agents, from the menu of its title, or from a proposal in the conversation of the Bot. It stays where it was, with the face of the Bot, and Take back is always in sight (decision 0209) -->
+  <div style="{{s.shell}}">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bot-selected="{{selected}}" pane-props="{{paneProps}}" inbox="{{inbox}}" toast="{{toast}}" offline-machine="{{offlineMachine}}" offline-for="offline for 2 minutes" hint-size="100%,900px"></dc-import>
+  </div>
+
+  <sc-if value="{{dialog}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+    <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%)"><dc-import name="LendDialog" theme="{{theme}}" platform="desk" state="{{dialog}}" hint-size="400px,220px"></dc-import></div>
+  </sc-if>
+
+  <!-- The conversation of the Bot, drawn as on DeskBotChat -->
+  <sc-if value="{{talk}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
+    <main aria-label="PR acceptance" style="{{s.main}}">
+      <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 14px">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="acceptance" size="18" hint-size="18px,18px"></dc-import>
+        <h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 600">PR acceptance</h1><span style="color: var(--fg-subtle)">MacBook Pro</span>
+      </header>
+      <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column-reverse">
+        <div style="{{s.stream}}">
+          <time style="align-self: center; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Today, 9:38</time>
+          <sc-for list="{{talk}}" as="m" hint-placeholder-count="2">
+            <sc-if value="{{m.mine}}" hint-placeholder-val="{{ true }}"><div style="{{s.mine}}">{{m.mine}}</div></sc-if>
+            <sc-if value="{{m.bot}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; text-wrap: pretty">{{m.bot}}</p></sc-if>
+            <sc-if value="{{m.card}}" hint-placeholder-val="{{ true }}"><dc-import name="BotLendCard" theme="{{theme}}" platform="desk" state="{{m.card}}" hint-size="100%,320px"></dc-import></sc-if>
+          </sc-for>
+        </div>
+      </div>
+      <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 12px 12px"><dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" who="PR acceptance" state="idle" hint-size="100%,48px"></dc-import></div>
+    </main>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["rowMenu","titleMenu","confirm","neverAsks","cannot","justLent","lent","judging","needsYou","lentMenu","takenBack","offline","candidates","draft"],"default":"confirm"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desktop';
+    // rowMenu, titleMenu: the two places to start. confirm, neverAsks, cannot: the step between (board LendDialog). justLent: the notice after it. lent: the agent works, and the Bot looks after it.
+    // judging: the agent asks and the Bot reads the request. The row says Working, nothing is counted and nothing is sent to the phone. needsYou: the Bot passed it on or a guardrail matched, so the same row needs you.
+    // lentMenu, takenBack: ending the loan. offline: the computer is away, so nothing can be lent or taken back. candidates, draft: the conversation of the Bot (board BotLendCard)
+    const state = this.props.state ?? 'confirm', is = (...names) => names.includes(state);
+    const name = 'SIGO-13 wrap-up', lentNow = is('justLent', 'lent', 'judging', 'needsYou', 'lentMenu', 'draft'), offline = is('offline');
+    const item = lentNow ? 'Take back' : offline ? 'Lend to a Bot (Offline)' : 'Lend to a Bot…';
+    const working = [
+      [['> Finish the mobile sub-tickets and check them.', 'dim']], [], [['●', 'done'], [' SIGO-22 is merged']], [],
+      [['●', 'active'], [' pnpm check']], [['  lint, types and 412 tests', 'dim']]
+    ];
+    const works = is('justLent', 'lent', 'lentMenu', 'draft');
+    const claude = {
+      ...(works ? { status: 'active', lines: working } : is('judging') ? { status: 'active' } : {}),
+      ...(is('titleMenu') ? { menu: 'lend' } : {}),
+      ...(offline ? { offline: { title: 'Computer offline', detail: 'This is how it looked 2 minutes ago. You can lend this terminal when MacBook Pro is back.' } } : {}),
+      lend: { item, off: offline, ...(lentNow ? { who: 'acceptance', text: is('judging') ? 'PR acceptance is answering' : 'Lent to PR acceptance', takeBack: true } : {}) }
+    };
+    return {
+      theme, platform, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', selected: is('candidates', 'draft') ? 'PR acceptance' : null,
+      paneProps: { claude }, offlineMachine: offline ? 'MacBook Pro' : undefined,
+      inbox: { lent: lentNow ? { [name]: 'acceptance' } : {}, ...(is('rowMenu', 'lentMenu', 'offline') ? { menu: name, menuOn: offline ? '' : 'lend', lendItem: item, lendOff: offline } : {}) },
+      toast: is('justLent') ? { text: 'PR acceptance looks after SIGO-13 wrap-up now', action: 'Open conversation' } : is('takenBack') ? { text: 'You took back SIGO-13 wrap-up. PR acceptance no longer types there.' } : null,
+      dialog: { confirm: 'confirm', neverAsks: 'neverAsks', cannot: 'conversationUnknown' }[state] ?? '',
+      talk: is('candidates') ? [{ mine: 'Keep an eye on the agent that finishes SIGO-13.' }, { card: 'candidates' }]
+        : is('draft') ? [{ mine: 'Keep an eye on the agent that finishes SIGO-13.' }, { card: 'lent' }, { bot: 'I read the conversation. This is what I will check before I bring you the result. Change it if I got it wrong.' }, { card: 'draft' }] : null,
+      s: {
+        shell: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate;' + (state in { confirm: 1, neverAsks: 1, cannot: 1 } && platform === 'desktop' ? ' filter: blur(8px);' : ''),
+        main: 'position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
+        stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
+        mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

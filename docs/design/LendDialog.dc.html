@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Lend a terminal</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The one step between choosing "Lend to a Bot…" and the loan (decision 0209). It asks for nothing: it names the terminal, says in one sentence what the Bot may do and what Sigo does not promise, and has one filled button. A dialog on the desk (rules D1 to D6), a sheet on the phone (rule T9).
+     When the terminal cannot be lent, the same place says why and what to do about it -->
+<section role="dialog" aria-modal="true" aria-label="{{title}}" class="{{themeClass}}" style="{{s.root}}">
+  <sc-if value="{{phone}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="align-self: center; flex: none; width: 36px; height: 5px; margin-bottom: 8px; border-radius: 999px; background: var(--fill-strong)"></span></sc-if>
+  <header style="{{s.head}}">
+    <h2 style="{{s.title}}">{{title}}</h2>
+    <sc-if value="{{phone}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close" style="{{s.close}}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+  </header>
+  <p style="{{s.text}}">{{text}}</p>
+
+  <!-- Only with more than one Bot on this computer. The one used last is chosen (rule D7) -->
+  <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}">
+    <div role="radiogroup" aria-label="Bot" style="{{s.bots}}">
+      <sc-for list="{{bots}}" as="b" hint-placeholder-count="2"><button type="button" role="radio" aria-checked="{{b.on}}" style="{{b.style}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{b.who}}" size="{{mark}}" hint-size="18px,18px"></dc-import><span style="flex: 1; min-width: 0">{{b.name}}</span><sc-if value="{{b.tick}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></button></sc-for>
+    </div>
+  </sc-if>
+
+  <!-- What this agent does without asking, or that the Bot cannot answer now. In the color of the text: it is a fact to know, not an error -->
+  <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p role="note" style="{{s.note}}">{{note}}</p></sc-if>
+  <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
+
+  <footer style="{{s.foot}}">
+    <sc-if value="{{cancel}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{s.cancel}}">{{cancel}}</button></sc-if>
+    <sc-if value="{{action}}" hint-placeholder-val="{{ true }}"><button type="button" disabled="{{off}}" aria-keyshortcuts="Meta+Enter" style="{{s.action}}">{{action}}<sc-if value="{{keys}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="font-size: 12px; font-weight: 400; opacity: .6">⌘⏎</span></sc-if></button></sc-if>
+  </footer>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["confirm","severalBots","neverAsks","mayNotAsk","botNotReady","lending","notConfirmed","offline","noConversation","conversationUnknown","agentTooNew","noBotHere","remoteMachine","alreadyLent"],"default":"confirm"},"$preview":{"width":400,"height":380}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk';
+    const phone = platform !== 'desk', ios = platform === 'ios', strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
+    // confirm, severalBots: ready to lend. neverAsks: the agent runs in a mode that skips every permission prompt; mayNotAsk: it skips some, or Sigo cannot tell, which is never shown as safe. botNotReady: the model of the Bot cannot answer now.
+    // lending: pressed. notConfirmed: no reply, so it is unknown. offline: the computer went away, before or while this is open.
+    // The rest cannot be lent. noConversation: the agent has not been given anything yet; conversationUnknown: Codex was started so that Sigo cannot tell which conversation is open; agentTooNew: a version Sigo cannot read;
+    // noBotHere: every Bot is on another computer; remoteMachine; alreadyLent: another device was faster
+    const state = this.props.state ?? 'confirm';
+    const lendable = { title: 'Lend SIGO-13 wrap-up?', text: 'PR acceptance answers this agent for you. The agent keeps your access; Sigo does not sandbox it.', cancel: 'Cancel', action: 'Lend' };
+    const view = { note: '', problem: '', cancel: 'Close', action: '', off: false, ...({
+      confirm: lendable, severalBots: lendable,
+      neverAsks: { ...lendable, note: 'This agent does not ask before it acts, so guardrails will not see what it does.' },
+      mayNotAsk: { ...lendable, note: 'This agent may act without asking. Guardrails see only what it asks.' },
+      botNotReady: { ...lendable, note: 'PR acceptance has no working model right now, so everything this agent asks still comes to you.' },
+      lending: { ...lendable, action: 'Lending…', off: true },
+      notConfirmed: { ...lendable, problem: 'MacBook Pro did not confirm it. Check the connection and try again.', action: 'Try again' },
+      offline: { ...lendable, problem: 'Computer offline. You can lend this terminal when MacBook Pro is back.', off: true },
+      noConversation: { title: 'Nothing to look after yet', text: 'This agent has not been told what to do. Write to it first, then lend its terminal.', cancel: 'Cancel', action: 'Open terminal' },
+      conversationUnknown: { title: 'This terminal cannot be lent', text: 'Sigo cannot tell which conversation is open here, because Codex was not started from Sigo. Start Codex in a new terminal and resume the conversation there.', cancel: 'Cancel', action: 'New terminal…' },
+      agentTooNew: { title: 'This terminal cannot be lent yet', text: 'Sigo cannot read this version of Claude Code. Update Sigo on MacBook Pro, then lend it.', cancel: 'Cancel', action: 'Update Sigo' },
+      noBotHere: { title: 'No Bot on vps-tokyo', text: 'A Bot looks after terminals on its own computer only. Create one there, then lend this terminal to it.', cancel: 'Cancel', action: 'New Bot…' },
+      remoteMachine: { title: 'This terminal cannot be lent', text: 'It is on build-box, a Remote machine, where a Bot cannot read or answer agents yet. Start the agent on MacBook Pro to lend it.' },
+      alreadyLent: { title: 'Already lent', text: 'PR acceptance has looked after this terminal for 2 minutes. It was lent on iPhone.', action: 'Take back' }
+    }[state]) };
+    const several = state === 'severalBots';
+    const main = view.off ? 'var(--fill-regular); color: var(--fg-disabled)' : state === 'alreadyLent' ? 'var(--fill-strong); color: var(--fg)' : 'var(--fill-primary); color: var(--fg-on-primary)';
+    const bot = (who, name, on) => ({ who, name, on: String(on), tick: on, style: 'width: 100%; min-height: ' + (phone ? 52 : 36) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (phone ? 14 : 10) + 'px; padding: 0 ' + (phone ? 16 : 10) + 'px; border: 0; border-radius: ' + (phone ? '0' : 'var(--radius-row)') + '; background: ' + (on ? (platform === 'android' ? 'var(--fill-regular)' : 'var(--fill-selected)') : 'transparent') + '; color: var(--fg); font: inherit; text-align: left;' });
+    const words = phone ? 'font-size: 16px; line-height: 22px;' : 'font-size: 13px; line-height: 20px;';
+    return {
+      theme, platform, phone, mark: phone ? 24 : 18, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      ...view, cancel: phone ? '' : view.cancel, keys: !phone && !!view.action && !view.off && state !== 'alreadyLent',
+      bots: several ? [bot('acceptance', 'PR acceptance', true), bot('nova', 'Nova', false)] : null,
+      s: {
+        root: 'box-sizing: border-box; width: ' + (phone ? '100%' : '400px') + '; display: flex; flex-direction: column; font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)') + '; ' + words + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
+          + (phone ? 'padding: 8px 20px 34px; border-radius: ' + (ios ? '34px 34px' : '28px 28px') + ' 0 0; background: var(--surface-modal);' : 'padding: 24px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line);'),
+        head: 'display: flex; align-items: center;' + (phone ? ' min-height: 44px;' : ''),
+        title: 'flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; ' + (phone ? 'font-size: 22px; line-height: 28px; font-weight: ' + (ios ? 700 : 400) + ';' : 'font-size: 17px; line-height: 24px; font-weight: 600;'),
+        close: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; margin-right: -4px; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg);',
+        text: 'margin: ' + (phone ? 8 : 6) + 'px 0 0; color: var(--fg-muted); text-wrap: pretty;',
+        bots: phone ? 'margin: 18px -4px 0; overflow: hidden; border-radius: ' + (ios ? 26 : 24) + 'px; background: var(--fill-faint);' : 'display: flex; flex-direction: column; gap: 2px; margin: 16px -10px 0;',
+        note: 'margin: ' + (phone ? 16 : 14) + 'px 0 0; color: var(--fg); font-weight: 500; text-wrap: pretty;',
+        problem: 'margin: ' + (phone ? 16 : 14) + 'px 0 0; color: var(--danger); text-wrap: pretty;',
+        foot: phone ? 'display: flex; flex-direction: column; margin-top: 24px;' : 'display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;',
+        cancel: 'height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-weight: 500;',
+        action: (phone ? 'width: 100%; min-height: ' + tap + 'px; justify-content: center; border-radius: 999px; font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; font-weight: ' + strong + ';' : 'height: 32px; padding: 0 14px; border-radius: var(--radius-capsule); font: inherit; font-weight: 500;') + ' display: flex; align-items: center; gap: 8px; border: 0; white-space: nowrap; background: ' + main + ';'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>
