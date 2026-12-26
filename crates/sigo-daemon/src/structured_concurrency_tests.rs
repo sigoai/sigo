@@ -264,7 +264,7 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
     let router = daemon.router();
     let env_id = load_or_create_environment_id(&state_dir).await.unwrap();
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
+    let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
         .await
         .unwrap();
 
