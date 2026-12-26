@@ -25,7 +25,7 @@ use crate::inbox::{
     TerminalReference,
 };
 use crate::projection::AgentProjectionManager;
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 
 /// Supervision module name reported in `HelloResponse.degraded` if `inbox.sqlite` is corrupt.
 pub const INBOX_MARKS_MODULE: &str = "inbox_marks";
@@ -710,7 +710,7 @@ mod tests {
 
     use super::*;
     use crate::inbox::{CoreTerminals, project_inbox};
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::ensure_private_socket_dir;
 
     fn temp_dir(label: &str) -> PathBuf {
         let dir =

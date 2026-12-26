@@ -121,12 +121,11 @@ impl ProcessCommandRunner for ProcessRunner {
 /// Hidden `--internal-rehearse-migrations <copyDir>` upgrade rehearsal personality: aggregates
 /// every crate's `SchemaPlan` across the store copy and verifies integrity.
 fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
-    use sigo_host_core::{
-        ENVIRONMENT_SCHEMA_PLAN, MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES,
-    };
+    use sigo_environment_store::ENVIRONMENT_SCHEMA_PLAN;
     use sigo_store::{
         MigrationDrift, SqliteStore, StoreConfig, StoreError, verify_existing_wal_database,
     };
+    use sigo_updater::{MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES};
 
     fn note_drift(store_name: &str, drift: &MigrationDrift) {
         output::error_line(format_args!(
@@ -222,8 +221,8 @@ fn run() -> i32 {
     match args.first().map(String::as_str) {
         Some("__complete") => sigo_cli::run_args(&args, &ProcessRunner),
         Some("--internal-runtime") => sigo_runtime::run_internal_runtime(rest),
-        Some(sigo_host_core::INTERNAL_MIGRATE_ARGUMENT) => run_internal_rehearse_migrations(rest),
-        Some(sigo_host_core::INTERNAL_CUTOVER_ARGUMENT) => {
+        Some(sigo_updater::INTERNAL_MIGRATE_ARGUMENT) => run_internal_rehearse_migrations(rest),
+        Some(sigo_updater::INTERNAL_CUTOVER_ARGUMENT) => {
             sigo_cli::update::run_internal_runtime_cutover(rest)
         }
         _ => sigo_cli::run_args(&args, &ProcessRunner),

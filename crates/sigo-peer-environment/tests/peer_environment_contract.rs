@@ -13,7 +13,7 @@ use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::{MAX_SECURE_CHANNEL_FRAME, POINT_SIZE};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_peer_environment::{
     ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort,
     ApprovalResponse, Config, LinkedEnvironment, LocalStreamBridgePort, PeerEnvironmentPool,

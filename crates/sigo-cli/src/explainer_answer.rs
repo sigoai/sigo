@@ -5,7 +5,7 @@ use serde::Serialize;
 use sigo_records::WireId;
 
 enum FollowUp {}
-use sigo_host_core::LocalDaemonClient;
+use sigo_daemon_client::LocalDaemonClient;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;

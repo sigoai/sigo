@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use sigo_access::{AccessPolicy, Config, OfflineAccess};
-use sigo_host_core::{EnvironmentStore, INTERNAL_MIGRATE_ARGUMENT, LocalDaemonClient};
+use sigo_daemon_client::LocalDaemonClient;
+use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::access::v1::{ListOwnerDevicesRequest, OwnerAccessServiceClient};
 use sigo_protocol::bots::v1::{BotsServiceClient, ListBotsRequest};
 use sigo_protocol::skills::v1::{ListSkillsRequest, SkillsServiceClient};
@@ -18,6 +19,7 @@ use sigo_records::{
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_store::ensure_private_dir;
+use sigo_updater::INTERNAL_MIGRATE_ARGUMENT;
 
 use crate::runtime_host::{SpawnedDaemon, find_hc_binary, sigo_bin, temp_dir};
 

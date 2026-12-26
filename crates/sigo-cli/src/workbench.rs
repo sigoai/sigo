@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::LocalDaemonClient;
+use sigo_daemon_client::LocalDaemonClient;
 use sigo_protocol::terminals::v1::{EnvironmentCatalog, ReadScreenRequest, TerminalRef};
 use sigo_records::reference::{
     ReferenceComputer, ReferenceContext, ReferenceLocation, ReferencePane, ReferenceResolution,

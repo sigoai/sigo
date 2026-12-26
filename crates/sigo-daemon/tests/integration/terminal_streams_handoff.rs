@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::LocalDaemonClient;
+use sigo_daemon_client::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,

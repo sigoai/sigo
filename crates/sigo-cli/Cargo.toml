@@ -7,6 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+sigo-updater.workspace = true
+sigo-os-service.workspace = true
+sigo-host-state.workspace = true
+sigo-environment-store.workspace = true
+sigo-daemon-client.workspace = true
 aws-lc-rs.workspace = true
 base64.workspace = true
 clap = { workspace = true, features = ["derive", "suggestions"] }
@@ -20,16 +25,15 @@ sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-explainer-capture.workspace = true
 sigo-git.workspace = true
-sigo-host-core.workspace = true
 sigo-inbox.workspace = true
-sigo-platform = { workspace = true, features = ["host", "keychain", "process", "tty"] }
+sigo-platform = { workspace = true, features = ["private-file", "worker", "digest", "host", "keychain", "process", "tty"] }
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-release.workspace = true
 sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
-sigo-types = { workspace = true, features = ["serde"] }
+sigo-types = { workspace = true, features = ["update-lines", "serde"] }
 sigo-workspace-replica.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = [

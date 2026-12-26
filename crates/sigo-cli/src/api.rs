@@ -10,7 +10,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
 use sigo_inbox::{AgentState, InboxEntry, entry_from_proto};
 use sigo_inbox::{MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text};
 use sigo_protocol::access::v1::{

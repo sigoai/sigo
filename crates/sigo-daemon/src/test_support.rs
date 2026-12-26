@@ -6,7 +6,7 @@ use std::sync::Arc;
 use sigo_access::{
     AccessManager, AccessPolicy, Config, DeviceId, OfflineAccess, TicketRedemptionOutcome,
 };
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use tokio_util::task::TaskTracker;
 

@@ -433,7 +433,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn unlinked_outbox_parks_with_zero_periodic_wakeups() {
         let dir = temp_dir("sigo-outbox-park");
-        sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
+        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
         let (_link_tx, link_rx) = watch::channel(0u64);
         let outbox = ExplainerOutbox::start(&dir, None, stop_rx, link_rx, Arc::new(|_| {}))
@@ -504,8 +504,8 @@ mod tests {
         async fn new(statuses: &'static [&'static str]) -> Self {
             let origin = service(statuses).await;
             let dir = temp_dir("sigo-outbox-ready");
-            sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
-            let environment = sigo_host_core::EnvironmentStore::new(&dir);
+            sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
+            let environment = sigo_environment_store::EnvironmentStore::new(&dir);
             environment.load_or_create_environment_id().await.unwrap();
             environment
                 .save_account_link_at(&origin, &"account-1".parse().unwrap(), 1, None, None)

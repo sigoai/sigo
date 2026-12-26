@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{EndedLink, LinkEnd, LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_environment_store::{EndedLink, LinkEnd};
+use sigo_host_state::now_ms_u64;
 use sigo_inbox::read_local_agents_cache;
 use sigo_inbox::{InboxGroup, entry_from_proto};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
@@ -162,7 +164,7 @@ fn map_local_client_error(err: LocalClientError) -> CliError {
 }
 
 fn check_live_link(state_dir: &std::path::Path) -> Result<LinkState, CliError> {
-    let Some(link) = sigo_host_core::EnvironmentStore::new(state_dir)
+    let Some(link) = sigo_environment_store::EnvironmentStore::new(state_dir)
         .read_account_link_offline()
         .ok()
         .flatten()
@@ -172,7 +174,7 @@ fn check_live_link(state_dir: &std::path::Path) -> Result<LinkState, CliError> {
     if link.ended.is_some() {
         return Ok(LinkState::Ended(link));
     }
-    let Some(environment_id) = sigo_host_core::EnvironmentStore::new(state_dir)
+    let Some(environment_id) = sigo_environment_store::EnvironmentStore::new(state_dir)
         .read_environment_id_offline()
         .ok()
         .flatten()
@@ -380,7 +382,7 @@ fn write_local_status(link_state: LinkState, output: &mut OutputWriter<'_>) -> E
 pub fn run_overview(output: &mut OutputWriter<'_>) {
     let state_dir = cli_state_dir();
     let holder = read_instance_holder(&state_dir, false).ok().flatten();
-    let local_link = sigo_host_core::EnvironmentStore::new(&state_dir)
+    let local_link = sigo_environment_store::EnvironmentStore::new(&state_dir)
         .read_account_link_offline()
         .ok()
         .flatten();

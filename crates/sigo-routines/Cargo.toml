@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+sigo-environment-store.workspace = true
 aws-lc-rs.workspace = true
 base64.workspace = true
 rusqlite.workspace = true
@@ -14,7 +15,6 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 sigo-git.workspace = true
-sigo-host-core.workspace = true
 sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-service-client.workspace = true

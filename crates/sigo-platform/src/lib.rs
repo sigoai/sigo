@@ -4,9 +4,22 @@
 //! Public APIs never expose `RawFd` or `libc` types, and no module may statically link an Apple
 //! framework. This crate may depend only on `sigo-types` and platform libraries.
 
-#![expect(
-    unsafe_code,
-    reason = "unsafe quarantine for production OS/FFI calls (ADR-0079 sections 1 and 2)"
+#![cfg_attr(
+    any(
+        feature = "fd",
+        feature = "fs-watch",
+        feature = "host",
+        feature = "keychain",
+        feature = "local-time",
+        feature = "net",
+        feature = "process",
+        feature = "service",
+        feature = "tty"
+    ),
+    expect(
+        unsafe_code,
+        reason = "unsafe quarantine for production OS/FFI calls (ADR-0079 sections 1 and 2)"
+    )
 )]
 
 #[cfg(all(

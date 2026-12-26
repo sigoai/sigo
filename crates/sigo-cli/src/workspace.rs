@@ -14,7 +14,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sigo_host_core::{LocalClientError, LocalDaemonClient, SocketPermissionError};
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_host_state::SocketPermissionError;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;

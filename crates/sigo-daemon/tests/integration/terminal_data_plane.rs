@@ -11,7 +11,7 @@ use herdr_client::viewer::{TerminalViewer, ViewerOptions};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::{StreamOptions, StreamPriority};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::LocalDaemonClient;
+use sigo_daemon_client::LocalDaemonClient;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
     ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,

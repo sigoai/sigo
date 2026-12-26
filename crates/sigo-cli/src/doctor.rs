@@ -6,10 +6,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{
-    LinkEnd, LocalClientError, LocalDaemonClient, ServiceError as DaemonServiceError, ServiceState,
-    SocketPermissionError, StartupHealth, daemon_registration, degraded_code_str,
-    inspect_native_socket, query_service_status, query_systemd_linger, read_startup_health,
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_environment_store::LinkEnd;
+use sigo_host_state::{
+    SocketPermissionError, StartupHealth, degraded_code_str, inspect_native_socket,
+    read_startup_health,
+};
+use sigo_os_service::{
+    ServiceError as DaemonServiceError, ServiceState, daemon_registration, query_service_status,
+    query_systemd_linger,
 };
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapability, RelayHealthState,
@@ -1025,7 +1030,7 @@ fn linger_check() -> Option<DoctorCheck> {
         return None;
     }
     #[cfg(unix)]
-    let uid = sigo_host_core::current_euid();
+    let uid = sigo_platform::host::effective_user_id();
     #[cfg(not(unix))]
     let uid = 0u32;
 

@@ -50,7 +50,7 @@ pub(crate) fn store_modified(state_dir: &std::path::Path) -> Option<std::time::S
 /// namespaces with migration drift, and connectors that need attention.
 pub fn degraded_capabilities(
     state_dir: &std::path::Path,
-) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
+) -> Vec<sigo_host_state::DegradedCapability> {
     let mut degraded = namespace::drifted_capabilities(state_dir);
     degraded.extend(connector_degradations(state_dir));
     degraded
@@ -58,10 +58,8 @@ pub fn degraded_capabilities(
 
 /// Connector degradations: reads the fresh `runtime-state.pb` snapshot when available and
 /// otherwise inspects the Runtime store directly.
-fn connector_degradations(
-    state_dir: &std::path::Path,
-) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
-    use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
+fn connector_degradations(state_dir: &std::path::Path) -> Vec<sigo_host_state::DegradedCapability> {
+    use sigo_host_state::{DegradedCapability, DegradedCode};
 
     let snapshot_path = sigo_protocol::runtime_state::runtime_state_path(state_dir);
     let snapshot = sigo_protocol::runtime_state::read_runtime_state(state_dir)
@@ -79,7 +77,7 @@ fn connector_degradations(
             .into_iter()
             .map(|item| DegradedCapability {
                 module: format!("connector:{}", item.connection_id),
-                code: DegradedCapabilityCode::CredentialUnavailable as i32,
+                code: DegradedCode::CredentialUnavailable,
                 message: item.message,
                 recovery_action: item.recovery_action,
             })
@@ -89,7 +87,7 @@ fn connector_degradations(
         .into_iter()
         .map(|item| DegradedCapability {
             module: format!("connector:{}", item.connection_id),
-            code: DegradedCapabilityCode::CredentialUnavailable as i32,
+            code: DegradedCode::CredentialUnavailable,
             message: item.message,
             recovery_action: item.recovery_action,
         })

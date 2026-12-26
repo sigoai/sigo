@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;

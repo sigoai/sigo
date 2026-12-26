@@ -430,8 +430,8 @@ mod tests {
 
     use super::*;
     use crate::runtime_supervisor::RuntimeSupervisorConfig;
-    use sigo_host_core::SupervisionRegistry;
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::SupervisionRegistry;
+    use sigo_host_state::ensure_private_socket_dir;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -449,7 +449,7 @@ mod tests {
     ) -> sigo_types::id::EnvironmentId {
         let env_id = Uuid::new_v4().to_string().parse().unwrap();
         let signer = EnvironmentSigner::generate().unwrap();
-        let env_store = sigo_host_core::EnvironmentStore::new(state_dir);
+        let env_store = sigo_environment_store::EnvironmentStore::new(state_dir);
         env_store.set_environment_id(&env_id).await.unwrap();
         env_store
             .save_account_link_at(
@@ -739,7 +739,7 @@ mod tests {
         assert_eq!(runtime.active_pid(), None);
         assert_eq!(
             supervision.snapshot(),
-            Vec::<sigo_protocol::environment::v1::DegradedCapability>::new()
+            Vec::<sigo_host_state::DegradedCapability>::new()
         );
 
         // Subsequent hibernate call is idempotent (no duplicate HTTP request).

@@ -7,7 +7,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_host_state::now_ms_u64;
 use sigo_inbox::{
     AgentState, InboxEntry, InboxGroup, InboxRequest, effective_agent_state_label, entry_from_proto,
 };

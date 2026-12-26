@@ -5,7 +5,7 @@
 mod live_activity;
 
 use crate::ids::{DeliveryId, ForwardId, ProviderTicket, RegistrationId};
-use sigo_host_core::sha256_hex;
+use sigo_platform::digest::sha256_hex;
 use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;

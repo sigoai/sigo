@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_types::time::SystemClock;
 use sigo_workspace_replica::{
     ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,

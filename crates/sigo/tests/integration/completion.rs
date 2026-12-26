@@ -95,7 +95,7 @@ async fn seed_full_state(state: &Path, service: &str, account_id: &str, receipt_
 
     // environment.sqlite with account_link
     let linked_at: i64 = 1_700_000_000_123;
-    sigo_host_core::EnvironmentStore::new(state)
+    sigo_environment_store::EnvironmentStore::new(state)
         .save_account_link_at(service, &account_id.parse().unwrap(), linked_at, None, None)
         .await
         .unwrap();

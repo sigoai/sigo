@@ -291,7 +291,8 @@ async fn forget_local_replica_async(
 ) {
     crate::workspace::forget_workspace_default(state_dir, service_origin, account_id);
     if let Ok(client) =
-        sigo_host_core::LocalDaemonClient::connect(state_dir, Duration::from_millis(1_500)).await
+        sigo_daemon_client::LocalDaemonClient::connect(state_dir, Duration::from_millis(1_500))
+            .await
     {
         let res = client
             .workspace_forget(

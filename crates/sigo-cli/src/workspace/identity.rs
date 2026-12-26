@@ -1,4 +1,4 @@
-use sigo_host_core::LocalClientError;
+use sigo_daemon_client::LocalClientError;
 pub use sigo_service_client::workspaces::Workspace;
 use sigo_types::id::{IdError, TaskId, WorkspaceId};
 use uuid::Uuid;

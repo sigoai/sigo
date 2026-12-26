@@ -94,7 +94,7 @@ pub(crate) fn core_session_timing() -> (Duration, Duration) {
 
 /// Reads or creates the stable local environment identifier for `state_dir`.
 pub async fn resolve_local_environment_id(state_dir: &Path) -> EnvironmentId {
-    use sigo_host_core::EnvironmentStore;
+    use sigo_environment_store::EnvironmentStore;
 
     let store = EnvironmentStore::new(state_dir);
     // The SQLite `environment.id` is canonical; load or create it atomically so concurrent

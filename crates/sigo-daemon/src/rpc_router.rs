@@ -60,7 +60,7 @@ use crate::streams::TerminalStreamManager;
 use crate::workbench::Workbench;
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{AgentProjectionManager, InboxService, OperationApprovals};
 use sigo_notifications::{NotificationsManager, NotificationsRpcService};
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};

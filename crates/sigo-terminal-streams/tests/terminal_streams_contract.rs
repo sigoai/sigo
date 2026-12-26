@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_terminal_streams::{
     Config, CoreHostPort, PowerSignal, TerminalStreams, resolve_local_environment_id,
 };

@@ -15,7 +15,7 @@ use herdr_client::types::TerminalRunParams;
 use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::ensure_private_socket_dir;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     EndTerminalRequest, EndTerminalResponse, ListDirectoryRequest, ListDirectoryResponse,

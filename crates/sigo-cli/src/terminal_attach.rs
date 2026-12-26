@@ -20,11 +20,11 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
-use sigo_records::ATTACH_NOTICE_SENTINEL;
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard, read_timeout, terminal_size};
 use sigo_protocol::terminals::v1::EnvironmentCatalog;
+use sigo_records::ATTACH_NOTICE_SENTINEL;
 use sigo_records::records::{
     ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
     MAX_TERMINAL_INPUT_CHUNK_BYTES, MountMode, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,

@@ -98,7 +98,7 @@ async fn keep_prompt(
 mod tests {
     use std::process::Command;
 
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::ensure_private_socket_dir;
     use sigo_protocol::environment::v1::CoreSourceKind;
 
     use super::*;
@@ -179,7 +179,7 @@ time.sleep(600)
             "This computer".to_owned(),
             &root.join("state"),
             &streams,
-            sigo_host_core::SupervisionRegistry::new(),
+            sigo_host_state::SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             crate::access_ports::daemon_access(root.join("state")),
             shutdown.clone(),

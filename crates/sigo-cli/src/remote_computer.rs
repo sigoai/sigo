@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use sigo_channel::session::MuxStream;
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
     CallRemoteWorkbenchRequest, ConnectPeerEnvironmentRequest, ExecRemoteTerminalProgramRequest,

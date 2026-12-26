@@ -15,7 +15,7 @@ use sigo_records::records::{ClientInstanceId, ControlHolder, TerminalGrid};
 use crate::control::{Client, ControllerId, HandedOverControl};
 use crate::resume_ring::SizeEvent;
 
-pub use sigo_host_core::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
+pub use sigo_host_state::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
 
 /// Current handoff file format version. Version 2 records who held control so the next Host
 /// daemon can wait for them under a Control grace (ADR-0095). Version 3 records whose resume cursor
@@ -66,7 +66,7 @@ pub fn take_handoff_file(path: &Path) -> io::Result<HandoffEnvelope> {
                 "handoff file must be a regular file",
             ));
         }
-        if meta.uid() != sigo_host_core::current_euid() {
+        if meta.uid() != sigo_platform::host::effective_user_id() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "handoff file has wrong owner",

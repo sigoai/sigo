@@ -667,7 +667,7 @@ mod tests {
 
     use crate::rpc_router::DaemonRouter;
     use sigo_access::{DeviceId, RelayDeviceContext};
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::ensure_private_socket_dir;
 
     #[test]
     fn merge_authorization_checkouts_prioritizes_registered_over_many_live_cwds_deterministically()

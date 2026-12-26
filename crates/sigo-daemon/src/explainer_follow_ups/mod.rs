@@ -1360,7 +1360,7 @@ mod tests {
             trusted_devices: 1,
         };
         {
-            let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+            let env_store = sigo_environment_store::EnvironmentStore::new(&state_dir);
             env_store
                 .set_environment_id(&"test-env".parse().unwrap())
                 .await
@@ -1635,7 +1635,7 @@ mod scheduler_tests {
             std::env::temp_dir().join(format!("sigo-followup-linked-park-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+        let env_store = sigo_environment_store::EnvironmentStore::new(&state_dir);
         env_store.load_or_create_environment_id().await.unwrap();
         env_store
             .save_account_link_at(
@@ -1698,7 +1698,7 @@ mod scheduler_tests {
             }
         });
 
-        let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+        let env_store = sigo_environment_store::EnvironmentStore::new(&state_dir);
         env_store.load_or_create_environment_id().await.unwrap();
         let signer = EnvironmentSigner::generate().unwrap();
         env_store.save_relay_identity(&signer).await.unwrap();

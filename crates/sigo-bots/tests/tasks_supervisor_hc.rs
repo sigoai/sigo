@@ -18,7 +18,7 @@ use sigo_bots::{BotsRpc, BotsServiceState};
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, BotsServiceServer,
     CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotTaskRequest, GetBotInboxRequest,

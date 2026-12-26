@@ -8,9 +8,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sigo_host_core::{
-    EndedLink, EnvironmentStore, LinkEnd, LocalClientError, LocalDaemonClient,
-    default_environment_name, resolve_environment_origin,
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_environment_store::{
+    EndedLink, EnvironmentStore, LinkEnd, default_environment_name, resolve_environment_origin,
 };
 use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{

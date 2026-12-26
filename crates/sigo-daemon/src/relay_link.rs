@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(unix)]
 use sigo_platform::net::{InterfaceAddress, NetworkMonitor, SystemNetworkMonitor};
-use sigo_protocol::environment::v1::{DegradedCapabilityCode, RelayHealthState};
+use sigo_protocol::environment::v1::RelayHealthState;
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::relay::{
     MAX_RELAY_CHANNELS, MAX_RELAY_LATENCY_MS, RELAY_V2_DIAL_LIMIT, RELAY_V2_DIAL_TIMEOUT_MS,
@@ -26,7 +26,6 @@ use sigo_service_client::webhooks::{
     RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use sigo_store::StoreError;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
@@ -36,13 +35,14 @@ use tokio_util::task::TaskTracker;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
+use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use crate::relay_responder::{accept_relay_channel_with_token, relay_data_channel_to_carrier};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
-use sigo_host_core::load_or_rotate_channel_keys;
-use sigo_host_core::{
+use sigo_environment_store::{
     EndedLink, EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
 };
+use sigo_host_state::DegradedCode;
 
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_hours(1);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
@@ -207,16 +207,14 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     }
                 }
                 Err(err) => {
-                    let recovery = match &err {
-                        EnvironmentStoreError::Store(StoreError::MigrationDrift(drift)) => {
-                            drift.recovery_action()
-                        }
-                        _ => "sigo doctor".to_owned(),
-                    };
+                    let recovery = err.migration_drift().map_or_else(
+                        || "sigo doctor".to_owned(),
+                        sigo_store::MigrationDrift::recovery_action,
+                    );
                     rpc_state.relay_state.set(RelayHealthState::Unknown);
                     rpc_state.supervision.degrade(
                         "environment_store",
-                        DegradedCapabilityCode::StoreDegraded,
+                        DegradedCode::StoreDegraded,
                         format!("Could not read environment.sqlite: {err}"),
                         recovery,
                     );
@@ -234,7 +232,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                 rpc_state.relay_state.set(RelayHealthState::Unconfigured);
                 rpc_state.supervision.degrade(
                     "relay",
-                    DegradedCapabilityCode::CredentialUnavailable,
+                    DegradedCode::CredentialUnavailable,
                     "Missing Environment identity key for Relay.",
                     "sigo computer link",
                 );
@@ -249,7 +247,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                 rpc_state.relay_state.set(RelayHealthState::Unconfigured);
                 rpc_state.supervision.degrade(
                     "relay",
-                    DegradedCapabilityCode::RelayDisconnected,
+                    DegradedCode::RelayDisconnected,
                     "Invalid Service origin recorded for this Computer.",
                     "sigo computer link",
                 );
@@ -266,7 +264,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     rpc_state.relay_state.set(RelayHealthState::Disconnected);
                     rpc_state.supervision.degrade(
                         "relay",
-                        DegradedCapabilityCode::CredentialUnavailable,
+                        DegradedCode::CredentialUnavailable,
                         format!("Could not load Relay signing key: {err}"),
                         "sigo computer link",
                     );
@@ -314,7 +312,7 @@ async fn run_linked_relay_loop(
             rpc_state.relay_state.set(RelayHealthState::Disconnected);
             rpc_state.supervision.degrade(
                 "relay",
-                DegradedCapabilityCode::RelayDisconnected,
+                DegradedCode::RelayDisconnected,
                 format!("Could not initialize Service client: {err}"),
                 "sigo daemon logs",
             );
@@ -405,7 +403,7 @@ async fn run_linked_relay_loop(
                 rpc_state.relay_state.set(RelayHealthState::Disconnected);
                 rpc_state.supervision.degrade(
                     "relay",
-                    DegradedCapabilityCode::RelayDisconnected,
+                    DegradedCode::RelayDisconnected,
                     "Reconnecting to Relay after wake or network change.",
                     "sigo daemon logs",
                 );
@@ -419,7 +417,7 @@ async fn run_linked_relay_loop(
                 rpc_state.relay_state.set(RelayHealthState::Disconnected);
                 rpc_state.supervision.degrade(
                     "relay",
-                    DegradedCapabilityCode::RelayDisconnected,
+                    DegradedCode::RelayDisconnected,
                     reason,
                     "sigo daemon logs",
                 );
@@ -1121,7 +1119,7 @@ mod tests {
 
     async fn linked(account: &str) -> (PathBuf, EnvironmentStore, LinkedEnvironmentSnapshot) {
         let dir = PathBuf::from("/tmp").join(format!("sigo-relay-link-{}", uuid::Uuid::new_v4()));
-        sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
+        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
         let store = EnvironmentStore::new(&dir);
         store.load_or_create_environment_id().await.unwrap();
         store

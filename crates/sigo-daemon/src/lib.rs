@@ -22,6 +22,7 @@ mod live_preview;
 mod notifications_wiring;
 mod peer;
 mod peer_environment_wiring;
+mod relay_channel_keys;
 mod relay_link;
 mod relay_responder;
 mod rpc_auth;
@@ -34,6 +35,7 @@ mod snapshot_key_rotation;
 mod source_comparison_rpc;
 mod source_registry;
 mod streams;
+mod supervision;
 #[cfg(test)]
 mod test_support;
 mod workbench;
@@ -111,9 +113,8 @@ mod tests {
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_router::DaemonWiring;
-    use sigo_host_core::{
-        LocalClientError, LocalDaemonClient, SupervisionRegistry, ensure_private_socket_dir,
-    };
+    use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+    use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(

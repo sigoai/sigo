@@ -24,7 +24,7 @@ const DEFAULT_EXEC_TIMEOUT_SECS: u32 = 10;
 impl TerminalStreams {
     pub async fn send_input(&self, req: SendInputRequest) -> SendInputResponse {
         tracing::debug!(
-            payload = %sigo_host_core::RedactedTerminalPayload(req.data.len()),
+            payload = %sigo_types::RedactedTerminalPayload(req.data.len()),
             "forwarding terminal input RPC"
         );
         let rejected = |code: &str| SendInputResponse {

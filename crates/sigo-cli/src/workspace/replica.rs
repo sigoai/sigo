@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest, ListDocumentsRequest,
     ListProjectsRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,

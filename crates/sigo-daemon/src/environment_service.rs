@@ -28,7 +28,8 @@ use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use crate::rpc_server::RestartRequest;
 use crate::streams::TerminalStreamManager;
-use sigo_host_core::{EndedLink, LinkEnd, SupervisionRegistry};
+use sigo_environment_store::{EndedLink, LinkEnd};
+use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{
     AgentProjectionManager, ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals,
 };
@@ -107,7 +108,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     None
                 },
                 degraded: if caller.is_trusted() {
-                    state.supervision.snapshot()
+                    crate::supervision::degraded_snapshot(&state.supervision)
                 } else {
                     Vec::new()
                 },
@@ -160,7 +161,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             service_origin,
             trusted_devices,
             workbench_origin: state.workbench_origin.clone(),
-            degraded: state.supervision.snapshot(),
+            degraded: crate::supervision::degraded_snapshot(&state.supervision),
             activity: Some(*state.activity.borrow() as i32),
         })
     }
@@ -202,7 +203,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             daemon: Some(state.descriptor().await),
             core: Some(core),
             relay: state.relay_state.get() as i32,
-            degraded: state.supervision.snapshot(),
+            degraded: crate::supervision::degraded_snapshot(&state.supervision),
         })
     }
 

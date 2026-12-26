@@ -10,9 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use proptest::prelude::*;
-use sigo_host_core::{
-    ActivationRollbackPorts, HANDOFF_STATE_FILE, UpdateError, rollback_failed_activation,
-};
+use sigo_host_state::HANDOFF_STATE_FILE;
 use sigo_records::records::TerminalGrid;
 use sigo_terminal_streams::{
     HANDOFF_FORMAT_VERSION, HandoffCore, HandoffCredit, HandoffEnvelope, HandoffSizeEvent,
@@ -21,6 +19,7 @@ use sigo_terminal_streams::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::test_support::PropTier;
+use sigo_updater::{ActivationRollbackPorts, UpdateError, rollback_failed_activation};
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = PathBuf::from("/tmp").join(format!(

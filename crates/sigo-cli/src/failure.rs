@@ -4,7 +4,9 @@
 //! [`DomainError`]. [`CliError::from_domain`] then picks the code, message, and next step. The same
 //! failure reads differently in different commands, so the caller names its [`FailureContext`].
 
-use sigo_host_core::{LocalClientError, ServiceError as DaemonServiceError, SocketPermissionError};
+use sigo_daemon_client::LocalClientError;
+use sigo_host_state::SocketPermissionError;
+use sigo_os_service::ServiceError as DaemonServiceError;
 use sigo_platform::keychain::KeychainError;
 use sigo_rpc::{RpcError, StatusCode};
 use sigo_service_client::ServiceError;

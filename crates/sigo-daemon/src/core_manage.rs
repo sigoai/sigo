@@ -13,15 +13,17 @@ use std::os::unix::fs::FileTypeExt;
 
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalListParams;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError, SupervisionRegistry};
+use sigo_environment_store::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_state::DegradedCode;
+use sigo_host_state::SupervisionRegistry;
 use sigo_protocol::environment::v1::{
     CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CoreManagementService,
     CorePowerEventKind, CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
-    DegradedCapabilityCode, GetAccountLinkStatusRequest, GetAccountLinkStatusResponse,
-    GetCoreLogRequest, GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse,
-    GetHostDaemonStatusRequest, GetHostDaemonStatusResponse, GetLocalEnvironmentRequest,
-    GetLocalEnvironmentResponse, LinkAccountRequest, LinkAccountResponse, ReportCorePowerRequest,
-    ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
+    GetAccountLinkStatusRequest, GetAccountLinkStatusResponse, GetCoreLogRequest,
+    GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse, GetHostDaemonStatusRequest,
+    GetHostDaemonStatusResponse, GetLocalEnvironmentRequest, GetLocalEnvironmentResponse,
+    LinkAccountRequest, LinkAccountResponse, ReportCorePowerRequest, ReportCorePowerResponse,
+    SelectCoreRequest, SelectCoreResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
@@ -137,7 +139,10 @@ pub(crate) fn scan_local_core_sockets() -> Vec<PathBuf> {
     }
     #[cfg(target_os = "linux")]
     {
-        let run_user = PathBuf::from(format!("/run/user/{}", sigo_host_core::current_euid()));
+        let run_user = PathBuf::from(format!(
+            "/run/user/{}",
+            sigo_platform::host::effective_user_id()
+        ));
         if !runtime_roots.contains(&run_user) {
             runtime_roots.push(run_user);
         }
@@ -639,7 +644,10 @@ impl CoreManager {
         }
         #[cfg(target_os = "linux")]
         {
-            let run_user = PathBuf::from(format!("/run/user/{}", sigo_host_core::current_euid()));
+            let run_user = PathBuf::from(format!(
+                "/run/user/{}",
+                sigo_platform::host::effective_user_id()
+            ));
             if !runtime_roots.contains(&run_user) {
                 runtime_roots.push(run_user);
             }
@@ -832,7 +840,7 @@ impl CoreManager {
         if source.sockets.is_empty() {
             self.inner.supervision.degrade(
                 "core",
-                DegradedCapabilityCode::CoreUnavailable,
+                DegradedCode::CoreUnavailable,
                 "No herdr-core socket was found.",
                 "hc server start",
             );
@@ -857,7 +865,7 @@ impl CoreManager {
             };
             self.inner.supervision.degrade(
                 "core",
-                DegradedCapabilityCode::CoreUnavailable,
+                DegradedCode::CoreUnavailable,
                 "Could not connect to herdr-core.",
                 recovery,
             );
@@ -1109,7 +1117,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::ensure_private_socket_dir;
 
     fn temp_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -1520,7 +1528,7 @@ mod tests {
                 SessionOptions::default(),
             );
             let local_peer = crate::peer::PeerCredentials {
-                uid: sigo_host_core::current_euid(),
+                uid: sigo_platform::host::effective_user_id(),
                 pid: std::process::id(),
                 start_time_us: 1,
                 is_local_owner: true,

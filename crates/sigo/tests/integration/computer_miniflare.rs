@@ -236,7 +236,7 @@ fn assert_platform_id_absent(state_dir: &Path, doctor: &Value) {
     };
     let platform_id = platform_id.expose_secret().to_ascii_lowercase();
     let mut output = doctor.to_string();
-    let logs = sigo_host_core::daemon_log_path(state_dir);
+    let logs = sigo_logging::daemon_log_path(state_dir);
     for entry in fs::read_dir(logs.parent().unwrap()).unwrap() {
         output.push_str(&fs::read_to_string(entry.unwrap().path()).unwrap());
     }

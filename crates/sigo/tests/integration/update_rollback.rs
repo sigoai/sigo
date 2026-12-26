@@ -12,10 +12,9 @@ use std::time::{Duration, Instant};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use rusqlite::Connection;
-use sigo_host_core::{
-    EnvironmentStore, INTERNAL_MIGRATE_ARGUMENT, LocalDaemonClient, STARTUP_HEALTH_FILE,
-    StartupHealth, read_startup_health, runtime_store_dir,
-};
+use sigo_daemon_client::LocalDaemonClient;
+use sigo_environment_store::EnvironmentStore;
+use sigo_host_state::{STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, runtime_store_dir};
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
@@ -27,6 +26,7 @@ use sigo_release::{
     sign_manifest,
 };
 use sigo_store::read_instance_holder;
+use sigo_updater::INTERNAL_MIGRATE_ARGUMENT;
 use tar::{Builder, EntryType, Header};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -1446,7 +1446,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     write_executable_script(&cutover_broken_dir.join("sigo"), "#!/bin/sh\nexit 23\n");
     let cutover_out = Command::new(sigo_exe())
         .args([
-            sigo_host_core::INTERNAL_CUTOVER_ARGUMENT,
+            sigo_updater::INTERNAL_CUTOVER_ARGUMENT,
             "1.3.0",
             "versions/1.2.0",
         ])

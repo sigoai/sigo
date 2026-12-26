@@ -47,7 +47,7 @@ pub use service::TerminalRpcService;
 pub use tracer::LatencyTracer;
 
 /// `sigo-terminal-streams` owns no SQLite database; it reads the host-owned `environment.sqlite`
-/// only through `sigo-host-core`.
+/// only through `sigo-host-state`.
 pub const fn schema_plan() -> Option<&'static sigo_store::SchemaPlan> {
     None
 }

@@ -48,7 +48,7 @@ mod tests {
     use std::time::Duration;
 
     use sigo_access::DeviceId;
-    use sigo_host_core::SupervisionRegistry;
+    use sigo_host_state::SupervisionRegistry;
     use sigo_protocol::runtime::v1::RuntimeStateSnapshot;
     use sigo_protocol::runtime_state::write_runtime_state;
 

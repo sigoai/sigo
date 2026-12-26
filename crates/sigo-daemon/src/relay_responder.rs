@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use prost::Message as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -18,7 +19,6 @@ use sigo_channel::handshake::{
 };
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions};
-use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_protocol::terminals::v1::{InboxCursor, StreamInboxRequest, inbox_service};
 use sigo_rpc::decode_open_header;
 use sigo_service_client::relay::{
@@ -645,7 +645,7 @@ mod tests {
     use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
     use sigo_access::{AccessPolicy, Config, OfflineAccess};
-    use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
+    use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(

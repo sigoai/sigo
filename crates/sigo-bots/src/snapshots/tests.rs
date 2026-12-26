@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::bots::v1::{
     BotAvatar, CompactBotContextRequest, CreateBotRequest, ImportMigrationRequest,
     StartCleanBotContextRequest,

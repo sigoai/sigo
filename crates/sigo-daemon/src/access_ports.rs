@@ -36,7 +36,7 @@ impl EnvironmentPort for DaemonEnvironmentPort {
 
     fn environment_name(&self) -> BoxFuture<'_, String> {
         Box::pin(async move {
-            sigo_host_core::EnvironmentStore::new(&self.state_dir)
+            sigo_environment_store::EnvironmentStore::new(&self.state_dir)
                 .computer_name()
                 .await
         })
@@ -61,7 +61,7 @@ impl EnvironmentPort for DaemonEnvironmentPort {
 
     fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
         Box::pin(async move {
-            sigo_host_core::EnvironmentStore::new(&self.state_dir)
+            sigo_environment_store::EnvironmentStore::new(&self.state_dir)
                 .read_environment_public_key_b64u()
                 .await
                 .ok()

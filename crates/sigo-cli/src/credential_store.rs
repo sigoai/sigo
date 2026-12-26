@@ -8,8 +8,8 @@
 //! - Windows: platform trait stub.
 
 use sigo_types::id::{AccountId, ReceiptId};
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::{self, OpenOptions};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use sigo_platform::host::effective_user_id;
 pub use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
 use sigo_types::secret::SecretString;
+#[cfg(test)]
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -93,7 +94,7 @@ impl AccountCredentialStore<SystemKeychain> {
     ) -> Result<T, KeychainError> {
         let state_dir = state_dir.to_owned();
         let service_origin = service_origin.to_owned();
-        let worker = sigo_host_core::OwnedWorker::new("sigo-account-credential", 1);
+        let worker = sigo_platform::worker::OwnedWorker::new("sigo-account-credential", 1);
         worker
             .run(move || operation(&Self::open(&state_dir, &service_origin)))
             .await
@@ -308,13 +309,7 @@ fn sha256_hex_parts(parts: &[&[u8]]) -> String {
     for part in parts {
         hasher.update(part);
     }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
+    sigo_types::hex_lower(&hasher.finalize())
 }
 
 fn create_private_dir_all(path: &Path) -> Result<(), KeychainError> {
@@ -400,33 +395,8 @@ fn read_private_file(path: &Path) -> Result<Option<String>, KeychainError> {
 }
 
 fn write_private_file(path: &Path, value: &str) -> Result<(), KeychainError> {
-    let tmp_name = format!(
-        "{}.{}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("cred"),
-        Uuid::new_v4()
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    let write_res = (|| -> Result<(), KeychainError> {
-        let mut file: File = opts
-            .open(&tmp_path)
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        file.write_all(value.as_bytes())
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        file.sync_all()
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        drop(file);
-        fs::rename(&tmp_path, path).map_err(|err| KeychainError::Other(err.to_string()))?;
-        Ok(())
-    })();
-    let _ = remove_if_exists(&tmp_path);
-    write_res
+    sigo_platform::private_file::write_private_file(path, value.as_bytes())
+        .map_err(|err| KeychainError::Other(err.to_string()))
 }
 
 // ---- Completion cache scope helpers (matches `crates/sigo/src/completion.rs` and `apps/cli/src/completion-cache.ts`) ----

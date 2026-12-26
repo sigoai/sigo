@@ -22,7 +22,7 @@ use sigo_conversations::{
     AccessPort, AdapterPaths, CallerContextPort, InboxPort, InputFailure, NativeCallerInput,
     NativeCallerPane, TerminalFacts, TerminalPort,
 };
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_inbox::{AgentContext, CallerPane, InboxService};
 
 use crate::peer::{PeerCredentials, PeerOrigin};
