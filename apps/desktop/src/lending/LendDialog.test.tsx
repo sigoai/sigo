@@ -38,11 +38,10 @@ test("a terminal that cannot be lent says why and leads to the next step", async
   expect(app.shows("id:lend-dialog")).toBe(false);
 });
 
-test("nothing is sent when the computer goes offline while the dialog is open", async () => {
+test("nothing can be lent while the computer is offline", async () => {
   const app = await start();
   await app.press("id:offline");
   await app.press("id:lend");
   await app.waitFor("id:lend-problem");
-  await app.press("id:lend-confirm");
-  expect(app.shows("text:0 sent, 0 different")).toBe(true);
+  expect(app.accessibility("id:lend-confirm")?.disabled).toBe(true);
 });

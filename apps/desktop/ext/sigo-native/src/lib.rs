@@ -118,7 +118,9 @@ pub use crate::layout::{
     PEEK_PANE_ID, PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm,
     UndoToastVm, WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
-pub use crate::lending::{LendableVm, LendingBotVm, TerminalLoanVm};
+pub use crate::lending::{
+    CannotLendReasonVm, LendableVm, LendingBotVm, PermissionModeVm, TerminalLoanVm,
+};
 use crate::live_preview::controller::LivePreviewController;
 pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindowVm};
 use crate::live_preview::port::DesktopPreviewPort;

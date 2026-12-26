@@ -325,7 +325,7 @@ test("an agent is lent and taken back from its menu", () => {
     ["takeBack", lent.entry],
   ]);
 
-  expect(rows(menuOf({ computerOffline: true }).menu)).toContain("Lend to a Bot (Offline) (off)");
+  expect(rows(menuOf({ computerOffline: true }).menu)).toContain("Lend to a Bot (offline) (off)");
   expect(rows(menuOf({ agent: "" }).menu).join()).not.toContain("Lend");
 });
 

@@ -1,4 +1,5 @@
 import {
+  type Lendable,
   type LendDialogView,
   lendDialogView,
   type LendProgress,
@@ -6,7 +7,6 @@ import {
 } from "@sigo/commands/lending";
 import { type Accessor, computed, effect, signal, Text, untracked } from "nsh";
 import {
-  type LendableVm,
   type LendingBotVm,
   type SidebarInboxSliceVm,
   SigoInbox,
@@ -49,7 +49,7 @@ function LendDialog(
   const calls = props.calls ?? SigoInbox;
   const live = entryOf(props.inbox, () => target);
   const offline = computed(() => (live() ?? entry).computerOffline);
-  const lendable = signal<LendableVm | undefined>(undefined);
+  const lendable = signal<Lendable<LendingBotVm> | undefined>(undefined);
   const progress = signal<LendProgress>("checking");
   const chosenBotId = signal<string | undefined>(undefined);
   /** The click that nobody confirmed yet. Sent again, it counts once. */
@@ -63,7 +63,8 @@ function LendDialog(
     progress.set("checking");
     try {
       const answer = await calls.checkLendable(target);
-      lendable.set(answer);
+      const { reason = null, loan = null } = answer;
+      lendable.set({ ...answer, reason, loan });
       progress.set("ready");
     } catch {
       progress.set("unconfirmed");
@@ -151,14 +152,27 @@ function LendDialog(
     };
   });
 
+  const cancelLabel = computed(() => {
+    const main = action();
+    return main && main.tone !== "filled" ? "Cancel" : "Close";
+  });
+  // One object, so that the button is not built again whenever the action changes.
+  const cancel = {
+    testID: "lend-cancel",
+    get label() {
+      return cancelLabel();
+    },
+    onPress: close,
+  };
+
   return (
     <Dialog
       open
       overMain
       size="question"
       closeOnEscape
-      accessibilityLabel={view().title}
-      accessibilityDescription={view().text ?? ""}
+      // It does not follow the title: a new name would build the whole dialog again.
+      accessibilityLabel={`Lend ${entry.title} to a Bot`}
       testID="lend-dialog"
       onOpenChange={({ open }) => {
         if (!open) close();
@@ -170,11 +184,7 @@ function LendDialog(
         description={view().text}
         problem={problem()}
         problemTestID="lend-problem"
-        cancel={{
-          testID: "lend-cancel",
-          label: action() && action()?.tone !== "filled" ? "Cancel" : "Close",
-          onPress: close,
-        }}
+        cancel={cancel}
         action={action()}
         details={() => <LendDetails view={view} onChoose={(botId) => chosenBotId.set(botId)} />}
       />

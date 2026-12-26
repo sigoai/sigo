@@ -1,6 +1,6 @@
 //! Lends the terminal of a running agent to a Bot and takes it back, for `SigoInbox` (ADR-0104).
 
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     CannotLendReason, EnvironmentClientError, LendableInfo, PermissionMode,
@@ -34,45 +34,73 @@ pub struct TerminalLoanVm {
 #[serde(rename_all = "camelCase")]
 pub struct LendableVm {
     /// Why it cannot be lent, or `None` when it can.
-    pub reason: Option<String>,
+    pub reason: Option<CannotLendReasonVm>,
     pub agent_name: String,
     pub machine_name: String,
-    /// `asks`, `mayActWithoutAsking`, `doesNotAsk` or `unknown`.
-    pub permission_mode: String,
+    pub permission_mode: PermissionModeVm,
     pub bots: Vec<LendingBotVm>,
     pub loan: Option<TerminalLoanVm>,
 }
 
-const fn reason_name(reason: CannotLendReason) -> &'static str {
-    match reason {
-        CannotLendReason::NoConversation => "noConversation",
-        CannotLendReason::ConversationUnknown => "conversationUnknown",
-        CannotLendReason::AgentTooNew => "agentTooNew",
-        CannotLendReason::RemoteMachine => "remoteMachine",
-        CannotLendReason::NoBotHere => "noBotHere",
-        CannotLendReason::AlreadyLent => "alreadyLent",
-        CannotLendReason::StartedByBot => "startedByBot",
-        CannotLendReason::NoAgent => "noAgent",
-        CannotLendReason::Other => "other",
+/// Why a terminal cannot be lent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum CannotLendReasonVm {
+    NoConversation,
+    ConversationUnknown,
+    AgentTooNew,
+    RemoteMachine,
+    NoBotHere,
+    AlreadyLent,
+    StartedByBot,
+    NoAgent,
+    Other,
+}
+
+impl From<CannotLendReason> for CannotLendReasonVm {
+    fn from(value: CannotLendReason) -> Self {
+        match value {
+            CannotLendReason::NoConversation => Self::NoConversation,
+            CannotLendReason::ConversationUnknown => Self::ConversationUnknown,
+            CannotLendReason::AgentTooNew => Self::AgentTooNew,
+            CannotLendReason::RemoteMachine => Self::RemoteMachine,
+            CannotLendReason::NoBotHere => Self::NoBotHere,
+            CannotLendReason::AlreadyLent => Self::AlreadyLent,
+            CannotLendReason::StartedByBot => Self::StartedByBot,
+            CannotLendReason::NoAgent => Self::NoAgent,
+            CannotLendReason::Other => Self::Other,
+        }
     }
 }
 
-const fn mode_name(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::Asks => "asks",
-        PermissionMode::MayActWithoutAsking => "mayActWithoutAsking",
-        PermissionMode::DoesNotAsk => "doesNotAsk",
-        PermissionMode::Unknown => "unknown",
+/// Whether an agent asks before it acts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum PermissionModeVm {
+    Asks,
+    MayActWithoutAsking,
+    DoesNotAsk,
+    Unknown,
+}
+
+impl From<PermissionMode> for PermissionModeVm {
+    fn from(value: PermissionMode) -> Self {
+        match value {
+            PermissionMode::Asks => Self::Asks,
+            PermissionMode::MayActWithoutAsking => Self::MayActWithoutAsking,
+            PermissionMode::DoesNotAsk => Self::DoesNotAsk,
+            PermissionMode::Unknown => Self::Unknown,
+        }
     }
 }
 
 impl From<LendableInfo> for LendableVm {
     fn from(info: LendableInfo) -> Self {
         Self {
-            reason: info.reason.map(|reason| reason_name(reason).to_owned()),
+            reason: info.reason.map(Into::into),
             agent_name: info.agent_name,
             machine_name: info.machine_name,
-            permission_mode: mode_name(info.permission_mode).to_owned(),
+            permission_mode: info.permission_mode.into(),
             bots: info
                 .bots
                 .into_iter()
