@@ -222,7 +222,7 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
     assert_eq!(runtime.active_pid(), None);
     assert_eq!(
         supervision.snapshot(),
-        Vec::<sigo_protocol::environment::v1::DegradedCapability>::new()
+        Vec::<sigo_host_state::DegradedCapability>::new()
     );
 
     let _ = fs::remove_dir_all(&state);

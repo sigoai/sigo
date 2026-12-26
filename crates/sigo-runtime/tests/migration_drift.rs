@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_host_state::DegradedCode;
 use sigo_protocol::bots::v1::{
     BotAvatar, BotSnapshotsServiceClient, BotsServiceClient, CreateBotRequest,
     ExportMigrationRequest, GetBotInboxRequest, GetSnapshotKeyRequest, ListBotsRequest,
     StreamBotsRequest,
 };
 use sigo_protocol::connectors::v1::{ConnectorsServiceClient, ListConnectorsRequest};
-use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_protocol::model_access::v1::{GetOverviewRequest, ModelAccessServiceClient};
 use sigo_protocol::routines::v1::{
     CreateRoutineRequest, ListRoutinesRequest, RoutineTriggerInput, RoutinesServiceClient,
@@ -230,10 +230,7 @@ async fn drift_in_one_namespace_fails_only_its_own_service() {
         let degraded = sigo_runtime::degraded_capabilities(&state.0);
         assert_eq!(degraded.len(), 1, "{degraded:?}");
         assert_eq!(degraded[0].module, format!("{drifted}_store"));
-        assert_eq!(
-            degraded[0].code,
-            DegradedCapabilityCode::StoreDegraded as i32
-        );
+        assert_eq!(degraded[0].code, DegradedCode::StoreDegraded);
         assert!(degraded[0].recovery_action.contains("bots.sqlite"));
 
         state.rename(drifted, "from_another_build", &original);

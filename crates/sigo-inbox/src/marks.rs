@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::{OptionalExtension, params};
-use sigo_protocol::environment::v1::DegradedCapabilityCode;
+use sigo_host_state::DegradedCode;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use sigo_types::error::DomainError;
 use sigo_types::sync::MutexExt;
@@ -278,7 +278,7 @@ impl InboxMarksStore {
                 );
                 self.inner.supervision.degrade(
                     INBOX_MARKS_MODULE,
-                    DegradedCapabilityCode::StoreDegraded,
+                    DegradedCode::StoreDegraded,
                     err.to_string(),
                     recovery,
                 );
