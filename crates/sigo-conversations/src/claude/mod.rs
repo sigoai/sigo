@@ -99,7 +99,7 @@ fn find(
             .and_then(|token| claude_status_path(&paths.reports, token)),
     );
     Found::Open(Box::new(Conversation {
-        id: session.id,
+        id: session_id,
         started_at: session.started_at,
         source: Source {
             path,

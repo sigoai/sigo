@@ -98,6 +98,34 @@ fn open_header_and_trailer_wire_framing_round_trip() {
     );
 }
 
+#[test]
+fn domain_kind_projects_to_the_same_status_with_or_without_a_trailer() {
+    use sigo_types::error::{DomainError, ErrorKind};
+
+    for (kind, status) in ErrorKind::ALL.into_iter().zip([
+        StatusCode::Cancelled,
+        StatusCode::InvalidArgument,
+        StatusCode::DeadlineExceeded,
+        StatusCode::NotFound,
+        StatusCode::AlreadyExists,
+        StatusCode::PermissionDenied,
+        StatusCode::Unauthenticated,
+        StatusCode::FailedPrecondition,
+        StatusCode::Conflict,
+        StatusCode::Unimplemented,
+        StatusCode::Internal,
+        StatusCode::Unavailable,
+    ]) {
+        assert_eq!(StatusCode::from(kind), status);
+        let domain = DomainError::new(kind, "example", "Example.").with_detail("key", "value");
+        assert_eq!(
+            Trailer::from(domain),
+            Trailer::error(status, "example", "Example.")
+                .with_details(HashMap::from([("key".into(), "value".into())]))
+        );
+    }
+}
+
 #[tokio::test]
 async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() {
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);

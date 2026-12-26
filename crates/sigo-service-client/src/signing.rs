@@ -66,13 +66,13 @@ impl EnvironmentSigner {
     pub fn generate() -> ServiceResult<Self> {
         let rng = SystemRandom::new();
         let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
-            .map_err(|_| ServiceError::Crypto("failed to generate P-256 keypair".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("failed to generate P-256 keypair", err))?;
         Self::from_pkcs8(doc.as_ref())
     }
 
     pub fn from_pkcs8(pkcs8_der: &[u8]) -> ServiceResult<Self> {
         let key_pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8_der)
-            .map_err(|_| ServiceError::Crypto("invalid P-256 PKCS#8 private key".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("invalid P-256 PKCS#8 private key", err))?;
         let public_bytes = key_pair.public_key().as_ref();
         if public_bytes.len() != 65 || public_bytes.first() != Some(&0x04) {
             return Err(ServiceError::Crypto(
@@ -107,11 +107,10 @@ impl EnvironmentSigner {
         let sig = self
             .key_pair
             .sign(&self.rng, message)
-            .map_err(|_| ServiceError::Crypto("ECDSA signing failed".to_owned()))?;
-        let mut raw: [u8; 64] = sig
-            .as_ref()
-            .try_into()
-            .map_err(|_| ServiceError::Crypto("unexpected ECDSA signature length".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("ECDSA signing failed", err))?;
+        let mut raw: [u8; 64] = sig.as_ref().try_into().map_err(|err| {
+            ServiceError::crypto_failure("unexpected ECDSA signature length", err)
+        })?;
         normalize_p256_low_s(&mut raw);
         Ok(raw)
     }
@@ -253,7 +252,7 @@ pub fn random_token_b64u() -> Result<String, ServiceError> {
     let rng = SystemRandom::new();
     let mut buf = [0u8; 32];
     rng.fill(&mut buf)
-        .map_err(|_| ServiceError::Crypto("CSPRNG failure".to_owned()))?;
+        .map_err(|err| ServiceError::crypto_failure("CSPRNG failure", err))?;
     Ok(URL_SAFE_NO_PAD.encode(buf))
 }
 

@@ -60,3 +60,32 @@ impl RuntimeSupervisorConfig {
         }
     }
 }
+/// Environment override for the deterministic Drain deadline in milliseconds (default 3000).
+const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
+
+/// Environment override for the SIGTERM grace window in milliseconds (default 2000).
+const ENV_RUNTIME_SIGTERM_GRACE_MS: &str = "SIGO_RUNTIME_SIGTERM_GRACE_MS";
+
+const DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS: u64 = 3_000;
+const DEFAULT_RUNTIME_SIGTERM_GRACE_MS: u64 = 2_000;
+
+fn env_millis(name: &str, default_ms: u64) -> Duration {
+    let millis = std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|&value| value > 0)
+        .unwrap_or(default_ms)
+        .min(60_000);
+    Duration::from_millis(millis)
+}
+
+pub fn drain_timeout() -> Duration {
+    env_millis(ENV_RUNTIME_DRAIN_MS, DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS)
+}
+
+pub fn sigterm_grace() -> Duration {
+    env_millis(
+        ENV_RUNTIME_SIGTERM_GRACE_MS,
+        DEFAULT_RUNTIME_SIGTERM_GRACE_MS,
+    )
+}

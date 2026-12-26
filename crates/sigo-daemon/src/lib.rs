@@ -74,7 +74,7 @@ pub fn supervised_modules() -> Vec<&'static str> {
 pub use core_probe::CoreConfig;
 pub use daemon::{
     DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
-    RestartError, RunningDaemon, start_daemon, start_daemon_speaking,
+    RestartError, RestartReceipt, RunningDaemon, start_daemon, start_daemon_speaking,
 };
 pub use drain::{DrainConfig, DrainDeadline};
 pub use foreground::{

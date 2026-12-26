@@ -48,19 +48,25 @@ pub enum PushError {
     #[error("Invalid Expo Push origin.")]
     InvalidExpoOrigin,
 
+    #[error("Invalid Expo Push origin.")]
+    ExpoOriginParse(#[source] url::ParseError),
+
     #[error("Invalid push gateway origin.")]
     InvalidGatewayOrigin,
 
-    #[error(transparent)]
+    #[error("Invalid push gateway origin.")]
+    GatewayOriginParse(#[source] url::ParseError),
+
+    #[error("{0}")]
     InvalidUrl(#[from] url::ParseError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Http(#[from] reqwest::Error),
 
     #[error("Expo Push request failed ({0})")]
     ExpoStatus(reqwest::StatusCode),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Signing(#[from] ServiceError),
 }
 
@@ -68,9 +74,11 @@ impl IntoDomainError for PushError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match self {
             Self::Signing(err) => return err.into_domain_error(),
-            Self::InvalidExpoOrigin | Self::InvalidGatewayOrigin | Self::InvalidUrl(_) => {
-                (ErrorKind::InvalidArgument, codes::PUSH_ORIGIN_INVALID)
-            }
+            Self::InvalidExpoOrigin
+            | Self::ExpoOriginParse(_)
+            | Self::InvalidGatewayOrigin
+            | Self::GatewayOriginParse(_)
+            | Self::InvalidUrl(_) => (ErrorKind::InvalidArgument, codes::PUSH_ORIGIN_INVALID),
             Self::Http(_) | Self::ExpoStatus(_) => {
                 (ErrorKind::Unavailable, codes::PUSH_PROVIDER_UNAVAILABLE)
             }
@@ -93,14 +101,14 @@ pub enum GatewayHttpReply {
 
 /// Validates an Expo Push origin: accepts only `https://exp.host` or `http://127.0.0.1[:port]`.
 pub fn validate_expo_origin(raw: &str) -> Result<Url, PushError> {
-    let url = Url::parse(raw).map_err(|_| PushError::InvalidExpoOrigin)?;
+    let url = Url::parse(raw).map_err(PushError::ExpoOriginParse)?;
     let origin = url.origin().ascii_serialization();
     let is_official = origin == DEFAULT_EXPO_ORIGIN;
     let is_loopback = url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
     if (!is_official && !is_loopback) || !url.username().is_empty() || url.password().is_some() {
         return Err(PushError::InvalidExpoOrigin);
     }
-    Url::parse(&origin).map_err(|_| PushError::InvalidExpoOrigin)
+    Url::parse(&origin).map_err(PushError::ExpoOriginParse)
 }
 
 /// Validates a gateway origin attached to a push credential: exact `https://...` or
@@ -109,7 +117,7 @@ pub fn validate_gateway_origin(raw: &str) -> Result<Url, PushError> {
     if raw.len() > 256 {
         return Err(PushError::InvalidGatewayOrigin);
     }
-    let url = Url::parse(raw).map_err(|_| PushError::InvalidGatewayOrigin)?;
+    let url = Url::parse(raw).map_err(PushError::GatewayOriginParse)?;
     let origin = url.origin().ascii_serialization();
     let allowed =
         url.scheme() == "https" || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));

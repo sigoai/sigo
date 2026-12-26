@@ -372,7 +372,7 @@ impl TerminalPort for FakeTerminal {
 #[derive(Default)]
 pub(crate) struct FakeAccess {
     trusted: Mutex<HashSet<DeviceId>>,
-    subscribers: Mutex<Vec<mpsc::UnboundedSender<AccessEvent>>>,
+    subscribers: Mutex<Vec<mpsc::Sender<AccessEvent>>>,
 }
 
 impl FakeAccess {
@@ -387,7 +387,10 @@ impl FakeAccess {
     pub(crate) fn revoke(&self, device: &DeviceId) {
         self.trusted.lock_unpoisoned().remove(device);
         let mut subscribers = self.subscribers.lock_unpoisoned();
-        subscribers.retain(|tx| tx.send(AccessEvent::DeviceRevoked(device.clone())).is_ok());
+        subscribers.retain(|tx| {
+            tx.try_send(AccessEvent::DeviceRevoked(device.clone()))
+                .is_ok()
+        });
     }
 
     pub(crate) fn trusted_ids(&self) -> Vec<DeviceId> {
@@ -408,8 +411,8 @@ impl DeviceAccessPort for FakeAccess {
         ))
     }
 
-    fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    fn subscribe_access_events(&self) -> mpsc::Receiver<AccessEvent> {
+        let (tx, rx) = mpsc::channel(64);
         self.subscribers.lock_unpoisoned().push(tx);
         rx
     }

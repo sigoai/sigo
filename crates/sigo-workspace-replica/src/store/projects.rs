@@ -227,7 +227,7 @@ pub(super) fn read_projected_project_rows(
         let mtype = entry.mutation.mutation_type.as_str();
         if mtype == CREATE_TASK_MUTATION || mtype == UPDATE_TASK_MUTATION {
             if statuses.is_none() {
-                statuses = Some(read_task_statuses(conn, scope_id, &workspace_id)?);
+                statuses = Some(read_task_statuses(conn, scope_id, workspace_id)?);
             }
             let status_list = statuses.as_deref().unwrap_or(&[]);
             let Some(tid) = entry

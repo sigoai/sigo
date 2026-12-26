@@ -242,7 +242,7 @@ impl ServiceClient {
         response
             .json::<CloudEnvironmentStatus>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     /// Zero-wake read of the signed-in account's daily Cloud runtime quota and environments
@@ -262,7 +262,7 @@ impl ServiceClient {
         response
             .json::<CloudUsageSummary>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     /// Requests wake-up for a Hibernated Cloud environment (`POST /v1/cloud/environments/:id/wake`).
@@ -304,7 +304,7 @@ impl ServiceClient {
         let parsed = response
             .json::<CloudEnvironmentStatus>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(CloudWakeOutcome::Awake(parsed))
     }
 
@@ -315,8 +315,10 @@ impl ServiceClient {
         environment_id: &EnvironmentId,
         request: &CloudHeartbeatRequest,
     ) -> ServiceResult<CloudHeartbeatResponse> {
-        let body = serde_json::to_vec(request)
-            .map_err(|err| ServiceError::Protocol(format!("encode heartbeat failed: {err}")))?;
+        let body = serde_json::to_vec(request).map_err(|err| ServiceError::ProtocolJson {
+            context: "encode heartbeat failed: ",
+            source: err,
+        })?;
         let path = cloud_environment_heartbeat_path(environment_id);
         let response = self
             .signed_environment_request(signer, Method::POST, &path, body)
@@ -344,8 +346,10 @@ impl ServiceClient {
         environment_id: &EnvironmentId,
         request: &CloudHibernateRequest,
     ) -> ServiceResult<Option<CloudEnvironmentStatus>> {
-        let body = serde_json::to_vec(request)
-            .map_err(|err| ServiceError::Protocol(format!("encode hibernate failed: {err}")))?;
+        let body = serde_json::to_vec(request).map_err(|err| ServiceError::ProtocolJson {
+            context: "encode hibernate failed: ",
+            source: err,
+        })?;
         let path = cloud_environment_hibernate_path(environment_id);
         let response = self
             .signed_environment_request(signer, Method::POST, &path, body)
@@ -369,8 +373,9 @@ impl RuntimeRelayClient<'_> {
         operation: RelayOperation,
         payload: &T,
     ) -> ServiceResult<bool> {
-        let body = serde_json::to_vec(payload).map_err(|err| {
-            ServiceError::Protocol(format!("encode snapshot upload failed: {err}"))
+        let body = serde_json::to_vec(payload).map_err(|err| ServiceError::ProtocolJson {
+            context: "encode snapshot upload failed: ",
+            source: err,
         })?;
         let response = self.send(operation, body).await?;
         let status = response.status().as_u16();
@@ -624,14 +629,7 @@ mod tests {
             token_hash: "hash".into(),
         };
         assert!(client.register_webhook_route(&route).await.unwrap());
-        assert!(
-            client
-                .list_pending_webhooks()
-                .await
-                .unwrap()
-                .deliveries
-                .is_empty()
-        );
+        assert_eq!(client.list_pending_webhooks().await.unwrap().deliveries, []);
         assert!(
             client
                 .ack_webhook_delivery(&"delivery-1".parse().unwrap())

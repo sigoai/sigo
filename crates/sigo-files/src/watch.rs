@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::model::{RootKind, WatchEventKind, WatchFileChange};
 use sigo_platform::fs_watch::{FsChange, FsEvent, FsWatch, FsWatcherBackend, WatchScope};
-use sigo_protocol::files::v1::{FilesRootKind, FilesWatchEventKind, FilesWatchFileChange};
 use sigo_types::sync::MutexExt;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::error::FilesError;
@@ -45,7 +45,7 @@ pub struct WatchNotification {
     pub root_path: PathBuf,
     pub seq: u64,
     pub dirs: Vec<String>,
-    pub files: Vec<FilesWatchFileChange>,
+    pub files: Vec<WatchFileChange>,
     pub git_meta_changed: bool,
     pub changes_changed: bool,
     /// `Some(Some(b))` = branch changed to `b`, `Some(None)` = detached HEAD, `None` = unchanged.
@@ -96,26 +96,22 @@ pub(crate) fn is_inside_ignored_dir(rel_path: &str, ignored_dirs: &HashSet<Strin
     false
 }
 
-fn event_kind(change: FsChange) -> FilesWatchEventKind {
+fn event_kind(change: FsChange) -> WatchEventKind {
     match change {
-        FsChange::Create => FilesWatchEventKind::Create,
-        FsChange::Update => FilesWatchEventKind::Update,
-        FsChange::Delete => FilesWatchEventKind::Delete,
+        FsChange::Create => WatchEventKind::Create,
+        FsChange::Update => WatchEventKind::Update,
+        FsChange::Delete => WatchEventKind::Delete,
     }
 }
 
 /// Merges two consecutive watch event kinds for the same file within a coalescing window.
 pub(crate) fn merge_event_kind(
-    previous: Option<FilesWatchEventKind>,
-    next: FilesWatchEventKind,
-) -> FilesWatchEventKind {
+    previous: Option<WatchEventKind>,
+    next: WatchEventKind,
+) -> WatchEventKind {
     match (previous, next) {
-        (Some(FilesWatchEventKind::Create), FilesWatchEventKind::Update) => {
-            FilesWatchEventKind::Create
-        }
-        (Some(FilesWatchEventKind::Delete), FilesWatchEventKind::Create) => {
-            FilesWatchEventKind::Update
-        }
+        (Some(WatchEventKind::Create), WatchEventKind::Update) => WatchEventKind::Create,
+        (Some(WatchEventKind::Delete), WatchEventKind::Create) => WatchEventKind::Update,
         (_, n) => n,
     }
 }
@@ -208,8 +204,60 @@ fn watch_scope(root_path: &Path, is_git: bool, ignored_dirs: &HashSet<String>) -
 type PassiveListener = Arc<dyn Fn(&WatchNotification) + Send + Sync>;
 type ReleaseListener = Arc<dyn Fn(&Path) + Send + Sync>;
 
+// One pending event per subscriber. A second event before delivery invalidates the tree:
+// clients rescan once and still receive the latest branch update, including detached HEAD.
+#[derive(Clone)]
+pub(crate) struct WatchSender {
+    pending: Arc<Mutex<Option<WatchNotification>>>,
+    wake: watch::Sender<()>,
+}
+
+pub(crate) struct WatchReceiver {
+    pending: Arc<Mutex<Option<WatchNotification>>>,
+    wake: watch::Receiver<()>,
+}
+
+pub(crate) fn watch_channel() -> (WatchSender, WatchReceiver) {
+    let pending = Arc::new(Mutex::new(None));
+    let (tx, rx) = watch::channel(());
+    (
+        WatchSender {
+            pending: Arc::clone(&pending),
+            wake: tx,
+        },
+        WatchReceiver { pending, wake: rx },
+    )
+}
+
+impl WatchSender {
+    pub(crate) fn send(&self, mut notice: WatchNotification) {
+        let mut pending = self.pending.lock_unpoisoned();
+        if let Some(previous) = pending.take() {
+            notice.overflow = true;
+            notice.changes_changed = true;
+            notice.git_meta_changed |= previous.git_meta_changed;
+            notice.branch = notice.branch.or(previous.branch);
+            notice.files.clear();
+            notice.dirs.clear();
+        }
+        *pending = Some(notice);
+        self.wake.send_replace(());
+    }
+}
+
+impl WatchReceiver {
+    pub(crate) async fn recv(&mut self) -> Option<WatchNotification> {
+        loop {
+            self.wake.changed().await.ok()?;
+            if let Some(notice) = self.pending.lock_unpoisoned().take() {
+                return Some(notice);
+            }
+        }
+    }
+}
+
 struct ActiveRootWatch {
-    listeners: HashMap<u64, mpsc::UnboundedSender<WatchNotification>>,
+    listeners: HashMap<u64, WatchSender>,
     stop_tx: Option<oneshot::Sender<()>>,
 }
 
@@ -233,7 +281,7 @@ pub struct LocalFilesWatcher {
 pub struct LocalWatchSubscription {
     root_path: PathBuf,
     listener_id: u64,
-    rx: mpsc::UnboundedReceiver<WatchNotification>,
+    rx: WatchReceiver,
     inner: Arc<WatcherInner>,
 }
 
@@ -343,7 +391,7 @@ impl LocalFilesWatcher {
             return Err(FilesError::cancelled());
         }
         let listener_id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = watch_channel();
 
         // Fast path: attach to an already active OS watcher for this canonical root.
         {
@@ -360,7 +408,7 @@ impl LocalFilesWatcher {
         }
 
         // First subscriber for this root: resolve ignored directories before starting OS watcher.
-        let is_git = resolved.kind == FilesRootKind::Git;
+        let is_git = resolved.kind == RootKind::Git;
         let ignored_vec = if is_git {
             resolve_ignored_directories(&resolved.root_path, cancel).await?
         } else {
@@ -385,16 +433,20 @@ impl LocalFilesWatcher {
             }
         }
 
-        let (raw_tx, raw_rx) = mpsc::unbounded_channel();
+        // The OS callback must return immediately. A single overflow permit
+        // forces a rescan even if the consumer drains the queue before the wakeup.
+        let (raw_tx, raw_rx) = mpsc::channel(512);
+        let dropped = Arc::new(Notify::new());
+        let overflow = Arc::clone(&dropped);
         let scope = watch_scope(&resolved.root_path, is_git, &ignored_dirs);
         let sink = Arc::new(move |event| {
-            let _ = raw_tx.send(event);
+            if let Err(mpsc::error::TrySendError::Full(_)) = raw_tx.try_send(event) {
+                overflow.notify_one();
+            }
         });
-        let os_handle = self
-            .inner
-            .backend
-            .watch(&scope, sink)
-            .map_err(|err| FilesError::unavailable(format!("Could not watch files: {err}")))?;
+        let os_handle = self.inner.backend.watch(&scope, sink).map_err(|err| {
+            FilesError::unavailable(format!("Could not watch files: {err}")).with_source(err)
+        })?;
         let (stop_tx, stop_rx) = oneshot::channel();
 
         {
@@ -432,6 +484,7 @@ impl LocalFilesWatcher {
                 ignored_dirs,
                 os_handle,
                 raw_rx,
+                dropped,
                 stop_rx,
             )
             .await;
@@ -457,13 +510,14 @@ async fn run_coalescer_loop(
     is_git: bool,
     ignored_dirs: HashSet<String>,
     os_handle: FsWatch,
-    mut raw_rx: mpsc::UnboundedReceiver<FsEvent>,
+    mut raw_rx: mpsc::Receiver<FsEvent>,
+    dropped: Arc<Notify>,
     mut stop_rx: oneshot::Receiver<()>,
 ) {
     let _keep_alive = os_handle;
     let mut seq = 0u64;
     let mut pending_dirs: BTreeSet<String> = BTreeSet::new();
-    let mut pending_files: BTreeMap<String, FilesWatchEventKind> = BTreeMap::new();
+    let mut pending_files: BTreeMap<String, WatchEventKind> = BTreeMap::new();
     let mut pending_git_meta = false;
     let mut pending_head_changed = false;
     let mut pending_overflow = false;
@@ -483,11 +537,11 @@ async fn run_coalescer_loop(
             }, if has_pending => {
                 flush_deadline = None;
                 let dirs: Vec<String> = pending_dirs.iter().cloned().collect();
-                let files: Vec<FilesWatchFileChange> = pending_files
+                let files: Vec<WatchFileChange> = pending_files
                     .iter()
-                    .map(|(path, kind)| FilesWatchFileChange {
+                    .map(|(path, kind)| WatchFileChange {
                         path: path.clone(),
-                        kind: *kind as i32,
+                        kind: *kind,
                     })
                     .collect();
                 let git_meta_changed = pending_git_meta;
@@ -530,6 +584,13 @@ async fn run_coalescer_loop(
                 };
                 emit_notification(&inner, &root_path, &notification);
             }
+            () = dropped.notified() => {
+                pending_overflow = true;
+                pending_head_changed |= is_git;
+                if flush_deadline.is_none() {
+                    flush_deadline = Some(crate::numeric::instant_in(Duration::from_millis(FILES_WATCH_COALESCE_MS)));
+                }
+            }
             maybe_raw = raw_rx.recv() => {
                 let Some(raw) = maybe_raw else { break };
                 let dirty = ingest_raw_event(
@@ -560,7 +621,7 @@ fn ingest_raw_event(
     ignored_dirs: &HashSet<String>,
     raw: &FsEvent,
     pending_dirs: &mut BTreeSet<String>,
-    pending_files: &mut BTreeMap<String, FilesWatchEventKind>,
+    pending_files: &mut BTreeMap<String, WatchEventKind>,
     pending_git_meta: &mut bool,
     pending_head_changed: &mut bool,
     pending_overflow: &mut bool,
@@ -613,7 +674,7 @@ fn ingest_raw_event(
 }
 
 fn emit_notification(inner: &WatcherInner, root_path: &Path, notification: &WatchNotification) {
-    let senders: Vec<mpsc::UnboundedSender<WatchNotification>> = {
+    let senders: Vec<WatchSender> = {
         let roots = inner.roots.lock_unpoisoned();
         roots
             .get(root_path)
@@ -621,7 +682,7 @@ fn emit_notification(inner: &WatcherInner, root_path: &Path, notification: &Watc
             .unwrap_or_default()
     };
     for tx in senders {
-        let _ = tx.send(notification.clone());
+        tx.send(notification.clone());
     }
     let passive: Vec<PassiveListener> = inner
         .passive_listeners
@@ -656,25 +717,16 @@ mod tests {
         assert_eq!(classify_git_path(".git/index.lock"), GitPathClass::Ignore);
 
         assert_eq!(
-            merge_event_kind(
-                Some(FilesWatchEventKind::Create),
-                FilesWatchEventKind::Update
-            ),
-            FilesWatchEventKind::Create
+            merge_event_kind(Some(WatchEventKind::Create), WatchEventKind::Update),
+            WatchEventKind::Create
         );
         assert_eq!(
-            merge_event_kind(
-                Some(FilesWatchEventKind::Delete),
-                FilesWatchEventKind::Create
-            ),
-            FilesWatchEventKind::Update
+            merge_event_kind(Some(WatchEventKind::Delete), WatchEventKind::Create),
+            WatchEventKind::Update
         );
         assert_eq!(
-            merge_event_kind(
-                Some(FilesWatchEventKind::Create),
-                FilesWatchEventKind::Delete
-            ),
-            FilesWatchEventKind::Delete
+            merge_event_kind(Some(WatchEventKind::Create), WatchEventKind::Delete),
+            WatchEventKind::Delete
         );
         assert_eq!(parent_relative_dir("README.md"), "");
         assert_eq!(parent_relative_dir("apps/web/src/index.ts"), "apps/web/src");
@@ -686,7 +738,7 @@ mod tests {
         let resolved = ResolvedLocalRoot {
             root_path: root.clone(),
             name: "ut".to_owned(),
-            kind: FilesRootKind::Directory,
+            kind: RootKind::Directory,
             branch: None,
         };
         let backend = FakeFsWatcher::default();
@@ -703,7 +755,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(event.overflow && event.changes_changed);
-        assert_eq!(event.files, Vec::<FilesWatchFileChange>::new());
+        assert_eq!(event.files, Vec::<WatchFileChange>::new());
 
         drop(sub);
         let released = async {
@@ -714,6 +766,60 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), released)
             .await
             .expect("the last client releases the OS watcher");
+    }
+
+    #[tokio::test]
+    async fn lagging_watch_rescans_and_receives_later_changes() {
+        let root = PathBuf::from("/fake-root");
+        let resolved = ResolvedLocalRoot {
+            root_path: root.clone(),
+            name: "ut".to_owned(),
+            kind: RootKind::Directory,
+            branch: None,
+        };
+        let backend = FakeFsWatcher::default();
+        let watcher = LocalFilesWatcher::with_backend(backend.clone(), TaskTracker::new());
+        let (_tx, mut cancel) = watch::channel(false);
+        let mut lagging = watcher
+            .watch("h1".parse().unwrap(), &resolved, &mut cancel)
+            .await
+            .unwrap();
+        let mut current = watcher
+            .watch("h1".parse().unwrap(), &resolved, &mut cancel)
+            .await
+            .unwrap();
+
+        for path in ["first", "second"] {
+            assert!(backend.emit(
+                &root,
+                FsEvent::Changed {
+                    path: root.join(path),
+                    change: FsChange::Create,
+                }
+            ));
+            let event = tokio::time::timeout(Duration::from_secs(5), current.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(event.files[0].path, path);
+        }
+        let event = lagging.recv().await.unwrap();
+        assert!(event.overflow && event.changes_changed);
+        assert_eq!(event.files, Vec::<WatchFileChange>::new());
+
+        assert!(backend.emit(
+            &root,
+            FsEvent::Changed {
+                path: root.join("third"),
+                change: FsChange::Create,
+            }
+        ));
+        let next = tokio::time::timeout(Duration::from_secs(5), lagging.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!next.overflow);
+        assert_eq!(next.files[0].path, "third");
     }
 
     #[test]
@@ -736,7 +842,7 @@ mod tests {
         let resolved = ResolvedLocalRoot {
             root_path: root.clone(),
             name: "ut".to_owned(),
-            kind: FilesRootKind::Directory,
+            kind: RootKind::Directory,
             branch: None,
         };
 

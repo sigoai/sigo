@@ -19,8 +19,8 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::daemon::RestartReceipt;
 use sigo_access::{AccessManager, SessionCaller};
-use sigo_protocol::environment::v1::PrepareRestartResponse;
 
 use crate::daemon::RestartError;
 #[cfg(unix)]
@@ -37,7 +37,7 @@ use sigo_inbox::InboxService;
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub(crate) struct RestartRequest {
     pub next_executable: Option<String>,
-    pub reply: oneshot::Sender<Result<PrepareRestartResponse, RestartError>>,
+    pub reply: oneshot::Sender<Result<RestartReceipt, RestartError>>,
 }
 
 /// Narrow host-owned runtime context shared by the transport layers, supervisor, and

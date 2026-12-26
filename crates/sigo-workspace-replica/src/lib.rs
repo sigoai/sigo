@@ -17,9 +17,9 @@ mod optimistic;
 mod project_validation;
 mod projects;
 mod proto;
+mod rpc;
 mod schema;
 mod sender;
-mod service;
 mod short_id;
 pub use short_id::{DocumentShortId, ProjectShortId};
 mod sort_key;
@@ -75,7 +75,7 @@ pub use proto::{
     status_to_proto, task_from_proto, task_to_proto, workspace_from_proto, workspace_role_from_str,
     workspace_role_to_str, workspace_to_proto,
 };
-pub use service::WorkspaceReplicaRpc;
+pub use rpc::WorkspaceReplicaRpc;
 pub use sort_key::{
     DocumentLinkLookup, MoveTaskPositionInput, SortKeyBoundsError, TaskMovePatch, TaskSibling,
     compare_task_positions, create_document_id, create_document_id_at, document_link_reference,

@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use sigo_access::SessionCaller;
 use sigo_explainer_capture::{CaptureError, capture_public};
-use sigo_protocol::environment::v1::EnvironmentExplainerReady;
 use sigo_service_client::explainers::ExplainerPublication;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
 use sigo_types::time::{Clock, SystemClock};
+use sigo_workbench::EnvironmentExplainerReady;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use tokio::sync::{Mutex, Notify, watch};
@@ -387,11 +387,11 @@ fn ready_event(
 ) -> Option<EnvironmentExplainerReady> {
     let terminal = input.origin.as_ref()?.terminal.as_ref()?;
     Some(EnvironmentExplainerReady {
-        explainer_id: receipt.id.to_string(),
+        explainer_id: receipt.id.clone(),
         version: receipt.version,
         title: input.title.clone(),
-        core_id: terminal.core_id.to_string(),
-        terminal_id: terminal.address.to_string(),
+        core_id: terminal.core_id.clone(),
+        terminal_id: terminal.address.clone(),
         published_at_ms,
         has_thumbnail: receipt.thumbnail.map(|held| held != 0),
     })
@@ -603,13 +603,13 @@ mod tests {
         let ready = fixture.ready();
         assert_eq!(ready.len(), 1);
         assert_eq!(
-            ready[0].explainer_id,
+            ready[0].explainer_id.as_str(),
             "0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10"
         );
         assert_eq!(ready[0].version, 2);
         assert_eq!(ready[0].title, "Retry policy");
-        assert_eq!(ready[0].core_id, "core-1");
-        assert_eq!(ready[0].terminal_id, "term-7");
+        assert_eq!(ready[0].core_id.as_str(), "core-1");
+        assert_eq!(ready[0].terminal_id.as_str(), "term-7");
         assert_eq!(ready[0].has_thumbnail, Some(true));
         assert!(ready[0].published_at_ms > 0);
         fixture.stop().await;

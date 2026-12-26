@@ -8,7 +8,7 @@ use std::sync::{Arc, RwLock};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError, ErrorKind};
+use sigo_environment_client::{ChannelError, EnvironmentClientError, ErrorKind};
 use sigo_types::error::codes;
 use thiserror::Error;
 use tokio::sync::watch;
@@ -95,17 +95,17 @@ impl ShellError {
             }
             EnvironmentClientError::Channel(
                 ChannelError::DeviceRevoked | ChannelError::PermissionDenied(_),
-            )
-            | EnvironmentClientError::Call(CallError {
-                kind: ErrorKind::PermissionDenied,
-                domain_code: None,
-                ..
-            }) => String::from("The computer does not let this device do that."),
+            ) => String::from("The computer does not let this device do that."),
+            EnvironmentClientError::Call(call)
+                if call.domain.kind == ErrorKind::PermissionDenied && call.domain_code().is_none() =>
+            {
+                String::from("The computer does not let this device do that.")
+            }
             EnvironmentClientError::Call(call) if !call.is_unanswered() => match call.code() {
                 code @ (codes::CONTROL_DENIED | codes::CORE_UNAVAILABLE) => {
-                    refusal(computer, code, &call.message)
+                    refusal(computer, code, &call.domain.message)
                 }
-                _ => call.message,
+                _ => call.domain.message,
             },
             _ => String::from("The computer did not answer. Try again."),
         })

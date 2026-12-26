@@ -512,7 +512,7 @@ fn map_env_owner_error(
                 BridgeSensitiveErrorCode::InvalidRequest => 400,
                 _ => 500,
             };
-            owner_error(request_id, mapped, call.message, status)
+            owner_error(request_id, mapped, call.domain.message, status)
         }
         other => owner_error(
             request_id,

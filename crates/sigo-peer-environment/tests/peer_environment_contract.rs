@@ -15,9 +15,12 @@ use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_environment_store::EnvironmentStore;
 use sigo_peer_environment::{
+    AgentEvent, AgentEventKind, AgentEventSink, AgentList, AgentReply, AgentStopped,
     ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort,
-    ApprovalResponse, Config, LinkedEnvironment, LocalStreamBridgePort, PeerEnvironmentPool,
-    PeerEnvironmentRpc, PeerEnvironmentTargetRpc, PeerIdentityPort,
+    ApprovalResponse, Config, EnvironmentCatalog, ExecProgram, InputSent, LinkedEnvironment,
+    LocalStreamBridgePort, PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc,
+    PeerIdentityPort, ProgramOutput, ReadScreen, RemoteResult, ReplyAgent, SendInput, StopAgent,
+    WaitAgent,
 };
 use sigo_protocol::environment::v1::{
     ApplyRemoteUpdateRequest, ConnectPeerEnvironmentRequest, ExecRemoteTerminalProgramRequest,
@@ -25,13 +28,9 @@ use sigo_protocol::environment::v1::{
     PeerEnvironmentServiceClient, PeerEnvironmentTarget, PeerEnvironmentTargetServiceClient,
     ReplyRemoteAgentRequest, ReplyTargetAgentRequest, SendRemoteTerminalInputRequest,
     SendTargetTerminalInputRequest, StopRemoteAgentRequest, StopTargetAgentRequest,
-    UpdatePeerEnvironmentRequest, WaitTargetAgentResponse,
+    UpdatePeerEnvironmentRequest,
 };
-use sigo_protocol::terminals::v1::{
-    AgentRequest, ExecProgramRequest, ListAgentsResponse, ReadScreenRequest, ReadScreenResponse,
-    ReplyAgentRequest, ReplyAgentResponse, SendInputRequest, SendInputResponse, StopAgentRequest,
-    StopAgentResponse, WaitAgentEventKind, WaitAgentRequest,
-};
+use sigo_protocol::terminals::v1::{AgentRequest, WaitAgentEventKind};
 use sigo_protocol::{METHOD_PEER_ENVIRONMENT_ATTACH, SUPPORTED_PROTOCOL_VERSIONS};
 use sigo_rpc::{
     AuthPolicy, LocalOwnerCall, OpenHeader, RpcAuthorizer, RpcCallOptions, RpcCapability,
@@ -306,15 +305,7 @@ impl ApprovalGatePort for RecordingApprovalGate {
         *self.observed.lock().unwrap() = Some((caller_identity.pid, facts));
         Box::pin(async {
             Ok(ApprovalResponse::ReplyRemoteAgent(Box::new(
-                sigo_protocol::environment::v1::ReplyRemoteAgentResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    status: String::new(),
-                    agent: None,
-                    agent_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: "approval_test".to_owned(),
-                },
+                RemoteResult::Error("approval_test".into()),
             )))
         })
     }
@@ -336,11 +327,11 @@ impl FakeBridge {
 }
 
 impl LocalStreamBridgePort for FakeBridge {
-    fn get_catalog(&self) -> BoxFuture<'static, sigo_protocol::terminals::v1::EnvironmentCatalog> {
+    fn get_catalog(&self) -> BoxFuture<'static, EnvironmentCatalog> {
         self.note("catalog");
         Box::pin(async {
-            sigo_protocol::terminals::v1::EnvironmentCatalog {
-                environment_id: "env-local".to_owned(),
+            EnvironmentCatalog {
+                environment_id: "env-local".parse().unwrap(),
                 name: "Local".to_owned(),
                 targets: Vec::new(),
             }
@@ -349,20 +340,16 @@ impl LocalStreamBridgePort for FakeBridge {
 
     fn read_screen(
         &self,
-        request: ReadScreenRequest,
-    ) -> BoxFuture<'static, Result<ReadScreenResponse, Trailer>> {
+        request: ReadScreen,
+    ) -> BoxFuture<'static, Result<String, sigo_types::error::DomainError>> {
         self.note(format!("screen:{}", request.lines));
-        Box::pin(async move {
-            Ok(ReadScreenResponse {
-                text: format!("lines:{}", request.lines),
-            })
-        })
+        Box::pin(async move { Ok(format!("lines:{}", request.lines)) })
     }
 
-    fn list_agents(&self) -> BoxFuture<'static, ListAgentsResponse> {
+    fn list_agents(&self) -> BoxFuture<'static, AgentList> {
         self.note("list-agents");
         Box::pin(async {
-            ListAgentsResponse {
+            AgentList {
                 entries: Vec::new(),
                 error_code: "core_unavailable".to_owned(),
             }
@@ -371,15 +358,15 @@ impl LocalStreamBridgePort for FakeBridge {
 
     fn wait_agent(
         &self,
-        _request: WaitAgentRequest,
-        responses: sigo_rpc::ResponseSink<WaitTargetAgentResponse>,
+        _request: WaitAgent,
+        responses: AgentEventSink,
         _ctx: RpcContext,
-    ) -> BoxFuture<'static, Result<(), Trailer>> {
+    ) -> BoxFuture<'static, Result<(), sigo_types::error::DomainError>> {
         self.note("wait-agent");
         Box::pin(async move {
             let _ = responses
-                .send(&WaitTargetAgentResponse {
-                    kind: WaitAgentEventKind::Done as i32,
+                .send(AgentEvent {
+                    kind: AgentEventKind::Done,
                     entry: None,
                     error_code: "agent_gone".to_owned(),
                 })
@@ -391,11 +378,11 @@ impl LocalStreamBridgePort for FakeBridge {
     fn reply_agent(
         &self,
         device_id: DeviceId,
-        _request: ReplyAgentRequest,
-    ) -> BoxFuture<'static, ReplyAgentResponse> {
+        _request: ReplyAgent,
+    ) -> BoxFuture<'static, AgentReply> {
         self.note(format!("reply-agent:{device_id}"));
         Box::pin(async {
-            ReplyAgentResponse {
+            AgentReply {
                 status: "sent".to_owned(),
                 error_code: String::new(),
                 agent: None,
@@ -403,37 +390,33 @@ impl LocalStreamBridgePort for FakeBridge {
         })
     }
 
-    fn stop_agent(&self, _request: StopAgentRequest) -> BoxFuture<'static, StopAgentResponse> {
+    fn stop_agent(&self, _request: StopAgent) -> BoxFuture<'static, AgentStopped> {
         self.note("stop-agent");
         Box::pin(async {
-            StopAgentResponse {
+            AgentStopped {
                 stopped: true,
                 error_code: String::new(),
             }
         })
     }
 
-    fn send_input(&self, request: SendInputRequest) -> BoxFuture<'static, SendInputResponse> {
+    fn send_input(&self, request: SendInput) -> BoxFuture<'static, InputSent> {
         self.note(format!("send-input:{}", request.data.len()));
         Box::pin(async {
-            SendInputResponse {
+            InputSent {
                 accepted: true,
                 error_code: String::new(),
             }
         })
     }
 
-    fn exec_program(
-        &self,
-        request: ExecProgramRequest,
-    ) -> BoxFuture<'static, sigo_protocol::terminals::v1::ExecProgramResponse> {
+    fn exec_program(&self, request: ExecProgram) -> BoxFuture<'static, ProgramOutput> {
         self.note(format!("exec-program:{}", request.argv.len()));
         Box::pin(async {
-            sigo_protocol::terminals::v1::ExecProgramResponse {
+            ProgramOutput {
                 stdout: b"ok".to_vec(),
                 stderr: Vec::new(),
-                has_exit_code: true,
-                exit_code: 0,
+                exit_code: Some(0),
                 timed_out: false,
                 truncated: false,
                 error_code: String::new(),

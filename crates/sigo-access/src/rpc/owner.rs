@@ -15,7 +15,7 @@ use sigo_protocol::access::v1::{
 use sigo_rpc::Trailer;
 use sigo_store::store::run_sqlite_async;
 use sigo_types::BoxFuture;
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, codes};
 
 use super::{
     internal, map_pending, not_found, pending_approvals, require_device_id, require_policy,
@@ -55,8 +55,8 @@ impl OwnerAccess {
         let immediate_access = self.access.clone();
         let deferred_access = self.access.clone();
         let deferred_change = Arc::clone(&change);
-        let immediate: BoxFuture<'static, Result<bool, Trailer>> =
-            Box::pin(async move { change(immediate_access).await.map_err(internal) });
+        let immediate: BoxFuture<'static, Result<bool, DomainError>> =
+            Box::pin(async move { change(immediate_access).await.map_err(Into::into) });
         let deferred: ApprovalDeferred = Box::new(move || {
             Box::pin(async move {
                 match deferred_change(deferred_access).await {
@@ -76,6 +76,7 @@ impl OwnerAccess {
                 deferred,
             )
             .await
+            .map_err(Into::into)
     }
 
     async fn change_device(

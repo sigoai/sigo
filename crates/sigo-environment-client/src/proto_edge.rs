@@ -43,7 +43,7 @@ use crate::core_mgmt::{
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
     ProjectedTerminalScratchInfo, ReadyExplainer,
 };
-use crate::error::{CallError, ChannelError, EnvironmentClientError};
+use crate::error::{CallError, CallSource, ChannelError, EnvironmentClientError};
 use crate::types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
     CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
@@ -79,6 +79,9 @@ pub(crate) fn map_local_error(err: LocalClientError) -> ChannelError {
             _ => ChannelError::Unreachable(io.to_string()),
         },
         LocalClientError::Rpc(msg) => ChannelError::Unreachable(msg),
+        LocalClientError::Transport(error) => ChannelError::Unreachable(error.to_string()),
+        LocalClientError::RpcFailure(error) => ChannelError::Unreachable(error.to_string()),
+        LocalClientError::InvalidId(error) => ChannelError::Unreachable(error.to_string()),
     }
 }
 
@@ -120,17 +123,27 @@ pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
             status,
             domain_code,
             message,
-            ..
-        } => map_answer(status, domain_code, message),
+            details,
+        } => map_answer(status, domain_code, message, details),
         RpcError::DeadlineExceeded => CallError::deadline().into(),
         RpcError::Cancelled => CallError::new(ErrorKind::Cancelled, "RPC call cancelled.").into(),
         RpcError::Protocol(message) => CallError::unanswered(message).into(),
+        RpcError::Decode(error) => {
+            CallError::unanswered(format!("failed to decode response protobuf: {error}"))
+                .with_source(CallSource::Decode(error))
+                .into()
+        }
         RpcError::Mux(err) => map_mux_error(&err),
     }
 }
 
 /// An answer of the Host. It is a call error, except for the access verdict on this device.
-fn map_answer(status: i32, domain_code: String, message: String) -> EnvironmentClientError {
+fn map_answer(
+    status: i32,
+    domain_code: String,
+    message: String,
+    details: std::collections::HashMap<String, String>,
+) -> EnvironmentClientError {
     let kind = status_kind(status);
     let access_verdict = match domain_code.as_str() {
         codes::DEVICE_REVOKED | codes::SESSION_REQUIRED => true,
@@ -144,16 +157,14 @@ fn map_answer(status: i32, domain_code: String, message: String) -> EnvironmentC
     if kind == ErrorKind::DeadlineExceeded && domain_code.is_empty() {
         return CallError::deadline().into();
     }
-    CallError {
-        kind,
-        domain_code: (!domain_code.is_empty()).then_some(domain_code),
-        message: if message.is_empty() {
-            format!("status {kind}")
-        } else {
-            message
-        },
-    }
-    .into()
+    let message = if message.is_empty() {
+        format!("status {kind}")
+    } else {
+        message
+    };
+    let mut call = CallError::domain(kind, domain_code, message);
+    call.domain.details = details.into_iter().collect();
+    call.into()
 }
 
 fn status_kind(status: i32) -> ErrorKind {
@@ -1089,6 +1100,30 @@ mod tests {
     }
 
     #[test]
+    fn coded_answers_preserve_the_typed_error_and_details() {
+        let error = map_rpc_error(RpcError::Status {
+            status: StatusCode::FailedPrecondition as i32,
+            domain_code: codes::APPROVAL_REQUIRED.to_owned(),
+            message: "Approval required.".to_owned(),
+            details: [("request_id".to_owned(), "r1".to_owned())].into(),
+        });
+        let call = error.as_call().unwrap();
+        assert_eq!(call.domain.kind, ErrorKind::FailedPrecondition);
+        assert_eq!(call.domain.code, codes::APPROVAL_REQUIRED);
+        assert_eq!(call.domain.details["request_id"], "r1");
+        assert_eq!(call.domain.message, "Approval required.");
+    }
+
+    #[test]
+    fn decoding_failures_keep_their_source_and_unknown_outcome() {
+        let failure = <GetInboxResponse as prost::Message>::decode(&[0xff][..]).unwrap_err();
+        let error = map_rpc_error(RpcError::Decode(failure));
+        let call = error.as_call().unwrap();
+        assert!(call.is_unanswered());
+        assert!(std::error::Error::source(call).is_some());
+    }
+
+    #[test]
     fn every_failed_answer_is_a_call_error_of_its_own_kind() {
         // Numbers and kinds from sigo/rpc/v1; a failing handler (for example a Bots store error)
         // must not look like a lost connection.
@@ -1110,12 +1145,12 @@ mod tests {
         ] {
             let error = answered(status as i32, "");
             let call = error.as_call().expect("a call error");
-            assert_eq!(call.kind, kind);
-            assert_eq!(call.domain_code, None);
+            assert_eq!(call.domain.kind, kind);
+            assert_eq!(call.domain_code(), None);
             assert_eq!(error.is_unknown_call(), status == StatusCode::Unimplemented);
         }
         let unknown = answered(9_999, "");
-        assert_eq!(unknown.as_call().unwrap().kind, ErrorKind::Internal);
+        assert_eq!(unknown.as_call().unwrap().domain.kind, ErrorKind::Internal);
         assert!(map_rpc_error(RpcError::DeadlineExceeded).is_deadline());
     }
 

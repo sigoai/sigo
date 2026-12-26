@@ -173,6 +173,48 @@ pub(super) fn reconcile_host_machines(
     }
 }
 
-pub(crate) fn project_core_terminal(term: &CoreTerminal) -> ProjectedTerminal {
+pub(crate) fn project_core_terminal(term: &CoreTerminal) -> Option<ProjectedTerminal> {
     crate::terminal_directory::project_terminal(term)
+}
+
+impl TrackedMachine {
+    pub(super) fn to_projected_machine(&self) -> super::ProjectedMachineTarget {
+        super::ProjectedMachineTarget {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            state: if self.identity_locked {
+                "identity_mismatch".to_owned()
+            } else {
+                self.raw_state.clone()
+            },
+            raw_state: Some(self.raw_state.clone()),
+            since_ms: self.since_ms,
+            why: self.why.clone(),
+            host: self.host.clone(),
+            version: self.version.clone(),
+            generation: Some(self.generation),
+            last_synced_at_ms: self.last_synced_at_ms,
+            expected_id: self.expected_id.clone(),
+            actual_id: self.actual_id.clone(),
+        }
+    }
+
+    pub(super) fn to_machine_status(&self, source_core_id: &CoreId) -> super::MachineTargetStatus {
+        super::MachineTargetStatus {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            source_core_id: source_core_id.clone(),
+            state: self.state,
+            raw_state: Some(self.raw_state.clone()),
+            freshness: self.freshness,
+            since_ms: self.since_ms,
+            why: self.why.clone(),
+            host: self.host.clone(),
+            version: self.version.clone(),
+            generation: Some(self.generation),
+            last_synced_at_ms: self.last_synced_at_ms,
+            expected_id: self.expected_id.clone(),
+            actual_id: self.actual_id.clone(),
+        }
+    }
 }

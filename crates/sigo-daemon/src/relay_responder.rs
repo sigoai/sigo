@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::relay_channel_keys::load_or_rotate_channel_keys;
-use prost::Message as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
@@ -19,7 +18,8 @@ use sigo_channel::handshake::{
 };
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions};
-use sigo_protocol::terminals::v1::{InboxCursor, StreamInboxRequest, inbox_service};
+mod rpc;
+use rpc::{decode_early_inbox_request, is_inbox_stream};
 use sigo_rpc::decode_open_header;
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
@@ -147,14 +147,6 @@ struct EnrollmentIntentPayload {
 
 const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
 
-/// Decodes an early `StreamInbox` request and returns its usable resume cursor, if any.
-fn decode_early_inbox_request(payload: &[u8]) -> Result<Option<InboxCursor>, prost::DecodeError> {
-    let req = StreamInboxRequest::decode(payload)?;
-    Ok(req
-        .resume_cursor
-        .filter(|cursor| !cursor.id.is_empty() && cursor.seq > 0))
-}
-
 /// Terminates one Noise NK + mux Secure channel responder session over a Relay carrier.
 ///
 /// Supports:
@@ -238,7 +230,7 @@ pub(crate) async fn accept_relay_channel_with_token(
 
     let known_revoked = Arc::new(AtomicBool::new(false));
     let enroll_handshake: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
-    let early_inbox_intent: Arc<Mutex<Option<Option<InboxCursor>>>> = Arc::new(Mutex::new(None));
+    let early_inbox_intent = Arc::new(Mutex::new(None));
     let verify_access = rpc_state.access.clone();
     let verify_revoked = Arc::clone(&known_revoked);
     let verify_device = Box::new(move |pub_key: &[u8; POINT_SIZE]| -> DeviceAdmission {
@@ -265,7 +257,7 @@ pub(crate) async fn accept_relay_channel_with_token(
         }
         if admission == PeerAdmission::Trusted {
             if let Some(early) = intent
-                && early.operation == inbox_service::methods::STREAM_INBOX
+                && is_inbox_stream(&early.operation)
                 && let Ok(cursor) = decode_early_inbox_request(&early.payload)
             {
                 *reply_early_inbox.lock_unpoisoned() = Some(cursor);
@@ -619,6 +611,8 @@ pub(crate) async fn serve_mux_session_with_token(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prost::Message;
+    use sigo_protocol::terminals::v1::{InboxCursor, StreamInboxRequest, inbox_service};
     use std::fs;
     use std::path::PathBuf;
 

@@ -33,7 +33,7 @@ async fn start_response(response: reqwest::Response) -> ServiceResult<reqwest::R
             let version: UnsupportedVersion = response
                 .json()
                 .await
-                .map_err(|_| ServiceError::InvalidResponse("invalid sign-in version".into()))?;
+                .map_err(|err| ServiceError::invalid_payload("invalid sign-in version", err))?;
             if version.code != "unsupported_version" || version.version == u64::from(VERSION) {
                 return Err(ServiceError::InvalidResponse(
                     "invalid sign-in version".into(),

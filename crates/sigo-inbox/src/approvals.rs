@@ -13,9 +13,8 @@ use std::future::Future;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::BoxFuture;
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::id::ApprovalRequestId;
 use sigo_types::peer::PeerCredentials;
 use sigo_types::sync::MutexExt;
@@ -43,21 +42,6 @@ pub enum OperationApprovalState {
     Expired,
     Unavailable,
     OutcomeUnknown,
-}
-
-impl OperationApprovalState {
-    pub const fn to_proto(self) -> i32 {
-        use sigo_protocol::terminals::v1::OperationApprovalState as ProtoState;
-        match self {
-            Self::Pending => ProtoState::Pending as i32,
-            Self::Executing => ProtoState::Executing as i32,
-            Self::Approved => ProtoState::Approved as i32,
-            Self::Declined => ProtoState::Declined as i32,
-            Self::Expired => ProtoState::Expired as i32,
-            Self::Unavailable => ProtoState::Unavailable as i32,
-            Self::OutcomeUnknown => ProtoState::OutcomeUnknown as i32,
-        }
-    }
 }
 
 /// Human decision submitted via `InboxService/DecideOperationApproval`.
@@ -107,27 +91,22 @@ pub enum OperationAdmissionError {
     ApprovalUnavailable,
 }
 
-impl OperationAdmissionError {
-    /// Converts this admission rejection into a structured Protobuf RPC `Trailer`.
-    pub fn into_trailer(self) -> Trailer {
+impl IntoDomainError for OperationAdmissionError {
+    fn into_domain_error(self) -> DomainError {
         match self {
-            Self::ApprovalRequired { request_id } => {
-                let mut details = HashMap::new();
-                details.insert("request_id".to_owned(), request_id.into_inner());
-                Trailer::error(
-                    StatusCode::FailedPrecondition,
-                    codes::APPROVAL_REQUIRED,
-                    "The operation requires approval in Inbox.",
-                )
-                .with_details(details)
-            }
-            Self::CallerIdentityUnavailable => Trailer::error(
-                StatusCode::FailedPrecondition,
+            Self::ApprovalRequired { request_id } => DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::APPROVAL_REQUIRED,
+                "The operation requires approval in Inbox.",
+            )
+            .with_detail("request_id", request_id.into_inner()),
+            Self::CallerIdentityUnavailable => DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::CALLER_IDENTITY_UNAVAILABLE,
                 "The Computer service could not verify the calling process.",
             ),
-            Self::ApprovalUnavailable => Trailer::error(
-                StatusCode::FailedPrecondition,
+            Self::ApprovalUnavailable => DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::APPROVAL_UNAVAILABLE,
                 "The Computer service could not create an approval Request.",
             ),

@@ -1,12 +1,12 @@
 use super::{
-    CreateTerminalPlacement, MAX_COMMAND_LEN, MAX_PATH_LEN, MAX_PROMPT_LEN, ParsedAgentPreset,
-    ParsedCreateTerminal, ParsedIntent, ParsedNewWorktree, ParsedTerminalLaunch, ProtoAgentPreset,
-    Trailer, invalid_req, parse_id, parse_split_direction, terminal_launch, terminal_placement,
-    validate_id, validate_optional_name, validate_uuid,
+    CreateTerminalPlacement, DomainError, MAX_COMMAND_LEN, MAX_PATH_LEN, MAX_PROMPT_LEN,
+    ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedNewWorktree, ParsedTerminalLaunch,
+    ProtoAgentPreset, invalid_req, parse_id, parse_split_direction, terminal_launch,
+    terminal_placement, validate_id, validate_optional_name, validate_uuid,
 };
 use sigo_protocol::layout::v1::CreateTerminalIntent;
 
-fn validate_worktree_name(name: &str) -> Result<(), Trailer> {
+fn validate_worktree_name(name: &str) -> Result<(), DomainError> {
     if name.is_empty()
         || name.len() > 32
         || !name
@@ -18,7 +18,7 @@ fn validate_worktree_name(name: &str) -> Result<(), Trailer> {
     Ok(())
 }
 
-fn validate_worktree_branch(branch: &str) -> Result<(), Trailer> {
+fn validate_worktree_branch(branch: &str) -> Result<(), DomainError> {
     if branch.is_empty()
         || branch.len() > 255
         || branch.starts_with('-')
@@ -30,7 +30,7 @@ fn validate_worktree_branch(branch: &str) -> Result<(), Trailer> {
     Ok(())
 }
 
-pub(super) fn parse_create_terminal(c: CreateTerminalIntent) -> Result<ParsedIntent, Trailer> {
+pub(super) fn parse_create_terminal(c: CreateTerminalIntent) -> Result<ParsedIntent, DomainError> {
     validate_uuid(&c.id, "intent.id")?;
     let placement = match c.placement.and_then(|p| p.kind) {
         Some(terminal_placement::Kind::Space(sp)) => {

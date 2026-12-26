@@ -13,7 +13,7 @@ pub struct ResolvedTask {
 }
 
 pub(super) fn invalid_replica_id(err: &IdError) -> LocalClientError {
-    LocalClientError::Rpc(err.to_string())
+    LocalClientError::InvalidId(err.clone())
 }
 
 pub(crate) fn new_id<T: std::str::FromStr<Err = IdError>>() -> Result<T, CliError> {

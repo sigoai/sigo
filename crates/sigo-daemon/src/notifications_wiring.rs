@@ -214,8 +214,10 @@ impl DeviceAccessPort for DaemonDeviceAccessPort {
         Box::pin(self.access.is_trusted_async(device_id))
     }
 
-    fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    fn subscribe_access_events(&self) -> mpsc::Receiver<AccessEvent> {
+        // Preserve revocations. When this queue fills, the upstream broadcast
+        // reports lag and the next event requests a full trust resync.
+        let (tx, rx) = mpsc::channel(64);
         if *self.shutdown.borrow() {
             return rx;
         }
@@ -238,18 +240,17 @@ impl DeviceAccessPort for DaemonDeviceAccessPort {
                     }
                     event = events.recv() => event,
                 };
-                match event {
+                let event = match event {
                     Ok(sigo_access::AccessEvent::DeviceRevoked(device)) => {
-                        if tx.send(AccessEvent::DeviceRevoked(device)).is_err() {
-                            break;
-                        }
+                        AccessEvent::DeviceRevoked(device)
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        if tx.send(AccessEvent::Resync).is_err() {
-                            break;
-                        }
-                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => AccessEvent::Resync,
                     Err(broadcast::error::RecvError::Closed) => break,
+                };
+                tokio::select! {
+                    biased;
+                    _ = shutdown.wait_for(|&v| v) => break,
+                    result = tx.send(event) => if result.is_err() { break; },
                 }
             }
         });

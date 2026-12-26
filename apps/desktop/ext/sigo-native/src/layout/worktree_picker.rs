@@ -268,7 +268,7 @@ fn worktree_failure(core: &ConnectedCoreHandle, error: &EnvironmentClientError) 
     let computer = &core.computer_name;
     match error {
         EnvironmentClientError::Call(call) if !call.is_unanswered() => {
-            refusal(computer, call.code(), &call.message)
+            refusal(computer, call.code(), &call.domain.message)
         }
         _ => computer_offline(computer),
     }

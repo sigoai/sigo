@@ -1,8 +1,9 @@
 use sigo_protocol::environment::v1::{
-    CoreManagementService, CorePowerEventKind, GetAccountLinkStatusRequest,
-    GetAccountLinkStatusResponse, GetCoreLogRequest, GetCoreLogResponse, GetCoreStateRequest,
-    GetCoreStateResponse, GetHostDaemonStatusRequest, GetHostDaemonStatusResponse,
-    GetLocalEnvironmentRequest, GetLocalEnvironmentResponse, GetReportedEnvironmentOriginRequest,
+    CoreCandidate, CoreManagementService, CorePowerEventKind, CorePowerState, CoreReport,
+    CoreSelectOutcome, CoreSource, GetAccountLinkStatusRequest, GetAccountLinkStatusResponse,
+    GetCoreLogRequest, GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse,
+    GetHostDaemonStatusRequest, GetHostDaemonStatusResponse, GetLocalEnvironmentRequest,
+    GetLocalEnvironmentResponse, GetReportedEnvironmentOriginRequest,
     GetReportedEnvironmentOriginResponse, LinkAccountRequest, LinkAccountResponse,
     ReportCorePowerRequest, ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
 };
@@ -11,9 +12,82 @@ use sigo_service_client::{ServiceOrigin, environment_origin::ReportedEnvironment
 use sigo_types::error::{DomainError, codes};
 use sigo_types::id::AccountId;
 
-use super::CoreManagement;
+use super::{CoreManagement, CoreState, PowerEvent, PowerState, SelectOutcome};
 use crate::account_link::AccountLinkError;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
+
+impl From<CoreState> for GetCoreStateResponse {
+    fn from(state: CoreState) -> Self {
+        let source = CoreSource {
+            kind: state.source.kind.as_str().to_owned(),
+            sockets: state.source.socket_strings(),
+        };
+        let current = CoreReport {
+            source: Some(source),
+            state: reachability(!state.core_ids.is_empty()),
+            core_ids: state
+                .core_ids
+                .into_iter()
+                .map(sigo_types::id::CoreId::into_inner)
+                .collect(),
+        };
+        Self {
+            current: Some(current),
+            candidates: state
+                .candidates
+                .into_iter()
+                .map(|candidate| {
+                    let (core_id, terminals) = candidate
+                        .connection
+                        .map(|core| (core.core_id.into_inner(), core.terminals))
+                        .unzip();
+                    CoreCandidate {
+                        socket: candidate.socket.to_string_lossy().into_owned(),
+                        state: reachability(core_id.is_some()),
+                        core_id,
+                        terminals,
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+fn reachability(connected: bool) -> String {
+    if connected {
+        "reachable"
+    } else {
+        "unreachable"
+    }
+    .to_owned()
+}
+
+impl From<SelectOutcome> for SelectCoreResponse {
+    fn from(outcome: SelectOutcome) -> Self {
+        let outcome = match outcome {
+            SelectOutcome::Selected => CoreSelectOutcome::Selected,
+            SelectOutcome::Explicit => CoreSelectOutcome::Explicit,
+            SelectOutcome::NotFound => CoreSelectOutcome::NotFound,
+        };
+        Self {
+            outcome: outcome as i32,
+        }
+    }
+}
+
+impl From<PowerState> for ReportCorePowerResponse {
+    fn from(state: PowerState) -> Self {
+        let state = match state {
+            PowerState::Suspended => CorePowerState::Suspended,
+            PowerState::Probing => CorePowerState::Probing,
+            PowerState::Idle => CorePowerState::Idle,
+        };
+        Self {
+            ok: true,
+            state: state as i32,
+        }
+    }
+}
 
 impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
     async fn get_local_environment(
@@ -101,7 +175,13 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         _caller: LocalOwnerCtx,
         _request: GetCoreStateRequest,
     ) -> Result<GetCoreStateResponse, Trailer> {
-        Ok(self.state.streams.core_manager().get_core_state().await)
+        Ok(self
+            .state
+            .streams
+            .core_manager()
+            .get_core_state()
+            .await
+            .into())
     }
 
     async fn select_core(
@@ -114,6 +194,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             .core_manager()
             .select_core(&request.socket)
             .await
+            .map(Into::into)
             .map_err(|err| Trailer::from(DomainError::from(err)))
     }
 
@@ -122,7 +203,9 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         _caller: LocalOwnerCtx,
         _request: GetCoreLogRequest,
     ) -> impl Future<Output = Result<GetCoreLogResponse, Trailer>> + Send {
-        std::future::ready(Ok(self.state.streams.core_manager().get_core_log()))
+        std::future::ready(Ok(crate::core_log_rpc::wire_log(
+            self.state.streams.core_manager().log(),
+        )))
     }
 
     async fn report_core_power(
@@ -131,8 +214,8 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         request: ReportCorePowerRequest,
     ) -> Result<ReportCorePowerResponse, Trailer> {
         let event = match CorePowerEventKind::try_from(request.event) {
-            Ok(CorePowerEventKind::Suspend) => CorePowerEventKind::Suspend,
-            Ok(CorePowerEventKind::Resume) => CorePowerEventKind::Resume,
+            Ok(CorePowerEventKind::Suspend) => PowerEvent::Suspend,
+            Ok(CorePowerEventKind::Resume) => PowerEvent::Resume,
             _ => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
@@ -152,8 +235,9 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             .state
             .streams
             .core_manager()
-            .report_power(event, request.at_ms)
-            .await)
+            .report_power(event)
+            .await
+            .into())
     }
 
     fn get_host_daemon_status(

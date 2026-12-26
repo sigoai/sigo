@@ -3,7 +3,7 @@
 //! Never trusts file extensions alone: inspects leading magic bytes, NUL/control byte density,
 //! and SVG root markup to classify files as `text`, `image`, or `binary`.
 
-use sigo_protocol::files::v1::FilesFileKind;
+use crate::model::FileKind;
 
 /// Text files larger than 512 KiB return the first 2,000 lines plus total line count.
 pub(crate) const FILES_TEXT_MAX_BYTES: u64 = 512 * 1024;
@@ -16,7 +16,7 @@ pub(crate) const FILES_CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FileClassification {
-    pub kind: FilesFileKind,
+    pub kind: FileKind,
     pub mime: &'static str,
 }
 
@@ -195,7 +195,7 @@ fn looks_like_svg(sample: &[u8]) -> bool {
 pub(crate) fn classify_file_bytes(sample: &[u8], total_size: u64) -> FileClassification {
     if total_size == 0 || sample.is_empty() {
         return FileClassification {
-            kind: FilesFileKind::Text,
+            kind: FileKind::Text,
             mime: "text/plain",
         };
     }
@@ -205,16 +205,16 @@ pub(crate) fn classify_file_bytes(sample: &[u8], total_size: u64) -> FileClassif
         if is_previewable_image_mime(mime) {
             return FileClassification {
                 kind: if total_size <= FILES_IMAGE_MAX_BYTES {
-                    FilesFileKind::Image
+                    FileKind::Image
                 } else {
-                    FilesFileKind::Binary
+                    FileKind::Binary
                 },
                 mime,
             };
         }
         if mime != "application/xml" {
             return FileClassification {
-                kind: FilesFileKind::Binary,
+                kind: FileKind::Binary,
                 mime,
             };
         }
@@ -222,7 +222,7 @@ pub(crate) fn classify_file_bytes(sample: &[u8], total_size: u64) -> FileClassif
 
     if is_binary_sample(sample) {
         return FileClassification {
-            kind: FilesFileKind::Binary,
+            kind: FileKind::Binary,
             mime: detected.unwrap_or("application/octet-stream"),
         };
     }
@@ -230,16 +230,16 @@ pub(crate) fn classify_file_bytes(sample: &[u8], total_size: u64) -> FileClassif
     if looks_like_svg(sample) {
         return FileClassification {
             kind: if total_size <= FILES_IMAGE_MAX_BYTES {
-                FilesFileKind::Image
+                FileKind::Image
             } else {
-                FilesFileKind::Binary
+                FileKind::Binary
             },
             mime: "image/svg+xml",
         };
     }
 
     FileClassification {
-        kind: FilesFileKind::Text,
+        kind: FileKind::Text,
         mime: if detected == Some("application/xml") {
             "application/xml"
         } else {
@@ -273,7 +273,7 @@ mod tests {
     /// (SIGO-1173).
     #[test]
     fn empty_and_truncated_magic_bytes_classify_without_panicking() {
-        assert_eq!(classify_file_bytes(&[], 0).kind, FilesFileKind::Text);
+        assert_eq!(classify_file_bytes(&[], 0).kind, FileKind::Text);
         // Every prefix of a WebP header shorter than 12 bytes is not WebP.
         let webp = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
         for len in 0..12 {
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(
             classify_file_bytes(&png, 1024),
             FileClassification {
-                kind: FilesFileKind::Image,
+                kind: FileKind::Image,
                 mime: "image/png"
             }
         );
@@ -315,20 +315,20 @@ mod tests {
         assert_eq!(
             classify_file_bytes(&png, FILES_IMAGE_MAX_BYTES + 1),
             FileClassification {
-                kind: FilesFileKind::Binary,
+                kind: FileKind::Binary,
                 mime: "image/png"
             }
         );
         // NUL byte in .ts -> binary
         assert_eq!(
             classify_file_bytes(&[0x61, 0x00, 0x62, 0xff], 4).kind,
-            FilesFileKind::Binary
+            FileKind::Binary
         );
         // Fake PNG (plain text) -> text
         assert_eq!(
             classify_file_bytes(b"not really a png\nline two\n", 26),
             FileClassification {
-                kind: FilesFileKind::Text,
+                kind: FileKind::Text,
                 mime: "text/plain"
             }
         );
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(
             classify_file_bytes(cjk, cjk.len() as u64),
             FileClassification {
-                kind: FilesFileKind::Text,
+                kind: FileKind::Text,
                 mime: "text/plain"
             }
         );
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(
             classify_file_bytes(svg, svg.len() as u64),
             FileClassification {
-                kind: FilesFileKind::Image,
+                kind: FileKind::Image,
                 mime: "image/svg+xml"
             }
         );

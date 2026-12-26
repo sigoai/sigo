@@ -23,7 +23,7 @@ pub enum CliSignInError {
     ProvidersUnavailable,
     #[error("too many sign-in requests")]
     RateLimited,
-    #[error(transparent)]
+    #[error("{0}")]
     Service(#[from] ServiceError),
 }
 

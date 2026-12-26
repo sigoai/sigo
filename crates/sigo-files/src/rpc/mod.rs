@@ -18,7 +18,7 @@ use sigo_protocol::files::v1::{
 };
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
 use sigo_types::BoxFuture;
-use sigo_types::error::codes;
+use sigo_types::error::{IntoDomainError, codes};
 use sigo_types::id::{EnvironmentId, TerminalRef};
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
@@ -33,6 +33,12 @@ use crate::manager::{
 };
 
 mod streams;
+
+impl FilesError {
+    pub fn into_trailer(self) -> Trailer {
+        self.into_domain_error().into()
+    }
+}
 
 use streams::{
     handle_read_diff_stream, handle_read_file_stream, handle_search_stream,
@@ -208,7 +214,9 @@ where
             },
         )
         .await?;
-        Ok(OpenRootResponse { root: Some(root) })
+        Ok(OpenRootResponse {
+            root: Some(root.into()),
+        })
     }
 
     async fn open_root_for_file(
@@ -242,7 +250,7 @@ where
         )
         .await?;
         Ok(OpenRootForFileResponse {
-            root: Some(root),
+            root: Some(root.into()),
             relative_path,
         })
     }
@@ -276,7 +284,9 @@ where
             },
         )
         .await?;
-        Ok(OpenRootForSpaceResponse { root: Some(root) })
+        Ok(OpenRootForSpaceResponse {
+            root: Some(root.into()),
+        })
     }
 
     async fn resolve_terminal_path(
@@ -290,10 +300,10 @@ where
         let Some(target) = request.target else {
             return Err(FilesError::invalid_request("Missing terminal path target.").into_trailer());
         };
-        let mode = match FilesTerminalResolveMode::try_from(request.mode) {
-            Ok(FilesTerminalResolveMode::Check) => FilesTerminalResolveMode::Check,
-            _ => FilesTerminalResolveMode::Open,
-        };
+        let mode = FilesTerminalResolveMode::try_from(request.mode)
+            .unwrap_or_default()
+            .into();
+        let target = target.into();
         let reference = terminal_ref(&reference, self.manager.environment_id())?;
         let files = self.manager.clone();
         let out = run_cancellable(
@@ -312,7 +322,7 @@ where
         .await?;
         Ok(ResolveTerminalPathResponse {
             found: out.found,
-            root: out.root,
+            root: out.root.map(Into::into),
             relative_path: out.relative_path.unwrap_or_default(),
             matched_literal: out.matched_literal,
         })
@@ -340,7 +350,7 @@ where
         Ok(ListDirResponse {
             root: root_for_resp,
             path: normalized_path,
-            entries: listed.entries,
+            entries: listed.entries.into_iter().map(Into::into).collect(),
             truncated: listed.truncated,
         })
     }

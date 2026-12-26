@@ -10,11 +10,14 @@ mod attach;
 mod config;
 mod error;
 mod initiator;
+mod model;
 mod operations;
 mod peer;
 mod pool;
 mod ports;
 mod prepare;
+mod proto;
+mod rpc;
 mod target;
 mod writes;
 
@@ -23,10 +26,16 @@ pub use remote_update::{REMOTE_RUNTIME_UPDATE_FEATURE, RemoteUpdater};
 mod remote_update;
 pub use error::PeerEnvironmentError;
 pub use initiator::PeerEnvironmentRpc;
+pub use model::{
+    AgentEntry, AgentEvent, AgentEventKind, AgentList, AgentReply, AgentRequest, AgentState,
+    AgentStopped, CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal,
+    EnvironmentCatalog, ExecProgram, InboxGroup, InputSent, ProgramOutput, ReadScreen,
+    RemoteResult, ReplyAgent, ReplyInput, SendInput, StopAgent, TerminalReference, WaitAgent,
+};
 pub use pool::PeerEnvironmentPool;
 pub use ports::{
-    ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort,
-    ApprovalResponse, LinkedEnvironment, LocalStreamBridgePort, PeerIdentityPort,
+    AgentEventSink, ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts,
+    ApprovalGatePort, ApprovalResponse, LinkedEnvironment, LocalStreamBridgePort, PeerIdentityPort,
 };
 pub use sigo_records::ATTACH_NOTICE_SENTINEL;
 pub use target::PeerEnvironmentTargetRpc;

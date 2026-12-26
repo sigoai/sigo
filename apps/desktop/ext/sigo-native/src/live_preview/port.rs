@@ -155,7 +155,7 @@ fn checked_entry(client: &EnvironmentClient, origin: &str, path: &str) -> Option
 fn why_no_link(error: &EnvironmentClientError) -> NoLink {
     match error {
         EnvironmentClientError::Channel(err) if err.is_access_refusal() => NoLink::Refused,
-        EnvironmentClientError::Call(call) if call.kind == ErrorKind::PermissionDenied => {
+        EnvironmentClientError::Call(call) if call.domain.kind == ErrorKind::PermissionDenied => {
             NoLink::Refused
         }
         EnvironmentClientError::Call(_) => NoLink::Failed,

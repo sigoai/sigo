@@ -35,9 +35,9 @@ pub enum FeatureProblem {
 
 impl FeatureProblem {
     fn of(error: &CallError) -> Self {
-        if error.domain_code.as_deref() == Some(codes::STORE_MIGRATION_DRIFT) {
+        if error.domain_code() == Some(codes::STORE_MIGRATION_DRIFT) {
             Self::NeedsFix
-        } else if error.kind == ErrorKind::Unimplemented {
+        } else if error.domain.kind == ErrorKind::Unimplemented {
             Self::NeedsUpdate
         } else {
             Self::Failing

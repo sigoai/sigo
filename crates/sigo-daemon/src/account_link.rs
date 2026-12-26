@@ -13,10 +13,6 @@ use sigo_environment_store::{
     EnvironmentStore, EnvironmentStoreError, OriginHost, default_environment_name_on,
     resolve_environment_origin_on,
 };
-use sigo_protocol::environment::v1::{
-    AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, LinkAccountResponse,
-    LinkedAccountInfo,
-};
 use sigo_service_client::account::DeviceTokenPoll;
 use sigo_service_client::environment_origin::{
     ReportedEnvironmentOrigin, environment_link_message,
@@ -57,6 +53,40 @@ pub(crate) async fn load_or_create_environment_id(
         .await
 }
 
+#[derive(Clone, Debug)]
+struct ActiveComputer {
+    id: EnvironmentId,
+    name: String,
+    generation: String,
+}
+
+#[derive(Clone, Debug)]
+struct LinkedAccountInfo {
+    service: String,
+    account_id: AccountId,
+    account_name: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct AccountLinkLogin {
+    state: String,
+    service: String,
+    user_code: Option<String>,
+    verification_uri: Option<String>,
+    expires_at_ms: Option<i64>,
+    quota: Option<u32>,
+    reason: Option<String>,
+    computer: Option<ActiveComputer>,
+}
+
+#[derive(Debug)]
+pub(crate) struct LinkStatus {
+    linked: Option<LinkedAccountInfo>,
+    login: Option<AccountLinkLogin>,
+}
+
+mod rpc;
+
 async fn read_active_linked_info(state_dir: &Path) -> Option<LinkedAccountInfo> {
     let link = EnvironmentStore::new(state_dir)
         .read_active_account_link()
@@ -65,7 +95,7 @@ async fn read_active_linked_info(state_dir: &Path) -> Option<LinkedAccountInfo> 
         .flatten()?;
     Some(LinkedAccountInfo {
         service: link.service,
-        account_id: link.account_id.into_inner(),
+        account_id: link.account_id,
         account_name: link.account_name,
     })
 }
@@ -191,7 +221,7 @@ impl AccountLinker {
         resolve_environment_origin_on(&store, service.as_str(), account_id, &host).await
     }
 
-    pub async fn status(&self) -> GetAccountLinkStatusResponse {
+    async fn current_status(&self) -> LinkStatus {
         // Hold the round lock while reading the persisted account_link row so callers never
         // observe a torn snapshot where SQLite reflects a newly linked account while `login`
         // is still `pending`.
@@ -199,7 +229,7 @@ impl AccountLinker {
         let linked = read_active_linked_info(&self.inner.state_dir).await;
         let login = guard.login.clone();
         drop(guard);
-        GetAccountLinkStatusResponse { linked, login }
+        LinkStatus { linked, login }
     }
 
     async fn begin_round(&self, service: &str) -> (u64, watch::Receiver<bool>) {
@@ -230,12 +260,12 @@ impl AccountLinker {
     /// When another running Environment has the place of this computer, nothing changes and the
     /// login ends as `computer_active`. `replaces` names the generation that the user agreed to
     /// replace; the daemon never sends one by itself.
-    pub async fn link(
+    async fn register(
         &self,
         service_raw: &str,
         bearer: Option<&str>,
         replaces: Option<&str>,
-    ) -> Result<LinkAccountResponse, AccountLinkError> {
+    ) -> Result<LinkStatus, AccountLinkError> {
         let origin = ServiceOrigin::parse(service_raw)
             .map_err(|_| AccountLinkError::InvalidRequest("Invalid account service.".to_owned()))?;
         if let Some(b) = bearer
@@ -258,11 +288,7 @@ impl AccountLinker {
             if is_linked {
                 self.inner.relay_state.notify_link_changed();
             }
-            let status = self.status().await;
-            return Ok(LinkAccountResponse {
-                linked: status.linked,
-                login: status.login,
-            });
+            return Ok(self.current_status().await);
         }
 
         // Device-code flow (Local workbench): obtain user_code first, then poll in background.
@@ -270,21 +296,13 @@ impl AccountLinker {
         let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
             self.set_login_if_current(round_id, login_in_state(&service_str, "failed"))
                 .await;
-            let status = self.status().await;
-            return Ok(LinkAccountResponse {
-                linked: status.linked,
-                login: status.login,
-            });
+            return Ok(self.current_status().await);
         };
 
         let Ok(code) = client.request_device_code().await else {
             self.set_login_if_current(round_id, login_in_state(&service_str, "failed"))
                 .await;
-            let status = self.status().await;
-            return Ok(LinkAccountResponse {
-                linked: status.linked,
-                login: status.login,
-            });
+            return Ok(self.current_status().await);
         };
 
         let expires_at_ms = SystemClock
@@ -389,11 +407,7 @@ impl AccountLinker {
             }
         });
 
-        let status = self.status().await;
-        Ok(LinkAccountResponse {
-            linked: status.linked,
-            login: status.login,
-        })
+        Ok(self.current_status().await)
     }
 
     async fn register_with_bearer(
@@ -507,7 +521,7 @@ impl AccountLinker {
             }
             EnvironmentLinkOutcome::ComputerActive { computer } => {
                 RegistrationResult::ComputerActive(ActiveComputer {
-                    id: computer.id.into_inner(),
+                    id: computer.id,
                     name: computer.name,
                     generation: computer.generation,
                 })

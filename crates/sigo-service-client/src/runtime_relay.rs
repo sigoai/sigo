@@ -139,7 +139,7 @@ impl<'a> RuntimeRelayClient<'a> {
             .authorize(self.identity.clone(), operation, digest)
             .await?;
         let mut auth = HeaderValue::from_str(secret.expose_secret())
-            .map_err(|_| ServiceError::InvalidResponse("invalid Relay authorization".into()))?;
+            .map_err(|err| ServiceError::invalid_payload("invalid Relay authorization", err))?;
         auth.set_sensitive(true);
         let mut request = self
             .client

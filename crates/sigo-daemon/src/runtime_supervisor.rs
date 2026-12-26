@@ -6,44 +6,38 @@
 //! operations (tracked in an owned `JoinSet`). It deterministically escalates shutdown as
 //! `Drain -> SIGTERM -> SIGKILL` and reaps the child before returning.
 
-use std::collections::HashMap;
-use std::io::Write as _;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 
-#[cfg(unix)]
-use std::os::fd::AsFd;
-
-use sigo_channel::mux_frames::StreamOptions;
-use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
-#[cfg(unix)]
-use sigo_platform::fd::InheritableFd;
+use sigo_channel::session::{MuxSession, MuxStream};
+#[cfg(test)]
+use sigo_channel::session::{SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::process::{Signal, signal_process};
-use sigo_protocol::environment::v1::HostActivity;
-use sigo_protocol::runtime::v1::{
-    DrainRequest, FlushSnapshotsRequest, IdleCheckRequest, PrepareLivePreviewRequest,
-    PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalServiceClient,
-    RuntimeStateSnapshot, WakeRequest, WakeResponse, WakeSource, WatchRuntimeStateRequest,
-    WatchRuntimeStateResponse, WebhookDeliverRequest, WebhookDeliverResponse,
+#[cfg(test)]
+use sigo_protocol::runtime::v1::RuntimeStateSnapshot;
+use sigo_rpc::{OpenHeader, RpcClient, RpcError, StatusCode, in_rpc_span, new_trace_id};
+use sigo_runtime_supervisor::{
+    PreviewError, PreviewResult, RuntimeClient, State, StateStream, StateUpdate, WebhookResult,
 };
-use sigo_protocol::runtime_state::{merge_runtime_state_update, read_runtime_state};
-use sigo_rpc::{
-    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, RpcError, ServerResponseStream,
-    StatusCode, Trailer, encode_open_header, encode_trailer_frame, in_rpc_span, new_trace_id,
-};
-use sigo_types::error::{DomainError, codes};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostActivity {
+    Idle,
+    BotTurnRunning,
+}
+
 use sigo_types::id::{BotId, ProofId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
+#[cfg(test)]
 use tokio::net::UnixStream;
-use tokio::process::{Child, Command as TokioCommand};
+use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -56,62 +50,9 @@ pub(crate) use sigo_runtime_supervisor::RuntimeSupervisorConfig;
 #[cfg(test)]
 use sigo_runtime_supervisor::has_webhook_endpoints;
 
-/// Environment override for the deterministic Drain deadline in milliseconds (default 3000).
-pub(crate) const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
-
-/// Environment override for the SIGTERM grace window in milliseconds (default 2000).
-pub(crate) const ENV_RUNTIME_SIGTERM_GRACE_MS: &str = "SIGO_RUNTIME_SIGTERM_GRACE_MS";
-
 pub(crate) const RUNTIME_MODULE_NAME: &str = "runtime_host";
 const RUNTIME_BOOT_TIMEOUT: Duration = Duration::from_secs(10);
 const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
-const DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS: u64 = 3_000;
-const DEFAULT_RUNTIME_SIGTERM_GRACE_MS: u64 = 2_000;
-
-/// Trigger source for waking the on-demand Runtime process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RuntimeWakeSource {
-    Request,
-    Schedule,
-    Webhook,
-}
-
-impl RuntimeWakeSource {
-    fn into_proto(self) -> WakeSource {
-        match self {
-            Self::Request => WakeSource::Request,
-            Self::Schedule => WakeSource::Schedule,
-            Self::Webhook => WakeSource::Webhook,
-        }
-    }
-}
-
-/// Classified Runtime child exit categories (ADR-0068).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RuntimeExitClass {
-    /// Expected idle exit or planned daemon shutdown (exit code 0).
-    CleanIdle,
-    /// Invalid configuration or CLI usage (exit code 2): degrade without tight retry loops.
-    FatalConfig,
-    /// Unexpected crash, signal (`SIGKILL`), or non-zero failure: degrade and apply backoff.
-    Crash,
-}
-
-/// Classifies a Runtime process exit under ADR-0068 rules.
-pub(crate) fn classify_runtime_exit(
-    expected_exit: bool,
-    exit_code: Option<i32>,
-) -> RuntimeExitClass {
-    if expected_exit && exit_code == Some(0) {
-        RuntimeExitClass::CleanIdle
-    } else if exit_code == Some(2) {
-        RuntimeExitClass::FatalConfig
-    } else {
-        RuntimeExitClass::Crash
-    }
-}
-
-/// Snapshot of durable Runtime demand read from `<state_dir>/runtime-state.pb`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg(test)]
 pub(crate) struct RuntimeDemand {
@@ -123,56 +64,22 @@ pub(crate) struct RuntimeDemand {
 /// starts the Runtime process). A missing file means no configured Bot or Routine.
 #[cfg(test)]
 pub(crate) fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeDemand {
-    let Some(snapshot) = read_runtime_state(state_dir).ok().flatten() else {
-        return RuntimeDemand::default();
-    };
-    let Some(demand) = snapshot.demand else {
+    let Some(snapshot) = State::read(state_dir) else {
         return RuntimeDemand::default();
     };
     RuntimeDemand {
-        wake_now: demand.wake_now,
-        next_wake_at_ms: demand.next_wake_at_ms,
+        wake_now: snapshot.wake_now(),
+        next_wake_at_ms: snapshot.next_wake(),
     }
 }
 
-/// Why the Runtime process does not answer.
-#[derive(Debug, Clone, thiserror::Error)]
-pub(crate) enum RuntimeUnavailable {
-    /// It could not be started or reached. Another try can help.
-    #[error("{message}")]
-    Unavailable {
-        message: String,
-        retry_after_ms: Option<u64>,
-    },
-    /// Starting it would be unsafe.
-    #[error(transparent)]
-    Refused(DomainError),
-}
-
-impl RuntimeUnavailable {
-    pub(crate) fn into_trailer(self) -> Trailer {
-        let (message, retry_after_ms) = match self {
-            Self::Refused(refusal) => return refusal.into(),
-            Self::Unavailable {
-                message,
-                retry_after_ms,
-            } => (message, retry_after_ms),
-        };
-        let mut trailer =
-            Trailer::error(StatusCode::Unavailable, codes::RUNTIME_UNAVAILABLE, message);
-        if let Some(retry_ms) = retry_after_ms {
-            let mut details = HashMap::new();
-            details.insert("retry_after_ms".to_owned(), retry_ms.to_string());
-            trailer = trailer.with_details(details);
-        }
-        trailer
-    }
-}
+use sigo_runtime_supervisor::{RuntimeExitClass, classify_runtime_exit};
+pub(crate) use sigo_runtime_supervisor::{RuntimeUnavailable, RuntimeWakeSource};
 
 /// Callback notified whenever Bot or Routine state changes inside `sigo-runtime`.
 pub(crate) type BotsChangedHook = Arc<dyn Fn() + Send + Sync>;
 type SharedHook = Arc<Mutex<Option<BotsChangedHook>>>;
-type StateCache = Arc<Mutex<Option<RuntimeStateSnapshot>>>;
+type StateCache = Arc<Mutex<Option<State>>>;
 
 fn notify_hook(hook: &SharedHook) {
     let callback = hook.lock_unpoisoned().clone();
@@ -185,7 +92,7 @@ fn notify_hook(hook: &SharedHook) {
 #[derive(Clone)]
 struct ActiveHandle {
     session: MuxSession,
-    internal: RuntimeInternalServiceClient,
+    internal: RuntimeClient,
 }
 
 struct ActiveRuntime {
@@ -193,7 +100,7 @@ struct ActiveRuntime {
     pid: u32,
     child: RuntimeChild,
     session: MuxSession,
-    internal: RuntimeInternalServiceClient,
+    internal: RuntimeClient,
     expected_exit: bool,
 }
 
@@ -307,75 +214,18 @@ impl ActiveRuntime {
     }
 }
 
-enum Command {
-    Wake {
-        source: RuntimeWakeSource,
-        detail: Option<String>,
-        reply: oneshot::Sender<Result<WakeResponse, RuntimeUnavailable>>,
-    },
-    DeliverWebhook {
-        delivery_json: String,
-        reply: oneshot::Sender<Result<WebhookDeliverResponse, RuntimeUnavailable>>,
-    },
-    SyncRelayWebhooks {
-        reply: oneshot::Sender<Result<RelaySyncResponse, RuntimeUnavailable>>,
-    },
-    PrepareLivePreview {
-        bot_id: BotId,
-        proof_id: ProofId,
-        wake: bool,
-        reply: oneshot::Sender<Result<PrepareLivePreviewResponse, Trailer>>,
-    },
-    FlushSnapshots {
-        reply: oneshot::Sender<()>,
-    },
-    Forward {
-        incoming: MuxStream,
-        header: OpenHeader,
-        call_token: CancellationToken,
-        reply: oneshot::Sender<()>,
-    },
-    ReconcileStartup,
-    Shutdown {
-        reply: oneshot::Sender<()>,
-    },
-}
-
-enum OperationCompletion {
-    Wake {
-        result: Result<WakeResponse, RuntimeUnavailable>,
-        reply: oneshot::Sender<Result<WakeResponse, RuntimeUnavailable>>,
-    },
-    DeliverWebhook {
-        result: Result<WebhookDeliverResponse, RuntimeUnavailable>,
-        reply: oneshot::Sender<Result<WebhookDeliverResponse, RuntimeUnavailable>>,
-    },
-    SyncRelayWebhooks {
-        result: Result<RelaySyncResponse, RuntimeUnavailable>,
-        reply: oneshot::Sender<Result<RelaySyncResponse, RuntimeUnavailable>>,
-    },
-    PrepareLivePreview {
-        result: Result<PrepareLivePreviewResponse, Trailer>,
-        reply: oneshot::Sender<Result<PrepareLivePreviewResponse, Trailer>>,
-    },
-    Forward {
-        reply: oneshot::Sender<()>,
-    },
-    Background,
-}
-
 enum ActorEvent {
     Command(Option<Command>),
     OpDone(Option<Result<OperationCompletion, tokio::task::JoinError>>),
-    StateUpdate(Option<Result<Option<WatchRuntimeStateResponse>, RpcError>>),
+    StateUpdate(Option<Result<Option<StateUpdate>, RpcError>>),
     ChildExit(u64, u32, Option<i32>),
     Timer,
 }
 
 struct ActorState {
     active: Option<ActiveRuntime>,
-    watch_stream: Option<ServerResponseStream<WatchRuntimeStateResponse>>,
-    snapshot: Option<RuntimeStateSnapshot>,
+    watch_stream: Option<StateStream>,
+    snapshot: Option<State>,
     consecutive_failures: u32,
     retry_not_before_ms: Option<i64>,
     idle_deadline: Option<Instant>,
@@ -391,7 +241,7 @@ struct RuntimeSupervisorActor {
     state_cache: StateCache,
     active_pid: Arc<AtomicU32>,
     activity_tx: watch::Sender<HostActivity>,
-    commands_rx: mpsc::UnboundedReceiver<Command>,
+    commands_rx: mpsc::Receiver<Command>,
     ops: JoinSet<OperationCompletion>,
     host_requests: TaskTracker,
     state: ActorState,
@@ -410,22 +260,12 @@ async fn wait_child(active: &mut Option<ActiveRuntime>) -> (u64, u32, Option<i32
 }
 
 async fn next_state_update(
-    stream: &mut Option<ServerResponseStream<WatchRuntimeStateResponse>>,
-) -> Option<Result<Option<WatchRuntimeStateResponse>, RpcError>> {
+    stream: &mut Option<StateStream>,
+) -> Option<Result<Option<StateUpdate>, RpcError>> {
     match stream {
         Some(stream) => Some(stream.recv().await),
         None => std::future::pending().await,
     }
-}
-
-fn env_millis(name: &str, default_ms: u64) -> Duration {
-    let millis = std::env::var(name)
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|&value| value > 0)
-        .unwrap_or(default_ms)
-        .min(60_000);
-    Duration::from_millis(millis)
 }
 
 impl RuntimeSupervisorActor {
@@ -436,7 +276,7 @@ impl RuntimeSupervisorActor {
         state_cache: StateCache,
         active_pid: Arc<AtomicU32>,
         activity_tx: watch::Sender<HostActivity>,
-        commands_rx: mpsc::UnboundedReceiver<Command>,
+        commands_rx: mpsc::Receiver<Command>,
     ) -> Self {
         let snapshot = state_cache.lock_unpoisoned().clone();
         Self {
@@ -449,11 +289,8 @@ impl RuntimeSupervisorActor {
             commands_rx,
             ops: JoinSet::new(),
             host_requests: TaskTracker::new(),
-            drain_timeout: env_millis(ENV_RUNTIME_DRAIN_MS, DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS),
-            sigterm_grace: env_millis(
-                ENV_RUNTIME_SIGTERM_GRACE_MS,
-                DEFAULT_RUNTIME_SIGTERM_GRACE_MS,
-            ),
+            drain_timeout: sigo_runtime_supervisor::drain_timeout(),
+            sigterm_grace: sigo_runtime_supervisor::sigterm_grace(),
             state: ActorState {
                 active: None,
                 watch_stream: None,
@@ -504,7 +341,7 @@ impl RuntimeSupervisorActor {
                 }
                 ActorEvent::Command(Some(command)) => self.handle_command(command).await,
                 ActorEvent::OpDone(completed) => {
-                    self.handle_op_done(completed);
+                    self.handle_op_done(completed.as_ref());
                     false
                 }
                 ActorEvent::StateUpdate(update) => {
@@ -537,7 +374,7 @@ impl RuntimeSupervisorActor {
                 .state
                 .snapshot
                 .as_ref()
-                .is_some_and(|snapshot| snapshot.bot_turn_running);
+                .is_some_and(State::turn_running);
         let activity = if turn_running {
             HostActivity::BotTurnRunning
         } else {
@@ -561,217 +398,30 @@ impl RuntimeSupervisorActor {
 
     async fn handle_command(&mut self, command: Command) -> bool {
         match command {
-            Command::Wake {
-                source,
-                detail,
-                reply,
-            } => {
-                let active = match self.ensure_active(source).await {
-                    Ok(active) => active,
-                    Err(unavailable) => {
-                        let _ = reply.send(Err(unavailable));
-                        return false;
-                    }
-                };
-                self.begin_operation();
-                let options = RpcCallOptions {
-                    deadline_ms: 5_000,
-                    ..Default::default()
-                };
-                self.ops.spawn(async move {
-                    let result = active
-                        .internal
-                        .wake(
-                            &WakeRequest {
-                                source: source.into_proto() as i32,
-                                detail,
-                            },
-                            options,
-                        )
-                        .await
-                        .map_err(|err| RuntimeUnavailable::Unavailable {
-                            message: format!("Runtime wake failed: {err}"),
-                            retry_after_ms: None,
-                        });
-                    OperationCompletion::Wake { result, reply }
-                });
-                false
-            }
-            Command::DeliverWebhook {
-                delivery_json,
-                reply,
-            } => {
-                let active = match self.ensure_active(RuntimeWakeSource::Webhook).await {
-                    Ok(active) => active,
-                    Err(unavailable) => {
-                        let _ = reply.send(Err(unavailable));
-                        return false;
-                    }
-                };
-                self.begin_operation();
-                let options = RpcCallOptions {
-                    deadline_ms: 15_000,
-                    ..Default::default()
-                };
-                self.ops.spawn(async move {
-                    let result = active
-                        .internal
-                        .webhook_deliver(&WebhookDeliverRequest { delivery_json }, options)
-                        .await
-                        .map_err(|err| RuntimeUnavailable::Unavailable {
-                            message: format!("Runtime webhook delivery failed: {err}"),
-                            retry_after_ms: None,
-                        });
-                    OperationCompletion::DeliverWebhook { result, reply }
-                });
-                false
-            }
-            Command::SyncRelayWebhooks { reply } => {
-                let active = match self.ensure_active(RuntimeWakeSource::Webhook).await {
-                    Ok(active) => active,
-                    Err(unavailable) => {
-                        let _ = reply.send(Err(unavailable));
-                        return false;
-                    }
-                };
-                self.begin_operation();
-                let options = RpcCallOptions {
-                    deadline_ms: 15_000,
-                    ..Default::default()
-                };
-                self.ops.spawn(async move {
-                    let result = active
-                        .internal
-                        .relay_sync(&RelaySyncRequest {}, options)
-                        .await
-                        .map_err(|err| RuntimeUnavailable::Unavailable {
-                            message: format!("Runtime relay webhook sync failed: {err}"),
-                            retry_after_ms: None,
-                        });
-                    OperationCompletion::SyncRelayWebhooks { result, reply }
-                });
-                false
-            }
-            Command::PrepareLivePreview {
-                bot_id,
-                proof_id,
-                wake,
-                reply,
-            } => {
-                let active = match self.ensure_active(RuntimeWakeSource::Request).await {
-                    Ok(active) => active,
-                    Err(unavailable) => {
-                        let _ = reply.send(Err(unavailable.into_trailer()));
-                        return false;
-                    }
-                };
-                self.begin_operation();
-                let options = RpcCallOptions {
-                    deadline_ms: 15_000,
-                    ..Default::default()
-                };
-                self.ops.spawn(async move {
-                    let result = active
-                        .internal
-                        .prepare_live_preview(
-                            &PrepareLivePreviewRequest {
-                                bot_id: bot_id.into_inner(),
-                                proof_id: proof_id.into_inner(),
-                                wake,
-                            },
-                            options,
-                        )
-                        .await
-                        .map_err(|err| match err {
-                            RpcError::Status {
-                                status,
-                                domain_code,
-                                message,
-                                details,
-                            } => Trailer {
-                                status,
-                                domain_code,
-                                message,
-                                details,
-                            },
-                            other => Trailer::error(
-                                StatusCode::Unavailable,
-                                codes::RUNTIME_UNAVAILABLE,
-                                format!("Runtime prepare_live_preview failed: {other}"),
-                            ),
-                        });
-                    OperationCompletion::PrepareLivePreview { result, reply }
-                });
-                false
-            }
             Command::FlushSnapshots { reply } => {
-                let active = self.state.active.as_ref().map(ActiveRuntime::handle);
-                if let Some(active) = active {
-                    let _ = active
-                        .internal
-                        .flush_snapshots(
-                            &FlushSnapshotsRequest {},
-                            RpcCallOptions {
-                                deadline_ms: 5_000,
-                                ..Default::default()
-                            },
-                        )
-                        .await;
+                if let Some(active) = &self.state.active {
+                    active.internal.flush_snapshots().await;
                 }
                 let _ = reply.send(());
                 false
             }
-            Command::Forward {
-                incoming,
-                header,
-                call_token,
-                reply,
-            } => {
-                let active = match self.ensure_active(RuntimeWakeSource::Request).await {
+            Command::Call(call) => {
+                let active = match self.ensure_active(call.wake_source()).await {
                     Ok(active) => active,
-                    Err(unavailable) => {
-                        send_trailer_and_close(&incoming, &unavailable.into_trailer()).await;
-                        let _ = reply.send(());
-                        return false;
-                    }
-                };
-                let opts = incoming.options();
-                let upstream = match active.session.open_stream(
-                    &StreamOptions::new(opts.priority)
-                        .with_compressible(opts.compressible)
-                        .with_metadata(encode_open_header(&header)),
-                ) {
-                    Ok(stream) => stream,
-                    Err(err) => {
-                        let trailer = Trailer::error(
-                            StatusCode::Unavailable,
-                            codes::RUNTIME_UNAVAILABLE,
-                            format!(
-                                "Could not open upstream Runtime stream for {}: {err}",
-                                header.method
-                            ),
-                        );
-                        send_trailer_and_close(&incoming, &trailer).await;
-                        let _ = reply.send(());
+                    Err(error) => {
+                        call.refuse(error).await;
                         return false;
                     }
                 };
                 self.begin_operation();
-                self.ops.spawn(async move {
-                    forward_streams(incoming, upstream, call_token).await;
-                    OperationCompletion::Forward { reply }
-                });
+                self.ops
+                    .spawn(call.execute(active.internal, active.session));
                 false
             }
             Command::ReconcileStartup => {
                 self.reload_snapshot_from_disk();
                 self.apply_wake_from_snapshot();
-                let wake_now = self
-                    .state
-                    .snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.demand.as_ref())
-                    .is_some_and(|demand| demand.wake_now);
+                let wake_now = self.state.snapshot.as_ref().is_some_and(State::wake_now);
                 if wake_now && !self.state.shutting_down {
                     self.trigger_background_wake(RuntimeWakeSource::Schedule)
                         .await;
@@ -830,29 +480,21 @@ impl RuntimeSupervisorActor {
     }
 
     fn apply_wake_from_snapshot(&mut self) {
-        let target = self
-            .state
-            .snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.demand.as_ref())
-            .and_then(|demand| demand.next_wake_at_ms);
+        let target = self.state.snapshot.as_ref().and_then(State::next_wake);
         self.apply_wake_target(target);
     }
 
     fn reload_snapshot_from_disk(&mut self) {
-        if let Ok(Some(snapshot)) = read_runtime_state(&self.config.state_dir) {
+        if let Some(snapshot) = State::read(&self.config.state_dir) {
             *self.state_cache.lock_unpoisoned() = Some(snapshot.clone());
             self.state.snapshot = Some(snapshot);
         }
     }
 
-    fn handle_state_update(
-        &mut self,
-        update: Option<Result<Option<WatchRuntimeStateResponse>, RpcError>>,
-    ) {
+    fn handle_state_update(&mut self, update: Option<Result<Option<StateUpdate>, RpcError>>) {
         match update {
             Some(Ok(Some(update))) => {
-                let next = merge_runtime_state_update(self.state.snapshot.clone(), &update);
+                let next = State::merge(self.state.snapshot.clone(), &update);
                 *self.state_cache.lock_unpoisoned() = Some(next.clone());
                 self.state.snapshot = Some(next);
                 self.apply_wake_from_snapshot();
@@ -867,50 +509,15 @@ impl RuntimeSupervisorActor {
 
     fn handle_op_done(
         &mut self,
-        completed: Option<Result<OperationCompletion, tokio::task::JoinError>>,
+        completed: Option<&Result<OperationCompletion, tokio::task::JoinError>>,
     ) {
         let Some(Ok(completion)) = completed else {
             self.finish_operation();
             return;
         };
-        match completion {
-            OperationCompletion::Wake { result, reply } => {
-                if let Ok(response) = &result {
-                    self.apply_wake_target(response.next_wake_at_ms);
-                }
-                let notified = result.is_ok();
-                let _ = reply.send(result);
-                if notified {
-                    notify_hook(&self.hook);
-                }
-            }
-            OperationCompletion::DeliverWebhook { result, reply } => {
-                if let Ok(response) = &result {
-                    self.apply_wake_target(response.next_wake_at_ms);
-                }
-                let notified = result.is_ok();
-                let _ = reply.send(result);
-                if notified {
-                    notify_hook(&self.hook);
-                }
-            }
-            OperationCompletion::SyncRelayWebhooks { result, reply } => {
-                if let Ok(response) = &result {
-                    self.apply_wake_target(response.next_wake_at_ms);
-                }
-                let notified = result.is_ok();
-                let _ = reply.send(result);
-                if notified {
-                    notify_hook(&self.hook);
-                }
-            }
-            OperationCompletion::PrepareLivePreview { result, reply } => {
-                let _ = reply.send(result);
-            }
-            OperationCompletion::Forward { reply } => {
-                let _ = reply.send(());
-            }
-            OperationCompletion::Background => {}
+        if let Some(next_wake) = completion {
+            self.apply_wake_target(*next_wake);
+            notify_hook(&self.hook);
         }
         self.finish_operation();
     }
@@ -963,22 +570,9 @@ impl RuntimeSupervisorActor {
             return;
         };
         self.begin_operation();
-        let options = RpcCallOptions {
-            deadline_ms: 5_000,
-            ..Default::default()
-        };
         self.ops.spawn(async move {
-            let _ = active
-                .internal
-                .wake(
-                    &WakeRequest {
-                        source: source.into_proto() as i32,
-                        detail: None,
-                    },
-                    options,
-                )
-                .await;
-            OperationCompletion::Background
+            let _ = active.internal.wake(source, None, 5_000).await;
+            None
         });
     }
 
@@ -991,16 +585,8 @@ impl RuntimeSupervisorActor {
         };
         let check = active
             .internal
-            .idle_check(
-                &IdleCheckRequest {},
-                RpcCallOptions {
-                    deadline_ms: u64::try_from(RUNTIME_IDLE_CHECK_TIMEOUT.as_millis())
-                        .unwrap_or(u64::MAX),
-                    ..Default::default()
-                },
-            )
-            .await
-            .ok();
+            .idle_check(u64::try_from(RUNTIME_IDLE_CHECK_TIMEOUT.as_millis()).unwrap_or(u64::MAX))
+            .await;
         if let Some(ref info) = check {
             self.apply_wake_target(info.next_wake_at_ms);
             if !info.idle || self.state.in_flight > 0 {
@@ -1016,7 +602,9 @@ impl RuntimeSupervisorActor {
         self.state.watch_stream = None;
         self.state.idle_deadline = None;
         self.stop_runtime_escalating(runtime, "idle exit").await;
-        emit_runtime_lifecycle_notice(&format!("Runtime worker idle; stopped (pid {pid})."));
+        sigo_runtime_supervisor::emit_runtime_lifecycle_notice(&format!(
+            "Runtime worker idle; stopped (pid {pid})."
+        ));
         tracing::info!(pid, "Runtime worker idle; stopped (pid {pid}).");
     }
 
@@ -1032,18 +620,13 @@ impl RuntimeSupervisorActor {
         let grace = self.sigterm_grace;
         let drain_deadline = Instant::now() + drain_timeout;
 
-        let drain_future = internal.drain(
-            &DrainRequest {},
-            RpcCallOptions {
-                deadline_ms: u64::try_from(drain_timeout.as_millis()).unwrap_or(u64::MAX),
-                ..Default::default()
-            },
-        );
+        let drain_future =
+            internal.drain(u64::try_from(drain_timeout.as_millis()).unwrap_or(u64::MAX));
         tokio::pin!(drain_future);
         let mut child_reaped = false;
         tokio::select! {
             biased;
-            _ = &mut drain_future => {}
+            () = &mut drain_future => {}
             outcome = tokio::time::timeout_at(drain_deadline, child.wait_code()) => {
                 child_reaped = matches!(outcome, Ok(Some(_)));
             }
@@ -1114,26 +697,6 @@ impl RuntimeSupervisorActor {
     }
 
     #[cfg(unix)]
-    async fn wake_on_boot(internal: &RuntimeInternalServiceClient) -> bool {
-        let boot_res = tokio::time::timeout(
-            RUNTIME_BOOT_TIMEOUT,
-            internal.wake(
-                &WakeRequest {
-                    source: WakeSource::Request as i32,
-                    detail: Some("boot".to_owned()),
-                },
-                RpcCallOptions {
-                    deadline_ms: u64::try_from(RUNTIME_BOOT_TIMEOUT.as_millis())
-                        .unwrap_or(u64::MAX),
-                    ..Default::default()
-                },
-            ),
-        )
-        .await;
-        matches!(boot_res, Ok(Ok(resp)) if resp.accepted)
-    }
-
-    #[cfg(unix)]
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
         // The Runtime writes the Environment ID into its rows. While the store that holds the ID
         // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
@@ -1144,78 +707,22 @@ impl RuntimeSupervisorActor {
             return Err(RuntimeUnavailable::Refused(drift.clone().into()));
         }
         let snapshot = snapshot.ok().flatten();
-        let exe = match &self.config.executable {
-            Some(path) => path.clone(),
-            None => std::env::current_exe().map_err(|err| {
-                self.record_failure(format!("Could not locate sigo executable: {err}"), false)
-            })?,
-        };
-
-        let (parent_std, child_std) = std::os::unix::net::UnixStream::pair().map_err(|err| {
-            self.record_failure(format!("Could not create Runtime socketpair: {err}"), false)
-        })?;
-        parent_std.set_nonblocking(true).map_err(|err| {
-            self.record_failure(format!("Could not configure Runtime socket: {err}"), false)
-        })?;
-        let inherited_fd = InheritableFd::duplicate(&child_std).map_err(|err| {
-            self.record_failure(
-                format!("Could not prepare Runtime channel fd: {err}"),
-                false,
-            )
-        })?;
-        drop(child_std);
-
         let environment_id = snapshot.map_or_else(
             || self.config.fallback_environment_id.clone(),
             |snapshot| snapshot.environment_id,
         );
-
-        let mut cmd = TokioCommand::new(&exe);
-        cmd.arg("--internal-runtime")
-            .arg("--state-dir")
-            .arg(&self.config.state_dir)
-            .arg("--environment-id")
-            .arg(environment_id.as_str())
-            .arg("--fd")
-            .arg(inherited_fd.number().to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit());
-
-        let spawn_res = cmd.spawn();
-        drop(inherited_fd);
-
-        let child = spawn_res.map_err(|err| {
-            self.record_failure(
-                format!("Failed to spawn Runtime process '{}': {err}", exe.display()),
-                false,
-            )
-        })?;
-
+        let (child, session) = sigo_runtime_supervisor::launch(&self.config, &environment_id)
+            .map_err(|error| self.record_failure(error.to_string(), false))?;
         let pid = child.id().unwrap_or(0);
         let mut child = RuntimeChild::Real(child);
-        let parent_tokio = UnixStream::from_std(parent_std).map_err(|err| {
-            child.start_kill();
-            self.record_failure(format!("Could not attach Runtime socket: {err}"), false)
-        })?;
-        let session = MuxSession::open_local_unix(
-            parent_tokio,
-            SessionRole::Initiator,
-            SessionOptions::default(),
-        )
-        .map_err(|err| {
-            child.start_kill();
-            self.record_failure(format!("Could not start Runtime mux: {err}"), false)
-        })?;
         self.host_requests
             .spawn(sigo_runtime_supervisor::serve_runtime_requests(
                 session.clone(),
                 self.config.state_dir.clone(),
             ));
-        let internal =
-            RuntimeInternalServiceClient::new(RpcClient::for_routed_session(session.clone()));
+        let internal = RuntimeClient::new(RpcClient::for_routed_session(session.clone()));
 
-        let boot_ok = Self::wake_on_boot(&internal).await;
+        let boot_ok = internal.wake_on_boot(RUNTIME_BOOT_TIMEOUT).await;
         if !boot_ok {
             session.close("runtime boot failed");
             if pid > 0 {
@@ -1232,16 +739,7 @@ impl RuntimeSupervisorActor {
             ));
         }
 
-        let watch_stream = internal
-            .watch_runtime_state(
-                &WatchRuntimeStateRequest {},
-                RpcCallOptions {
-                    deadline_ms: 0,
-                    ..Default::default()
-                },
-            )
-            .await
-            .ok();
+        let watch_stream = internal.watch().await;
 
         let generation = self
             .state
@@ -1260,14 +758,16 @@ impl RuntimeSupervisorActor {
         let handle = runtime.handle();
         // The previous process took its turn with it. This one reports its own state first.
         if let Some(snapshot) = &mut self.state.snapshot {
-            snapshot.bot_turn_running = false;
+            snapshot.reset_turn();
         }
         self.state.active = Some(runtime);
         self.state.watch_stream = watch_stream;
         self.state.consecutive_failures = 0;
         self.state.retry_not_before_ms = None;
         self.supervision.recover(RUNTIME_MODULE_NAME);
-        emit_runtime_lifecycle_notice(&format!("Runtime process active (pid {pid})."));
+        sigo_runtime_supervisor::emit_runtime_lifecycle_notice(&format!(
+            "Runtime process active (pid {pid})."
+        ));
         tracing::info!(pid, "Runtime process active (pid {pid}).");
         Ok(handle)
     }
@@ -1326,7 +826,9 @@ impl RuntimeSupervisorActor {
                     ),
                     "sigo doctor",
                 );
-                emit_runtime_lifecycle_notice(&format!("Runtime worker exited (pid {pid})."));
+                sigo_runtime_supervisor::emit_runtime_lifecycle_notice(&format!(
+                    "Runtime worker exited (pid {pid})."
+                ));
                 tracing::warn!(
                     pid,
                     exit_code = ?exit_code,
@@ -1367,146 +869,7 @@ impl RuntimeSupervisorActor {
     }
 }
 
-async fn forward_streams(incoming: MuxStream, upstream: MuxStream, call_token: CancellationToken) {
-    let incoming = Arc::new(incoming);
-    let upstream = Arc::new(upstream);
-    let mut forwarders = JoinSet::new();
-
-    let c2r_in = Arc::clone(&incoming);
-    let c2r_up = Arc::clone(&upstream);
-    let c2r_cancel = call_token.clone();
-    forwarders.spawn(async move {
-        loop {
-            tokio::select! {
-                biased;
-                () = c2r_cancel.cancelled() => {
-                    c2r_up.reset();
-                    break;
-                }
-                received = c2r_in.recv() => match received {
-                    Ok(Some(frame)) => {
-                        if c2r_up.send(frame).await.is_err() {
-                            break;
-                        }
-                    }
-                    Ok(None) => {
-                        c2r_up.close();
-                        break;
-                    }
-                    Err(_) => {
-                        c2r_up.reset();
-                        break;
-                    }
-                }
-            }
-        }
-        false
-    });
-
-    let r2c_in = Arc::clone(&incoming);
-    let r2c_up = Arc::clone(&upstream);
-    let r2c_cancel = call_token.clone();
-    forwarders.spawn(async move {
-        let mut saw_trailer = false;
-        loop {
-            let received = tokio::select! {
-                biased;
-                () = r2c_cancel.cancelled() => {
-                    r2c_up.reset();
-                    r2c_in.reset();
-                    return true;
-                }
-                () = r2c_in.cancelled() => {
-                    r2c_up.reset();
-                    return true;
-                }
-                received = r2c_up.recv() => received,
-            };
-            match received {
-                Ok(Some(frame)) => {
-                    if frame.first() == Some(&FRAME_TRAILER) {
-                        saw_trailer = true;
-                    }
-                    if r2c_in.send(frame).await.is_err() {
-                        r2c_up.reset();
-                        return true;
-                    }
-                }
-                Ok(None) => {
-                    if saw_trailer {
-                        r2c_in.close();
-                    } else {
-                        send_trailer_and_close(
-                            &r2c_in,
-                            &Trailer::error(
-                                StatusCode::Unavailable,
-                                codes::RUNTIME_UNAVAILABLE,
-                                "Runtime process exited before completing the request.",
-                            ),
-                        )
-                        .await;
-                    }
-                    return true;
-                }
-                Err(_) => {
-                    if saw_trailer {
-                        r2c_in.close();
-                    } else {
-                        send_trailer_and_close(
-                            &r2c_in,
-                            &Trailer::error(
-                                StatusCode::Unavailable,
-                                codes::RUNTIME_UNAVAILABLE,
-                                "Runtime process disconnected mid-request.",
-                            ),
-                        )
-                        .await;
-                    }
-                    return true;
-                }
-            }
-        }
-    });
-
-    while let Some(res) = forwarders.join_next().await {
-        if matches!(res, Ok(true)) {
-            call_token.cancel();
-            forwarders.abort_all();
-            while forwarders.join_next().await.is_some() {}
-            break;
-        }
-    }
-}
-
-async fn send_trailer_and_close(stream: &MuxStream, trailer: &Trailer) {
-    if stream.is_cancelled() {
-        return;
-    }
-    let _ = stream.send(encode_trailer_frame(trailer)).await;
-    stream.close_and_flush().await;
-}
-
-/// Emits human-readable Runtime lifecycle notices to stdout when running foreground
-/// `sigo daemon run` without `--json`.
-fn emit_runtime_lifecycle_notice(line: &str) {
-    let mut is_daemon_run = false;
-    let mut is_json = false;
-    for arg in std::env::args_os() {
-        if arg == "run" || arg == "start" {
-            is_daemon_run = true;
-        } else if arg == "--json" {
-            is_json = true;
-        }
-    }
-    if is_daemon_run && !is_json {
-        #[cfg(unix)]
-        {
-            if let Ok(stdout) = std::io::stdout().as_fd().try_clone_to_owned() {
-                let _ = std::fs::File::from(stdout).write_all(format!("{line}\n").as_bytes());
-            }
-        }
-    }
-}
+use sigo_runtime_supervisor::{Call, Command, OperationCompletion};
 
 struct SupervisorShared {
     state_dir: PathBuf,
@@ -1515,7 +878,7 @@ struct SupervisorShared {
     active_pid: Arc<AtomicU32>,
     activity_rx: watch::Receiver<HostActivity>,
     state_cache: StateCache,
-    commands_tx: mpsc::UnboundedSender<Command>,
+    commands_tx: mpsc::Sender<Command>,
     pending_actor: Mutex<Option<RuntimeSupervisorActor>>,
     tracker: TaskTracker,
     started: AtomicBool,
@@ -1548,11 +911,13 @@ impl RuntimeSupervisor {
         live_preview_access: Option<sigo_access::AccessManager>,
     ) -> Self {
         let state_dir = config.state_dir.clone();
-        let initial_snapshot = read_runtime_state(&state_dir).ok().flatten();
+        let initial_snapshot = State::read(&state_dir);
         let state_cache: StateCache = Arc::new(Mutex::new(initial_snapshot));
         let active_pid = Arc::new(AtomicU32::new(0));
         let hook: SharedHook = Arc::new(Mutex::new(None));
-        let (commands_tx, commands_rx) = mpsc::unbounded_channel();
+        // Commands carry replies and forwarded streams. Backpressure preserves
+        // order and prevents a slow Runtime from accumulating pending calls.
+        let (commands_tx, commands_rx) = mpsc::channel(64);
         let (activity_tx, activity_rx) = watch::channel(HostActivity::Idle);
         let actor = RuntimeSupervisorActor::new(
             config,
@@ -1604,17 +969,15 @@ impl RuntimeSupervisor {
 
     pub(crate) fn bot_push_source(&self) -> Arc<dyn sigo_notifications::BotPushSnapshotPort> {
         let supervisor = self.clone();
-        Arc::new(sigo_runtime_supervisor::RuntimeStateBotPushSource::new(
-            move || supervisor.runtime_state(),
-        ))
+        State::bot_push_source(move || supervisor.runtime_state())
     }
 
     /// Latest Runtime state snapshot from the WatchRuntimeState push cache or the on-disk file.
-    pub(crate) fn runtime_state(&self) -> Option<RuntimeStateSnapshot> {
+    fn runtime_state(&self) -> Option<State> {
         if let Some(snapshot) = self.inner.state_cache.lock_unpoisoned().clone() {
             return Some(snapshot);
         }
-        read_runtime_state(&self.inner.state_dir).ok().flatten()
+        State::read(&self.inner.state_dir)
     }
 
     /// Registers a zero-poll callback invoked whenever Bot DecisionCards, Tasks, or Routines
@@ -1633,6 +996,7 @@ impl RuntimeSupervisor {
             .inner
             .commands_tx
             .send(Command::FlushSnapshots { reply: reply_tx })
+            .await
             .is_err()
         {
             return;
@@ -1641,9 +1005,9 @@ impl RuntimeSupervisor {
     }
 
     /// Reconciles durable Runtime demand at daemon startup without spawning Runtime when unused.
-    pub(crate) fn reconcile_startup_demand(&self) {
+    pub(crate) async fn reconcile_startup_demand(&self) {
         self.ensure_actor_started();
-        let _ = self.inner.commands_tx.send(Command::ReconcileStartup);
+        let _ = self.inner.commands_tx.send(Command::ReconcileStartup).await;
     }
 
     /// Returns the PID of the currently running Runtime child process, or `None` when idle.
@@ -1660,8 +1024,7 @@ impl RuntimeSupervisor {
     /// Returns the earliest scheduled future wake timestamp (epoch ms) without spawning Runtime.
     pub(crate) fn next_wake_at(&self) -> Option<i64> {
         self.runtime_state()
-            .and_then(|snapshot| snapshot.demand)
-            .and_then(|demand| demand.next_wake_at_ms)
+            .and_then(|snapshot| snapshot.next_wake())
     }
 
     async fn send_command<T>(
@@ -1670,7 +1033,7 @@ impl RuntimeSupervisor {
     ) -> Option<T> {
         self.ensure_actor_started();
         let (reply_tx, reply_rx) = oneshot::channel();
-        self.inner.commands_tx.send(build(reply_tx)).ok()?;
+        self.inner.commands_tx.send(build(reply_tx)).await.ok()?;
         reply_rx.await.ok()
     }
 
@@ -1687,35 +1050,38 @@ impl RuntimeSupervisor {
         &self,
         source: RuntimeWakeSource,
         detail: Option<String>,
-    ) -> Result<WakeResponse, RuntimeUnavailable> {
-        self.send_command(|reply| Command::Wake {
-            source,
-            detail,
-            reply,
+    ) -> Result<(), RuntimeUnavailable> {
+        self.send_command(|reply| {
+            Command::Call(Call::Wake {
+                source,
+                detail,
+                reply,
+            })
         })
         .await
         .unwrap_or_else(|| Err(Self::stopped_error()))
+        .map(|_| ())
     }
 
     /// Wakes Runtime (if stopped) and delivers a Relay `webhook:deliver` JSON payload.
     pub(crate) async fn deliver_relay_webhook(
         &self,
         delivery_json: &str,
-    ) -> Result<WebhookDeliverResponse, RuntimeUnavailable> {
+    ) -> Result<WebhookResult, RuntimeUnavailable> {
         let delivery_json = delivery_json.to_owned();
-        self.send_command(|reply| Command::DeliverWebhook {
-            delivery_json,
-            reply,
+        self.send_command(|reply| {
+            Command::Call(Call::DeliverWebhook {
+                delivery_json,
+                reply,
+            })
         })
         .await
         .unwrap_or_else(|| Err(Self::stopped_error()))
     }
 
     /// Wakes Runtime (if stopped) on Relay reconnect to register unsynced webhook routes.
-    pub(crate) async fn sync_relay_webhooks(
-        &self,
-    ) -> Result<RelaySyncResponse, RuntimeUnavailable> {
-        self.send_command(|reply| Command::SyncRelayWebhooks { reply })
+    pub(crate) async fn sync_relay_webhooks(&self) -> Result<Option<i64>, RuntimeUnavailable> {
+        self.send_command(|reply| Command::Call(Call::SyncRelayWebhooks { reply }))
             .await
             .unwrap_or_else(|| Err(Self::stopped_error()))
     }
@@ -1726,15 +1092,17 @@ impl RuntimeSupervisor {
         bot_id: &BotId,
         proof_id: &ProofId,
         wake: bool,
-    ) -> Result<PrepareLivePreviewResponse, Trailer> {
-        self.send_command(|reply| Command::PrepareLivePreview {
-            bot_id: bot_id.clone(),
-            proof_id: proof_id.clone(),
-            wake,
-            reply,
+    ) -> Result<PreviewResult, PreviewError> {
+        self.send_command(|reply| {
+            Command::Call(Call::PrepareLivePreview {
+                bot_id: bot_id.clone(),
+                proof_id: proof_id.clone(),
+                wake,
+                reply,
+            })
         })
         .await
-        .unwrap_or_else(|| Err(Self::stopped_error().into_trailer()))
+        .unwrap_or_else(|| Err(Self::stopped_error().into()))
     }
 
     /// Variant of [`Self::forward_rpc_stream`] bound to a per-call [`CancellationToken`].
@@ -1757,12 +1125,13 @@ impl RuntimeSupervisor {
             if self
                 .inner
                 .commands_tx
-                .send(Command::Forward {
+                .send(Command::Call(Call::Forward {
                     incoming,
                     header,
                     call_token,
                     reply: reply_tx,
-                })
+                }))
+                .await
                 .is_err()
             {
                 tracing::debug!(status = ?StatusCode::Unavailable, "RPC finished");
@@ -1783,6 +1152,7 @@ impl RuntimeSupervisor {
             .inner
             .commands_tx
             .send(Command::Shutdown { reply: reply_tx })
+            .await
         {
             let _ = reply_rx.await;
             self.inner.tracker.close();
@@ -1913,7 +1283,7 @@ mod tests {
     }
 
     fn test_actor(dir: &Path) -> RuntimeSupervisorActor {
-        let (_tx, rx) = mpsc::unbounded_channel();
+        let (_tx, rx) = mpsc::channel(64);
         let mut actor = RuntimeSupervisorActor::new(
             RuntimeSupervisorConfig {
                 state_dir: dir.to_path_buf(),
@@ -1946,7 +1316,7 @@ mod tests {
         )
         .unwrap();
         drop(peer);
-        let internal = RuntimeInternalServiceClient::new(RpcClient::new(session.clone()));
+        let internal = RuntimeClient::new(RpcClient::new(session.clone()));
         ActiveRuntime {
             generation: 1,
             pid,
@@ -2030,13 +1400,7 @@ mod tests {
         let dir = temp_state_dir("sigo-rt-sim-activity");
         let mut actor = test_actor(&dir);
         let activity = actor.activity_tx.subscribe();
-        let report = |running| {
-            Some(Ok(Some(WatchRuntimeStateResponse {
-                revision: 1,
-                bot_turn_running: Some(running),
-                ..Default::default()
-            })))
-        };
+        let report = |running| Some(Ok(Some(StateUpdate::turn(running))));
 
         // Without a Runtime process there is no turn, whatever the last report said.
         actor.handle_state_update(report(true));
@@ -2074,7 +1438,7 @@ mod tests {
             },
             SupervisionRegistry::new(),
         );
-        sup.reconcile_startup_demand();
+        sup.reconcile_startup_demand().await;
         tokio::task::yield_now().await;
         assert_eq!(sup.active_pid(), None);
         assert!(!dir.join("runtime-state.pb").exists());

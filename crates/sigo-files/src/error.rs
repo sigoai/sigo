@@ -1,21 +1,30 @@
 //! Files domain error and its `DomainError` projection.
 
-use sigo_rpc::Trailer;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use std::error::Error;
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
-pub struct FilesError {
-    pub kind: ErrorKind,
-    pub code: &'static str,
-    pub message: String,
+pub enum FilesError {
+    Semantic(DomainError),
+    Caused {
+        error: DomainError,
+        source: Arc<dyn Error + Send + Sync>,
+    },
 }
 
 impl FilesError {
     pub fn new(kind: ErrorKind, code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            code,
-            message: message.into(),
+        Self::Semantic(DomainError::new(kind, code, message))
+    }
+
+    pub fn code(&self) -> &str {
+        &self.domain().code
+    }
+
+    fn domain(&self) -> &DomainError {
+        match self {
+            Self::Semantic(error) | Self::Caused { error, .. } => error,
         }
     }
 
@@ -91,13 +100,33 @@ impl FilesError {
         Self::new(ErrorKind::Internal, codes::INTERNAL_ERROR, msg)
     }
 
-    pub fn into_trailer(self) -> Trailer {
-        DomainError::from(self).into()
+    pub fn with_source(self, source: impl Error + Send + Sync + 'static) -> Self {
+        Self::Caused {
+            error: self.into_domain_error(),
+            source: Arc::new(source),
+        }
+    }
+}
+
+impl std::fmt::Display for FilesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.domain().fmt(f)
+    }
+}
+
+impl Error for FilesError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Semantic(_) => None,
+            Self::Caused { source, .. } => Some(source.as_ref()),
+        }
     }
 }
 
 impl IntoDomainError for FilesError {
     fn into_domain_error(self) -> DomainError {
-        DomainError::new(self.kind, self.code, self.message)
+        match self {
+            Self::Semantic(error) | Self::Caused { error, .. } => error,
+        }
     }
 }

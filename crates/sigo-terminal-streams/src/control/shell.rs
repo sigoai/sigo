@@ -27,8 +27,17 @@ use crate::terminal_images::MountImages;
 #[derive(Clone)]
 pub(crate) struct ViewerRuntime {
     pub(crate) mount_id: u32,
-    pub(crate) control_tx: mpsc::UnboundedSender<DownstreamRecord>,
+    pub(crate) control_tx: mpsc::Sender<DownstreamRecord>,
+    pub(crate) overflow: tokio_util::sync::CancellationToken,
     pub(crate) images: Arc<StdMutex<MountImages>>,
+}
+
+impl ViewerRuntime {
+    fn send_control(&self, record: DownstreamRecord) {
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.control_tx.try_send(record) {
+            self.overflow.cancel();
+        }
+    }
 }
 
 /// A take as the records channel requests it.
@@ -134,8 +143,11 @@ impl TerminalControl {
             on_idle,
         } = hooks;
         let (tx, rx) = mpsc::channel(64);
-        let (attach_tx, attach_rx) = mpsc::unbounded_channel();
-        let (grid_tx, grid_rx) = mpsc::unbounded_channel();
+        // Only completion tasks wait for space. The actor drains replies in order
+        // and never blocks on a full queue while it owns a lease.
+        let (attach_tx, attach_rx) = mpsc::channel(32);
+        // Grid reads can carry a pending take reply, so backpressure the worker.
+        let (grid_tx, grid_rx) = mpsc::channel(32);
         let actor = ControlActor {
             reported_control: core.last_control().cloned(),
             on_control,
@@ -433,8 +445,8 @@ struct ControlActor {
     reported_control: Option<LastControl>,
     runtimes: HashMap<ViewerId, ViewerRuntime>,
     takes: HashMap<TakeToken, (ViewerId, PendingTake)>,
-    attach_tx: mpsc::UnboundedSender<(TakeToken, Option<BoxLeaseIo>)>,
-    grid_tx: mpsc::UnboundedSender<GridReport>,
+    attach_tx: mpsc::Sender<(TakeToken, Option<BoxLeaseIo>)>,
+    grid_tx: mpsc::Sender<GridReport>,
     grid_reads: usize,
     holder_size: Option<HolderSize>,
     /// The latest size core reported for the PTY.
@@ -453,8 +465,8 @@ impl ControlActor {
     async fn run(
         mut self,
         mut rx: mpsc::Receiver<Command>,
-        mut attach_rx: mpsc::UnboundedReceiver<(TakeToken, Option<BoxLeaseIo>)>,
-        mut grid_rx: mpsc::UnboundedReceiver<GridReport>,
+        mut attach_rx: mpsc::Receiver<(TakeToken, Option<BoxLeaseIo>)>,
+        mut grid_rx: mpsc::Receiver<GridReport>,
         on_idle: Box<dyn FnOnce() + Send>,
     ) {
         loop {
@@ -659,7 +671,8 @@ impl ControlActor {
                 let attach_tx = self.attach_tx.clone();
                 self.tasks.spawn(async move {
                     let io = attach.attach(grid, display).await;
-                    if let Err(mpsc::error::SendError((_, Some(io)))) = attach_tx.send((token, io))
+                    if let Err(mpsc::error::SendError((_, Some(io)))) =
+                        attach_tx.send((token, io)).await
                     {
                         super::core::LeaseIo::close(io);
                     }
@@ -725,7 +738,7 @@ impl ControlActor {
                 Some(grid) => grid.await,
                 None => None,
             };
-            let _ = grid_tx.send(GridReport { viewer, read, grid });
+            let _ = grid_tx.send(GridReport { viewer, read, grid }).await;
         });
     }
 
@@ -777,7 +790,7 @@ impl ControlActor {
                         TakeResult::None,
                         grid,
                     );
-                    let _ = runtime.control_tx.send(record);
+                    runtime.send_control(record);
                 }
             }
             GridRead::Size { epoch, seq, retry } => {
@@ -845,7 +858,7 @@ impl ControlActor {
         if grid != size.grid {
             size.grid = grid;
             if let Some(runtime) = self.runtimes.get(&viewer) {
-                let _ = runtime.control_tx.send(DownstreamRecord::Moved {
+                runtime.send_control(DownstreamRecord::Moved {
                     mount_id: runtime.mount_id,
                     seq,
                     cols: grid.cols,
@@ -885,7 +898,7 @@ impl ControlActor {
             let record =
                 self.core
                     .control_record(viewer.id, runtime.mount_id, 0, TakeResult::None, None);
-            let _ = runtime.control_tx.send(record);
+            runtime.send_control(record);
         }
     }
 }

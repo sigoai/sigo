@@ -1,505 +1,159 @@
-//! Approval-guarded remote write operations executed against the cached peer session.
+//! Execute approved operations on one prepared connection. Never replay a write.
 
 use std::time::Duration;
 
-use sigo_protocol::environment::v1::{
-    ApplyRemoteUpdateRequest, ExecRemoteTerminalProgramResponse, ExecTargetTerminalProgramRequest,
-    PeerEnvironmentOutcome, PeerEnvironmentTarget, PeerEnvironmentTargetServiceClient,
-    ReplyRemoteAgentResponse, ReplyTargetAgentRequest, SendRemoteTerminalInputResponse,
-    SendTargetTerminalInputRequest, StopRemoteAgentResponse, StopTargetAgentRequest,
-    UpdatePeerEnvironmentResponse,
-};
-use sigo_protocol::terminals::v1::{AgentRequest, TerminalRef};
-use sigo_rpc::RpcCallOptions;
 use sigo_types::error::codes;
 
-use crate::config::{Config, PREPARE_TIMEOUT_MS};
-use crate::peer::PrepareOutcome;
+use crate::config::PREPARE_TIMEOUT_MS;
+use crate::model::{
+    AgentReply, AgentStopped, ExecProgram, InputSent, ProgramOutput, RemoteResult, ReplyAgent,
+    SendInput, StopAgent, Target,
+};
+use crate::peer::{PrepareOutcome, ReadyRemotePeer};
 use crate::pool::PeerEnvironmentPool;
-use crate::ports::PeerIdentityPort;
 use crate::prepare::{classify_inflight_write_error, classify_remote_update_rpc_error};
 
-async fn prepare(pool: &PeerEnvironmentPool, target: &PeerEnvironmentTarget) -> PrepareOutcome {
-    pool.prepare(target.clone(), Duration::from_millis(PREPARE_TIMEOUT_MS))
+impl PeerEnvironmentPool {
+    pub(crate) async fn update_computer(&self, target: Target) -> RemoteResult<()> {
+        let timeout = Duration::from_millis(PREPARE_TIMEOUT_MS);
+        let ready = match self.prepare_any_protocol(target, timeout).await {
+            PrepareOutcome::Ready(ready) => ready,
+            PrepareOutcome::Pending {
+                code,
+                expires_at_ms,
+            } => {
+                return RemoteResult::Pending {
+                    code,
+                    expires_at_ms,
+                };
+            }
+            PrepareOutcome::Error(error) => return RemoteResult::Error(error.code().into()),
+        };
+        if !ready.status.allow_remote_writes {
+            return RemoteResult::Error(codes::REMOTE_WRITE_DISABLED.into());
+        }
+        if !ready
+            .status
+            .features
+            .iter()
+            .any(|feature| feature == crate::REMOTE_RUNTIME_UPDATE_FEATURE)
+        {
+            return RemoteResult::Error(codes::UPDATE_UNAVAILABLE.into());
+        }
+        match ready.update().await {
+            Ok(true) => RemoteResult::Ready(()),
+            Ok(false) => RemoteResult::Error(codes::UNCONFIRMED.into()),
+            Err(err) => {
+                self.call_failed(&ready, &err).await;
+                RemoteResult::Error(classify_remote_update_rpc_error(&err).into())
+            }
+        }
+    }
+
+    async fn write<T>(
+        &self,
+        target: Target,
+        execute: impl AsyncFnOnce(&ReadyRemotePeer) -> Result<T, sigo_rpc::RpcError>,
+        unknown: T,
+    ) -> RemoteResult<T> {
+        let timeout = Duration::from_millis(PREPARE_TIMEOUT_MS);
+        let ready = match self.prepare(target, timeout).await {
+            PrepareOutcome::Ready(ready) => ready,
+            PrepareOutcome::Pending {
+                code,
+                expires_at_ms,
+            } => {
+                return RemoteResult::Pending {
+                    code,
+                    expires_at_ms,
+                };
+            }
+            PrepareOutcome::Error(error) => return RemoteResult::Error(error.code().into()),
+        };
+        if !ready.status.allow_remote_writes {
+            return RemoteResult::Error(codes::REMOTE_WRITE_DISABLED.into());
+        }
+        match execute(&ready).await {
+            Ok(value) => RemoteResult::Ready(value),
+            Err(err) => {
+                self.call_failed(&ready, &err).await;
+                match classify_inflight_write_error(&err) {
+                    Some(code) => RemoteResult::Error(code.into()),
+                    None => RemoteResult::Ready(unknown),
+                }
+            }
+        }
+    }
+
+    pub(crate) async fn reply_agent(
+        &self,
+        target: Target,
+        request: ReplyAgent,
+    ) -> RemoteResult<AgentReply> {
+        self.write(
+            target,
+            async move |ready| ready.reply_target_agent(request).await,
+            AgentReply {
+                error_code: codes::OUTCOME_UNKNOWN.to_owned(),
+                ..Default::default()
+            },
+        )
         .await
-}
-
-pub(crate) async fn execute_update_remote_computer(
-    _config: &Config,
-    pool: &PeerEnvironmentPool,
-    _identity: &dyn PeerIdentityPort,
-    target: &PeerEnvironmentTarget,
-) -> UpdatePeerEnvironmentResponse {
-    let timeout = Duration::from_millis(PREPARE_TIMEOUT_MS);
-    match pool.prepare_any_protocol(target.clone(), timeout).await {
-        PrepareOutcome::Ready(ready) => {
-            if !ready.status.allow_remote_writes {
-                UpdatePeerEnvironmentResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            } else if !ready
-                .status
-                .features
-                .iter()
-                .any(|f| f == crate::REMOTE_RUNTIME_UPDATE_FEATURE)
-            {
-                UpdatePeerEnvironmentResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::UPDATE_UNAVAILABLE.to_owned(),
-                }
-            } else {
-                let target_req = ApplyRemoteUpdateRequest {
-                    target_generation: ready.target_generation.clone(),
-                    source_environment_id: ready.source_id.to_string(),
-                    source_generation: ready.source_generation.clone(),
-                    admission: 1,
-                };
-                let opts = RpcCallOptions {
-                    deadline_ms: crate::config::RPC_TIMEOUT_MS,
-                    ..Default::default()
-                };
-                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
-                    .apply_remote_update(&target_req, opts)
-                    .await
-                {
-                    Ok(reply) if reply.started => UpdatePeerEnvironmentResponse {
-                        outcome: PeerEnvironmentOutcome::UpdateStarted as i32,
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: String::new(),
-                    },
-                    Ok(_) => UpdatePeerEnvironmentResponse {
-                        outcome: PeerEnvironmentOutcome::Error as i32,
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: "unconfirmed".to_owned(),
-                    },
-                    Err(err) => {
-                        let code = classify_remote_update_rpc_error(&err);
-                        pool.call_failed(&ready, &err).await;
-                        UpdatePeerEnvironmentResponse {
-                            outcome: PeerEnvironmentOutcome::Error as i32,
-                            verification_code: String::new(),
-                            pending_expires_at_ms: 0,
-                            error_code: code.to_owned(),
-                        }
-                    }
-                }
-            }
-        }
-        PrepareOutcome::Pending {
-            code,
-            expires_at_ms,
-        } => UpdatePeerEnvironmentResponse {
-            outcome: PeerEnvironmentOutcome::Pending as i32,
-            verification_code: code,
-            pending_expires_at_ms: expires_at_ms,
-            error_code: String::new(),
-        },
-        PrepareOutcome::Error(code) => UpdatePeerEnvironmentResponse {
-            outcome: PeerEnvironmentOutcome::Error as i32,
-            verification_code: String::new(),
-            pending_expires_at_ms: 0,
-            error_code: code.to_owned(),
-        },
     }
-}
 
-pub(crate) async fn execute_reply_remote_agent(
-    config: &Config,
-    pool: &PeerEnvironmentPool,
-    _identity: &dyn PeerIdentityPort,
-    target: &PeerEnvironmentTarget,
-    agent_req: AgentRequest,
-    input_kind: i32,
-    input_value: String,
-) -> ReplyRemoteAgentResponse {
-    let _ = config;
-    match prepare(pool, target).await {
-        PrepareOutcome::Ready(ready) => {
-            if ready.status.allow_remote_writes {
-                let target_req = ReplyTargetAgentRequest {
-                    request: Some(agent_req),
-                    input_kind,
-                    input_value,
-                };
-                let opts = RpcCallOptions {
-                    deadline_ms: 20_000,
-                    ..Default::default()
-                };
-                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
-                    .reply_target_agent(&target_req, opts)
-                    .await
-                {
-                    Ok(replied) => ReplyRemoteAgentResponse {
-                        outcome: PeerEnvironmentOutcome::AgentReply as i32,
-                        status: replied.status,
-                        agent: replied.agent,
-                        agent_error_code: replied.error_code,
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: String::new(),
-                    },
-                    Err(err) => {
-                        pool.call_failed(&ready, &err).await;
-                        if let Some(code) = classify_inflight_write_error(&err) {
-                            ReplyRemoteAgentResponse {
-                                outcome: PeerEnvironmentOutcome::Error as i32,
-                                status: String::new(),
-                                agent: None,
-                                agent_error_code: String::new(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: code.to_owned(),
-                            }
-                        } else {
-                            ReplyRemoteAgentResponse {
-                                outcome: PeerEnvironmentOutcome::AgentReply as i32,
-                                status: String::new(),
-                                agent: None,
-                                agent_error_code: "outcome_unknown".to_owned(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: String::new(),
-                            }
-                        }
-                    }
-                }
-            } else {
-                ReplyRemoteAgentResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    status: String::new(),
-                    agent: None,
-                    agent_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            }
-        }
-        PrepareOutcome::Pending {
-            code,
-            expires_at_ms,
-        } => ReplyRemoteAgentResponse {
-            outcome: PeerEnvironmentOutcome::Pending as i32,
-            status: String::new(),
-            agent: None,
-            agent_error_code: String::new(),
-            verification_code: code,
-            pending_expires_at_ms: expires_at_ms,
-            error_code: String::new(),
-        },
-        PrepareOutcome::Error(code) => ReplyRemoteAgentResponse {
-            outcome: PeerEnvironmentOutcome::Error as i32,
-            status: String::new(),
-            agent: None,
-            agent_error_code: String::new(),
-            verification_code: String::new(),
-            pending_expires_at_ms: 0,
-            error_code: code.to_owned(),
-        },
+    pub(crate) async fn stop_agent(
+        &self,
+        target: Target,
+        request: StopAgent,
+    ) -> RemoteResult<AgentStopped> {
+        self.write(
+            target,
+            async move |ready| ready.stop_target_agent(request).await,
+            AgentStopped {
+                error_code: codes::OUTCOME_UNKNOWN.to_owned(),
+                ..Default::default()
+            },
+        )
+        .await
     }
-}
 
-pub(crate) async fn execute_stop_remote_agent(
-    config: &Config,
-    pool: &PeerEnvironmentPool,
-    _identity: &dyn PeerIdentityPort,
-    target: &PeerEnvironmentTarget,
-    target_req: StopTargetAgentRequest,
-) -> StopRemoteAgentResponse {
-    let _ = config;
-    match prepare(pool, target).await {
-        PrepareOutcome::Ready(ready) => {
-            if ready.status.allow_remote_writes {
-                let opts = RpcCallOptions {
-                    deadline_ms: 20_000,
-                    ..Default::default()
-                };
-                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
-                    .stop_target_agent(&target_req, opts)
-                    .await
-                {
-                    Ok(stopped) => StopRemoteAgentResponse {
-                        outcome: PeerEnvironmentOutcome::AgentStopped as i32,
-                        stopped: stopped.stopped,
-                        agent_error_code: stopped.error_code,
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: String::new(),
-                    },
-                    Err(err) => {
-                        pool.call_failed(&ready, &err).await;
-                        if let Some(code) = classify_inflight_write_error(&err) {
-                            StopRemoteAgentResponse {
-                                outcome: PeerEnvironmentOutcome::Error as i32,
-                                stopped: false,
-                                agent_error_code: String::new(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: code.to_owned(),
-                            }
-                        } else {
-                            StopRemoteAgentResponse {
-                                outcome: PeerEnvironmentOutcome::AgentStopped as i32,
-                                stopped: false,
-                                agent_error_code: "outcome_unknown".to_owned(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: String::new(),
-                            }
-                        }
-                    }
-                }
-            } else {
-                StopRemoteAgentResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    stopped: false,
-                    agent_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            }
-        }
-        PrepareOutcome::Pending {
-            code,
-            expires_at_ms,
-        } => StopRemoteAgentResponse {
-            outcome: PeerEnvironmentOutcome::Pending as i32,
-            stopped: false,
-            agent_error_code: String::new(),
-            verification_code: code,
-            pending_expires_at_ms: expires_at_ms,
-            error_code: String::new(),
-        },
-        PrepareOutcome::Error(code) => StopRemoteAgentResponse {
-            outcome: PeerEnvironmentOutcome::Error as i32,
-            stopped: false,
-            agent_error_code: String::new(),
-            verification_code: String::new(),
-            pending_expires_at_ms: 0,
-            error_code: code.to_owned(),
-        },
+    pub(crate) async fn send_input(
+        &self,
+        target: Target,
+        request: SendInput,
+    ) -> RemoteResult<InputSent> {
+        self.write(
+            target,
+            async move |ready| ready.send_target_terminal_input(request).await,
+            InputSent {
+                error_code: codes::OUTCOME_UNKNOWN.to_owned(),
+                ..Default::default()
+            },
+        )
+        .await
     }
-}
 
-pub(crate) async fn execute_send_remote_terminal_input(
-    config: &Config,
-    pool: &PeerEnvironmentPool,
-    _identity: &dyn PeerIdentityPort,
-    target: &PeerEnvironmentTarget,
-    reference: TerminalRef,
-    data: Vec<u8>,
-) -> SendRemoteTerminalInputResponse {
-    let _ = config;
-    match prepare(pool, target).await {
-        PrepareOutcome::Ready(ready) => {
-            if ready.status.allow_remote_writes {
-                let target_req = SendTargetTerminalInputRequest {
-                    reference: Some(reference),
-                    data,
-                };
-                let opts = RpcCallOptions {
-                    deadline_ms: 15_000,
-                    ..Default::default()
-                };
-                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
-                    .send_target_terminal_input(&target_req, opts)
-                    .await
-                {
-                    Ok(sent) => SendRemoteTerminalInputResponse {
-                        outcome: PeerEnvironmentOutcome::TerminalSent as i32,
-                        accepted: sent.accepted,
-                        terminal_error_code: sent.error_code,
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: String::new(),
-                    },
-                    Err(err) => {
-                        pool.call_failed(&ready, &err).await;
-                        if let Some(code) = classify_inflight_write_error(&err) {
-                            SendRemoteTerminalInputResponse {
-                                outcome: PeerEnvironmentOutcome::Error as i32,
-                                accepted: false,
-                                terminal_error_code: String::new(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: code.to_owned(),
-                            }
-                        } else {
-                            SendRemoteTerminalInputResponse {
-                                outcome: PeerEnvironmentOutcome::TerminalSent as i32,
-                                accepted: false,
-                                terminal_error_code: "outcome_unknown".to_owned(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: String::new(),
-                            }
-                        }
-                    }
-                }
-            } else {
-                SendRemoteTerminalInputResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    accepted: false,
-                    terminal_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            }
+    pub(crate) async fn exec_program(
+        &self,
+        target: Target,
+        mut request: ExecProgram,
+    ) -> RemoteResult<ProgramOutput> {
+        if request.timeout_seconds == 0 {
+            request.timeout_seconds = 10;
         }
-        PrepareOutcome::Pending {
-            code,
-            expires_at_ms,
-        } => SendRemoteTerminalInputResponse {
-            outcome: PeerEnvironmentOutcome::Pending as i32,
-            accepted: false,
-            terminal_error_code: String::new(),
-            verification_code: code,
-            pending_expires_at_ms: expires_at_ms,
-            error_code: String::new(),
-        },
-        PrepareOutcome::Error(code) => SendRemoteTerminalInputResponse {
-            outcome: PeerEnvironmentOutcome::Error as i32,
-            accepted: false,
-            terminal_error_code: String::new(),
-            verification_code: String::new(),
-            pending_expires_at_ms: 0,
-            error_code: code.to_owned(),
-        },
-    }
-}
-
-pub(crate) async fn execute_exec_remote_terminal_program(
-    config: &Config,
-    pool: &PeerEnvironmentPool,
-    _identity: &dyn PeerIdentityPort,
-    target: &PeerEnvironmentTarget,
-    reference: TerminalRef,
-    argv: Vec<String>,
-    timeout_seconds: u32,
-) -> ExecRemoteTerminalProgramResponse {
-    let _ = config;
-    match prepare(pool, target).await {
-        PrepareOutcome::Ready(ready) => {
-            if ready.status.allow_remote_writes {
-                let timeout_secs = if timeout_seconds == 0 {
-                    10
-                } else {
-                    timeout_seconds
-                };
-                let target_req = ExecTargetTerminalProgramRequest {
-                    reference: Some(reference),
-                    argv,
-                    timeout_seconds: timeout_secs,
-                };
-                let opts = RpcCallOptions {
-                    deadline_ms: u64::from(timeout_secs)
-                        .saturating_add(12)
-                        .saturating_mul(1_000),
-                    ..Default::default()
-                };
-                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
-                    .exec_target_terminal_program(&target_req, opts)
+        let deadline_ms = (u64::from(request.timeout_seconds) + 12) * 1_000;
+        self.write(
+            target,
+            async move |ready| {
+                ready
+                    .exec_target_terminal_program(request, deadline_ms)
                     .await
-                {
-                    Ok(executed) => ExecRemoteTerminalProgramResponse {
-                        outcome: PeerEnvironmentOutcome::TerminalExecuted as i32,
-                        stdout: executed.stdout,
-                        stderr: executed.stderr,
-                        has_exit_code: executed.has_exit_code,
-                        exit_code: executed.exit_code,
-                        timed_out: executed.timed_out,
-                        truncated: executed.truncated,
-                        terminal_error_code: executed.error_code,
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: String::new(),
-                    },
-                    Err(err) => {
-                        pool.call_failed(&ready, &err).await;
-                        if let Some(code) = classify_inflight_write_error(&err) {
-                            ExecRemoteTerminalProgramResponse {
-                                outcome: PeerEnvironmentOutcome::Error as i32,
-                                stdout: Vec::new(),
-                                stderr: Vec::new(),
-                                has_exit_code: false,
-                                exit_code: 0,
-                                timed_out: false,
-                                truncated: false,
-                                terminal_error_code: String::new(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: code.to_owned(),
-                            }
-                        } else {
-                            ExecRemoteTerminalProgramResponse {
-                                outcome: PeerEnvironmentOutcome::TerminalExecuted as i32,
-                                stdout: Vec::new(),
-                                stderr: Vec::new(),
-                                has_exit_code: false,
-                                exit_code: 0,
-                                timed_out: false,
-                                truncated: false,
-                                terminal_error_code: "outcome_unknown".to_owned(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: String::new(),
-                            }
-                        }
-                    }
-                }
-            } else {
-                ExecRemoteTerminalProgramResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    stdout: Vec::new(),
-                    stderr: Vec::new(),
-                    has_exit_code: false,
-                    exit_code: 0,
-                    timed_out: false,
-                    truncated: false,
-                    terminal_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            }
-        }
-        PrepareOutcome::Pending {
-            code,
-            expires_at_ms,
-        } => ExecRemoteTerminalProgramResponse {
-            outcome: PeerEnvironmentOutcome::Pending as i32,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-            has_exit_code: false,
-            exit_code: 0,
-            timed_out: false,
-            truncated: false,
-            terminal_error_code: String::new(),
-            verification_code: code,
-            pending_expires_at_ms: expires_at_ms,
-            error_code: String::new(),
-        },
-        PrepareOutcome::Error(code) => ExecRemoteTerminalProgramResponse {
-            outcome: PeerEnvironmentOutcome::Error as i32,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-            has_exit_code: false,
-            exit_code: 0,
-            timed_out: false,
-            truncated: false,
-            terminal_error_code: String::new(),
-            verification_code: String::new(),
-            pending_expires_at_ms: 0,
-            error_code: code.to_owned(),
-        },
+            },
+            ProgramOutput {
+                error_code: codes::OUTCOME_UNKNOWN.to_owned(),
+                ..Default::default()
+            },
+        )
+        .await
     }
 }

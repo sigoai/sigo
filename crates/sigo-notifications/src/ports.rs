@@ -34,7 +34,7 @@ pub trait DeviceAccessPort: Send + Sync + 'static {
 
     fn is_trusted<'a>(&'a self, device_id: &'a DeviceId) -> BoxFuture<'a, bool>;
 
-    fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent>;
+    fn subscribe_access_events(&self) -> mpsc::Receiver<AccessEvent>;
 }
 
 /// Narrow port over Inbox projection, marks, and Desktop handoff state.

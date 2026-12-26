@@ -3,11 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use sigo_protocol::chat::v1::{
+use crate::chat::{
     ChatAgent, ChatBackground, ChatBackgroundItem, ChatFileChange, ChatNotice, ChatNoticeTone,
     ChatQueued, ChatReply, ChatRow, ChatStep, ChatStepKind, ChatSteps, ChatTask, ChatTasks,
-    ChatTurnEnd, ChatWorkState, ChatYou, chat_row::Kind,
+    ChatTurnEnd, ChatWorkState, ChatYou, Kind,
 };
+use sigo_types::id::ChatRowId;
 
 use crate::model::{
     AskQuestion, Entry, MessageKind, NoticeEntry, NoticeTone, PlanEntry, PlanTaskStatus,
@@ -47,7 +48,7 @@ pub(crate) struct Asked {
 pub(crate) struct Folded {
     pub rows: Vec<ChatRow>,
     /// The steps of each `steps` row, by its id.
-    pub groups: HashMap<String, Vec<ChatStep>>,
+    pub groups: HashMap<ChatRowId, Vec<ChatStep>>,
     pub tasks: Option<ChatTasks>,
     pub background: Option<ChatBackground>,
     /// When the turn at hand started, and what the agent does now.
@@ -180,6 +181,10 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
     let mut closed = true;
 
     for (index, entry) in entries.iter().enumerate() {
+        // A transcript may contain malformed IDs. Only addressable entries can become rows.
+        let Ok(id) = entry.id().parse::<ChatRowId>() else {
+            continue;
+        };
         let at = entry.at_ms();
         let live = transcript.live && index >= last_turn;
         if starts_turn(entry) {
@@ -199,7 +204,7 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                 MessageKind::User => {
                     let (images, text) = sent_images(&message.text);
                     out.rows.push(row(
-                        &message.id,
+                        id,
                         at,
                         Kind::You(ChatYou {
                             text: text.to_owned(),
@@ -210,13 +215,13 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                 }
                 MessageKind::Assistant if !message.ask.is_empty() => {
                     turn.worked = true;
-                    push_step(&mut turn, at, question_step(&message.id, &message.ask));
+                    push_step(&mut turn, at, question_step(id, &message.ask));
                 }
                 MessageKind::Assistant => {
                     turn.worked = true;
                     end_steps(&mut out, &mut turn);
                     out.rows.push(row(
-                        &message.id,
+                        id,
                         at,
                         Kind::Reply(ChatReply {
                             text: message.text.clone(),
@@ -229,14 +234,14 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                     if matches!(
                         out.rows.last(),
                         Some(ChatRow {
-                            kind: Some(Kind::Reply(_)),
+                            kind: Kind::Reply(_),
                             ..
                         })
                     ) {
                         end_turn(&mut out, &mut turn, true);
                     }
                     let mut line = notice(
-                        &message.id,
+                        id,
                         at,
                         &format!(
                             "The conversation got long, so {} shortened it.",
@@ -251,7 +256,7 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
             Entry::Command(command) => {
                 let (images, text) = sent_images(&command.text);
                 out.rows.push(row(
-                    &command.id,
+                    id,
                     at,
                     Kind::You(ChatYou {
                         text: text.to_owned(),
@@ -265,7 +270,7 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                 // It belongs to the command right before it, which is done now.
                 closed = true;
                 if let Some(last) = out.rows.last_mut()
-                    && matches!(&last.kind, Some(Kind::You(you)) if you.command)
+                    && matches!(&last.kind, Kind::You(you) if you.command)
                 {
                     if closed_unused(&output.text) {
                         out.rows.pop();
@@ -279,7 +284,7 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                 if !thinking.text.trim().is_empty() {
                     let next = entries.get(index + 1).map_or(0, Entry::at_ms);
                     let running = live && index + 1 == entries.len();
-                    push_step(&mut turn, at, thought(&thinking.id, next - at, at, running));
+                    push_step(&mut turn, at, thought(id, next - at, at, running));
                 }
             }
             Entry::ToolCall(call) if call.tool == ToolKind::Agent => {
@@ -296,10 +301,10 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                     }
                 }
                 let agent = agent_row(call, nested, &ends, live);
-                if agent.1.state == ChatWorkState::Running as i32 {
+                if agent.1.state == ChatWorkState::Running {
                     out.agents += 1;
                 }
-                let mut shown = row(&call.id, at, Kind::Agent(agent.1));
+                let mut shown = row(id, at, Kind::Agent(agent.1));
                 shown.opens = agent.0;
                 out.rows.push(shown);
             }
@@ -308,7 +313,7 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                 note_edit(&mut turn, call, &ends);
                 let result = ends.results.get(call.tool_use_id.as_str()).copied();
                 let state = ends.state(call, live);
-                let mut step = words::step(call, result, state);
+                let mut step = words::step(id, call, result, state);
                 if ends.background(call) == Some(ChatWorkState::Running) {
                     "in the background".clone_into(&mut step.note);
                 }
@@ -317,9 +322,9 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
             Entry::ToolResult(_) => {}
             Entry::Plan(change) => plan.apply(change, true),
             Entry::Queue(change) if change.waits => out.queued.push(ChatQueued {
-                id: change.id.clone(),
+                id,
                 text: change.text.clone(),
-                ..Default::default()
+                send_id: None,
             }),
             Entry::Queue(change) => {
                 let at = out.queued.iter().position(|it| it.text == change.text);
@@ -330,7 +335,7 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
             Entry::Notice(entry) => {
                 end_steps(&mut out, &mut turn);
                 turn.worked = true;
-                add_notice(&mut out, entry, at, entries);
+                add_notice(&mut out, id, entry, at, entries);
                 if entry.tone == NoticeTone::Stopped && entry.tool_use_id.is_none() {
                     end_turn(&mut out, &mut turn, true);
                     closed = true;
@@ -345,7 +350,7 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
     let replied = matches!(
         out.rows.last(),
         Some(ChatRow {
-            kind: Some(Kind::Reply(_)),
+            kind: Kind::Reply(_),
             ..
         })
     ) && turn.steps.is_empty();
@@ -376,28 +381,29 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
     out
 }
 
-fn row(id: &str, at: i64, kind: Kind) -> ChatRow {
+fn row(id: ChatRowId, at: i64, kind: Kind) -> ChatRow {
     ChatRow {
-        id: id.to_owned(),
+        id,
         at,
-        kind: Some(kind),
-        ..Default::default()
+        kind,
+        end: None,
+        opens: false,
     }
 }
 
-fn notice(id: &str, at: i64, text: &str, tone: ChatNoticeTone) -> ChatRow {
+fn notice(id: ChatRowId, at: i64, text: &str, tone: ChatNoticeTone) -> ChatRow {
     row(
         id,
         at,
         Kind::Notice(ChatNotice {
             text: text.to_owned(),
-            tone: tone as i32,
-            ..Default::default()
+            tone,
+            code: String::new(),
         }),
     )
 }
 
-fn add_notice(out: &mut Folded, entry: &NoticeEntry, at: i64, entries: &[Entry]) {
+fn add_notice(out: &mut Folded, id: ChatRowId, entry: &NoticeEntry, at: i64, entries: &[Entry]) {
     let tone = match entry.tone {
         NoticeTone::Failed => ChatNoticeTone::Failed,
         NoticeTone::Done | NoticeTone::Stopped => ChatNoticeTone::Plain,
@@ -422,13 +428,13 @@ fn add_notice(out: &mut Folded, entry: &NoticeEntry, at: i64, entries: &[Entry])
     // A retry that fails the same way takes the place of the one before it.
     if tone == ChatNoticeTone::Failed
         && let Some(last) = out.rows.last_mut()
-        && matches!(&last.kind, Some(Kind::Notice(before))
-            if before.tone == tone as i32 && before.text == text)
+        && matches!(&last.kind, Kind::Notice(before)
+            if before.tone == tone && before.text == text)
     {
         last.at = at;
         return;
     }
-    let mut shown = notice(&entry.id, at, &text, tone);
+    let mut shown = notice(id, at, &text, tone);
     shown.opens = entry.result.as_ref().is_some_and(|text| !text.is_empty());
     out.rows.push(shown);
 }
@@ -440,40 +446,39 @@ fn push_step(turn: &mut Turn, at: i64, step: ChatStep) {
     turn.steps.push(step);
 }
 
-fn thought(id: &str, took: i64, at: i64, running: bool) -> ChatStep {
+fn thought(id: ChatRowId, took: i64, at: i64, running: bool) -> ChatStep {
     let took = if at > 0 { took } else { 0 };
+    let verb = if running {
+        "Thinking".to_owned()
+    } else if took >= 1000 {
+        format!("Thought for {}", words::duration(took))
+    } else {
+        "Thought".to_owned()
+    };
+    let state = if running {
+        ChatWorkState::Running
+    } else {
+        ChatWorkState::Done
+    };
     ChatStep {
-        id: id.to_owned(),
-        kind: ChatStepKind::Thinking as i32,
-        verb: if running {
-            "Thinking".to_owned()
-        } else if took >= 1000 {
-            format!("Thought for {}", words::duration(took))
-        } else {
-            "Thought".to_owned()
-        },
-        state: if running {
-            ChatWorkState::Running
-        } else {
-            ChatWorkState::Done
-        } as i32,
         opens: true,
-        ..Default::default()
+        ..ChatStep::new(id, ChatStepKind::Thinking, verb, state)
     }
 }
 
-fn question_step(id: &str, ask: &[AskQuestion]) -> ChatStep {
+fn question_step(id: ChatRowId, ask: &[AskQuestion]) -> ChatStep {
     ChatStep {
-        id: id.to_owned(),
-        kind: ChatStepKind::Question as i32,
-        verb: "Asked".to_owned(),
         subject: ask
             .iter()
             .map(|ask| ask.question.as_str())
             .collect::<Vec<_>>()
             .join(" "),
-        state: ChatWorkState::Done as i32,
-        ..Default::default()
+        ..ChatStep::new(
+            id,
+            ChatStepKind::Question,
+            "Asked".to_owned(),
+            ChatWorkState::Done,
+        )
     }
 }
 
@@ -483,22 +488,24 @@ fn end_steps(out: &mut Folded, turn: &mut Turn) {
     let Some(first) = steps.first() else {
         return;
     };
-    let id = format!("steps-{}", first.id);
+    let Ok(id) = format!("steps-{}", first.id).parse::<ChatRowId>() else {
+        return;
+    };
     let (line, problem) = words::summary(&steps);
     let single = (steps.len() == 1).then(|| first.clone());
     out.rows.push(ChatRow {
         id: id.clone(),
         at: turn.steps_at,
         opens: single.as_ref().is_none_or(|step| step.opens),
-        kind: Some(Kind::Steps(ChatSteps {
+        kind: Kind::Steps(ChatSteps {
             line,
             problem,
             running: steps
                 .iter()
-                .any(|step| step.state == ChatWorkState::Running as i32),
+                .any(|step| step.state == ChatWorkState::Running),
             step: single,
-        })),
-        ..Default::default()
+        }),
+        end: None,
     });
     out.groups.insert(id, steps);
 }
@@ -626,7 +633,7 @@ fn agent_row(
             name: agent_name(call).to_owned(),
             task: words::first_line(&call.text).to_owned(),
             line,
-            state: state as i32,
+            state,
             background,
             tools,
             duration_ms,
@@ -739,7 +746,7 @@ impl Plan {
                         PlanTaskStatus::Pending => ChatWorkState::Unspecified,
                         PlanTaskStatus::InProgress => ChatWorkState::Running,
                         PlanTaskStatus::Completed => ChatWorkState::Done,
-                    } as i32,
+                    },
                     since: if task.status == PlanTaskStatus::InProgress {
                         task.since
                     } else {
@@ -760,20 +767,23 @@ fn background(transcript: &Transcript<'_>, ends: &Ends<'_>) -> Option<ChatBackgr
             continue;
         };
         let at = entry.at_ms();
+        let Ok(id) = call.id.parse::<ChatRowId>() else {
+            continue;
+        };
         if ends.background(call) != Some(ChatWorkState::Running)
             || at < transcript.started_at
-            || items.iter().any(|item| item.id == call.id)
+            || items.iter().any(|item| item.id == id)
         {
             continue;
         }
         agents += usize::from(call.tool == ToolKind::Agent);
         items.push(ChatBackgroundItem {
-            id: call.id.clone(),
+            id,
             text: call
                 .description
                 .clone()
                 .unwrap_or_else(|| words::first_line(&call.text).to_owned()),
-            state: ChatWorkState::Running as i32,
+            state: ChatWorkState::Running,
             since: at,
         });
     }
@@ -939,7 +949,7 @@ mod tests {
             .rows
             .iter()
             .map(|row| {
-                let says = match row.kind.as_ref().unwrap() {
+                let says = match &row.kind {
                     Kind::You(you) => format!("you: {}", you.text),
                     Kind::Reply(reply) => format!("reply: {}", reply.text),
                     Kind::Steps(steps) => match &steps.step {

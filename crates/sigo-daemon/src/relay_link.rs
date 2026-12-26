@@ -9,13 +9,13 @@ use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::secret::SecretBytes;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(unix)]
 use sigo_platform::net::{InterfaceAddress, NetworkMonitor, SystemNetworkMonitor};
-use sigo_protocol::environment::v1::RelayHealthState;
+
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::relay::{
     MAX_RELAY_CHANNELS, MAX_RELAY_LATENCY_MS, RELAY_V2_DIAL_LIMIT, RELAY_V2_DIAL_TIMEOUT_MS,
@@ -69,9 +69,17 @@ pub(crate) struct LinkedEnvironmentSnapshot {
 }
 
 /// Shared observable state and wake/relink control handle of the Relay module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RelayHealth {
+    Unconfigured,
+    Disconnected,
+    Connected,
+    Unknown,
+}
+
 #[derive(Clone)]
 pub struct RelayState {
-    health: Arc<AtomicI32>,
+    health: watch::Sender<RelayHealth>,
     last_latency_ms: Arc<AtomicI64>,
     reconnect_count: Arc<AtomicU64>,
     link_notify: Arc<Notify>,
@@ -89,7 +97,7 @@ impl RelayState {
     pub fn new() -> Self {
         let (link_generation, _) = watch::channel(0u64);
         Self {
-            health: Arc::new(AtomicI32::new(RelayHealthState::Unconfigured as i32)),
+            health: watch::Sender::new(RelayHealth::Unconfigured),
             last_latency_ms: Arc::new(AtomicI64::new(-1)),
             reconnect_count: Arc::new(AtomicU64::new(0)),
             link_notify: Arc::new(Notify::new()),
@@ -98,13 +106,12 @@ impl RelayState {
         }
     }
 
-    pub fn set(&self, state: RelayHealthState) {
-        self.health.store(state as i32, Ordering::SeqCst);
+    pub(crate) fn set(&self, state: RelayHealth) {
+        self.health.send_replace(state);
     }
 
-    pub fn get(&self) -> RelayHealthState {
-        RelayHealthState::try_from(self.health.load(Ordering::SeqCst))
-            .unwrap_or(RelayHealthState::Unknown)
+    pub(crate) fn get(&self) -> RelayHealth {
+        *self.health.borrow()
     }
 
     pub fn set_latency_ms(&self, latency_ms: u64) {
@@ -204,7 +211,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
             let snapshot = match read_environment_snapshot(&rpc_state.state_dir).await {
                 Ok(Some(snap)) if snap.ended.is_none() => snap,
                 Ok(_) => {
-                    rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+                    rpc_state.relay_state.set(RelayHealth::Unconfigured);
                     rpc_state.supervision.recover("relay");
                     rpc_state.supervision.recover("environment_store");
                     // Completely dormant while unlinked: wait only for explicit link refresh or shutdown.
@@ -219,7 +226,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                         || "sigo doctor".to_owned(),
                         sigo_store::MigrationDrift::recovery_action,
                     );
-                    rpc_state.relay_state.set(RelayHealthState::Unknown);
+                    rpc_state.relay_state.set(RelayHealth::Unknown);
                     rpc_state.supervision.degrade(
                         "environment_store",
                         DegradedCode::StoreDegraded,
@@ -237,7 +244,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
             rpc_state.supervision.recover("environment_store");
 
             let Some(pkcs8) = snapshot.identity_pkcs8.clone() else {
-                rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+                rpc_state.relay_state.set(RelayHealth::Unconfigured);
                 rpc_state.supervision.degrade(
                     "relay",
                     DegradedCode::CredentialUnavailable,
@@ -252,7 +259,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
             };
 
             let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
-                rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+                rpc_state.relay_state.set(RelayHealth::Unconfigured);
                 rpc_state.supervision.degrade(
                     "relay",
                     DegradedCode::RelayDisconnected,
@@ -269,7 +276,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
             let signer = match EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) {
                 Ok(signer) => Arc::new(signer),
                 Err(err) => {
-                    rpc_state.relay_state.set(RelayHealthState::Disconnected);
+                    rpc_state.relay_state.set(RelayHealth::Disconnected);
                     rpc_state.supervision.degrade(
                         "relay",
                         DegradedCode::CredentialUnavailable,
@@ -317,7 +324,7 @@ async fn run_linked_relay_loop(
     let client = match ServiceClient::with_timeout(service_origin.clone(), timing.connect_timeout) {
         Ok(c) => c,
         Err(err) => {
-            rpc_state.relay_state.set(RelayHealthState::Disconnected);
+            rpc_state.relay_state.set(RelayHealth::Disconnected);
             rpc_state.supervision.degrade(
                 "relay",
                 DegradedCode::RelayDisconnected,
@@ -336,7 +343,7 @@ async fn run_linked_relay_loop(
 
     // Confirm the Account link is still live on the Service before connecting to Relay.
     if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, relay_token).await {
-        rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+        rpc_state.relay_state.set(RelayHealth::Unconfigured);
         rpc_state.supervision.recover("relay");
         return;
     }
@@ -372,7 +379,7 @@ async fn run_linked_relay_loop(
         link_token.clone(),
     ));
 
-    rpc_state.relay_state.set(RelayHealthState::Disconnected);
+    rpc_state.relay_state.set(RelayHealth::Disconnected);
     let mut backoff = timing.initial_reconnect_delay;
     let mut cached_relay_origin: Option<ServiceOrigin> = None;
 
@@ -403,12 +410,12 @@ async fn run_linked_relay_loop(
         match outcome {
             HoldOutcome::LinkChanged => break,
             HoldOutcome::UnlinkedRemotely => {
-                rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+                rpc_state.relay_state.set(RelayHealth::Unconfigured);
                 rpc_state.supervision.recover("relay");
                 break;
             }
             HoldOutcome::WakeReconnect => {
-                rpc_state.relay_state.set(RelayHealthState::Disconnected);
+                rpc_state.relay_state.set(RelayHealth::Disconnected);
                 rpc_state.supervision.degrade(
                     "relay",
                     DegradedCode::RelayDisconnected,
@@ -422,7 +429,7 @@ async fn run_linked_relay_loop(
                 was_connected,
                 reason,
             } => {
-                rpc_state.relay_state.set(RelayHealthState::Disconnected);
+                rpc_state.relay_state.set(RelayHealth::Disconnected);
                 rpc_state.supervision.degrade(
                     "relay",
                     DegradedCode::RelayDisconnected,
@@ -433,7 +440,7 @@ async fn run_linked_relay_loop(
                 // Check whether the disconnect happened because the Computer was unlinked remotely.
                 if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, &link_token).await
                 {
-                    rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+                    rpc_state.relay_state.set(RelayHealth::Unconfigured);
                     rpc_state.supervision.recover("relay");
                     break;
                 }
@@ -775,7 +782,7 @@ async fn connect_and_hold(
         }
     };
 
-    rpc_state.relay_state.set(RelayHealthState::Connected);
+    rpc_state.relay_state.set(RelayHealth::Connected);
     rpc_state.relay_state.note_connected();
     rpc_state.supervision.recover("relay");
     tracing::info!(
@@ -786,7 +793,9 @@ async fn connect_and_hold(
 
     let conn_token = link_token.child_token();
     let mut conn_tasks: JoinSet<()> = JoinSet::new();
-    let (webhook_ack_tx, mut webhook_ack_rx) = mpsc::unbounded_channel::<String>();
+    // Keep acknowledgements and preview responses in order. A slow socket
+    // backpressures producers until the connection closes or the queue drains.
+    let (webhook_ack_tx, mut webhook_ack_rx) = mpsc::channel::<String>(64);
     let active_tunnels: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
 
     // On Relay ready, only drain/sync webhook routes if this Computer has persisted Webhook
@@ -932,7 +941,7 @@ async fn connect_and_hold(
                                             if let Ok(encoded) = serde_json::to_string(&resp) {
                                                 let _ = ctrl_tx.send(format!(
                                                     "{RELAY_PREVIEW_RESPONSE}{encoded}"
-                                                ));
+                                                )).await;
                                             }
                                         }
                                     }
@@ -952,7 +961,7 @@ async fn connect_and_hold(
                                             let _ = ack_tx.send(format!(
                                                 "{RELAY_WEBHOOK_ACK}{}",
                                                 res.delivery_id
-                                            ));
+                                            )).await;
                                         }
                                         Ok(_) => {}
                                         Err(err) => {

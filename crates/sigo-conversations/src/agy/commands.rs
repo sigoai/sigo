@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use sigo_protocol::chat::v1::{ChatCommand, ChatCommandKind, ChatCommandSource};
+use crate::chat::{ChatCommand, ChatCommandKind, ChatCommandSource};
 
 use super::skills::{self, skills};
 use crate::adapter::{AdapterPaths, TerminalFacts};

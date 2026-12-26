@@ -4,6 +4,8 @@
 //! Exports only the minimal service facade: handles, `Config`, narrow Port traits, public DTOs,
 //! `schema_plan()`, and generated service implementations.
 
+mod catalog;
+pub use catalog::{checkout_root, resolve_local_home};
 mod config;
 mod environment_projection;
 mod layout;
@@ -15,7 +17,7 @@ pub use config::{
     AgentChatHook, AgentLaunchHookPort, AgentProjectionPort, Config, CoreStatePort,
     DocInvalidatedEvent, DocInvalidationReason, EnvironmentScopePort, LocalEnvironment,
 };
-pub use environment_projection::{EnvironmentProjectionHub, SharedCoreFeedEvent, SharedFeedOrigin};
+pub use environment_projection::*;
 pub use layout::{LayoutManager, LayoutRpcService, VersionedSnapshot, select_machine_by_id};
 pub use terminal_directory::{
     MAX_TERMINAL_IMAGE_BYTES, TerminalDirectoryManager, TerminalDirectoryRpcService,

@@ -52,9 +52,9 @@ impl Trailer {
 
 /// The only projection of the shared error contract onto the RPC wire. It has no wildcard arm, so a
 /// new `ErrorKind` fails to compile here.
-impl From<DomainError> for Trailer {
-    fn from(err: DomainError) -> Self {
-        let status = match err.kind {
+impl From<ErrorKind> for StatusCode {
+    fn from(kind: ErrorKind) -> Self {
+        match kind {
             ErrorKind::Cancelled => StatusCode::Cancelled,
             ErrorKind::InvalidArgument => StatusCode::InvalidArgument,
             ErrorKind::DeadlineExceeded => StatusCode::DeadlineExceeded,
@@ -67,7 +67,13 @@ impl From<DomainError> for Trailer {
             ErrorKind::Unimplemented => StatusCode::Unimplemented,
             ErrorKind::Internal => StatusCode::Internal,
             ErrorKind::Unavailable => StatusCode::Unavailable,
-        };
-        Self::error(status, err.code, err.message).with_details(err.details.into_iter().collect())
+        }
+    }
+}
+
+impl From<DomainError> for Trailer {
+    fn from(err: DomainError) -> Self {
+        Self::error(err.kind.into(), err.code, err.message)
+            .with_details(err.details.into_iter().collect())
     }
 }

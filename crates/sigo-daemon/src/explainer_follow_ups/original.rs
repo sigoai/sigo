@@ -113,7 +113,7 @@ pub(super) async fn verify_live_original_conversation(
     }
     let facts = TerminalFacts::from_local_terminal(term, true);
     let open = conversation_id(facts, state.conversations().paths()).await;
-    if open.as_deref() != Some(expected_conversation_id.as_str()) {
+    if open.as_ref() != Some(expected_conversation_id) {
         return LiveOriginalLookup::Unavailable;
     }
     LiveOriginalLookup::Live(LiveOriginalTerminal {

@@ -1,13 +1,13 @@
 //! What the files of an agent say about the conversation in its terminal (ADR-0102). Everything here blocks.
 
-use sigo_types::id::ProviderToolId;
+use sigo_types::id::{CliSessionId, ProviderToolId};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sigo_protocol::chat::v1::{ChatDetail, ChatStep};
+use crate::chat::{ChatDetail, ChatStep};
 
 use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFile, TerminalFacts};
 use crate::claude::subagent_source;
@@ -39,7 +39,7 @@ pub(crate) struct Reader {
 }
 
 struct Open {
-    id: String,
+    id: CliSessionId,
     started_at: i64,
     log: Log,
     permission: Option<PermissionReport>,
@@ -155,8 +155,8 @@ impl Reader {
     }
 
     /// Empty before the first message.
-    pub(crate) fn conversation(&self) -> &str {
-        self.open.as_ref().map_or("", |open| &open.id)
+    pub(crate) fn conversation(&self) -> Option<CliSessionId> {
+        self.open.as_ref().map(|open| open.id.clone())
     }
 
     pub(crate) fn transcript(&self) -> Option<&Path> {
@@ -188,7 +188,10 @@ impl Reader {
         if open.log.start() > 0
             && let Some(first) =
                 first_turn(open.log.entries()).and_then(|at| open.log.entries().get(at))
-            && let Some(at) = folded.rows.iter().position(|row| row.id == first.id())
+            && let Some(at) = folded
+                .rows
+                .iter()
+                .position(|row| row.id.as_str() == first.id())
         {
             folded.rows.drain(..at);
         }
@@ -198,7 +201,7 @@ impl Reader {
     pub(crate) fn detail(
         &self,
         id: &str,
-        groups: &HashMap<String, Vec<ChatStep>>,
+        groups: &HashMap<sigo_types::id::ChatRowId, Vec<ChatStep>>,
     ) -> Option<ChatDetail> {
         let open = self.open.as_ref()?;
         crate::detail::detail(id, open.log.entries(), &open.nested(), groups)
@@ -209,7 +212,7 @@ impl Reader {
     pub(crate) fn report(&self, terminal: &TerminalFacts) -> Option<PermissionEntry> {
         let open = self.open.as_ref()?;
         let report = open.permission.as_ref()?;
-        let entry = (report.read)(&report.path, &open.id.parse().ok()?)?;
+        let entry = (report.read)(&report.path, &open.id)?;
         let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
         (terminal.blocked() && (near || entry.question == terminal.blocked_msg)).then_some(entry)
     }
@@ -223,9 +226,9 @@ impl Reader {
         })
     }
 
-    pub(crate) fn plant(&mut self, conversation: &str, seed: Seed) {
+    pub(crate) fn plant(&mut self, conversation: &CliSessionId, seed: Seed) {
         if let Some(open) = &mut self.open
-            && open.id == conversation
+            && &open.id == conversation
         {
             open.seed = seed;
             self.version += 1;

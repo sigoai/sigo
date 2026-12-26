@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use crate::ChatTerminal;
-use sigo_protocol::chat::v1::ChatChoice;
+use crate::chat::ChatChoice;
 use tokio::time::{Instant, sleep};
 
 use crate::adapter::{Adapter, Change};
