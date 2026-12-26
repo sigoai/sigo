@@ -51,6 +51,7 @@ use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
 mod place;
 mod sign_out_trust;
 
+use place::TakePlaceOutcome;
 use place::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
 pub use place::{ComputerConflictSnapshot, TakePlaceResult};
 use sign_out_trust::SignOutTrust;
@@ -1005,14 +1006,14 @@ impl ComputersManager {
             }
         };
         match answer {
-            LinkAnswer::Linked => TakePlaceResult::new("done"),
+            LinkAnswer::Linked => TakePlaceResult::new(TakePlaceOutcome::Done),
             LinkAnswer::Occupied(other) => TakePlaceResult::changed(other),
-            LinkAnswer::Full => TakePlaceResult::new("full"),
+            LinkAnswer::Full => TakePlaceResult::new(TakePlaceOutcome::Full),
             // The Service may have made the link although its answer was lost.
             LinkAnswer::Failed if refreshed && self.snapshot().conflict.is_none() => {
-                TakePlaceResult::new("done")
+                TakePlaceResult::new(TakePlaceOutcome::Done)
             }
-            LinkAnswer::Failed => TakePlaceResult::new("failed"),
+            LinkAnswer::Failed => TakePlaceResult::new(TakePlaceOutcome::Failed),
         }
     }
 

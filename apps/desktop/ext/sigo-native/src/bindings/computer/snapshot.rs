@@ -1,7 +1,60 @@
 use crate::bindings::labels::{CorePhase, DirectoryStatus, PowerStatus};
 use crate::login_item::LoginItemIssue;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum CoreSourceKind {
+    Explicit,
+    Selected,
+    #[default]
+    Scanned,
+    Unknown,
+}
+
+impl From<&str> for CoreSourceKind {
+    fn from(value: &str) -> Self {
+        match value {
+            "explicit" => Self::Explicit,
+            "selected" => Self::Selected,
+            "scanned" => Self::Scanned,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum LoginItemPolicyVm {
+    #[default]
+    AutoFollow,
+    ManualOverride,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum CoreLogKind {
+    Connected,
+    Unreachable,
+    Reconnecting,
+    Selected,
+    Degraded,
+    Unknown,
+}
+
+impl From<&str> for CoreLogKind {
+    fn from(value: &str) -> Self {
+        match value {
+            "connected" => Self::Connected,
+            "unreachable" => Self::Unreachable,
+            "reconnecting" => Self::Reconnecting,
+            "selected" => Self::Selected,
+            "degraded" => Self::Degraded,
+            _ => Self::Unknown,
+        }
+    }
+}
 
 /// One connection log entry. `scope`, `stage`, `code` and `outcome` stay wire tokens; the labels
 /// people read belong to the view.
@@ -9,7 +62,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct CoreLogEntryVm {
     pub at_ms: i64,
-    pub kind: String,
+    pub kind: CoreLogKind,
     pub detail: String,
     pub scope: Option<String>,
     pub stage: Option<String>,
@@ -52,7 +105,7 @@ pub struct ComputerSnapshot {
     /// Selected or active local `herdr-core` socket path, if known.
     pub core_socket: String,
     /// Local core source kind (`explicit`, `selected`, `scanned`).
-    pub core_source_kind: String,
+    pub core_source_kind: CoreSourceKind,
     /// Number of discovered local `herdr-core` candidates.
     pub core_count: u32,
     /// Directory projection freshness (`fresh`, `syncing`, `stale`; DP-002).
@@ -69,7 +122,7 @@ pub struct ComputerSnapshot {
     /// Whether launch-at-login is currently enabled (`DP-020`).
     pub open_at_login: bool,
     /// Login-item policy (`autoFollow` or `manualOverride`).
-    pub login_item_policy: String,
+    pub login_item_policy: LoginItemPolicyVm,
     /// What keeps launch-at-login from the user's choice, for Settings to explain.
     pub login_item_issue: LoginItemIssue,
     /// Whether Desktop launched hidden at login (`DP-021`).
