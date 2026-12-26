@@ -1,7 +1,7 @@
 //! Connects Live Preview windows to the computers, the native views and the browser.
 
 #[cfg(target_os = "macos")]
-use sigo_types::id::EnvironmentId;
+use sigo_types::id::{EnvironmentId, PreviewSessionId};
 use std::sync::Arc;
 
 use sigo_environment_client::{
@@ -81,7 +81,11 @@ impl PreviewPort for DesktopPreviewPort {
         })
     }
 
-    fn renew(&self, environment_id: &EnvironmentId, session: &str) -> BoxFuture<'static, Renewal> {
+    fn renew(
+        &self,
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, Renewal> {
         let client = self.computers.connected_client(environment_id);
         let session = session.to_owned();
         Box::pin(async move {
@@ -97,7 +101,11 @@ impl PreviewPort for DesktopPreviewPort {
         })
     }
 
-    fn end(&self, environment_id: &EnvironmentId, session: &str) -> BoxFuture<'static, ()> {
+    fn end(
+        &self,
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, ()> {
         let client = self.computers.connected_client(environment_id);
         let session = session.to_owned();
         Box::pin(async move {

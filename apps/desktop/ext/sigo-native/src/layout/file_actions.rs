@@ -38,9 +38,9 @@ impl LayoutController {
             .workbench
             .files_target()
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        if shown.environment_id() != file.environment_id
-            || shown.core_id() != file.core_id
-            || client.core_id() != file.core_id
+        if shown.environment_id() != &file.environment_id
+            || shown.core_id() != &file.core_id
+            || client.core_id() != &file.core_id
         {
             return Err(ShellError::Workbench(String::from(
                 "the file is on another computer than the open panes",
@@ -53,11 +53,11 @@ impl LayoutController {
         }
         let scene = client.snapshot();
         let origin = resolve_files_root_target(&self.inner.workbench, self, None)
-            .filter(|target| {
-                !target.origin_pane_id.is_empty()
-                    && scene.model.locate_pane(&target.origin_pane_id).is_some()
+            .and_then(|target| {
+                let pane = target.origin_pane_id.into_option()?;
+                scene.model.locate_pane(&pane)?;
+                Some((target.space_id, target.tab_id.into_option()?, pane))
             })
-            .map(|target| (target.space_id, target.tab_id, target.origin_pane_id))
             .or_else(|| {
                 Some((
                     scene.active_space_id?,

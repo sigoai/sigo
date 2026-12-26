@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_account_client::ConfirmationDecision;
-use sigo_types::id::{DeviceId, EnvironmentId, PaneId, SpaceId, TabId};
+use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 #[cfg(unix)]
@@ -499,6 +499,24 @@ async fn dispatch_rpc_line(
     .await
 }
 
+fn parse_id<T: std::str::FromStr>(params: &Value, field: &str) -> Result<Option<T>, ()> {
+    match params.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(raw)) if raw.is_empty() => Ok(None),
+        Some(Value::String(raw)) => raw.parse().map(Some).map_err(|_| ()),
+        _ => Err(()),
+    }
+}
+
+fn invalid_id(id: Value, field: &str) -> RpcResponse {
+    RpcResponse::err(
+        id,
+        -32602,
+        format!("Invalid {field}. Refresh the workbench and select the item again."),
+        None,
+    )
+}
+
 #[expect(clippy::too_many_lines, reason = "split in SIGO-1257")]
 async fn dispatch_method(
     id: Value,
@@ -519,50 +537,19 @@ async fn dispatch_method(
     let inbox = &deps.inbox;
     let handoff = &deps.handoff;
     let web_surface = &deps.web_surface;
-    macro_rules! required_id {
-        ($name:literal, $ty:ty) => {
-            match params
-                .get($name)
-                .and_then(Value::as_str)
-                .and_then(|v| v.parse::<$ty>().ok())
-            {
-                Some(value) => value,
-                None => {
-                    return RpcResponse::err(
-                        id,
-                        -32602,
-                        concat!(
-                            "Invalid ",
-                            $name,
-                            ". Refresh the workbench and select the item again."
-                        ),
-                        None,
-                    )
-                }
+    macro_rules! optional_id {
+        ($name:literal) => {
+            match parse_id(&params, $name) {
+                Ok(value) => value,
+                Err(()) => return invalid_id(id, $name),
             }
         };
     }
-    macro_rules! optional_id {
-        ($name:literal) => {
-            match params
-                .get($name)
-                .and_then(Value::as_str)
-                .map(str::parse)
-                .transpose()
-            {
-                Ok(value) => value,
-                Err(_) => {
-                    return RpcResponse::err(
-                        id,
-                        -32602,
-                        concat!(
-                            "Invalid ",
-                            $name,
-                            ". Refresh the workbench and select the item again."
-                        ),
-                        None,
-                    )
-                }
+    macro_rules! required_id {
+        ($name:literal, $ty:ty) => {
+            match parse_id::<$ty>(&params, $name) {
+                Ok(Some(value)) => value,
+                _ => return invalid_id(id, $name),
             }
         };
     }
@@ -624,24 +611,17 @@ async fn dispatch_method(
         "handoff.state" => RpcResponse::ok(id, json!(handoff.snapshot())),
         "handoff.reportFocus" => {
             let at_ms = params.get("atMs").and_then(Value::as_u64);
-            let target = match (
-                params.get("coreId").and_then(Value::as_str),
-                params.get("terminalId").and_then(Value::as_str),
-            ) {
-                (Some(core_id), Some(terminal_id))
-                    if !core_id.is_empty() && !terminal_id.is_empty() =>
-                {
-                    let title = params
+            let terminal: Option<TerminalId> = optional_id!("terminalId");
+            let target = match (optional_id!("coreId"), terminal) {
+                (Some(core_id), Some(terminal_id)) => Some(HandoffTarget {
+                    core_id,
+                    title: params
                         .get("title")
                         .and_then(Value::as_str)
-                        .unwrap_or(terminal_id)
-                        .to_owned();
-                    Some(HandoffTarget {
-                        core_id: core_id.to_owned(),
-                        terminal_id: terminal_id.to_owned(),
-                        title,
-                    })
-                }
+                        .unwrap_or(terminal_id.as_str())
+                        .to_owned(),
+                    terminal_id,
+                }),
                 _ => None,
             };
             let state = handoff.report_focus_async(target, at_ms).await;
@@ -658,23 +638,8 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!(state))
         }
         "handoff.reportRemoteOpened" => {
-            let (Some(core), Some(terminal)) = (
-                params
-                    .get("coreId")
-                    .and_then(Value::as_str)
-                    .and_then(|v| v.parse().ok()),
-                params
-                    .get("terminalId")
-                    .and_then(Value::as_str)
-                    .and_then(|v| v.parse().ok()),
-            ) else {
-                return RpcResponse::err(
-                    id,
-                    -32602,
-                    "Refresh the computer and select a terminal again.",
-                    None,
-                );
-            };
+            let core = required_id!("coreId", CoreId);
+            let terminal = required_id!("terminalId", TerminalId);
             let state = handoff.report_remote_opened(&core, &terminal);
             RpcResponse::ok(id, json!(state))
         }
@@ -1688,8 +1653,7 @@ async fn dispatch_method(
                 return RpcResponse::err(id, -32602, "expected testId and text", None);
             };
             let inserted =
-                crate::appkit::ui_automation::insert_text(test_id, text.to_owned())
-                    .await;
+                crate::appkit::ui_automation::insert_text(test_id, text.to_owned()).await;
             RpcResponse::ok(id, json!({ "inserted": inserted }))
         }
         #[cfg(target_os = "macos")]
@@ -1740,15 +1704,13 @@ async fn dispatch_method(
                     );
                 }
             };
-            let Some(test_id) = text("testId") else {
-                return RpcResponse::err(id, -32602, "expected test ID", None);
-            };
-            let pasted = crate::appkit::pane::automation::paste(test_id.to_owned(), content).await;
+            let test_id = required_id!("testId", crate::appkit::ui_automation::TestSelector);
+            let pasted = crate::appkit::pane::automation::paste(test_id, content).await;
             RpcResponse::ok(id, json!({ "pasted": pasted }))
         }
         #[cfg(target_os = "macos")]
         "test.window.keyDown" => {
-            let window_pane = params.get("windowPaneId").and_then(Value::as_str);
+            let window_pane = required_id!("windowPaneId", PaneId);
             let text = params
                 .get("text")
                 .and_then(Value::as_str)
@@ -1758,8 +1720,7 @@ async fn dispatch_method(
                 .and_then(Value::as_u64)
                 .and_then(|code| u16::try_from(code).ok());
             let expected_pane = params.get("expectedPaneId").and_then(Value::as_str);
-            let (Some(window_pane), Some(text), Some(key_code), Some(expected_pane)) =
-                (window_pane, text, key_code, expected_pane)
+            let (Some(text), Some(key_code), Some(expected_pane)) = (text, key_code, expected_pane)
             else {
                 return RpcResponse::err(
                     id,
@@ -1769,7 +1730,7 @@ async fn dispatch_method(
                 );
             };
             let focused = crate::appkit::pane::automation::send_window_key(
-                window_pane.to_owned(),
+                window_pane,
                 text.to_owned(),
                 key_code,
                 expected_pane.to_owned(),

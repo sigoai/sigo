@@ -3,6 +3,7 @@
 //! The picker resolves its core and Space once, when it opens. Confirming uses that target even
 //! when the active Space changed in between, so a worktree never lands in another repository.
 
+use sigo_types::id::SpaceId;
 use std::sync::MutexGuard;
 
 use sigo_environment_client::{
@@ -24,7 +25,7 @@ const NOT_A_GIT_REPOSITORY: &str = "This Space is not a Git repository.";
 #[derive(Clone)]
 struct WorktreeTarget {
     core: ConnectedCoreHandle,
-    space_id: String,
+    space_id: SpaceId,
     source: WorktreeSourceInfo,
 }
 
@@ -157,7 +158,7 @@ impl LayoutController {
         client: &LayoutClient,
         mode: Option<&str>,
         target: Option<LayoutTarget>,
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let (core, space_id) = match (target, space_id) {
             (Some(target), Some(space_id)) => (self.target_core(&target).await?, space_id),
@@ -301,7 +302,7 @@ mod tests {
             LayoutShellIntent::OpenWorktreePicker {
                 target: None,
                 mode: Some(String::from("new")),
-                space_id: Some(String::from("sp-b")),
+                space_id: Some("sp-b".parse().unwrap()),
             }
         );
     }

@@ -17,18 +17,22 @@ fn no_link(request: u32, why: NoLink) -> Event {
 }
 
 fn session(id: &str) -> Event {
-    Event::SessionStarted { id: id.into() }
+    Event::SessionStarted {
+        id: id.parse().unwrap(),
+    }
 }
 
 fn renewal(id: &str, outcome: Renewal) -> Event {
     Event::Renewal {
-        session: id.into(),
+        session: id.parse().unwrap(),
         outcome,
     }
 }
 
 fn renew(id: &str) -> Vec<Effect> {
-    vec![Effect::Renew { session: id.into() }]
+    vec![Effect::Renew {
+        session: id.parse().unwrap(),
+    }]
 }
 
 fn opening() -> Machine {
@@ -203,7 +207,7 @@ fn an_ended_session_is_replaced_and_the_old_answer_is_ignored() {
     machine.on(Event::Linked { request: 2 }, s(302));
     assert_eq!(machine.on(session("b"), s(302)), []);
     assert_eq!(machine.on(renewal("a", Renewal::Ended), s(303)), []);
-    assert_eq!(machine.session(), Some("b"));
+    assert_eq!(machine.session().map(PreviewSessionId::as_str), Some("b"));
 }
 
 #[test]
@@ -243,7 +247,7 @@ fn a_session_that_another_one_replaces_is_ended() {
     assert_eq!(
         machine.on(session("b"), s(10)),
         vec![Effect::End {
-            session: "a".into()
+            session: "a".parse().unwrap()
         }]
     );
 }

@@ -300,7 +300,7 @@ impl InboxController {
         &self,
         target: &TerminalTarget,
     ) -> Result<InboxJumpResultVm, ShellError> {
-        let terminal_id = target.terminal_id.as_str();
+        let terminal_id = &target.terminal_id;
         let entry_opt = self.inner.projection.workbench().inbox_entry(target);
 
         // Try focusing a placed pane in Spaces first.
@@ -321,14 +321,18 @@ impl InboxController {
                 if snap
                     .panes
                     .iter()
-                    .any(|p| p.terminal_id == terminal_id && p.focused) =>
+                    .any(|p| p.terminal_id.as_ref() == Some(terminal_id) && p.focused) =>
             {
                 let focused_pane_id = snap
                     .panes
                     .iter()
-                    .find(|p| p.terminal_id == terminal_id && p.focused)
-                    .map(|p| p.pane_id.clone())
-                    .unwrap_or_default();
+                    .find(|p| p.terminal_id.as_ref() == Some(terminal_id) && p.focused)
+                    .map(|p| p.pane_id.as_ref().clone())
+                    .ok_or_else(|| {
+                        ShellError::Notice(
+                            "Refresh the workbench and open the terminal again.".into(),
+                        )
+                    })?;
                 self.inner.workbench.focus_pane_if_present(&focused_pane_id);
                 let _ = self.inner.workbench.sync_store_snapshot();
                 (focused_pane_id, false)
@@ -341,7 +345,7 @@ impl InboxController {
                     .as_ref()
                     .map(|e| e.title.clone())
                     .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| terminal_id.to_owned());
+                    .unwrap_or_else(|| terminal_id.to_string());
                 let parent_terminal_id = entry_opt
                     .as_ref()
                     .and_then(|e| e.parent_terminal_id.clone());
@@ -364,9 +368,11 @@ impl InboxController {
                         helpers: None,
                     })
                     .await?;
-                self.inner.workbench.focus_pane_if_present(PEEK_PANE_ID);
+                self.inner
+                    .workbench
+                    .focus_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
                 let _ = self.inner.workbench.sync_store_snapshot();
-                (String::from(PEEK_PANE_ID), true)
+                (PaneId::from_static(PEEK_PANE_ID), true)
             }
         };
 
@@ -379,7 +385,7 @@ impl InboxController {
 
         Ok(InboxJumpResultVm {
             target: Some(InboxTarget::Terminal(target.clone()).into()),
-            pane_id,
+            pane_id: pane_id.into(),
             is_peek,
         })
     }
@@ -501,18 +507,18 @@ fn seen_targets(
         .panes
         .iter()
         .filter(|pane| pane.visible && !layout.waiting_pane_ids.contains(&pane.pane_id))
-        .map(|pane| pane.terminal_id.as_str());
+        .filter_map(|pane| pane.terminal_id.as_ref());
     let peek = Some(&layout.peek)
         .filter(|peek| peek.open && !peek.loading)
-        .map(|peek| peek.terminal_id.as_str());
+        .and_then(|peek| peek.terminal_id.as_ref());
     panes
         .chain(peek)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .filter_map(|terminal_id| {
             let target = TerminalTarget {
-                environment_id: layout.environment_id.clone(),
-                core_id: layout.core_id.clone(),
+                environment_id: layout.environment_id.as_ref()?.clone(),
+                core_id: layout.core_id.as_ref()?.clone(),
                 terminal_id: terminal_id.to_owned(),
             };
             let entry = inbox.inbox_entry(&target)?;
@@ -562,9 +568,9 @@ mod tests {
         parent: Option<&str>,
     ) -> InboxEntryDetail {
         InboxEntryDetail {
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
-            terminal_id: id.to_owned(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: id.parse().unwrap(),
             created_at: Some(1),
             group: group.to_owned(),
             state: state.to_owned(),
@@ -575,8 +581,8 @@ mod tests {
             progress: None,
             since: Some(since),
             turn: 1,
-            parent_core_id: parent.map(|_| String::from("core-1")),
-            parent_terminal_id: parent.map(str::to_owned),
+            parent_core_id: parent.map(|_| "core-1".parse().unwrap()),
+            parent_terminal_id: parent.map(|id| id.parse().unwrap()),
             detached: false,
             cwd: String::new(),
             request: None,
@@ -591,14 +597,14 @@ mod tests {
             entries,
             ..Default::default()
         };
-        inbox.set_inbox_snapshot(environment_id, snapshot);
+        inbox.set_inbox_snapshot(&environment_id.parse().unwrap(), snapshot);
         inbox
     }
 
     fn pane(terminal_id: &str, visible: bool) -> crate::layout::PaneChromeVm {
         crate::layout::PaneChromeVm {
-            pane_id: format!("{terminal_id}-pane"),
-            terminal_id: terminal_id.to_owned(),
+            pane_id: format!("{terminal_id}-pane").parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
             title: String::new(),
             agent_state: String::from("Done"),
             control_state: String::from("Controlled"),
@@ -616,8 +622,8 @@ mod tests {
     fn layout_with(panes: Vec<crate::layout::PaneChromeVm>) -> LayoutShellSnapshot {
         LayoutShellSnapshot {
             connected: true,
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
             panes,
             ..Default::default()
         }
@@ -719,9 +725,9 @@ mod tests {
 
     fn target(environment_id: &str, terminal_id: &str) -> TerminalTarget {
         TerminalTarget {
-            environment_id: environment_id.to_owned(),
-            core_id: String::from("core-1"),
-            terminal_id: terminal_id.to_owned(),
+            environment_id: environment_id.parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
         }
     }
 
@@ -752,7 +758,7 @@ mod tests {
         let state = projection.workbench();
         state.set_shell_flags("connected", true, false);
         state.upsert_computer(sigo_shell_client::ComputerMetadataInput {
-            environment_id: String::from("env"),
+            environment_id: "env".parse().unwrap(),
             is_self: true,
             online: true,
             ..Default::default()
@@ -760,8 +766,8 @@ mod tests {
         state.set_computer_bot_inbox(
             "env",
             vec![sigo_environment_client::BotInboxEntryInfo {
-                bot_id: String::from("iris"),
-                task_id: String::from("task"),
+                bot_id: "iris".parse().unwrap(),
+                task_id: "task".parse().unwrap(),
                 status: String::from("done"),
                 inbox_group: String::from("done"),
                 unread: true,
@@ -769,9 +775,9 @@ mod tests {
             }],
         );
         let target = BotTaskTarget {
-            environment_id: String::from("env"),
-            bot_id: String::from("iris"),
-            task_id: String::from("task"),
+            environment_id: "env".parse().unwrap(),
+            bot_id: "iris".parse().unwrap(),
+            task_id: "task".parse().unwrap(),
         };
         let inbox = InboxController::new(workbench, layout, computers, web_surface, projection);
         (inbox, target)
@@ -924,8 +930,8 @@ mod tests {
             inbox.end_terminal_async(&agent).await.expect("ended");
             // The same Space ID on two Computers is two questions.
             let place = |environment_id: &str| LayoutTarget {
-                environment_id: environment_id.to_owned(),
-                core_id: String::from("core-1"),
+                environment_id: environment_id.parse().unwrap(),
+                core_id: "core-1".parse().unwrap(),
             };
             for environment_id in ["env-remote", "env-local"] {
                 let state = layout

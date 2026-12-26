@@ -6,7 +6,7 @@
 //!
 //! What TSX and automation read holds no address, session or grant.
 
-use sigo_types::id::{BotId, EnvironmentId, ProofId};
+use sigo_types::id::{BotId, EnvironmentId, PreviewSessionId, ProofId};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use nsh_core::prelude::JsObject;
@@ -55,7 +55,7 @@ pub struct LivePreviewSnapshot {
 }
 
 /// Names a preview, and what its window says about it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct PreviewRequest {
     pub environment_id: EnvironmentId,
     pub bot_id: BotId,
@@ -87,7 +87,7 @@ pub(crate) enum ViewCommand {
 /// What a window learns from its native view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ViewEvent {
-    SessionStarted { id: String },
+    SessionStarted { id: PreviewSessionId },
     PageShown,
     Answered { status: u16 },
     Unreachable,
@@ -107,8 +107,16 @@ pub(crate) trait PreviewPort: Send + Sync + 'static {
         request: &PreviewRequest,
         wake: bool,
     ) -> BoxFuture<'static, Result<PreviewLink, NoLink>>;
-    fn renew(&self, environment_id: &EnvironmentId, session: &str) -> BoxFuture<'static, Renewal>;
-    fn end(&self, environment_id: &EnvironmentId, session: &str) -> BoxFuture<'static, ()>;
+    fn renew(
+        &self,
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, Renewal>;
+    fn end(
+        &self,
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, ()>;
     fn view(&self, id: &str, command: ViewCommand, events: &ViewEvents);
     fn open_in_browser(&self, url: &str);
 }
@@ -258,7 +266,7 @@ impl LivePreviewController {
         });
     }
 
-    fn close_remote(&self, is_this_computer: impl Fn(&str) -> bool) {
+    fn close_remote(&self, is_this_computer: impl Fn(&EnvironmentId) -> bool) {
         self.close_where(|window| !is_this_computer(&window.request.environment_id));
     }
 
@@ -291,7 +299,7 @@ impl LivePreviewController {
     }
 
     /// The computer and the terminal that delivered the proof of a window.
-    pub(crate) fn terminal(&self, id: &str) -> Option<(String, LivePreviewTerminal)> {
+    pub(crate) fn terminal(&self, id: &str) -> Option<(EnvironmentId, LivePreviewTerminal)> {
         let windows = self.windows();
         let window = windows.open.iter().find(|window| window.vm.id == id)?;
         Some((
@@ -301,7 +309,7 @@ impl LivePreviewController {
     }
 
     /// The computer and the Bot of a window.
-    pub(crate) fn bot(&self, id: &str) -> Option<(String, String)> {
+    pub(crate) fn bot(&self, id: &str) -> Option<(EnvironmentId, BotId)> {
         let windows = self.windows();
         let window = windows.open.iter().find(|window| window.vm.id == id)?;
         Some((

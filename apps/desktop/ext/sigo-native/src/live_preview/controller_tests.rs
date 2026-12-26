@@ -22,11 +22,11 @@ impl FakePort {
 }
 
 impl PreviewPort for FakePort {
-    fn computer_name(&self, environment_id: &str) -> String {
+    fn computer_name(&self, environment_id: &EnvironmentId) -> String {
         format!("Name of {environment_id}")
     }
 
-    fn connection(&self, _environment_id: &str) -> watch::Receiver<bool> {
+    fn connection(&self, _environment_id: &EnvironmentId) -> watch::Receiver<bool> {
         self.connected.subscribe()
     }
 
@@ -39,12 +39,20 @@ impl PreviewPort for FakePort {
         Box::pin(std::future::ready(self.link.lock().unwrap().clone()))
     }
 
-    fn renew(&self, _environment_id: &str, session: &str) -> BoxFuture<'static, Renewal> {
+    fn renew(
+        &self,
+        _environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, Renewal> {
         self.note(format!("renew {session}"));
         Box::pin(std::future::ready(Renewal::Renewed))
     }
 
-    fn end(&self, environment_id: &str, session: &str) -> BoxFuture<'static, ()> {
+    fn end(
+        &self,
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, ()> {
         self.note(format!("end {environment_id} {session}"));
         Box::pin(std::future::ready(()))
     }
@@ -84,8 +92,8 @@ impl Fixture {
             link: Arc::new(Mutex::new(Ok(PreviewLink {
                 entry: PreviewEntry::check(&url, &PreviewHost::ThisComputer).unwrap(),
                 terminal: Some(LivePreviewTerminal {
-                    core_id: "core".into(),
-                    terminal_id: "t1".into(),
+                    core_id: "core".parse().unwrap(),
+                    terminal_id: "t1".parse().unwrap(),
                 }),
             }))),
             events: Arc::default(),
@@ -100,9 +108,9 @@ impl Fixture {
 
     fn open(&self, environment_id: &str, proof_id: &str) {
         self.controller.open(PreviewRequest {
-            environment_id: environment_id.into(),
-            bot_id: "bot".into(),
-            proof_id: proof_id.into(),
+            environment_id: environment_id.parse().unwrap(),
+            bot_id: "bot".parse().unwrap(),
+            proof_id: proof_id.parse().unwrap(),
             title: "Safari pay click".into(),
             bot: "Sentry on-call".into(),
             wake: false,
@@ -113,7 +121,7 @@ impl Fixture {
         self.open(environment_id, proof_id);
         self.wait_for_log("view enter");
         self.tell(ViewEvent::SessionStarted {
-            id: "session-a".into(),
+            id: "session-a".parse().unwrap(),
         });
         self.tell(ViewEvent::PageShown);
         self.wait_for(|windows| {
@@ -237,7 +245,7 @@ fn the_window_knows_its_terminal_bot_and_history() {
     );
     assert_eq!(
         fixture.controller.bot(&window.id),
-        Some(("env".into(), "bot".into()))
+        Some((EnvironmentId::from_static("env"), BotId::from_static("bot")))
     );
     fixture.controller.go_back(&window.id);
     fixture.wait_for_log("view back");

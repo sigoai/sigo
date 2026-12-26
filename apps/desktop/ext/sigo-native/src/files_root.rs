@@ -305,24 +305,24 @@ mod tests {
         peek_terminal: Option<&str>,
     ) -> LayoutSceneView {
         let pane = PaneNode {
-            id: "pane-a".into(),
+            id: "pane-a".parse().unwrap(),
             title: None,
             weight: 1.0,
             content,
         };
         let tab = TabModel {
-            id: active_tab.into(),
+            id: active_tab.parse().unwrap(),
             name: None,
             root: SplitNode::Pane(pane),
         };
         let space = SpaceModel {
-            id: active_space.into(),
+            id: active_space.parse().unwrap(),
             name: None,
             folder: Some("/repo".into()),
             tabs: vec![tab],
         };
         let peek = peek_terminal.map(|tid| PeekSession {
-            terminal_id: tid.into(),
+            terminal_id: tid.parse().unwrap(),
             title: tid.into(),
             parent_terminal_id: None,
             parent_title: None,
@@ -339,7 +339,7 @@ mod tests {
             menu_open: false,
         });
         LayoutSceneView {
-            core_id: "core-1".into(),
+            core_id: "core-1".parse().unwrap(),
             version: 1,
             model: LayoutModel {
                 version: 1,
@@ -349,14 +349,14 @@ mod tests {
             home: None,
             pending_repositories: Vec::new(),
             repositories: BTreeMap::new(),
-            active_space_id: Some(active_space.into()),
-            active_tab_id: Some(active_tab.into()),
-            focused_pane_id: focused.map(str::to_owned),
+            active_space_id: Some(active_space.parse().unwrap()),
+            active_tab_id: Some(active_tab.parse().unwrap()),
+            focused_pane_id: focused.map(|id| id.parse().unwrap()),
             zoomed_pane_id: None,
             waiting_pane_ids: Vec::new(),
             closing_pane_ids: Vec::new(),
             pane_edit_frame: 0,
-            visible_pane_ids: vec!["pane-a".into()],
+            visible_pane_ids: vec![PaneId::from_static("pane-a")],
             peek,
             divider_drag: None,
             pane_resize: None,
@@ -378,21 +378,21 @@ mod tests {
             &scene(
                 Some("pane-a"),
                 PaneContent::Terminal {
-                    terminal_id: "term-1".into(),
+                    terminal_id: "term-1".parse().unwrap(),
                 },
                 "sp-1",
                 "tab-1",
                 None,
             ),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("terminal target");
         assert_eq!(
             terminal.kind,
             FilesRootTargetKind::Terminal {
-                terminal_id: "term-1".into()
+                terminal_id: "term-1".parse().unwrap()
             }
         );
         assert_eq!(terminal.source, "terminal");
@@ -407,8 +407,8 @@ mod tests {
                 "tab-1",
                 None,
             ),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("file target");
@@ -425,50 +425,50 @@ mod tests {
             &scene(
                 Some("pane-a"),
                 PaneContent::Terminal {
-                    terminal_id: "term-1".into(),
+                    terminal_id: "term-1".parse().unwrap(),
                 },
                 "sp-1",
                 "tab-1",
                 Some("peek-term"),
             ),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("peek under target");
         assert_eq!(
             peek_under.kind,
             FilesRootTargetKind::Terminal {
-                terminal_id: "term-1".into()
+                terminal_id: "term-1".parse().unwrap()
             }
         );
 
         let space = resolve_target_from_scene(
             &scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("space target");
         assert_eq!(
             space.kind,
             FilesRootTargetKind::Space {
-                space_id: "sp-1".into()
+                space_id: "sp-1".parse().unwrap()
             }
         );
-        assert_eq!(space.space_id, "sp-1");
+        assert_eq!(space.space_id.as_str(), "sp-1");
     }
 
     #[test]
     fn falls_back_to_retained_workbench_root_for_workspace_pages() {
         let retained = FilesRootTarget {
-            environment_id: "env-1".into(),
-            core_id: "core-1".into(),
-            space_id: "sp-retained".into(),
-            tab_id: "tab-retained".into(),
-            origin_pane_id: "pane-retained".into(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            space_id: "sp-retained".parse().unwrap(),
+            tab_id: "tab-retained".parse().unwrap(),
+            origin_pane_id: "pane-retained".parse().unwrap(),
             kind: FilesRootTargetKind::Terminal {
-                terminal_id: "term-retained".into(),
+                terminal_id: "term-retained".parse().unwrap(),
             },
             source: "terminal".into(),
             root_path_hint: "/repo".into(),
@@ -481,18 +481,29 @@ mod tests {
             model: LayoutModel::default(),
             ..scene(None, PaneContent::Empty, "unused", "unused", None)
         };
-        let resolved = resolve_target_from_scene(&empty_scene, "env-1", "core-1", Some(&retained))
-            .expect("retained fallback");
+        let resolved = resolve_target_from_scene(
+            &empty_scene,
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            Some(&retained),
+        )
+        .expect("retained fallback");
         assert_eq!(resolved.source, "retained");
         assert_eq!(
             resolved.kind,
             FilesRootTargetKind::Terminal {
-                terminal_id: "term-retained".into()
+                terminal_id: "term-retained".parse().unwrap()
             }
         );
         // A different core never reuses another core's retained target.
         assert!(
-            resolve_target_from_scene(&empty_scene, "env-1", "core-2", Some(&retained)).is_none()
+            resolve_target_from_scene(
+                &empty_scene,
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-2"),
+                Some(&retained)
+            )
+            .is_none()
         );
     }
 
@@ -500,34 +511,52 @@ mod tests {
     fn unusable_empty_space_falls_back_to_retained_or_none() {
         let mut scene = scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None);
         scene.model.spaces[0].folder = None;
-        assert!(resolve_target_from_scene(&scene, "env-1", "core-1", None).is_none());
+        assert!(
+            resolve_target_from_scene(
+                &scene,
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                None
+            )
+            .is_none()
+        );
         let retained = FilesRootTarget {
-            environment_id: "env-1".into(),
-            core_id: "core-1".into(),
-            space_id: "sp-retained".into(),
-            tab_id: "tab-retained".into(),
-            origin_pane_id: "pane-retained".into(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            space_id: "sp-retained".parse().unwrap(),
+            tab_id: "tab-retained".parse().unwrap(),
+            origin_pane_id: "pane-retained".parse().unwrap(),
             kind: FilesRootTargetKind::Terminal {
-                terminal_id: "term-retained".into(),
+                terminal_id: "term-retained".parse().unwrap(),
             },
             source: "terminal".into(),
             root_path_hint: "/repo".into(),
             name_hint: "repo".into(),
         };
-        let fallback = resolve_target_from_scene(&scene, "env-1", "core-1", Some(&retained))
-            .expect("retained fallback");
+        let fallback = resolve_target_from_scene(
+            &scene,
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            Some(&retained),
+        )
+        .expect("retained fallback");
         assert_eq!(fallback.source, "retained");
         // A Space with a terminal pane remains usable even without a folder on the Space itself.
         scene.model.spaces[0].tabs[0].root = SplitNode::Pane(PaneNode {
-            id: "pane-a".into(),
+            id: "pane-a".parse().unwrap(),
             title: None,
             weight: 1.0,
             content: PaneContent::Terminal {
-                terminal_id: "term-1".into(),
+                terminal_id: "term-1".parse().unwrap(),
             },
         });
-        let usable = resolve_target_from_scene(&scene, "env-1", "core-1", None)
-            .expect("space with terminal");
+        let usable = resolve_target_from_scene(
+            &scene,
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            None,
+        )
+        .expect("space with terminal");
         assert_eq!(usable.source, "terminal");
     }
 
@@ -556,15 +585,15 @@ mod tests {
         let mut terminal_cwds = TerminalCwdIndex::new();
         terminal_cwds.insert(
             (
-                String::from("env-1"),
-                String::from("core-1"),
+                String::from(&EnvironmentId::from_static("env-1")),
+                String::from(&CoreId::from_static("core-1")),
                 String::from("term-1"),
             ),
             nested.to_string_lossy().into_owned(),
         );
         let file_target = FilesRootTarget {
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
+            environment_id: String::from(&EnvironmentId::from_static("env-1")),
+            core_id: String::from(&CoreId::from_static("core-1")),
             space_id: String::from("sp-1"),
             tab_id: String::from("tab-1"),
             origin_pane_id: String::from("pane-a"),

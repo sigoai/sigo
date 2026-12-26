@@ -68,7 +68,7 @@ impl LayoutController {
             .filter(|computer| computer.environment_id == at.environment_id)
             .flat_map(|computer| &computer.spaces)
             .flat_map(|space| &space.terminals)
-            .find(|row| row.terminal_id == terminal_id && row.core_id == at.core_id)?;
+            .find(|row| &row.terminal_id == terminal_id && row.core_id == at.core_id)?;
         if let Some(name) = &row.given_name {
             return Some(name.clone());
         }
@@ -78,7 +78,7 @@ impl LayoutController {
             .find(|agent| terminal_at(at, agent) == Some(terminal_id))
             .map(|agent| agent.title)
             .filter(|title| !title.is_empty())
-            .or_else(|| (row.title != terminal_id).then(|| row.title.clone()))
+            .or_else(|| (row.title != terminal_id.as_str()).then(|| row.title.clone()))
     }
 
     pub(super) async fn close_space(
@@ -93,17 +93,17 @@ impl LayoutController {
             .map(SliceReceiver::borrow_clone)
             .unwrap_or_default();
         let environment_id = self.environment_of_layout();
-        let is_agent = |terminal_id: &str| {
+        let is_agent = |terminal_id: &TerminalId| {
             sidebar
                 .computers
                 .iter()
-                .filter(|computer| computer.environment_id == environment_id)
+                .filter(|computer| Some(&computer.environment_id) == environment_id.as_ref())
                 .flat_map(|computer| &computer.spaces)
                 .flat_map(|space| &space.terminals)
                 .any(|terminal| {
                     terminal.is_agent
-                        && terminal.terminal_id == terminal_id
-                        && terminal.core_id == client.core_id()
+                        && &terminal.terminal_id == terminal_id
+                        && &terminal.core_id == client.core_id()
                 })
         };
         let closed = client.close_space(space_id, is_agent).await;
@@ -226,10 +226,13 @@ pub(super) fn target_of(handle: &ConnectedCoreHandle) -> LayoutTarget {
 
 /// The terminal of `agent` when it runs at `at`. Ids of terminals and cores repeat across
 /// computers.
-pub(super) fn terminal_at<'a>(at: &LayoutTarget, agent: &'a InboxEntrySlice) -> Option<&'a str> {
+pub(super) fn terminal_at<'a>(
+    at: &LayoutTarget,
+    agent: &'a InboxEntrySlice,
+) -> Option<&'a TerminalId> {
     let terminal = agent.target.as_terminal()?;
     (terminal.environment_id == at.environment_id && terminal.core_id == at.core_id)
-        .then_some(terminal.terminal_id.as_str())
+        .then_some(&terminal.terminal_id)
 }
 
 /// Closes a Space with its programs. `false` when something of it is left.

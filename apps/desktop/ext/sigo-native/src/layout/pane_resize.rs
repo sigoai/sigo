@@ -88,7 +88,7 @@ impl LayoutController {
     pub(crate) fn pane_resize_geometry(
         &self,
         stage: sigo_layout_client::StageSize,
-    ) -> Option<(String, sigo_layout_client::SolvedLayoutGeometry)> {
+    ) -> Option<(PaneId, sigo_layout_client::SolvedLayoutGeometry)> {
         let view = self.current_client()?.snapshot();
         let resize = view.pane_resize.as_ref()?;
         let tab = view.model.tab(&resize.space_id, &resize.tab_id)?;
@@ -101,7 +101,7 @@ impl LayoutController {
         Some((resize.pane_id.clone(), geometry))
     }
 
-    pub(crate) fn begin_pane_resize(&self, pane_id: Option<&str>) -> LayoutShellSnapshot {
+    pub(crate) fn begin_pane_resize(&self, pane_id: Option<&PaneId>) -> LayoutShellSnapshot {
         let Some(client) = self.current_client() else {
             return self.snapshot();
         };

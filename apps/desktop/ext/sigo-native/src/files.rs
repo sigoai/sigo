@@ -6,7 +6,7 @@
 //! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
 use crate::binding_id::OptionalJsId;
-use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
+use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -301,8 +301,8 @@ impl ShellFilesPort for EnvironmentFilesPort {
     fn open_root_for_space<'a>(
         &'a self,
         files_target: &'a FilesTarget,
-        space_id: &'a str,
-        operation_id: &'a str,
+        space_id: &'a SpaceId,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -315,7 +315,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         &'a self,
         files_target: &'a FilesTarget,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -329,7 +329,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         source: &'a FilesTerminalSource,
         target: &'a FilesTerminalTarget,
         mode: FilesTerminalResolveModeInfo,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ResolveTerminalPathInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -342,7 +342,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         &'a self,
         root: &'a str,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ListDirInfo, EnvironmentClientError>> {
         Box::pin(async move { self.client.files_list_dir(root, path, operation_id).await })
     }
@@ -353,7 +353,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         path: &'a str,
         max_bytes: Option<u64>,
         purpose: FilesReadPurpose,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadFileResult, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -366,7 +366,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         &'a self,
         root: &'a str,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadDiffResult, EnvironmentClientError>> {
         Box::pin(async move { self.client.files_read_diff(root, path, operation_id).await })
     }
@@ -374,8 +374,8 @@ impl ShellFilesPort for EnvironmentFilesPort {
     fn watch_files<'a>(
         &'a self,
         root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
+        operation_id: &'a OperationId,
+        session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -387,8 +387,8 @@ impl ShellFilesPort for EnvironmentFilesPort {
     fn watch_changes<'a>(
         &'a self,
         root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
+        operation_id: &'a OperationId,
+        session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -402,7 +402,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         root: &'a str,
         query: &'a str,
         limit: Option<u32>,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -413,7 +413,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
 
     fn set_open_files<'a>(
         &'a self,
-        session_id: &'a str,
+        session_id: &'a FilesSessionId,
         root: &'a str,
         paths: &'a [String],
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
@@ -426,7 +426,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
 
     fn cancel_operation<'a>(
         &'a self,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async move { self.client.files_cancel_operation(operation_id).await })
     }
@@ -448,7 +448,7 @@ impl DesktopFilesConnector {
         let machine = self
             .workbench
             .connected_core()
-            .filter(|core| core.machine_target && core.core_id == target.core_id());
+            .filter(|core| core.machine_target && &core.core_id == target.core_id());
         if let Some(machine) = machine {
             return machine.core_name;
         }
@@ -514,7 +514,9 @@ impl FilesController {
             workbench: workbench.clone(),
         };
         // Host keeps open files per session id, and several Desktops can reach one Host.
-        let session_id = format!("desktop-files-{}", uuid::Uuid::new_v4());
+        let session_id = format!("desktop-files-{}", uuid::Uuid::new_v4())
+            .parse()
+            .expect("valid desktop Files session UUID");
         Self {
             projection: Arc::new(FilesProjection::new(
                 session_id,
@@ -655,7 +657,7 @@ impl FilesController {
     /// `offline_after` it counts as offline meanwhile.
     fn open_rail_once_possible(
         &self,
-        space_id: SpaceId,
+        space_id: Option<SpaceId>,
         wait: CancellationToken,
         mut offline_after: Option<Duration>,
     ) {
@@ -672,7 +674,7 @@ impl FilesController {
                 if let Some(scene) = &mut scene {
                     scene.borrow_and_update();
                 }
-                if wait.is_cancelled() || this.open_rail(&space_id) {
+                if wait.is_cancelled() || this.open_rail(space_id.as_ref()) {
                     return;
                 }
                 let scene_changed = async {
@@ -721,7 +723,7 @@ impl FilesController {
             .or_else(|| space_id.cloned())
             .or_else(|| {
                 let scene = self.layout.as_ref()?.current_scene()?;
-                (scene.core_id == target.core_id())
+                (&scene.core_id == target.core_id())
                     .then_some(scene.active_space_id)
                     .flatten()
             });
@@ -927,7 +929,8 @@ fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
     match account.phase.as_str() {
         "signedIn" => Some(format!(
             "account {} {}",
-            account.service_origin, account.account_id
+            account.service_origin,
+            account.account_id.as_str()
         )),
         "signedOut" => Some(String::from("signed-out")),
         _ => None,
@@ -936,23 +939,29 @@ fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
 
 /// Every Computer whose snapshots may stay: those of the account and this one. `None` until the
 /// account's list and this computer are both known.
-fn account_computers(now: &ComputersSnapshot) -> Option<BTreeSet<String>> {
+fn account_computers(now: &ComputersSnapshot) -> Option<BTreeSet<EnvironmentId>> {
     let complete = now.listed && now.computers.iter().any(|computer| computer.is_self);
     complete.then(|| {
-        let ids = now.computers.iter().map(|c| c.environment_id.clone());
+        let ids = now
+            .computers
+            .iter()
+            .map(|c| c.environment_id.as_ref().clone());
         ids.collect()
     })
 }
 
 /// Computers that began to refuse this device, or left the account, since the last call. `known`
 /// holds whether each refuses it. A sign-out empties the list without taking access away.
-fn lost_computers(known: &mut BTreeMap<String, bool>, now: &ComputersSnapshot) -> Vec<String> {
-    let next: BTreeMap<String, bool> = now
+fn lost_computers(
+    known: &mut BTreeMap<EnvironmentId, bool>,
+    now: &ComputersSnapshot,
+) -> Vec<EnvironmentId> {
+    let next: BTreeMap<EnvironmentId, bool> = now
         .computers
         .iter()
         .map(|computer| {
             (
-                computer.environment_id.clone(),
+                computer.environment_id.as_ref().clone(),
                 computer.status == "refused",
             )
         })

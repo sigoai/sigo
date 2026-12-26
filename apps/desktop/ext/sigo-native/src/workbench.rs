@@ -689,14 +689,14 @@ impl WorkbenchManager {
         let handle = self
             .connected_core()
             .ok_or(EnvironmentClientError::Channel(ChannelError::NotConnected))?;
-        FilesTarget::parse(&handle.environment_id, &handle.core_id)
+        FilesTarget::new(handle.environment_id, handle.core_id)
     }
 
     /// Whether `core_id` is known to run on this Mac and not on a Remote machine reached from it.
     #[must_use]
     pub fn is_local_core(&self, core_id: &CoreId) -> bool {
         self.connected_core().is_some_and(|handle| {
-            handle.own_computer && !handle.machine_target && handle.core_id == core_id
+            handle.own_computer && !handle.machine_target && &handle.core_id == core_id
         })
     }
 
@@ -716,7 +716,7 @@ impl WorkbenchManager {
         self.inner
             .connected_core_tx
             .send_replace(Some(ConnectedCoreHandle {
-                environment_id: env.snapshot().environment_id,
+                environment_id: env.snapshot().environment_id.unwrap(),
                 own_computer: true,
                 computer_name: String::from("Test computer"),
                 env,
@@ -740,7 +740,7 @@ impl WorkbenchManager {
             own_computer,
             name,
         }: ReachableComputer,
-        core_id: Option<&str>,
+        core_id: Option<&CoreId>,
     ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
         let catalog = env
             .get_catalog()
@@ -750,7 +750,7 @@ impl WorkbenchManager {
             .targets
             .iter()
             .find(|target| match core_id {
-                Some(core_id) => target.id == core_id,
+                Some(core_id) => &target.id == core_id,
                 None => !target.is_remote_machine() && target.status == "ready",
             })
             .filter(|target| target.status == "ready")
@@ -1032,7 +1032,8 @@ impl WorkbenchManager {
             .panes()
             .into_iter()
             .filter(|pane| {
-                pane.pane_id().starts_with("pane-") && pane.view_model().terminal_id == terminal_id
+                pane.pane_id().as_str().starts_with("pane-")
+                    && &pane.view_model().terminal_id == terminal_id
             })
             .map(|pane| pane.pane_id().to_owned())
             .collect();
@@ -1100,7 +1101,7 @@ impl WorkbenchManager {
             }
             ShellIntent::SendPaneInput { pane_id, text } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane.send_text(&text);
                 self.sync_store_snapshot()
@@ -1112,7 +1113,7 @@ impl WorkbenchManager {
                 mods,
             } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let (key, unshifted) = keys::from_w3c_code(&code);
                 let text_ref = text.as_deref().unwrap_or("");
@@ -1134,7 +1135,7 @@ impl WorkbenchManager {
                 rows,
             } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 pane.resize(cols, rows, 0, 0);
                 self.sync_store_snapshot()
@@ -1145,7 +1146,7 @@ impl WorkbenchManager {
             }
             ShellIntent::SetPaneSearchOpen { pane_id, open } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 if open {
                     let _ = pane.open_search();
@@ -1162,7 +1163,7 @@ impl WorkbenchManager {
                 case_sensitive,
             } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane
                     .set_search_query(&query, case_sensitive)
@@ -1171,7 +1172,7 @@ impl WorkbenchManager {
             }
             ShellIntent::NavigatePaneSearch { pane_id, direction } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 if direction < 0 {
                     let _ = pane.search_prev();
@@ -1182,14 +1183,14 @@ impl WorkbenchManager {
             }
             ShellIntent::ScrollPaneToBottom { pane_id } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane.scroll_to_bottom();
                 self.sync_store_snapshot()
             }
             ShellIntent::ScrollPane { pane_id, target } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 target.apply(&pane);
                 self.sync_store_snapshot()
@@ -1218,14 +1219,14 @@ impl WorkbenchManager {
             }
             ShellIntent::RedrawPane { pane_id } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane.trigger_redraw();
                 self.sync_store_snapshot()
             }
             ShellIntent::SetPaneKeyboardAccess { pane_id, mode } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let parsed = if mode.eq_ignore_ascii_case("output") {
                     KeyboardAccessMode::Output
@@ -1293,8 +1294,8 @@ impl WorkbenchManager {
                 None => (0, false, 0, 0, 0),
             };
             return Ok(PaneMetricsSnapshot {
-                pane_id: vm.pane_id,
-                terminal_id: vm.terminal_id,
+                pane_id: vm.pane_id.into(),
+                terminal_id: vm.terminal_id.into(),
                 cols: vm.cols,
                 rows: vm.rows,
                 visible: vm.drawn,
@@ -1569,7 +1570,8 @@ impl WorkbenchManager {
         let selected = self.connected_core();
         let active_target = match selected.as_ref().filter(|handle| {
             !handle.own_computer
-                || handle.machine_target && handle.environment_id == env_snap.environment_id
+                || handle.machine_target
+                    && Some(&handle.environment_id) == env_snap.environment_id.as_ref()
         }) {
             Some(handle) if !handle.own_computer => None,
             Some(handle) => catalog
@@ -1595,18 +1597,11 @@ impl WorkbenchManager {
                     )
                 })
                 .collect();
-            let layout_terminal_ids: Vec<String> = target
+            let has_layout = target
                 .spaces
                 .first()
                 .and_then(|s| s.tabs.first())
-                .map(|tab| {
-                    tab.panes
-                        .iter()
-                        .filter(|p| !p.terminal_id.is_empty())
-                        .map(|p| p.terminal_id.clone())
-                        .collect()
-                })
-                .unwrap_or_default();
+                .is_some_and(|tab| !tab.panes.is_empty());
 
             *self
                 .inner
@@ -1644,7 +1639,7 @@ impl WorkbenchManager {
                 // When a layout document already exists on this core, `LayoutController`
                 // owns mounting panes under their real layout pane IDs so each terminal is
                 // mounted exactly once. Fall back to `pane-0` only when no layout exists yet.
-                if layout_terminal_ids.is_empty() {
+                if !has_layout {
                     let fallback = terminals
                         .iter()
                         .find(|(_, _, _, live)| *live)
@@ -1663,7 +1658,7 @@ impl WorkbenchManager {
                             .await;
                     }
                 }
-            } else if layout_terminal_ids.is_empty() {
+            } else if !has_layout {
                 // No window is open yet: defer stream allocation and fallback mount until reopen.
                 let fallback = terminals
                     .iter()
@@ -1698,7 +1693,7 @@ impl WorkbenchManager {
 
         let _ = self.inner.store.update_workbench(|snap| {
             env_snap.state_label.clone_into(&mut snap.connection_state);
-            snap.environment_id.clone_from(&env_snap.environment_id);
+            snap.environment_id = env_snap.environment_id.clone().into();
             snap.daemon_pid = env_snap.daemon_pid;
         });
         let _ = self.sync_store_snapshot();
@@ -1813,10 +1808,15 @@ impl WorkbenchManager {
 
         let (environment_id, core_id, terminal_id) = match (layout_core_id, requested_terminal) {
             (Some(core_id), Some(terminal_id)) => {
-                (env.snapshot().environment_id, core_id, terminal_id)
+                let environment_id = env.snapshot().environment_id.ok_or_else(|| {
+                    ShellError::Notice(
+                        "Reconnect to the computer and open the terminal again.".into(),
+                    )
+                })?;
+                (environment_id, core_id, terminal_id)
             }
             (_, requested) => {
-                self.resolve_terminal_target(&env, requested.as_deref())
+                self.resolve_terminal_target(&env, requested.as_ref())
                     .await?
             }
         };
@@ -1946,8 +1946,8 @@ impl WorkbenchManager {
     async fn resolve_terminal_target(
         &self,
         env: &EnvironmentClient,
-        requested: Option<&str>,
-    ) -> Result<(String, String, String), ShellError> {
+        requested: Option<&TerminalId>,
+    ) -> Result<(EnvironmentId, CoreId, TerminalId), ShellError> {
         let cached = self
             .inner
             .catalog
@@ -1992,7 +1992,7 @@ impl WorkbenchManager {
                 .ok_or_else(|| {
                     ShellError::Workbench(String::from("no local herdr-core target available"))
                 })?;
-                let terms: Vec<(String, String, String, bool)> = target
+                let terms: Vec<(TerminalId, String, String, bool)> = target
                     .terminals
                     .iter()
                     .map(|t| {
@@ -2020,7 +2020,7 @@ impl WorkbenchManager {
         if let Some(wanted) = requested {
             if let Some((tid, _, _, _)) = terminals
                 .iter()
-                .find(|(tid, name, _, _)| tid == wanted || name == wanted)
+                .find(|(tid, name, _, _)| tid == wanted || name == wanted.as_str())
             {
                 return Ok((env_id, core_id, tid.clone()));
             }
@@ -2063,7 +2063,9 @@ impl WorkbenchManager {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         let spec = CreateTerminalSpec {
-            intent_id: uuid::Uuid::new_v4().to_string(),
+            intent_id: uuid::Uuid::new_v4().to_string().parse().map_err(|_| {
+                ShellError::InvalidIntent("Try creating the terminal again.".into())
+            })?,
             space_name: if tab_space_id.is_none() {
                 Some(String::from("Local"))
             } else {
@@ -2095,7 +2097,11 @@ impl WorkbenchManager {
                         .read()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .len();
-                    let pane_id = format!("pane-{pane_idx}");
+                    let pane_id: PaneId = format!("pane-{pane_idx}").parse().map_err(|_| {
+                        ShellError::InvalidIntent(
+                            "Refresh the workbench and open the terminal again.".into(),
+                        )
+                    })?;
                     self.mount_pane_async(MountPaneArgs {
                         pane_id: pane_id.clone(),
                         requested_terminal: Some(newest.terminal_id.clone()),
@@ -2126,7 +2132,7 @@ impl WorkbenchManager {
         session
             .unmount_pane(&resolved)
             .map_err(|_| ShellError::PaneNotFound(pane_id.to_string()))?;
-        if resolved != pane_id {
+        if &resolved != pane_id {
             let existing_metrics = self
                 .inner
                 .render_metrics
@@ -2159,7 +2165,7 @@ impl WorkbenchManager {
             return Err(ShellError::PaneNotFound(pane_id.to_string()));
         }
         for pane in session.panes() {
-            let is_target = pane.pane_id() == resolved;
+            let is_target = pane.pane_id() == &resolved;
             pane.set_focused(is_target);
             if is_target {
                 let _ = self
@@ -2244,8 +2250,8 @@ impl WorkbenchManager {
                 if let Some(pane) = session.pane(&pane_id) {
                     let vm = pane.view_model();
                     pane_summaries.push(PaneSummarySnapshot {
-                        pane_id: vm.pane_id,
-                        terminal_id: vm.terminal_id,
+                        pane_id: vm.pane_id.into(),
+                        terminal_id: vm.terminal_id.into(),
                         mount_key: pane.mount_key(),
                         title: vm.title,
                         cols: vm.cols,
@@ -2289,7 +2295,7 @@ impl WorkbenchManager {
         self.inner.store.update_workbench(|snap| {
             if let Some(env_snap) = env_snap {
                 env_snap.state_label.clone_into(&mut snap.connection_state);
-                snap.environment_id = env_snap.environment_id;
+                snap.environment_id = env_snap.environment_id.into();
                 snap.daemon_pid = env_snap.daemon_pid;
             }
             snap.terminal_font_family = settings.font_family;
@@ -2319,8 +2325,8 @@ pub(crate) fn computer_offline(name: &str) -> String {
     format!("{name} is offline. Check that it is on and connected, then try again.")
 }
 
-fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&str>) -> String {
-    match core_id.and_then(|id| catalog.targets.iter().find(|target| target.id == id)) {
+fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&CoreId>) -> String {
+    match core_id.and_then(|id| catalog.targets.iter().find(|target| &target.id == id)) {
         Some(target) if target.is_remote_machine() => format!(
             "{} is offline. Check that {} can reach it, then try again.",
             target.name, catalog.name
@@ -2367,7 +2373,7 @@ mod tests {
         };
         let workbench = WorkbenchManager::new(ShellStore::new());
         let (core, _) = workbench.layout_target(computer, None).await.unwrap();
-        assert_eq!(core.core_id, "core-1");
+        assert_eq!(core.core_id.as_str(), "core-1");
         assert!(!core.machine_target);
     }
 

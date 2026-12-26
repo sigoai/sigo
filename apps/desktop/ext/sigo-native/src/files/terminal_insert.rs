@@ -59,7 +59,7 @@ impl FilesController {
             .focused_terminal()
             .filter(|pane| {
                 let address = pane.address();
-                address.environment_id == environment_id && address.core_id == core_id
+                &address.environment_id == environment_id && &address.core_id == core_id
             })
             .ok_or(TerminalInsertError::NoTerminal)?;
         self.workbench
@@ -69,7 +69,7 @@ impl FilesController {
 
     fn focused_terminal(&self) -> Option<Arc<TerminalPane>> {
         let scene = self.layout.as_ref()?.current_scene()?;
-        let pane_id = scene.focused_pane_id.as_deref()?;
+        let pane_id = scene.focused_pane_id.as_ref()?;
         let (_, _, pane) = scene.model.locate_pane(pane_id)?;
         let PaneContent::Terminal { terminal_id } = &pane.content else {
             return None;

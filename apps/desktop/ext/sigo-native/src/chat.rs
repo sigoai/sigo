@@ -55,7 +55,7 @@ pub struct ChatRowVm {
 impl From<&ChatRow> for ChatRowVm {
     fn from(row: &ChatRow) -> Self {
         Self {
-            id: Arc::clone(&row.id).into(),
+            id: row.id.as_arc().into(),
             json: Arc::clone(&row.json).into(),
         }
     }
@@ -561,7 +561,10 @@ pub async fn handle_automation_method(
             let answers = params.get("answers").cloned().unwrap_or_default();
             let answers =
                 serde_json::from_value(answers).map_err(|err| (-32602, err.to_string()))?;
-            let request_id = opt_str("requestId").unwrap_or_default();
+            let request_id = opt_str("requestId")
+                .unwrap_or_default()
+                .parse()
+                .map_err(|_| invalid())?;
             let refusal = opened()?.answer(request_id, answers).await;
             Ok(json!({ "refusal": parsed(&refusal)? }))
         }

@@ -4,6 +4,7 @@
 //! out the [`Effect`]s. The state is worked out from what is known (is there a page, since when is
 //! the computer away, what stopped it), so two states can never be true at once.
 
+use sigo_types::id::PreviewSessionId;
 use std::time::Duration;
 
 use nsh_core::prelude::PropEnum;
@@ -76,7 +77,7 @@ pub(crate) enum Event {
     },
     /// The link was exchanged for a session.
     SessionStarted {
-        id: String,
+        id: PreviewSessionId,
     },
     PageShown,
     /// Sigo answered instead of the page's server, with this HTTP status.
@@ -89,7 +90,7 @@ pub(crate) enum Event {
         connected: bool,
     },
     Renewal {
-        session: String,
+        session: PreviewSessionId,
         outcome: Renewal,
     },
     /// This computer woke up.
@@ -111,10 +112,10 @@ pub(crate) enum Effect {
     LoadPage,
     Reload,
     Renew {
-        session: String,
+        session: PreviewSessionId,
     },
     End {
-        session: String,
+        session: PreviewSessionId,
     },
 }
 
@@ -144,7 +145,7 @@ pub(crate) struct Machine {
     /// When the wait for a first page began.
     opened_at: Moment,
     away_since: Option<Moment>,
-    session: Option<String>,
+    session: Option<PreviewSessionId>,
     requests: u32,
     /// The request for a link that has no answer yet. Answers to older ones are ignored.
     awaiting: Option<u32>,
@@ -200,8 +201,8 @@ impl Machine {
         self.state(now) != LivePreviewState::Opening || now >= self.opened_at + WORDS_AFTER
     }
 
-    pub(crate) fn session(&self) -> Option<&str> {
-        self.session.as_deref()
+    pub(crate) fn session(&self) -> Option<&PreviewSessionId> {
+        self.session.as_ref()
     }
 
     /// Whether the answer to `request` still counts.

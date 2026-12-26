@@ -391,7 +391,7 @@ define_class!(
                     .borrow()
                     .as_ref()
                     .map(|pane| pane.pane_id().to_owned());
-                if crate::scratch::capture_text(source.as_deref(), &text) {
+                if crate::scratch::capture_text(source.as_ref(), &text) {
                     let _ = self.ivars().session.borrow_mut().unmark_text();
                     self.ivars().shared.set_preedit(None);
                     return;
@@ -589,7 +589,7 @@ impl SigoPaneImeView {
                 && !scratch_target
                 && let Ok((_, layout)) = crate::layout_handles()
                 && layout.selected_pane().is_some_and(|id| {
-                    pane.pane_id().as_str() != crate::layout::PEEK_PANE_ID && id != pane.pane_id()
+                    pane.pane_id().as_str() != crate::layout::PEEK_PANE_ID && &id != pane.pane_id()
                         || super::holds_split_composition(pane.pane_id())
                 })
             {
@@ -651,7 +651,7 @@ impl SigoPaneImeView {
                     .borrow()
                     .as_ref()
                     .map(|pane| pane.pane_id().to_owned())
-                    .as_deref(),
+                    .as_ref(),
             )
         {
             crate::scratch::capture_open_as_pane();
@@ -693,9 +693,9 @@ impl SigoPaneImeView {
             .borrow()
             .as_ref()
             .map(|pane| pane.pane_id().to_owned());
-        if crate::scratch::capture_should_claim(source.as_deref()) {
+        if crate::scratch::capture_should_claim(source.as_ref()) {
             if let Some(captured) = capture_key_text(ctx.key_code) {
-                let _ = crate::scratch::capture_text(source.as_deref(), captured);
+                let _ = crate::scratch::capture_text(source.as_ref(), captured);
             }
             return;
         }

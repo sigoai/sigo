@@ -110,7 +110,7 @@ impl LayoutController {
         environment_id: &EnvironmentId,
     ) -> Result<ReachableComputer, ShellError> {
         if let Some(local) = self.inner.workbench.local_environment()
-            && local.snapshot().environment_id == environment_id
+            && local.snapshot().environment_id.as_ref() == Some(environment_id)
         {
             return Ok(ReachableComputer {
                 env: local,
@@ -127,7 +127,7 @@ impl LayoutController {
     async fn resolve_target(
         &self,
         environment_id: &EnvironmentId,
-        core_id: Option<&str>,
+        core_id: Option<&CoreId>,
     ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
         let computer = self.reachable_computer(environment_id).await?;
         self.inner.workbench.layout_target(computer, core_id).await
@@ -153,7 +153,7 @@ impl LayoutController {
     pub(super) async fn select_layout_target(
         &self,
         environment_id: &EnvironmentId,
-        core_id: Option<&str>,
+        core_id: Option<&CoreId>,
     ) -> Result<LayoutClient, ShellError> {
         let (handle, catalog) = self.resolve_target(environment_id, core_id).await?;
         self.attach_connected_core(handle, Some(catalog)).await
@@ -270,8 +270,8 @@ impl LayoutController {
     /// leaves the window where it was.
     pub(super) async fn create_space(
         &self,
-        environment_id: Option<&str>,
-        core_id: Option<&str>,
+        environment_id: Option<&EnvironmentId>,
+        core_id: Option<&CoreId>,
         (name, folder, run): (Option<String>, Option<String>, TerminalLaunch),
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let elsewhere = match environment_id {
@@ -339,7 +339,7 @@ impl LayoutController {
     }
 
     /// Returns to this Computer when the Computer in front left the account.
-    pub(crate) async fn leave_missing_computers(&self, listed: &BTreeSet<String>) {
+    pub(crate) async fn leave_missing_computers(&self, listed: &BTreeSet<EnvironmentId>) {
         let missing = |handle: &ConnectedCoreHandle| {
             !handle.own_computer && !listed.contains(&handle.environment_id)
         };
@@ -355,11 +355,13 @@ impl LayoutController {
             .inner
             .workbench
             .local_environment()
-            .map(|env| env.snapshot().environment_id)
-            .unwrap_or_default();
-        if self.select_layout_target(&local, None).await.is_err() {
-            self.inner.workbench.release_front();
+            .and_then(|env| env.snapshot().environment_id);
+        if let Some(local) = local
+            && self.select_layout_target(&local, None).await.is_ok()
+        {
+            return;
         }
+        self.inner.workbench.release_front();
     }
 
     /// Why an edit of the target in front failed.
@@ -449,7 +451,7 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"selectSpace","spaceId":"space"}"#),
             LayoutShellIntent::SelectSpace {
-                space_id: String::from("space"),
+                space_id: "space".parse().unwrap(),
                 target: None,
             }
         );
@@ -458,10 +460,10 @@ mod tests {
                 r#"{"type":"selectSpace","spaceId":"space","target":{"environmentId":"vps","coreId":"gpu"}}"#
             ),
             LayoutShellIntent::SelectSpace {
-                space_id: String::from("space"),
+                space_id: "space".parse().unwrap(),
                 target: Some(LayoutTarget {
-                    environment_id: String::from("vps"),
-                    core_id: String::from("gpu"),
+                    environment_id: "vps".parse().unwrap(),
+                    core_id: "gpu".parse().unwrap(),
                 }),
             }
         );

@@ -77,7 +77,7 @@ pub(crate) async fn send_window_key(
                     cell.borrow().iter().find_map(|(pane_id, view)| {
                         let responder: &NSResponder = view;
                         std::ptr::eq(responder, &raw const *first_responder)
-                            .then(|| pane_id.clone())
+                            .then(|| pane_id.to_string())
                     })
                 })
                 .or_else(|| {
@@ -208,7 +208,10 @@ pub(crate) enum PasteContent {
 /// A click would not do: a text view's `mouseDown:` keeps the main thread until the mouse is up.
 /// The general pasteboard is the only one an input reads, so its items are put back before this
 /// main-thread turn ends.
-pub(crate) async fn paste(test_key: String, content: PasteContent) -> bool {
+pub(crate) async fn paste(
+    test_key: crate::appkit::ui_automation::TestSelector,
+    content: PasteContent,
+) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let pasted = (|| {

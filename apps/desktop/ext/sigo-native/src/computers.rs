@@ -626,7 +626,7 @@ struct ComputersInner {
     window_pause: Mutex<CancellationToken>,
     window_suspended: AtomicBool,
     /// Computers that a window beside the workbench uses, with how many use each.
-    held: Mutex<BTreeMap<String, usize>>,
+    held: Mutex<BTreeMap<EnvironmentId, usize>>,
     /// Held from reading the Account's list until its answer is in `state`, and while the person
     /// takes the place of this Computer, so that a list read before that does not undo it.
     account_sync: tokio::sync::Mutex<()>,
@@ -686,7 +686,7 @@ impl Drop for ComputerHold {
 }
 
 impl ComputersInner {
-    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, usize>> {
+    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<EnvironmentId, usize>> {
         self.held
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -994,7 +994,7 @@ impl ComputersManager {
             state.opening_environment_id = None;
             let mut sessions = Vec::new();
             let mut clients = Vec::new();
-            let remote_ids: Vec<String> = state
+            let remote_ids: Vec<EnvironmentId> = state
                 .computers
                 .iter()
                 .filter(|(_, entry)| !entry.is_self)
@@ -1115,7 +1115,7 @@ impl ComputersManager {
     async fn settle_place<F>(
         &self,
         listed: AccountEnvironments,
-        local_env_id: &str,
+        local_env_id: &EnvironmentId,
         service_client: &ServiceClient,
         list: impl Fn() -> F,
     ) -> Result<AccountEnvironments, ShellError>
@@ -1136,7 +1136,14 @@ impl ComputersManager {
                 .place
                 .settle(conflict);
         };
-        let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
+        let account_id = self.inner.account.snapshot().account_id;
+        let Some(account) = account_id.as_ref() else {
+            return Ok(listed);
+        };
+        let is_listed = listed
+            .environments
+            .iter()
+            .any(|env| &env.id == local_env_id);
         let (step, signing_in) = {
             let state = self
                 .inner
@@ -1162,7 +1169,7 @@ impl ComputersManager {
             PlaceStep::AskService => {
                 let request = EnvironmentLinkStatusRequest {
                     environment_id: local_env_id.to_owned(),
-                    account_id: self.inner.account.snapshot().account_id,
+                    account_id: account.clone(),
                     include_active: None,
                     public_key: None,
                 };
@@ -1178,11 +1185,7 @@ impl ComputersManager {
         };
         if replaced {
             let store = EnvironmentStore::new(self.inner.workbench.state_dir());
-            let account_id = self.inner.account.snapshot().account_id;
-            let Some(account) = account_id.parse().ok() else {
-                return Ok(listed);
-            };
-            let origin = resolve_environment_origin(&store, service_origin.as_str(), &account)
+            let origin = resolve_environment_origin(&store, service_origin.as_str(), account)
                 .await
                 .ok();
             if self.inner.account.service_origin() != service_origin
@@ -1236,14 +1239,7 @@ impl ComputersManager {
         let local_env_id = local_catalog
             .as_ref()
             .map(|c| c.environment_id.clone())
-            .filter(|id| !id.is_empty())
-            .or_else(|| {
-                local_env
-                    .as_ref()
-                    .map(|e| e.snapshot().environment_id)
-                    .filter(|id| !id.is_empty())
-            })
-            .unwrap_or_default();
+            .or_else(|| local_env.as_ref()?.snapshot().environment_id);
 
         if !signed_in {
             {
@@ -1254,7 +1250,7 @@ impl ComputersManager {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.signed_in = false;
                 state.listed = false;
-                if !local_env_id.is_empty() {
+                if let Some(local_env_id) = local_env_id {
                     let local_name = local_catalog
                         .as_ref()
                         .map(|c| c.name.clone())
@@ -1306,9 +1302,13 @@ impl ComputersManager {
                 .map_err(|err| ShellError::Account(err.to_string()))
         };
         let sync = self.inner.account_sync.lock().await;
-        let listed = self
-            .settle_place(list().await?, &local_env_id, &service_client, list)
-            .await?;
+        let listed = match local_env_id.as_ref() {
+            Some(id) => {
+                self.settle_place(list().await?, id, &service_client, list)
+                    .await?
+            }
+            None => list().await?,
+        };
         let meta = service_client
             .discover()
             .await
@@ -1318,10 +1318,10 @@ impl ComputersManager {
             .map_err(|err| ShellError::Account(err.to_string()))?;
 
         // Reconcile listed environments into state; spawn watchers for newly discovered remotes.
-        let mut new_watchers: Vec<(String, EnvironmentClient)> = Vec::new();
+        let mut new_watchers: Vec<(EnvironmentId, EnvironmentClient)> = Vec::new();
         let mut removed_clients: Vec<(Option<TerminalSession>, Option<EnvironmentClient>)> =
             Vec::new();
-        let mut connected_remotes: Vec<(String, EnvironmentClient)> = Vec::new();
+        let mut connected_remotes: Vec<(EnvironmentId, EnvironmentClient)> = Vec::new();
 
         {
             let mut state = self
@@ -1334,9 +1334,9 @@ impl ComputersManager {
             state.quota = listed.quota;
 
             let shows_development = state.shows_development;
-            let listed_ids: Vec<String> =
+            let listed_ids: Vec<EnvironmentId> =
                 listed.environments.iter().map(|e| e.id.clone()).collect();
-            let stale_remote_ids: Vec<String> = state
+            let stale_remote_ids: Vec<EnvironmentId> = state
                 .computers
                 .iter()
                 .filter(|(id, entry)| {
@@ -1359,7 +1359,8 @@ impl ComputersManager {
             }
 
             // Ensure local computer is present even if not yet linked on Service.
-            if !local_env_id.is_empty() && !listed_ids.contains(&local_env_id) {
+            if let Some(local_env_id) = local_env_id.as_ref().filter(|id| !listed_ids.contains(*id))
+            {
                 let local_name = local_catalog
                     .as_ref()
                     .map(|c| c.name.clone())
@@ -1396,7 +1397,7 @@ impl ComputersManager {
             }
 
             for env_info in &listed.environments {
-                let is_self = !local_env_id.is_empty() && env_info.id == local_env_id;
+                let is_self = local_env_id.as_ref() == Some(&env_info.id);
                 if is_self {
                     let entry = state
                         .computers
@@ -1611,7 +1612,7 @@ impl ComputersManager {
                     Err(ref err) => {
                         let snap = client.snapshot();
                         apply_connection_snapshot(entry, &snap);
-                        tracing::debug!(env_id, error = %err, "remote catalog refresh failed");
+                        tracing::debug!(%env_id, error = %err, "remote catalog refresh failed");
                     }
                 }
                 if let Ok(inbox) = inbox_res {
@@ -1854,13 +1855,11 @@ impl ComputersManager {
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let prev_env = state.active_environment_id.clone();
-            let prev_pane_id = state.active_pane_id.clone();
-            if !prev_env.is_empty()
-                && !prev_pane_id.is_empty()
-                && (prev_env != req.environment_id || prev_pane_id != pane_id)
-                && let Some(prev_entry) = state.computers.get(&prev_env)
-                && let Some(prev_pane) = prev_entry.panes.get(&prev_pane_id)
+            if let Some(prev_env) = state.active_environment_id.as_ref()
+                && let Some(prev_pane_id) = state.active_pane_id.as_ref()
+                && (prev_env != &req.environment_id || prev_pane_id != &pane_id)
+                && let Some(prev_entry) = state.computers.get(prev_env)
+                && let Some(prev_pane) = prev_entry.panes.get(prev_pane_id)
             {
                 prev_pane.set_visible(false);
                 prev_pane.set_focused(false);
@@ -1965,10 +1964,10 @@ impl ComputersManager {
                     "no cross-computer history entry in that direction".to_owned(),
                 ));
             };
-            let prev_env = state.active_environment_id.clone();
-            let prev_pane_id = state.active_pane_id.clone();
-            if let Some(prev_entry) = state.computers.get(&prev_env)
-                && let Some(prev_pane) = prev_entry.panes.get(&prev_pane_id)
+            if let Some(prev_env) = state.active_environment_id.as_ref()
+                && let Some(prev_pane_id) = state.active_pane_id.as_ref()
+                && let Some(prev_entry) = state.computers.get(prev_env)
+                && let Some(prev_pane) = prev_entry.panes.get(prev_pane_id)
             {
                 prev_pane.set_visible(false);
                 prev_pane.set_focused(false);
@@ -1981,10 +1980,10 @@ impl ComputersManager {
                 next_pane.request_take();
             }
             state.history_index = next_idx;
-            state.active_environment_id = target.environment_id;
+            state.active_environment_id = Some(target.environment_id);
             state.active_space_id = target.space_id;
-            state.active_pane_id = target.pane_id;
-            state.active_terminal_id = target.terminal_id;
+            state.active_pane_id = Some(target.pane_id);
+            state.active_terminal_id = Some(target.terminal_id);
         }
         Ok(self.publish_snapshot())
     }
@@ -2095,7 +2094,7 @@ impl ComputersManager {
         let vm = pane.view_model();
         Ok(PaneMetricsSnapshot {
             pane_id: vm.pane_id,
-            terminal_id: vm.terminal_id,
+            terminal_id: vm.terminal_id.into(),
             cols: vm.cols,
             rows: vm.rows,
             visible: vm.drawn,
@@ -2151,7 +2150,9 @@ impl ComputersManager {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         let spec = CreateTerminalSpec {
-            intent_id: uuid::Uuid::new_v4().to_string(),
+            intent_id: uuid::Uuid::new_v4().to_string().parse().map_err(|_| {
+                ShellError::InvalidIntent("Try creating the terminal again.".into())
+            })?,
             space_name,
             folder,
             tab_space_id: space_id,
@@ -2211,7 +2212,7 @@ impl ComputersManager {
             None => catalog
                 .targets
                 .iter()
-                .find(|t| t.spaces.iter().any(|s| s.id == space_id))
+                .find(|t| t.spaces.iter().any(|s| &s.id == space_id))
                 .or_else(|| catalog.targets.first())
                 .map(|t| t.id.clone())
                 .ok_or_else(|| {
@@ -2404,7 +2405,7 @@ impl ComputersManager {
     }
 
     /// The Computers of the account that the workbench shows, by Environment.
-    pub(crate) fn listed_ids(&self) -> std::collections::BTreeSet<String> {
+    pub(crate) fn listed_ids(&self) -> std::collections::BTreeSet<EnvironmentId> {
         let state = self
             .inner
             .state
@@ -2489,7 +2490,7 @@ impl ComputersManager {
 
     pub(crate) fn is_this_computer(&self, environment_id: &EnvironmentId) -> bool {
         let local = self.inner.workbench.local_environment();
-        local.is_some_and(|local| local.snapshot().environment_id == environment_id)
+        local.is_some_and(|local| local.snapshot().environment_id.as_ref() == Some(environment_id))
     }
 
     /// The name that people gave a Computer.
@@ -2525,8 +2526,8 @@ impl ComputersManager {
         client: Option<EnvironmentClient>,
     ) {
         let entry = ComputerSessionEntry {
-            environment_id: environment_id.parse().unwrap(),
-            name: environment_id.to_owned(),
+            environment_id: environment_id.clone(),
+            name: environment_id.to_string(),
             is_self: false,
             development: false,
             update_by: None,
@@ -2548,7 +2549,7 @@ impl ComputersManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .computers
-            .insert(environment_id.parse().unwrap(), entry);
+            .insert(environment_id.clone(), entry);
     }
 
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
@@ -2819,13 +2820,13 @@ mod tests {
         runtime.handle().block_on(async {
             for id in ["used", "unused"] {
                 computers.add_remote_for_test(
-                    id,
+                    &id.parse().unwrap(),
                     ComputerStatus::Online,
                     Some(fake_environment().await),
                 );
             }
-            let first = computers.hold_while_windowless("used");
-            let second = computers.hold_while_windowless("used");
+            let first = computers.hold_while_windowless(&EnvironmentId::from_static("used"));
+            let second = computers.hold_while_windowless(&EnvironmentId::from_static("used"));
 
             computers.pause_window_work().await;
             assert!(connected("used"));
@@ -2850,11 +2851,11 @@ mod tests {
         let computers = ComputersManager::new(&runtime, account, workbench);
         runtime.handle().block_on(async {
             computers.add_remote_for_test(
-                "used",
+                &EnvironmentId::from_static("used"),
                 ComputerStatus::Online,
                 Some(fake_environment().await),
             );
-            let _hold = computers.hold_while_windowless("used");
+            let _hold = computers.hold_while_windowless(&EnvironmentId::from_static("used"));
             computers
                 .release_remote_clients(HeldComputers::Release)
                 .await;
@@ -2865,7 +2866,7 @@ mod tests {
     #[test]
     fn offline_non_self_computer_is_removable_while_online_and_self_are_not() {
         let self_entry = ComputerSessionEntry {
-            environment_id: "env-self".to_owned(),
+            environment_id: EnvironmentId::from_static("env-self"),
             name: "Studio MacBook".to_owned(),
             is_self: true,
             development: false,
@@ -2887,7 +2888,7 @@ mod tests {
         assert!(self_entry.can_create());
 
         let online_remote = ComputerSessionEntry {
-            environment_id: "env-tokyo".to_owned(),
+            environment_id: EnvironmentId::from_static("env-tokyo"),
             name: "vps-tokyo".to_owned(),
             is_self: false,
             development: false,
@@ -2909,7 +2910,7 @@ mod tests {
         assert!(online_remote.can_create());
 
         let pending_remote = ComputerSessionEntry {
-            environment_id: "env-pending".to_owned(),
+            environment_id: EnvironmentId::from_static("env-pending"),
             name: "studio-linux".to_owned(),
             is_self: false,
             development: false,
@@ -2931,7 +2932,7 @@ mod tests {
         assert!(!pending_remote.can_remove());
 
         let offline_remote = ComputerSessionEntry {
-            environment_id: "env-offline".to_owned(),
+            environment_id: EnvironmentId::from_static("env-offline"),
             name: "home-mini".to_owned(),
             is_self: false,
             development: false,
@@ -2956,7 +2957,7 @@ mod tests {
     #[test]
     fn an_incompatible_computer_says_which_side_to_update_and_is_not_connecting() {
         let mut entry = ComputerSessionEntry {
-            environment_id: "env-tokyo".to_owned(),
+            environment_id: EnvironmentId::from_static("env-tokyo"),
             name: "vps-tokyo".to_owned(),
             is_self: false,
             development: false,
@@ -3000,7 +3001,7 @@ mod tests {
     fn a_release_build_lists_development_instances_in_settings_only() {
         let entry = |id: &str, is_self, development| {
             let entry = ComputerSessionEntry {
-                environment_id: id.to_owned(),
+                environment_id: id.parse().unwrap(),
                 name: "MacBook Pro (main)".to_owned(),
                 is_self,
                 development,
@@ -3018,7 +3019,7 @@ mod tests {
                 inbox: EnvironmentInbox::default(),
                 panes: BTreeMap::new(),
             };
-            (id.to_owned(), entry)
+            (entry.environment_id.clone(), entry)
         };
         let mut state = ComputersState {
             shows_development: false,
@@ -3043,7 +3044,7 @@ mod tests {
         };
         let ids = |list: &[ComputerEntrySnapshot]| {
             list.iter()
-                .map(|computer| computer.environment_id.clone())
+                .map(|computer| computer.environment_id.as_str().to_owned())
                 .collect::<Vec<_>>()
         };
 
