@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:5110bcc8dae8a592`
+- Source hash: `sha256:336c7c065549c6b7`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -46,7 +46,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, kind=guardrail, state=notSent | ios | not-started | 0 |
 | platform=android, kind=question / guardrail, state=open, cause=none | android | not-started | 0 |
 | platform=android, kind=guardrail, state=resolvedElsewhere / note / notSent | android | not-started | 0 |
-| platform=desk, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | desktop | not-started | 0 |
+| platform=desk, kind=question, cause=worktree / gaveUp / lost, state=open | desktop | partial | 0 |
+| platform=desk, kind=question, cause=worktree / gaveUp / lost, state=note / confirm / offline / notSent / resolved / resolvedElsewhere | desktop | partial | 0 |
 | platform=ios, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | ios | not-started | 0 |
 | platform=android, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | android | not-started | 0 |
 
@@ -360,7 +361,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “What should Iris do?”
 - “Use the folder on the second disk.”
 - “Upgrade Vite to 7.2”
-- “The agent could not finish the Vite upgrade. What now?”
+- “The agent could not finish this Task. What now?”
 - “It said so itself. Iris started it once more, with the same result.”
 - “vite-plugin-pwa 0.19 does not work with Vite 7. I tried its beta and an override. Both end in the same error.”
 - “What the agent said”

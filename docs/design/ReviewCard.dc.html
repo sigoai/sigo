@@ -122,15 +122,23 @@ body{margin:0}
     </sc-if>
   </sc-if>
 
+  <!-- The first read of the card: bones where its parts will be. Over a page, Close is there from the start -->
+  <sc-if value="{{bones}}" hint-placeholder-val="{{ false }}">
+    <sc-if value="{{closes}}" hint-placeholder-val="{{ false }}"><button type="button" class="rc-quiet" aria-label="Close" style="{{s.close}} align-self: flex-end; margin-bottom: -28px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+    <div role="status" aria-label="Loading the Review"><sc-for list="{{bones}}" as="b" hint-placeholder-count="8"><span style="{{b}}"></span></sc-for></div>
+  </sc-if>
+
   <!-- All of the change: what was committed, what was not, and new files, in one diff that Sigo took itself. On the desk it is the sheet of Changes (decision 0187), on the phone the page of Changes -->
   <sc-if value="{{diff}}" hint-placeholder-val="{{ false }}">
     <header style="{{s.diffHead}}">
       <h3 style="{{s.diffTitle}}">Changes in r1</h3>
-      <span style="font-variant-numeric: tabular-nums">6 files <span style="color: var(--fg-diff-added)">+142</span> <span style="color: var(--fg-diff-removed)">−38</span></span>
+      <sc-if value="{{diff.counts}}" hint-placeholder-val="{{ true }}"><span style="font-variant-numeric: tabular-nums">6 files <span style="color: var(--fg-diff-added)">+142</span> <span style="color: var(--fg-diff-removed)">−38</span></span></sc-if>
       <span style="flex: 1"></span>
       <button type="button" class="rc-quiet" aria-label="Close" style="{{s.close}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
     </header>
     <p style="{{s.diffAbout}}">Everything that changed since the work started: committed, not committed, and new files.</p>
+    <sc-if value="{{diff.bones}}" hint-placeholder-val="{{ false }}"><div role="status" aria-label="Loading the changes" style="padding: 6px 0 4px"><sc-for list="{{diff.bones}}" as="b" hint-placeholder-count="7"><span style="{{b}}"></span></sc-for></div></sc-if>
+    <sc-if value="{{diff.failed}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">The changes could not be read. The Cloud computer did not reply.</p><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 12px">Try again</button></sc-if>
     <sc-if value="{{diff.desk}}" hint-placeholder-val="{{ true }}"><div style="margin: 0 -22px"><dc-import name="DiffLines" theme="{{theme}}" lines="{{diff.desk}}" hint-size="100%,600px"></dc-import></div></sc-if>
     <sc-if value="{{diff.phone}}" hint-placeholder-val="{{ false }}">
       <sc-for list="{{diff.phone}}" as="f" hint-placeholder-count="3">
@@ -152,7 +160,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -164,6 +172,7 @@ class Component extends DCLogic {
     // note: Request changes was pressed. sending: Accept was pressed. notSent: the answer did not leave (rule A14). offline: the computer that keeps the Task cannot be reached.
     // superseded: r2 arrived while r1 was on the screen; supersededLine: r1 afterwards. resolved, changesRequested, resolvedElsewhere: answered here or on another device.
     // changes: the diff is open. leftover: the Worktree holds more than r1; discard: Discard changes was pressed
+    // loading: the first read of the card, whose bones stand where its parts will be; no button is there yet. changesLoading, changesFailed: the first read of the diff, and a read that did not work. Bones come only after 300 ms
     const state = this.props.state ?? 'open';
     // met: all are; unverified: one has no proof; notMet: one failed as well; many: a long list; none: the Task has no checklist
     const list = this.props.checks ?? 'unverified';
@@ -171,7 +180,8 @@ class Component extends DCLogic {
     // Pictures and a preview, when the agent left some; a card without them is complete
     const pictures = this.props.pictures === true || this.props.pictures === 'true';
     const settled = ['resolved', 'changesRequested', 'resolvedElsewhere', 'supersededLine'].includes(state);
-    const own = state === 'changes' || state === 'leftover' || state === 'discard';
+    const reading = state === 'loading', diffOpen = ['changes', 'changesLoading', 'changesFailed'].includes(state);
+    const own = diffOpen || reading || state === 'leftover' || state === 'discard';
     const gray = state === 'superseded', offline = state === 'offline', sending = state === 'sending';
     const focused = (this.props.focused === true || this.props.focused === 'true') && !phone && state === 'open';
     const mono = phone ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
@@ -280,12 +290,14 @@ class Component extends DCLogic {
       else files.at(-1).lines.push({ no: String(l[1]), sign: l[0] === '-' ? '−' : l[0], text: l[2], style: 'display: flex; gap: 8px; padding: 0 18px 0 10px; color: ' + (l[0] === '+' ? 'var(--fg-diff-added)' : l[0] === '-' ? 'var(--fg-diff-removed)' : 'var(--fg-muted)') + ';' + (l[0] === ' ' ? '' : ' background: color-mix(in oklch, transparent, ' + (l[0] === '+' ? 'var(--status-done)' : 'var(--danger)') + ' 9%);') }); });
     files.forEach((f) => { if (!f.lines.length) f.lines = null; });
 
+    // One bone: its width in percent, its height, and the space above it
+    const bone = (w, h, top) => 'display: block; flex: none; width: ' + w + '%; height: ' + (h ?? 12) + 'px; margin-top: ' + (top ?? 10) + 'px; border-radius: var(--radius-inner, 6px); background: var(--fill-regular);';
     const leftFiles = [{ name: 'apps/checkout/src/pay-button.tsx', add: 11, del: 3 }, { name: 'apps/checkout/src/pay-copy.ts', add: 7, del: 0 }];
     const discard = state === 'discard';
     return {
       theme, platform, place, state, s, line, away, inChat: !away, closes: place === 'needsYou', off: offline,
       themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
-      ariaLabel: own ? (state === 'changes' ? 'Changes in r1' : 'Changes after r1') : 'Review ' + revision + ': ' + title,
+      ariaLabel: reading ? 'Review' : own ? (diffOpen ? 'Changes in r1' : 'Changes after r1') : 'Review ' + revision + ': ' + title,
       card: settled || own ? null : { what: away ? 'Review ' + revision + ' · Cloud computer' : 'Review ' + revision, title, about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.' },
       notice: gray ? { title: 'Superseded by ' + next, text: 'Iris has a newer result for this Task. This one can no longer be accepted.', button: 'Show ' + next }
         : offline ? { title: 'Computer offline', text: 'The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.', button: '' } : null,
@@ -296,7 +308,8 @@ class Component extends DCLogic {
       problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
       effect: noting ? 'Iris goes on in the same terminal and brings you ' + next + '.' : gray || offline ? '' : 'Accept finishes the Task' + short + '. It does not merge anything.',
       buttons, quiet, hasFoot: !!(buttons || quiet),
-      diff: state === 'changes' ? { desk: phone ? null : lines, phone: phone ? files : null } : null,
+      diff: diffOpen ? { counts: state === 'changes', desk: phone || state !== 'changes' ? null : lines, phone: phone && state === 'changes' ? files : null, bones: state === 'changesLoading' ? [bone(34, 14), bone(72), bone(58), bone(64), bone(30, 14, 26), bone(80), bone(46)] : null, failed: state === 'changesFailed' } : null,
+      bones: reading ? [bone(18), bone(46, 20, 16), bone(90, 12, 14), bone(62), bone(24, 12, 26), bone(76, 14, 12), bone(68, 14, 14), bone(72, 14, 14)] : null,
       left: state === 'leftover' || discard ? {
         title: discard ? 'Discard the changes in 2 files?' : '2 files changed after r1',
         text: discard ? 'They cannot be brought back. What you accepted stays.' : 'You accepted r1, and these are not in it. They stay in the Worktree until you decide.', files: leftFiles,

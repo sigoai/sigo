@@ -35,6 +35,13 @@ export { BotAvatar } from "./bot-avatar.tsx";
 export type { BotAvatarProps, BotAvatarSize } from "./bot-avatar.tsx";
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
+export type { DecisionCardPlace } from "./decision-card-parts.tsx";
+export { FailedQuestionCard } from "./failed-question-card.tsx";
+export type { FailedQuestionCardProps } from "./failed-question-card.tsx";
+export { LeftoverChangesCard } from "./leftover-changes-card.tsx";
+export { ReviewCard, ReviewCardLoading } from "./review-card.tsx";
+export type { ReviewCardProps } from "./review-card.tsx";
+export { ReviewChanges } from "./review-changes.tsx";
 export {
   Breadcrumb,
   BreadcrumbEllipsis,

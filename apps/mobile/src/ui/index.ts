@@ -177,6 +177,18 @@ export {
   BotDecisionCard,
   type BotDecisionCardProps,
 } from "./patterns/bot-decision-card/BotDecisionCard.tsx";
+export type { DecisionCardPlace } from "./patterns/review-card/cardParts.tsx";
+export {
+  FailedQuestionCard,
+  type FailedQuestionCardProps,
+} from "./patterns/review-card/FailedQuestionCard.tsx";
+export { LeftoverChangesCard } from "./patterns/review-card/LeftoverChangesCard.tsx";
+export {
+  ReviewCard,
+  ReviewCardLoading,
+  type ReviewCardProps,
+} from "./patterns/review-card/ReviewCard.tsx";
+export { ReviewChanges } from "./patterns/review-card/ReviewChanges.tsx";
 export { DateDivider } from "./patterns/chat/DateDivider.tsx";
 export { dateDividerLabel } from "./patterns/chat/dateDividerLabel.ts";
 export { CHAT_MENU_ACTIONS, hasMenuActions } from "./patterns/chat/chatActions.ts";
