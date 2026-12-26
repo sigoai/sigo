@@ -5469,6 +5469,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "prost",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
@@ -5480,6 +5481,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid",
  "zeroize",
 ]
 
@@ -5573,6 +5575,7 @@ name = "sigo-environment-client"
 version = "0.1.0"
 dependencies = [
  "prost",
+ "qrcodegen",
  "serde",
  "serde_json",
  "sigo-channel",
@@ -5588,6 +5591,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -5673,9 +5677,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-core-text",
  "objc2-quartz-core",
- "qrcodegen",
  "read-fonts 0.41.0",
- "reqwest",
  "serde",
  "serde_json",
  "sha2",
@@ -5702,7 +5704,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "unicode-general-category",
  "url",
  "uuid",
 ]
@@ -5837,6 +5838,7 @@ dependencies = [
  "imara-diff",
  "serde",
  "serde_json",
+ "sha2",
  "sigo-environment-client",
  "sigo-layout-client",
  "sigo-service-client",
