@@ -347,7 +347,7 @@ mod tests {
         );
         retained.fresh = true;
         assert_eq!(
-            retained.take_matches(&confirmed, Some("other-tab")),
+            retained.take_matches(&confirmed, Some(&TabId::from_static("other-tab"))),
             Vec::<LayoutIntent>::new()
         );
         assert_eq!(

@@ -3716,7 +3716,7 @@ mod tests {
             &EnvironmentId::from_static("env-1"),
             &CoreId::from_static("core-1"),
             &target,
-            "pane-a".into(),
+            "pane-a".parse().unwrap(),
             false,
         );
         assert!(matches!(stale, CompleteOpen::Stale));
@@ -3742,7 +3742,7 @@ mod tests {
                 &EnvironmentId::from_static("env-1"),
                 &CoreId::from_static("core-1"),
                 &target,
-                "pane-old".into(),
+                "pane-old".parse().unwrap(),
                 false
             ),
             CompleteOpen::Stale
@@ -3754,7 +3754,7 @@ mod tests {
                 &EnvironmentId::from_static("env-1"),
                 &CoreId::from_static("core-1"),
                 &target,
-                "pane-new".into(),
+                "pane-new".parse().unwrap(),
                 false
             ),
             CompleteOpen::Applied { .. }
@@ -3818,7 +3818,7 @@ mod tests {
             &EnvironmentId::from_static("env-1"),
             &CoreId::from_static("core-1"),
             &target,
-            "pane-1".into(),
+            "pane-1".parse().unwrap(),
             false,
         );
         core.apply_focus_target("scratch-header").unwrap();
@@ -3973,7 +3973,7 @@ mod tests {
                 &EnvironmentId::from_static("env-1"),
                 &CoreId::from_static("core-1"),
                 "/repo",
-                "term-1",
+                &TerminalId::from_static("term-1"),
             )
             .expect("exit outcome");
         assert!(outcome.was_open);
@@ -3984,7 +3984,7 @@ mod tests {
         let snap = core.snapshot();
         assert_eq!(snap.phase, "hidden");
         assert!(!snap.open);
-        assert_eq!(snap.terminal_id, "");
+        assert!(snap.terminal_id.is_empty());
         assert_eq!(snap.root, "");
         assert!(core.find_session_for_target(&target).is_none());
     }
@@ -4266,8 +4266,8 @@ mod tests {
         let _ = core.hide();
         core.busy_roots.insert(
             (
-                &EnvironmentId::from_static("env-1").into(),
-                &CoreId::from_static("core-1").into(),
+                EnvironmentId::from_static("env-1"),
+                CoreId::from_static("core-1"),
                 "/repo".into(),
             ),
             true,
@@ -4277,7 +4277,7 @@ mod tests {
             &EnvironmentId::from_static("env-1"),
             &CoreId::from_static("core-1"),
             "/repo",
-            "term-1",
+            &TerminalId::from_static("term-1"),
         );
         let snap = core.snapshot();
         assert_eq!(snap.phase, "hidden");
@@ -4342,7 +4342,7 @@ mod tests {
         assert_eq!(
             core.find_session_for_target(&terminal_target)
                 .map(|session| session.terminal_id),
-            Some(String::from("term-1"))
+            Some(TerminalId::from_static("term-1"))
         );
 
         // Same canonical root opened from a File pane surface (only the root hint differs).
@@ -4379,12 +4379,12 @@ mod tests {
         assert_eq!(
             core.find_session_for_target(&space_target)
                 .map(|session| session.terminal_id),
-            Some(String::from("term-1"))
+            Some(TerminalId::from_static("term-1"))
         );
         assert_eq!(
             core.find_session_for_target(&file_target)
                 .map(|session| session.terminal_id),
-            Some(String::from("term-1"))
+            Some(TerminalId::from_static("term-1"))
         );
     }
 
@@ -4422,9 +4422,9 @@ mod tests {
         );
         assert_eq!(
             core.terminal_cwds.get(&(
-                &EnvironmentId::from_static("env-1").into(),
-                &CoreId::from_static("core-1").into(),
-                "term-2".into()
+                EnvironmentId::from_static("env-1"),
+                CoreId::from_static("core-1"),
+                "term-2".parse().unwrap()
             )),
             Some(&String::from("/repo/src"))
         );
@@ -4438,9 +4438,9 @@ mod tests {
             &finished,
         );
         assert!(!core.terminal_cwds.contains_key(&(
-            &EnvironmentId::from_static("env-1").into(),
-            &CoreId::from_static("core-1").into(),
-            "term-2".into()
+            EnvironmentId::from_static("env-1"),
+            CoreId::from_static("core-1"),
+            "term-2".parse().unwrap()
         )));
     }
 }

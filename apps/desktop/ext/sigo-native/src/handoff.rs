@@ -890,7 +890,8 @@ pub(crate) mod tests {
         // Relock resurfaces; remote open clears it.
         let relocked = controller.lock_screen_async(Some(56_000)).await;
         assert!(relocked.handoff_active);
-        let cleared = controller.report_remote_opened("c1", "t7");
+        let cleared = controller
+            .report_remote_opened(&CoreId::from_static("c1"), &TerminalId::from_static("t7"));
         assert!(!cleared.handoff_active);
         assert!(cleared.away);
     }

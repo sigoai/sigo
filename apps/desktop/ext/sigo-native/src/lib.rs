@@ -3206,8 +3206,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn close(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.close(&id);
+    pub fn close(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.close(id.as_ref());
         Ok(())
     }
 
@@ -3216,8 +3216,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn try_again(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.try_again(&id);
+    pub fn try_again(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.try_again(id.as_ref());
         Ok(())
     }
 
@@ -3226,8 +3226,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn reload(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.reload(&id);
+    pub fn reload(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.reload(id.as_ref());
         Ok(())
     }
 
@@ -3236,8 +3236,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn back(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.go_back(&id);
+    pub fn back(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.go_back(id.as_ref());
         Ok(())
     }
 
@@ -3246,15 +3246,17 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn forward(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.go_forward(&id);
+    pub fn forward(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.go_forward(id.as_ref());
         Ok(())
     }
 
     /// Opens the terminal that ran the site in the workbench.
-    pub async fn open_terminal(id: String) -> Result<(), ShellError> {
+    pub async fn open_terminal(
+        id: JsId<sigo_types::id::PreviewWindowId>,
+    ) -> Result<(), ShellError> {
         let active = root()?;
-        let Some((environment_id, terminal)) = active.live_previews.terminal(&id) else {
+        let Some((environment_id, terminal)) = active.live_previews.terminal(id.as_ref()) else {
             return Ok(());
         };
         let target = InboxTarget::Terminal(TerminalTarget {
@@ -3270,9 +3272,9 @@ impl SigoLivePreview {
     }
 
     /// Opens the Bot in the workbench.
-    pub async fn open_bot(id: String) -> Result<(), ShellError> {
+    pub async fn open_bot(id: JsId<sigo_types::id::PreviewWindowId>) -> Result<(), ShellError> {
         let active = root()?;
-        let Some((environment_id, bot_id)) = active.live_previews.bot(&id) else {
+        let Some((environment_id, bot_id)) = active.live_previews.bot(id.as_ref()) else {
             return Ok(());
         };
         active

@@ -57,7 +57,7 @@ impl PreviewPort for FakePort {
         Box::pin(std::future::ready(()))
     }
 
-    fn view(&self, _id: &str, command: ViewCommand, events: &ViewEvents) {
+    fn view(&self, _id: &PreviewWindowId, command: ViewCommand, events: &ViewEvents) {
         *self.events.lock().unwrap() = Some(ViewEvents::clone(events));
         let name = match command {
             ViewCommand::Enter(_) => "enter",
@@ -185,7 +185,7 @@ fn closing_a_window_ends_its_session() {
     let fixture = Fixture::new();
     fixture.open_page("env", "proof-1");
     let id = fixture.windows()[0].id.clone();
-    fixture.controller.close(&id);
+    fixture.controller.close(id.as_ref());
     assert_eq!(fixture.windows(), []);
     fixture.wait_for_log("view close");
     fixture.wait_for_log("end env session-a");
@@ -200,7 +200,7 @@ fn a_window_without_a_session_has_nothing_to_end() {
     *fixture.port.link.lock().unwrap() = Err(NoLink::Gone);
     fixture.open("env", "proof-1");
     fixture.wait_for(|windows| windows[0].state == LivePreviewState::Unavailable);
-    fixture.controller.close(&fixture.windows()[0].id);
+    fixture.controller.close(fixture.windows()[0].id.as_ref());
     fixture.wait_for_log("view close");
     assert_eq!(fixture.count("end"), 0);
 }
@@ -210,7 +210,7 @@ fn a_new_account_closes_only_the_previews_of_other_computers() {
     let fixture = Fixture::new();
     fixture.open("here", "proof-1");
     fixture.open("there", "proof-2");
-    fixture.controller.close_remote(|id| id == "here");
+    fixture.controller.close_remote(|id| id.as_str() == "here");
     let computers: Vec<_> = fixture.windows().into_iter().map(|w| w.computer).collect();
     assert_eq!(computers, ["Name of here"]);
 }
@@ -238,16 +238,16 @@ fn the_window_knows_its_terminal_bot_and_history() {
     fixture.wait_for(|windows| windows[0].can_go_back && !windows[0].can_go_forward);
     let window = fixture.windows().remove(0);
     assert!(window.has_terminal);
-    let (environment_id, terminal) = fixture.controller.terminal(&window.id).unwrap();
+    let (environment_id, terminal) = fixture.controller.terminal(window.id.as_ref()).unwrap();
     assert_eq!(
         (environment_id.as_str(), terminal.terminal_id.as_str()),
         ("env", "t1")
     );
     assert_eq!(
-        fixture.controller.bot(&window.id),
+        fixture.controller.bot(window.id.as_ref()),
         Some((EnvironmentId::from_static("env"), BotId::from_static("bot")))
     );
-    fixture.controller.go_back(&window.id);
+    fixture.controller.go_back(window.id.as_ref());
     fixture.wait_for_log("view back");
     fixture.tell(ViewEvent::OpenInBrowser {
         url: "https://example.test/".into(),

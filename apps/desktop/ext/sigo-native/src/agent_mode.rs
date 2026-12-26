@@ -405,7 +405,11 @@ mod tests {
     #[test]
     fn ready_line_and_expiry_warning_never_leak_email_or_token() {
         let origin = ServiceOrigin::parse("http://127.0.0.1:4321").unwrap();
-        let line = agent_ready_line(&origin, "acc-123", Path::new("/tmp/agent.sock"));
+        let line = agent_ready_line(
+            &origin,
+            &"acc-123".parse().unwrap(),
+            Path::new("/tmp/agent.sock"),
+        );
         assert_eq!(
             line,
             "READY service=http://127.0.0.1:4321 account=acc-123 automation=/tmp/agent.sock"

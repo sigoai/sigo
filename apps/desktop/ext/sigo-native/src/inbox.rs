@@ -636,7 +636,7 @@ mod tests {
     ) -> Vec<String> {
         seen_targets(inbox, &SettledTurns::new(), layout, foreground)
             .into_iter()
-            .map(|(target, _)| target.terminal_id)
+            .map(|(target, _)| target.terminal_id.into_inner())
             .collect()
     }
 
@@ -656,18 +656,18 @@ mod tests {
         assert_eq!(seen(&inbox, &layout, true), ["shown"]);
         assert_eq!(seen(&inbox, &layout, false), NOTHING);
 
-        layout.waiting_pane_ids = vec![String::from("shown-pane")];
+        layout.waiting_pane_ids = vec!["shown-pane".parse().unwrap()];
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
         layout.waiting_pane_ids.clear();
 
-        layout.core_id = String::from("core-2");
+        layout.core_id = "core-2".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.core_id = String::from("core-1");
+        layout.core_id = "core-1".parse().unwrap();
 
         // The same core and terminal ID on another Computer is another terminal.
-        layout.environment_id = String::from("env-2");
+        layout.environment_id = "env-2".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.environment_id = String::from("env-1");
+        layout.environment_id = "env-1".parse().unwrap();
 
         layout.connected = false;
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
@@ -680,7 +680,7 @@ mod tests {
             vec![sample_entry("helper", "Done", "Done", 1, None)],
         );
         let mut layout = layout_with(Vec::new());
-        layout.peek.terminal_id = String::from("helper");
+        layout.peek.terminal_id = "helper".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
         layout.peek.open = true;
         layout.peek.loading = true;
@@ -761,17 +761,25 @@ mod tests {
             environment_id: "env".parse().unwrap(),
             is_self: true,
             online: true,
-            ..Default::default()
+            ..sigo_shell_client::ComputerMetadataInput::new("env".parse().unwrap())
         });
         state.set_computer_bot_inbox(
-            "env",
+            &EnvironmentId::from_static("env"),
             vec![sigo_environment_client::BotInboxEntryInfo {
                 bot_id: "iris".parse().unwrap(),
                 task_id: "task".parse().unwrap(),
                 status: String::from("done"),
                 inbox_group: String::from("done"),
                 unread: true,
-                ..Default::default()
+                kind: String::new(),
+                environment_id: None,
+                bot_name: String::new(),
+                bot_avatar: Default::default(),
+                task_number: 0,
+                title: String::new(),
+                waiting_reason: None,
+                since: 0,
+                updated_at: 0,
             }],
         );
         let target = BotTaskTarget {
@@ -810,25 +818,41 @@ mod tests {
             inbox.inner.workbench.bind_environment(local.client);
             let computers = &inbox.inner.computers;
             inbox.inner.layout.attach_computers(computers.clone());
-            inbox.open_bot_async("env-remote", "iris").await;
+            inbox
+                .open_bot_async(
+                    &EnvironmentId::from_static("env-remote"),
+                    &BotId::from_static("iris"),
+                )
+                .await;
 
             // Not reached yet, so the Bot is still there and so is its page.
-            assert!(inbox.delete_bot_async("env-remote", "iris").await.is_err());
-            assert_eq!(page(), "bot:iris");
+            assert!(
+                inbox
+                    .delete_bot_async(
+                        &EnvironmentId::from_static("env-remote"),
+                        &BotId::from_static("iris")
+                    )
+                    .await
+                    .is_err()
+            );
+            assert_eq!(page().as_str(), "bot:iris");
 
             computers.add_remote_for_test(
-                "env-remote",
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
             inbox
-                .delete_bot_async("env-remote", "iris")
+                .delete_bot_async(
+                    &EnvironmentId::from_static("env-remote"),
+                    &BotId::from_static("iris"),
+                )
                 .await
                 .expect("deleted");
             assert_eq!(remote.host.row_calls(), ["delete bot iris"]);
             assert_eq!(local.host.row_calls().len(), 0);
         });
-        assert_eq!(page(), "");
+        assert_eq!(page().as_str(), "");
     }
 
     /// The same terminal ID, finished and unread, on this computer and on another one.
@@ -836,9 +860,9 @@ mod tests {
         let (inbox, _) = offline_inbox(runtime);
         for environment_id in ["env-local", "env-remote"] {
             let mut entry = sample_entry("agent", "Done", "Done", 1, None);
-            entry.environment_id = environment_id.to_owned();
+            entry.environment_id = environment_id.parse().unwrap();
             inbox.inner.projection.workbench().set_inbox_snapshot(
-                environment_id,
+                &environment_id.parse().unwrap(),
                 sigo_environment_client::InboxSnapshotInfo {
                     entries: vec![entry],
                     ..Default::default()
@@ -865,7 +889,7 @@ mod tests {
             let remote = FakeHost::connect("env-remote").await;
             inbox.inner.workbench.bind_environment(local.client);
             inbox.inner.computers.add_remote_for_test(
-                "env-remote",
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
@@ -886,7 +910,7 @@ mod tests {
             );
             assert!(
                 sent.iter()
-                    .all(|(_, mark)| mark.environment_id == "env-remote")
+                    .all(|(_, mark)| mark.environment_id.as_str() == "env-remote")
             );
             assert_eq!(local.host.marks().len(), 0);
         });
@@ -921,7 +945,7 @@ mod tests {
             inbox.inner.workbench.window_demand().set_open(true);
             layout.attach_computers(inbox.inner.computers.clone());
             inbox.inner.computers.add_remote_for_test(
-                "env-remote",
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
@@ -935,13 +959,13 @@ mod tests {
             };
             for environment_id in ["env-remote", "env-local"] {
                 let state = layout
-                    .worktree_state(place(environment_id), String::from("space"))
+                    .worktree_state(place(environment_id), "space".parse().unwrap())
                     .await
                     .expect("state");
                 assert_eq!(state.path, format!("/{environment_id}/space"));
             }
             layout
-                .remove_worktree(place("env-remote"), String::from("space"), false)
+                .remove_worktree(place("env-remote"), "space".parse().unwrap(), false)
                 .await
                 .expect("removed");
             assert_eq!(

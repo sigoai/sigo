@@ -3024,7 +3024,7 @@ mod tests {
 
             store
                 .set_pane_grid(PaneGridSnapshot {
-                    pane_id: String::from("pane-1"),
+                    pane_id: PaneId::from_static("pane-1"),
                     cols: 80,
                     rows: 24,
                     lines: vec![String::from("$ echo ok"), String::from("ok")],
