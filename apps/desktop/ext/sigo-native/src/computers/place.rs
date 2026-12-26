@@ -3,6 +3,7 @@
 //! The Service keeps one link per computer. Two running Sigos on one computer ask the person which
 //! one stays, and only on that computer.
 
+pub(super) use crate::bindings::computers::snapshot::{ComputerConflictKind, TakePlaceOutcome};
 pub use crate::bindings::computers::snapshot::{ComputerConflictSnapshot, TakePlaceResult};
 use sigo_environment_client::LinkAccountResult;
 use sigo_service_client::{AccountEnvironment, ActiveComputer};
@@ -57,16 +58,16 @@ impl From<LinkAccountResult> for LinkAnswer {
 }
 
 impl TakePlaceResult {
-    pub(super) fn new(outcome: &str) -> Self {
+    pub(super) fn new(outcome: TakePlaceOutcome) -> Self {
         Self {
-            outcome: outcome.to_owned(),
+            outcome,
             ..Self::default()
         }
     }
 
     pub(super) fn changed(other: OtherSigo) -> Self {
         Self {
-            outcome: "changed".to_owned(),
+            outcome: TakePlaceOutcome::Changed,
             other_name: other.name,
             other_generation: other.generation,
         }
@@ -239,13 +240,17 @@ impl AccountPlace {
 
     pub(super) fn to_snapshot(&self) -> Option<ComputerConflictSnapshot> {
         let (kind, other, replaced) = match self.conflict.as_ref()? {
-            PlaceConflict::ListedTwice(other) => ("listedTwice", Some(other), false),
-            PlaceConflict::NotInAccount { other, replaced } => {
-                ("notInAccount", other.as_ref(), *replaced)
+            PlaceConflict::ListedTwice(other) => {
+                (ComputerConflictKind::ListedTwice, Some(other), false)
             }
+            PlaceConflict::NotInAccount { other, replaced } => (
+                ComputerConflictKind::NotInAccount,
+                other.as_ref(),
+                *replaced,
+            ),
         };
         Some(ComputerConflictSnapshot {
-            kind: kind.to_owned(),
+            kind,
             other_name: other.map(|other| other.name.clone()).unwrap_or_default(),
             other_generation: other
                 .map(|other| other.generation.clone())
@@ -279,7 +284,7 @@ mod tests {
             .collect()
     }
 
-    fn asked(conflict: Option<PlaceConflict>) -> Option<(String, String, String)> {
+    fn asked(conflict: Option<PlaceConflict>) -> Option<(ComputerConflictKind, String, String)> {
         let mut place = AccountPlace::default();
         place.settle(conflict);
         place
@@ -313,7 +318,11 @@ mod tests {
         ]);
         let twice = |id: &str| asked(PlaceConflict::listed_twice(&list, &id.parse().unwrap()));
         let question = |name: &str, generation: &str| {
-            Some(("listedTwice".into(), name.into(), generation.into()))
+            Some((
+                ComputerConflictKind::ListedTwice,
+                name.into(),
+                generation.into(),
+            ))
         };
         assert_eq!(twice("first"), question("MacBook Pro 2", "g2"));
         assert_eq!(twice("second"), question("MacBook Pro", "g1"));
@@ -335,7 +344,11 @@ mod tests {
         let replaced = |origin| asked(Some(PlaceConflict::replaced(&list, Some(&origin))));
         assert_eq!(
             replaced(own("this-mac")),
-            Some(("notInAccount".into(), "MacBook Pro".into(), "g2".into()))
+            Some((
+                ComputerConflictKind::NotInAccount,
+                "MacBook Pro".into(),
+                "g2".into()
+            ))
         );
         assert_eq!(
             replaced(ReportedEnvironmentOrigin::Development {
@@ -343,19 +356,27 @@ mod tests {
                 label: "main".into(),
             }),
             Some((
-                "notInAccount".into(),
+                ComputerConflictKind::NotInAccount,
                 "MacBook Pro (main)".into(),
                 "g1".into()
             ))
         );
         assert_eq!(
             asked(Some(PlaceConflict::replaced(&list, None))),
-            Some(("notInAccount".into(), String::new(), String::new()))
+            Some((
+                ComputerConflictKind::NotInAccount,
+                String::new(),
+                String::new()
+            ))
         );
         // The other one was removed in the meantime.
         assert_eq!(
             replaced(own("gone")),
-            Some(("notInAccount".into(), String::new(), String::new()))
+            Some((
+                ComputerConflictKind::NotInAccount,
+                String::new(),
+                String::new()
+            ))
         );
     }
 

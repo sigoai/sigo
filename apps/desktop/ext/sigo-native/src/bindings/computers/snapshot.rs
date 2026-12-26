@@ -94,12 +94,29 @@ pub struct ComputersSnapshot {
     pub revision: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum ComputerConflictKind {
+    ListedTwice,
+    NotInAccount,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum TakePlaceOutcome {
+    Done,
+    Changed,
+    Full,
+    #[default]
+    Failed,
+}
+
 /// The question that Settings > Devices asks on this Computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerConflictSnapshot {
     /// `"listedTwice"` | `"notInAccount"`
-    pub kind: String,
+    pub kind: ComputerConflictKind,
     /// Name and link generation of the other Sigo. Empty when it left the Account in the meantime.
     pub other_name: String,
     pub other_generation: String,
@@ -116,7 +133,7 @@ pub struct ComputerConflictSnapshot {
 pub struct TakePlaceResult {
     /// `"done"` | `"changed"` (another link has the place now, and it is named here) | `"full"` (the
     /// Account has no room) | `"failed"`
-    pub outcome: String,
+    pub outcome: TakePlaceOutcome,
     pub other_name: String,
     pub other_generation: String,
 }

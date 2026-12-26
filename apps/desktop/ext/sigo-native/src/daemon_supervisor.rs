@@ -12,6 +12,7 @@
 
 use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::computer::snapshot::{ComputerSnapshot, DegradedModuleSnapshot};
+use crate::bindings::computer::snapshot::{CoreSourceKind, LoginItemPolicyVm};
 use crate::bindings::labels::{CorePhase, DirectoryStatus, PowerStatus};
 use std::path::Path;
 use std::sync::{Arc, RwLock};
@@ -71,7 +72,7 @@ impl Default for ComputerSnapshot {
             planned_restart_in_flight: false,
             core_phase: CorePhase::Connected,
             core_socket: String::new(),
-            core_source_kind: String::from("scanned"),
+            core_source_kind: CoreSourceKind::Scanned,
             core_count: 0,
             directory_freshness: DirectoryStatus::Fresh,
             power_state: PowerStatus::Idle,
@@ -80,7 +81,7 @@ impl Default for ComputerSnapshot {
             degraded_summary: String::new(),
             degraded_modules: Vec::new(),
             open_at_login: false,
-            login_item_policy: String::from("autoFollow"),
+            login_item_policy: LoginItemPolicyVm::AutoFollow,
             login_item_issue: LoginItemIssue::None,
             started_hidden: false,
             window_open: true,
@@ -798,10 +799,7 @@ impl ComputerController {
 
     fn apply_core_state_projection(&self, state: &CoreStateSnapshot) {
         let mut guard = self.state_mut();
-        guard
-            .snapshot
-            .core_source_kind
-            .clone_from(&state.current.source.kind);
+        guard.snapshot.core_source_kind = state.current.source.kind.as_str().into();
         guard.snapshot.core_socket = state
             .current
             .source
@@ -1743,7 +1741,7 @@ mod tests {
         assert_eq!(projected.phase, CoreHealthKind::Connected);
         assert_eq!(
             controller.inner.read().unwrap().snapshot.core_phase,
-            "connected"
+            CorePhase::Connected
         );
     }
 }

@@ -70,7 +70,7 @@ pub enum LoginItemIssue {
 )]
 pub struct LoginItemSnapshot {
     pub open_at_login: bool,
-    pub policy: String,
+    pub policy: crate::bindings::computer::snapshot::LoginItemPolicyVm,
     pub issue: LoginItemIssue,
     pub started_hidden: bool,
     pub window_open: bool,
@@ -384,7 +384,14 @@ impl LoginItemStore {
 fn snapshot_from_inner(inner: &LoginItemInner) -> LoginItemSnapshot {
     LoginItemSnapshot {
         open_at_login: inner.open_at_login(),
-        policy: policy_name(inner.machine.policy()).to_owned(),
+        policy: match inner.machine.policy() {
+            LoginItemPolicy::AutoFollow => {
+                crate::bindings::computer::snapshot::LoginItemPolicyVm::AutoFollow
+            }
+            LoginItemPolicy::ManualOverride => {
+                crate::bindings::computer::snapshot::LoginItemPolicyVm::ManualOverride
+            }
+        },
         issue: inner.issue(),
         started_hidden: inner.started_hidden,
         window_open: inner.window_open,

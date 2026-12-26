@@ -150,7 +150,10 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
     // Persists across restart.
     let reloaded = dir.open(&macos, true);
     assert!(reloaded.snapshot().open_at_login);
-    assert_eq!(reloaded.snapshot().policy, "manualOverride");
+    assert_eq!(
+        reloaded.snapshot().policy,
+        crate::bindings::computer::snapshot::LoginItemPolicyVm::ManualOverride
+    );
     assert!(reloaded.snapshot().started_hidden);
     assert!(!reloaded.snapshot().window_open);
     assert!(reloaded.activate_window().window_open);
@@ -257,7 +260,10 @@ fn an_old_login_item_moves_to_the_new_registration_once() {
 
     let snapshot = dir.launch(&macos).snapshot();
     assert!(snapshot.open_at_login);
-    assert_eq!(snapshot.policy, "autoFollow");
+    assert_eq!(
+        snapshot.policy,
+        crate::bindings::computer::snapshot::LoginItemPolicyVm::AutoFollow
+    );
     assert_eq!(macos.calls(), [Call::RemoveLegacy, Call::Register]);
 
     // Later launches do not ask System Events again, also after turning it off and on.
