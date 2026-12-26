@@ -449,9 +449,10 @@ test.describe("native NSH desktop Control grace @desktop-native", () => {
       let winches: number | undefined;
       await dropDesktopChannel(INSIDE_GRACE_MS, async () => {
         phoneMount.records.send({ kind: "take", mountId: 1, takeId: 1, cols: 72, rows: 22 });
+        // The record that Desktop left can follow the answer to the take, so check only the owner.
         await expect
           .poll(() => phoneMount.state.control, { timeout: 10_000 })
-          .toMatchObject({ takeId: 1, take: "taken", owner: "self" });
+          .toMatchObject({ owner: "self" });
         phoneMount.records.send({ kind: "visibility", mountId: 1, visible: false });
         await expect
           .poll(() => phoneMount.state.control, { timeout: 10_000 })
