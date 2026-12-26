@@ -698,7 +698,7 @@ impl PhonePairing {
                         generation,
                         View::Pending {
                             target: context.target.clone(),
-                            device_id: approval.device_id,
+                            device_id: approval.device_id.into(),
                             device_name: display_label(&approval.name, "Your phone"),
                             code: approval.code,
                             expires_at_ms: approval.expires_at_ms,
