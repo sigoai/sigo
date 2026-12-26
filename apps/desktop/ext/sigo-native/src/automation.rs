@@ -1354,12 +1354,12 @@ async fn dispatch_method(
                 Ok(data) => data,
                 Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
             };
-            match shortcuts.save_preferences(data) {
+            match shortcuts.save_preferences(data).await {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
         }
-        "shortcuts.resetAll" => match shortcuts.reset_all_preferences() {
+        "shortcuts.resetAll" => match shortcuts.reset_all_preferences().await {
             Ok(snap) => RpcResponse::ok(id, json!(snap)),
             Err(err) => rpc_shortcut_error(id, &err),
         },
@@ -1376,7 +1376,7 @@ async fn dispatch_method(
                 Ok(data) => data,
                 Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
             };
-            match shortcuts.save_palette_memory(data) {
+            match shortcuts.save_palette_memory(data).await {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1394,7 +1394,7 @@ async fn dispatch_method(
                 Ok(data) => data,
                 Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
             };
-            match shortcuts.save_palette_favorites(data) {
+            match shortcuts.save_palette_favorites(data).await {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1411,7 +1411,7 @@ async fn dispatch_method(
                     );
                 }
             };
-            match shortcuts.sync_runtime_bindings(payload) {
+            match shortcuts.sync_runtime_bindings(payload).await {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1428,7 +1428,7 @@ async fn dispatch_method(
                     );
                 }
             };
-            RpcResponse::ok(id, json!(shortcuts.sync_palette_state(update)))
+            shortcut_response(id, shortcuts.sync_palette_state(update).await)
         }
         "shortcuts.openPalette" => {
             let scope = params
@@ -1438,9 +1438,9 @@ async fn dispatch_method(
                 .to_owned();
             let restore_pane_id =
                 optional_id!("restorePaneId").unwrap_or_else(|| layout.snapshot().focused_pane_id);
-            RpcResponse::ok(id, json!(shortcuts.open_palette(&scope, restore_pane_id)))
+            shortcut_response(id, shortcuts.open_palette(&scope, restore_pane_id).await)
         }
-        "shortcuts.closePalette" => RpcResponse::ok(id, json!(shortcuts.close_palette())),
+        "shortcuts.closePalette" => shortcut_response(id, shortcuts.close_palette().await),
         "shortcuts.setSettingsState" => {
             let open = params.get("open").and_then(Value::as_bool).unwrap_or(false);
             let section = params
@@ -1448,7 +1448,7 @@ async fn dispatch_method(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            RpcResponse::ok(id, json!(shortcuts.set_settings_state(open, section)))
+            shortcut_response(id, shortcuts.set_settings_state(open, section).await)
         }
         "shortcuts.syncDiagnosticState" => {
             let update: DiagnosticStateUpdate = match serde_json::from_value(params) {
@@ -1462,16 +1462,18 @@ async fn dispatch_method(
                     );
                 }
             };
-            RpcResponse::ok(id, json!(shortcuts.sync_diagnostic_state(update)))
+            shortcut_response(id, shortcuts.sync_diagnostic_state(update).await)
         }
         "shortcuts.recordSpaceVisit" => {
             let space_id = &required_id!("spaceId", SpaceId);
-            shortcuts.record_space_visit(space_id);
+            if let Err(err) = shortcuts.record_space_visit(space_id).await {
+                return rpc_shortcut_error(id, &err);
+            }
             RpcResponse::ok(id, json!({ "ok": true }))
         }
-        "shortcuts.windowBlur" => RpcResponse::ok(id, json!(shortcuts.handle_window_blur())),
+        "shortcuts.windowBlur" => shortcut_response(id, shortcuts.handle_window_blur().await),
         "shortcuts.closeNewTerminalDialog" => {
-            RpcResponse::ok(id, json!(shortcuts.close_new_terminal_dialog()))
+            shortcut_response(id, shortcuts.close_new_terminal_dialog().await)
         }
         "shortcuts.invokeMenuItem" => {
             let Some(item_id) = params.get("id").and_then(Value::as_str) else {
@@ -1496,12 +1498,7 @@ async fn dispatch_method(
             ))
             .await
             {
-                Ok(result) => {
-                    if result.executed && item_id == "toggle-scratch" {
-                        let _ = scratch.toggle_and_wait().await;
-                    }
-                    RpcResponse::ok(id, json!(result))
-                }
+                Ok(result) => RpcResponse::ok(id, json!(result)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
         }
@@ -1511,7 +1508,7 @@ async fn dispatch_method(
         },
         "sidebarChrome.toggleSidebar" => match crate::sidebar_chrome() {
             Ok(chrome) => {
-                chrome.toggle_sidebar();
+                chrome.toggle_sidebar().await;
                 RpcResponse::ok(id, json!(chrome.snapshot()))
             }
             Err(err) => rpc_shell_error(id, &err),
@@ -1727,10 +1724,7 @@ async fn dispatch_method(
                 }
             };
             let is_cmd_enter = event.phase == "keyDown"
-                && event.meta
-                && !event.ctrl
-                && !event.alt
-                && !event.shift
+                && event.modifiers == sigo_terminal_client::KeyMods::SUPER
                 && (event.key.eq_ignore_ascii_case("enter")
                     || event.code == "Enter"
                     || event.code == "NumpadEnter");
@@ -1757,12 +1751,7 @@ async fn dispatch_method(
                 );
             }
             match shortcuts.dispatch_key_event(event, layout, workbench).await {
-                Ok(outcome) => {
-                    if outcome.consumed && outcome.action == "toggle-scratch" {
-                        let _ = scratch.toggle_and_wait().await;
-                    }
-                    RpcResponse::ok(id, json!(outcome))
-                }
+                Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
         }
@@ -2618,6 +2607,16 @@ async fn handle_updater_set_install_behavior(
     }
 }
 
+fn shortcut_response(
+    id: Value,
+    result: Result<crate::ShortcutsSnapshot, ShortcutError>,
+) -> RpcResponse {
+    match result {
+        Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+        Err(error) => rpc_shortcut_error(id, &error),
+    }
+}
+
 fn rpc_shortcut_error(id: Value, err: &ShortcutError) -> RpcResponse {
     let (code, kind) = match err {
         ShortcutError::InvalidPreferences(_) | ShortcutError::InvalidPaletteData(_) => {
@@ -2747,7 +2746,7 @@ mod tests {
         );
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
-        let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));
+        let shortcuts = ShortcutsController::with_runtime(&runtime, dir.join("shortcuts-data"));
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),

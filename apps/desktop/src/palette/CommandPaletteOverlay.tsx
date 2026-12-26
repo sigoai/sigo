@@ -78,7 +78,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const rustProjection = signal<PaletteQueryResultVm | null>(null);
 
   const isOpen = computed(() =>
-    props.fixtureOpen !== undefined ? props.fixtureOpen : props.shortcuts().paletteOpen,
+    props.fixtureOpen !== undefined ? props.fixtureOpen : props.shortcuts().palette.open,
   );
   const signedIn = computed(() => props.signedIn?.() ?? true);
   const effective = computed(() =>
@@ -201,7 +201,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   function mirrorState() {
     if (props.fixtureOpen !== undefined) return;
     void SigoShortcuts.syncPaletteState({
-      open: props.shortcuts().paletteOpen,
+      open: props.shortcuts().palette.open,
       initialScope: props.shortcuts().paletteInitialScope,
       query: query(),
       scopeStack: encodeScopeStack(activeStack()),

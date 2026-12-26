@@ -5,14 +5,14 @@ pub(crate) mod snapshot;
 use palette::{Favorites, PaletteMemory};
 use preferences::KeyboardPreferences;
 
-use super::signals::{root_signal, watch_signal};
+use super::signals::mapped_signal;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::{CompositionRoot, root};
 use crate::{
     DiagnosticStateUpdate, PaletteStateUpdate, RuntimeSyncPayload, ShortcutError,
     ShortcutsSnapshot, TerminalCommandQueue,
 };
-use nsh_core::prelude::{ModuleCx, Signal, module, signal};
+use nsh_core::prelude::{ModuleCx, Signal, module};
 use sigo_types::id::{PaneId, SpaceId};
 
 /// Native keyboard shortcuts, Command palette, and `0600` keyboard preferences bridge exposed to
@@ -29,148 +29,144 @@ fn shortcuts_root() -> Result<&'static CompositionRoot, ShortcutError> {
 impl SigoShortcuts {
     /// Returns a read-only reactive signal of `ShortcutsSnapshot` (decoupled from `ShellSnapshot`).
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShortcutsSnapshot> {
-        root_signal(|active| (active.shortcuts.snapshot(), active.shortcuts.subscribe()))
+        mapped_signal(|active| active.shortcuts.subscribe())
     }
 
     /// Returns workbench commands pressed while a native terminal owned the keyboard.
     pub fn terminal_commands(_cx: &mut ModuleCx) -> Signal<TerminalCommandQueue> {
-        match root() {
-            Ok(active) => watch_signal(
-                active.shortcuts.terminal_commands(),
-                active.shortcuts.subscribe_terminal_commands(),
-            ),
-            Err(_) => signal(TerminalCommandQueue::default()),
-        }
+        mapped_signal(|active| active.shortcuts.subscribe_terminal_commands())
     }
 
     /// Drops terminal commands up to `sequence` once TSX has run them.
-    pub fn ack_terminal_commands(sequence: u64) -> Result<(), ShortcutError> {
-        shortcuts_root()?.shortcuts.ack_terminal_commands(sequence);
-        Ok(())
+    pub async fn ack_terminal_commands(sequence: u64) -> Result<(), ShortcutError> {
+        shortcuts_root()?
+            .shortcuts
+            .ack_terminal_commands(sequence)
+            .await
     }
 
     /// Validates and persists keyboard preferences (`0600`).
-    pub fn save_preferences(
+    pub async fn save_preferences(
         preferences: KeyboardPreferences,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        shortcuts_root()?.shortcuts.save_preferences(preferences)
+        shortcuts_root()?
+            .shortcuts
+            .save_preferences(preferences)
+            .await
     }
 
     /// Writes the current keyboard preferences to a path from the system's save dialog.
-    pub fn export_preferences(path: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
+    pub async fn export_preferences(path: String) -> Result<(), ShortcutError> {
         shortcuts_root()?
             .shortcuts
             .export_preferences(std::path::Path::new(&path))
+            .await
     }
 
     /// Resets all keyboard preferences to macOS desktop defaults (`0600`).
-    pub fn reset_all(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
-        shortcuts_root()?.shortcuts.reset_all_preferences()
+    pub async fn reset_all() -> Result<ShortcutsSnapshot, ShortcutError> {
+        shortcuts_root()?.shortcuts.reset_all_preferences().await
     }
 
     /// Persists `@sigo/commands` palette memory (`0600`).
-    pub fn save_palette_memory(
+    pub async fn save_palette_memory(
         memory: PaletteMemory,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        shortcuts_root()?.shortcuts.save_palette_memory(memory)
+        shortcuts_root()?
+            .shortcuts
+            .save_palette_memory(memory)
+            .await
     }
 
     /// Persists `@sigo/commands` palette favorites (`0600`).
-    pub fn save_palette_favorites(
+    pub async fn save_palette_favorites(
         favorites: Favorites,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         shortcuts_root()?
             .shortcuts
             .save_palette_favorites(favorites)
+            .await
     }
 
     /// Synchronizes live NSH `keymap.bind(...)` registrations and native menu items from TSX.
-    pub fn sync_runtime_bindings(
+    pub async fn sync_runtime_bindings(
         payload: RuntimeSyncPayload,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        shortcuts_root()?.shortcuts.sync_runtime_bindings(payload)
+        shortcuts_root()?
+            .shortcuts
+            .sync_runtime_bindings(payload)
+            .await
     }
 
     /// Mirrors TSX Command palette UI state into `ShortcutsSnapshot`.
-    pub fn sync_palette_state(
+    pub async fn sync_palette_state(
         update: PaletteStateUpdate,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        Ok(shortcuts_root()?.shortcuts.sync_palette_state(update))
+        shortcuts_root()?.shortcuts.sync_palette_state(update).await
     }
 
     /// Opens or closes Keyboard Settings (`section`: `"keyboard"` or `"general"`).
-    pub fn set_settings_state(
+    pub async fn set_settings_state(
         open: bool,
         section: String,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        Ok(shortcuts_root()?
+        shortcuts_root()?
             .shortcuts
-            .set_settings_state(open, section))
+            .set_settings_state(open, section)
+            .await
     }
 
     /// Syncs Shortcut Diagnostic capture field state (`DP-117`).
-    pub fn sync_diagnostic_state(
+    pub async fn sync_diagnostic_state(
         update: DiagnosticStateUpdate,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        Ok(shortcuts_root()?.shortcuts.sync_diagnostic_state(update))
+        shortcuts_root()?
+            .shortcuts
+            .sync_diagnostic_state(update)
+            .await
     }
 
     /// Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`).
-    pub fn open_palette(
+    pub async fn open_palette(
         scope: String,
         restore_pane_id: OptionalJsId<PaneId>,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        Ok(shortcuts_root()?
+        shortcuts_root()?
             .shortcuts
-            .open_palette(&scope, restore_pane_id))
+            .open_palette(&scope, restore_pane_id)
+            .await
     }
 
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
     /// menu, and Command palette `New terminal`).
-    pub fn set_new_terminal_dialog_state(
+    pub async fn set_new_terminal_dialog_state(
         open: bool,
         target_space_id: OptionalJsId<SpaceId>,
-        _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        Ok(shortcuts_root()?
+        shortcuts_root()?
             .shortcuts
-            .set_new_terminal_dialog_state(open, target_space_id.as_ref()))
+            .set_new_terminal_dialog_state(open, target_space_id.as_ref())
+            .await
     }
 
     /// Closes the native Command palette.
-    pub fn close_palette(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
-        Ok(shortcuts_root()?.shortcuts.close_palette())
+    pub async fn close_palette() -> Result<ShortcutsSnapshot, ShortcutError> {
+        shortcuts_root()?.shortcuts.close_palette().await
     }
 
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
-    #[expect(
-        clippy::unused_async,
-        clippy::unused_async_trait_impl,
-        reason = "NSH exposes an `async` module function to TSX as a Promise; that is the binding's contract"
-    )]
     pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = shortcuts_root()?;
-        let _ = active.scratch.toggle();
+        let _ = active.scratch.toggle().await;
         Ok(active.shortcuts.snapshot())
     }
 
     /// Records a Space visit in most-recently-used order for Spaces quick-switch (`DP-105`).
-    pub fn record_space_visit(
-        space_id: JsId<SpaceId>,
-        _cx: &mut ModuleCx,
-    ) -> Result<(), ShortcutError> {
+    pub async fn record_space_visit(space_id: JsId<SpaceId>) -> Result<(), ShortcutError> {
         shortcuts_root()?
             .shortcuts
-            .record_space_visit(space_id.as_ref());
-        Ok(())
+            .record_space_visit(space_id.as_ref())
+            .await
     }
 
     /// Restores keyboard focus to a mounted terminal pane after dismissing palette (`DP-106`).

@@ -41,15 +41,8 @@ macro_rules! menu_key {
 }
 
 // Native menus may use stable commands, role names or the item label as a key.
-menu_key!(MenuItemId);
+pub use sigo_command_client::MenuItemId;
 menu_key!(MenuId);
-
-impl MenuItemId {
-    pub(crate) fn from_static(value: &'static str) -> Self {
-        debug_assert!(!value.trim().is_empty());
-        Self(Arc::from(value))
-    }
-}
 
 static SHARED_MENU_PROBE: OnceLock<MenuProbeController> = OnceLock::new();
 

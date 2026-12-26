@@ -565,7 +565,8 @@ mod tests {
     async fn acknowledging_one_command_keeps_later_requests() {
         let (controller, owner) =
             Controller::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
-        tokio::spawn(owner);
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(owner);
         controller
             .enqueue_terminal_command("first".to_owned())
             .unwrap();
@@ -575,7 +576,10 @@ mod tests {
         controller.ack_terminal_commands(1).await.unwrap();
         let queue = controller.terminal_commands();
         assert_eq!(queue.requests.len(), 1);
-        assert_eq!(queue.requests[0].action, "second");
-        assert_eq!(queue.requests[0].sequence, 2);
+        let request = queue.requests.first().unwrap();
+        assert_eq!(request.action, "second");
+        assert_eq!(request.sequence, 2);
+        drop(controller);
+        tasks.join_next().await.unwrap().unwrap();
     }
 }

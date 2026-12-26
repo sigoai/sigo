@@ -722,7 +722,7 @@ mod tests {
             layout.clone(),
             account.clone(),
             computers.clone(),
-            crate::shortcuts::ShortcutsController::from_env(),
+            crate::shortcuts::ShortcutsController::from_env(runtime),
         );
         let projection = ShellProjectionController::new(
             store,

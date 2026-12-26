@@ -71,8 +71,8 @@ impl CompositionRoot {
         Ok(None)
     }
 
-    pub(crate) fn set_files_rail_open(&self, open: bool, space_id: Option<SpaceId>) {
-        self.sidebar_chrome.set_files_rail_open(open);
+    pub(crate) async fn set_files_rail_open(&self, open: bool, space_id: Option<SpaceId>) {
+        self.sidebar_chrome.set_files_rail_open(open).await;
         self.files.set_rail_open(open, space_id);
     }
 

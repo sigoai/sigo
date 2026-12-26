@@ -19,8 +19,13 @@ pub struct SigoFiles;
 #[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
 impl SigoFiles {
     /// Opens or closes the `Files` right rail and keeps the choice (on-demand `Watch` / `WatchChanges` subscriptions).
-    pub fn set_rail_open(open: bool, space_id: OptionalJsId<SpaceId>) -> Result<(), ShellError> {
-        root()?.set_files_rail_open(open, space_id.into_inner());
+    pub async fn set_rail_open(
+        open: bool,
+        space_id: OptionalJsId<SpaceId>,
+    ) -> Result<(), ShellError> {
+        root()?
+            .set_files_rail_open(open, space_id.into_inner())
+            .await;
         Ok(())
     }
 

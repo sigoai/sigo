@@ -166,18 +166,18 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    struct TempDir(PathBuf);
+    struct TempDir(PathBuf, tokio::task::JoinSet<()>);
 
     impl TempDir {
         fn new() -> Self {
             let dir = std::env::temp_dir().join(format!("sigo-chrome-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
+            Self(dir, tokio::task::JoinSet::new())
         }
 
-        fn controller(&self) -> SidebarChromeController {
+        fn controller(&mut self) -> SidebarChromeController {
             let (controller, owner) = SidebarChromeController::new(&self.0);
-            tokio::spawn(owner);
+            self.1.spawn(owner);
             controller
         }
 
@@ -241,7 +241,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_choice_survives_a_restart_in_a_private_file() {
-        let dir = TempDir::new();
+        let mut dir = TempDir::new();
         let controller = dir.controller();
         controller.toggle_sidebar().await;
         controller.set_files_rail_open(true).await;
@@ -271,7 +271,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unchanged_choice_is_neither_written_nor_published() {
-        let dir = TempDir::new();
+        let mut dir = TempDir::new();
         let controller = dir.controller();
         let changes = controller.subscribe();
         controller.set_files_rail_open(false).await;
@@ -283,7 +283,8 @@ mod tests {
     async fn concurrent_sidebar_commands_are_serialized_and_survive_restart() {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (controller, task) = SidebarChromeController::new(&path);
-        let owner = tokio::spawn(task);
+        let mut owners = tokio::task::JoinSet::new();
+        owners.spawn(task);
         let ((), ()) = tokio::join!(
             controller.toggle_sidebar(),
             controller.set_files_rail_open(true)
@@ -291,7 +292,7 @@ mod tests {
         let snapshot = controller.chrome();
         assert!(snapshot.sidebar_collapsed && snapshot.files_rail_open);
         drop(controller);
-        owner.await.unwrap();
+        owners.join_next().await.unwrap().unwrap();
         let (restarted, _) = SidebarChromeController::new(&path);
         assert_eq!(restarted.chrome(), snapshot);
         std::fs::remove_dir_all(path).unwrap();
