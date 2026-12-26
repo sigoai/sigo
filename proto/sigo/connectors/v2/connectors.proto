@@ -161,6 +161,7 @@ message ListConnectorsResponse {
 message StartConnectorOAuthRequest {
   string connector_id = 1;
   optional string bot_id = 2;
+  // Address of the app that starts the sign-in. The account service sends the browser back to it.
   string return_to = 3;
   // Defaults to "write" for the Bot that signs in.
   optional string grant_level = 4;
@@ -175,9 +176,14 @@ message StartConnectorOAuthResponse {
   int64 expires_at = 4 [jstype = JS_NUMBER];
 }
 
+// What the browser brought back from the service: a code, or why there is none.
 message CompleteConnectorOAuthRequest {
   string state = 1;
   string code = 2;
+  // The `error` of RFC 6749 section 4.1.2.1, such as "access_denied". Ends the sign-in.
+  optional string error = 3;
+  // The `iss` of RFC 9207, from services that name the authorization server that answered.
+  optional string issuer = 4;
 }
 
 message CompleteConnectorOAuthResponse {

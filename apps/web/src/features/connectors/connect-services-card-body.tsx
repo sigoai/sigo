@@ -10,8 +10,7 @@ import { Check, ExternalLink, KeyRound } from "lucide-react";
 import { useState } from "react";
 
 import { Button, cn, toast } from "../../ui/index.ts";
-import { leaveApp, pageOrigin } from "../account/page-location.ts";
-import { savePendingConnectorOAuth, useBotConnectors } from "./connectors-api.ts";
+import { useBotConnectors } from "./connectors-api.ts";
 
 /**
  * Inline `Connect services` body for a conversational `SettingsCard` (`settingKind: "connect"`),
@@ -32,10 +31,7 @@ export function ConnectServicesCardBody({
   const parsedDetails = connectServicesSettingDetailsSchema.safeParse(details);
   const filterIds = parsedDetails.success ? parsedDetails.data.connectorIds : undefined;
 
-  const { data, error, startOAuth, connectToken, setGrant } = useBotConnectors(
-    environmentId,
-    botId,
-  );
+  const { data, error, signIn, connectToken, setGrant } = useBotConnectors(environmentId, botId);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
 
@@ -58,26 +54,6 @@ export function ConnectServicesCardBody({
     botId,
     ...(row.connection && { reconnectConnectionId: row.connection.id }),
   });
-
-  function handleOAuth(row: BotServiceRow) {
-    startOAuth.mutate(
-      { ...signInRequest(row), returnTo: `${pageOrigin()}/oauth/callback` },
-      {
-        onSuccess(res) {
-          savePendingConnectorOAuth({
-            environmentId,
-            botId,
-            returnPath: `/computers/${environmentId}/bots/${botId}`,
-            state: res.state,
-          });
-          leaveApp(res.authorizeUrl);
-        },
-        onError(failure) {
-          toast.error(connectorErrorText(failure, "Could not start the sign-in. Try again."));
-        },
-      },
-    );
-  }
 
   function handleTokenSubmit(row: BotServiceRow) {
     const token = tokenDraft.trim();
@@ -192,9 +168,9 @@ export function ConnectServicesCardBody({
                       type="button"
                       size="small"
                       variant="secondary"
-                      disabled={startOAuth.isPending}
+                      disabled={signIn.isPending}
                       data-slot="connect-oauth-button"
-                      onClick={() => handleOAuth(row)}
+                      onClick={() => signIn.mutate(row)}
                     >
                       <ExternalLink aria-hidden="true" className="size-3.5" />
                       <span>Authorize with {row.name} OAuth</span>

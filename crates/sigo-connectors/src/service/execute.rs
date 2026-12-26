@@ -1,11 +1,9 @@
 //! Connector tool execution handler with policy, drift, and credential checks.
 
-use sigo_protocol::connectors::v2::ConnectionView;
-
 use super::{
-    CatalogEntry, ConnectionKind, ConnectorHttpError, ConnectorStoreError, ConnectorsServiceState,
-    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, FenceNonce, McpFrozenManifest,
-    McpLiveTool, PolicyDecision, PolicyInput, StoredConnectionSecret, Trailer,
+    CatalogEntry, ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorStoreError,
+    ConnectorsServiceState, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, FenceNonce,
+    McpFrozenManifest, McpLiveTool, PolicyDecision, PolicyInput, StoredConnectionSecret, Trailer,
     UNREADABLE_CREDENTIAL, Value, diff_mcp_manifest, evaluate_connector_tool_access, exec_fail,
     format_untrusted_mcp_output, internal_err, invalid_request, is_valid_id, json,
     refuse_connection, wrap_untrusted_content,

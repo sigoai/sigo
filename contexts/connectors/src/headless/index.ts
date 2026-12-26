@@ -122,6 +122,8 @@ export function connectorErrorText(error: unknown, fallback: string): string {
   const explained =
     isDaemonRpcError(error) &&
     (error.domainCode === DOMAIN_CODES.ACCOUNT_MISMATCH ||
+      error.domainCode === DOMAIN_CODES.SIGN_IN_FAILED ||
+      error.domainCode === DOMAIN_CODES.INVALID_OAUTH_STATE ||
       error.domainCode === DOMAIN_CODES.UNSUPPORTED);
   return explained ? error.rpcMessage : fallback;
 }

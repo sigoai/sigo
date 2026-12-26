@@ -17,8 +17,10 @@ use serde::{Deserialize, Serialize};
 use sigo_account_client::{
     AccountClient, BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeRightPanel,
     BridgeThemePreference, decode_bridge_incoming, encode_bridge_outgoing,
+    encode_connector_sign_in_returned,
 };
 use sigo_layout_machine::ThemeMode;
+use sigo_types::secret::SecretString;
 use tokio::sync::watch;
 
 use crate::account::AccountController;
@@ -1716,6 +1718,21 @@ impl WebSurfaceController {
         let tab_id = guard.snapshot.active_tab_id.clone();
         guard.enqueue(&BridgeOutgoing::ToggleRightPanel { tab_id });
         true
+    }
+
+    /// Hands the page what the system browser brought back from the sign-in to a connector. The page
+    /// that started it is loaded even when a terminal is in front, so it does not wait to be shown.
+    pub fn connector_sign_in_returned(&self, answer: &SecretString) {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let frame = BASE64_STD.encode(encode_connector_sign_in_returned(answer));
+        if guard.host.is_ready() {
+            deliver_b64(frame);
+        } else {
+            guard.enqueue_frame(frame);
+        }
     }
 
     async fn dispatch_bridge_frame(

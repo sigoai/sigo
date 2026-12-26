@@ -128,6 +128,7 @@ pub(super) fn encrypt_secret_opt(
             .bearer_token
             .as_ref()
             .map(SecretString::expose_secret),
+        oauth: secret.oauth.as_ref(),
     };
     let serialized = serde_json::to_string(&payload)
         .map(Zeroizing::new)
@@ -157,6 +158,8 @@ pub(super) fn save_connection_tx(
         input.secret.as_ref(),
     )?;
     let account = input.account.as_ref();
+    let scopes_json = serde_json::to_string(&input.scopes)
+        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
         "INSERT INTO conn_connections (
             id, environment_id, connector_id, kind, display_name,
@@ -164,7 +167,7 @@ pub(super) fn save_connection_tx(
             key_version, wrapped_dek, dek_iv, dek_tag, secret_ciphertext, secret_iv, secret_tag,
             authorized_at, created_at, updated_at
          ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, COALESCE(?6, ''), COALESCE(?7, ''), ?8, '[]', 'active',
+            ?1, ?2, ?3, ?4, ?5, COALESCE(?6, ''), COALESCE(?7, ''), ?8, ?17, 'active',
             ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16, ?16
          )
          ON CONFLICT (id) DO UPDATE SET
@@ -172,6 +175,7 @@ pub(super) fn save_connection_tx(
             external_account_id = COALESCE(?6, external_account_id),
             external_account_label = COALESCE(?7, external_account_label),
             server_url = excluded.server_url,
+            scopes_json = excluded.scopes_json,
             status = 'active',
             last_error = NULL,
             key_version = COALESCE(excluded.key_version, key_version),
@@ -200,6 +204,7 @@ pub(super) fn save_connection_tx(
             secret.as_ref().map(|e| e.secret_iv.as_str()),
             secret.as_ref().map(|e| e.secret_tag.as_str()),
             input.now_ms,
+            scopes_json,
         ],
     )?;
     require_connection(conn, environment_id, &id)

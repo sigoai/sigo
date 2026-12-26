@@ -8,11 +8,11 @@ use serde_json::{Value, json};
 use sigo_protocol::connectors::v2::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
-    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, InspectMcpServerRequest,
-    InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest, ListConnectorsResponse,
-    McpFrozenManifest, RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
-    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+    ConnectionGrant, ConnectionView, ConnectorsService, DisconnectConnectorRequest,
+    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
+    InspectMcpServerRequest, InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest,
+    ListConnectorsResponse, McpFrozenManifest, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
     SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
     StartConnectorOAuthResponse,
 };
@@ -24,7 +24,7 @@ use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
 
 use crate::catalog::CatalogEntry;
-use crate::config::{ActivityPort, Config, WorkbenchCall};
+use crate::config::{AccountServicePort, ActivityPort, Config, WorkbenchCall};
 use crate::error::ConnectorsError;
 use crate::http::{
     ConnectorHttpClient, ConnectorHttpError, McpListing, assert_allowed_connector_url,
@@ -40,8 +40,8 @@ use crate::policy::{
     PolicyDecision, PolicyInput, evaluate_connector_tool_access, refuse_connection,
 };
 use crate::store::{
-    ConnectorStore, ConnectorStoreError, ExternalAccount, SetGrantInput, SignInGrant,
-    SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
+    ConnectorStore, ConnectorStoreError, ExternalAccount, PendingSignIn, SetGrantInput,
+    SignInGrant, SignInRequest, SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
 };
 use crate::vault::VaultError;
 
@@ -76,6 +76,7 @@ pub struct ConnectorsServiceState {
     activity: Arc<dyn ActivityPort>,
     clock: Arc<dyn Clock>,
     catalog: Arc<[CatalogEntry]>,
+    account_service: Arc<dyn AccountServicePort>,
     on_change: Arc<Mutex<Option<ConnectorChangeHook>>>,
 }
 
@@ -95,6 +96,7 @@ impl ConnectorsServiceState {
             activity,
             clock: config.clock,
             catalog: config.catalog.into(),
+            account_service: config.account_service,
             on_change: Arc::new(Mutex::new(None)),
         })
     }
@@ -295,5 +297,6 @@ mod connections;
 mod execute;
 mod mcp;
 mod rpc;
+mod sign_in;
 
 pub use rpc::ConnectorsRpc;

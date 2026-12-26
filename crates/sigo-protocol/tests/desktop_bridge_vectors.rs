@@ -501,6 +501,12 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
+            "connectorSignInReturned" => match &decoded.payload {
+                Some(native_to_web::Payload::ConnectorSignInReturned(returned)) => {
+                    assert_eq!(returned.answer, expected["answer"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
             "carrierStreamOpened" => match &decoded.payload {
                 Some(native_to_web::Payload::CarrierStreamOpened(opened)) => {
                     assert_eq!(

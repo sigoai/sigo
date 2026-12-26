@@ -1,0 +1,125 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
+import {
+  executeConnectorToolResponseSchema,
+  listConnectorsResponseSchema,
+} from "../../contexts/connectors/src/contract.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
+import {
+  connectorServerEnv,
+  startFakeConnectorService,
+  type FakeConnectorService,
+} from "./fake-connector-service.ts";
+
+function filesUnder(directory: string): string[] {
+  return readdirSync(directory, { recursive: true, encoding: "utf8" })
+    .map((name) => join(directory, name))
+    .filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
+}
+
+/** Files under `directory` that hold one of `secrets`. */
+function leaks(directory: string, secrets: readonly string[]): string[] {
+  return filesUnder(directory).filter((path) => {
+    const bytes = readFileSync(path);
+    return secrets.some((secret) => bytes.includes(secret));
+  });
+}
+
+test("the owner signs in to Linear from a Bot through the account service (SIGO-1356)", async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const root = mkdtempSync("/tmp/sigo-connector-sign-in-");
+  let linear: FakeConnectorService | undefined;
+  let environment: BrowserBotEnvironment | undefined;
+  try {
+    linear = await startFakeConnectorService({
+      signIn: true,
+      tools: [{ name: "list_issues", readOnly: true, reply: "PAY-7 is open" }],
+    });
+    environment = await startBrowserBotEnvironment({
+      browser,
+      root,
+      coreSocket: join(root, "absent-core.sock"),
+      env: connectorServerEnv({ linear }),
+    });
+    const owner = await environment.owner();
+    const created = await owner("/api/bots/create", {
+      name: "Iris",
+      preset: "blank",
+      avatar: { seed: 5, tone: 5 },
+    });
+    const botId = createBotResponseSchema.parse(await created.json()).bot.id;
+    const connectors = async () =>
+      listConnectorsResponseSchema.parse(await (await owner("/api/connectors/list", {})).json());
+
+    await page.setViewportSize({ width: 1280, height: 1440 });
+    await environment.signIn(page);
+    await page.goto(environment.botHref(botId), { waitUntil: "domcontentloaded" });
+    await page.locator('[data-slot="bot-home-toggle"]').click();
+    const panel = page.locator('[data-slot="bot-home-panel"]');
+    const row = panel.locator('[data-slot="settings-connector-row"][data-connector-id="linear"]');
+    await panel.getByRole("tab", { name: "Settings" }).click();
+    await row.getByRole("button", { name: "Connect" }).click();
+    await row.getByRole("button", { name: "Connect with Linear" }).click();
+
+    // The page of the service. Denying it connects nothing.
+    await expect(page.getByRole("heading", { name: "Sigo wants to use Fake Linear" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByRole("link", { name: "Deny" }).click();
+    await expect(page.getByRole("heading", { name: "Linear is not connected" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByRole("alert")).toContainText("The sign-in was cancelled.");
+    expect(new URL(page.url()).hash).toBe("");
+    expect((await connectors()).connections).toEqual([]);
+
+    await page.getByRole("button", { name: "Try again" }).click();
+    const allow = page.getByRole("link", { name: "Allow" });
+    // The browser goes through the callback of the account service, not a port of the computer.
+    expect(new URL((await allow.getAttribute("href")) ?? "").origin).toBe(
+      environment.linked.site.service.origin.origin,
+    );
+    await allow.click();
+    await page.waitForURL((url) => url.pathname.endsWith(`/bots/${botId}`), { timeout: 20_000 });
+    await expect(page.getByText("Connected Linear")).toBeVisible();
+
+    const { connections, grants } = await connectors();
+    expect(connections.map(({ connectorId, status }) => [connectorId, status])).toEqual([
+      ["linear", "active"],
+    ]);
+    expect(grants.map((grant) => [grant.botId, grant.level])).toEqual([[botId, "write"]]);
+    // Both attempts used one registration.
+    expect(linear.signIn?.registrations).toHaveLength(1);
+
+    await panel.getByRole("tab", { name: "Settings" }).click();
+    await expect(row).toContainText("Connected · Read and write", { timeout: 15_000 });
+
+    const called = await owner("/api/connectors/execute", {
+      botId,
+      connectionId: connections[0]?.id,
+      toolName: "list_issues",
+      args: {},
+    });
+    const result = executeConnectorToolResponseSchema.parse(await called.json());
+    expect(result.ok && result.text).toContain("PAY-7 is open");
+    expect(linear.calls).toEqual(["list_issues"]);
+
+    // No code or token is readable: not in the state of the computer, and not at the account
+    // service and the Relay, which keep their storage under the same root.
+    const secrets = linear.signIn?.secrets ?? [];
+    expect(secrets.length).toBeGreaterThanOrEqual(4);
+    expect(filesUnder(root).length).toBeGreaterThan(5);
+    expect(leaks(root, secrets)).toEqual([]);
+  } finally {
+    await environment?.dispose();
+    await linear?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

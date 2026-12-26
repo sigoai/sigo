@@ -4,13 +4,13 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type UseMutationResult,
   type UseQueryOptions,
 } from "@tanstack/react-query";
 
 import {
   approveMcpDrift,
-  completeConnectorOAuth,
   connectConnectorToken,
   disconnectConnector,
   inspectMcpServer,
@@ -19,19 +19,23 @@ import {
   removeMcpServer,
   saveMcpServer,
   setConnectionGrant,
-  startConnectorOAuth,
   type ApproveMcpDriftRequest,
-  type CompleteConnectorOAuthRequest,
   type ConnectConnectorTokenRequest,
   type ListConnectorsResponse,
   type InspectMcpServerRequest,
   type SaveMcpServerRequest,
   type SetConnectionGrantRequest,
-  type StartConnectorOAuthRequest,
 } from "../client.ts";
 
 function connectorsListKey(key: string, botId?: string) {
   return queryKeys.environment(key, "connectors", "list", botId ?? null);
+}
+
+/** Reads the Connectors of a computer again, for every Bot. */
+export function invalidateConnectors(queryClient: QueryClient, key: string): Promise<void> {
+  return queryClient.invalidateQueries({
+    queryKey: queryKeys.environment(key, "connectors", "list"),
+  });
 }
 
 export function connectorsQueryOptions(
@@ -58,8 +62,6 @@ export interface BotConnectors {
   readonly isLoading: boolean;
   /** Why the last read failed. */
   readonly error: Error | null;
-  readonly startOAuth: Mutation<typeof startConnectorOAuth, StartConnectorOAuthRequest>;
-  readonly completeOAuth: Mutation<typeof completeConnectorOAuth, CompleteConnectorOAuthRequest>;
   readonly connectToken: Mutation<typeof connectConnectorToken, ConnectConnectorTokenRequest>;
   readonly disconnect: Mutation<typeof disconnectConnector, string>;
   readonly setGrant: Mutation<typeof setConnectionGrant, Omit<SetConnectionGrantRequest, "botId">>;
@@ -84,19 +86,7 @@ export function useBotConnectors(
     retry: false,
     networkMode: "always",
   } as const;
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: queryKeys.environment(key, "connectors", "list") });
-
-  const startOAuth = useMutation({
-    ...policy,
-    mutationFn: (input: StartConnectorOAuthRequest) => startConnectorOAuth(rpc, input),
-  });
-
-  const completeOAuth = useMutation({
-    ...policy,
-    mutationFn: (input: CompleteConnectorOAuthRequest) => completeConnectorOAuth(rpc, input),
-    onSuccess: invalidate,
-  });
+  const invalidate = () => invalidateConnectors(queryClient, key);
 
   const connectToken = useMutation({
     ...policy,
@@ -155,8 +145,6 @@ export function useBotConnectors(
     data: query.data,
     isLoading: query.isLoading,
     error: query.error,
-    startOAuth,
-    completeOAuth,
     connectToken,
     disconnect,
     setGrant,

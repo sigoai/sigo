@@ -527,17 +527,17 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
     assert.equal(unknown.status, 404);
   });
 
-  test("stateless /oauth/callback bounces code/state in URL fragment with zero persistence and rejects open redirects", async () => {
+  test("stateless /oauth/callback bounces the answer in the URL fragment with zero persistence and rejects open redirects", async () => {
     service = await startService();
     const d1 = await service.d1();
+    const stateFor = (target: string) => `state-abc.${Buffer.from(target).toString("base64url")}`;
+    const state = stateFor("https://web.test/oauth/callback");
 
-    const ok = await service.fetch(
-      `/oauth/callback?code=SECRET_OAUTH_CODE_777&state=state-abc&return_to=${encodeURIComponent("https://web.test/connectors/oauth")}`,
-    );
+    const ok = await service.fetch(`/oauth/callback?code=SECRET_OAUTH_CODE_777&state=${state}`);
     assert.equal(ok.status, 302);
     assert.equal(
       ok.headers.get("Location"),
-      "https://web.test/connectors/oauth#code=SECRET_OAUTH_CODE_777&state=state-abc",
+      `https://web.test/oauth/callback#code=SECRET_OAUTH_CODE_777&state=${state}`,
     );
     assert.equal(ok.headers.get("Cache-Control"), "no-store");
     assert.equal(ok.headers.get("Referrer-Policy"), "no-referrer");
@@ -558,8 +558,28 @@ describe("SealedWebhookMailbox ingress, zero-plaintext invariant, migration repo
 
     // Open redirect rejected fail-closed with 400.
     const openRedirect = await service.fetch(
-      `/oauth/callback?code=stolen&state=s1&return_to=${encodeURIComponent("https://evil.example/cb")}`,
+      `/oauth/callback?code=stolen&state=${stateFor("https://evil.example/cb")}`,
     );
     assert.equal(openRedirect.status, 400);
+  });
+
+  test("publishes the document that names Sigo to other services, without an account", async () => {
+    service = await startService();
+    const reply = await service.fetch("/oauth/client.json");
+    assert.equal(reply.status, 200);
+    assert.match(reply.headers.get("Content-Type") ?? "", /^application\/json/);
+    const origin = service.origin.origin;
+    // The client id is the address of the document itself; services refuse any other.
+    assert.deepEqual(await reply.json(), {
+      client_id: `${origin}/oauth/client.json`,
+      client_name: "Sigo",
+      client_uri: "https://web.test",
+      logo_uri: "https://web.test/apple-touch-icon.png",
+      redirect_uris: [`${origin}/oauth/callback`],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    });
+    assert.equal((await service.fetch("/oauth/client.json", { method: "POST" })).status, 405);
   });
 });

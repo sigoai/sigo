@@ -1,8 +1,8 @@
 //! A remote MCP service on this computer, for tests. It answers `initialize`, `tools/list` and
-//! `tools/call`, can require a bearer token, and remembers the calls it got.
+//! `tools/call`, can require a bearer token or offer a sign-in, and remembers the calls it got.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -12,6 +12,11 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
 use crate::catalog::{self, CatalogEntry};
+
+mod sign_in;
+
+use sign_in::AuthorizationServer;
+pub use sign_in::{FakeReturn, FakeSignIn};
 
 /// What a request gets back: a JSON-RPC result, or the message of a JSON-RPC error.
 #[derive(Debug, Clone)]
@@ -84,6 +89,7 @@ struct State {
     tokens: Option<BTreeSet<String>>,
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
+    sign_in: Option<AuthorizationServer>,
 }
 
 /// A remote MCP service on a loopback port. It stops when dropped.
@@ -138,6 +144,55 @@ impl FakeService {
             Some(tokens.iter().map(|token| (*token).to_owned()).collect());
     }
 
+    /// Answers `401` to every caller without a token that a sign-in here issued.
+    pub fn offer_sign_in(&self, offer: FakeSignIn) {
+        let origin = self.url.trim_end_matches("/mcp").to_owned();
+        let mut state = self.state.lock_unpoisoned();
+        state.tokens = Some(BTreeSet::new());
+        state.sign_in = Some(AuthorizationServer::new(origin, offer));
+    }
+
+    fn with_sign_in<T>(&self, run: impl FnOnce(&mut AuthorizationServer) -> T) -> T {
+        let mut state = self.state.lock_unpoisoned();
+        run(state.sign_in.as_mut().expect("`offer_sign_in` comes first"))
+    }
+
+    /// The owner signs in on the page at `authorize_url` and allows Sigo.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the request is not one that a server would show a page for.
+    pub fn allow(&self, authorize_url: &str) -> FakeReturn {
+        self.with_sign_in(|server| server.allow(authorize_url))
+    }
+
+    /// Every client that registered itself, as it described itself.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn registrations(&self) -> Vec<Value> {
+        self.with_sign_in(|server| server.registrations.clone())
+    }
+
+    /// The form of every request to the token endpoint.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn token_requests(&self) -> Vec<BTreeMap<String, String>> {
+        self.with_sign_in(|server| server.token_requests.clone())
+    }
+
+    /// Forgets every client that registered, as a service that cleans up does.
+    ///
+    /// # Panics
+    ///
+    /// Panics without [`Self::offer_sign_in`].
+    pub fn forget_clients(&self) {
+        self.with_sign_in(AuthorizationServer::forget_clients);
+    }
+
     pub fn set_tools(&self, tools: Vec<FakeTool>) {
         self.state.lock_unpoisoned().tools = tools;
     }
@@ -164,44 +219,93 @@ pub fn catalog_at(servers: &[(&str, &FakeService)]) -> Vec<CatalogEntry> {
     catalog
 }
 
+struct HttpRequest {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl HttpRequest {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+struct HttpReply {
+    status: &'static str,
+    challenge: Option<String>,
+    body: String,
+}
+
+impl HttpReply {
+    fn ok(body: &Value) -> Self {
+        Self {
+            status: "200 OK",
+            challenge: None,
+            body: body.to_string(),
+        }
+    }
+
+    fn error(status: &'static str, code: &str) -> Self {
+        Self {
+            status,
+            ..Self::ok(&json!({ "error": code }))
+        }
+    }
+}
+
 async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
-    let Some((token, body)) = read_request(&mut stream).await else {
+    let Some(request) = read_request(&mut stream).await else {
         return;
     };
-    let (status, reply) = answer(&state, token, &body);
+    let HttpReply {
+        status,
+        challenge,
+        body,
+    } = answer(&state, &request);
+    let challenge = challenge.map_or_else(String::new, |challenge| {
+        format!("WWW-Authenticate: {challenge}\r\n")
+    });
     let _ = stream
         .write_all(
             format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                reply.len()
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
             )
             .as_bytes(),
         )
         .await;
 }
 
-/// The bearer token and the JSON body of one HTTP request.
-async fn read_request(stream: &mut TcpStream) -> Option<(Option<String>, Value)> {
+async fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
     let mut received = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
         if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") {
             let head = String::from_utf8_lossy(&received[..end]).into_owned();
-            let header = |name: &str| {
-                head.lines().skip(1).find_map(|line| {
-                    let (key, value) = line.split_once(':')?;
-                    key.eq_ignore_ascii_case(name)
-                        .then(|| value.trim().to_owned())
-                })
+            let mut lines = head.lines();
+            let mut first = lines.next()?.split(' ');
+            let mut request = HttpRequest {
+                method: first.next()?.to_owned(),
+                path: first.next()?.split('?').next()?.to_owned(),
+                headers: lines
+                    .filter_map(|line| line.split_once(':'))
+                    .map(|(key, value)| (key.to_owned(), value.trim().to_owned()))
+                    .collect(),
+                body: Vec::new(),
             };
-            let length: usize = header("content-length")
+            let length: usize = request
+                .header("content-length")
                 .and_then(|length| length.parse().ok())
                 .unwrap_or(0);
             let body = &received[end + 4..];
             if body.len() >= length {
-                let token = header("authorization")
-                    .and_then(|value| value.strip_prefix("Bearer ").map(ToOwned::to_owned));
-                return Some((token, serde_json::from_slice(body).unwrap_or(Value::Null)));
+                body.clone_into(&mut request.body);
+                return Some(request);
             }
         }
         let read = stream.read(&mut chunk).await.ok()?;
@@ -212,20 +316,30 @@ async fn read_request(stream: &mut TcpStream) -> Option<(Option<String>, Value)>
     }
 }
 
-fn answer(state: &Mutex<State>, token: Option<String>, request: &Value) -> (&'static str, String) {
+fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     let mut state = state.lock_unpoisoned();
+    let state = &mut *state;
+    if request.path != "/mcp"
+        && let Some(sign_in) = &mut state.sign_in
+    {
+        return sign_in.answer(request, state.tokens.get_or_insert_default());
+    }
+    let token = request
+        .header("authorization")
+        .and_then(|value| value.strip_prefix("Bearer ").map(ToOwned::to_owned));
     if let Some(tokens) = &state.tokens
         && !token.as_ref().is_some_and(|token| tokens.contains(token))
     {
-        return (
-            "401 Unauthorized",
-            json!({ "error": "unauthorized" }).to_string(),
-        );
+        return HttpReply {
+            challenge: state.sign_in.as_ref().map(AuthorizationServer::challenge),
+            ..HttpReply::error("401 Unauthorized", "unauthorized")
+        };
     }
+    let request: Value = serde_json::from_slice(&request.body).unwrap_or_default();
     let params = &request["params"];
     let outcome = match request["method"].as_str() {
         Some("initialize") => Reply::Result(json!({ "serverInfo": { "name": "Fake MCP" } })),
-        Some("tools/list") => Reply::Result(list_page(&state, params)),
+        Some("tools/list") => Reply::Result(list_page(state, params)),
         Some("tools/call") => {
             let tool = params["name"].as_str().unwrap_or_default().to_owned();
             let reply = state
@@ -255,7 +369,7 @@ fn answer(state: &Mutex<State>, token: Option<String>, request: &Value) -> (&'st
         Reply::Result(result) => reply["result"] = result,
         Reply::Error(message) => reply["error"] = json!({ "code": -32603, "message": message }),
     }
-    ("200 OK", reply.to_string())
+    HttpReply::ok(&reply)
 }
 
 fn list_page(state: &State, params: &Value) -> Value {

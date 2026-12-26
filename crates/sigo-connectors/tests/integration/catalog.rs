@@ -5,10 +5,9 @@ use std::sync::atomic::Ordering;
 use serde_json::json;
 use sigo_connectors::test_support::{FakeCall, FakeService, FakeTool, catalog_at};
 use sigo_protocol::connectors::v2::{
-    CompleteConnectorOAuthRequest, ConnectorsService, DisconnectConnectorRequest,
-    ExecuteConnectorToolRequest, SetConnectionGrantRequest, StartConnectorOAuthRequest,
+    ConnectorsService, DisconnectConnectorRequest, ExecuteConnectorToolRequest,
+    SetConnectionGrantRequest,
 };
-use sigo_rpc::StatusCode;
 use sigo_types::error::codes;
 use sigo_types::time::Clock;
 
@@ -260,36 +259,6 @@ async fn linear_connects_without_saying_whose_account_it_is() {
     assert_eq!(connected.display_name, "Linear");
     assert_eq!(connected.external_account_label, "");
     assert_eq!(fixture.tools(BOT).len(), 150);
-}
-
-#[tokio::test]
-async fn an_oauth_sign_in_says_to_paste_a_token_for_now() {
-    let fixture = Fixture::new(catalog_at(&[]));
-    let refused = ConnectorsService::<TestAuthorizer>::start_connector_o_auth(
-        &fixture.rpc,
-        TestCaller,
-        StartConnectorOAuthRequest {
-            connector_id: "linear".to_owned(),
-            return_to: "https://app.example/oauth/callback".to_owned(),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(refused.status, StatusCode::FailedPrecondition as i32);
-    assert!(refused.message.contains("Paste an API token"));
-
-    let unknown = ConnectorsService::<TestAuthorizer>::complete_connector_o_auth(
-        &fixture.rpc,
-        TestCaller,
-        CompleteConnectorOAuthRequest {
-            state: "a-state-nobody-started".to_owned(),
-            code: "code".to_owned(),
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(unknown.domain_code, codes::INVALID_OAUTH_STATE);
 }
 
 #[tokio::test]

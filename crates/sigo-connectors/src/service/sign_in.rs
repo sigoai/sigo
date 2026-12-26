@@ -1,0 +1,293 @@
+//! Signing in to a catalog service in the owner's browser (ADR-0107). The browser comes back to the
+//! account service, which keeps nothing and hands the answer to the app that started the sign-in.
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use url::Url;
+
+use super::connections::check_sign_in_request;
+use super::{
+    CatalogEntry, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
+    ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInRequest,
+    StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode, StoredConnectionSecret,
+    Trailer, codes, internal_err, invalid_request,
+};
+use crate::config::AccountService;
+use crate::oauth::{
+    Authorization, OAuthClient, OAuthError, SignInOffer, discover, error_code, exchange_code,
+    generate_secret, register,
+};
+
+/// Time to sign in on the page of the service, a second factor included.
+const SIGN_IN_TTL_MS: i64 = 10 * 60 * 1000;
+
+/// Callback of the account service: `OAUTH_CALLBACK_PATH` in `contexts/cloud-environments`.
+const CALLBACK_PATH: &str = "/oauth/callback";
+/// Client ID metadata document of the account service: `OAUTH_CLIENT_METADATA_PATH` there.
+const CLIENT_DOCUMENT_PATH: &str = "/oauth/client.json";
+
+/// The client of one sign-in, and the saved registration it comes from.
+struct NamedClient {
+    client: OAuthClient,
+    registration: Option<String>,
+}
+
+impl ConnectorsServiceState {
+    pub async fn start_oauth(
+        &self,
+        req: StartConnectorOAuthRequest,
+    ) -> Result<StartConnectorOAuthResponse, Trailer> {
+        let entry = self.require_catalog_entry(&req.connector_id)?;
+        let request = SignInRequest {
+            connector_id: req.connector_id,
+            bot_id: req.bot_id,
+            grant_level: req.grant_level,
+            reconnect: req.reconnect_connection_id,
+        };
+        check_sign_in_request(&request)?;
+        // The account service decides which addresses are Sigo's.
+        if req.return_to.len() > 1024 || Url::parse(&req.return_to).is_err() {
+            return Err(invalid_request("Invalid returnTo."));
+        }
+        if !entry.signs_in() {
+            return Err(cannot_sign_in(entry));
+        }
+        if let Some(ref connection_id) = request.reconnect {
+            self.require_connection_of(entry, connection_id).await?;
+        }
+
+        let offer = discover(&self.http, &entry.server_url)
+            .await
+            .map_err(|error| start_failed(entry, &error))?;
+        let port = std::sync::Arc::clone(&self.account_service);
+        let service = tokio::task::spawn_blocking(move || port.current())
+            .await
+            .map_err(internal_err)?;
+        let redirect_uri = format!("{}{CALLBACK_PATH}", service.origin);
+        let NamedClient {
+            client,
+            registration,
+        } = self
+            .name_client(entry, &offer, &service, &redirect_uri)
+            .await?;
+
+        // The account service keeps nothing, so the state itself says which app to go back to.
+        let state = format!(
+            "{}.{}",
+            generate_secret().map_err(internal_err)?,
+            URL_SAFE_NO_PAD.encode(&req.return_to)
+        );
+        let (authorization, authorize_url) =
+            Authorization::begin(offer, client, redirect_uri.clone(), &state)
+                .map_err(|error| start_failed(entry, &error))?;
+        let now_ms = self.clock.now().0;
+        let expires_at = now_ms.saturating_add(SIGN_IN_TTL_MS);
+        let pending = PendingSignIn {
+            request,
+            authorization,
+            expires_at,
+        };
+        let store = self.store.clone();
+        let key = state.clone();
+        tokio::task::spawn_blocking(move || {
+            store.save_pending_sign_in(&key, &pending, registration, now_ms)
+        })
+        .await
+        .map_err(internal_err)?
+        .map_err(internal_err)?;
+        Ok(StartConnectorOAuthResponse {
+            state,
+            authorize_url,
+            redirect_uri,
+            expires_at,
+        })
+    }
+
+    /// Names Sigo to an authorization server: by the metadata document of Sigo's own account service
+    /// where the server reads one, and by registering once everywhere else.
+    async fn name_client(
+        &self,
+        entry: &CatalogEntry,
+        offer: &SignInOffer,
+        service: &AccountService,
+        redirect_uri: &str,
+    ) -> Result<NamedClient, Trailer> {
+        if service.official && offer.server.client_id_metadata_document_supported {
+            return Ok(NamedClient {
+                client: OAuthClient::named_by(format!("{}{CLIENT_DOCUMENT_PATH}", service.origin)),
+                registration: None,
+            });
+        }
+        let now_ms = self.clock.now().0;
+        let issuer = offer.server.issuer.clone();
+        let store = self.store.clone();
+        let (key, address) = (issuer.clone(), redirect_uri.to_owned());
+        let saved = tokio::task::spawn_blocking(move || store.oauth_client(&key, &address, now_ms))
+            .await
+            .map_err(internal_err)?
+            .map_err(internal_err)?;
+        let saved = if let Some(saved) = saved {
+            saved
+        } else {
+            let registered = register(&self.http, &offer.server, redirect_uri)
+                .await
+                .map_err(|error| start_failed(entry, &error))?;
+            let store = self.store.clone();
+            let address = redirect_uri.to_owned();
+            tokio::task::spawn_blocking(move || {
+                store.save_oauth_client(&issuer, &address, registered, now_ms)
+            })
+            .await
+            .map_err(internal_err)?
+            .map_err(internal_err)?
+        };
+        Ok(NamedClient {
+            client: saved.client,
+            registration: Some(saved.id),
+        })
+    }
+
+    pub async fn complete_oauth(
+        &self,
+        req: CompleteConnectorOAuthRequest,
+    ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
+        let store = self.store.clone();
+        let state = req.state;
+        let pending = tokio::task::spawn_blocking(move || store.take_pending_sign_in(&state))
+            .await
+            .map_err(internal_err)?
+            .map_err(internal_err)?
+            .ok_or_else(|| {
+                invalid_state(
+                    "This sign-in has ended. Nothing was changed. Start it again from Connectors.",
+                )
+            })?;
+        let PendingSignIn {
+            request,
+            authorization,
+            expires_at,
+        } = pending;
+        let entry = self.require_catalog_entry(&request.connector_id)?;
+        let name = entry.name;
+        if self.clock.now().0 >= expires_at {
+            return Err(invalid_state(&format!(
+                "The sign-in to {name} took too long. Nothing was changed. Try again."
+            )));
+        }
+        // An answer that another server gave says nothing about this sign-in.
+        if !authorization.answered_by(req.issuer.as_deref()) {
+            return Err(sign_in_failed(format!(
+                "The answer did not come from {name}. Nothing was changed. Try again."
+            )));
+        }
+        match req.error.as_deref() {
+            None if !req.code.is_empty() => {}
+            Some("access_denied") => {
+                return Err(sign_in_failed(
+                    "The sign-in was cancelled. Nothing was changed. Try again when you are ready."
+                        .to_owned(),
+                ));
+            }
+            other => {
+                return Err(sign_in_failed(format!(
+                    "{name} did not finish the sign-in ({}). Nothing was changed. Try again.",
+                    error_code(other.unwrap_or("no_code"))
+                )));
+            }
+        }
+
+        let tokens = match exchange_code(&self.http, &authorization, &req.code).await {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                if error.is_unknown_client() {
+                    let store = self.store.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store.forget_oauth_client(&authorization.issuer)
+                    })
+                    .await;
+                }
+                return Err(sign_in_failed(format!(
+                    "{name} did not finish the sign-in. {error} Nothing was changed. Try again."
+                )));
+            }
+        };
+        let scopes = tokens.scopes.unwrap_or(authorization.scopes);
+        let now_ms = self.clock.now().0;
+        let secret = StoredConnectionSecret {
+            access_token: Some(tokens.access_token),
+            refresh_token: tokens.refresh_token,
+            token_type: tokens.token_type,
+            expires_at: tokens
+                .expires_in_ms
+                .map(|lasts| now_ms.saturating_add(lasts)),
+            bearer_token: None,
+            oauth: Some(authorization.session),
+        };
+        let (connection, grant) = self
+            .save_sign_in(entry, request, secret, scopes)
+            .await
+            .map_err(|error| match error.domain_code.as_str() {
+                codes::AUTH_FAILED | codes::UPSTREAM_ERROR => sign_in_failed(format!(
+                    "{name} signed you in, but did not list its tools. Nothing was changed. Try again."
+                )),
+                _ => error,
+            })?;
+        Ok(CompleteConnectorOAuthResponse {
+            connection: Some(connection),
+            grant,
+        })
+    }
+}
+
+fn invalid_state(message: &str) -> Trailer {
+    Trailer::error(
+        StatusCode::InvalidArgument,
+        codes::INVALID_OAUTH_STATE,
+        message,
+    )
+}
+
+fn sign_in_failed(message: String) -> Trailer {
+    Trailer::error(
+        StatusCode::FailedPrecondition,
+        codes::SIGN_IN_FAILED,
+        message,
+    )
+}
+
+fn cannot_sign_in(entry: &CatalogEntry) -> Trailer {
+    let instead = if entry.accepts_token() {
+        " Paste an API token instead."
+    } else {
+        ""
+    };
+    Trailer::error(
+        StatusCode::FailedPrecondition,
+        codes::UNSUPPORTED,
+        format!(
+            "Sigo cannot sign in to {} in the browser.{instead}",
+            entry.name
+        ),
+    )
+}
+
+fn start_failed(entry: &CatalogEntry, error: &OAuthError) -> Trailer {
+    match error {
+        OAuthError::NotNeeded | OAuthError::Unsupported(_) => cannot_sign_in(entry),
+        OAuthError::Refused(_) => sign_in_failed(format!(
+            "{} did not start the sign-in. {error} Try again.",
+            entry.name
+        )),
+        OAuthError::Http(ConnectorHttpError::InvalidUrl(_)) => {
+            sign_in_failed(format!("{} did not start the sign-in. {error}", entry.name))
+        }
+        OAuthError::Http(_) => Trailer::error(
+            StatusCode::Unavailable,
+            codes::SIGN_IN_FAILED,
+            format!(
+                "This computer could not reach {} to sign in. Check its connection, then try again.",
+                entry.name
+            ),
+        ),
+    }
+}

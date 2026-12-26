@@ -709,6 +709,18 @@ const FIXTURES: VectorFixture = {
         tabId: "bot:env-1:bot-7",
       },
     },
+    {
+      name: "connector_sign_in_returned",
+      init: {
+        requestId: "",
+        payload: { case: "connectorSignInReturned", value: { answer: "code=c-1&state=s-1" } },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "connectorSignInReturned",
+        answer: "code=c-1&state=s-1",
+      },
+    },
     ...CARRIER_VECTOR_FIXTURES.nativeToWeb,
   ],
 };

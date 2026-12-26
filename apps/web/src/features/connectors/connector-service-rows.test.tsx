@@ -23,7 +23,7 @@ describe("ConnectorServiceRows", () => {
 
   function setup(rows: readonly BotServiceRow[]) {
     const api = {
-      startOAuth: mutation(),
+      signIn: mutation(),
       connectToken: mutation(),
       disconnect: mutation(),
       setGrant: mutation(),
@@ -32,7 +32,6 @@ describe("ConnectorServiceRows", () => {
       <ConnectorServiceRows
         api={api as unknown as ReturnType<typeof useBotConnectors>}
         rows={rows}
-        environmentId="env"
         botId="bot_1"
       />,
     );
@@ -78,6 +77,14 @@ describe("ConnectorServiceRows", () => {
       },
       expect.anything(),
     );
+  });
+
+  test("a service that signs in by OAuth opens its own page", async () => {
+    const linear = row("linear", "reauth_required");
+    const api = setup([linear]);
+    await userEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await userEvent.click(screen.getByRole("button", { name: "Connect with Linear" }));
+    expect(api.signIn.mutate).toHaveBeenCalledWith(linear);
   });
 
   test("a sign-in to a service that is not listed yet shows its state without a dead button", () => {

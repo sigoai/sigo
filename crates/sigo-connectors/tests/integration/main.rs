@@ -3,4 +3,5 @@
 mod catalog;
 mod migration;
 mod owner_added;
+mod sign_in;
 mod support;

@@ -28,6 +28,22 @@ pub trait ActivityPort: Send + Sync {
     fn acquire_lease(&self) -> ActivityLease;
 }
 
+/// The Sigo service that sends the browser back after a sign-in and names Sigo to other services.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountService {
+    /// Without a slash at the end.
+    pub origin: String,
+    /// Sigo's own service. Any other one may be out of reach for the services an owner signs in to,
+    /// so there the Host daemon registers itself.
+    pub official: bool,
+}
+
+/// Narrow port for the account service of this computer, which changes when the owner links it to
+/// another one. Called on a thread that may block.
+pub trait AccountServicePort: Send + Sync {
+    fn current(&self) -> AccountService;
+}
+
 /// Authorization capability used by the generated `ConnectorsService` implementation.
 pub trait WorkbenchCall: RpcCapability + Sync {}
 
@@ -39,16 +55,23 @@ pub struct Config {
     pub clock: Arc<dyn Clock>,
     pub tasks: TaskTracker,
     pub catalog: Vec<CatalogEntry>,
+    pub account_service: Arc<dyn AccountServicePort>,
 }
 
 impl Config {
-    pub fn new(environment_id: EnvironmentId, state_dir: PathBuf, tasks: TaskTracker) -> Self {
+    pub fn new(
+        environment_id: EnvironmentId,
+        state_dir: PathBuf,
+        tasks: TaskTracker,
+        account_service: Arc<dyn AccountServicePort>,
+    ) -> Self {
         Self {
             state_dir,
             environment_id,
             clock: Arc::new(SystemClock),
             tasks,
             catalog: catalog::bundled(),
+            account_service,
         }
     }
 
