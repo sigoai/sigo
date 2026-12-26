@@ -183,7 +183,6 @@ pub(super) struct ImportDestination<'a> {
     pub(super) runtime: &'a str,
 }
 
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(super) fn import_bot_core_tx(
     tx: &Connection,
     destination: &ImportDestination<'_>,
@@ -283,6 +282,81 @@ pub(super) fn import_bot_core_tx(
         ],
     )?;
 
+    let max_seq = import_bot_history(tx, bot_id, core, timestamp)?;
+
+    // Append migration activity receipt item matching TS `bot-service-migration.ts`.
+    let migration_line = format!("Migrated from {source_env_name} to {dest_label}");
+    let migrated_turn_id: sigo_types::id::TurnId = format!("turn_mig_{}", &short_hex_12()[..10])
+        .parse()
+        .map_err(std::io::Error::other)?;
+    let item_id: ConversationItemId = format!("item_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?;
+    let next_seq = max_seq + 1;
+    let receipt_entry = |summary: &str| {
+        json!({
+            "kind": "migration_receipt",
+            "id": format!("mig_{}", short_hex_12()),
+            "summary": summary,
+            "sourceEnvironmentName": source_env_name,
+            "targetEnvironmentName": dest_label,
+            "createdAt": timestamp,
+        })
+    };
+    let mut entries = vec![receipt_entry(&migration_line)];
+    entries.extend(webhook_secrets_needed.iter().map(|routine| {
+        receipt_entry(&format!(
+            "Enter the webhook secret of {routine} again. Its deliveries are rejected until then."
+        ))
+    }));
+    let receipt_payload = json!({
+        "kind": "activity_summary",
+        "id": item_id,
+        "botId": bot_id,
+        "seq": next_seq,
+        "turnId": migrated_turn_id,
+        "label": migration_line,
+        "durationMs": 0,
+        "entries": entries,
+        "createdAt": timestamp,
+    });
+    let receipt_json = serde_json::to_string(&receipt_payload)
+        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+    tx.execute(
+        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
+         VALUES (?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
+        params![
+            bot_id.as_str(),
+            next_seq,
+            item_id.as_str(),
+            migrated_turn_id.as_str(),
+            receipt_json,
+            timestamp
+        ],
+    )?;
+    let preview = truncate_preview(&migration_line, 160);
+    tx.execute(
+        "UPDATE bot_bots
+         SET last_message_seq = ?1,
+             last_message_preview = ?2,
+             last_activity_at = MAX(last_activity_at, ?3),
+             updated_at = ?3
+         WHERE id = ?4",
+        params![next_seq, preview, timestamp, bot_id.as_str()],
+    )?;
+
+    sync_bot_task_counts_tx(tx, bot_id)?;
+    query_bot_by_id(tx, bot_id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("Imported bot could not be reloaded")))
+}
+
+fn import_bot_history(
+    tx: &Connection,
+    bot_id: &BotId,
+    core: &BotCoreMigrationData,
+    timestamp: i64,
+) -> Result<i64, StoreError> {
+    let b = &core.bot;
     let mut max_seq: i64 = json_i64(b, "lastMessageSeq", 0);
     for item in &core.items {
         let seq = json_i64(item, "seq", 0);
@@ -486,70 +560,7 @@ pub(super) fn import_bot_core_tx(
         ],
     )?;
 
-    // Append migration activity receipt item matching TS `bot-service-migration.ts`.
-    let migration_line = format!("Migrated from {source_env_name} to {dest_label}");
-    let migrated_turn_id: sigo_types::id::TurnId = format!("turn_mig_{}", &short_hex_12()[..10])
-        .parse()
-        .map_err(std::io::Error::other)?;
-    let item_id: ConversationItemId = format!("item_{}", short_hex_12())
-        .parse()
-        .map_err(std::io::Error::other)?;
-    let next_seq = max_seq + 1;
-    let receipt_entry = |summary: &str| {
-        json!({
-            "kind": "migration_receipt",
-            "id": format!("mig_{}", short_hex_12()),
-            "summary": summary,
-            "sourceEnvironmentName": source_env_name,
-            "targetEnvironmentName": dest_label,
-            "createdAt": timestamp,
-        })
-    };
-    let mut entries = vec![receipt_entry(&migration_line)];
-    entries.extend(webhook_secrets_needed.iter().map(|routine| {
-        receipt_entry(&format!(
-            "Enter the webhook secret of {routine} again. Its deliveries are rejected until then."
-        ))
-    }));
-    let receipt_payload = json!({
-        "kind": "activity_summary",
-        "id": item_id,
-        "botId": bot_id,
-        "seq": next_seq,
-        "turnId": migrated_turn_id,
-        "label": migration_line,
-        "durationMs": 0,
-        "entries": entries,
-        "createdAt": timestamp,
-    });
-    let receipt_json = serde_json::to_string(&receipt_payload)
-        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-    tx.execute(
-        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
-        params![
-            bot_id.as_str(),
-            next_seq,
-            item_id.as_str(),
-            migrated_turn_id.as_str(),
-            receipt_json,
-            timestamp
-        ],
-    )?;
-    let preview = truncate_preview(&migration_line, 160);
-    tx.execute(
-        "UPDATE bot_bots
-         SET last_message_seq = ?1,
-             last_message_preview = ?2,
-             last_activity_at = MAX(last_activity_at, ?3),
-             updated_at = ?3
-         WHERE id = ?4",
-        params![next_seq, preview, timestamp, bot_id.as_str()],
-    )?;
-
-    sync_bot_task_counts_tx(tx, bot_id)?;
-    query_bot_by_id(tx, bot_id)?
-        .ok_or_else(|| StoreError::Io(std::io::Error::other("Imported bot could not be reloaded")))
+    Ok(max_seq)
 }
 
 pub(super) fn import_skills_tx(

@@ -177,21 +177,57 @@ fn parse_name_status(raw: &str) -> HashMap<String, String> {
     map
 }
 
+struct TrackedEntry {
+    path: String,
+    add: u32,
+    del: u32,
+    binary: bool,
+}
+
+fn parse_numstat(numstat_stdout: &str) -> Vec<TrackedEntry> {
+    let mut tracked_entries = Vec::new();
+    for line in numstat_stdout.split('\n') {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('\t').collect();
+        let [raw_add, raw_del, path_parts @ ..] = parts.as_slice() else {
+            continue;
+        };
+        if path_parts.is_empty() {
+            continue;
+        }
+        let (raw_add, raw_del) = (*raw_add, *raw_del);
+        let path = path_parts.join("\t");
+        let binary = raw_add == "-" || raw_del == "-";
+        let add = if binary {
+            0
+        } else {
+            raw_add.parse::<u32>().unwrap_or(0)
+        };
+        let del = if binary {
+            0
+        } else {
+            raw_del.parse::<u32>().unwrap_or(0)
+        };
+        tracked_entries.push(TrackedEntry {
+            path,
+            add,
+            del,
+            binary,
+        });
+    }
+
+    tracked_entries
+}
+
 /// Safely captures read-only git changes in a worktree relative to HEAD.
 /// Returns an empty diff for non-git directories and marks `unavailable = true` on timeout or
 /// unexpected git failures without throwing.
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn capture_worktree_diff(
     cwd: &Path,
     options: CaptureWorktreeDiffOptions,
 ) -> CapturedWorktreeDiff {
-    struct TrackedEntry {
-        path: String,
-        add: u32,
-        del: u32,
-        binary: bool,
-    }
-
     let inside = run_readonly_git(
         cwd,
         &["rev-parse", "--is-inside-work-tree"],
@@ -279,39 +315,7 @@ pub(crate) async fn capture_worktree_diff(
     };
 
     let status_map = parse_name_status(&name_status_stdout);
-    let mut tracked_entries = Vec::new();
-    for line in numstat_stdout.split('\n') {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let parts: Vec<&str> = line.split('\t').collect();
-        let [raw_add, raw_del, path_parts @ ..] = parts.as_slice() else {
-            continue;
-        };
-        if path_parts.is_empty() {
-            continue;
-        }
-        let (raw_add, raw_del) = (*raw_add, *raw_del);
-        let path = path_parts.join("\t");
-        let binary = raw_add == "-" || raw_del == "-";
-        let add = if binary {
-            0
-        } else {
-            raw_add.parse::<u32>().unwrap_or(0)
-        };
-        let del = if binary {
-            0
-        } else {
-            raw_del.parse::<u32>().unwrap_or(0)
-        };
-        tracked_entries.push(TrackedEntry {
-            path,
-            add,
-            del,
-            binary,
-        });
-    }
-
+    let tracked_entries = parse_numstat(&numstat_stdout);
     let untracked_paths: Vec<String> = untracked_stdout
         .split('\n')
         .map(str::trim)

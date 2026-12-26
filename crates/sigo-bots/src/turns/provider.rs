@@ -15,7 +15,7 @@ use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
-use super::adapters::{CliTurnDeadlines, invoke_coding_plan_cli, is_quota_text};
+use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,15 +125,12 @@ pub(crate) async fn invoke_brain_provider(
             effort,
             ..
         } => {
-            let deadlines = CliTurnDeadlines::from_env();
             invoke_coding_plan_cli(
                 &req,
                 &adapter,
                 &executable_path,
                 &model_id,
                 effort.as_deref(),
-                deadlines,
-                req.mcp_executor.clone(),
                 event_tx,
                 cancel_rx,
             )

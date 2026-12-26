@@ -57,7 +57,6 @@ pub struct ConnectorToolFailure {
 }
 
 impl ConnectorsServiceState {
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn execute_tool(
         &self,
         req: ConnectorToolInput,
@@ -293,88 +292,96 @@ impl ConnectorsServiceState {
                 ),
             }
         } else {
-            let secret = match self.store.get_decrypted_secret(&connection.id).await {
-                Ok(s) => s,
-                Err(ConnectorStoreError::CorruptedCredential) => {
-                    let now_ms = self.clock.now().0;
-                    let _ = self
-                        .store
-                        .mark_reauth_required(&connection.id, UNREADABLE_CREDENTIAL, now_ms)
-                        .await;
-                    return Ok(ConnectorToolResult::Failure(exec_fail(
-                        ConnectorFailureKind::Denied,
-                        "connection_reauth_required",
-                        UNREADABLE_CREDENTIAL,
-                    )));
-                }
-                Err(err) => return Err(err.into()),
-            };
-            let Some(access_token) = secret.and_then(|s| s.access_token) else {
+            self.execute_first_party(&connection, &req.tool_name, &args, effect)
+                .await
+        }
+    }
+
+    async fn execute_first_party(
+        &self,
+        connection: &crate::store::StoredConnection,
+        tool_name: &str,
+        args: &Value,
+        effect: String,
+    ) -> Result<ConnectorToolResult, ConnectorsError> {
+        let secret = match self.store.get_decrypted_secret(&connection.id).await {
+            Ok(s) => s,
+            Err(ConnectorStoreError::CorruptedCredential) => {
                 let now_ms = self.clock.now().0;
                 let _ = self
                     .store
-                    .mark_reauth_required(
-                        &connection.id,
-                        "Stored token missing; re-authorize.",
-                        now_ms,
-                    )
+                    .mark_reauth_required(&connection.id, UNREADABLE_CREDENTIAL, now_ms)
                     .await;
                 return Ok(ConnectorToolResult::Failure(exec_fail(
                     ConnectorFailureKind::Denied,
                     "connection_reauth_required",
-                    format!("{} needs re-authorization.", connection.display_name),
+                    UNREADABLE_CREDENTIAL,
                 )));
-            };
-            let nonce = FenceNonce::generate()?;
-            match self
-                .http
-                .execute_first_party_tool(
-                    &connection.connector_id,
-                    &req.tool_name,
-                    &connection.api_base_url,
-                    access_token.expose_secret(),
-                    &args,
-                )
-                .await
-            {
-                Ok(res) => {
-                    let wrapped = wrap_untrusted_content(
-                        nonce,
-                        &res.text,
-                        &format!("connector:{}:{}", connection.connector_id, req.tool_name),
-                    );
-                    let data_json = serde_json::to_string(&res.data).ok();
-                    Ok(ConnectorToolResult::Success {
-                        text: wrapped,
-                        tainted: true,
-                        effect,
-                        data_json,
-                    })
-                }
-                Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let now_ms = self.clock.now().0;
-                    let _ = self
-                        .store
-                        .mark_reauth_required(&connection.id, &message, now_ms)
-                        .await;
-                    Ok(ConnectorToolResult::Failure(after_remote_contact(
-                        exec_fail(
-                            ConnectorFailureKind::Denied,
-                            "connection_reauth_required",
-                            message,
-                        ),
-                    )))
-                }
-                Err(err) => remote_failure(
-                    "upstream_error",
-                    &format!("{} returned an error.", connection.display_name),
-                    &format!(
-                        "connector:{}:error:{}",
-                        connection.connector_id, req.tool_name
-                    ),
-                    &err,
-                ),
             }
+            Err(err) => return Err(err.into()),
+        };
+        let Some(access_token) = secret.and_then(|s| s.access_token) else {
+            let now_ms = self.clock.now().0;
+            let _ = self
+                .store
+                .mark_reauth_required(
+                    &connection.id,
+                    "Stored token missing; re-authorize.",
+                    now_ms,
+                )
+                .await;
+            return Ok(ConnectorToolResult::Failure(exec_fail(
+                ConnectorFailureKind::Denied,
+                "connection_reauth_required",
+                format!("{} needs re-authorization.", connection.display_name),
+            )));
+        };
+        let nonce = FenceNonce::generate()?;
+        match self
+            .http
+            .execute_first_party_tool(
+                &connection.connector_id,
+                tool_name,
+                &connection.api_base_url,
+                access_token.expose_secret(),
+                args,
+            )
+            .await
+        {
+            Ok(res) => {
+                let wrapped = wrap_untrusted_content(
+                    nonce,
+                    &res.text,
+                    &format!("connector:{}:{}", connection.connector_id, tool_name),
+                );
+                let data_json = serde_json::to_string(&res.data).ok();
+                Ok(ConnectorToolResult::Success {
+                    text: wrapped,
+                    tainted: true,
+                    effect,
+                    data_json,
+                })
+            }
+            Err(ConnectorHttpError::AuthFailed { message, .. }) => {
+                let now_ms = self.clock.now().0;
+                let _ = self
+                    .store
+                    .mark_reauth_required(&connection.id, &message, now_ms)
+                    .await;
+                Ok(ConnectorToolResult::Failure(after_remote_contact(
+                    exec_fail(
+                        ConnectorFailureKind::Denied,
+                        "connection_reauth_required",
+                        message,
+                    ),
+                )))
+            }
+            Err(err) => remote_failure(
+                "upstream_error",
+                &format!("{} returned an error.", connection.display_name),
+                &format!("connector:{}:error:{}", connection.connector_id, tool_name),
+                &err,
+            ),
         }
     }
 }
