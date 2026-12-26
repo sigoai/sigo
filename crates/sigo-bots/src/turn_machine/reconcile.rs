@@ -1,4 +1,5 @@
 use serde_json::Value;
+use sigo_types::id::DecisionCardId;
 
 use super::apply::apply_effect;
 use super::decide::decide_expire_card_effect;
@@ -14,7 +15,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
     let mut effects = Vec::new();
 
     // Step 1: expire overdue pending Decision cards and settle their parked turns.
-    let mut overdue_ids: Vec<String> = state
+    let mut overdue_ids: Vec<DecisionCardId> = state
         .cards
         .iter()
         .filter(|card| {
@@ -36,31 +37,28 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
     }
 
     // Step 2: interrupt every active turn and fail closed on in_flight tool calls.
-    let mut active_ids: Vec<String> = state
+    let mut active_ids: Vec<_> = state
         .turns
         .iter()
-        .filter(|turn| matches!(turn.status, TurnStatus::Running | TurnStatus::Compacting))
-        .map(|turn| turn.id.clone())
+        .filter(|turn| {
+            matches!(
+                turn.progress.status,
+                TurnStatus::Running | TurnStatus::Compacting
+            )
+        })
+        .map(|turn| (turn.origin.started_at, turn.progress.id.clone()))
         .collect();
-    active_ids.sort_by(|a, b| {
-        let key_a = state
-            .turn(a)
-            .map_or((0, String::new()), |t| (t.started_at, t.id.clone()));
-        let key_b = state
-            .turn(b)
-            .map_or((0, String::new()), |t| (t.started_at, t.id.clone()));
-        key_a.cmp(&key_b)
-    });
-    for turn_id in active_ids {
-        let Some(turn) = state.turn(&turn_id).cloned() else {
+    active_ids.sort_unstable();
+    for (_, turn_id) in active_ids {
+        let Some(turn) = state.turn(&turn_id) else {
             continue;
         };
         let mut in_flight: Vec<&ToolCallState> = state
             .tool_calls
             .iter()
             .filter(|call| {
-                call.bot_id == turn.bot_id
-                    && call.turn_id == turn.id
+                call.bot_id == turn.progress.bot_id
+                    && call.turn_id == turn.progress.id
                     && call.status == ToolCallStatus::InFlight
             })
             .collect();
@@ -80,16 +78,13 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
             }
             uncertain_tool_calls.push(updated);
         }
-        let mut interrupted = turn.clone();
-        interrupted.status = TurnStatus::Interrupted;
-        interrupted.finished_at = Some(now_ms);
-        interrupted.updated_at = now_ms;
+        let interrupted = turn.progress.advance(TurnStatus::Interrupted, now_ms);
 
         let user_item = state
             .items
             .iter()
             .filter(|item| {
-                item.turn_id.as_deref() == Some(turn.id.as_str()) && item.kind == "user_message"
+                item.turn_id.as_ref() == Some(&turn.progress.id) && item.kind == "user_message"
             })
             .min_by_key(|item| item.seq)
             .cloned();
@@ -110,13 +105,13 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
             "meta": "Not answered",
             "tried": [],
             "cause": "interrupted",
-            "turnId": turn.id,
+            "turnId": turn.progress.id,
             "failureCode": "interrupted",
         });
         if let Some(item) = user_item.as_ref()
             && let Some(obj) = payload.as_object_mut()
         {
-            obj.insert("retryItemId".to_owned(), Value::String(item.id.clone()));
+            obj.insert("retryItemId".to_owned(), Value::String(item.id.to_string()));
             let quote: String = item
                 .payload
                 .get("text")
@@ -129,13 +124,13 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         }
         let intent_hash = compute_intent_hash(&serde_json::json!({
             "kind": "error",
-            "intentKey": format!("turn_interrupted:{}", turn.id),
+            "intentKey": format!("turn_interrupted:{}", turn.progress.id),
         }));
         let existing = state
             .cards
             .iter()
             .find(|card| {
-                card.bot_id == turn.bot_id
+                card.bot_id == turn.progress.bot_id
                     && card.intent_hash == intent_hash
                     && card.status == CardStatus::Pending
             })
@@ -156,10 +151,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         };
         let card_item = if card_created {
             let seq = next_item_seq(&state);
-            let card_id = error_card
-                .as_ref()
-                .map(|card| card.id.clone())
-                .unwrap_or_default();
+            let card_id = &error_card.as_ref().expect("new error card").id;
             let item_payload = serde_json::json!({
                 "kind": "decision_card",
                 "cardId": card_id,
@@ -168,7 +160,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
                 &state,
                 seq,
                 "decision_card",
-                Some(&turn.id),
+                Some(&turn.progress.id),
                 item_payload,
                 now_ms,
             ))
@@ -191,7 +183,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
     if state
         .turns
         .iter()
-        .any(|turn| turn.status == TurnStatus::ParkedDecision)
+        .any(|turn| turn.progress.status == TurnStatus::ParkedDecision)
     {
         let effect = TurnEffect::RecomputeNeedsYou {
             bot_id: state.bot_id.clone(),

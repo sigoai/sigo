@@ -6,7 +6,6 @@ use std::sync::Arc;
 use herdr_client::events::CoreEventType;
 use herdr_client::session::CoreSession;
 use herdr_client::types::{MachineView, Terminal as CoreTerminal};
-use serde_json::Value;
 use sigo_types::BoxFuture;
 use sigo_types::peer::PeerCredentials;
 use tokio::sync::{mpsc, watch};
@@ -49,7 +48,6 @@ pub enum CoreFeedEvent {
         seq: u64,
         event_type: CoreEventType,
         terminal: String,
-        data: Value,
         prefetched: Option<Box<CoreTerminal>>,
     },
     Removed {

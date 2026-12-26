@@ -1,6 +1,7 @@
 //! Structured error types for `herdr-core` transport, handshake, RPC, and stream operations.
 
 use crate::types::CoreErrorKind;
+use sigo_types::id::CoreId;
 use std::time::Duration;
 use thiserror::Error;
 
@@ -68,8 +69,8 @@ impl CoreRpcError {
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 #[error("core identity changed: expected `{expected_core_id}`, got `{actual_core_id}`")]
 pub struct CoreIdentityChangedError {
-    pub expected_core_id: String,
-    pub actual_core_id: String,
+    pub expected_core_id: CoreId,
+    pub actual_core_id: CoreId,
 }
 
 /// Lifecycle/transport failure on a core session or stream.

@@ -139,6 +139,139 @@ fn base_time() -> UnixMs {
 }
 
 #[tokio::test]
+async fn tool_proposals_round_trip_without_changing_stored_bytes() {
+    use serde_json::json;
+    let root = std::env::temp_dir().join(format!("sigo-routine-proposal-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let clock = Arc::new(FakeClock::new(base_time()));
+    let state = open_state(&root, &clock, true).await;
+    let bot: BotId = "bot_test1".parse().unwrap();
+    let create = json!({"name": " Check ", "instructions": "Verify", "trigger": {"kind": "schedule", "cron": "0 9 * * *"}, "enabled": false, "cooldownMs": 0});
+    let create_card = state
+        .propose_create_from_tool(&bot, &create, |_, _| {
+            Box::pin(std::future::ready(Ok("create-card".parse().unwrap())))
+        })
+        .await
+        .unwrap()
+        .1
+        .unwrap();
+    drop(state);
+    let state = open_state(&root, &clock, true).await;
+    state.apply_proposal_by_card_id(&create_card).await.unwrap();
+    let routine = state
+        .list_routines(&ListRoutinesRequest {
+            bot_id: bot.to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .routines
+        .remove(0);
+    assert!(!routine.enabled);
+    assert_eq!(routine.cooldown_ms, 0);
+    let update = json!({"routineId": routine.id, "enabled": true});
+    let card = state
+        .propose_update_from_tool(&update, |_, _| {
+            Box::pin(std::future::ready(Ok("update-card".parse().unwrap())))
+        })
+        .await
+        .unwrap()
+        .1
+        .unwrap();
+    state.apply_proposal_by_card_id(&card).await.unwrap();
+    let delete = json!({"routineId": routine.id});
+    let card = state
+        .propose_delete_from_tool(&delete, |_, _| {
+            Box::pin(std::future::ready(Ok("delete-card".parse().unwrap())))
+        })
+        .await
+        .unwrap()
+        .1
+        .unwrap();
+    state.apply_proposal_by_card_id(&card).await.unwrap();
+    drop(state);
+    let db = rusqlite::Connection::open(root.join("bots.sqlite")).unwrap();
+    let json_for = |card: &str| -> String {
+        db.query_row(
+            "SELECT proposal_json FROM routine_proposals WHERE card_id = ?1",
+            [card],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        json_for("create-card"),
+        r#"{"action":"create","input":{"botId":"bot_test1","cooldownMs":0,"enabled":false,"instructions":"Verify","name":" Check ","trigger":{"cron":"0 9 * * *","kind":"schedule"}}}"#
+    );
+    assert_eq!(
+        json_for("update-card"),
+        format!(
+            r#"{{"action":"update","input":{{"enabled":true,"expectedVersion":{},"routineId":"{}"}}}}"#,
+            routine.version, routine.id
+        )
+    );
+    assert_eq!(
+        json_for("delete-card"),
+        format!(
+            r#"{{"action":"delete","expectedVersion":{},"routineId":"{}"}}"#,
+            routine.version + 1,
+            routine.id
+        )
+    );
+    drop(db);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn invalid_tool_arguments_never_open_a_proposal_card() {
+    use serde_json::json;
+
+    let root = std::env::temp_dir().join(format!("sigo-routine-tool-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let state = open_state(&root, &Arc::new(FakeClock::new(base_time())), true).await;
+    let valid = json!({"name": "Check", "instructions": "Check", "trigger": {"kind": "webhook"}});
+    for (field, value) in [
+        ("enabled", json!(1)),
+        ("botId", json!("untrusted")),
+        ("cooldownMs", json!(-1)),
+        (
+            "trigger",
+            json!({"kind": "condition", "source": {"sourceKind": "git", "typo": 1}}),
+        ),
+        (
+            "trigger",
+            json!({"kind": "webhook", "hmacSecret": "private", "typo": 1}),
+        ),
+        ("trigger", json!({"kind": "schedule", "cron": 12})),
+    ] {
+        let mut args = valid.clone();
+        args[field] = value;
+        let error = state
+            .propose_create_from_tool(&"bot_test1".parse().unwrap(), &args, |_, _| {
+                panic!("unexpected card")
+            })
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(field), "{error}");
+        assert!(!error.to_string().contains("private"));
+    }
+    let update = state
+        .propose_update_from_tool(&json!({"routineId": 42}), |_, _| panic!("unexpected card"))
+        .await
+        .unwrap_err();
+    assert!(update.to_string().contains("routineId"));
+    let delete = state
+        .propose_delete_from_tool(&json!({"routineId": "missing", "extra": true}), |_, _| {
+            panic!("unexpected card")
+        })
+        .await
+        .unwrap_err();
+    assert!(delete.to_string().contains("extra"));
+    drop(state);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     let root = std::env::temp_dir().join(format!("sigo-routines-contract-{}", Uuid::new_v4()));
     let state_dir = root.join("state");
@@ -533,8 +666,8 @@ impl sigo_rpc::WorkbenchCall for Capability {
         &self.context
     }
     fn record_activity(&self) {}
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 

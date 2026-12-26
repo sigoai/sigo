@@ -11,6 +11,7 @@ mod turns;
 mod types;
 
 pub(crate) use helpers::*;
+use sigo_types::id::ModelId;
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;
 
@@ -43,7 +44,7 @@ impl TurnStore {
 
 pub(crate) fn compute_cli_cursor_prefix_hash(
     adapter: &str,
-    model_id: &str,
+    model_id: &ModelId,
     system_prompt: &str,
     messages: &[BrainMessage],
 ) -> String {
@@ -52,7 +53,7 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
     hasher.update(b"sigo-cli-cursor-v1\0");
     hasher.update(adapter.as_bytes());
     hasher.update(b"\0");
-    hasher.update(model_id.trim().as_bytes());
+    hasher.update(model_id.as_str().trim().as_bytes());
     hasher.update(b"\0");
     hasher.update(sha256_hex(system_prompt.as_bytes()).as_bytes());
     hasher.update(b"\0");

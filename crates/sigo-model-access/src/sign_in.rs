@@ -200,7 +200,9 @@ where
                     })) if terminal == watch_address
                         && matches!(
                             event_type,
-                            CoreEventType::Finished | CoreEventType::Removed | CoreEventType::Lost
+                            CoreEventType::Finished { .. }
+                                | CoreEventType::Removed
+                                | CoreEventType::Lost
                         ) =>
                     {
                         break;

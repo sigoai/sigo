@@ -4,6 +4,7 @@ use crate::error::{CoreProtocolError, CoreRpcError};
 use crate::types::{CoreErrorKind, Display};
 use serde::Serialize;
 use serde_json::Value;
+use sigo_types::id::CoreId;
 
 /// Maximum wire message / frame payload length accepted by `herdr-core` (4 MiB).
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
@@ -245,7 +246,7 @@ pub fn encode_facts_payload(display: &Display) -> Result<Vec<u8>, CoreProtocolEr
 /// Handshake identity negotiated via `hello`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HandshakeIdentity {
-    pub id: String,
+    pub id: CoreId,
     pub name: Option<String>,
     pub version: Option<String>,
     pub framed: bool,
@@ -273,9 +274,8 @@ pub fn parse_handshake_result(result: &Value) -> Result<HandshakeIdentity, CoreP
     let id = core
         .get("id")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| CoreProtocolError::new("Unsupported core handshake."))?
-        .to_owned();
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| CoreProtocolError::new("Unsupported core handshake."))?;
     let name = core
         .get("name")
         .and_then(Value::as_str)
@@ -573,7 +573,7 @@ mod tests {
             "extra_top_level": 123
         }))
         .unwrap();
-        assert_eq!(identity.id, "core-abc");
+        assert_eq!(identity.id.as_str(), "core-abc");
         assert_eq!(identity.name.as_deref(), Some("workstation"));
         assert!(identity.framed);
         assert!(identity.size_control);

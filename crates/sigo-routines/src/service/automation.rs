@@ -1,66 +1,51 @@
+mod arguments;
+
+use arguments::{Create, Delete, ModelSlot, Update, validate_fields};
+use sigo_types::id::{BotId, DecisionCardId, RoutineProposalId};
+use sigo_types::tool_args::ToolArgumentError;
+
 use super::{
-    AutomationError, ConditionSource, ConditionTrigger, CreateRoutineRequest,
-    DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS, DeleteRoutineRequest,
-    InsertRoutineProposal, MAX_ROUTINE_COOLDOWN_MS, MAX_ROUTINE_INSTRUCTIONS_CHARS,
-    MAX_ROUTINE_NAME_CHARS, RoutineSummary, RoutineTrigger, RoutineTriggerInput,
-    RoutinesServiceState, ScheduleTrigger, TriggerInputOneof, TriggerOneof, UpdateRoutineRequest,
-    WebhookTriggerInput, codes, format_trigger_summary, short_hex_12, validate_schedule_trigger,
+    AutomationError, CreateRoutineRequest, DEFAULT_ROUTINE_COOLDOWN_MS, DeleteRoutineRequest,
+    InsertRoutineProposal, RoutineSummary, RoutinesServiceState, TriggerOneof,
+    UpdateRoutineRequest, codes, format_trigger_summary, short_hex_12,
 };
 
 impl RoutinesServiceState {
     pub async fn propose_create_from_tool<F>(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         args: &serde_json::Value,
         open_card: F,
-    ) -> Result<(String, Option<String>), AutomationError>
+    ) -> Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>
     where
         F: for<'a> FnOnce(
-            &'a str,
+            &'a RoutineProposalId,
             &'a serde_json::Value,
-        ) -> sigo_types::BoxFuture<'a, Result<String, AutomationError>>,
+        )
+            -> sigo_types::BoxFuture<'a, Result<DecisionCardId, AutomationError>>,
     {
-        let name = args
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.chars().count() <= MAX_ROUTINE_NAME_CHARS)
-            .ok_or_else(|| AutomationError::Invalid("Routine name is required."))?;
-        let instructions = args
-            .get("instructions")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.chars().count() <= MAX_ROUTINE_INSTRUCTIONS_CHARS)
-            .ok_or_else(|| AutomationError::Invalid("Routine instructions are required."))?;
-        let trigger_val = args
-            .get("trigger")
-            .ok_or_else(|| AutomationError::Invalid("Routine trigger is required."))?;
-        let (trigger_kind, trigger_summary, trigger_input) = parse_tool_trigger_input(trigger_val)?;
-        if let Some(TriggerInputOneof::Schedule(ref sched)) = trigger_input.trigger {
-            validate_schedule_trigger(sched)?;
-        }
-        let model_slot = args
-            .get("modelSlot")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| matches!(*s, "routineCheap" | "brain"))
-            .unwrap_or("routineCheap");
-        let cooldown_ms = args
-            .get("cooldownMs")
-            .and_then(serde_json::Value::as_i64)
-            .filter(|&v| (0..=MAX_ROUTINE_COOLDOWN_MS).contains(&v))
-            .unwrap_or(DEFAULT_ROUTINE_COOLDOWN_MS);
-        let enabled = args
-            .get("enabled")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true);
+        let input: Create = ToolArgumentError::decode(args)?;
+        validate_fields(
+            Some(&input.name),
+            Some(&input.instructions),
+            input.cooldown_ms,
+        )?;
+        let name = input.name.trim();
+        let instructions = input.instructions.trim();
+        let (trigger_kind, trigger_summary, _) = input.trigger.into_input()?;
+        let model_slot = input.model_slot.unwrap_or(ModelSlot::RoutineCheap).as_str();
+        let cooldown_ms = input.cooldown_ms.unwrap_or(DEFAULT_ROUTINE_COOLDOWN_MS);
+        let enabled = input.enabled.unwrap_or(true);
 
         let now_ms = self.now_ms();
-        let proposal_id = format!("rprop_{}", short_hex_12());
+        let proposal_id: RoutineProposalId = format!("rprop_{}", short_hex_12())
+            .parse()
+            .map_err(|_| AutomationError::Invalid("Invalid proposal ID."))?;
         let mut stored_input = args.clone();
         if let Some(obj) = stored_input.as_object_mut() {
             obj.insert(
                 "botId".to_owned(),
-                serde_json::Value::String(bot_id.to_owned()),
+                serde_json::Value::String(bot_id.to_string()),
             );
         }
         let proposal_json = serde_json::json!({
@@ -71,8 +56,8 @@ impl RoutinesServiceState {
 
         self.store
             .insert_proposal(InsertRoutineProposal {
-                id: proposal_id.clone(),
-                bot_id: bot_id.to_owned(),
+                id: proposal_id.to_string(),
+                bot_id: bot_id.to_string(),
                 card_id: None,
                 action: "create".to_owned(),
                 target_routine_id: None,
@@ -97,7 +82,7 @@ impl RoutinesServiceState {
         );
         let card_id = open_card(&proposal_id, &payload).await?;
         self.store
-            .attach_proposal_card_id(&proposal_id, &card_id)
+            .attach_proposal_card_id(proposal_id.as_str(), card_id.as_str())
             .await?;
         Ok((proposal_id, Some(card_id)))
     }
@@ -106,45 +91,39 @@ impl RoutinesServiceState {
         &self,
         args: &serde_json::Value,
         open_card: F,
-    ) -> Result<(String, Option<String>), AutomationError>
+    ) -> Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>
     where
         F: for<'a> FnOnce(
-            &'a str,
+            &'a RoutineProposalId,
             &'a serde_json::Value,
-        ) -> sigo_types::BoxFuture<'a, Result<String, AutomationError>>,
+        )
+            -> sigo_types::BoxFuture<'a, Result<DecisionCardId, AutomationError>>,
     {
-        let routine_id = args
-            .get("routineId")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| AutomationError::Invalid("routineId is required."))?;
+        let input: Update = ToolArgumentError::decode(args)?;
+        validate_fields(
+            input.name.as_deref(),
+            input.instructions.as_deref(),
+            input.cooldown_ms,
+        )?;
         let existing = self
             .store
-            .get_routine(routine_id)
+            .get_routine(input.routine_id.as_str())
             .await?
-            .ok_or_else(|| AutomationError::RoutineNotFound(routine_id.to_owned()))?;
-        let expected_version = args
-            .get("expectedVersion")
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-            .filter(|&v| v > 0)
+            .ok_or_else(|| AutomationError::RoutineNotFound(input.routine_id.to_string()))?;
+        let expected_version = input
+            .expected_version
+            .filter(|&version| version > 0)
             .unwrap_or(existing.version);
-        let name = args
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&existing.name);
-        let instructions = args
-            .get("instructions")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&existing.instructions);
-        let (trigger_kind, trigger_summary) = if let Some(tv) = args.get("trigger") {
-            let (kind, summary, input) = parse_tool_trigger_input(tv)?;
-            if let Some(TriggerInputOneof::Schedule(ref sched)) = input.trigger {
-                validate_schedule_trigger(sched)?;
-            }
+        let name = input
+            .name
+            .as_deref()
+            .map_or(existing.name.as_str(), str::trim);
+        let instructions = input
+            .instructions
+            .as_deref()
+            .map_or(existing.instructions.as_str(), str::trim);
+        let (trigger_kind, trigger_summary) = if let Some(trigger) = input.trigger {
+            let (kind, summary, _) = trigger.into_input()?;
             (kind.to_owned(), summary)
         } else {
             let kind = routine_trigger_kind(&existing);
@@ -154,22 +133,16 @@ impl RoutinesServiceState {
                 .map_or_else(|| kind.to_owned(), format_trigger_summary);
             (kind.to_owned(), summary)
         };
-        let model_slot = args
-            .get("modelSlot")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| matches!(*s, "routineCheap" | "brain"))
-            .unwrap_or(&existing.model_slot);
-        let cooldown_ms = args
-            .get("cooldownMs")
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(existing.cooldown_ms);
-        let enabled = args
-            .get("enabled")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(existing.enabled);
+        let model_slot = input
+            .model_slot
+            .map_or(existing.model_slot.as_str(), |slot| slot.as_str());
+        let cooldown_ms = input.cooldown_ms.unwrap_or(existing.cooldown_ms);
+        let enabled = input.enabled.unwrap_or(existing.enabled);
 
         let now_ms = self.now_ms();
-        let proposal_id = format!("rprop_{}", short_hex_12());
+        let proposal_id: RoutineProposalId = format!("rprop_{}", short_hex_12())
+            .parse()
+            .map_err(|_| AutomationError::Invalid("Invalid proposal ID."))?;
         let mut stored_input = args.clone();
         if let Some(obj) = stored_input.as_object_mut() {
             obj.insert(
@@ -185,7 +158,7 @@ impl RoutinesServiceState {
 
         self.store
             .insert_proposal(InsertRoutineProposal {
-                id: proposal_id.clone(),
+                id: proposal_id.to_string(),
                 bot_id: existing.bot_id.clone(),
                 card_id: None,
                 action: "update".to_owned(),
@@ -199,7 +172,7 @@ impl RoutinesServiceState {
         let payload = build_automation_setting_payload(
             &proposal_id,
             "update",
-            Some(&existing.id),
+            Some(&input.routine_id),
             Some(expected_version),
             name,
             &trigger_kind,
@@ -211,7 +184,7 @@ impl RoutinesServiceState {
         );
         let card_id = open_card(&proposal_id, &payload).await?;
         self.store
-            .attach_proposal_card_id(&proposal_id, &card_id)
+            .attach_proposal_card_id(proposal_id.as_str(), card_id.as_str())
             .await?;
         Ok((proposal_id, Some(card_id)))
     }
@@ -220,27 +193,23 @@ impl RoutinesServiceState {
         &self,
         args: &serde_json::Value,
         open_card: F,
-    ) -> Result<(String, Option<String>), AutomationError>
+    ) -> Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>
     where
         F: for<'a> FnOnce(
-            &'a str,
+            &'a RoutineProposalId,
             &'a serde_json::Value,
-        ) -> sigo_types::BoxFuture<'a, Result<String, AutomationError>>,
+        )
+            -> sigo_types::BoxFuture<'a, Result<DecisionCardId, AutomationError>>,
     {
-        let routine_id = args
-            .get("routineId")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| AutomationError::Invalid("routineId is required."))?;
+        let input: Delete = ToolArgumentError::decode(args)?;
         let existing = self
             .store
-            .get_routine(routine_id)
+            .get_routine(input.routine_id.as_str())
             .await?
-            .ok_or_else(|| AutomationError::RoutineNotFound(routine_id.to_owned()))?;
-        let expected_version = args
-            .get("expectedVersion")
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-            .filter(|&v| v > 0)
+            .ok_or_else(|| AutomationError::RoutineNotFound(input.routine_id.to_string()))?;
+        let expected_version = input
+            .expected_version
+            .filter(|&version| version > 0)
             .unwrap_or(existing.version);
         let kind = routine_trigger_kind(&existing);
         let trigger_summary = existing
@@ -249,7 +218,9 @@ impl RoutinesServiceState {
             .map_or_else(|| kind.to_owned(), format_trigger_summary);
 
         let now_ms = self.now_ms();
-        let proposal_id = format!("rprop_{}", short_hex_12());
+        let proposal_id: RoutineProposalId = format!("rprop_{}", short_hex_12())
+            .parse()
+            .map_err(|_| AutomationError::Invalid("Invalid proposal ID."))?;
         let proposal_json = serde_json::json!({
             "action": "delete",
             "routineId": existing.id,
@@ -259,7 +230,7 @@ impl RoutinesServiceState {
 
         self.store
             .insert_proposal(InsertRoutineProposal {
-                id: proposal_id.clone(),
+                id: proposal_id.to_string(),
                 bot_id: existing.bot_id.clone(),
                 card_id: None,
                 action: "delete".to_owned(),
@@ -273,7 +244,7 @@ impl RoutinesServiceState {
         let payload = build_automation_setting_payload(
             &proposal_id,
             "delete",
-            Some(&existing.id),
+            Some(&input.routine_id),
             Some(expected_version),
             &existing.name,
             kind,
@@ -285,15 +256,18 @@ impl RoutinesServiceState {
         );
         let card_id = open_card(&proposal_id, &payload).await?;
         self.store
-            .attach_proposal_card_id(&proposal_id, &card_id)
+            .attach_proposal_card_id(proposal_id.as_str(), card_id.as_str())
             .await?;
         Ok((proposal_id, Some(card_id)))
     }
 
-    pub async fn apply_proposal_by_card_id(&self, card_id: &str) -> Result<(), AutomationError> {
+    pub async fn apply_proposal_by_card_id(
+        &self,
+        card_id: &DecisionCardId,
+    ) -> Result<(), AutomationError> {
         let now_ms = self.now_ms();
 
-        let proposal = self.store.get_proposal_by_card_id(card_id).await?;
+        let proposal = self.store.get_proposal_by_card_id(card_id.as_str()).await?;
         let Some(proposal) = proposal else {
             return Ok(());
         };
@@ -304,18 +278,13 @@ impl RoutinesServiceState {
                 }),
             ));
         }
-        let parsed: serde_json::Value = serde_json::from_str(&proposal.proposal_json)
+        let parsed: StoredProposal = serde_json::from_str(&proposal.proposal_json)
             .map_err(|_| AutomationError::Invalid("Invalid automation proposal."))?;
-        let action = parsed
-            .get("action")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("");
-        match action {
-            "create" => {
-                let input = parsed
-                    .get("input")
-                    .ok_or_else(|| AutomationError::Invalid("Invalid automation proposal."))?;
-                let req = build_create_routine_request_from_json(&proposal.bot_id, input)?;
+        match parsed {
+            StoredProposal::Create { input } => {
+                let req = input
+                    .args
+                    .into_request(input.bot_id.unwrap_or(proposal.bot_id))?;
                 let created = self
                     .create_routine(req)
                     .await
@@ -328,18 +297,15 @@ impl RoutinesServiceState {
                     && let Some(routine) = created.routine
                 {
                     self.register_pending_proposal_url(
-                        card_id.to_owned(),
+                        card_id.to_string(),
                         created.one_time_webhook_url,
                         routine.id,
                     );
                 }
                 Ok(())
             }
-            "update" => {
-                let input = parsed
-                    .get("input")
-                    .ok_or_else(|| AutomationError::Invalid("Invalid automation proposal."))?;
-                let req = build_update_routine_request_from_json(input)?;
+            StoredProposal::Update { input } => {
+                let req = input.into_request()?;
                 match self.update_routine(req).await {
                     Ok(_) => {
                         let _ = self
@@ -362,19 +328,12 @@ impl RoutinesServiceState {
                     Err(trailer) => Err(AutomationError::Rejected(trailer)),
                 }
             }
-            "delete" => {
-                let routine_id = parsed
-                    .get("routineId")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let expected_version = parsed
-                    .get("expectedVersion")
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|v| u32::try_from(v).ok())
-                    .unwrap_or(0);
+            StoredProposal::Delete {
+                routine_id,
+                expected_version,
+            } => {
                 let req = DeleteRoutineRequest {
-                    routine_id,
+                    routine_id: routine_id.into_inner(),
                     has_expected_version: expected_version > 0,
                     expected_version,
                 };
@@ -400,12 +359,11 @@ impl RoutinesServiceState {
                     Err(trailer) => Err(AutomationError::Rejected(trailer)),
                 }
             }
-            _ => Err(AutomationError::Invalid("Invalid automation proposal.")),
         }
     }
 
-    pub async fn reject_proposal_by_card_id(&self, card_id: &str) {
-        if let Ok(Some(proposal)) = self.store.get_proposal_by_card_id(card_id).await
+    pub async fn reject_proposal_by_card_id(&self, card_id: &DecisionCardId) {
+        if let Ok(Some(proposal)) = self.store.get_proposal_by_card_id(card_id.as_str()).await
             && proposal.status == "pending"
         {
             let _ = self
@@ -421,9 +379,9 @@ impl RoutinesServiceState {
     reason = "parameter struct waits for a second use"
 )]
 fn build_automation_setting_payload(
-    proposal_id: &str,
+    proposal_id: &RoutineProposalId,
     action: &str,
-    routine_id: Option<&str>,
+    routine_id: Option<&sigo_types::id::RoutineId>,
     expected_version: Option<u32>,
     name: &str,
     trigger_kind: &str,
@@ -468,7 +426,7 @@ fn build_automation_setting_payload(
     let mut details = serde_json::Map::new();
     details.insert(
         "proposalId".to_owned(),
-        serde_json::Value::String(proposal_id.to_owned()),
+        serde_json::Value::String(proposal_id.to_string()),
     );
     details.insert(
         "action".to_owned(),
@@ -477,7 +435,7 @@ fn build_automation_setting_payload(
     if let Some(rid) = routine_id {
         details.insert(
             "routineId".to_owned(),
-            serde_json::Value::String(rid.to_owned()),
+            serde_json::Value::String(rid.to_string()),
         );
     }
     if let Some(ver) = expected_version {
@@ -521,265 +479,81 @@ fn build_automation_setting_payload(
     })
 }
 
-fn parse_tool_trigger_input(
-    value: &serde_json::Value,
-) -> Result<(&'static str, String, RoutineTriggerInput), AutomationError> {
-    let kind = value
-        .get("kind")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| AutomationError::Invalid("trigger.kind is required."))?;
-    match kind {
-        "schedule" => {
-            let schedule_kind = value
-                .get("scheduleKind")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("cron")
-                .to_owned();
-            let cron = value
-                .get("cron")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let interval_ms = value
-                .get("intervalMs")
-                .and_then(serde_json::Value::as_i64)
-                .unwrap_or(0);
-            let has_interval_ms = value.get("intervalMs").is_some();
-            let timezone = value
-                .get("timezone")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("UTC")
-                .to_owned();
-            let sched = ScheduleTrigger {
-                schedule_kind,
-                cron,
-                interval_ms,
-                has_interval_ms,
-                timezone,
-            };
-            let summary = format_trigger_summary(&RoutineTrigger {
-                trigger: Some(TriggerOneof::Schedule(sched.clone())),
-            });
-            Ok((
-                "schedule",
-                summary,
-                RoutineTriggerInput {
-                    trigger: Some(TriggerInputOneof::Schedule(sched)),
-                },
-            ))
-        }
-        "webhook" => {
-            let hmac_header = value
-                .get("hmacHeader")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let hmac_algorithm = value
-                .get("hmacAlgorithm")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let hmac_secret = value
-                .get("hmacSecret")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let url_origin = value
-                .get("urlOrigin")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let wh = WebhookTriggerInput {
-                hmac_header: hmac_header.clone(),
-                hmac_algorithm,
-                hmac_secret,
-                url_origin,
-            };
-            let summary = if hmac_header.is_empty() {
-                "Inbound webhook".to_owned()
-            } else {
-                format!("Webhook ({hmac_header})")
-            };
-            Ok((
-                "webhook",
-                summary,
-                RoutineTriggerInput {
-                    trigger: Some(TriggerInputOneof::Webhook(wh)),
-                },
-            ))
-        }
-        "condition" => {
-            let src_val = value
-                .get("source")
-                .ok_or_else(|| AutomationError::Invalid("condition trigger source is required."))?;
-            let source_kind = src_val
-                .get("sourceKind")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let source = ConditionSource {
-                source_kind,
-                connection_id: src_val
-                    .get("connectionId")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                tool_name: src_val
-                    .get("toolName")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                args_json: src_val
-                    .get("args")
-                    .map(ToString::to_string)
-                    .unwrap_or_default(),
-                repo_path: src_val
-                    .get("repoPath")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                metric: src_val
-                    .get("metric")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-            };
-            let cond = ConditionTrigger {
-                operator: value
-                    .get("operator")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("gt")
-                    .to_owned(),
-                poll_interval_ms: value
-                    .get("pollIntervalMs")
-                    .and_then(serde_json::Value::as_i64)
-                    .unwrap_or(DEFAULT_CONDITION_POLL_INTERVAL_MS),
-                source: Some(source),
-                threshold: value
-                    .get("threshold")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0),
-                has_threshold: value.get("threshold").is_some(),
-                rearm_threshold: value
-                    .get("rearmThreshold")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0),
-                has_rearm_threshold: value.get("rearmThreshold").is_some(),
-            };
-            let summary = format_trigger_summary(&RoutineTrigger {
-                trigger: Some(TriggerOneof::Condition(cond.clone())),
-            });
-            Ok((
-                "condition",
-                summary,
-                RoutineTriggerInput {
-                    trigger: Some(TriggerInputOneof::Condition(cond)),
-                },
-            ))
-        }
-        other => Err(AutomationError::UnsupportedTrigger(other.to_owned())),
+// On disk, create includes the trusted Bot ID inside input. Delete stores the
+// target and version at the top level. Keep the original wire shapes.
+#[derive(serde::Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum StoredProposal {
+    Create {
+        input: StoredCreate,
+    },
+    Update {
+        input: Update,
+    },
+    Delete {
+        routine_id: sigo_types::id::RoutineId,
+        expected_version: u32,
+    },
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCreate {
+    bot_id: Option<String>,
+    #[serde(flatten)]
+    args: Create,
+}
+
+impl Create {
+    fn into_request(self, bot_id: String) -> Result<CreateRoutineRequest, AutomationError> {
+        Ok(CreateRoutineRequest {
+            bot_id,
+            name: self.name,
+            instructions: self.instructions,
+            trigger: Some(self.trigger.into_input()?.2),
+            model_slot: self
+                .model_slot
+                .unwrap_or(ModelSlot::RoutineCheap)
+                .as_str()
+                .to_owned(),
+            cooldown_ms: self.cooldown_ms.unwrap_or(DEFAULT_ROUTINE_COOLDOWN_MS),
+            has_cooldown_ms: self.cooldown_ms.is_some(),
+            enabled: self.enabled.unwrap_or(true),
+            has_enabled: self.enabled.is_some(),
+        })
     }
 }
 
-fn build_create_routine_request_from_json(
-    bot_id: &str,
-    input: &serde_json::Value,
-) -> Result<CreateRoutineRequest, AutomationError> {
-    let trigger_val = input
-        .get("trigger")
-        .ok_or_else(|| AutomationError::Invalid("Routine trigger is required."))?;
-    let (_, _, trigger_input) = parse_tool_trigger_input(trigger_val)?;
-    let has_cooldown_ms = input.get("cooldownMs").is_some();
-    let has_enabled = input.get("enabled").is_some();
-    Ok(CreateRoutineRequest {
-        bot_id: input
-            .get("botId")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(bot_id)
-            .to_owned(),
-        name: input
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
-        instructions: input
-            .get("instructions")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
-        trigger: Some(trigger_input),
-        model_slot: input
-            .get("modelSlot")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("routineCheap")
-            .to_owned(),
-        cooldown_ms: input
-            .get("cooldownMs")
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(DEFAULT_ROUTINE_COOLDOWN_MS),
-        has_cooldown_ms,
-        enabled: input
-            .get("enabled")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true),
-        has_enabled,
-    })
-}
-
-fn build_update_routine_request_from_json(
-    input: &serde_json::Value,
-) -> Result<UpdateRoutineRequest, AutomationError> {
-    let trigger = match input.get("trigger") {
-        Some(tv) => Some(parse_tool_trigger_input(tv)?.2),
-        None => None,
-    };
-    let expected_version = input
-        .get("expectedVersion")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())
-        .unwrap_or(0);
-    Ok(UpdateRoutineRequest {
-        routine_id: input
-            .get("routineId")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
-        has_expected_version: expected_version > 0,
-        expected_version,
-        has_name: input.get("name").is_some(),
-        name: input
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
-        has_instructions: input.get("instructions").is_some(),
-        instructions: input
-            .get("instructions")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
-        trigger,
-        has_model_slot: input.get("modelSlot").is_some(),
-        model_slot: input
-            .get("modelSlot")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
-        has_cooldown_ms: input.get("cooldownMs").is_some(),
-        cooldown_ms: input
-            .get("cooldownMs")
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(0),
-        has_enabled: input.get("enabled").is_some(),
-        enabled: input
-            .get("enabled")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true),
-        rotate_webhook_token: input
-            .get("rotateWebhookToken")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false),
-    })
+impl Update {
+    fn into_request(self) -> Result<UpdateRoutineRequest, AutomationError> {
+        let expected_version = self.expected_version.unwrap_or_default();
+        Ok(UpdateRoutineRequest {
+            routine_id: self.routine_id.into_inner(),
+            has_expected_version: expected_version > 0,
+            expected_version,
+            has_name: self.name.is_some(),
+            name: self.name.unwrap_or_default(),
+            has_instructions: self.instructions.is_some(),
+            instructions: self.instructions.unwrap_or_default(),
+            trigger: self
+                .trigger
+                .map(|trigger| trigger.into_input().map(|(_, _, input)| input))
+                .transpose()?,
+            has_model_slot: self.model_slot.is_some(),
+            model_slot: self
+                .model_slot
+                .map_or_else(String::new, |slot| slot.as_str().to_owned()),
+            has_cooldown_ms: self.cooldown_ms.is_some(),
+            cooldown_ms: self.cooldown_ms.unwrap_or_default(),
+            has_enabled: self.enabled.is_some(),
+            enabled: self.enabled.unwrap_or(true),
+            rotate_webhook_token: self.rotate_webhook_token.unwrap_or_default(),
+        })
+    }
 }
 
 pub fn routine_trigger_kind(routine: &RoutineSummary) -> &'static str {

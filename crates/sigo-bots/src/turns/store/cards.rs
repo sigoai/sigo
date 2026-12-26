@@ -7,6 +7,7 @@ use super::{
     short_hex_12, truncate_preview, validate_card_answer,
 };
 use rusqlite::{OptionalExtension, params};
+use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, TurnId};
 
 impl TurnStore {
     /// Optimistic CAS settlement of a pending DecisionCard.
@@ -18,9 +19,9 @@ impl TurnStore {
     )]
     pub async fn answer_decision_card(
         &self,
-        environment_id: &str,
-        bot_id: &str,
-        card_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
+        card_id: &DecisionCardId,
         expected_version: u32,
         answer: &Value,
         answered_by: &str,
@@ -63,7 +64,7 @@ impl TurnStore {
                         "UPDATE bot_decision_cards
                      SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
                      WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                        params![now_ms, card_id, current.version],
+                        params![now_ms, card_id.as_str(), current.version],
                     )?;
                     recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
                     let expired = query_card_by_id(&tx, &card_id)?;
@@ -100,7 +101,13 @@ impl TurnStore {
                  SET status = 'answered', version = version + 1, answer_json = ?1,
                      answered_by = ?2, updated_at = ?3, settled_at = ?3
                  WHERE id = ?4 AND status = 'pending' AND version = ?5",
-                    params![answer_json, answered_by, now_ms, card_id, expected_version],
+                    params![
+                        answer_json,
+                        answered_by,
+                        now_ms,
+                        card_id.as_str(),
+                        expected_version
+                    ],
                 )?;
                 if changed != 1 {
                     let latest = query_card_by_id(&tx, &card_id)?;
@@ -129,7 +136,7 @@ impl TurnStore {
                      FROM bot_turns
                      WHERE bot_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2
                      LIMIT 1",
-                        params![bot_id, card_id],
+                        params![bot_id.as_str(), card_id.as_str()],
                         map_turn_row,
                     )
                     .optional()?;
@@ -153,7 +160,7 @@ impl TurnStore {
                                 "UPDATE bot_turns
                              SET status = 'running', parked_card_id = NULL, updated_at = ?1
                              WHERE id = ?2",
-                                params![now_ms, turn.id],
+                                params![now_ms, turn.id.as_str()],
                             )?;
                         } else {
                             let suffix = rejection_note
@@ -174,7 +181,7 @@ impl TurnStore {
                                 "UPDATE bot_tool_idempotency
                              SET status = 'committed', result_json = ?1, updated_at = ?2
                              WHERE bot_id = ?3 AND pi_tool_call_id = ?4",
-                                params![res_json, now_ms, bot_id, call_id],
+                                params![res_json, now_ms, bot_id.as_str(), call_id.as_str()],
                             )?;
                             append_turn_message_tx(
                                 &tx,
@@ -192,7 +199,7 @@ impl TurnStore {
                              SET status = 'running', parked_card_id = NULL, parked_call_id = NULL,
                                  updated_at = ?1
                              WHERE id = ?2",
-                                params![now_ms, turn.id],
+                                params![now_ms, turn.id.as_str()],
                             )?;
                         }
                         let refreshed_turn = query_turn_by_id(&tx, &turn.id)?.unwrap_or(turn);
@@ -217,7 +224,8 @@ impl TurnStore {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                 {
-                    let turn_id = format!("turn_{}", short_hex_12());
+                    let turn_id = TurnId::try_from(format!("turn_{}", short_hex_12()))
+                        .expect("generated turn ID");
                     let title = settled
                         .payload
                         .get("title")
@@ -268,8 +276,8 @@ impl TurnStore {
     /// `assistant_message` items and expiring stale prior turn `Error` cards.
     pub async fn settle_turn_done(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         reply_text: &str,
         activity_entries: &[Value],
         duration_ms: i64,
@@ -332,7 +340,7 @@ impl TurnStore {
                  SET status = 'done', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
                  WHERE id = ?2",
-                    params![finished_at, turn_id],
+                    params![finished_at, turn_id.as_str()],
                 )?;
 
                 // Expire stale pending turn Error cards from earlier turns.
@@ -351,8 +359,8 @@ impl TurnStore {
     /// a `"Stopped"` system notice.
     pub async fn settle_turn_aborted(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         partial_text: &str,
         activity_entries: &[Value],
         duration_ms: i64,
@@ -381,7 +389,7 @@ impl TurnStore {
                      SET status = 'superseded', version = version + 1,
                          stale_reason = 'Turn stopped', updated_at = ?1, settled_at = ?1
                      WHERE id = ?2 AND status = 'pending'",
-                        params![finished_at, card_id],
+                        params![finished_at, card_id.as_str()],
                     )?;
                     if let Some(updated) = query_card_by_id(&tx, &card_id)? {
                         superseded_cards.push(updated);
@@ -451,7 +459,7 @@ impl TurnStore {
                  SET status = 'aborted', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
                  WHERE id = ?2",
-                    params![finished_at, turn_id],
+                    params![finished_at, turn_id.as_str()],
                 )?;
                 recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 let bot = query_bot_by_id(&tx, &bot_id)?
@@ -466,8 +474,8 @@ impl TurnStore {
     /// `Error` DecisionCard (ADR-0057: errors never become assistant messages).
     pub async fn settle_turn_failed(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         activity_entries: &[Value],
         duration_ms: i64,
         error_card_payload: Option<Value>,
@@ -508,7 +516,7 @@ impl TurnStore {
                  SET status = 'failed', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
                  WHERE id = ?2",
-                    params![finished_at, turn_id],
+                    params![finished_at, turn_id.as_str()],
                 )?;
 
                 let mut opened_card = None;

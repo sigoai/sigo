@@ -1,4 +1,4 @@
-use super::helpers::{recompute_counts, upsert_card, upsert_tool_call, upsert_turn};
+use super::helpers::{recompute_counts, update_turn, upsert_card, upsert_tool_call, upsert_turn};
 use super::types::{BotDurableState, TurnEffect};
 
 pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
@@ -12,20 +12,23 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             steered_taint_source,
             steered_at,
         } => {
-            upsert_turn(state, turn.clone());
+            upsert_turn(state, turn);
             state.items.push(item.clone());
             state.turn_messages.push(turn_message.clone());
             if let Some(active_id) = steered_turn_id
-                && let Some(active) = state.turns.iter_mut().find(|t| &t.id == active_id)
+                && let Some(active) = state.turns.iter_mut().find(|t| &t.progress.id == active_id)
             {
-                active.steering_count = active.steering_count.saturating_add(1);
+                active.progress.steering_count = active.progress.steering_count.saturating_add(1);
                 if *steered_tainted {
-                    active.tainted = true;
-                    if active.taint_source.is_none() {
-                        active.taint_source.clone_from(steered_taint_source);
+                    active.progress.tainted = true;
+                    if active.progress.taint_source.is_none() {
+                        active
+                            .progress
+                            .taint_source
+                            .clone_from(steered_taint_source);
                     }
                 }
-                active.updated_at = *steered_at;
+                active.progress.updated_at = *steered_at;
             }
         }
         TurnEffect::ParkTurn {
@@ -43,7 +46,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
                 state.items.push(item.clone());
             }
             upsert_tool_call(state, tool_call.clone());
-            upsert_turn(state, turn.clone());
+            upsert_turn(state, turn);
             recompute_counts(state);
         }
         TurnEffect::RecordToolInFlight { tool_call } => {
@@ -52,14 +55,20 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
         TurnEffect::ExecuteTool { .. } | TurnEffect::ReplayToolResult { .. } => {}
         TurnEffect::CommitToolResult {
             tool_call,
-            turn,
             message,
             tainted_result,
+            now,
             ..
         } => {
             upsert_tool_call(state, tool_call.clone());
-            if *tainted_result {
-                upsert_turn(state, turn.clone());
+            if *tainted_result
+                && let Some(turn) = state
+                    .turns
+                    .iter_mut()
+                    .find(|turn| turn.progress.id == message.turn_id)
+            {
+                turn.progress.tainted = true;
+                turn.progress.updated_at = *now;
             }
             state.turn_messages.push(message.clone());
         }
@@ -76,7 +85,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
         } => {
             upsert_card(state, card.clone());
             if let Some(turn) = parked_turn {
-                upsert_turn(state, turn.clone());
+                update_turn(state, turn);
             }
             if let Some(call) = reject_tool_call {
                 upsert_tool_call(state, call.clone());
@@ -94,7 +103,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
         } => {
             upsert_card(state, card.clone());
             if let Some(turn) = parked_turn {
-                upsert_turn(state, turn.clone());
+                update_turn(state, turn);
             }
             if let Some(call) = expired_tool_call {
                 upsert_tool_call(state, call.clone());
@@ -102,7 +111,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             recompute_counts(state);
         }
         TurnEffect::SetTurnStatus { turn } => {
-            upsert_turn(state, turn.clone());
+            update_turn(state, turn);
         }
         TurnEffect::CommitCompactionCheckpoint {
             record,
@@ -112,7 +121,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
         } => {
             state.compaction_mirror = Some(record.clone());
             if let Some(turn) = active_turn {
-                upsert_turn(state, turn.clone());
+                update_turn(state, turn);
             }
             state
                 .cli_cursors
@@ -128,7 +137,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             expired_cards,
             ..
         } => {
-            upsert_turn(state, turn.clone());
+            update_turn(state, turn);
             state.items.extend(items.iter().cloned());
             for card in expired_cards {
                 upsert_card(state, card.clone());
@@ -141,7 +150,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             superseded_cards,
             ..
         } => {
-            upsert_turn(state, turn.clone());
+            update_turn(state, turn);
             state.items.extend(items.iter().cloned());
             for card in superseded_cards {
                 upsert_card(state, card.clone());
@@ -155,7 +164,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             card_created,
             ..
         } => {
-            upsert_turn(state, turn.clone());
+            update_turn(state, turn);
             state.items.extend(items.iter().cloned());
             if *card_created && let Some(card) = error_card {
                 upsert_card(state, card.clone());
@@ -170,7 +179,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             card_item,
             ..
         } => {
-            upsert_turn(state, turn.clone());
+            update_turn(state, turn);
             for call in uncertain_tool_calls {
                 upsert_tool_call(state, call.clone());
             }

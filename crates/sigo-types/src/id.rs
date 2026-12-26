@@ -259,13 +259,15 @@ pub struct TerminalRef {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum WorkbenchSession {
     Local,
+    /// Forwarded by the Host daemon over the private Runtime socket.
+    Runtime,
     Relay(DeviceId),
 }
 
 impl WorkbenchSession {
     pub fn device_id(&self) -> Option<&DeviceId> {
         match self {
-            Self::Local => None,
+            Self::Local | Self::Runtime => None,
             Self::Relay(device) => Some(device),
         }
     }
@@ -275,6 +277,7 @@ impl fmt::Display for WorkbenchSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Local => f.write_str("local"),
+            Self::Runtime => f.write_str("runtime"),
             Self::Relay(device) => write!(f, "relay:{device}"),
         }
     }

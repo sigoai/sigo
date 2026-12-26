@@ -16,6 +16,8 @@ pub mod sync;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod time;
+#[cfg(feature = "serde")]
+pub mod tool_args;
 pub mod version;
 
 /// Sendable future returned by object-safe async ports (ADR-0103 section 7).
