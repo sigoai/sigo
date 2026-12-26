@@ -19,8 +19,8 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptRequest, BotAvatar,
     BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest, DecideAgentGuardrailRequest,
-    GetBotRequest, ListLocalTasksRequest, LocalTask, LocalTaskState, SendBotMessageRequest,
-    TaskAttemptState, UpdateBotPolicyRequest,
+    GetBotRequest, ListLocalTasksRequest, LocalTask, LocalTaskState, LocalTaskWait,
+    SendBotMessageRequest, StreamBotsRequest, TaskAttemptState, UpdateBotPolicyRequest,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -515,7 +515,11 @@ fn a_guardrail_never_reaches_the_bot() {
         let again = office.client.decide_agent_guardrail(&decide, options());
         again.await.unwrap();
         office.desk.shows(permission("p2", "gh auth login"));
-        let shown = office.request(AgentRequestState::WaitsForOwner).await;
+        let shown = eventually("the sign-in", async || {
+            let asked = office.task().await.agent_requests.pop()?;
+            (asked.command == "gh auth login").then_some(asked)
+        })
+        .await;
         let decline = DecideAgentGuardrailRequest {
             request_id: shown.id,
             approve: false,
@@ -528,6 +532,57 @@ fn a_guardrail_never_reaches_the_bot() {
         assert_eq!(office.desk.typed()[1].1, option("3"));
         office.stop();
     });
+}
+
+#[test]
+fn the_inbox_says_what_the_agent_asks_the_owner() {
+    isolated(
+        the_inbox_says_what_the_agent_asks_the_owner,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            office.sets_autonomy("ask_everything").await;
+            let follow = StreamBotsRequest {
+                include_inbox: true,
+                ..StreamBotsRequest::default()
+            };
+            let stream = office.client.stream_bots(&follow, options()).await;
+            let mut stream = stream.unwrap();
+            // One stream for all of it: every change must reach the clients that already follow.
+            let mut until = async |expected: &[LocalTaskWait]| {
+                let read = async {
+                    loop {
+                        let frame = stream.recv().await.unwrap().unwrap();
+                        let Some(inbox) = frame.inbox.and_then(|inbox| inbox.local_tasks) else {
+                            continue;
+                        };
+                        let waits: Vec<_> = inbox.entries.iter().map(|it| it.waits_for()).collect();
+                        if waits == expected {
+                            return inbox.entries;
+                        }
+                    }
+                };
+                tokio::time::timeout(Duration::from_secs(10), read)
+                    .await
+                    .unwrap_or_else(|_| panic!("the Inbox never had {expected:?}"))
+            };
+            until(&[]).await;
+
+            office.desk.shows(question("q1", "Tabs?", &["Yes", "No"]));
+            let asked = until(&[LocalTaskWait::Question]).await;
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(asked[0].since, shown.asked_at);
+            assert_eq!(asked[0].title, "Fix the login page");
+            office.answer(&shown, &[0]).await;
+            until(&[]).await;
+
+            office.desk.shows(permission("p1", "git push origin main"));
+            until(&[LocalTaskWait::Guardrail]).await;
+            // A person answers in the terminal.
+            office.desk.answered_by("p1", "terminal");
+            until(&[]).await;
+            office.stop();
+        },
+    );
 }
 
 #[test]
