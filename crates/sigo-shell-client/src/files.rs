@@ -41,7 +41,6 @@ pub use self::views::{FileRequest, FileViewId};
 pub use self::written_lines::FileLineRange;
 use crate::error::ShellClientError;
 use crate::ports::{SliceReceiver, SliceSlot};
-use crate::slices::optional_id;
 
 /// The largest image Host serves. It shortens text on its own, whatever this asks for.
 const READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -101,12 +100,12 @@ pub struct FilesRailSlice {
     pub open: bool,
     /// `"files"` | `"changes"`.
     pub active_tab: String,
-    #[serde(default, with = "optional_id")]
+    #[serde(default, with = "crate::slices::optional_id")]
     pub environment_id: Option<EnvironmentId>,
     /// Core of the listed root. A Remote machine shares its Environment and differs by this.
-    #[serde(default, with = "optional_id")]
+    #[serde(default, with = "crate::slices::optional_id")]
     pub core_id: Option<CoreId>,
-    #[serde(default, with = "optional_id")]
+    #[serde(default, with = "crate::slices::optional_id")]
     pub space_id: Option<SpaceId>,
     pub root_handle: String,
     pub root_name: String,
@@ -210,9 +209,9 @@ pub struct FilePeekSlice {
     pub open: bool,
     /// `"rail"` | `"terminal"` | `"chat"` | `"link"` | `"pane"`.
     pub source: String,
-    #[serde(default, with = "optional_id")]
+    #[serde(default, with = "crate::slices::optional_id")]
     pub environment_id: Option<EnvironmentId>,
-    #[serde(default, with = "optional_id")]
+    #[serde(default, with = "crate::slices::optional_id")]
     pub core_id: Option<CoreId>,
     pub root_handle: String,
     pub path: String,
