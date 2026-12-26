@@ -31,10 +31,11 @@ use sha2::{Digest, Sha256};
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex as AsyncMutex, watch};
-use tokio_util::task::TaskTracker;
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 
-use sigo_access::AccessManager;
+use sigo_access::{AccessManager, DeviceSessionWatch};
 
 mod rpc;
 mod tunnel;
@@ -150,9 +151,8 @@ pub(crate) struct PreviewOutcome {
 
 struct IsolatedListenerHandle {
     origin: String,
-    close_tx: watch::Sender<bool>,
+    stop: CancellationToken,
     task: tokio::task::JoinHandle<()>,
-    _tasks: TaskTracker,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -224,34 +224,35 @@ impl LivePreviewBroker {
         let tcp = TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = tcp.local_addr()?.port();
         let origin = format!("http://127.0.0.1:{port}");
-        let (close_tx, mut close_rx) = watch::channel(false);
-
+        let stop = CancellationToken::new();
+        let listener_stop = stop.clone();
         let broker = self.clone();
-        let tasks = TaskTracker::new();
-        let loop_tasks = tasks.clone();
-        let task = tasks.spawn(async move {
+        let task = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
             loop {
                 tokio::select! {
+                    biased;
+                    () = listener_stop.cancelled() => break,
+                    Some(_) = connections.join_next(), if !connections.is_empty() => {}
                     accepted = tcp.accept() => {
                         let Ok((stream, _)) = accepted else {
                             break;
                         };
                         let broker_conn = broker.clone();
-                        loop_tasks.spawn(async move {
+                        connections.spawn(async move {
                             let _ = handle_isolated_connection(stream, port, broker_conn).await;
                         });
                     }
-                    _ = close_rx.wait_for(|&v| v) => break,
                 }
             }
+            connections.shutdown().await;
         });
 
         self.state.lock_unpoisoned().isolated_origin = Some(origin.clone());
         *guard = Some(IsolatedListenerHandle {
             origin: origin.clone(),
-            close_tx,
+            stop,
             task,
-            _tasks: tasks,
         });
         Ok(origin)
     }
@@ -378,15 +379,26 @@ impl LivePreviewBroker {
             let Some(session_id) = PreviewSessionId::parse(session_id) else {
                 return json_error_outcome(401, "preview_auth_required", &[]);
             };
-            let Some(target) = self.authorize(&session_id, cookie).await else {
+            let Some((target, mut watch)) = self.authorize(&session_id, cookie).await else {
                 return json_error_outcome(401, "preview_auth_required", &[]);
             };
             if method != "GET" && method != "HEAD" {
                 return json_error_outcome(405, "method_not_allowed", &[("Allow", "GET, HEAD")]);
             }
             let upstream_target = format!("{upstream_path}{query_with_q}");
-            return proxy_loopback_http(method, &target, &upstream_target, accept, max_body_bytes)
-                .await;
+            let proxy =
+                proxy_loopback_http(method, &target, &upstream_target, accept, max_body_bytes);
+            if let Some(watch) = watch.as_mut() {
+                return tokio::select! {
+                    biased;
+                    () = watch.revoked() => {
+                        self.revoke_device(watch.device_id());
+                        json_error_outcome(401, "preview_auth_required", &[])
+                    }
+                    outcome = proxy => outcome,
+                };
+            }
+            return proxy.await;
         }
 
         json_error_outcome(404, "not_found", &[])
@@ -475,7 +487,7 @@ impl LivePreviewBroker {
         &self,
         session_id: &PreviewSessionId,
         cookie_header: Option<&str>,
-    ) -> Option<ValidatedLoopbackTarget> {
+    ) -> Option<(ValidatedLoopbackTarget, Option<DeviceSessionWatch>)> {
         let now = self.clock.now().0;
         let session = {
             let mut st = self.state.lock_unpoisoned();
@@ -486,9 +498,17 @@ impl LivePreviewBroker {
             self.state.lock_unpoisoned().sessions.remove(session_id);
             return None;
         }
-        if !self.owner_is_trusted(session.device_id.as_ref()).await {
-            return None;
-        }
+        let watch = match (&session.device_id, &self.access) {
+            (Some(device), Some(access)) => {
+                let watch = access.watch_device_async(device).await.ok()?;
+                if watch.is_revoked() {
+                    self.revoke_device(device);
+                    return None;
+                }
+                Some(watch)
+            }
+            _ => None,
+        };
 
         let cookie_name = format!("sigo_preview_{}", session_id.0);
         let cookie_val = read_cookie(cookie_header?, &cookie_name)?;
@@ -496,7 +516,7 @@ impl LivePreviewBroker {
         if !constant_time_eq(&candidate_digest, &session.secret_digest) {
             return None;
         }
-        Some(session.target)
+        Some((session.target, watch))
     }
 
     /// Cleanly tears down the isolated preview listener (if running) and clears all grants/sessions.
@@ -509,8 +529,8 @@ impl LivePreviewBroker {
         }
         let handle = self.listener.lock().await.take();
         if let Some(h) = handle {
-            let _ = h.close_tx.send(true);
-            let _ = tokio::time::timeout(Duration::from_secs(2), h.task).await;
+            h.stop.cancel();
+            let _ = h.task.await;
         }
     }
 }
@@ -1306,6 +1326,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn closing_the_broker_drains_an_incomplete_http_request() {
+        let broker = LivePreviewBroker::new();
+        let origin = broker.start_isolated_server().await.unwrap();
+        let mut client = TcpStream::connect(origin.trim_start_matches("http://"))
+            .await
+            .unwrap();
+        client
+            .write_all(b"GET /preview/redeem HTTP/1.1\r\n")
+            .await
+            .unwrap();
+        // A completed request on the same listener confirms acceptance of the first socket.
+        let mut probe = TcpStream::connect(origin.trim_start_matches("http://"))
+            .await
+            .unwrap();
+        probe
+            .write_all(b"GET / HTTP/1.1\r\nHost: invalid\r\n\r\n")
+            .await
+            .unwrap();
+        let mut reply = Vec::new();
+        probe.read_to_end(&mut reply).await.unwrap();
+        assert!(reply.starts_with(b"HTTP/1.1 403"));
+        broker.close().await;
+        let mut byte = [0; 1];
+        let result = tokio::time::timeout(Duration::from_secs(1), client.read(&mut byte))
+            .await
+            .expect("the broker must release the connection before its HTTP deadline");
+        assert!(matches!(result, Ok(0) | Err(_)));
+    }
+
+    #[tokio::test]
     async fn isolated_loopback_listener_enforces_host_and_clean_teardown() {
         let upstream_resp =
             b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nOK".to_vec();
@@ -1460,6 +1510,39 @@ mod tests {
         assert_eq!(broker.renew(&phone.id, Some(&phone_id)).await, None);
         assert_eq!(page_status(&broker, &local).await, 200);
         upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn revoking_a_device_closes_its_inflight_upstream_request() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let target = format!("http://{}/", listener.local_addr().unwrap());
+        let state_dir = std::env::temp_dir().join(format!(
+            "sigo-preview-active-{}-{}",
+            std::process::id(),
+            random_hex(4).unwrap()
+        ));
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let access = crate::access_ports::daemon_access(&state_dir);
+        let phone_id = DeviceId::from_static(PHONE);
+        crate::test_support::trust_device(&state_dir, &access, &phone_id).await;
+        let broker = LivePreviewBroker::with_access(access.clone());
+        let phone = open_session(&broker, &target, Some(&phone_id)).await;
+        let relay = broker.clone();
+        let request = tokio::spawn(async move { page_status(&relay, &phone).await });
+        let (mut upstream, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 1024];
+        assert!(upstream.read(&mut buf).await.unwrap() > 0);
+        access.revoke_device(&phone_id).unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), request)
+                .await
+                .unwrap()
+                .unwrap(),
+            401
+        );
+        assert_eq!(upstream.read(&mut buf).await.unwrap(), 0);
+        assert!(!broker.has_active_sessions());
+        let _ = std::fs::remove_dir_all(&state_dir);
     }
 
     #[tokio::test]
