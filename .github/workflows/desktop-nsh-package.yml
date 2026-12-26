@@ -343,6 +343,9 @@ jobs:
         with:
           playwright-cache: "false"
       - uses: ./.github/actions/setup-herdr-core
+      # Playwright imports workspace packages through their built entry points.
+      - name: Build the workspace packages that the gate imports
+        run: pnpm exec turbo run build --filter=@sigo/server... --filter=@sigo/relay-worker... --filter=@sigo/web...
       - name: Download the signed candidate
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

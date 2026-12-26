@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:2d5a5a5279f8abc7`
+- Source hash: `sha256:927b15e8439e8d6c`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844

@@ -9,7 +9,7 @@ date: 2026-12-10
 
 > Partly superseded by [ADR-0086](../../adr/0086-chat-view-over-the-agents-own-program.md) (2026-12-17): the Chat bridge is removed, so no agent reports settings or commands through ACP. Settings follow [0114](./0114-chat-agent-settings-and-text-size.md); the `/` menu and the phone command picker still apply to the commands each adapter knows.
 
-> "Commands" partly superseded by [0203](./0203-chat-commands-and-skills-from-the-agent.md) (2026-12-24): the phone shows every row and scrolls, not six at a time, and a tap puts a skill into the draft.
+> "Commands" partly superseded by [0204](./0204-chat-commands-and-skills-from-the-agent.md) (2026-12-24): the phone shows every row and scrolls, not six at a time, and a tap puts a skill into the draft.
 
 ## Background
 

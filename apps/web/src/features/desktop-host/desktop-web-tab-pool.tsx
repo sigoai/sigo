@@ -1,10 +1,12 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
+import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import { DesktopBotSurface, DesktopNewBotSurface } from "./desktop-environment-views.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
@@ -22,13 +24,36 @@ interface DesktopHostSurfaceProps {
   readonly initialRoute: string;
 }
 
+/**
+ * The one card of a page that does not draw its own (rules M1 and M2). A peek is inside a card of
+ * the native window; it is the same element, so a peek that becomes a page keeps what is in it.
+ */
+function DesktopPageCard({
+  peek = false,
+  children,
+}: {
+  readonly peek?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      data-slot={peek ? "desktop-explainer-peek" : "desktop-page-card"}
+      className={cn("absolute flex flex-col text-fg", peek && "inset-0")}
+    >
+      {children}
+    </div>
+  );
+}
+
 function DesktopWebTabContent({
+  desktopHost,
   tab,
   active,
   onReplaceRoute,
   service,
   accountName,
 }: {
+  readonly desktopHost: DesktopHost;
   readonly tab: MountedWebTab;
   readonly active: boolean;
   readonly onReplaceRoute: (route: string) => void;
@@ -36,6 +61,8 @@ function DesktopWebTabContent({
   readonly accountName: string;
 }) {
   const target = parseDesktopWebRoute(tab.route);
+  // One for the life of the tab: a Bot page given another one says goodbye to the first.
+  const [panelHost] = useState(() => createDesktopBotPanelHost(desktopHost, tab.tabId));
 
   if (target.kind === "bot") {
     return (
@@ -43,6 +70,7 @@ function DesktopWebTabContent({
         service={service}
         botId={target.botId}
         environmentId={target.environmentId}
+        panelHost={panelHost}
       />
     );
   }
@@ -61,32 +89,37 @@ function DesktopWebTabContent({
 
   if (target.kind === "explainers") {
     return (
-      <div
-        data-slot={tab.peek ? "desktop-explainer-peek" : "desktop-explainer-tab"}
-        className="absolute inset-0 flex flex-col text-fg"
-      >
+      <DesktopPageCard peek={tab.peek}>
         <ExplainersView requested={target.requested} followUpId={target.followUpId} standalone />
-      </div>
+      </DesktopPageCard>
     );
   }
 
   if (target.kind === "workspaces") {
     return (
-      <main className="absolute inset-0 m-0 flex h-dvh max-w-none flex-col p-0">
-        <WorkspacesView
-          requested={target.requested}
-          settings={target.settings}
-          resource={target.resource}
-          tab={target.tab}
-          sharedExplainer={target.sharedExplainer}
-          taskLabel={target.taskLabel}
-          taskStatus={target.taskStatus}
-        />
-      </main>
+      <DesktopPageCard>
+        <main className="m-0 flex min-h-0 w-full max-w-none flex-1 flex-col p-0">
+          <WorkspacesView
+            requested={target.requested}
+            settings={target.settings}
+            resource={target.resource}
+            tab={target.tab}
+            sharedExplainer={target.sharedExplainer}
+            taskLabel={target.taskLabel}
+            taskStatus={target.taskStatus}
+          />
+        </main>
+      </DesktopPageCard>
     );
   }
 
-  return <MyComputersPage service={service} name={accountName} />;
+  return (
+    <DesktopPageCard>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <MyComputersPage service={service} name={accountName} />
+      </div>
+    </DesktopPageCard>
+  );
 }
 
 /**
@@ -216,6 +249,7 @@ export function DesktopHostSurface({
               }
             >
               <DesktopWebTabContent
+                desktopHost={desktopHost}
                 tab={tab}
                 active={active}
                 onReplaceRoute={(route) => replaceTabRoute(tab, route)}

@@ -301,6 +301,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     activeTitle: "Workspaces",
     mountedTabs: 1,
     openTabs: [],
+    rightPanel: { kind: "none" },
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",

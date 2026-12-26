@@ -161,10 +161,8 @@ export function MyComputersPage({ service, name }: { service: URL; name: string 
   });
   return (
     <div
-      className={cn(
-        "bg-surface-ground font-sans text-body text-fg antialiased",
-        desktopHost ? "min-h-dvh" : "min-h-full",
-      )}
+      data-slot="my-computers"
+      className="min-h-full bg-surface-ground font-sans text-body text-fg antialiased"
     >
       <main data-layout="environments" className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end gap-4">

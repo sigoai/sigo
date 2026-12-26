@@ -10,6 +10,7 @@ import type {
 import type { useNavigate } from "@tanstack/react-router";
 
 import { toast } from "../../ui/index.ts";
+import { forgetBotWork } from "./bot-drafts.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import type { useBotConversation } from "./bots-api.ts";
 
@@ -66,7 +67,7 @@ export interface BotChatHandlers {
  * document saves, pause/resume, and delete.
  */
 export function useBotChatHandlers({
-  environmentId: _environmentId,
+  environmentId,
   bot,
   isPaused,
   activeTurn,
@@ -233,6 +234,7 @@ export function useBotChatHandlers({
     conversation.deleteBot.mutate(undefined, {
       onSuccess() {
         setComposerDraft("");
+        if (bot) forgetBotWork({ environmentId, botId: bot.id });
         toast.success(`Deleted ${bot?.name ?? "Bot"}`);
         void navigate({ to: "/" });
       },

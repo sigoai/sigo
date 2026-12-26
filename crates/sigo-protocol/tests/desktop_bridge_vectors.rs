@@ -37,7 +37,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let web_cases = vectors["webToNative"]
         .as_array()
         .expect("webToNative array");
-    assert_eq!(web_cases.len(), 22);
+    assert_eq!(web_cases.len(), 24);
     for case in web_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -163,6 +163,13 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     assert_eq!(req.route, expected["route"].as_str().unwrap());
                     assert_eq!(req.title, expected["title"].as_str().unwrap());
                     assert_eq!(req.peek, expected["peek"].as_bool().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "reportRightPanel" => match &decoded.payload {
+                Some(web_to_native::Payload::ReportRightPanel(req)) => {
+                    assert_eq!(req.tab_id, expected["tabId"].as_str().unwrap());
+                    assert_eq!(i64::from(req.state), expected["state"].as_i64().unwrap());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
@@ -323,7 +330,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let native_cases = vectors["nativeToWeb"]
         .as_array()
         .expect("nativeToWeb array");
-    assert_eq!(native_cases.len(), 18);
+    assert_eq!(native_cases.len(), 19);
     for case in native_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -485,6 +492,12 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                         state.generation,
                         expected["generation"].as_u64().unwrap()
                     );
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "toggleRightPanel" => match &decoded.payload {
+                Some(native_to_web::Payload::ToggleRightPanel(toggle)) => {
+                    assert_eq!(toggle.tab_id, expected["tabId"].as_str().unwrap());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },

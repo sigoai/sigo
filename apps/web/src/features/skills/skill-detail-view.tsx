@@ -14,7 +14,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  cn,
   toast,
 } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -23,7 +22,7 @@ import {
   BotHomeCardBar,
   BotHomeCardBody,
 } from "../bots/bot-home-card.tsx";
-import { BOT_SETTINGS_TEXT_ACTION_CLASS } from "../bots/bot-settings-section.tsx";
+import { BOT_SETTINGS_PILL_ACTION_CLASS } from "../bots/bot-settings-section.tsx";
 import { SkillDetailSurface, type SkillDraft } from "./skill-detail-surface.tsx";
 import { useBotSkills, useSkillDetail } from "./skills-api.ts";
 
@@ -40,7 +39,7 @@ function downloadSkillMarkdown(slug: string, markdown: string) {
   }
 }
 
-/** "Revoke /slug?" (decision 0142): names what happens to forks, lists the affected skills, and is destructive. */
+/** Removes a skill that was added from a file: names what happens to copies, lists the affected skills, and is destructive. */
 function SkillRevokeDialog({
   preview,
   botName,
@@ -63,10 +62,10 @@ function SkillRevokeDialog({
     >
       <AlertDialogContent data-slot="cascade-revocation-dialog">
         <AlertDialogHeader>
-          <AlertDialogTitle>Revoke /{preview?.rootSlug}?</AlertDialogTitle>
+          <AlertDialogTitle>Remove /{preview?.rootSlug}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {botName} stops using it. Skills forked from it go back to their last trusted version or
-            turn off. This can&apos;t be undone.
+            {botName} stops using it. Copies of it go back to their last trusted version or turn
+            off. This can&apos;t be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {preview && (
@@ -96,7 +95,7 @@ function SkillRevokeDialog({
             data-slot="confirm-cascade-revoke-button"
             onClick={onConfirm}
           >
-            Revoke
+            Remove
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -105,8 +104,8 @@ function SkillRevokeDialog({
 }
 
 /**
- * Skill detail sub-view of Bot home's card: loads the skill and wires Save, Restore, Fork to edit,
- * Export SKILL.md and Revoke… to the skills API. A fork opens as its own detail.
+ * One skill, a page over Materials: loads it and wires what can be done with it to the skills API. A
+ * copy opens as its own page.
  */
 export function SkillDetailView({
   environmentId,
@@ -133,18 +132,18 @@ export function SkillDetailView({
   if (!detail) {
     return (
       <>
-        <BotHomeCardBar backLabel="Back to Materials" onBack={onBack}>
-          <h2 className={cn(BOT_HOME_BAR_TITLE_CLASS, "font-mono font-medium")}>/{slug}</h2>
+        <BotHomeCardBar onBack={onBack}>
+          <h2 className={BOT_HOME_BAR_TITLE_CLASS}>/{slug}</h2>
         </BotHomeCardBar>
-        <BotHomeCardBody className="items-start gap-1">
-          <p className="m-0 px-1 text-label text-fg-subtle">
+        <BotHomeCardBody className="items-start gap-1 pr-2 pl-4">
+          <p className="m-0 text-body text-fg-subtle">
             {detailQuery.isError ? "Could not load this skill." : "Loading…"}
           </p>
           {detailQuery.isError && (
             <button
               type="button"
               onClick={() => void detailQuery.refetch()}
-              className={cn(BOT_SETTINGS_TEXT_ACTION_CLASS, "mr-0")}
+              className={BOT_SETTINGS_PILL_ACTION_CLASS}
             >
               Try again
             </button>
@@ -205,11 +204,11 @@ export function SkillDetailView({
       { officialSlug: skill.slug },
       {
         onSuccess(res) {
-          toast.success(`Forked /${res.skill.slug}`);
+          toast.success(`Made your own copy, /${res.skill.slug}`);
           onOpenSkill(res.skill.slug);
         },
         onError() {
-          toast.error("Could not fork this Official skill.");
+          toast.error("Could not make a copy of this skill.");
         },
       },
     );
@@ -238,7 +237,7 @@ export function SkillDetailView({
           setRevocationPreview(res.preview);
         },
         onError() {
-          toast.error("Could not check which skills a revoke affects.");
+          toast.error("Could not check which copies this changes. Try again.");
         },
       },
     );
@@ -252,11 +251,11 @@ export function SkillDetailView({
         onSuccess(res) {
           setRevocationPreview(null);
           const count = res.result.affectedSkills.length;
-          toast.success(`Revoked ${count} ${count === 1 ? "skill" : "skills"}`);
+          toast.success(`Removed ${count} ${count === 1 ? "skill" : "skills"}`);
           onBack();
         },
         onError() {
-          toast.error("Could not revoke this skill.");
+          toast.error("Could not remove this skill.");
         },
       },
     );
@@ -266,6 +265,7 @@ export function SkillDetailView({
     <>
       <SkillDetailSurface
         key={`${detail.id}:${detail.activeVersionNumber}`}
+        bot={{ environmentId, botId }}
         detail={detail}
         botName={botName}
         now={now}

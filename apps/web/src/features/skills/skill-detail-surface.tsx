@@ -3,12 +3,11 @@ import {
   type SkillDetail,
   type SkillVersionRecord,
 } from "@sigo/skills/contract";
-import { Ellipsis, ShieldAlert } from "lucide-react";
-import { useId, useState } from "react";
+import { Ellipsis } from "lucide-react";
+import { useId } from "react";
 
 import {
   Button,
-  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -17,16 +16,23 @@ import {
   Textarea,
 } from "../../ui/index.ts";
 import {
-  BOT_HOME_BAR_ACTION_CLASS,
+  createBotDrafts,
+  useStoredBotDraft,
+  writeBotDraft,
+  type BotReference,
+} from "../bots/bot-drafts.ts";
+import {
   BOT_HOME_BAR_TITLE_CLASS,
   BotHomeCardBar,
   BotHomeCardBody,
+  BotHomeUnsavedMarker,
+  BOT_HOME_FORM_ACTIONS_CLASS,
 } from "../bots/bot-home-card.tsx";
 import { skillNeedsReview } from "./bot-skill-rows.tsx";
 import {
   SkillReferenceFiles,
   skillImportSource,
-  skillMetaLine,
+  skillOrigin,
   SkillVersions,
 } from "./skill-detail-sections.tsx";
 import {
@@ -42,15 +48,17 @@ export interface SkillDraft {
   readonly body: string;
 }
 
+/** What was written on a skill and not saved, and the version it was written on. */
+const drafts = createBotDrafts<SkillDraft & { readonly version: number }>();
+
 /**
- * Skill detail, a sub-view of Bot home's card (DeskBotMaterials `view=skill|skillOfficial|
- * skillUntrusted`): the card bar holds Back, `/slug`, the primary action and `⋯`; then the source
- * and version line, the untrusted banner, the form (Name, Description, Instructions), Reference
- * files and Versions. Official and Repository skills are read-only; Official leads with Fork to
- * edit. An untrusted skill's Description starts empty: the file's own description never reaches
- * the Skill catalog until you write one.
+ * One skill, a page over Materials (DeskBotMaterials `view=skill|skillOfficial|skillUntrusted`): what
+ * it is for, its steps, its files and versions. Skills from Sigo and from a repository are only
+ * read; one from Sigo can be copied. A skill added from a file is read before the Bot uses it: its
+ * description starts empty, because the file's own words never reach the Bot until you write yours.
  */
 export function SkillDetailSurface({
+  bot,
   detail,
   botName,
   now,
@@ -63,6 +71,7 @@ export function SkillDetailSurface({
   onRequestRevoke,
   onRestore,
 }: {
+  readonly bot: BotReference;
   readonly detail: SkillDetail;
   readonly botName: string;
   readonly now: number;
@@ -80,9 +89,20 @@ export function SkillDetailSurface({
   const needsReview = skillNeedsReview(detail);
   const official = detail.sourceKind === "official";
   const body = parseSkillMarkdown(detail.skillMarkdown).body;
-  const [name, setName] = useState(detail.name);
-  const [description, setDescription] = useState(needsReview ? "" : detail.description);
-  const [bodyDraft, setBodyDraft] = useState(body);
+  const version = detail.activeVersionNumber;
+  const stored = useStoredBotDraft(drafts, bot, detail.id);
+  // A newer version, such as the one that saving makes, starts again from its own words.
+  const draft: SkillDraft =
+    stored?.version === version
+      ? stored
+      : { name: detail.name, description: needsReview ? "" : detail.description, body };
+  const { name, description, body: bodyDraft } = draft;
+  const change = (part: Partial<SkillDraft>) =>
+    writeBotDraft(drafts, bot, detail.id, { ...draft, ...part, version });
+  const leave = () => {
+    writeBotDraft(drafts, bot, detail.id, undefined);
+    onBack();
+  };
 
   const dirty =
     !detail.readOnly &&
@@ -90,8 +110,10 @@ export function SkillDetailSurface({
       description !== (needsReview ? "" : detail.description) ||
       bodyDraft !== body);
   const canSave = dirty && !busy && name.trim() !== "" && description.trim() !== "";
-  const slugTitle = `/${detail.slug}`;
   const source = skillImportSource(detail.taintSource);
+  const origin = needsReview ? undefined : skillOrigin(detail);
+  const save = () =>
+    onSave({ name: name.trim(), description: description.trim(), body: bodyDraft });
 
   return (
     <div
@@ -99,49 +121,34 @@ export function SkillDetailSurface({
       data-skill-slug={detail.slug}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <BotHomeCardBar
-        backLabel="Back to Materials"
-        onBack={onBack}
-        dirty={dirty}
-        discardSubject={slugTitle}
-      >
-        <h2 className={cn(BOT_HOME_BAR_TITLE_CLASS, "font-mono font-medium")}>
-          <span className="truncate">{slugTitle}</span>
+      <BotHomeCardBar onBack={leave} discard={dirty ? detail.name : undefined}>
+        <h2 className={BOT_HOME_BAR_TITLE_CLASS} title={`/${detail.slug}`}>
+          <span className="truncate">{detail.name}</span>
+          {dirty && (
+            <>
+              {" "}
+              <BotHomeUnsavedMarker />
+            </>
+          )}
         </h2>
-        {official ? (
+        {dirty && !needsReview && (
           <Button
             type="button"
             size="small"
             variant="primary"
-            disabled={busy}
-            data-slot="fork-official-skill-button"
-            onClick={onFork}
-            className={BOT_HOME_BAR_ACTION_CLASS}
+            disabled={!canSave}
+            data-slot="save-skill-button"
+            onClick={save}
           >
-            Fork to edit
+            {saving ? "Saving…" : "Save"}
           </Button>
-        ) : (
-          !detail.readOnly && (
-            <Button
-              type="button"
-              size="small"
-              variant="primary"
-              disabled={!canSave}
-              data-slot="save-skill-button"
-              onClick={() =>
-                onSave({ name: name.trim(), description: description.trim(), body: bodyDraft })
-              }
-              className={BOT_HOME_BAR_ACTION_CLASS}
-            >
-              {saving ? "Saving…" : "Save"}
-            </Button>
-          )
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              aria-label={`More actions for ${slugTitle}`}
+              aria-label={`More for ${detail.name}`}
+              title={`More for ${detail.name}`}
               className="right-rail-icon-btn"
             >
               <Ellipsis aria-hidden="true" className="size-4" />
@@ -151,67 +158,47 @@ export function SkillDetailSurface({
             <DropdownMenuItem data-slot="export-skill-button" disabled={busy} onSelect={onExport}>
               Export SKILL.md
             </DropdownMenuItem>
-            {official && (
-              <DropdownMenuItem disabled={busy} onSelect={onFork}>
-                Fork to edit
-              </DropdownMenuItem>
-            )}
-            {detail.tainted && !detail.readOnly && (
+            {detail.tainted && !detail.readOnly && !needsReview && (
               <DropdownMenuItem
                 data-slot="cascade-revoke-button"
                 variant="destructive"
                 disabled={busy}
                 onSelect={onRequestRevoke}
               >
-                Revoke…
+                Remove…
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
       </BotHomeCardBar>
 
-      <BotHomeCardBody className="gap-4 pt-0">
-        <div className="flex flex-col px-1 pt-0.5 text-label text-fg-subtle">
-          <span>{skillMetaLine(detail, botName, now)}</span>
-          {official && <span>Updates with Sigo. Fork to edit your own copy.</span>}
-        </div>
-
+      <BotHomeCardBody className="gap-4.5 pt-1 pr-2 pl-4">
+        {origin !== undefined && <p className="m-0 text-body text-fg-subtle">{origin}</p>}
         {needsReview && (
           <div
             role="note"
             data-slot="skill-taint-banner"
-            className="flex items-start gap-2 rounded-card bg-status-attention-dim px-3 py-2.5 text-label text-fg"
+            className="rounded-card bg-fill-faint px-3.5 py-3 text-body"
           >
-            <ShieldAlert
-              aria-hidden="true"
-              className="mt-px size-3.5 flex-none text-status-attention"
-            />
-            <span>
-              {source !== undefined && (
-                <>
-                  Imported from <span className="font-medium">{source}</span>.{" "}
-                </>
-              )}
-              {botName} won&apos;t list it until you write its description.
-            </span>
+            <p className="m-0 font-semibold text-fg">Read this before {botName} uses it</p>
+            <p className="m-0 mt-0.5 text-fg-muted">
+              You added it from {source ?? "a file"}. A skill can make {botName} run commands.
+            </p>
           </div>
         )}
 
         {detail.readOnly ? (
           <>
-            <SkillFormField label="Name">
-              <span className="px-1 text-body text-fg">{detail.name}</span>
+            <SkillFormField label="What it does">
+              <span className="text-body text-fg">{detail.description}</span>
             </SkillFormField>
-            <SkillFormField label="Description">
-              <span className="px-1 text-body text-fg">{detail.description}</span>
-            </SkillFormField>
-            <SkillFormField label="Instructions">
-              <pre
+            <SkillFormField label="Steps">
+              <div
                 data-slot="skill-readonly-preview"
-                className="m-0 rounded-card bg-fill-faint px-3 py-2.25 font-mono text-body-sm wrap-anywhere whitespace-pre-wrap text-fg"
+                className="text-body wrap-anywhere whitespace-pre-wrap text-fg"
               >
                 {body}
-              </pre>
+              </div>
             </SkillFormField>
           </>
         ) : (
@@ -222,37 +209,35 @@ export function SkillDetailSurface({
                 size="sm"
                 data-slot="skill-name-input"
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => change({ name: event.target.value })}
                 className={skillInputClass()}
               />
             </SkillFormField>
             <SkillFormField
-              label="Description"
+              label="What it does, and when to use it"
               htmlFor={`${ids}-description`}
-              helper={`${needsReview ? "Write it in your own words." : "Shown in the / menu."} ${botName} reads it to decide when to run this skill.`}
+              helper={
+                needsReview
+                  ? `Write it in your own words. ${botName} reads this to decide when to use it.`
+                  : `${botName} reads this to decide when to use it.`
+              }
             >
               <Textarea
                 id={`${ids}-description`}
                 data-slot="skill-description-input"
                 aria-describedby={fieldMessageId(`${ids}-description`)}
-                placeholder="What it does and when to use it"
                 value={description}
-                onChange={(event) => setDescription(event.target.value)}
+                onChange={(event) => change({ description: event.target.value })}
                 className={skillTextareaClass()}
               />
             </SkillFormField>
-            <SkillFormField
-              label="Instructions"
-              htmlFor={`${ids}-body`}
-              helper="SKILL.md body, loaded only when the skill runs."
-            >
+            <SkillFormField label="Steps" htmlFor={`${ids}-body`}>
               <Textarea
                 id={`${ids}-body`}
                 data-slot="skill-body-editor"
-                aria-describedby={fieldMessageId(`${ids}-body`)}
                 value={bodyDraft}
-                onChange={(event) => setBodyDraft(event.target.value)}
-                className={skillTextareaClass(true)}
+                onChange={(event) => change({ body: event.target.value })}
+                className={skillTextareaClass()}
               />
             </SkillFormField>
           </>
@@ -267,6 +252,42 @@ export function SkillDetailSurface({
             restoreDisabled={busy}
             onRestore={onRestore}
           />
+        )}
+
+        {official && (
+          <div className={BOT_HOME_FORM_ACTIONS_CLASS}>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={busy}
+              data-slot="fork-official-skill-button"
+              onClick={onFork}
+            >
+              Make my own copy
+            </Button>
+          </div>
+        )}
+        {needsReview && !detail.readOnly && (
+          <div className={BOT_HOME_FORM_ACTIONS_CLASS}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              data-slot="cascade-revoke-button"
+              onClick={onRequestRevoke}
+            >
+              Remove
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!canSave}
+              data-slot="save-skill-button"
+              onClick={save}
+            >
+              {saving ? "Saving…" : `Let ${botName} use it`}
+            </Button>
+          </div>
         )}
       </BotHomeCardBody>
     </div>

@@ -1,0 +1,338 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { z } from "zod";
+
+import { BotsService } from "../../packages/daemon-protocol/src/index.ts";
+import { installApiProbe } from "./api-probe.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
+import { startCore } from "./core-fixture.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
+
+// The Bot page lays out the conversation and Bot home by itself (decision 0203): what is measured here is the space that
+// the conversation really gets, the keyboard, and what is kept.
+
+const RIGHT_PANEL_SHORTCUT = process.platform === "darwin" ? "Meta+Alt+b" : "Control+Alt+b";
+/** The sidebar takes 264px of a wide window. */
+const SIDEBAR = 264;
+
+const botPage = (page: Page) => page.locator('[data-slot="bot-page"]');
+const conversation = (page: Page) => page.locator('[data-slot="bot-session-card"]');
+const home = (page: Page) => page.locator('[data-slot="bot-home"]');
+const homeButton = (page: Page) => page.locator('[data-slot="bot-home-toggle"]');
+const edge = (page: Page) => page.getByRole("separator", { name: "Resize Bot home" });
+const botRow = (page: Page, botId: string) =>
+  page
+    .getByRole("complementary", { name: "Sidebar" })
+    .locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
+
+async function box(locator: Locator) {
+  const { left, top, width, height } = await locator.evaluate((element) =>
+    element.getBoundingClientRect().toJSON(),
+  );
+  return { left, top, width, height };
+}
+
+async function expectBeside(page: Page, pageWidth: number, homeWidth: number) {
+  await expect(botPage(page)).toHaveAttribute("data-placement", "beside");
+  await expect
+    .poll(async () => (await box(conversation(page))).width)
+    .toBeCloseTo(pageWidth - homeWidth - 24, 0);
+  const [left, right] = [await box(conversation(page)), await box(home(page))];
+  expect(right.width).toBeCloseTo(homeWidth, 0);
+  expect(right.left - (left.left + left.width)).toBeCloseTo(8, 0);
+  expect([right.top, right.height]).toEqual([left.top, left.height]);
+}
+
+let root: string;
+let core: Awaited<ReturnType<typeof startCore>>;
+let env: BrowserBotEnvironment;
+let irisId: string;
+let novaId: string;
+
+async function createBot(name: string, seed: number): Promise<string> {
+  const owner = await env.owner();
+  const res = await owner(BOT_API_PATHS.create, {
+    name,
+    preset: "blank",
+    avatar: { seed, tone: seed },
+  });
+  expect(res.status).toBe(200);
+  return z.object({ bot: z.object({ id: z.string() }) }).parse(await res.json()).bot.id;
+}
+
+test.describe("Bot page", () => {
+  test.setTimeout(60_000);
+
+  test.beforeAll(async ({ browser }) => {
+    root = mkdtempSync("/tmp/sigo-bot-page-");
+    core = await startCore(join(root, "core"), "bot-page");
+    env = await startBrowserBotEnvironment({ browser, root, coreSocket: core.socketPath });
+    irisId = await createBot("Iris", 1);
+    novaId = await createBot("Nova", 2);
+  });
+
+  test.afterAll(async () => {
+    await env?.dispose();
+    await core?.stop();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await env.signIn(page);
+    await page.goto(env.botHref(irisId), { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("main", { name: "Iris session" })).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("the conversation has the page to itself, and makes room for Bot home beside it", async ({
+    page,
+  }) => {
+    const pageWidth = 1440 - SIDEBAR;
+    await expect(botPage(page)).toHaveAttribute("data-panel", "closed");
+    expect(await box(conversation(page))).toEqual({
+      left: SIDEBAR + 8,
+      top: 8,
+      width: pageWidth - 16,
+      height: 884,
+    });
+    await expect(home(page)).toBeHidden();
+
+    await homeButton(page).click();
+    await expect(homeButton(page)).toHaveAccessibleName("Hide Bot home");
+    await expectBeside(page, pageWidth, 332);
+    await expect(page.getByLabel("Message Iris")).toBeEditable();
+
+    // What is said fits the space it has: nothing is cut off at the sides.
+    const overflow = await conversation(page).evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    );
+    expect(overflow).toBe(0);
+
+    await page.keyboard.press(RIGHT_PANEL_SHORTCUT);
+    await expect(home(page)).toBeHidden();
+    await expect
+      .poll(async () => (await box(conversation(page))).width)
+      .toBeCloseTo(pageWidth - 16, 0);
+    // The Files command has nothing to show on this page.
+    await expect(page.locator("[data-right-rail-toggle]")).toHaveCount(0);
+  });
+
+  test("the page, not the window, decides when Bot home lies over the conversation", async ({
+    page,
+  }) => {
+    await homeButton(page).click();
+    // 836 = 8 + 480 + 8 + 332 + 8: the narrowest page with both side by side.
+    await page.setViewportSize({ width: 1100, height: 900 });
+    const pageWidth = (await box(botPage(page))).width;
+    expect(pageWidth).toBe(1100 - SIDEBAR);
+    await expectBeside(page, 836, 332);
+    expect((await box(conversation(page))).width).toBe(480);
+
+    await page.setViewportSize({ width: 1099, height: 900 });
+    await expect(botPage(page)).toHaveAttribute("data-placement", "over");
+    await expect.poll(async () => (await box(conversation(page))).width).toBe(835 - 16);
+    const [card, over] = [await box(conversation(page)), await box(home(page))];
+    expect(over.width).toBe(332);
+    expect(over.top - card.top).toBe(44);
+    expect(card.left + card.width - (over.left + over.width)).toBe(8);
+  });
+
+  test("over the conversation, the veil and Esc close it and give the keyboard to the button", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const composer = page.getByLabel("Message Iris");
+    await composer.fill("Half a thought");
+    await page.locator('[data-slot="bot-guardrails-view-button"]').press("Enter");
+    await expect(botPage(page)).toHaveAttribute("data-placement", "over");
+    expect((await box(home(page))).width).toBe(332);
+    expect((await box(conversation(page))).width).toBe(390 - 16);
+    // Nothing of the conversation, such as Jump to latest, floats over it.
+    await expect(conversation(page)).toHaveCSS("isolation", "isolate");
+    // The keyboard is in Bot home, and what lies behind it is out of reach.
+    await expect
+      .poll(() => home(page).evaluate((element) => element.contains(document.activeElement)))
+      .toBe(true);
+    for (let press = 0; press < 12; press += 1) {
+      await page.keyboard.press("Tab");
+      expect(await composer.evaluate((element) => element === document.activeElement)).toBe(false);
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(home(page)).toBeHidden();
+    await expect(homeButton(page)).toBeFocused();
+
+    await homeButton(page).click();
+    await page.locator('[data-slot="bot-home-veil"]').click({ position: { x: 5, y: 400 } });
+    await expect(home(page)).toBeHidden();
+    await expect(homeButton(page)).toBeFocused();
+    await expect(composer).toHaveValue("Half a thought");
+  });
+
+  test("its edge is dragged or moved with the arrow keys, and stays there for every Bot", async ({
+    page,
+  }) => {
+    const pageWidth = 1440 - SIDEBAR;
+    await homeButton(page).click();
+    await expectBeside(page, pageWidth, 332);
+
+    const { left, top } = await box(home(page));
+    await page.mouse.move(left + 2, top + 300);
+    await page.mouse.down();
+    await page.mouse.move(left - 38, top + 300, { steps: 4 });
+    // The conversation follows while the edge is held.
+    await expectBeside(page, pageWidth, 372);
+    await page.mouse.move(left - 400, top + 300, { steps: 4 });
+    await expectBeside(page, pageWidth, 472);
+    await page.mouse.move(left - 58, top + 300, { steps: 4 });
+    await page.mouse.up();
+    await expectBeside(page, pageWidth, 392);
+
+    await edge(page).focus();
+    await page.keyboard.press("ArrowRight");
+    await expectBeside(page, pageWidth, 376);
+
+    await botRow(page, novaId).click();
+    await expect(page.getByRole("complementary", { name: "Nova home" })).toBeVisible();
+    await expectBeside(page, pageWidth, 376);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("complementary", { name: "Nova home" })).toBeVisible();
+    await expectBeside(page, pageWidth, 376);
+  });
+
+  test("it can be turned around while it moves, without a jump", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(homeButton(page)).toBeVisible({ timeout: 20_000 });
+    const { samples, end } = await page.evaluate(async () => {
+      const panel = document.querySelector<HTMLElement>('[data-slot="bot-home"]');
+      const card = document.querySelector<HTMLElement>('[data-slot="bot-session-card"]');
+      const button = document.querySelector<HTMLElement>('[data-slot="bot-home-toggle"]');
+      if (!panel || !card || !button) throw new Error("The Bot page is not there");
+      const frame = () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve());
+        });
+      const right = () => card.getBoundingClientRect().right;
+      const closed = right();
+      const samples = [closed];
+      button.click();
+      // Until it is on its way, and then the other way.
+      for (let count = 0; count < 60 && closed - right() < 80; count += 1) {
+        await frame();
+        samples.push(right());
+      }
+      const turned = right();
+      button.click();
+      samples.push(right());
+      for (let count = 0; count < 120; count += 1) {
+        await frame();
+        samples.push(right());
+      }
+      return { samples, end: { turned, closed, hidden: getComputedStyle(panel).visibility } };
+    });
+    expect(end.closed - end.turned).toBeGreaterThanOrEqual(80);
+    // It was turned around on its way, so it never came to where an open Bot home leaves the card.
+    expect(Math.min(...samples)).toBeGreaterThan(end.closed - 340);
+    // The press itself moves nothing: the card goes on from where it was.
+    const pressed = samples.indexOf(end.turned);
+    expect(samples[pressed + 1]).toBeCloseTo(end.turned, 0);
+    expect(samples.at(-1)).toBeCloseTo(end.closed, 0);
+    expect(end.hidden).toBe("hidden");
+  });
+
+  test("Tasks, Materials and Settings are pages of one card, and an unsaved change waits", async ({
+    page,
+  }) => {
+    await homeButton(page).click();
+    const tabs = page.getByRole("tablist", { name: "Iris" });
+    await expect(tabs.getByRole("tab")).toHaveText(["Tasks", "Materials", "Settings"]);
+    // A Bot without tasks begins with what it knows.
+    await expect(tabs.getByRole("tab", { name: "Materials" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await tabs.getByRole("tab", { name: "Tasks" }).click();
+    await page.getByRole("button", { name: "Write to Iris" }).click();
+    await expect(page.getByLabel("Message Iris")).toBeFocused();
+
+    await tabs.getByRole("tab", { name: "Materials" }).click();
+    const rules = home(page).getByRole("button", { name: /^Rules/ });
+    await rules.click();
+    const editor = page.getByRole("textbox", { name: "Rules" });
+    await expect(page.getByRole("button", { name: "Back to Materials" })).toBeFocused();
+    await editor.fill("Never push to main.");
+    await homeButton(page).click();
+    await expect(home(page)).toBeHidden();
+    await homeButton(page).click();
+    await expect(editor).toHaveValue("Never push to main.");
+    await page.getByRole("button", { name: "Back to Materials" }).click();
+    await expect(rules).toContainText("Unsaved");
+
+    await botRow(page, novaId).click();
+    await expect(page.getByRole("complementary", { name: "Nova home" })).toBeVisible();
+    await expect(home(page).getByRole("button", { name: /^Rules/ })).not.toContainText("Unsaved");
+    await botRow(page, irisId).click();
+    await expect(page.getByRole("complementary", { name: "Iris home" })).toBeVisible();
+    await rules.click();
+    await expect(editor).toHaveValue("Never push to main.");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator('[data-slot="bot-home-unsaved"]')).toHaveCount(0);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await rules.click();
+    await expect(editor).toHaveValue("Never push to main.");
+  });
+
+  test("what is typed to one Bot never reaches another, and is there on the way back", async ({
+    page,
+  }) => {
+    await page.getByLabel("Message Iris").fill("Only for Iris");
+    await botRow(page, novaId).click();
+    await expect(page.getByLabel("Message Nova")).toHaveValue("");
+    await page.getByLabel("Message Nova").fill("Only for Nova");
+    await botRow(page, irisId).click();
+    await expect(page.getByLabel("Message Iris")).toHaveValue("Only for Iris");
+    await botRow(page, novaId).click();
+    await expect(page.getByLabel("Message Nova")).toHaveValue("Only for Nova");
+  });
+
+  test("the rules in the first message open Settings", async ({ page }) => {
+    await page.locator('[data-slot="bot-guardrails-view-button"]').click();
+    await expect(page.getByRole("tab", { name: "Settings" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(home(page).getByRole("region", { name: "Working alone" })).toBeVisible();
+  });
+
+  test("a slow Bot keeps the card open, and one that is gone has none", async ({ page }) => {
+    const goneId = await createBot("Vega", 3);
+    await expect(botRow(page, goneId)).toBeVisible({ timeout: 20_000 });
+    await homeButton(page).click();
+    const apiProbe = await installApiProbe(page);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(home(page)).toBeVisible();
+    await apiProbe.hold(BotsService.method.getBot.path, goneId);
+    await apiProbe.hold(BotsService.method.streamBots.path, goneId);
+    await botRow(page, goneId).click();
+    await expect(page.locator('[data-slot="bot-home-skeleton"]')).toBeVisible();
+    await expectBeside(page, 1440 - SIDEBAR, 332);
+    await expect.poll(() => apiProbe.held()).toBe(2);
+
+    const owner = await env.owner();
+    expect((await owner(BOT_API_PATHS.delete, { botId: goneId })).ok).toBe(true);
+    await apiProbe.release();
+    await expect(page.getByRole("heading", { name: "Bot is no longer available" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(botPage(page)).toHaveAttribute("data-panel", "none");
+    await expect(homeButton(page)).toHaveCount(0);
+    await expect.poll(async () => (await box(conversation(page))).width).toBe(1440 - SIDEBAR - 16);
+
+    // It was only out of place there: the next Bot has it open again.
+    await botRow(page, irisId).click();
+    await expect(page.getByRole("complementary", { name: "Iris home" })).toBeVisible();
+  });
+});

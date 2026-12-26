@@ -15,7 +15,7 @@ What each Sigo client must do under [ADR-0098](./adr/0098-web-workbench-through-
 | Review code changes                        | Present | Present | Present |
 | Recover from network loss, sleep, restart  | Present | Present | Present |
 
-Chat includes the `/` menu with the commands and skills that Claude Code, Codex, or Antigravity has in the terminal's folder, and Codex's `$` menu with its skills. Both are the same on all three clients ([decision 0203](./design/decisions/0203-chat-commands-and-skills-from-the-agent.md)). A terminal on a Remote machine has no Chat yet, so it has no menu either.
+Chat includes the `/` menu with the commands and skills that Claude Code, Codex, or Antigravity has in the terminal's folder, and Codex's `$` menu with its skills. Both are the same on all three clients ([decision 0204](./design/decisions/0204-chat-commands-and-skills-from-the-agent.md)). A terminal on a Remote machine has no Chat yet, so it has no menu either.
 
 ## Allowed differences
 

@@ -31,6 +31,7 @@ import {
   DeskStateEmptyWorkView,
   type EmptyWorkKind,
 } from "./shell/index.ts";
+import type { RightPanelInFront } from "./shortcuts/index.ts";
 import { QuestionDialog } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { stageKind, WebSurfaceView } from "./web-surface/index.ts";
@@ -185,6 +186,7 @@ export interface DeskOverlayRootProps {
   readonly computers?: Accessor<ComputersSnapshot> | undefined;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot> | undefined;
   readonly sidebarCollapsed: Accessor<boolean>;
+  readonly rightPanel: Accessor<RightPanelInFront>;
   readonly rightRailInlineWidth: Accessor<number>;
   readonly coreLost: Accessor<boolean>;
   readonly newTerminalOpen: Accessor<boolean>;
@@ -245,6 +247,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           shortcuts={props.shortcuts}
           signedIn={() => props.account?.().phase === "signedIn"}
           sidebarCollapsed={props.sidebarCollapsed}
+          rightPanel={props.rightPanel}
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
           {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}

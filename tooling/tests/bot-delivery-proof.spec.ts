@@ -271,7 +271,7 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       await expect(pageA).toHaveURL(new RegExp(`/bots/${bot.id}(?:\\?|$)`));
 
       await pageB.goto(pageA.url(), { waitUntil: "domcontentloaded" });
-      await expect(pageB.locator('[data-slot="bot-header-capsule"]')).toContainText("Iris", {
+      await expect(pageB.locator('[data-slot="bot-page-title"]')).toContainText("Iris", {
         timeout: 20_000,
       });
 
@@ -344,22 +344,22 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       ).toBeVisible({ timeout: 10_000 });
 
       // 3. Verify Right-hand Bot home panel: Tasks tab + Materials tab (and capture DeskBotChat screenshots!).
-      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      await pageA.locator('[data-slot="bot-home-toggle"]').click();
       const homePanelA = pageA.locator('[data-slot="bot-home-panel"]');
       await expect(homePanelA).toBeVisible();
       await homePanelA.getByRole("tab", { name: "Tasks" }).click();
       await expect(homePanelA.getByRole("region", { name: "Needs you" })).toContainText(
-        "To review",
+        "to review",
       );
-      await expect(homePanelA.getByRole("region", { name: "In progress" })).toContainText(
+      await expect(homePanelA.getByRole("region", { name: "Working" })).toContainText(
         "Coupon stacking rules",
       );
       await expect(homePanelA.getByRole("region", { name: "Planned" })).toContainText(
         "Retire legacy payment SDK",
       );
-      await expect(homePanelA.locator('[data-slot="bot-home-done-toggle"]')).toContainText(
-        "Done 1",
-      );
+      await expect(
+        homePanelA.getByRole("region", { name: "Done" }).locator('[data-slot="bot-home-task-row"]'),
+      ).toHaveCount(1);
       await capturePair(pageA, "DeskBotChat__panel-tasks");
 
       // Click task row -> scrolls to latest card!
@@ -374,11 +374,13 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       await expect(homePanelA.locator('[data-slot="bot-materials-delivery"]')).toContainText(
         "PR #10812",
       );
-      await expect(homePanelA.locator('[data-slot="bot-materials-delivery"]')).toContainText(
-        "Live preview · pay-41",
-      );
-      await expect(homePanelA.getByRole("region", { name: "Rules and memory" })).toContainText(
-        "SOUL.md",
+      await expect(
+        homePanelA
+          .locator('[data-slot="bot-materials-delivery"]')
+          .getByRole("button", { name: "Live preview · pay-41" }),
+      ).toBeVisible();
+      await expect(homePanelA.getByRole("region", { name: "What Iris knows" })).toContainText(
+        "Rules",
       );
       await capturePair(pageA, "DeskBotChat__panel-materials");
       await pageA.getByRole("button", { name: "Hide Bot home" }).click();

@@ -4,15 +4,15 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { requireAccount } from "../features/account/account-session.ts";
 import { MissingService } from "../features/account/account-states.tsx";
 import { selectedService } from "../features/account/service-choice.ts";
-import { BotChatView } from "../features/bots/bot-chat-view.tsx";
 import { botParamsSchema } from "../features/bots/bot-links.ts";
+import { BotPage } from "../features/bots/bot-page.tsx";
 import { DesktopBotSurface } from "../features/desktop-host/desktop-environment-views.tsx";
 import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
 
 /**
  * Bot conversation route (`/computers/$environmentId/bots/$botId`).
  * - In Desktop (`host: "desktop"`), renders `DesktopBotSurface` with zero Web chrome.
- * - In browser Web, renders `BotChatView` inside the Web shell.
+ * - In browser Web, renders `BotPage` inside the Web shell.
  */
 function BotRoutePage() {
   const { environmentId, botId } = Route.useParams();
@@ -25,7 +25,7 @@ function BotRoutePage() {
   }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-surface-ground text-fg">
-      <BotChatView environmentId={environmentId} botId={botId} leading={null} />
+      <BotPage environmentId={environmentId} botId={botId} />
     </div>
   );
 }

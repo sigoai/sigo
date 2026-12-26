@@ -13,14 +13,15 @@ import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
-import { Profiler, useState, type ReactElement } from "react";
+import { Profiler, useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { toast, Toaster } from "../../ui/index.ts";
 import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import { BotLiveActivity } from "./bot-activity-row.tsx";
-import { BotHomePanel } from "./bot-home-panel.tsx";
+import { BotHomePanel as ControlledPanel } from "./bot-home-panel.tsx";
+import { firstBotHomeView } from "./bot-home-view.ts";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotProofDiffDialog } from "./bot-proof-viewers.tsx";
@@ -38,6 +39,16 @@ function render(ui: ReactElement) {
 vi.mock("../skills/bot-skills-section.tsx", () => ({
   BotSkillsSection: () => null,
 }));
+
+/** Bot home with the page's part: what it shows. */
+function BotHomePanel(
+  props: Omit<ComponentProps<typeof ControlledPanel>, "view" | "onViewChange" | "onWrite">,
+) {
+  const [view, setView] = useState(() => firstBotHomeView(props.tasks.length));
+  return (
+    <ControlledPanel {...props} view={view} onViewChange={setView} onWrite={() => undefined} />
+  );
+}
 
 const sampleBot: BotSummary = {
   id: "bot_iris",
@@ -86,7 +97,7 @@ const sampleDocs: readonly BotDocument[] = [
 ];
 
 describe("BotHomePanel Tasks & Materials tabs (SIGO-373)", () => {
-  test("groups Tasks into Needs you / In progress / Planned, omits empty groups, folds Done N, and scrolls on click; lists reverse-chronological Delivery evidence in Materials", () => {
+  test("groups Tasks, leaves out empty groups and opens a task on click; lists Results in Materials", () => {
     const tasks: readonly BotTask[] = [
       {
         id: "task_41",
@@ -221,31 +232,22 @@ describe("BotHomePanel Tasks & Materials tabs (SIGO-373)", () => {
       />,
     );
 
-    // Needs you & In progress visible; empty Planned group omitted; Done 1 folded!
-    expect(screen.getByRole("region", { name: "Needs you" })).toBeDefined();
-    expect(screen.getByRole("region", { name: "In progress" })).toBeDefined();
-    expect(screen.queryByRole("region", { name: "Planned" })).toBeNull();
-    expect(screen.getByText("To review")).toBeDefined();
-    expect(screen.getByText("Waiting CI")).toBeDefined();
-    expect(screen.getByText("Done 1")).toBeDefined();
-    expect(screen.queryByText("Old finished task")).toBeNull();
-
-    // Clicking a task row scrolls conversation to that task's latest card.
-    fireEvent.click(screen.getByRole("button", { name: /#41.*Safari pay button/i }));
-    expect(onSelectTask).toHaveBeenCalledWith("task_41");
-
-    // Expanding Done 1 reveals done task
-    fireEvent.click(screen.getByRole("button", { name: /Done 1/i }));
+    expect(
+      screen.getAllByRole("region").map((region) => region.getAttribute("aria-label")),
+    ).toEqual(["Needs you", "Working", "Done"]);
+    expect(screen.getByText(/^#41 · to review/)).toBeDefined();
+    expect(screen.getByText("#40 · waits for the checks")).toBeDefined();
     expect(screen.getByText("Old finished task")).toBeDefined();
 
-    // Switch to Materials tab -> Delivery evidence section + Rules and memory (SOUL.md, MEMORY.md)
-    fireEvent.click(screen.getByRole("tab", { name: "Materials" }));
-    expect(screen.getByRole("region", { name: "Delivery evidence" })).toBeDefined();
-    expect(screen.getByRole("region", { name: "Rules and memory" })).toBeDefined();
-    expect(screen.getByText("SOUL.md")).toBeDefined();
-    expect(screen.getByText("MEMORY.md")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /Safari pay button/i }));
+    expect(onSelectTask).toHaveBeenCalledWith("task_41");
 
-    fireEvent.click(screen.getByRole("button", { name: /PR #10812 Safari pay button/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "Materials" }));
+    expect(screen.getByRole("region", { name: "Results" })).toBeDefined();
+    expect(screen.getByRole("region", { name: "What Iris knows" })).toBeDefined();
+    expect(screen.getByText("2 things it has learned")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /Safari pay button.*PR #10812/i }));
     expect(onOpenProofDiff).toHaveBeenCalledWith(proofs[0]);
 
     fireEvent.click(screen.getByRole("button", { name: /Live preview · pay-41/i }));

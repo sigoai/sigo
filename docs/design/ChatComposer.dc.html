@@ -38,7 +38,7 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- / and $: what the agent itself lists for this folder (decision 0203), the same menu on Desktop and in the browser. `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message, what it takes, right after them where it comes from (decision 0199), and what it does. It scrolls after ten rows. What is not a list is one line of words: loading, nothing matches, it did not load -->
+    <!-- / and $: what the agent itself lists for this folder (decision 0204), the same menu on Desktop and in the browser. `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message, what it takes, right after them where it comes from (decision 0199), and what it does. It scrolls after ten rows. What is not a list is one line of words: loading, nothing matches, it did not load -->
     <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}">
       <div role="listbox" aria-label="{{picker.label}}" style="{{picker.style}}">
         <sc-if value="{{picker.status}}" hint-placeholder-val="{{ false }}">

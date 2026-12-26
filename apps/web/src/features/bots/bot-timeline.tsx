@@ -93,7 +93,8 @@ export function BotTimeline({
         onScroll={onScroll}
         onWheelCapture={onWheelCapture}
         data-slot="bot-timeline-scroll"
-        className="flex min-h-0 flex-1 flex-col overflow-auto"
+        // Positioned, so what is placed or hidden inside scrolls and is cut off with it.
+        className="relative flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <div
           ref={contentRef}

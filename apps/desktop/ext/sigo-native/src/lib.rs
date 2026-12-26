@@ -2752,6 +2752,12 @@ impl SigoWebSurface {
         Ok(())
     }
 
+    /// Shows or hides the right panel of the page in front. Does nothing when it has none.
+    pub fn toggle_right_panel() -> Result<(), ShellError> {
+        root()?.web_surface.toggle_right_panel();
+        Ok(())
+    }
+
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
     #[expect(
         clippy::needless_pass_by_value,

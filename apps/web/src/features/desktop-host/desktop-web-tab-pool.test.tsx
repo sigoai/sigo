@@ -1,5 +1,7 @@
 import {
+  decodeWebToNative,
   encodeNativeToWeb,
+  RightPanelState,
   type DesktopBridgeTransport,
   type NativeToWebInit,
 } from "@sigo/desktop-bridge";
@@ -24,10 +26,16 @@ const SERVICE = new URL("https://api.sigo.test");
 
 function renderSurface() {
   const listeners = new Set<(bytes: Uint8Array) => void>();
+  const panelReports: { tabId: string; state: RightPanelState }[] = [];
   const transport: DesktopBridgeTransport = {
     host: "desktop",
     serviceOrigin: SERVICE.origin,
-    send: () => undefined,
+    send(bytes) {
+      const { payload } = decodeWebToNative(bytes);
+      if (payload.case !== "reportRightPanel") return;
+      const { tabId, state } = payload.value;
+      panelReports.push({ tabId, state });
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -65,6 +73,7 @@ function renderSurface() {
   let request = 0;
   return {
     desktopHost,
+    panelReports,
     open: (tabId: string, route: string) =>
       deliver({
         requestId: String((request += 1)),
@@ -98,4 +107,30 @@ test("New Bot keeps its draft while its tab is hidden, and closing it shows My c
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(surface.routeOf("bot:new")).toBe("/");
   expect(surface.routeOf("other")).toBe("/?bot=bot_123456abcdef&env=env-local");
+});
+
+test("My computers is on one card, and a Bot page draws its own", async () => {
+  const surface = renderSurface();
+  const heading = await screen.findByRole("heading", { name: "My computers" });
+  expect(heading.closest('[data-slot="desktop-page-card"]')).not.toBeNull();
+  expect(document.querySelectorAll('[data-slot="desktop-page-card"]')).toHaveLength(1);
+
+  await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
+  const bot = await waitFor(() => {
+    const found = document.querySelector('[data-slot="desktop-bot-surface"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  expect(bot.closest('[data-slot="desktop-page-card"]')).toBeNull();
+});
+
+test("A Bot page says once what it has at its right edge, however often its tab is drawn", async () => {
+  const surface = renderSurface();
+  await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
+  const once = [{ tabId: "bot", state: RightPanelState.BOT_HOME_CLOSED }];
+  await waitFor(() => expect(surface.panelReports).toEqual(once));
+
+  await surface.open("other", "/");
+  await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
+  expect(surface.panelReports).toEqual(once);
 });

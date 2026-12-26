@@ -500,6 +500,9 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       workflow.indexOf("  publish-nsh:"),
     );
     assert.match(upgradeGate, /github\.event_name == 'push' \|\| inputs\.signed-rehearsal/);
+    // Without built workspace packages Playwright loads no spec, and the gate finds no tests.
+    const build = upgradeGate.indexOf("turbo run build --filter=@sigo/server...");
+    assert.ok(build > 0 && build < upgradeGate.indexOf("--project=desktop-upgrade"));
     assert.match(upgradeGate, /SIGO_GATE_DRIVER: desktop/);
     assert.match(upgradeGate, /--project=desktop-upgrade --forbid-only/);
     assert.match(upgradeGate, /\.skipped == 0 and \.flaky == 0 and \.unexpected == 0/);

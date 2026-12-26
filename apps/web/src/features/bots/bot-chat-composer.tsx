@@ -2,6 +2,7 @@ import type { BotModelReadiness, BotStatus } from "@sigo/bots/contract";
 import type { SkillSummary } from "@sigo/skills/contract";
 import { applySlashSkillSelection, parseSlashSkillInvocation } from "@sigo/skills/headless";
 import { Check, Copy, Pause, Reply, X } from "lucide-react";
+import type { RefObject } from "react";
 
 import {
   Button,
@@ -26,6 +27,7 @@ export interface BotComposerReplyingCard {
 }
 
 export interface BotChatComposerProps {
+  readonly inputRef?: RefObject<HTMLTextAreaElement | null> | undefined;
   readonly bot: {
     readonly id: string;
     readonly name: string;
@@ -69,6 +71,7 @@ export interface BotChatComposerProps {
  * webhook URL, quoted reply, and the message composer itself.
  */
 export function BotChatComposer({
+  inputRef,
   bot,
   environmentId,
   canReadLive,
@@ -235,6 +238,7 @@ export function BotChatComposer({
             }
           />
           <MessageComposer
+            inputRef={inputRef}
             label={`Message ${bot.name}`}
             actions={
               <>

@@ -1,7 +1,7 @@
 import { formatTriggerKindLabel } from "@sigo/routines/headless";
 import { X } from "lucide-react";
 
-import { Button, cn, INSET_GROUP_CLASS } from "../../ui/index.ts";
+import { Button, cn } from "../../ui/index.ts";
 import { BOT_SETTINGS_INPUT_CLASS } from "../bots/bot-settings-section.tsx";
 import type { RoutineFormState } from "./routine-form.ts";
 import {
@@ -32,10 +32,7 @@ export function RoutineEditorForm({
 }) {
   const set: SetForm = (patch) => setForm({ ...form, ...patch });
   return (
-    <div
-      data-slot="routine-editor-form"
-      className={cn(INSET_GROUP_CLASS, "flex flex-col gap-3 p-3")}
-    >
+    <div data-slot="routine-editor-form" className={"flex flex-col gap-3 px-2 pt-1 pb-3"}>
       <div className="-my-0.5 -mr-1 flex items-center justify-between">
         <span className="text-body font-semibold text-fg">
           {form.mode === "create" ? "New routine" : "Edit routine"}

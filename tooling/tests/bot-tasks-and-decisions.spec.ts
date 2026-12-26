@@ -110,18 +110,17 @@ test.describe("Bot tasks, Runs, Guardrails, and Decision cards (SIGO-372)", () =
       await expect(pageA).toHaveURL(new RegExp(`/bots/${createdBot.id}(?:\\?|$)`));
 
       await pageB.goto(pageA.url(), { waitUntil: "domcontentloaded" });
-      await expect(pageB.locator('[data-slot="bot-header-capsule"]')).toContainText("Iris", {
+      await expect(pageB.locator('[data-slot="bot-page-title"]')).toContainText("Iris", {
         timeout: 20_000,
       });
 
       // Verify 3 default non-delegable Guardrails are visible in Bot settings.
-      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      await pageA.locator('[data-slot="bot-home-toggle"]').click();
       const homePanelA = pageA.locator('[data-slot="bot-home-panel"]');
       await expect(homePanelA).toBeVisible();
-      await homePanelA.getByRole("button", { name: "Bot settings" }).click();
+      await homePanelA.getByRole("tab", { name: "Settings" }).click();
       await homePanelA.locator('[data-slot="bot-guardrails-toggle"]').click();
       await expect(homePanelA.locator('[data-slot="bot-guardrail-row"]')).toHaveCount(3);
-      await homePanelA.getByRole("button", { name: "Back to Home" }).click();
       await pageA.getByRole("button", { name: "Hide Bot home" }).click();
 
       // 2. Launch BotTask #1 in real isolated herdr-core emitting:
@@ -228,7 +227,7 @@ test.describe("Bot tasks, Runs, Guardrails, and Decision cards (SIGO-372)", () =
       await expect(guardrailCardA).toContainText("No unapproved merge to main branch");
 
       // Capture DeskBotChat with Tasks panel open + Guardrail card visible for design-review!
-      await pageA.locator('[data-slot="bot-header-capsule"]').click();
+      await pageA.locator('[data-slot="bot-home-toggle"]').click();
       await expect(homePanelA).toBeVisible();
       await homePanelA.getByRole("tab", { name: "Tasks" }).click();
       await expect(homePanelA.locator('[data-slot="bot-home-task-row"]')).toHaveCount(1);

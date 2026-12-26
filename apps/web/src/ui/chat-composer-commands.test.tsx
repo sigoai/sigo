@@ -10,7 +10,7 @@ import { createChatDrafts, type ChatDraftSlot } from "./chat-drafts.ts";
 import type { FakeStatus } from "./testing/fake-chat.ts";
 import { box, paste, png, press, showChatComposer, write } from "./testing/show-chat-composer.tsx";
 
-// The `/` and `$` menu of the message field (decision 0203). What it matches and in which order is tested in
+// The `/` and `$` menu of the message field (decision 0204). What it matches and in which order is tested in
 // `@sigo/commands/agent`; here it is what the person sees, presses and hears.
 
 const { COMMAND, SKILL } = ChatCommandKind;

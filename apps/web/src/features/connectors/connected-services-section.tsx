@@ -1,17 +1,12 @@
 import { projectBotConnectedServices } from "@sigo/connectors/headless";
 
-import { cn, INSET_GROUP_CLASS } from "../../ui/index.ts";
-import {
-  BOT_SETTINGS_ROW_CLASS,
-  BotSettingsRowText,
-  BotSettingsSection,
-} from "../bots/bot-settings-section.tsx";
+import { BotSettingsNote, BotSettingsSection } from "../bots/bot-settings-section.tsx";
 import { ConnectedFirstParty } from "./connected-first-party.tsx";
 import { ConnectedMcpServers } from "./connected-mcp.tsx";
 import { useBotConnectors } from "./connectors-api.ts";
 
 /**
- * `Connected services` section inside Bot settings (`BotHomePanel`, DeskBotChat `panel=settings`).
+ * What the Bot is connected to, in its settings (DeskBotMaterials `view=settings`).
  * Manages environment-level first-party Connections (GitHub, Linear, Sentry, Slack) and independent
  * per-Bot `ConnectionGrant`s (`off`, `read`, `write`, `ownWriteAuto`), which open from a connected row.
  */
@@ -25,13 +20,10 @@ export function ConnectedServicesSection({
   const api = useBotConnectors(environmentId, botId);
   const { data, isLoading } = api;
 
-  const description = "Stored encrypted locally.";
   if (isLoading || !data) {
     return (
-      <BotSettingsSection label="Connected services" description={description}>
-        <div className={cn(INSET_GROUP_CLASS, BOT_SETTINGS_ROW_CLASS, "text-fg-subtle")}>
-          Loading connected services…
-        </div>
+      <BotSettingsSection label="Connected">
+        <BotSettingsNote>Loading…</BotSettingsNote>
       </BotSettingsSection>
     );
   }
@@ -39,11 +31,7 @@ export function ConnectedServicesSection({
   const { firstParty } = projectBotConnectedServices(data, botId);
 
   return (
-    <BotSettingsSection
-      label="Connected services"
-      data-slot="bot-connected-services"
-      description={description}
-    >
+    <BotSettingsSection label="Connected" data-slot="bot-connected-services">
       <ConnectedFirstParty
         api={api}
         rows={firstParty}
@@ -55,11 +43,10 @@ export function ConnectedServicesSection({
 }
 
 /**
- * `Remote MCP servers` rows for the Advanced group of Bot settings: owner-added servers with
- * `McpFrozenManifest` review, drift approval, and per-Bot grants. Renders rows only; the caller
- * owns the group.
+ * Remote MCP servers of Bot settings: owner-added servers with `McpFrozenManifest` review, drift
+ * approval, and per-Bot grants.
  */
-export function RemoteMcpServerRows({
+export function RemoteMcpServersSection({
   environmentId,
   botId,
 }: {
@@ -70,9 +57,9 @@ export function RemoteMcpServerRows({
 
   if (!api.data) {
     return (
-      <div className={BOT_SETTINGS_ROW_CLASS}>
-        <BotSettingsRowText title="Remote MCP servers" sub="Loading…" />
-      </div>
+      <BotSettingsSection label="Remote MCP servers">
+        <BotSettingsNote>Loading…</BotSettingsNote>
+      </BotSettingsSection>
     );
   }
 

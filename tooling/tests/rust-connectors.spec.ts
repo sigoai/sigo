@@ -445,11 +445,11 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       await localEnv.signIn(page);
       await page.goto(`${localEnv.href}/bots/${botId}`, { waitUntil: "domcontentloaded" });
 
-      // Open Bot settings -> Connected services.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      // Open Settings -> Connected.
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible({ timeout: 15_000 });
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
 
       const connectedServices = homePanel.locator('[data-slot="bot-connected-services"]');
       await expect(connectedServices).toBeVisible({ timeout: 15_000 });
@@ -477,17 +477,17 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       ).toHaveAttribute("aria-checked", "true");
 
       // Remote MCP server: inspect -> freeze -> drift -> re-approve -> remove.
-      const advanced = homePanel.getByRole("region", { name: "Advanced" });
-      await advanced.locator('[data-slot="mcp-add-toggle"]').click();
-      await advanced.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
-      await advanced.locator('[data-slot="mcp-inspect-button"]').click();
+      const servers = homePanel.locator('[data-slot="remote-mcp-servers"]');
+      await servers.locator('[data-slot="mcp-add-toggle"]').click();
+      await servers.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
+      await servers.locator('[data-slot="mcp-inspect-button"]').click();
 
-      const preview = advanced.locator('[data-slot="mcp-inspect-preview"]');
+      const preview = servers.locator('[data-slot="mcp-inspect-preview"]');
       await expect(preview).toBeVisible({ timeout: 10_000 });
       await expect(preview.locator('[data-slot="mcp-preview-tool"]')).toContainText("search_docs");
       await preview.locator('[data-slot="mcp-save-button"]').click();
 
-      const mcpRow = advanced.locator('[data-slot="mcp-connection-row"]');
+      const mcpRow = servers.locator('[data-slot="mcp-connection-row"]');
       await expect(mcpRow).toBeVisible({ timeout: 10_000 });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "false");
 
