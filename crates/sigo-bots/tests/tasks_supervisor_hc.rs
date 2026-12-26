@@ -410,7 +410,7 @@ sys.exit(0)
     client_session.close("restarting runtime");
     drop(bots);
     state.shutdown();
-    state.close();
+    state.close().await;
     drop(state);
 
     // Start fresh Runtime instance against the same `state_dir`!
@@ -513,7 +513,7 @@ sys.exit(0)
     client_session2.close("done");
     drop(bots2);
     state2.shutdown();
-    state2.close();
+    state2.close().await;
     drop(state2);
     drop(core);
     let _ = fs::remove_dir_all(&root);

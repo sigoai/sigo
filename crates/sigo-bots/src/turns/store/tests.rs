@@ -53,7 +53,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let sys_v1 = "<soul>\nBe concise.\n</soul>";
 
     {
-        let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+        let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
         seed_test_bot(&bot_store, "bot_1").await;
         let turn_store = TurnStore::new(bot_store.sqlite().clone());
 
@@ -75,11 +75,11 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             })
             .await
             .unwrap();
-        bot_store.close();
+        bot_store.close().await;
     }
 
     // Reopen SQLite store to simulate Runtime process restart.
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
     let turn_store = TurnStore::new(bot_store.sqlite().clone());
 
     let mut messages_turn2 = messages_turn1.clone();
@@ -194,7 +194,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             .is_none()
     );
 
-    bot_store.close();
+    bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -241,7 +241,7 @@ async fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect
 async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
     let dir = std::env::temp_dir().join(format!("sigo-context-taint-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
     seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
 
@@ -299,7 +299,7 @@ async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_sta
         ]
     ));
 
-    bot_store.close();
+    bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -307,7 +307,7 @@ async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_sta
 async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     let dir = std::env::temp_dir().join(format!("sigo-old-run-card-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
     seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
     // The card names the words of the agent; the command it wants to run was not stored.
@@ -347,7 +347,7 @@ async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     let decline = serde_json::json!({ "decision": "reject" });
     assert!(validate_card_answer("guardrail", &card.payload, &decline).is_ok());
 
-    bot_store.close();
+    bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -355,7 +355,7 @@ async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
 async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
     let dir = std::env::temp_dir().join(format!("sigo-turn-ids-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
     seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
     let sql = "INSERT INTO bot_turns
@@ -421,6 +421,6 @@ async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
     assert_eq!(turn.id.as_str(), "turn:7");
     assert_eq!(turn.prompt_text.as_deref(), Some("Hello"));
 
-    bot_store.close();
+    bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }

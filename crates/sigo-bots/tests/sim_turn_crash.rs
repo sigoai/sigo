@@ -125,7 +125,9 @@ impl SimDriver {
         let state_dir =
             std::env::temp_dir().join(format!("sigo-sim-turn-crash-{}", Uuid::new_v4()));
         ensure_private_dir(&state_dir).expect("create state dir");
-        let bot_store = BotStore::open_in_state_dir(&state_dir).expect("open bots store");
+        let bot_store = BotStore::open_in_state_dir(&state_dir)
+            .await
+            .expect("open bots store");
         bot_store
             .insert_bot_with_opening(InsertBotRecord {
                 id: BOT_ID.parse().unwrap(),
@@ -1204,7 +1206,6 @@ impl SimDriver {
 
 impl Drop for SimDriver {
     fn drop(&mut self) {
-        self.bot_store.close();
         let _ = std::fs::remove_dir_all(&self.state_dir);
     }
 }

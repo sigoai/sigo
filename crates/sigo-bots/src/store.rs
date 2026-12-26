@@ -447,7 +447,7 @@ pub fn verify_bots_ledger(path: &Path, conn: &Connection) -> Result<(), StoreErr
 
 /// Repairs a pre-Rust `bots.sqlite` in one transaction before the migration runner opens it, then
 /// records the current migration names so the repair runs once. Other databases are untouched.
-fn repair_pre_rust_bots_schema(path: &Path) -> Result<(), StoreError> {
+pub fn repair_bots_for_rehearsal(path: &Path) -> Result<(), StoreError> {
     if !path.exists() {
         return Ok(());
     }
@@ -529,19 +529,20 @@ pub struct BotStore {
 impl BotStore {
     /// Opens `<state_dir>/bots.sqlite` with ADR-0072 WAL, single writer thread, `query_only`
     /// reader pool, explicit `cache_size`, and copy-rehearsed migrations.
-    pub fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
-        Self::open_path(state_dir.join(BOTS_SQLITE_FILE))
+    pub async fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
+        Self::open_path(state_dir.join(BOTS_SQLITE_FILE)).await
     }
 
-    pub fn open_path(path: PathBuf) -> Result<Self, StoreError> {
-        repair_pre_rust_bots_schema(&path)?;
+    pub async fn open_path(path: PathBuf) -> Result<Self, StoreError> {
+        let repair_path = path.clone();
+        sigo_store::run_sqlite_async(move || repair_bots_for_rehearsal(&repair_path)).await??;
         let config = StoreConfig {
             writer_cache_size_kib: -2048,
             reader_cache_size_kib: -1024,
             reader_pool_size: 2,
             ..StoreConfig::default()
         };
-        let sqlite = SqliteStore::open(path, Some(&BOTS_SCHEMA_PLAN), config)?;
+        let sqlite = SqliteStore::open_async(path, Some(&BOTS_SCHEMA_PLAN), config).await?;
         Ok(Self { sqlite })
     }
 
@@ -550,8 +551,8 @@ impl BotStore {
         &self.sqlite
     }
 
-    pub fn close(&self) {
-        self.sqlite.close();
+    pub async fn close(&self) {
+        self.sqlite.clone().close_async().await;
     }
 
     pub async fn list_bots(&self) -> Result<Vec<BotSummary>, StoreError> {
@@ -820,15 +821,15 @@ pub struct BotsStore {
 }
 
 impl BotsStore {
-    pub fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
+    pub async fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
         Ok(Self {
-            inner: BotStore::open_in_state_dir(state_dir)?,
+            inner: BotStore::open_in_state_dir(state_dir).await?,
         })
     }
 
-    pub fn open_path(path: PathBuf) -> Result<Self, StoreError> {
+    pub async fn open_path(path: PathBuf) -> Result<Self, StoreError> {
         Ok(Self {
-            inner: BotStore::open_path(path)?,
+            inner: BotStore::open_path(path).await?,
         })
     }
 
@@ -836,8 +837,8 @@ impl BotsStore {
         self.inner.sqlite()
     }
 
-    pub fn close(&self) {
-        self.inner.close();
+    pub async fn close(&self) {
+        self.inner.close().await;
     }
 
     pub async fn bot_exists(&self, bot_id: &BotId) -> Result<bool, sigo_types::error::DomainError> {
@@ -1005,10 +1006,10 @@ mod tests {
 
     use super::*;
 
-    fn bot_table_columns(store: &BotStore) -> Vec<(String, Vec<String>)> {
+    async fn bot_table_columns(store: &BotStore) -> Vec<(String, Vec<String>)> {
         store
             .sqlite()
-            .write(|conn| {
+            .write_async(|conn| {
                 let mut tables = conn.prepare(
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'bot_%' ORDER BY name",
                 )?;
@@ -1024,15 +1025,21 @@ mod tests {
                 }
                 Ok(out)
             })
+            .await
             .unwrap()
     }
 
-    #[test]
-    fn pre_rust_bots_database_is_repaired_to_the_current_schema() {
+    #[tokio::test]
+    async fn pre_rust_bots_database_is_repaired_to_the_current_schema() {
+        check_pre_rust_upgrade(false).await;
+        check_pre_rust_upgrade(true).await;
+    }
+
+    async fn check_pre_rust_upgrade(restart_after_repair: bool) {
         use std::os::unix::fs::DirBuilderExt;
 
         let fresh_dir = std::env::temp_dir().join(format!("sigo-bots-fresh-{}", Uuid::new_v4()));
-        let fresh = BotStore::open_in_state_dir(&fresh_dir).unwrap();
+        let fresh = BotStore::open_in_state_dir(&fresh_dir).await.unwrap();
 
         let legacy_dir = std::env::temp_dir().join(format!("sigo-bots-legacy-{}", Uuid::new_v4()));
         fs::DirBuilder::new()
@@ -1058,17 +1065,22 @@ mod tests {
         // The daemon must not report a ledger that the next Runtime start repairs.
         let legacy_db = legacy_dir.join(BOTS_SQLITE_FILE);
         verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
-        // A crash after the repair leaves the current names without checksums.
-        repair_pre_rust_bots_schema(&legacy_db).unwrap();
-        verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
+        if restart_after_repair {
+            // A crash after the repair leaves the current names without checksums.
+            repair_bots_for_rehearsal(&legacy_db).unwrap();
+            verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
+        }
 
-        let repaired = BotStore::open_in_state_dir(&legacy_dir).unwrap();
-        assert_eq!(bot_table_columns(&repaired), bot_table_columns(&fresh));
+        let repaired = BotStore::open_in_state_dir(&legacy_dir).await.unwrap();
+        assert_eq!(
+            bot_table_columns(&repaired).await,
+            bot_table_columns(&fresh).await
+        );
 
         let (applied, bot_kept, stale_reason_readable): (Vec<(String, String)>, i64, i64) =
             repaired
                 .sqlite()
-                .write(|conn| {
+                .write_async(|conn| {
                     let mut stmt = conn.prepare(
                         "SELECT name, checksum FROM schema_migrations
                      WHERE namespace = 'bots' ORDER BY version",
@@ -1084,6 +1096,7 @@ mod tests {
                     )?;
                     Ok((applied, kept, stale))
                 })
+                .await
                 .unwrap();
         let planned: Vec<(String, String)> = BOTS_MIGRATIONS
             .iter()
@@ -1092,10 +1105,14 @@ mod tests {
         assert_eq!(applied, planned);
         assert_eq!(bot_kept, 1);
         assert_eq!(stale_reason_readable, 0);
+        repaired.close().await;
+        fresh.close().await;
+        fs::remove_dir_all(legacy_dir).unwrap();
+        fs::remove_dir_all(fresh_dir).unwrap();
     }
 
-    #[test]
-    fn upgrade_taints_existing_connector_turns_and_their_checkpoints() {
+    #[tokio::test]
+    async fn upgrade_taints_existing_connector_turns_and_their_checkpoints() {
         const BEFORE_CONTEXT_TAINT: SchemaPlan = SchemaPlan {
             namespace: "bots",
             migrations: BOTS_MIGRATIONS.split_at(4).0,
@@ -1104,8 +1121,10 @@ mod tests {
         sigo_store::ensure_private_dir(&dir).unwrap();
         let path = dir.join(BOTS_SQLITE_FILE);
         let old =
-            SqliteStore::open(path, Some(&BEFORE_CONTEXT_TAINT), StoreConfig::default()).unwrap();
-        old.write(|conn| {
+            SqliteStore::open_async(path, Some(&BEFORE_CONTEXT_TAINT), StoreConfig::default())
+                .await
+                .unwrap();
+        old.write_async(|conn| {
             for (bot, tool) in [
                 ("used", "linear_list_issues"),
                 ("unused", "bot_create_task"),
@@ -1140,13 +1159,14 @@ mod tests {
             }
             Ok(())
         })
+        .await
         .unwrap();
-        old.close();
+        old.close_async().await;
 
-        let upgraded = BotStore::open_in_state_dir(&dir).unwrap();
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
         let tainted: Vec<(String, i64, i64)> = upgraded
             .sqlite()
-            .read(|conn| {
+            .read_async(|conn| {
                 let mut stmt = conn.prepare(
                     "SELECT t.bot_id, t.tainted, m.tainted FROM bot_turns t
                      JOIN bot_compaction_mirror m ON m.bot_id = t.bot_id ORDER BY t.bot_id",
@@ -1154,49 +1174,55 @@ mod tests {
                 let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
                 Ok(rows.collect::<Result<_, _>>()?)
             })
+            .await
             .unwrap();
         assert_eq!(
             tainted,
             [("unused".to_owned(), 0, 0), ("used".to_owned(), 1, 1)]
         );
-        upgraded.close();
+        upgraded.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn bot_store_enforces_wal_explicit_cache_size_and_query_only_readers() {
+    #[tokio::test]
+    async fn bot_store_enforces_wal_explicit_cache_size_and_query_only_readers() {
         let dir = std::env::temp_dir().join(format!("sigo-runtime-store-{}", Uuid::new_v4()));
-        let store = BotStore::open_in_state_dir(&dir).unwrap();
+        let store = BotStore::open_in_state_dir(&dir).await.unwrap();
 
         let (writer_mode, writer_cache): (String, i32) = store
             .sqlite()
-            .write(|conn| {
+            .write_async(|conn| {
                 let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
                 let cache: i32 = conn.query_row("PRAGMA cache_size", [], |r| r.get(0))?;
                 Ok((mode, cache))
             })
+            .await
             .unwrap();
         assert_eq!(writer_mode.to_ascii_lowercase(), "wal");
         assert_eq!(writer_cache, -2048);
 
         let (reader_qo, reader_cache): (i32, i32) = store
             .sqlite()
-            .read(|conn| {
+            .read_async(|conn| {
                 let qo: i32 = conn.query_row("PRAGMA query_only", [], |r| r.get(0))?;
                 let cache: i32 = conn.query_row("PRAGMA cache_size", [], |r| r.get(0))?;
                 Ok((qo, cache))
             })
+            .await
             .unwrap();
         assert_eq!(reader_qo, 1);
         assert_eq!(reader_cache, -1024);
 
-        let write_on_reader = store.sqlite().read(|conn| {
-            conn.execute("DELETE FROM bot_bots", [])?;
-            Ok(())
-        });
+        let write_on_reader = store
+            .sqlite()
+            .read_async(|conn| {
+                conn.execute("DELETE FROM bot_bots", [])?;
+                Ok(())
+            })
+            .await;
         assert!(write_on_reader.is_err());
 
-        store.close();
+        store.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 }

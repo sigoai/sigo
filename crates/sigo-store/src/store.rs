@@ -324,6 +324,45 @@ pub struct SqliteStore {
     inner: Arc<StoreInner>,
 }
 
+pub(crate) fn open_writer(path: &Path, config: &StoreConfig) -> Result<Connection, StoreError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        ensure_private_dir(parent)?;
+    }
+
+    let writer = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    enforce_private_file_mode(path)?;
+    writer.busy_timeout(config.busy_timeout)?;
+    writer.execute_batch(&format!(
+        "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA foreign_keys = ON;
+             PRAGMA cache_size = {};",
+        config.writer_cache_size_kib
+    ))?;
+
+    let check: String = writer
+        .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
+        .map_err(|err| StoreError::Corrupt {
+            path: path.to_owned(),
+            detail: err.to_string(),
+        })?;
+    if check != "ok" {
+        return Err(StoreError::Corrupt {
+            path: path.to_owned(),
+            detail: format!("quick_check returned: {check}"),
+        });
+    }
+
+    Ok(writer)
+}
+
 impl SqliteStore {
     /// Opens (or creates) a WAL database, verifies integrity, rehearses and applies any pending
     /// migrations on a copy, and spawns the dedicated writer thread.
@@ -333,41 +372,7 @@ impl SqliteStore {
         config: StoreConfig,
     ) -> Result<Self, StoreError> {
         let path = path.as_ref().to_path_buf();
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            ensure_private_dir(parent)?;
-        }
-
-        let mut writer = Connection::open_with_flags(
-            &path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE
-                | OpenFlags::SQLITE_OPEN_CREATE
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        enforce_private_file_mode(&path)?;
-        writer.busy_timeout(config.busy_timeout)?;
-        writer.execute_batch(&format!(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
-             PRAGMA foreign_keys = ON;
-             PRAGMA cache_size = {};",
-            config.writer_cache_size_kib
-        ))?;
-
-        let check: String = writer
-            .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
-            .map_err(|err| StoreError::Corrupt {
-                path: path.clone(),
-                detail: err.to_string(),
-            })?;
-        if check != "ok" {
-            return Err(StoreError::Corrupt {
-                path,
-                detail: format!("quick_check returned: {check}"),
-            });
-        }
-
+        let mut writer = open_writer(&path, &config)?;
         if let Some(schema_plan) = plan {
             rehearse_and_apply(&path, &mut writer, schema_plan)?;
         }

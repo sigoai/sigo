@@ -31,7 +31,7 @@ async fn seed_bot(store: &BotStore, bot_id: &str) -> BotSummary {
 #[tokio::test]
 async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     let dir = std::env::temp_dir().join(format!("sigo-task-store-{}", Uuid::new_v4()));
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
     let bot = seed_bot(&bot_store, "bot_alpha00001").await;
     let ts = TaskStore::new(bot_store.sqlite().clone(), "env-1".parse().unwrap());
 
@@ -178,6 +178,6 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     assert_eq!(canceled.expired_cards[0].status, "superseded");
     assert!(!bot_store.has_pending_durable_work().await.unwrap());
 
-    bot_store.close();
+    bot_store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
