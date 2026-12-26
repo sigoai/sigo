@@ -8,7 +8,7 @@ mod time;
 
 mod inbox;
 
-use time::parse_last_seen_at_ms;
+pub use time::parse_last_seen_at_ms;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -42,7 +42,7 @@ use crate::slices::{
     PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
     SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
-    TerminalTarget, ThemePreference, WindowChromeSlice,
+    ThemePreference, WindowChromeSlice,
 };
 
 /// Program table keys of the agents with a Chat view, as `CHAT_AGENTS` lists them for Web and phones.
