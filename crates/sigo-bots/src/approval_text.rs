@@ -4,6 +4,7 @@
 //! `fields` cut long values themselves, offer the whole text, and send `fullTextOpened` with the
 //! approval. Older clients only show `actionCommand`; when the text does not fit there, it says so
 //! and the Host daemon refuses their approval.
+use sigo_types::id::ConnectionId;
 
 use serde_json::{Map, Value, json};
 use sigo_types::reveal::{has_hidden_characters, reveal_hidden_characters};
@@ -47,10 +48,10 @@ impl ApprovalText {
     /// The arguments of one tool call, the ones that decide what it does first.
     pub(crate) fn for_call(
         tool_name: &str,
-        connection_id: Option<&str>,
+        connection_id: Option<&ConnectionId>,
         args: &Value,
     ) -> Result<Self, ApprovalTextTooLong> {
-        let first = connection_id.map(|id| field("Connection", id));
+        let first = connection_id.map(|id| field("Connection", id.as_str()));
         Self::of_arguments(tool_name, known_arguments(tool_name), first, args).fitting()
     }
 

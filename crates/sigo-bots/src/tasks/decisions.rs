@@ -104,11 +104,16 @@ impl TaskCoordinator {
                         .await
                 }
             };
-            if let Some(run_id) = card.payload.get("runId").and_then(Value::as_str) {
+            if let Some(run_id) = card
+                .payload
+                .get("runId")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse().ok())
+            {
                 let _ = self
                     .task_store
                     .update_run(
-                        run_id,
+                        &run_id,
                         RunPatch {
                             status: Some("running".to_owned()),
                             ..Default::default()
@@ -120,7 +125,7 @@ impl TaskCoordinator {
     }
 
     pub(super) async fn card_terminal(&self, card: &DecisionCardView) -> Option<BotTerminalRef> {
-        let task_id = card.task_id.as_deref()?;
+        let task_id = card.task_id.as_ref()?;
         self.task_store
             .get_task(task_id)
             .await

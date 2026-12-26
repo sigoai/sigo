@@ -1,5 +1,6 @@
 //! E2E-encrypted Bot migration export/import with atomic SQLite transaction and
 //! destination X25519 webhook ingress key rotation (ADR-0030, ADR-0072, SIGO-867).
+use sigo_types::id::{BotId, EnvironmentId, MigrationId, RoutineId, TaskId};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,7 +28,7 @@ use super::migration_helpers::{
     invalid_request, is_valid_sha256_hex, is_valid_uuid, list_proofs_json_for_bot,
     routine_trigger_to_json,
 };
-use crate::presets::{is_valid_bot_id, is_valid_runtime_target};
+use crate::presets::is_valid_runtime_target;
 use crate::snapshots::crypto::{
     bot_migration_bundle_aad, decrypt_e2e_json, encrypt_e2e_json, generate_snapshot_key,
     is_valid_snapshot_key, sha256_hex_str,
@@ -109,7 +110,7 @@ impl ContextMigrationData {
         }
     }
 
-    fn read(conn: &Connection, bot_id: &str) -> Result<Self, StoreError> {
+    fn read(conn: &Connection, bot_id: &BotId) -> Result<Self, StoreError> {
         let tainted = context_tainted_conn(conn, bot_id)?;
         let checkpoint = query_compaction_mirror(conn, bot_id)?;
         let (compacted_through_seq, summary, constraints) =
@@ -134,7 +135,7 @@ impl ContextMigrationData {
 #[serde(rename_all = "camelCase")]
 pub struct BotMigrationBundle {
     pub version: u32,
-    pub source_environment_id: String,
+    pub source_environment_id: EnvironmentId,
     pub source_environment_name: String,
     pub exported_at: i64,
     pub core: BotCoreMigrationData,
@@ -155,7 +156,7 @@ fn require_migration_available(bots: &BotsServiceState) -> Result<(), Trailer> {
 /// `ExportMigration` RPC and by background `migration-snapshot` publishing).
 pub(crate) async fn build_migration_bundle(
     bots: &BotsServiceState,
-    bot_id: &str,
+    bot_id: &BotId,
     exported_at: i64,
 ) -> Result<Option<BotMigrationBundle>, Trailer> {
     require_migration_available(bots)?;
@@ -216,7 +217,7 @@ pub(crate) async fn build_migration_bundle(
             let next_num: u32 = conn
                 .query_row(
                     "SELECT next_task_number FROM bot_bots WHERE id = ?1",
-                    params![bid],
+                    params![bid.as_str()],
                     |r| r.get(0),
                 )
                 .unwrap_or(1)
@@ -244,12 +245,13 @@ pub(crate) async fn build_migration_bundle(
             let trigger_val = rtn
                 .trigger
                 .as_ref().map_or_else(|| json!({ "kind": "schedule", "scheduleKind": "interval", "intervalMs": 3_600_000 }), routine_trigger_to_json);
+            let routine_id: RoutineId = rtn.id.parse().map_err(internal_err)?;
             let webhook_route = if matches!(
                 rtn.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
                 Some(TriggerOneof::Webhook(_))
             ) {
                 routines
-                    .webhook_endpoint_for_routine(&rtn.id)
+                    .webhook_endpoint_for_routine(&routine_id)
                     .await
                     .map_err(internal_err)?
                     .map(|ep| WebhookRouteMigrationRecord {
@@ -268,7 +270,7 @@ pub(crate) async fn build_migration_bundle(
                 None
             };
             routine_entries.push(RoutineMigrationEntry {
-                id: rtn.id,
+                id: routine_id,
                 name: rtn.name,
                 instructions: rtn.instructions,
                 trigger: trigger_val,
@@ -319,7 +321,7 @@ pub(crate) async fn build_migration_bundle(
         skills,
         routines: BotRoutinesMigrationBundle {
             version: 1,
-            bot_id: bot_id.to_owned(),
+            bot_id: bot_id.clone(),
             notifications_muted,
             routines: routine_entries,
         },
@@ -333,16 +335,22 @@ pub(crate) async fn export_bot_migration(
     req: ExportMigrationRequest,
 ) -> Result<ExportMigrationResponse, Trailer> {
     require_migration_available(bots)?;
-    let bot_id = req.bot_id.trim().to_owned();
+    let bot_id: BotId = req
+        .bot_id
+        .trim()
+        .parse()
+        .map_err(|_| invalid_request("Invalid botId."))?;
     let target_env_id = req.target_environment_id.trim().to_owned();
     let target_runtime = req.target_runtime.trim().to_owned();
-    if !is_valid_bot_id(&bot_id)
-        || target_env_id.is_empty()
+    if target_env_id.is_empty()
         || target_env_id.len() > 128
         || !is_valid_runtime_target(&target_runtime)
     {
         return Err(invalid_request("Invalid ExportMigrationRequest."));
     }
+    let target_env_id: EnvironmentId = target_env_id
+        .parse()
+        .map_err(|_| invalid_request("Invalid targetEnvironmentId."))?;
     let active_task_mode = if req.active_task_mode.is_empty() {
         "wait"
     } else {
@@ -409,7 +417,7 @@ pub(crate) async fn export_bot_migration(
         });
     }
 
-    let mut interrupted_task_ids: Vec<String> = Vec::new();
+    let mut interrupted_task_ids: Vec<TaskId> = Vec::new();
     let mut pending_acceptance_preserved_count = pending_acceptance_count;
 
     if !active_tasks.is_empty() || bots.turns.is_bot_busy(&bot_id) {
@@ -462,11 +470,13 @@ pub(crate) async fn export_bot_migration(
             Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
         })?;
 
-    let migration_id = if req.migration_id.is_empty() {
+    let migration_id: MigrationId = if req.migration_id.is_empty() {
         Uuid::new_v4().to_string()
     } else {
         req.migration_id
-    };
+    }
+    .parse()
+    .map_err(|_| invalid_request("Invalid migrationId."))?;
     let key_base64_url = if req.encryption_key_base64_url.is_empty() {
         generate_snapshot_key()
             .map_err(|err| Trailer::from(err.into_domain_error()))?
@@ -485,14 +495,17 @@ pub(crate) async fn export_bot_migration(
         status: "ready".to_owned(),
         active_tasks_json: Vec::new(),
         pending_acceptance_count: 0,
-        migration_id,
-        bot_id,
-        source_environment_id: bots.environment_id.clone(),
+        migration_id: migration_id.into_inner(),
+        bot_id: bot_id.into_inner(),
+        source_environment_id: bots.environment_id.to_string(),
         source_environment_name: bundle.source_environment_name,
         ciphertext,
         content_hash,
         key_base64_url: key_base64_url.expose_secret().to_owned(),
-        interrupted_task_ids,
+        interrupted_task_ids: interrupted_task_ids
+            .into_iter()
+            .map(TaskId::into_inner)
+            .collect(),
         pending_acceptance_preserved_count,
     })
 }
@@ -504,12 +517,15 @@ pub(crate) async fn import_bot_migration(
 ) -> Result<ImportMigrationResponse, Trailer> {
     require_migration_available(bots)?;
     let migration_id = req.migration_id.trim().to_owned();
-    let bot_id = req.bot_id.trim().to_owned();
+    let bot_id: BotId = req
+        .bot_id
+        .trim()
+        .parse()
+        .map_err(|_| invalid_request("Invalid botId."))?;
     let source_env_id = req.source_environment_id.trim().to_owned();
     let target_runtime = req.target_runtime.trim().to_owned();
     if migration_id.is_empty()
         || migration_id.len() > 128
-        || !is_valid_bot_id(&bot_id)
         || source_env_id.is_empty()
         || source_env_id.len() > 128
         || !is_valid_runtime_target(&target_runtime)
@@ -521,6 +537,12 @@ pub(crate) async fn import_bot_migration(
         return Err(invalid_request("Invalid ImportMigrationRequest."));
     }
 
+    let migration_id: MigrationId = migration_id
+        .parse()
+        .map_err(|_| invalid_request("Invalid migrationId."))?;
+    let source_env_id: EnvironmentId = source_env_id
+        .parse()
+        .map_err(|_| invalid_request("Invalid sourceEnvironmentId."))?;
     let computed_hash = sha256_hex_str(&req.ciphertext);
     if computed_hash != req.content_hash {
         return Err(Trailer::error(
@@ -553,7 +575,7 @@ pub(crate) async fn import_bot_migration(
         .get("id")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if !(1..=BUNDLE_VERSION).contains(&bundle.version) || bundle_bot_id != bot_id {
+    if !(1..=BUNDLE_VERSION).contains(&bundle.version) || bundle_bot_id != bot_id.as_str() {
         return Err(Trailer::error(
             StatusCode::InvalidArgument,
             codes::INVALID_BUNDLE,
@@ -562,7 +584,7 @@ pub(crate) async fn import_bot_migration(
     }
 
     // Pre-generate fresh destination X25519 key pairs outside the SQLite transaction.
-    let mut prepared_keys: HashMap<String, PreparedWebhookKeys> = HashMap::new();
+    let mut prepared_keys: HashMap<RoutineId, PreparedWebhookKeys> = HashMap::new();
     for entry in &bundle.routines.routines {
         if entry.webhook_route.is_some() {
             let mat = generate_webhook_crypto_material()
@@ -641,10 +663,10 @@ pub(crate) async fn import_bot_migration(
                     )?
                     .into_iter()
                     .map(|target| RepointWebhookRouteTarget {
-                        route_id: target.route_id,
-                        routine_id: target.routine_id,
-                        bot_id: target.bot_id,
-                        target_environment_id: target.target_environment_id,
+                        route_id: target.route_id.into_inner(),
+                        routine_id: target.routine_id.into_inner(),
+                        bot_id: target.bot_id.into_inner(),
+                        target_environment_id: target.target_environment_id.into_inner(),
                         target_ingress_public_key: target.target_ingress_public_key,
                     })
                     .collect(),

@@ -31,6 +31,7 @@ use crate::types::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use sigo_types::id::CoreId;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -57,7 +58,7 @@ pub struct CoreSessionOptions {
     /// Fail handshake with `FramedUnsupported` if core replies `framed: false`.
     pub require_framed: bool,
     /// If set, verify `hello.core.id` matches (failing with `IdentityChanged` otherwise).
-    pub expected_core_id: Option<String>,
+    pub expected_core_id: Option<CoreId>,
     pub connect_timeout: Duration,
     pub handshake_timeout: Duration,
     pub default_rpc_timeout: Duration,
@@ -119,7 +120,7 @@ pub struct HeartbeatEvent {
 /// verifies `expected_core_id` when provided, and closes the socket immediately.
 pub async fn probe_core_alive(
     path: impl AsRef<Path>,
-    expected_core_id: Option<&str>,
+    expected_core_id: Option<&CoreId>,
     timeout: Duration,
 ) -> Result<HandshakeIdentity, CoreError> {
     let path = path.as_ref();
@@ -128,7 +129,7 @@ pub async fn probe_core_alive(
     let remaining = timeout.saturating_sub(started.elapsed());
     let (identity, _) = perform_handshake(&mut stream, false, false, remaining).await?;
     if let Some(expected) = expected_core_id
-        && identity.id != expected
+        && &identity.id != expected
     {
         return Err(CoreIdentityChangedError {
             expected_core_id: expected.to_owned(),
@@ -655,8 +656,8 @@ impl CoreSession {
         )
         .await?;
 
-        if let Some(expected) = options.expected_core_id.as_deref()
-            && identity.id != expected
+        if let Some(expected) = options.expected_core_id.as_ref()
+            && &identity.id != expected
         {
             return Err(CoreError::identity_changed(CoreIdentityChangedError {
                 expected_core_id: expected.to_owned(),
@@ -886,7 +887,7 @@ impl CoreSession {
         &self.inner.identity
     }
 
-    pub fn core_id(&self) -> &str {
+    pub fn core_id(&self) -> &CoreId {
         &self.inner.identity.id
     }
 

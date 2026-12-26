@@ -1,5 +1,6 @@
 //! Single-owner `TurnSupervisor` Actor owning the active-turn session table and the
 //! active-turn [`TaskTracker`] (ADR-0082 section 4).
+use sigo_types::id::{BotId, TurnId};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,11 +16,11 @@ use tokio_util::task::TaskTracker;
 use crate::core::BotCore;
 use crate::turns::provider::ProviderStreamEvent;
 
-type TurnViewMap = HashMap<String, ActiveTurnView>;
+type TurnViewMap = HashMap<BotId, ActiveTurnView>;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct ActiveTurnView {
-    turn_id: String,
+    turn_id: TurnId,
     started_at: i64,
     status: String,
     tool_name: Option<String>,
@@ -87,46 +88,46 @@ pub(crate) struct TurnFinishSnapshot {
 
 enum TurnCommand {
     Register {
-        bot_id: String,
-        turn_id: String,
+        bot_id: BotId,
+        turn_id: TurnId,
         started_at: i64,
         cancelled: bool,
         reply: oneshot::Sender<(watch::Sender<bool>, watch::Receiver<bool>)>,
     },
     PushActivity {
-        bot_id: String,
+        bot_id: BotId,
         entry: Value,
     },
     StreamEvent {
-        bot_id: String,
-        turn_id: String,
+        bot_id: BotId,
+        turn_id: TurnId,
         event: ProviderStreamEvent,
     },
     TakeFinished {
-        bot_id: String,
-        turn_id: String,
+        bot_id: BotId,
+        turn_id: TurnId,
         reply: oneshot::Sender<Option<TurnFinishSnapshot>>,
     },
     TakeParked {
-        bot_id: String,
-        turn_id: String,
+        bot_id: BotId,
+        turn_id: TurnId,
         reply: oneshot::Sender<Option<CancellationToken>>,
     },
     CancelMatching {
-        bot_id: String,
-        turn_id: String,
+        bot_id: BotId,
+        turn_id: TurnId,
         reply: oneshot::Sender<Option<CancellationToken>>,
     },
     CancelMigration {
-        bot_id: String,
+        bot_id: BotId,
         reply: oneshot::Sender<Option<CancellationToken>>,
     },
     CancelBot {
-        bot_id: String,
+        bot_id: BotId,
     },
     WaitIdle {
-        bot_id: String,
-        turn_id: Option<String>,
+        bot_id: BotId,
+        turn_id: Option<TurnId>,
         reply: oneshot::Sender<Option<CancellationToken>>,
     },
     Spawn {
@@ -180,8 +181,8 @@ impl TurnSupervisor {
 
     pub(crate) async fn register(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
         cancelled: bool,
     ) -> (watch::Sender<bool>, watch::Receiver<bool>) {
@@ -198,7 +199,7 @@ impl TurnSupervisor {
             .unwrap_or_else(|_| (watch::channel(cancelled).0, watch::channel(cancelled).1))
     }
 
-    pub(crate) fn push_live_activity(&self, bot_id: &str, entry: Value) {
+    pub(crate) fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
         let _ = self.tx.send(TurnCommand::PushActivity {
             bot_id: bot_id.to_owned(),
             entry,
@@ -207,8 +208,8 @@ impl TurnSupervisor {
 
     pub(crate) fn apply_provider_stream_event(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         event: ProviderStreamEvent,
     ) {
         let _ = self.tx.send(TurnCommand::StreamEvent {
@@ -220,8 +221,8 @@ impl TurnSupervisor {
 
     pub(crate) async fn finish_snapshot(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
     ) -> Option<TurnFinishSnapshot> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::TakeFinished {
@@ -234,8 +235,8 @@ impl TurnSupervisor {
 
     pub(crate) async fn take_parked(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
     ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::TakeParked {
@@ -248,8 +249,8 @@ impl TurnSupervisor {
 
     pub(crate) async fn cancel_matching(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
     ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::CancelMatching {
@@ -260,7 +261,7 @@ impl TurnSupervisor {
         reply_rx.await.ok().flatten()
     }
 
-    pub(crate) async fn cancel_for_migration(&self, bot_id: &str) -> Option<CancellationToken> {
+    pub(crate) async fn cancel_for_migration(&self, bot_id: &BotId) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::CancelMigration {
             bot_id: bot_id.to_owned(),
@@ -269,14 +270,18 @@ impl TurnSupervisor {
         reply_rx.await.ok().flatten()
     }
 
-    pub(crate) fn cancel_bot(&self, bot_id: &str) {
+    pub(crate) fn cancel_bot(&self, bot_id: &BotId) {
         let _ = self.tx.send(TurnCommand::CancelBot {
             bot_id: bot_id.to_owned(),
         });
     }
 
     /// Completion of the Bot's active run, or of `turn_id`'s active run when one is given.
-    async fn active_run(&self, bot_id: &str, turn_id: Option<&str>) -> Option<CancellationToken> {
+    async fn active_run(
+        &self,
+        bot_id: &BotId,
+        turn_id: Option<&TurnId>,
+    ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::WaitIdle {
             bot_id: bot_id.to_owned(),
@@ -308,7 +313,7 @@ impl TurnSupervisor {
         let _ = reply_rx.await;
     }
 
-    pub(crate) fn active_turn_json(&self, bot_id: &str) -> String {
+    pub(crate) fn active_turn_json(&self, bot_id: &BotId) -> String {
         let guard = self.view_rx.borrow();
         guard
             .get(bot_id)
@@ -316,7 +321,7 @@ impl TurnSupervisor {
             .unwrap_or_default()
     }
 
-    pub(crate) fn active_turn_value(&self, bot_id: &str) -> Value {
+    pub(crate) fn active_turn_value(&self, bot_id: &BotId) -> Value {
         let guard = self.view_rx.borrow();
         guard
             .get(bot_id)
@@ -328,25 +333,25 @@ impl TurnSupervisor {
         self.running_rx.clone()
     }
 
-    pub(crate) fn is_bot_busy(&self, bot_id: &str) -> bool {
+    pub(crate) fn is_bot_busy(&self, bot_id: &BotId) -> bool {
         self.view_rx.borrow().contains_key(bot_id)
     }
 
-    pub(crate) fn reply_text(&self, bot_id: &str) -> Option<String> {
+    pub(crate) fn reply_text(&self, bot_id: &BotId) -> Option<String> {
         self.view_rx
             .borrow()
             .get(bot_id)
             .map(|view| view.reply_text.clone())
     }
 
-    pub(crate) fn steered_turn_id(&self, bot_id: &str) -> Option<String> {
+    pub(crate) fn steered_turn_id(&self, bot_id: &BotId) -> Option<TurnId> {
         self.view_rx
             .borrow()
             .get(bot_id)
             .map(|view| view.turn_id.clone())
     }
 
-    pub(crate) async fn wait_for_turn_idle(&self, bot_id: &str) {
+    pub(crate) async fn wait_for_turn_idle(&self, bot_id: &BotId) {
         if let Some(done) = self.active_run(bot_id, None).await {
             let _ = tokio::time::timeout(Duration::from_secs(5), done.cancelled()).await;
         }
@@ -354,13 +359,13 @@ impl TurnSupervisor {
 
     /// Waits until the run that parked `turn_id` has let go of it. The provider deadlines bound
     /// that run, so this needs no timeout of its own.
-    pub(crate) async fn wait_for_run_end(&self, bot_id: &str, turn_id: &str) {
+    pub(crate) async fn wait_for_run_end(&self, bot_id: &BotId, turn_id: &TurnId) {
         if let Some(done) = self.active_run(bot_id, Some(turn_id)).await {
             done.cancelled().await;
         }
     }
 
-    pub(crate) async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
+    pub(crate) async fn cancel_active_turn_for_migration(&self, bot_id: &BotId) {
         let done = self.cancel_for_migration(bot_id).await;
         if let Some(done) = done {
             let _ = tokio::time::timeout(Duration::from_secs(3), done.cancelled()).await;
@@ -371,7 +376,7 @@ impl TurnSupervisor {
 struct TurnSupervisorActor {
     core: Arc<BotCore>,
     tracker: TaskTracker,
-    sessions: HashMap<String, ActiveTurnState>,
+    sessions: HashMap<BotId, ActiveTurnState>,
     view_tx: watch::Sender<Arc<TurnViewMap>>,
     running_tx: watch::Sender<bool>,
     empty_waiters: Vec<oneshot::Sender<()>>,
@@ -550,7 +555,7 @@ impl TurnSupervisorActor {
         }
     }
 
-    fn push_activity(&mut self, bot_id: &str, entry: &Value) {
+    fn push_activity(&mut self, bot_id: &BotId, entry: &Value) {
         let Some(state) = self.sessions.get_mut(bot_id) else {
             return;
         };
@@ -581,14 +586,14 @@ impl TurnSupervisorActor {
         );
     }
 
-    fn apply_stream_event(&mut self, bot_id: &str, turn_id: &str, evt: ProviderStreamEvent) {
+    fn apply_stream_event(&mut self, bot_id: &BotId, turn_id: &TurnId, evt: ProviderStreamEvent) {
         match evt {
             ProviderStreamEvent::Thinking => {
                 let emit_status = {
                     let Some(state) = self.sessions.get_mut(bot_id) else {
                         return;
                     };
-                    if state.view.turn_id != turn_id
+                    if &state.view.turn_id != turn_id
                         || state.finished
                         || state.view.status == "thinking"
                     {
@@ -624,7 +629,7 @@ impl TurnSupervisorActor {
                     let Some(state) = self.sessions.get_mut(bot_id) else {
                         return;
                     };
-                    if state.view.turn_id != turn_id || state.finished {
+                    if &state.view.turn_id != turn_id || state.finished {
                         return;
                     }
                     let switch = state.view.status != "writing" || state.view.tool_name.is_some();
@@ -691,7 +696,7 @@ impl TurnSupervisorActor {
                     let Some(state) = self.sessions.get_mut(bot_id) else {
                         return;
                     };
-                    if state.view.turn_id != turn_id || state.finished {
+                    if &state.view.turn_id != turn_id || state.finished {
                         return;
                     }
                     "tool".clone_into(&mut state.view.status);
@@ -719,7 +724,7 @@ impl TurnSupervisorActor {
             }
             ProviderStreamEvent::ToolFinished => {
                 if let Some(state) = self.sessions.get_mut(bot_id)
-                    && state.view.turn_id == turn_id
+                    && &state.view.turn_id == turn_id
                     && !state.finished
                 {
                     state.view.tool_name = None;

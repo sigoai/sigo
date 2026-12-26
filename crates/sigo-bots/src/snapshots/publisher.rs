@@ -1,5 +1,6 @@
 //! E2E-encrypted Bot snapshot publisher (hot window + generational R2 cold archive pages +
 //! offline migration snapshots) with zero plaintext on Service/Relay (ADR-0030, ADR-0072, SIGO-867).
+use sigo_types::id::{ArchivePageId, BotId, SnapshotKeyId};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -62,7 +63,7 @@ enum SnapshotKeyError {
 
 #[derive(Debug, Clone)]
 pub struct ArchiveChunk {
-    pub page_id: String,
+    pub page_id: ArchivePageId,
     pub from_seq: u32,
     pub to_seq: u32,
     pub items: Vec<Value>,
@@ -77,7 +78,7 @@ pub struct ArchiveSplitResult {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BotReadArchivePageRef {
-    page_id: String,
+    page_id: ArchivePageId,
     from_seq: u32,
     to_seq: u32,
     item_count: usize,
@@ -119,8 +120,13 @@ pub fn split_conversation_archive_pages(
             .and_then(Value::as_u64)
             .and_then(|seq| u32::try_from(seq).ok())
             .unwrap_or(1);
+        let Ok(page_id) =
+            format!("v{BOT_CONVERSATION_PROTOCOL_VERSION}-page-{from_seq}-{to_seq}").parse()
+        else {
+            continue;
+        };
         archive_chunks.push(ArchiveChunk {
-            page_id: format!("v{BOT_CONVERSATION_PROTOCOL_VERSION}-page-{from_seq}-{to_seq}"),
+            page_id,
             from_seq,
             to_seq,
             items: chunk.to_vec(),
@@ -176,7 +182,7 @@ impl SnapshotPublisherConfig {
 #[derive(Default)]
 struct SequenceState {
     presence_seq: i64,
-    read_seq_by_bot: HashMap<String, i64>,
+    read_seq_by_bot: HashMap<BotId, i64>,
     uploaded_archive_hashes: HashMap<String, String>,
 }
 
@@ -285,10 +291,10 @@ impl BotSnapshotPublisher {
     }
 
     /// Records that the Service holds every snapshot under `key_id`.
-    async fn mark_published(&self, key_id: &str) {
+    async fn mark_published(&self, key_id: &SnapshotKeyId) {
         let published = {
             let mut key = self.inner.key.lock_unpoisoned();
-            if key.published || key.material.key_id != key_id {
+            if key.published || &key.material.key_id != key_id {
                 return;
             }
             key.published = true;
@@ -444,7 +450,11 @@ impl BotSnapshotPublisher {
             if !matches!(self.current_key().await, Ok(current) if current.key_id == key.key_id) {
                 return BotsPublished::KeyReplaced;
             }
-            let published = self.publish_for_bot(client, creds, key, &bot.id).await;
+            let Ok(bot_id) = bot.id.parse() else {
+                complete = false;
+                continue;
+            };
+            let published = self.publish_for_bot(client, creds, key, &bot_id).await;
             count += u32::from(published.read);
             complete &= published.read && published.pages && published.migration;
         }
@@ -468,7 +478,7 @@ impl BotSnapshotPublisher {
         let env_id = if creds.environment_id.is_empty() {
             self.inner.bots.environment_id.clone()
         } else {
-            creds.environment_id.clone()
+            creds.environment_id.parse().ok()?
         };
         let env_name = self
             .inner
@@ -492,13 +502,13 @@ impl BotSnapshotPublisher {
 
         let upload = BotPresenceSnapshotUpload {
             snapshot_seq: seq,
-            key_id: key.key_id.clone(),
+            key_id: key.key_id.to_string(),
             read_token_hash: sha256_hex_str(read_token.expose_secret()),
             ciphertext,
             updated_at,
         };
         let ok = client
-            .put_bot_presence_snapshot(&creds.signer, &env_id, &upload)
+            .put_bot_presence_snapshot(&creds.signer, env_id.as_str(), &upload)
             .await
             .unwrap_or(false);
         ok.then_some(seq)
@@ -509,7 +519,7 @@ impl BotSnapshotPublisher {
         client: &ServiceClient,
         creds: &LinkedEnvironmentSigner,
         key: &SnapshotKeyMaterial,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> BotPublished {
         let mut published = BotPublished::default();
         if self.inner.bots.turns.is_bot_busy(bot_id) {
@@ -521,7 +531,7 @@ impl BotSnapshotPublisher {
         let Ok(items_proto) = self.inner.bots.core.bot_store.list_items(bot_id).await else {
             return published;
         };
-        let Ok(docs_proto) = self.inner.bots.build_documents(&bot).await else {
+        let Ok(docs_proto) = self.inner.bots.build_documents(bot_id, &bot).await else {
             return published;
         };
         let tasks = self
@@ -562,7 +572,10 @@ impl BotSnapshotPublisher {
         let env_id = if creds.environment_id.is_empty() {
             self.inner.bots.environment_id.clone()
         } else {
-            creds.environment_id.clone()
+            let Ok(env) = creds.environment_id.parse() else {
+                return BotPublished::default();
+            };
+            env
         };
         let env_name = self
             .inner
@@ -626,7 +639,13 @@ impl BotSnapshotPublisher {
                 updated_at,
             };
             let uploaded = client
-                .put_bot_read_archive_page(&creds.signer, &env_id, bot_id, &chunk.page_id, &upload)
+                .put_bot_read_archive_page(
+                    &creds.signer,
+                    env_id.as_str(),
+                    bot_id.as_str(),
+                    chunk.page_id.as_str(),
+                    &upload,
+                )
                 .await
                 .unwrap_or(false);
             if uploaded {
@@ -651,7 +670,7 @@ impl BotSnapshotPublisher {
             let mut st = self.inner.seqs.lock_unpoisoned();
             let prev = st.read_seq_by_bot.get(bot_id).copied().unwrap_or(0);
             let next = (prev + 1).max(updated_at);
-            st.read_seq_by_bot.insert(bot_id.to_owned(), next);
+            st.read_seq_by_bot.insert(bot_id.clone(), next);
             next
         };
 
@@ -684,7 +703,12 @@ impl BotSnapshotPublisher {
             updated_at,
         };
         published.read = client
-            .put_bot_read_snapshot(&creds.signer, &env_id, bot_id, &read_upload)
+            .put_bot_read_snapshot(
+                &creds.signer,
+                env_id.as_str(),
+                bot_id.as_str(),
+                &read_upload,
+            )
             .await
             .unwrap_or(false);
 
@@ -705,7 +729,12 @@ impl BotSnapshotPublisher {
                     updated_at,
                 };
                 published.migration = client
-                    .put_bot_migration_snapshot(&creds.signer, &env_id, bot_id, &mig_upload)
+                    .put_bot_migration_snapshot(
+                        &creds.signer,
+                        env_id.as_str(),
+                        bot_id.as_str(),
+                        &mig_upload,
+                    )
                     .await
                     .unwrap_or(false);
             }
@@ -729,10 +758,10 @@ mod tests {
         assert_eq!(res.hot_items[0]["seq"], 6);
         assert_eq!(res.hot_items[1]["seq"], 7);
         assert_eq!(res.archive_chunks.len(), 3);
-        assert_eq!(res.archive_chunks[0].page_id, "v2-page-1-2");
+        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v2-page-1-2");
         assert_eq!(res.archive_chunks[0].from_seq, 1);
         assert_eq!(res.archive_chunks[0].to_seq, 2);
-        assert_eq!(res.archive_chunks[1].page_id, "v2-page-3-4");
-        assert_eq!(res.archive_chunks[2].page_id, "v2-page-5-5");
+        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v2-page-3-4");
+        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v2-page-5-5");
     }
 }

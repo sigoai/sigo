@@ -2,6 +2,10 @@
 //!
 //! Enforces WAL mode, 1 dedicated writer thread, a `query_only` reader pool, explicit
 //! `PRAGMA cache_size` (`-2048` KiB writer, `-1024` KiB readers), and copy-rehearsal migrations.
+use sigo_store::{row_id, row_optional_id};
+use sigo_types::id::{
+    BotId, ConversationItemId, EnvironmentId, GuardrailRuleId, ReplyPartId, TurnId,
+};
 
 use std::path::{Path, PathBuf};
 
@@ -487,7 +491,7 @@ pub(crate) const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredGuardrailRule {
-    id: String,
+    id: GuardrailRuleId,
     label: String,
     description: String,
     enabled: bool,
@@ -498,24 +502,25 @@ struct StoredGuardrailRule {
     pattern: Option<String>,
 }
 
-impl From<&BotGuardrailRule> for StoredGuardrailRule {
-    fn from(rule: &BotGuardrailRule) -> Self {
-        Self {
-            id: rule.id.clone(),
+impl TryFrom<&BotGuardrailRule> for StoredGuardrailRule {
+    type Error = sigo_types::id::IdError;
+    fn try_from(rule: &BotGuardrailRule) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: rule.id.parse()?,
             label: rule.label.clone(),
             description: rule.description.clone(),
             enabled: rule.enabled,
             non_delegable: rule.non_delegable,
             max_duration_ms: rule.has_max_duration_ms.then_some(rule.max_duration_ms),
             pattern: (!rule.pattern.is_empty()).then(|| rule.pattern.clone()),
-        }
+        })
     }
 }
 
 impl From<StoredGuardrailRule> for BotGuardrailRule {
     fn from(rule: StoredGuardrailRule) -> Self {
         Self {
-            id: rule.id,
+            id: rule.id.into_inner(),
             label: rule.label,
             description: rule.description,
             enabled: rule.enabled,
@@ -530,7 +535,7 @@ impl From<StoredGuardrailRule> for BotGuardrailRule {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredReplyPart {
-    id: String,
+    id: ReplyPartId,
     kind: String,
     #[serde(default)]
     text: String,
@@ -541,7 +546,7 @@ struct StoredReplyPart {
 struct StoredItemPayload {
     kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    turn_id: Option<String>,
+    turn_id: Option<TurnId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -553,8 +558,8 @@ struct StoredItemPayload {
 /// Parameters for inserting a brand-new Bot along with its initial opening conversation items.
 #[derive(Debug, Clone)]
 pub struct InsertBotRecord {
-    pub id: String,
-    pub environment_id: String,
+    pub id: BotId,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub preset: String,
     pub avatar_seed: u32,
@@ -564,10 +569,10 @@ pub struct InsertBotRecord {
     pub agent_driver: String,
     pub now_ms: i64,
     pub memory_note_count: u32,
-    pub notice_item_id: String,
+    pub notice_item_id: ConversationItemId,
     pub created_notice_text: String,
-    pub greeting_item_id: String,
-    pub opening_turn_id: String,
+    pub greeting_item_id: ConversationItemId,
+    pub opening_turn_id: TurnId,
     pub opening_text: String,
     pub opening_preview: String,
 }
@@ -630,14 +635,14 @@ impl BotStore {
             .await
     }
 
-    pub async fn get_bot(&self, bot_id: &str) -> Result<Option<BotSummary>, StoreError> {
+    pub async fn get_bot(&self, bot_id: &BotId) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read_async(move |conn| query_bot_by_id(conn, &bot_id))
             .await
     }
 
-    pub async fn list_items(&self, bot_id: &str) -> Result<Vec<BotConversationItem>, StoreError> {
+    pub async fn list_items(&self, bot_id: &BotId) -> Result<Vec<BotConversationItem>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read_async(move |conn| query_items_by_bot(conn, &bot_id))
@@ -652,8 +657,8 @@ impl BotStore {
             let tx = conn.transaction()?;
             let guardrails: Vec<StoredGuardrailRule> = create_default_bot_guardrails()
                 .iter()
-                .map(StoredGuardrailRule::from)
-                .collect();
+                .map(StoredGuardrailRule::try_from)
+                .collect::<Result<_, _>>().map_err(std::io::Error::other)?;
             let guardrails_json = serde_json::to_string(&guardrails)
                 .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
@@ -676,8 +681,8 @@ impl BotStore {
                     ?13, ?14, 1
                 )",
                 params![
-                    input.id,
-                    input.environment_id,
+                    input.id.as_str(),
+                    input.environment_id.as_str(),
                     input.name,
                     input.preset,
                     input.avatar_seed,
@@ -705,7 +710,7 @@ impl BotStore {
             tx.execute(
                 "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
                  VALUES (?1, 1, ?2, 'system_notice', NULL, ?3, ?4)",
-                params![input.id, input.notice_item_id, notice_payload, input.now_ms],
+                params![input.id.as_str(), input.notice_item_id.as_str(), notice_payload, input.now_ms],
             )?;
 
             let greeting_payload = serde_json::to_string(&StoredItemPayload {
@@ -714,7 +719,7 @@ impl BotStore {
                 code: None,
                 text: None,
                 parts: vec![StoredReplyPart {
-                    id: "reply".to_owned(),
+                    id: ReplyPartId::from_static("reply"),
                     kind: "text".to_owned(),
                     text: input.opening_text,
                 }],
@@ -725,9 +730,9 @@ impl BotStore {
                 "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
                  VALUES (?1, 2, ?2, 'assistant_message', ?3, ?4, ?5)",
                 params![
-                    input.id,
-                    input.greeting_item_id,
-                    input.opening_turn_id,
+                    input.id.as_str(),
+                    input.greeting_item_id.as_str(),
+                    input.opening_turn_id.as_str(),
                     greeting_payload,
                     input.now_ms,
                 ],
@@ -744,7 +749,7 @@ impl BotStore {
 
     pub async fn set_status(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         status: &str,
         now_ms: i64,
     ) -> Result<Option<BotSummary>, StoreError> {
@@ -755,7 +760,7 @@ impl BotStore {
             .write_async(move |conn| {
                 let changed = conn.execute(
                 "UPDATE bot_bots SET status = ?1, paused_at = ?2, updated_at = ?3 WHERE id = ?4",
-                params![status, paused_at, now_ms, bot_id],
+                params![status, paused_at, now_ms, bot_id.as_str()],
             )?;
                 if changed == 0 {
                     return Ok(None);
@@ -767,7 +772,7 @@ impl BotStore {
 
     pub async fn rename_bot(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         name: &str,
         now_ms: i64,
     ) -> Result<Option<BotSummary>, StoreError> {
@@ -777,7 +782,7 @@ impl BotStore {
             .write_async(move |conn| {
                 let changed = conn.execute(
                     "UPDATE bot_bots SET name = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![name, now_ms, bot_id],
+                    params![name, now_ms, bot_id.as_str()],
                 )?;
                 if changed == 0 {
                     return Ok(None);
@@ -789,7 +794,7 @@ impl BotStore {
 
     pub async fn record_document_saved(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         kind: &str,
         updated_by: &str,
         now_ms: i64,
@@ -805,7 +810,7 @@ impl BotStore {
                         "UPDATE bot_bots
                      SET soul_updated_at = ?1, soul_updated_by = ?2, updated_at = ?1
                      WHERE id = ?3",
-                        params![now_ms, updated_by, bot_id],
+                        params![now_ms, updated_by, bot_id.as_str()],
                     )?
                 } else {
                     conn.execute(
@@ -815,7 +820,7 @@ impl BotStore {
                          memory_note_count = COALESCE(?3, memory_note_count),
                          updated_at = ?1
                      WHERE id = ?4",
-                        params![now_ms, updated_by, memory_note_count, bot_id],
+                        params![now_ms, updated_by, memory_note_count, bot_id.as_str()],
                     )?
                 };
                 if changed == 0 {
@@ -826,12 +831,14 @@ impl BotStore {
             .await
     }
 
-    pub async fn delete_bot(&self, bot_id: &str) -> Result<bool, StoreError> {
+    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .write_async(move |conn| {
-                let changed =
-                    conn.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
+                let changed = conn.execute(
+                    "DELETE FROM bot_bots WHERE id = ?1",
+                    params![bot_id.as_str()],
+                )?;
                 Ok(changed > 0)
             })
             .await
@@ -893,12 +900,9 @@ impl BotsStore {
         self.inner.close();
     }
 
-    pub async fn bot_exists(
-        &self,
-        bot_id: &sigo_types::id::BotId,
-    ) -> Result<bool, sigo_types::error::DomainError> {
+    pub async fn bot_exists(&self, bot_id: &BotId) -> Result<bool, sigo_types::error::DomainError> {
         self.inner
-            .get_bot(bot_id.as_str())
+            .get_bot(bot_id)
             .await
             .map(|bot| bot.is_some())
             .map_err(|err| {
@@ -912,9 +916,9 @@ impl BotsStore {
 
     pub async fn is_bot_active(
         &self,
-        bot_id: &sigo_types::id::BotId,
+        bot_id: &BotId,
     ) -> Result<bool, sigo_types::error::DomainError> {
-        let bot = self.inner.get_bot(bot_id.as_str()).await.map_err(|err| {
+        let bot = self.inner.get_bot(bot_id).await.map_err(|err| {
             sigo_types::error::DomainError::new(
                 sigo_types::error::ErrorKind::Internal,
                 "",
@@ -938,7 +942,7 @@ impl BotsStore {
 
 pub(crate) fn query_bot_by_id(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Option<BotSummary>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
@@ -951,13 +955,15 @@ pub(crate) fn query_bot_by_id(
          FROM bot_bots
          WHERE id = ?1",
     )?;
-    let bot = stmt.query_row(params![bot_id], map_bot_row).optional()?;
+    let bot = stmt
+        .query_row(params![bot_id.as_str()], map_bot_row)
+        .optional()?;
     Ok(bot)
 }
 
 pub(crate) fn query_items_by_bot(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<BotConversationItem>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
@@ -965,7 +971,7 @@ pub(crate) fn query_items_by_bot(
          WHERE bot_id = ?1
          ORDER BY seq ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], map_item_row)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], map_item_row)?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);
@@ -985,8 +991,8 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
         );
 
     Ok(BotSummary {
-        id: row.get(0)?,
-        environment_id: row.get(1)?,
+        id: row_id::<BotId>(row, 0)?.into_inner(),
+        environment_id: row_id::<EnvironmentId>(row, 1)?.into_inner(),
         name: row.get(2)?,
         preset: row.get(3)?,
         avatar: Some(BotAvatar {
@@ -1019,11 +1025,11 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
 }
 
 pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationItem> {
-    let id: String = row.get(0)?;
-    let bot_id: String = row.get(1)?;
+    let id = row_id::<ConversationItemId>(row, 0)?.into_inner();
+    let bot_id = row_id::<BotId>(row, 1)?.into_inner();
     let seq: u32 = row.get(2)?;
     let kind: String = row.get(3)?;
-    let turn_id: Option<String> = row.get(4)?;
+    let turn_id = row_optional_id::<TurnId>(row, 4)?;
     let payload_json: String = row.get(5)?;
     let created_at: i64 = row.get(6)?;
 
@@ -1042,7 +1048,7 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
             p.parts
                 .iter()
                 .map(|part| BotReplyPart {
-                    id: part.id.clone(),
+                    id: part.id.to_string(),
                     kind: part.kind.clone(),
                     text: part.text.clone(),
                 })
@@ -1051,6 +1057,7 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         .unwrap_or_default();
     let effective_turn_id = turn_id
         .or_else(|| parsed.and_then(|p| p.turn_id))
+        .map(TurnId::into_inner)
         .unwrap_or_default();
 
     Ok(BotConversationItem {

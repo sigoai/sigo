@@ -2,15 +2,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use herdr_client::events::CoreEventType;
+use herdr_client::events::{CoreEventType, ForegroundChange};
 use herdr_client::session::CoreSession;
-use herdr_client::types::{Foreground, MachineView, Terminal as CoreTerminal};
+use herdr_client::types::{MachineView, Terminal as CoreTerminal};
 use sigo_types::sync::MutexExt;
 
 use crate::cache::{build_local_agents_snapshot, write_local_agents_cache};
 use crate::ports::{CoreFeedEvent, CoreFeedOrigin};
 use tokio::sync::watch;
 
+use super::fresh::read_placed_terminals;
 use super::{
     AgentProjectionManager, DocInvalidatedEvent, DocInvalidationReason, HostCoreState,
     ProjectionOrigin, TrackedTerminal,
@@ -105,7 +106,6 @@ impl AgentProjectionManager {
                     seq,
                     event_type,
                     terminal,
-                    data,
                     prefetched,
                 } => {
                     self.apply_event(
@@ -114,7 +114,6 @@ impl AgentProjectionManager {
                         seq,
                         event_type,
                         terminal,
-                        data,
                         prefetched.map(|t| *t),
                     )
                     .await;
@@ -172,10 +171,6 @@ impl AgentProjectionManager {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "parameter struct waits for a second use"
-    )]
     async fn apply_event(
         &self,
         session: &CoreSession,
@@ -183,29 +178,23 @@ impl AgentProjectionManager {
         seq: u64,
         event_type: CoreEventType,
         address: String,
-        data: serde_json::Value,
         prefetched: Option<CoreTerminal>,
     ) {
-        if matches!(event_type, CoreEventType::Doc) {
-            let doc_name = data
-                .get("name")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(herdr_client::layout::HERDR_APP_DOC_NAME)
-                .to_owned();
-            let version = data.get("version").and_then(serde_json::Value::as_u64);
-            let target_machine_core_id = data
-                .get("on")
-                .or_else(|| data.get("machine"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(|machine_name| {
-                    let hosts = self.inner.hosts.lock_unpoisoned();
-                    hosts.get(core_id).and_then(|host| {
-                        host.machines
-                            .iter()
-                            .find(|m| m.name == machine_name && !m.id.is_empty())
-                            .map(|m| m.id.clone())
-                    })
-                });
+        if let CoreEventType::Doc {
+            name: doc_name,
+            version,
+            machine,
+        } = event_type
+        {
+            let target_machine_core_id = machine.as_deref().and_then(|machine_name| {
+                let hosts = self.inner.hosts.lock_unpoisoned();
+                hosts.get(core_id).and_then(|host| {
+                    host.machines
+                        .iter()
+                        .find(|m| m.name == machine_name && !m.id.is_empty())
+                        .map(|m| m.id.clone())
+                })
+            });
             let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
                 core_id: target_machine_core_id.unwrap_or_else(|| core_id.to_owned()),
                 doc_name: doc_name.clone(),
@@ -213,7 +202,7 @@ impl AgentProjectionManager {
                 reason: DocInvalidationReason::Event,
             });
             if doc_name == herdr_client::layout::HERDR_APP_DOC_NAME {
-                let placed = super::fresh::read_placed_terminals(session).await;
+                let placed = read_placed_terminals(session).await;
                 let changed = {
                     let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
@@ -238,24 +227,11 @@ impl AgentProjectionManager {
             return;
         }
         match event_type {
-            CoreEventType::Unknown(ref kind) if kind == "foreground" => {
-                // `foreground` event may carry the Foreground object directly, nested under
-                // `data.foreground`, or null when exited. If parsing a non-null payload fails,
-                // fall through to `terminal.get` backfill instead of clearing `foreground`.
-                let parsed_fg: Option<Option<Foreground>> = if data.is_null() {
-                    Some(None)
-                } else if let Ok(fg) = serde_json::from_value::<Foreground>(data.clone()) {
-                    Some(Some(fg))
-                } else if let Some(inner) = data.get("foreground") {
-                    if inner.is_null() {
-                        Some(None)
-                    } else {
-                        serde_json::from_value::<Foreground>(inner.clone())
-                            .ok()
-                            .map(Some)
-                    }
-                } else {
-                    None
+            CoreEventType::Foreground(change) => {
+                let parsed_fg = match change {
+                    ForegroundChange::Clear => Some(None),
+                    ForegroundChange::Set(fg) => Some(Some(fg)),
+                    ForegroundChange::Backfill => None,
                 };
                 if let Some(fg_val) = parsed_fg {
                     let updated = {
@@ -279,10 +255,12 @@ impl AgentProjectionManager {
                     }
                 }
             }
-            CoreEventType::Unknown(ref kind) if kind == "exited" || kind == "supplement" => {
+            CoreEventType::Exited | CoreEventType::Supplement => {
                 // Fall through to `terminal.get` backfill for exited / supplement updates.
             }
-            CoreEventType::Size | CoreEventType::Doc | CoreEventType::Unknown(_) => return,
+            CoreEventType::Size | CoreEventType::Doc { .. } | CoreEventType::Unknown { .. } => {
+                return;
+            }
             CoreEventType::Removed => {
                 let changed = {
                     let mut hosts = self.inner.hosts.lock_unpoisoned();
@@ -299,14 +277,14 @@ impl AgentProjectionManager {
                 }
                 return;
             }
-            CoreEventType::Title => {
-                if let Some(new_title) = data.get("title").and_then(serde_json::Value::as_str) {
+            CoreEventType::Title(title) => {
+                if let Some(new_title) = title {
                     let updated = {
                         let mut hosts = self.inner.hosts.lock_unpoisoned();
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if let Some(tracked) = host.terminals.get_mut(&address) {
-                                new_title.clone_into(&mut tracked.terminal.title);
+                                tracked.terminal.title = new_title;
                                 tracked.seq = tracked.seq.max(seq);
                                 true
                             } else {
@@ -322,8 +300,8 @@ impl AgentProjectionManager {
                     }
                 }
             }
-            CoreEventType::Created => {
-                if let Ok(mut parsed) = serde_json::from_value::<CoreTerminal>(data.clone()) {
+            CoreEventType::Created { terminal, .. } => {
+                if let Some(mut parsed) = terminal {
                     if parsed.address.is_empty() {
                         parsed.address.clone_from(&address);
                     }
@@ -341,7 +319,7 @@ impl AgentProjectionManager {
                                 host.terminals.insert(
                                     address.clone(),
                                     TrackedTerminal {
-                                        terminal: parsed,
+                                        terminal: *parsed,
                                         seq,
                                     },
                                 );
@@ -360,7 +338,7 @@ impl AgentProjectionManager {
             CoreEventType::Status
             | CoreEventType::Turn
             | CoreEventType::Labels
-            | CoreEventType::Finished
+            | CoreEventType::Finished { .. }
             | CoreEventType::Keep
             | CoreEventType::Lost
             | CoreEventType::Restarted => {}
@@ -422,61 +400,5 @@ impl AgentProjectionManager {
                 tracing::debug!(core_id = %core_id, address = %address, error = %err, "terminal.get backfill failed");
             }
         }
-    }
-}
-
-/// Always returns `Some(set)` (empty when `herdr-app` is absent, null, or unreadable) so unplaced
-/// background terminals are marked `detached: true` consistently with TS `AgentProjection`.
-async fn read_placed_terminals(session: &CoreSession) -> Option<HashSet<String>> {
-    let mut placed = HashSet::new();
-    if let Ok(result) = session
-        .doc_get(herdr_client::layout::HERDR_APP_DOC_NAME)
-        .await
-        && !result.value.is_null()
-    {
-        extract_placed_from_layout(&result.value, &mut placed);
-    }
-    Some(placed)
-}
-
-fn extract_placed_from_layout(doc: &serde_json::Value, into: &mut HashSet<String>) {
-    let Some(spaces) = doc.get("spaces").and_then(serde_json::Value::as_array) else {
-        return;
-    };
-    for space in spaces {
-        let Some(tabs) = space.get("tabs").and_then(serde_json::Value::as_array) else {
-            continue;
-        };
-        for tab in tabs {
-            if let Some(root) = tab.get("root") {
-                collect_node_terminals(root, into);
-            }
-        }
-    }
-}
-
-fn collect_node_terminals(node: &serde_json::Value, into: &mut HashSet<String>) {
-    let Some(obj) = node.as_object() else {
-        return;
-    };
-    match obj.get("type").and_then(serde_json::Value::as_str) {
-        Some("row" | "column") => {
-            if let Some(children) = obj.get("children").and_then(serde_json::Value::as_array) {
-                for child in children {
-                    collect_node_terminals(child, into);
-                }
-            }
-        }
-        Some("block") => {
-            if let Some(terminal) = obj
-                .get("content")
-                .and_then(|c| c.get("terminal"))
-                .and_then(serde_json::Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
-                into.insert(terminal.to_owned());
-            }
-        }
-        _ => {}
     }
 }

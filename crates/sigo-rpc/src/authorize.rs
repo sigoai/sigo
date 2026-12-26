@@ -1,10 +1,9 @@
 //! Capability contexts: the proof of authorization that a generated handler receives (ADR-0081
 //! section 4).
 
-use std::any::Any;
-use std::sync::Arc;
-
 use sigo_types::error::codes;
+use sigo_types::id::{DeviceId, WorkbenchSession};
+use sigo_types::peer::PeerCredentials;
 use tokio::sync::watch;
 
 use crate::server::RpcContext;
@@ -29,12 +28,12 @@ pub trait WorkbenchCall: RpcCapability + Sync {
 
     fn rpc_context(&self) -> &RpcContext;
     fn record_activity(&self);
-    fn session_id(&self) -> String;
+    fn session_id(&self) -> WorkbenchSession;
 }
 
 /// Capability context that hands its peer identity to a terminal approval port.
 pub trait TerminalOwnerCall {
-    fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync>;
+    fn terminal_peer(&self) -> PeerCredentials;
 
     /// RPC context of this Local-owner call, when the capability carries one.
     fn owner_rpc_context(&self) -> Option<&RpcContext> {
@@ -45,14 +44,14 @@ pub trait TerminalOwnerCall {
 /// Capability context for `AUTH_POLICY_LOCAL_OWNER` handlers that need the call context or peer.
 pub trait LocalOwnerCall: RpcCapability + Sync {
     fn rpc_context(&self) -> &RpcContext;
-    fn local_peer(&self) -> Arc<dyn Any + Send + Sync>;
+    fn local_peer(&self) -> PeerCredentials;
 }
 
 /// Capability context for `AUTH_POLICY_TRUSTED_RELAY_DEVICE` handlers that need their own context
 /// and authenticated device identity.
 pub trait TrustedRelayCall: RpcCapability + Sync {
     fn rpc_context(&self) -> &RpcContext;
-    fn relay_device_id(&self) -> &str;
+    fn relay_device_id(&self) -> &DeviceId;
     fn relay_device_public_key(&self) -> [u8; sigo_channel::limits::POINT_SIZE];
 }
 

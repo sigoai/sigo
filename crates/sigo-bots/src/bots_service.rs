@@ -1,4 +1,5 @@
 //! Protobuf `sigo.bots.v1.BotsService` handlers for Bots CRUD and Materials (`SOUL.md` / `MEMORY.md`).
+use sigo_types::id::{BotId, EnvironmentId};
 
 use std::sync::Arc;
 
@@ -20,8 +21,8 @@ use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
     MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS, build_initial_memory_markdown,
     build_initial_soul_markdown, build_opening_assistant_message, count_memory_notes,
-    document_file_name, format_bot_created_notice, is_valid_agent_driver, is_valid_bot_id,
-    is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
+    document_file_name, format_bot_created_notice, is_valid_agent_driver, is_valid_document_kind,
+    is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
 use crate::proofs::ProofCoordinator;
 use crate::store::InsertBotRecord;
@@ -32,7 +33,7 @@ use crate::turns::{TurnEngine, TurnEnginePorts, TurnSupervisor};
 #[derive(Clone)]
 pub struct BotsServiceState {
     pub(crate) core: Arc<BotCore>,
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub environment_name: Option<String>,
     pub activity: Arc<dyn ActivityPort>,
     pub turns: TurnEngine,
@@ -123,7 +124,7 @@ impl BotsServiceState {
         self.core.turn_store.list_push_decision_cards().await
     }
 
-    pub async fn publish_model_readiness(&self, bot_ids: Option<&[String]>) {
+    pub async fn publish_model_readiness(&self, bot_ids: Option<&[BotId]>) {
         self.turns.publish_model_readiness(bot_ids).await;
     }
 
@@ -142,9 +143,10 @@ impl BotsServiceState {
 
     pub(crate) async fn build_documents(
         &self,
+        bot_id: &BotId,
         bot: &BotSummary,
     ) -> Result<Vec<BotDocument>, Trailer> {
-        self.turns.load_documents(bot).await
+        self.turns.load_documents(bot_id, bot).await
     }
 
     pub fn current_revision(&self) -> i64 {
@@ -159,7 +161,7 @@ impl BotsServiceState {
             .await
             .map_err(internal_err)?;
         Ok(ListBotsResponse {
-            environment_id: self.core.environment_id.clone(),
+            environment_id: self.core.environment_id.to_string(),
             revision: self.current_revision(),
             bots,
         })
@@ -232,7 +234,9 @@ impl BotsServiceState {
         let memory_content = build_initial_memory_markdown(imported_memory);
         let memory_note_count = count_memory_notes(&memory_content);
 
-        let bot_id = format!("bot_{}", short_hex_12());
+        let bot_id: BotId = format!("bot_{}", short_hex_12())
+            .parse()
+            .map_err(internal_err)?;
         let now_ms = self.core.now_ms();
 
         self.core
@@ -263,10 +267,16 @@ impl BotsServiceState {
             agent_driver: agent_driver.to_owned(),
             now_ms,
             memory_note_count,
-            notice_item_id: format!("item_{}", short_hex_12()),
+            notice_item_id: format!("item_{}", short_hex_12())
+                .parse()
+                .map_err(internal_err)?,
             created_notice_text,
-            greeting_item_id: format!("item_{}", short_hex_12()),
-            opening_turn_id: format!("turn_{}", short_hex_12()),
+            greeting_item_id: format!("item_{}", short_hex_12())
+                .parse()
+                .map_err(internal_err)?,
+            opening_turn_id: format!("turn_{}", short_hex_12())
+                .parse()
+                .map_err(internal_err)?,
             opening_text,
             opening_preview,
         };
@@ -281,10 +291,10 @@ impl BotsServiceState {
 
         if let Some(skills) = self.skills.as_ref() {
             skills
-                .bind_preset_official_skill(&bot.id, &bot.preset)
+                .bind_preset_official_skill(&bot_id, &bot.preset)
                 .await;
         }
-        self.turns.auto_assign_ready_coding_plan(&bot.id).await;
+        self.turns.auto_assign_ready_coding_plan(&bot_id).await;
         let (bot, items) = if bot.preset == "blank" {
             (bot, items)
         } else {
@@ -292,7 +302,7 @@ impl BotsServiceState {
             let _ = self
                 .turns
                 .open_decision_card(
-                    &bot.id,
+                    &bot_id,
                     "setting",
                     &format!("onboarding:connect:{}", bot.id),
                     &onboarding_payload,
@@ -302,21 +312,21 @@ impl BotsServiceState {
             let refreshed_bot = self
                 .core
                 .bot_store
-                .get_bot(&bot.id)
+                .get_bot(&bot_id)
                 .await
                 .map_err(internal_err)?
                 .unwrap_or(bot);
             let refreshed_items = self
                 .core
                 .bot_store
-                .list_items(&refreshed_bot.id)
+                .list_items(&bot_id)
                 .await
                 .map_err(internal_err)?;
             (refreshed_bot, refreshed_items)
         };
         self.turns.emit_bots_updated().await;
-        let documents = self.build_documents(&bot).await?;
-        let model_readiness_json = self.turns.model_readiness_json(&bot.id).await;
+        let documents = self.build_documents(&bot_id, &bot).await?;
+        let model_readiness_json = self.turns.model_readiness_json(&bot_id).await;
         Ok(CreateBotResponse {
             bot: Some(bot),
             items,
@@ -326,9 +336,11 @@ impl BotsServiceState {
     }
 
     pub async fn get_bot(&self, req: &GetBotRequest) -> Result<GetBotResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         if req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
@@ -339,7 +351,7 @@ impl BotsServiceState {
         let Some(bot) = self
             .core
             .bot_store
-            .get_bot(&req.bot_id)
+            .get_bot(&bot_id)
             .await
             .map_err(internal_err)?
         else {
@@ -348,26 +360,26 @@ impl BotsServiceState {
         let items = self
             .core
             .bot_store
-            .list_items(&req.bot_id)
+            .list_items(&bot_id)
             .await
             .map_err(internal_err)?;
-        let documents = self.build_documents(&bot).await?;
+        let documents = self.build_documents(&bot_id, &bot).await?;
         let cards = self
             .turns
             .turn_store()
-            .list_decision_cards(&req.bot_id)
+            .list_decision_cards(&bot_id)
             .await
             .map_err(internal_err)?;
         let decision_cards_json: Vec<String> = cards
             .iter()
             .filter_map(|c| serde_json::to_string(c).ok())
             .collect();
-        let active_turn_json = self.turns.active_turn_json(&req.bot_id);
-        let model_readiness_json = self.turns.model_readiness_json(&req.bot_id).await;
+        let active_turn_json = self.turns.active_turn_json(&bot_id);
+        let model_readiness_json = self.turns.model_readiness_json(&bot_id).await;
         let tasks_json: Vec<String> = self
             .tasks
             .task_store()
-            .list_tasks(Some(&req.bot_id))
+            .list_tasks(Some(&bot_id))
             .await
             .map_err(internal_err)?
             .iter()
@@ -376,7 +388,7 @@ impl BotsServiceState {
         let delegated_answers_json: Vec<String> = self
             .tasks
             .task_store()
-            .list_delegated_answers(&req.bot_id)
+            .list_delegated_answers(&bot_id)
             .await
             .map_err(internal_err)?
             .iter()
@@ -385,7 +397,7 @@ impl BotsServiceState {
         let proofs_json: Vec<String> = self
             .proofs
             .proof_store()
-            .list_proofs(&req.bot_id, None)
+            .list_proofs(&bot_id, None)
             .await
             .map_err(internal_err)?
             .iter()
@@ -406,21 +418,23 @@ impl BotsServiceState {
     }
 
     pub async fn update_bot(&self, req: &UpdateBotRequest) -> Result<UpdateBotResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         let now_ms = self.core.now_ms();
         let updated = match req.action.as_str() {
             "pause" => self
                 .core
                 .bot_store
-                .set_status(&req.bot_id, "paused", now_ms)
+                .set_status(&bot_id, "paused", now_ms)
                 .await
                 .map_err(internal_err)?,
             "resume" => self
                 .core
                 .bot_store
-                .set_status(&req.bot_id, "active", now_ms)
+                .set_status(&bot_id, "active", now_ms)
                 .await
                 .map_err(internal_err)?,
             "rename" => {
@@ -433,7 +447,7 @@ impl BotsServiceState {
                 }
                 self.core
                     .bot_store
-                    .rename_bot(&req.bot_id, trimmed, now_ms)
+                    .rename_bot(&bot_id, trimmed, now_ms)
                     .await
                     .map_err(internal_err)?
             }
@@ -447,23 +461,25 @@ impl BotsServiceState {
     }
 
     pub async fn delete_bot(&self, req: DeleteBotRequest) -> Result<DeleteBotResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         let deleted = self
             .core
             .bot_store
-            .delete_bot(&req.bot_id)
+            .delete_bot(&bot_id)
             .await
             .map_err(internal_err)?;
         if !deleted {
             return Err(bot_not_found());
         }
-        let _ = self.core.files.delete_bot_files(&req.bot_id).await;
+        let _ = self.core.files.delete_bot_files(&bot_id).await;
         if let Some(skills) = self.skills.as_ref() {
-            skills.delete_bot_bindings(&req.bot_id).await;
+            skills.delete_bot_bindings(&bot_id).await;
         }
-        self.turns.emit_bot_deleted(&req.bot_id).await;
+        self.turns.emit_bot_deleted(&bot_id).await;
         Ok(DeleteBotResponse {
             deleted: true,
             bot_id: req.bot_id,
@@ -474,19 +490,24 @@ impl BotsServiceState {
         &self,
         req: &GetBotDocumentRequest,
     ) -> Result<GetBotDocumentResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) || !is_valid_document_kind(&req.kind) {
+        let bot_id: BotId = req
+            .bot_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId or document kind."))?;
+        if !is_valid_document_kind(&req.kind) {
             return Err(invalid_request("Invalid botId or document kind."));
         }
+
         let Some(bot) = self
             .core
             .bot_store
-            .get_bot(&req.bot_id)
+            .get_bot(&bot_id)
             .await
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
         };
-        let docs = self.build_documents(&bot).await?;
+        let docs = self.build_documents(&bot_id, &bot).await?;
         let doc = docs
             .into_iter()
             .find(|d| d.kind == req.kind)
@@ -500,9 +521,14 @@ impl BotsServiceState {
         &self,
         req: SaveBotDocumentRequest,
     ) -> Result<SaveBotDocumentResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) || !is_valid_document_kind(&req.kind) {
+        let bot_id: BotId = req
+            .bot_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId or document kind."))?;
+        if !is_valid_document_kind(&req.kind) {
             return Err(invalid_request("Invalid botId or document kind."));
         }
+
         if req.content.chars().count() > MAX_BOT_DOCUMENT_CHARS {
             return Err(invalid_request(
                 "Document content exceeds 256,000 characters.",
@@ -511,7 +537,7 @@ impl BotsServiceState {
         if self
             .core
             .bot_store
-            .get_bot(&req.bot_id)
+            .get_bot(&bot_id)
             .await
             .map_err(internal_err)?
             .is_none()
@@ -522,7 +548,7 @@ impl BotsServiceState {
         let now_ms = self.core.now_ms();
         self.core
             .files
-            .write_document(&req.bot_id, &req.kind, &req.content)
+            .write_document(&bot_id, &req.kind, &req.content)
             .await
             .map_err(internal_err)?;
 
@@ -530,14 +556,15 @@ impl BotsServiceState {
         let Some(updated) = self
             .core
             .bot_store
-            .record_document_saved(&req.bot_id, &req.kind, "user", now_ms, note_count)
+            .record_document_saved(&bot_id, &req.kind, "user", now_ms, note_count)
             .await
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
         };
-        let all_docs = self.build_documents(&updated).await?;
-        self.turns.emit_documents_updated(&updated, &all_docs);
+        let all_docs = self.build_documents(&bot_id, &updated).await?;
+        self.turns
+            .emit_documents_updated(&bot_id, &updated, &all_docs);
         self.turns.emit_bots_updated().await;
 
         let file_name = document_file_name(&req.kind)

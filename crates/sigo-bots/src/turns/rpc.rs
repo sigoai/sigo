@@ -1,4 +1,5 @@
 use crate::tasks::answer_of_reply;
+use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
 
 use super::{
     AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse, Arc,
@@ -7,8 +8,8 @@ use super::{
     ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
     StartCleanBotContextRequest, StartCleanBotContextResponse, StatusCode, StopBotTurnRequest,
     StopBotTurnResponse, Trailer, TurnEngine, Value, bot_item_to_json, bot_not_found,
-    bot_summary_to_json, codes, internal_err, invalid_request, is_valid_bot_id,
-    scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
+    bot_summary_to_json, codes, internal_err, invalid_request, scrub_webhook_tokens, short_hex_12,
+    truncate_preview, wrap_untrusted_content,
 };
 
 impl TurnEngine {
@@ -16,17 +17,21 @@ impl TurnEngine {
         &self,
         req: SendBotMessageRequest,
     ) -> Result<SendBotMessageResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
         let text = req.text.trim();
-        let op_id = req.operation_id.trim();
-        if !is_valid_bot_id(bot_id)
-            || text.is_empty()
-            || text.chars().count() > 32_000
-            || op_id.is_empty()
-            || op_id.len() > 128
-        {
+        let op_id: OperationId = req
+            .operation_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
+        if text.is_empty() || text.chars().count() > 32_000 {
             return Err(invalid_request("Invalid SendBotMessageRequest."));
         }
+
         let untrusted_source = req.untrusted_source.trim();
         if untrusted_source.len() > 160 {
             return Err(invalid_request("untrustedSource exceeds 160 characters."));
@@ -35,7 +40,7 @@ impl TurnEngine {
         let Some(bot) = self
             .core
             .bot_store
-            .get_bot(bot_id)
+            .get_bot(&bot_id)
             .await
             .map_err(internal_err)?
         else {
@@ -53,14 +58,14 @@ impl TurnEngine {
         if let Some(existing_turn) = self
             .core
             .turn_store
-            .get_turn_by_operation_id(op_id)
+            .get_turn_by_operation_id(&op_id)
             .await
             .map_err(internal_err)?
             && existing_turn.bot_id == bot_id
             && let Some(item) = self
                 .core
                 .turn_store
-                .find_user_item_for_turn(bot_id, &existing_turn.id)
+                .find_user_item_for_turn(&bot_id, &existing_turn.id)
                 .await
                 .map_err(internal_err)?
         {
@@ -70,21 +75,23 @@ impl TurnEngine {
                 .unwrap_or(false);
             return Ok(SendBotMessageResponse {
                 bot: Some(bot),
-                turn_id: existing_turn.id,
+                turn_id: existing_turn.id.into_inner(),
                 user_item: Some(item),
                 steered,
             });
         }
 
-        self.require_ready_model(&bot).await?;
+        self.require_ready_model(&bot_id, &bot).await?;
 
         let now_ms = self.core.now_ms();
-        let turn_id = format!("turn_{}", short_hex_12());
+        let turn_id: TurnId = format!("turn_{}", short_hex_12())
+            .parse()
+            .map_err(internal_err)?;
         let (raw_prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
             let wrapped = wrap_untrusted_content(text, Some(untrusted_source));
             (wrapped.wrapped, true, Some(wrapped.source))
         } else if let Some(skills) = &self.ports.skills
-            && let Some(preprocessed) = skills.preprocess_user_message(bot_id, text).await
+            && let Some(preprocessed) = skills.preprocess_user_message(&bot_id, text).await
         {
             (
                 preprocessed.content,
@@ -97,13 +104,13 @@ impl TurnEngine {
         let (display_text, _) = scrub_webhook_tokens(text);
         let (prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
 
-        let steered_turn_id = self.supervisor.steered_turn_id(bot_id);
+        let steered_turn_id = self.supervisor.steered_turn_id(&bot_id);
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
-            bot_id: bot_id.to_owned(),
+            bot_id: bot_id.clone(),
             turn_id: turn_id.clone(),
-            operation_id: op_id.to_owned(),
+            operation_id: op_id.clone(),
             display_text,
             prompt_text,
             steered_turn_id: steered_turn_id.clone(),
@@ -124,7 +131,7 @@ impl TurnEngine {
         if outcome.replayed {
             return Ok(SendBotMessageResponse {
                 bot: Some(outcome.bot),
-                turn_id: outcome.turn.id,
+                turn_id: outcome.turn.id.into_inner(),
                 user_item: Some(outcome.user_item),
                 steered: outcome.steered,
             });
@@ -135,7 +142,7 @@ impl TurnEngine {
         self.emit_event(
             "conversation_item",
             rev,
-            Some(bot_id),
+            Some(&bot_id),
             &serde_json::json!({
                 "kind": "conversation_item",
                 "revision": rev,
@@ -153,13 +160,13 @@ impl TurnEngine {
                 "summary": format!("Steered active turn with: {}", truncate_preview(text, 80)),
                 "createdAt": now_ms,
             });
-            self.push_live_activity(bot_id, steer_entry);
+            self.push_live_activity(&bot_id, steer_entry);
         }
 
         // Spawn the durable turn execution loop (holding an active lease until completion or park).
         let engine = self.clone();
         let turn_for_bg = outcome.turn.clone();
-        let user_item_id = outcome.user_item.id.clone();
+        let user_item_id = outcome.user_item.id.parse().map_err(internal_err)?;
         let _ = self
             .supervisor
             .spawn_task(Box::pin(async move {
@@ -169,20 +176,25 @@ impl TurnEngine {
 
         Ok(SendBotMessageResponse {
             bot: Some(outcome.bot),
-            turn_id: outcome.turn.id,
+            turn_id: outcome.turn.id.into_inner(),
             user_item: Some(outcome.user_item),
             steered: outcome.steered,
         })
     }
 
     pub async fn stop_turn(&self, req: StopBotTurnRequest) -> Result<StopBotTurnResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let turn_id = req.turn_id.trim();
-        if !is_valid_bot_id(bot_id) || turn_id.is_empty() || turn_id.len() > 128 {
-            return Err(invalid_request("Invalid StopBotTurnRequest."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid StopBotTurnRequest."))?;
+        let turn_id: TurnId = req
+            .turn_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid StopBotTurnRequest."))?;
 
-        let active_wait = self.supervisor.cancel_matching(bot_id, turn_id).await;
+        let active_wait = self.supervisor.cancel_matching(&bot_id, &turn_id).await;
 
         if let Some(done) = active_wait {
             let waited = tokio::time::timeout(Duration::from_secs(10), done.cancelled()).await;
@@ -195,7 +207,7 @@ impl TurnEngine {
             let settled = self
                 .core
                 .turn_store
-                .get_turn(turn_id)
+                .get_turn(&turn_id)
                 .await
                 .map_err(internal_err)?;
             return if settled.as_ref().is_some_and(|t| t.status == "aborted") {
@@ -215,7 +227,7 @@ impl TurnEngine {
         if let Some(turn) = self
             .core
             .turn_store
-            .get_turn(turn_id)
+            .get_turn(&turn_id)
             .await
             .map_err(internal_err)?
             && turn.bot_id == bot_id
@@ -226,7 +238,7 @@ impl TurnEngine {
             let ts = &self.core.turn_store;
 
             let settled = ts
-                .settle_turn_aborted(bot_id, turn_id, "", &[], duration, now_ms)
+                .settle_turn_aborted(&bot_id, &turn_id, "", &[], duration, now_ms)
                 .await
                 .map_err(internal_err)?;
             if let Some((items, cards, bot)) = settled {
@@ -235,7 +247,7 @@ impl TurnEngine {
                     self.emit_event(
                         "conversation_item",
                         rev,
-                        Some(bot_id),
+                        Some(&bot_id),
                         &serde_json::json!({
                             "kind": "conversation_item",
                             "revision": rev,
@@ -249,7 +261,7 @@ impl TurnEngine {
                     self.emit_event(
                         "decision_card_updated",
                         rev,
-                        Some(bot_id),
+                        Some(&bot_id),
                         &serde_json::json!({
                             "kind": "decision_card_updated",
                             "revision": rev,
@@ -263,7 +275,7 @@ impl TurnEngine {
                 self.emit_event(
                     "turn_finished",
                     rev,
-                    Some(bot_id),
+                    Some(&bot_id),
                     &serde_json::json!({
                         "kind": "turn_finished",
                         "revision": rev,
@@ -291,14 +303,16 @@ impl TurnEngine {
         &self,
         req: &MarkBotReadRequest,
     ) -> Result<MarkBotReadResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         let Some(bot) = self
             .core
             .turn_store
-            .mark_bot_read(bot_id, req.read_seq, self.core.now_ms())
+            .mark_bot_read(&bot_id, req.read_seq, self.core.now_ms())
             .await
             .map_err(internal_err)?
         else {
@@ -312,15 +326,20 @@ impl TurnEngine {
         &self,
         req: AnswerDecisionCardRequest,
     ) -> Result<AnswerDecisionCardResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let card_id = req.card_id.trim();
-        if !is_valid_bot_id(bot_id)
-            || card_id.is_empty()
-            || card_id.len() > 128
-            || req.expected_version == 0
-        {
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid AnswerDecisionCardRequest."))?;
+        let card_id: DecisionCardId = req
+            .card_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid AnswerDecisionCardRequest."))?;
+        if req.expected_version == 0 {
             return Err(invalid_request("Invalid AnswerDecisionCardRequest."));
         }
+
         let answer: Value = serde_json::from_str(&req.answer_json)
             .map_err(|_| invalid_request("answer_json must be valid JSON."))?;
 
@@ -330,7 +349,7 @@ impl TurnEngine {
             && let Some(card) = self
                 .core
                 .turn_store
-                .get_decision_card(card_id)
+                .get_decision_card(&card_id)
                 .await
                 .map_err(internal_err)?
             && card.bot_id == bot_id
@@ -344,11 +363,11 @@ impl TurnEngine {
             && let Some(bot) = self
                 .core
                 .bot_store
-                .get_bot(bot_id)
+                .get_bot(&bot_id)
                 .await
                 .map_err(internal_err)?
         {
-            self.require_ready_model(&bot).await?;
+            self.require_ready_model(&bot_id, &bot).await?;
         }
 
         // Preflight: if this is an automation SettingsCard Confirm, apply the routine proposal
@@ -358,7 +377,7 @@ impl TurnEngine {
             && let Some(card) = self
                 .core
                 .turn_store
-                .get_decision_card(card_id)
+                .get_decision_card(&card_id)
                 .await
                 .map_err(internal_err)?
             && card.bot_id == bot_id
@@ -366,10 +385,10 @@ impl TurnEngine {
             && card.status == "pending"
             && card.version == req.expected_version
             && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
-            && let Err(err) = routines.apply_proposal_by_card_id(card_id).await
+            && let Err(err) = routines.apply_proposal_by_card_id(&card_id).await
         {
             return self
-                .reject_stale_card(bot_id, card_id, req.expected_version, err.to_string())
+                .reject_stale_card(&bot_id, &card_id, req.expected_version, err.to_string())
                 .await;
         }
 
@@ -378,7 +397,7 @@ impl TurnEngine {
             && let Some(card) = self
                 .core
                 .turn_store
-                .get_decision_card(card_id)
+                .get_decision_card(&card_id)
                 .await
                 .map_err(internal_err)?
             && card.bot_id == bot_id
@@ -391,17 +410,18 @@ impl TurnEngine {
                 .and_then(Value::as_str)
                 .and_then(|key| key.strip_prefix("gate:"))
                 .and_then(|key| key.split(':').next())
+                .and_then(|id| id.parse().ok())
             && self
                 .core
                 .turn_store
-                .get_turn(turn_id)
+                .get_turn(&turn_id)
                 .await
                 .map_err(internal_err)?
-                .is_none_or(|turn| turn.parked_card_id.as_deref() != Some(card_id))
+                .is_none_or(|turn| turn.parked_card_id.as_ref() != Some(&card_id))
         {
             let reason = "The turn that asked for this has already ended, so nothing ran. Ask the Bot again.";
             return self
-                .reject_stale_card(bot_id, card_id, req.expected_version, reason.to_owned())
+                .reject_stale_card(&bot_id, &card_id, req.expected_version, reason.to_owned())
                 .await;
         }
 
@@ -416,8 +436,8 @@ impl TurnEngine {
         let outcome = ts
             .answer_decision_card(
                 &self.core.environment_id,
-                bot_id,
-                card_id,
+                &bot_id,
+                &card_id,
                 req.expected_version,
                 &answer,
                 &answered_by,
@@ -440,7 +460,7 @@ impl TurnEngine {
                     self.emit_event(
                         "decision_card_updated",
                         rev,
-                        Some(bot_id),
+                        Some(&bot_id),
                         &serde_json::json!({
                             "kind": "decision_card_updated",
                             "revision": rev,
@@ -476,7 +496,7 @@ impl TurnEngine {
                     self.emit_event(
                         "conversation_item",
                         rev,
-                        Some(bot_id),
+                        Some(&bot_id),
                         &serde_json::json!({
                             "kind": "conversation_item",
                             "revision": rev,
@@ -489,7 +509,7 @@ impl TurnEngine {
                 self.emit_event(
                     "decision_card_updated",
                     rev,
-                    Some(bot_id),
+                    Some(&bot_id),
                     &serde_json::json!({
                         "kind": "decision_card_updated",
                         "revision": rev,
@@ -523,10 +543,13 @@ impl TurnEngine {
                         .await;
                 } else if card.kind == "error"
                     && answer.get("decision").and_then(Value::as_str) == Some("retry")
-                    && let Some(retry_item_id) =
-                        card.payload.get("retryItemId").and_then(Value::as_str)
+                    && let Some(retry_item_id) = card
+                        .payload
+                        .get("retryItemId")
+                        .and_then(Value::as_str)
+                        .and_then(|id| id.parse().ok())
                 {
-                    self.start_retry_turn_from_card(&bot, &card, retry_item_id)
+                    self.start_retry_turn_from_card(&bot, &card, &retry_item_id)
                         .await;
                 }
 
@@ -550,8 +573,8 @@ impl TurnEngine {
     /// Settles a pending card as `stale` and tells the caller why its answer did not apply.
     async fn reject_stale_card(
         &self,
-        bot_id: &str,
-        card_id: &str,
+        bot_id: &BotId,
+        card_id: &DecisionCardId,
         expected_version: u32,
         stale_reason: String,
     ) -> Result<AnswerDecisionCardResponse, Trailer> {
@@ -594,17 +617,30 @@ impl TurnEngine {
         &self,
         req: ReplyDecisionCardRequest,
     ) -> Result<ReplyDecisionCardResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let card_id = req.card_id.trim();
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid ReplyDecisionCardRequest."))?;
+        let card_id: DecisionCardId = req
+            .card_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid ReplyDecisionCardRequest."))?;
         let text = req.text.trim();
-        let op_id = req.operation_id.trim();
-        if !is_valid_bot_id(bot_id) || card_id.is_empty() || text.is_empty() || op_id.is_empty() {
+        let op_id: OperationId = req
+            .operation_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid ReplyDecisionCardRequest."))?;
+        if text.is_empty() {
             return Err(invalid_request("Invalid ReplyDecisionCardRequest."));
         }
+
         let Some(card) = self
             .core
             .turn_store
-            .get_decision_card(card_id)
+            .get_decision_card(&card_id)
             .await
             .map_err(internal_err)?
         else {
@@ -631,7 +667,7 @@ impl TurnEngine {
             let task_store = &self.core.task_store;
 
             let user_item_and_bot = task_store
-                .append_decision_reply_item(bot_id, &card, text, now_ms)
+                .append_decision_reply_item(&bot_id, &card, text, now_ms)
                 .await
                 .map_err(internal_err)?;
             if let Some((user_item, bot)) = user_item_and_bot {
@@ -639,7 +675,7 @@ impl TurnEngine {
                 self.emit_event(
                     "conversation_item",
                     rev,
-                    Some(bot_id),
+                    Some(&bot_id),
                     &serde_json::json!({
                         "kind": "conversation_item",
                         "revision": rev,
@@ -650,8 +686,8 @@ impl TurnEngine {
                 self.emit_bots_updated().await;
 
                 let answer_resp = Box::pin(self.answer_decision(AnswerDecisionCardRequest {
-                    bot_id: bot_id.to_owned(),
-                    card_id: card.id.clone(),
+                    bot_id: bot_id.to_string(),
+                    card_id: card.id.to_string(),
                     expected_version: card.version,
                     answer_json: answer.to_string(),
                     device_label: req.device_label.clone(),
@@ -680,7 +716,7 @@ impl TurnEngine {
             let task_store = &self.core.task_store;
 
             let Some((user_item, bot)) = task_store
-                .append_decision_reply_item(bot_id, &card, text, now_ms)
+                .append_decision_reply_item(&bot_id, &card, text, now_ms)
                 .await
                 .map_err(internal_err)?
             else {
@@ -690,7 +726,7 @@ impl TurnEngine {
             self.emit_event(
                 "conversation_item",
                 rev,
-                Some(bot_id),
+                Some(&bot_id),
                 &serde_json::json!({
                     "kind": "conversation_item",
                     "revision": rev,
@@ -712,13 +748,15 @@ impl TurnEngine {
             .and_then(Value::as_str)
             .unwrap_or("Decision")
             .to_owned();
-        let turn_id = format!("turn_{}", short_hex_12());
+        let turn_id: TurnId = format!("turn_{}", short_hex_12())
+            .parse()
+            .map_err(internal_err)?;
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = &self.core.turn_store;
         let input = InsertUserTurnInput {
-            bot_id: bot_id.to_owned(),
+            bot_id: bot_id.clone(),
             turn_id,
-            operation_id: op_id.to_owned(),
+            operation_id: op_id.clone(),
             display_text: text.to_owned(),
             prompt_text: prompt,
             steered_turn_id: None,
@@ -741,7 +779,7 @@ impl TurnEngine {
             self.emit_event(
                 "conversation_item",
                 rev,
-                Some(bot_id),
+                Some(&bot_id),
                 &serde_json::json!({
                     "kind": "conversation_item",
                     "revision": rev,
@@ -753,7 +791,7 @@ impl TurnEngine {
 
             let engine = self.clone();
             let turn = outcome.turn.clone();
-            let user_item_id = outcome.user_item.id.clone();
+            let user_item_id = outcome.user_item.id.parse().map_err(internal_err)?;
             let _ = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
@@ -775,14 +813,16 @@ impl TurnEngine {
         &self,
         req: StartCleanBotContextRequest,
     ) -> Result<StartCleanBotContextResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         let store = &self.core.turn_store;
         let now_ms = self.core.now_ms();
         let checkpoint =
-            store.start_clean_context(bot_id, now_ms).await
+            store.start_clean_context(&bot_id, now_ms).await
                 .map_err(internal_err)?
                 .ok_or_else(bot_not_found)?
                 .map_err(|_| {
@@ -804,14 +844,16 @@ impl TurnEngine {
         &self,
         req: CompactBotContextRequest,
     ) -> Result<CompactBotContextResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         if self
             .core
             .bot_store
-            .get_bot(bot_id)
+            .get_bot(&bot_id)
             .await
             .map_err(internal_err)?
             .is_none()
@@ -821,7 +863,7 @@ impl TurnEngine {
         let _lease = self.core.activity.acquire_lease();
         let instructions = (!req.instructions.trim().is_empty()).then_some(req.instructions.trim());
         let mirror = self
-            .run_compaction_checkpoint(bot_id, None, instructions)
+            .run_compaction_checkpoint(&bot_id, None, instructions)
             .await
             .map_err(|err| Trailer::from(err.into_domain_error()))?;
         Ok(CompactBotContextResponse {

@@ -6,7 +6,9 @@
 
 use std::collections::VecDeque;
 
+use crate::WireId;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use thiserror::Error;
 
 /// Terminal record-set revision announced in downstream `hello`. Peers must match it exactly.
@@ -83,9 +85,9 @@ impl TerminalRecordError {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalReference {
-    pub environment_id: String,
-    pub core_id: String,
-    pub address: String,
+    pub environment_id: WireId<EnvironmentId>,
+    pub core_id: WireId<CoreId>,
+    pub address: WireId<TerminalId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -602,9 +604,9 @@ fn check_bytes(data: &[u8], max: usize, name: &'static str) -> Result<(), Termin
 }
 
 fn check_reference(reference: &TerminalReference) -> Result<(), TerminalRecordError> {
-    if reference.environment_id.is_empty()
-        || reference.core_id.is_empty()
-        || reference.address.is_empty()
+    if reference.environment_id.as_str().is_empty()
+        || reference.core_id.as_str().is_empty()
+        || reference.address.as_str().is_empty()
     {
         return Err(TerminalRecordError::out_of_range("reference"));
     }
@@ -786,16 +788,16 @@ pub fn encode_upstream_into(
                 mode,
             } => {
                 check_id(*mount_id, "mountId")?;
-                check_reference(reference)?;
                 check_grid(grid.cols, grid.rows)?;
                 w.u32(*mount_id);
                 for byte in client.0 {
                     w.u8(byte);
                 }
                 w.u8(u8::from(*visible) | (u8::from(*screen_only) << 1));
-                w.str(&reference.environment_id, MAX_STRING_BYTES)?;
-                w.str(&reference.core_id, MAX_STRING_BYTES)?;
-                w.str(&reference.address, MAX_STRING_BYTES)?;
+                check_reference(reference)?;
+                w.str(reference.environment_id.as_str(), MAX_STRING_BYTES)?;
+                w.str(reference.core_id.as_str(), MAX_STRING_BYTES)?;
+                w.str(reference.address.as_str(), MAX_STRING_BYTES)?;
                 w.u16(grid.cols);
                 w.u16(grid.rows);
                 match mode {
@@ -1409,9 +1411,9 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                     return Err(TerminalRecordError::out_of_range("mount flags"));
                 }
                 let reference = TerminalReference {
-                    environment_id: r.str(MAX_STRING_BYTES)?,
-                    core_id: r.str(MAX_STRING_BYTES)?,
-                    address: r.str(MAX_STRING_BYTES)?,
+                    environment_id: r.str(MAX_STRING_BYTES)?.into(),
+                    core_id: r.str(MAX_STRING_BYTES)?.into(),
+                    address: r.str(MAX_STRING_BYTES)?.into(),
                 };
                 check_reference(&reference)?;
                 let grid = r.grid()?;

@@ -93,6 +93,12 @@ macro_rules! define_ids {
         pub struct $name(Arc<str>);
 
         impl $name {
+            /// Construct a validated ID from a built-in catalog or constant.
+            #[expect(clippy::expect_used, reason = "an invalid built-in ID is a programming error")]
+            pub fn from_static(value: &'static str) -> Self {
+                Self::try_from(value).expect("valid built-in identifier")
+            }
+
             pub fn as_str(&self) -> &str {
                 &self.0
             }
@@ -195,6 +201,53 @@ define_ids! {
     SkillId: 128, is_opaque;
     /// A **Bot turn**.
     TurnId: 128, is_opaque;
+    DecisionCardId: 128, is_opaque;
+    ToolCallId: 1024, is_opaque;
+    TurnMessageId: 128, is_opaque;
+    ConversationItemId: 128, is_opaque;
+    OperationId: 128, is_opaque;
+    CliSessionId: 1024, is_opaque;
+    RunId: 128, is_opaque;
+    DelegatedAnswerId: 128, is_opaque;
+    TaskCriterionId: 128, is_opaque;
+    ProofId: 128, is_opaque;
+    ProofMediaId: 128, is_opaque;
+    GuardrailRuleId: 128, is_opaque;
+    ReplyPartId: 128, is_opaque;
+    ConstraintId: 128, is_opaque;
+    ProviderMessageId: 1024, is_opaque;
+    RoutineProposalId: 128, is_opaque;
+    WebhookRouteId: 128, is_opaque;
+    WebhookDeliveryId: 128, is_opaque;
+    RoutineOutputId: 128, is_opaque;
+    SkillVersionId: 128, is_opaque;
+    SnapshotKeyId: 128, is_opaque;
+    ArchivePageId: 128, is_opaque;
+    MigrationId: 128, is_opaque;
+    CredentialId: 128, is_opaque;
+    ModelId: 200, is_opaque;
+    ConnectorId: 128, is_opaque;
+    McpSessionId: 1024, is_opaque;
+    ExternalAccountId: 1024, is_opaque;
+    OAuthClientId: 1024, is_opaque;
+    /// A layout operation, shared by the core client and Workbench.
+    LayoutIntentId: 256, is_opaque;
+    /// A group of panes in a layout.
+    GroupId: 256, is_opaque;
+    /// A split in a layout.
+    SplitId: 256, is_opaque;
+    /// One Host daemon incarnation.
+    DaemonId: 256, is_opaque;
+    /// A terminal stream within a daemon.
+    StreamId: 256, is_opaque;
+    /// A pending Inbox operation approval.
+    ApprovalRequestId: 256, is_opaque;
+    /// A Workspace mutation, checked for UUID syntax at admission.
+    WorkspaceMutationId: 128, is_opaque;
+    /// An account credential receipt.
+    ReceiptId: 256, is_opaque;
+    /// A Workspace replica partition identified by service and account.
+    WorkspaceScopeId: 4096, is_opaque;
     /// A **Document**.
     DocumentId: 128, is_opaque;
 }
@@ -209,4 +262,32 @@ define_ids! {
 pub struct TerminalRef {
     pub core_id: CoreId,
     pub terminal_id: TerminalId,
+}
+
+/// The authenticated workbench caller used to partition session state.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WorkbenchSession {
+    Local,
+    /// Forwarded by the Host daemon over the private Runtime socket.
+    Runtime,
+    Relay(DeviceId),
+}
+
+impl WorkbenchSession {
+    pub fn device_id(&self) -> Option<&DeviceId> {
+        match self {
+            Self::Local | Self::Runtime => None,
+            Self::Relay(device) => Some(device),
+        }
+    }
+}
+
+impl fmt::Display for WorkbenchSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Local => f.write_str("local"),
+            Self::Runtime => f.write_str("runtime"),
+            Self::Relay(device) => write!(f, "relay:{device}"),
+        }
+    }
 }

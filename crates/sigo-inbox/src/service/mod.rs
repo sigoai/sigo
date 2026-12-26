@@ -947,6 +947,28 @@ mod tests {
     }
 
     #[test]
+    fn display_budget_preserves_utf8_and_explicit_zero_values() {
+        let mut entry = sample_entry("t1", AgentState::Blocked, false);
+        entry.title = "界".to_owned();
+        entry.created_at = Some(0);
+        entry.since = None;
+        entry.progress = Some(0);
+        entry.mark.reminded_at = Some(0);
+        let snapshot = build_display_snapshot(&TerminalInbox {
+            entries: vec![entry],
+            fallback: None,
+            handoff: None,
+            approvals: Vec::new(),
+        });
+        let json = serde_json::to_string(&crate::display::DisplaySnapshot::new(&snapshot.entries))
+            .unwrap();
+        assert_eq!(
+            json,
+            r#"{"savedAt":0,"entries":[{"reference":{"environmentId":"env-1","coreId":"core-1","terminalId":"t1"},"createdAt":0,"group":"attention","state":"blocked","title":"界","agent":"claude","kind":null,"cwd":null,"progress":0,"since":null,"turn":1,"parent":null,"mark":{"read":false,"snoozedUntil":null,"remindedAt":0,"muted":false}}]}"#
+        );
+    }
+
+    #[test]
     fn display_replay_deduplicates_identical_snapshots() {
         let mut replay = InboxDisplayReplay::new();
         let snap = build_display_snapshot(&TerminalInbox {

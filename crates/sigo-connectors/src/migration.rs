@@ -1,4 +1,6 @@
 //! Connector grant export/import helpers for Bot migration bundles.
+use sigo_store::row_id;
+use sigo_types::id::{BotId, ConnectionId, ConnectorId, EnvironmentId, ExternalAccountId};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -10,10 +12,10 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorMigrationGrant {
-    pub connection_id: String,
-    pub connector_id: String,
+    pub connection_id: ConnectionId,
+    pub connector_id: ConnectorId,
     pub kind: String,
-    pub external_account_id: String,
+    pub external_account_id: ExternalAccountId,
     pub external_account_label: String,
     pub level: String,
     pub own_write_auto: bool,
@@ -36,7 +38,7 @@ fn short_hex_12() -> String {
 
 pub(crate) fn export_bot_grants(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<ConnectorMigrationGrant>, StoreError> {
     if !table_exists(conn, "conn_grants") || !table_exists(conn, "conn_connections") {
         return Ok(Vec::new());
@@ -49,12 +51,12 @@ pub(crate) fn export_bot_grants(
          WHERE g.bot_id = ?1
          ORDER BY g.connection_id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
         Ok(ConnectorMigrationGrant {
-            connection_id: row.get(0)?,
-            connector_id: row.get(1)?,
+            connection_id: row_id(row, 0)?,
+            connector_id: row_id(row, 1)?,
             kind: row.get(2)?,
-            external_account_id: row.get(3)?,
+            external_account_id: row_id(row, 3)?,
             external_account_label: row.get(4)?,
             level: row.get(5)?,
             own_write_auto: row.get::<_, i64>(6)? != 0,
@@ -69,8 +71,8 @@ pub(crate) fn export_bot_grants(
 
 pub(crate) fn import_bot_grants(
     conn: &Connection,
-    env_id: &str,
-    bot_id: &str,
+    env_id: &EnvironmentId,
+    bot_id: &BotId,
     grants: &[ConnectorMigrationGrant],
     timestamp: UnixMs,
 ) -> Result<(), StoreError> {
@@ -82,13 +84,17 @@ pub(crate) fn import_bot_grants(
     }
     let timestamp = timestamp.0;
     for record in grants {
-        let existing: Option<(String, String, String)> = conn
+        let existing: Option<(ConnectionId, String, String)> = conn
             .query_row(
                 "SELECT id, kind, status FROM conn_connections
                  WHERE environment_id = ?1 AND connector_id = ?2 AND external_account_id = ?3
                  LIMIT 1",
-                params![env_id, record.connector_id, record.external_account_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                params![
+                    env_id.as_str(),
+                    record.connector_id.as_str(),
+                    record.external_account_id.as_str()
+                ],
+                |r| Ok((row_id(r, 0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
 
@@ -104,8 +110,8 @@ pub(crate) fn import_bot_grants(
                     own_write_auto = excluded.own_write_auto,
                     updated_at = excluded.updated_at",
                 params![
-                    bot_id,
-                    conn_id,
+                    bot_id.as_str(),
+                    conn_id.as_str(),
                     record.level,
                     i32::from(record.own_write_auto),
                     timestamp
@@ -122,15 +128,15 @@ pub(crate) fn import_bot_grants(
                  WHERE environment_id = ?1 AND connector_id = ?2 AND external_account_id = ?3 AND kind = ?4
                  LIMIT 1",
                 params![
-                    env_id,
-                    record.connector_id,
-                    record.external_account_id,
+                    env_id.as_str(),
+                    record.connector_id.as_str(),
+                    record.external_account_id.as_str(),
                     record.kind
                 ],
-                |r| r.get::<_, String>(0),
+                |r| row_id::<ConnectionId>(r, 0),
             )
             .optional()? { id } else {
-            let id = format!("conn_{}", short_hex_12());
+            let id: ConnectionId = format!("conn_{}", short_hex_12()).parse().map_err(std::io::Error::other)?;
             let api_base_url = if record.kind == "mcp" {
                 record.external_account_id.as_str()
             } else {
@@ -138,7 +144,7 @@ pub(crate) fn import_bot_grants(
             };
             let mcp_url = (record.kind == "mcp").then_some(record.external_account_id.as_str());
             let display_name = if record.external_account_label.is_empty() {
-                record.connector_id.clone()
+                record.connector_id.to_string()
             } else {
                 record.external_account_label.clone()
             };
@@ -156,12 +162,12 @@ pub(crate) fn import_bot_grants(
                     ?9, NULL, ?10, ?10
                  )",
                 params![
-                    id,
-                    env_id,
-                    record.connector_id,
+                    id.as_str(),
+                    env_id.as_str(),
+                    record.connector_id.as_str(),
                     record.kind,
                     display_name,
-                    record.external_account_id,
+                    record.external_account_id.as_str(),
                     record.external_account_label,
                     api_base_url,
                     mcp_url,
@@ -179,8 +185,8 @@ pub(crate) fn import_bot_grants(
                 own_write_auto = excluded.own_write_auto,
                 updated_at = excluded.updated_at",
             params![
-                bot_id,
-                placeholder_id,
+                bot_id.as_str(),
+                placeholder_id.as_str(),
                 i32::from(record.own_write_auto),
                 timestamp
             ],

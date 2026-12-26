@@ -256,8 +256,8 @@ impl WorkbenchCall for Device {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "device".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 

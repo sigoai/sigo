@@ -1,14 +1,15 @@
 //! Connector authorization policy evaluation.
+use sigo_types::id::BotId;
 
+use crate::store::{StoredConnection, StoredGrant};
 use serde_json::{Value, json};
-use sigo_protocol::connectors::v1::{ConnectionGrant, ConnectionView};
 
 use crate::mcp_manifest::{canonical_json, sha256_hex};
 
 pub(crate) struct PolicyInput<'a> {
-    pub bot_id: &'a str,
-    pub connection: &'a ConnectionView,
-    pub grant: Option<&'a ConnectionGrant>,
+    pub bot_id: &'a BotId,
+    pub connection: &'a StoredConnection,
+    pub grant: Option<&'a StoredGrant>,
     pub tool_name: &'a str,
     pub effect: &'a str,
     pub args: &'a Value,
@@ -34,7 +35,7 @@ pub(crate) fn compute_intent_hash(value: &Value) -> String {
     sha256_hex(canonical_json(value).as_bytes())
 }
 
-/// Evaluates environment `Connection` status, per-Bot `ConnectionGrant`, `EffectClass`, and turn
+/// Evaluates environment `Connection` status, per-Bot `StoredGrant`, `EffectClass`, and turn
 /// taint before executing any connector tool.
 pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyDecision {
     if input.connection.status == "reauth_required" {

@@ -4,6 +4,7 @@
 //!   tool bridge.
 //! - Direct HTTP SSE / JSON streaming for BYOK API keys and custom HTTPS endpoints (OpenAI-compatible
 //!   and Anthropic Messages) with redirects disabled.
+use sigo_types::id::{BotId, CliSessionId, CredentialId, ModelId, ToolCallId};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,7 +23,7 @@ pub struct BrainMessage {
     pub role: String,
     pub text: String,
     pub tool_name: Option<String>,
-    pub tool_call_id: Option<String>,
+    pub tool_call_id: Option<ToolCallId>,
 }
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.
@@ -45,7 +46,7 @@ pub(crate) enum ProviderStreamEvent {
 /// Tool invocation requested by the model.
 #[derive(Debug, Clone)]
 pub(crate) struct ModelToolCall {
-    pub id: String,
+    pub id: ToolCallId,
     pub name: String,
     pub arguments: Value,
 }
@@ -68,7 +69,7 @@ pub(crate) enum ProviderStepOutcome {
     Completed {
         text: String,
         tool_calls: Vec<ModelToolCall>,
-        cli_session_id: Option<String>,
+        cli_session_id: Option<CliSessionId>,
     },
     Aborted {
         partial_text: String,
@@ -83,28 +84,28 @@ pub enum ResolvedBrainTarget {
         adapter: String,
         cli_kind: String,
         executable_path: String,
-        model_id: String,
+        model_id: ModelId,
         effort: Option<String>,
     },
     HttpApi {
-        credential_id: String,
+        credential_id: CredentialId,
         provider: String,
         protocol: String,
         base_url: String,
         api_key: SecretString,
-        model_id: String,
+        model_id: ModelId,
     },
 }
 
 /// Request for a single model generation step.
 #[derive(Clone)]
 pub(crate) struct ProviderInvokeRequest {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub target: ResolvedBrainTarget,
     pub system_prompt: String,
     pub messages: Vec<BrainMessage>,
     pub tools: Vec<BrainToolSpec>,
-    pub cli_session_id: Option<String>,
+    pub cli_session_id: Option<CliSessionId>,
     pub mode_delta: bool,
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
 }
@@ -171,7 +172,7 @@ async fn invoke_http_provider(
     protocol: &str,
     base_url: &str,
     api_key: &str,
-    model_id: &str,
+    model_id: &ModelId,
     event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {

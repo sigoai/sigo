@@ -3,11 +3,11 @@
 //! [`DaemonAuthorizer`] is the only place that creates the capability types below. Their fields are
 //! private, so a handler that receives one knows that the check has passed.
 
-use std::any::Any;
 use std::sync::Arc;
 
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
 use sigo_types::error::codes;
+use sigo_types::id::{DeviceId, WorkbenchSession};
 use tokio::sync::watch;
 
 use crate::caller::{RelayDeviceContext, SessionCaller};
@@ -72,8 +72,8 @@ impl LocalOwnerCtx {
 }
 
 impl sigo_rpc::TerminalOwnerCall for LocalOwnerCtx {
-    fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync> {
-        Arc::new(self.peer.clone())
+    fn terminal_peer(&self) -> PeerCredentials {
+        self.peer.clone()
     }
 
     fn owner_rpc_context(&self) -> Option<&RpcContext> {
@@ -86,8 +86,8 @@ impl sigo_rpc::LocalOwnerCall for LocalOwnerCtx {
         &self.call
     }
 
-    fn local_peer(&self) -> Arc<dyn Any + Send + Sync> {
-        Arc::new(self.peer.clone())
+    fn local_peer(&self) -> PeerCredentials {
+        self.peer.clone()
     }
 }
 
@@ -96,8 +96,8 @@ impl sigo_rpc::TrustedRelayCall for TrustedRelayCtx {
         &self.call
     }
 
-    fn relay_device_id(&self) -> &str {
-        self.device.device_id.as_str()
+    fn relay_device_id(&self) -> &DeviceId {
+        &self.device.device_id
     }
 
     fn relay_device_public_key(&self) -> [u8; sigo_channel::limits::POINT_SIZE] {
@@ -150,10 +150,10 @@ impl sigo_rpc::WorkbenchCall for WorkbenchCtx {
         }
     }
 
-    fn session_id(&self) -> String {
+    fn session_id(&self) -> WorkbenchSession {
         match &self.caller {
-            SessionCaller::Relay(relay) => format!("relay:{}", relay.device_id),
-            SessionCaller::Local(_) => "local".to_owned(),
+            SessionCaller::Relay(relay) => WorkbenchSession::Relay(relay.device_id.clone()),
+            SessionCaller::Local(_) => WorkbenchSession::Local,
         }
     }
 }

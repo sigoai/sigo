@@ -23,22 +23,6 @@ pub(crate) const DEFAULT_MAX_RUN_DURATION_MS: i64 = 2 * 60 * 60 * 1000;
 /// Default autonomy level for newly created Bots.
 pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "routine_questions";
 
-/// Validates a Bot identifier against `^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$`.
-pub(crate) fn is_valid_bot_id(bot_id: &str) -> bool {
-    let bytes = bot_id.as_bytes();
-    if bytes.len() < 2 || bytes.len() > 64 {
-        return false;
-    }
-    let Some((first, rest)) = bytes.split_first() else {
-        return false;
-    };
-    if !first.is_ascii_alphanumeric() {
-        return false;
-    }
-    rest.iter()
-        .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
-}
-
 pub(crate) fn is_valid_preset(preset: &str) -> bool {
     matches!(
         preset,
@@ -230,13 +214,14 @@ mod tests {
 
     #[test]
     fn validates_bot_ids_strictly() {
-        assert!(is_valid_bot_id("bot_123456abcdef"));
-        assert!(is_valid_bot_id("a1"));
-        assert!(!is_valid_bot_id("a"));
-        assert!(!is_valid_bot_id("_leading"));
-        assert!(!is_valid_bot_id("../escape"));
-        assert!(!is_valid_bot_id("bot/slash"));
-        assert!(!is_valid_bot_id(&"a".repeat(65)));
+        use sigo_types::id::BotId;
+        assert!(BotId::try_from("bot_123456abcdef").is_ok());
+        assert!(BotId::try_from("a1").is_ok());
+        assert!(!BotId::try_from("a").is_ok());
+        assert!(!BotId::try_from("_leading").is_ok());
+        assert!(!BotId::try_from("../escape").is_ok());
+        assert!(!BotId::try_from("bot/slash").is_ok());
+        assert!(!BotId::try_from("a".repeat(65)).is_ok());
     }
 
     #[test]

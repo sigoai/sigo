@@ -1,4 +1,7 @@
 //! Construction-time configuration and narrow constructor-injected Ports for `sigo-bots`.
+use sigo_types::id::{
+    BotId, CredentialId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId,
+};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -20,7 +23,6 @@ use sigo_skills::{ExecutedSkillTool, PreprocessedSkillMessage};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
-use sigo_types::id::BotId;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -48,11 +50,11 @@ pub trait ModelAccessPort: Send + Sync + 'static {
         cli_kind: &'a str,
         summary: &'a str,
         resets_at: Option<UnixMs>,
-        affected_bot_ids: Vec<String>,
+        affected_bot_ids: Vec<BotId>,
     ) -> BoxFuture<'a, ()>;
     fn report_credential_runtime_failure<'a>(
         &'a self,
-        credential_id: &'a str,
+        credential_id: &'a CredentialId,
         status: &'a str,
     ) -> BoxFuture<'a, ()>;
     fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()>;
@@ -62,25 +64,25 @@ pub trait ModelAccessPort: Send + Sync + 'static {
 pub trait SkillsPort: Send + Sync + 'static {
     fn bind_preset_official_skill<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         preset: &'a str,
     ) -> BoxFuture<'a, ()>;
-    fn delete_bot_bindings<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, ()>;
+    fn delete_bot_bindings<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
     fn preprocess_user_message<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         text: &'a str,
     ) -> BoxFuture<'a, Option<PreprocessedSkillMessage>>;
-    fn prompt_section_for_bot<'a>(&'a self, bot_id: &'a str) -> BoxFuture<'a, Option<String>>;
+    fn prompt_section_for_bot<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, Option<String>>;
     fn execute_read_skill<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         args: &'a Value,
     ) -> BoxFuture<'a, ExecutedSkillTool>;
     fn execute_save_skill<'a>(
         &'a self,
-        bot_id: &'a str,
-        turn_id: &'a str,
+        bot_id: &'a BotId,
+        turn_id: &'a TurnId,
         tainted: bool,
         args: &'a Value,
     ) -> BoxFuture<'a, ExecutedSkillTool>;
@@ -90,7 +92,7 @@ pub trait SkillsPort: Send + Sync + 'static {
 pub trait ConnectorsPort: Send + Sync + 'static {
     fn bot_tools<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>>;
     fn execute_tool(
         &self,
@@ -99,7 +101,10 @@ pub trait ConnectorsPort: Send + Sync + 'static {
 }
 
 /// Callback invoked by Routine proposal tools to open a Settings Decision card.
-pub type ProposalCardOpener<'a> = dyn for<'b> Fn(&'b str, &'b Value) -> BoxFuture<'b, Result<String, AutomationError>>
+pub type ProposalCardOpener<'a> = dyn for<'b> Fn(
+        &'b RoutineProposalId,
+        &'b Value,
+    ) -> BoxFuture<'b, Result<DecisionCardId, AutomationError>>
     + Send
     + Sync
     + 'a;
@@ -108,44 +113,44 @@ pub type ProposalCardOpener<'a> = dyn for<'b> Fn(&'b str, &'b Value) -> BoxFutur
 pub trait RoutinesPort: Send + Sync + 'static {
     fn list_routines_for_bot<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>>;
     fn is_bot_routine_muted<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<bool, DomainError>>;
     fn webhook_endpoint_for_routine<'a>(
         &'a self,
-        routine_id: &'a str,
+        routine_id: &'a RoutineId,
     ) -> BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>>;
     fn apply_proposal_by_card_id<'a>(
         &'a self,
-        card_id: &'a str,
+        card_id: &'a DecisionCardId,
     ) -> BoxFuture<'a, Result<(), AutomationError>>;
-    fn reject_proposal_by_card_id<'a>(&'a self, card_id: &'a str) -> BoxFuture<'a, ()>;
+    fn reject_proposal_by_card_id<'a>(&'a self, card_id: &'a DecisionCardId) -> BoxFuture<'a, ()>;
     fn propose_create_from_tool<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
         args: &'a Value,
         open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>>;
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>>;
     fn propose_update_from_tool<'a>(
         &'a self,
         args: &'a Value,
         open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>>;
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>>;
     fn propose_delete_from_tool<'a>(
         &'a self,
         args: &'a Value,
         open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>>;
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>>;
     fn import_migration_routines_tx(
         &self,
         tx: &Connection,
-        env_id: &str,
-        bot_id: &str,
+        env_id: &EnvironmentId,
+        bot_id: &BotId,
         bundle: &BotRoutinesMigrationBundle,
-        prepared_keys: &HashMap<String, PreparedWebhookKeys>,
+        prepared_keys: &HashMap<RoutineId, PreparedWebhookKeys>,
         timestamp: i64,
     ) -> Result<Vec<RepointedWebhookRoute>, StoreError>;
     fn refresh_next_wake(&self) -> BoxFuture<'_, ()>;
@@ -156,7 +161,7 @@ pub trait RoutinesPort: Send + Sync + 'static {
 pub struct Config {
     pub store: BotsStore,
     pub state_dir: PathBuf,
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub environment_name: Option<String>,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -179,7 +184,7 @@ impl Config {
     )]
     pub fn new(
         state_dir: impl Into<PathBuf>,
-        environment_id: impl Into<String>,
+        environment_id: EnvironmentId,
         environment_name: Option<String>,
         store: BotsStore,
         activity: Arc<dyn ActivityPort>,
@@ -189,7 +194,7 @@ impl Config {
     ) -> Self {
         Self {
             state_dir: state_dir.into(),
-            environment_id: environment_id.into(),
+            environment_id,
             environment_name,
             store,
             clock: Arc::new(SystemClock),

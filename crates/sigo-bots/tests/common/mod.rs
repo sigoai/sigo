@@ -60,7 +60,7 @@ pub(crate) async fn open_state(
     let store = BotsStore::open_in_state_dir(state_dir).unwrap();
     let mut config = Config::new(
         state_dir,
-        environment_id,
+        environment_id.parse().unwrap(),
         environment_name.map(ToOwned::to_owned),
         store,
         Arc::new(activity.clone()),
@@ -106,8 +106,8 @@ impl WorkbenchCall for Capability {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 

@@ -1,83 +1,110 @@
 //! Typed `events.subscribe` notifications and open event-type decoding.
 
 use crate::error::CoreProtocolError;
-use crate::types::Terminal;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use crate::types::{Foreground, Terminal};
 use serde_json::Value;
 
-/// Open enum for `herdr-core` event types, preserving unrecognized future event types.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum ForegroundChange {
+    Clear,
+    Set(Foreground),
+    Backfill,
+}
+
+impl ForegroundChange {
+    fn decode(data: &Value) -> Self {
+        let payload = data.get("foreground").unwrap_or(data);
+        if payload.is_null() {
+            return Self::Clear;
+        }
+        serde_json::from_value(payload.clone()).map_or(Self::Backfill, Self::Set)
+    }
+}
+
+/// A core event and the payload meaningful to its consumers.
+#[derive(Clone, Debug, PartialEq)]
 pub enum CoreEventType {
-    Created,
+    Foreground(ForegroundChange),
+    Created {
+        terminal: Option<Box<Terminal>>,
+        has_labels: bool,
+    },
     Lost,
     Restarted,
     Keep,
-    Finished,
+    Finished {
+        successful_finish_ms: Option<u64>,
+    },
     Removed,
     Status,
     Turn,
-    Title,
+    Title(Option<String>),
     Labels,
     Size,
-    Doc,
-    Unknown(String),
+    Doc {
+        name: String,
+        version: Option<u64>,
+        machine: Option<String>,
+    },
+    Exited,
+    Supplement,
+    Unknown {
+        name: String,
+        data: Value,
+    },
 }
 
 impl CoreEventType {
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Created => "created",
-            Self::Lost => "lost",
-            Self::Restarted => "restarted",
-            Self::Keep => "keep",
-            Self::Finished => "finished",
-            Self::Removed => "removed",
-            Self::Status => "status",
-            Self::Turn => "turn",
-            Self::Title => "title",
-            Self::Labels => "labels",
-            Self::Size => "size",
-            Self::Doc => "doc",
-            Self::Unknown(value) => value.as_str(),
-        }
-    }
-}
-
-impl From<&str> for CoreEventType {
-    fn from(value: &str) -> Self {
-        match value {
-            "created" => Self::Created,
+    fn decode(name: &str, data: Value) -> Self {
+        match name {
+            "foreground" => Self::Foreground(ForegroundChange::decode(&data)),
+            "created" => Self::Created {
+                has_labels: data.get("labels").is_some(),
+                terminal: serde_json::from_value(data).ok().map(Box::new),
+            },
             "lost" => Self::Lost,
             "restarted" => Self::Restarted,
             "keep" => Self::Keep,
-            "finished" => Self::Finished,
+            "finished" => Self::Finished {
+                successful_finish_ms: successful_finish_ms(&data),
+            },
             "removed" => Self::Removed,
             "status" => Self::Status,
             "turn" => Self::Turn,
-            "title" => Self::Title,
+            "title" => Self::Title(data.get("title").and_then(Value::as_str).map(str::to_owned)),
             "labels" => Self::Labels,
             "size" => Self::Size,
-            "doc" => Self::Doc,
-            other => Self::Unknown(other.to_owned()),
+            "doc" => Self::Doc {
+                name: data
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(crate::layout::HERDR_APP_DOC_NAME)
+                    .to_owned(),
+                version: data.get("version").and_then(Value::as_u64),
+                machine: data
+                    .get("on")
+                    .or_else(|| data.get("machine"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            },
+            "exited" => Self::Exited,
+            "supplement" => Self::Supplement,
+            other => Self::Unknown {
+                name: other.to_owned(),
+                data,
+            },
         }
     }
 }
 
-impl From<String> for CoreEventType {
-    fn from(value: String) -> Self {
-        Self::from(value.as_str())
-    }
-}
-
-impl Serialize for CoreEventType {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
-
-impl<'de> Deserialize<'de> for CoreEventType {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(Self::from(String::deserialize(deserializer)?))
+fn successful_finish_ms(data: &Value) -> Option<u64> {
+    if data.get("reason").and_then(Value::as_str) == Some("exited")
+        && data.get("exit_code").and_then(Value::as_i64) == Some(0)
+        && data.get("signal").is_some_and(Value::is_null)
+    {
+        data.get("finished_ms").and_then(Value::as_u64)
+    } else {
+        None
     }
 }
 
@@ -88,7 +115,6 @@ pub enum CoreEventNotification {
         seq: u64,
         event_type: CoreEventType,
         terminal: String,
-        data: Value,
     },
     Missed {
         seq: u64,
@@ -153,9 +179,8 @@ pub fn parse_event_notification(
             let data = obj.get("data").cloned().unwrap_or(Value::Null);
             Ok(CoreEventNotification::Event {
                 seq,
-                event_type: CoreEventType::from(raw_type),
+                event_type: CoreEventType::decode(raw_type, data),
                 terminal,
-                data,
             })
         }
         other => Ok(CoreEventNotification::Unknown {

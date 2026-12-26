@@ -1,5 +1,6 @@
 //! Frozen MCP manifest hashing, canonical JSON serialization, untrusted content fencing, and
 //! schema/description/effect drift detection.
+use sigo_types::id::ConnectionId;
 
 use std::collections::{HashMap, HashSet};
 
@@ -296,7 +297,7 @@ pub(crate) fn format_untrusted_mcp_output(
 
 /// Freezes owner-reviewed remote MCP tools into a `McpFrozenManifest` snapshot.
 pub(crate) fn freeze_mcp_manifest(
-    connection_id: &str,
+    connection_id: &ConnectionId,
     server_url: &str,
     server_name: &str,
     live_tools: &[McpLiveTool],
@@ -333,7 +334,7 @@ pub(crate) fn freeze_mcp_manifest(
         .collect();
 
     McpFrozenManifest {
-        connection_id: connection_id.to_owned(),
+        connection_id: connection_id.to_string(),
         server_url: server_url.to_owned(),
         server_name: server_name.to_owned(),
         approved_at: now_ms,
@@ -554,13 +555,14 @@ pub(crate) fn diff_mcp_manifest(
 
 /// Re-freezes a drifted MCP manifest after owner review and explicit approval.
 pub(crate) fn reapprove_mcp_manifest(
+    connection_id: &ConnectionId,
     existing: &McpFrozenManifest,
     live_tools: &[McpLiveTool],
     approved_by: &str,
     now_ms: i64,
 ) -> McpFrozenManifest {
     freeze_mcp_manifest(
-        &existing.connection_id,
+        connection_id,
         &existing.server_url,
         &existing.server_name,
         live_tools,
@@ -598,7 +600,7 @@ mod tests {
         }];
 
         let frozen = freeze_mcp_manifest(
-            "conn_1",
+            &"conn_1".parse().unwrap(),
             "http://127.0.0.1:9000",
             "Docs MCP",
             &initial,
@@ -649,7 +651,13 @@ mod tests {
         );
 
         // Re-approval clears drift and updates manifest hash.
-        let reapproved = reapprove_mcp_manifest(&drifted_manifest, &drifted_live, "owner", 4000);
+        let reapproved = reapprove_mcp_manifest(
+            &drifted_manifest.connection_id.parse().unwrap(),
+            &drifted_manifest,
+            &drifted_live,
+            "owner",
+            4000,
+        );
         assert!(!reapproved.has_drift);
         assert_ne!(reapproved.manifest_hash, frozen.manifest_hash);
         assert!(reapproved.tools.iter().all(|t| t.enabled && !t.drifted));
@@ -667,7 +675,7 @@ mod tests {
 
     fn freeze(live: &[McpLiveTool]) -> McpFrozenManifest {
         freeze_mcp_manifest(
-            "conn_1",
+            &"conn_1".parse().unwrap(),
             "http://127.0.0.1:9000",
             "Docs",
             live,
@@ -767,7 +775,7 @@ mod tests {
             destructive_hint: None,
         };
         let frozen = freeze_mcp_manifest(
-            "conn_1",
+            &"conn_1".parse().unwrap(),
             "https://mcp.example/",
             "Docs",
             &[tool("a")],

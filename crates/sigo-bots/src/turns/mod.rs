@@ -8,6 +8,7 @@
 //! - Atomic context compaction checkpoints with verbatim `ConstraintLedger` verification
 //! - Real-time multi-subscriber `StreamBots` fan-out (`part_started`, `part_delta`, `part_completed`,
 //!   `conversation_item`, `decision_card_updated`, `model_readiness_updated`, `turn_finished`).
+use sigo_types::id::{BotId, CliSessionId, ConnectionId, ModelId, ToolCallId, TurnId};
 
 pub(crate) mod adapters;
 pub(crate) mod compaction;
@@ -72,13 +73,12 @@ use self::tools::{
 use sigo_connectors::{BotConnectorToolRoute, ConnectorsError};
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
-use sigo_types::id::BotId;
 
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
-use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
-use crate::proofs::ProofOperationsPort;
-use crate::tasks::{TaskOperationsPort, list_bot_tasks_for_snapshot};
+use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, truncate_preview};
+use crate::proofs::ProofCoordinator;
+use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]
@@ -129,8 +129,8 @@ enum ToolRunError {
 /// The Coding plan session a finished turn leaves behind, and the context it was built from.
 struct FinishedCliSession<'a> {
     adapter: &'a str,
-    model_id: &'a str,
-    cli_session_id: String,
+    model_id: &'a ModelId,
+    cli_session_id: CliSessionId,
     compaction_epoch: u32,
 }
 
@@ -153,7 +153,7 @@ const MAX_TAIL_LINE_CHARS: usize = 400;
 pub struct StreamEventEnvelope {
     pub kind: String,
     pub revision: i64,
-    pub bot_id: Option<String>,
+    pub bot_id: Option<BotId>,
     pub event_json: String,
 }
 
@@ -164,8 +164,8 @@ pub(crate) struct TurnEnginePorts {
     pub skills: Option<Arc<dyn SkillsPort>>,
     pub connectors: Option<Arc<dyn ConnectorsPort>>,
     pub routines: Option<Arc<dyn RoutinesPort>>,
-    pub tasks: Arc<dyn TaskOperationsPort>,
-    pub proofs: Arc<dyn ProofOperationsPort>,
+    pub tasks: Arc<TaskCoordinator>,
+    pub proofs: Arc<ProofCoordinator>,
 }
 
 /// Shared durable turn engine coordinated with `BotsServiceState` via constructor-wired Ports.
@@ -174,7 +174,7 @@ pub struct TurnEngine {
     pub(crate) core: Arc<BotCore>,
     ports: TurnEnginePorts,
     supervisor: TurnSupervisor,
-    published_readiness: Arc<Mutex<HashMap<String, String>>>,
+    published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
 }
 
@@ -446,11 +446,11 @@ fn internal_err(err: impl std::fmt::Display) -> Trailer {
 #[derive(Debug, Clone)]
 enum McpToolRoute {
     FirstParty {
-        connection_id: String,
+        connection_id: ConnectionId,
         effect: ToolEffect,
     },
     RemoteMcpDirect {
-        connection_id: String,
+        connection_id: ConnectionId,
         remote_tool_name: String,
         effect: ToolEffect,
     },
@@ -464,8 +464,8 @@ struct McpToolRouting {
 
 /// One connector action, resolved from the tool name and arguments the model sent.
 struct ConnectorCall {
-    call_id: String,
-    connection_id: String,
+    call_id: ToolCallId,
+    connection_id: ConnectionId,
     tool_name: String,
     effect: ToolEffect,
     args: Value,
@@ -491,8 +491,8 @@ enum ConnectorOutcome {
 
 struct TurnMcpToolExecutor {
     engine: TurnEngine,
-    bot_id: String,
-    turn_id: String,
+    bot_id: BotId,
+    turn_id: TurnId,
     routing: McpToolRouting,
     /// Whether a call in this provider run parked the turn.
     parked: Arc<AsyncMutex<bool>>,
@@ -501,7 +501,7 @@ struct TurnMcpToolExecutor {
 impl McpToolExecutor for TurnMcpToolExecutor {
     fn execute<'a>(
         &'a self,
-        call_id: &'a str,
+        call_id: &'a ToolCallId,
         name: &'a str,
         arguments: Value,
     ) -> BoxFuture<'a, McpToolCallResult> {

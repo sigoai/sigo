@@ -5,6 +5,7 @@
 //! credit so terminal output experiences zero gaps and zero duplicates.
 
 use crate::framing::HandshakeIdentity;
+use sigo_types::id::CoreId;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -15,7 +16,7 @@ use std::os::fd::OwnedFd;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CoreHandoffMetadata {
     pub socket_path: PathBuf,
-    pub core_id: String,
+    pub core_id: CoreId,
     pub core_name: Option<String>,
     pub core_version: Option<String>,
     pub framed: bool,
