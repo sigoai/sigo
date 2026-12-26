@@ -9,6 +9,9 @@
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{
+    AccountId, ArchivePageId, BotId, CloudSettlementId, EnvironmentId, SnapshotKeyId,
+};
 
 use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
@@ -17,35 +20,39 @@ use crate::signing::EnvironmentSigner;
 pub const CLOUD_ENVIRONMENTS_PATH: &str = "/v1/cloud/environments";
 pub const CLOUD_USAGE_PATH: &str = "/v1/cloud/usage";
 
-pub fn cloud_environment_path(environment_id: &str) -> String {
+pub fn cloud_environment_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}")
 }
 
-pub fn cloud_environment_wake_path(environment_id: &str) -> String {
+pub fn cloud_environment_wake_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/wake")
 }
 
-pub fn cloud_environment_heartbeat_path(environment_id: &str) -> String {
+pub fn cloud_environment_heartbeat_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/heartbeat")
 }
 
-pub fn cloud_environment_hibernate_path(environment_id: &str) -> String {
+pub fn cloud_environment_hibernate_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/hibernate")
 }
 
-pub fn bot_presence_snapshot_path(environment_id: &str) -> String {
+pub fn bot_presence_snapshot_path(environment_id: &EnvironmentId) -> String {
     format!("/v1/environments/{environment_id}/bot-presence")
 }
 
-pub fn bot_read_snapshot_path(environment_id: &str, bot_id: &str) -> String {
+pub fn bot_read_snapshot_path(environment_id: &EnvironmentId, bot_id: &BotId) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot")
 }
 
-pub fn bot_read_archive_page_path(environment_id: &str, bot_id: &str, page_id: &str) -> String {
+pub fn bot_read_archive_page_path(
+    environment_id: &EnvironmentId,
+    bot_id: &BotId,
+    page_id: &ArchivePageId,
+) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot/pages/{page_id}")
 }
 
-pub fn bot_migration_snapshot_path(environment_id: &str, bot_id: &str) -> String {
+pub fn bot_migration_snapshot_path(environment_id: &EnvironmentId, bot_id: &BotId) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/migration-snapshot")
 }
 
@@ -62,8 +69,8 @@ pub enum CloudEnvironmentState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudEnvironmentStatus {
-    pub environment_id: String,
-    pub account_id: String,
+    pub environment_id: EnvironmentId,
+    pub account_id: AccountId,
     pub state: CloudEnvironmentState,
     pub container_instance_id: Option<String>,
     pub started_at: Option<i64>,
@@ -79,7 +86,7 @@ pub struct CloudEnvironmentStatus {
 #[serde(rename_all = "camelCase")]
 pub struct CloudHeartbeatRequest {
     pub runtime_seconds_delta: u64,
-    pub settlement_id: String,
+    pub settlement_id: CloudSettlementId,
     pub next_wake_at: Option<i64>,
 }
 
@@ -101,7 +108,7 @@ pub struct CloudHeartbeatResponse {
 pub struct CloudHibernateRequest {
     pub next_wake_at: Option<i64>,
     pub runtime_seconds_delta: u64,
-    pub settlement_id: String,
+    pub settlement_id: CloudSettlementId,
 }
 
 /// Payload sent on `POST /v1/cloud/environments/:id/wake`.
@@ -125,7 +132,7 @@ pub enum CloudWakeOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudEnvironmentSummary {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub state: CloudEnvironmentState,
     pub active_backup_key: Option<String>,
@@ -136,7 +143,7 @@ pub struct CloudEnvironmentSummary {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudUsageSummary {
-    pub account_id: String,
+    pub account_id: AccountId,
     pub day: String,
     pub plan: String,
     pub limit_seconds: u64,
@@ -154,7 +161,7 @@ pub struct CloudUsageSummary {
 #[serde(rename_all = "camelCase")]
 pub struct BotPresenceSnapshotUpload {
     pub snapshot_seq: i64,
-    pub key_id: String,
+    pub key_id: SnapshotKeyId,
     /// SHA-256 of the token that a device presents to read snapshots of this Environment.
     pub read_token_hash: String,
     pub ciphertext: String,
@@ -217,7 +224,7 @@ impl ServiceClient {
     pub async fn fetch_cloud_environment_status(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> ServiceResult<CloudEnvironmentStatus> {
         let url = self.endpoint(&cloud_environment_path(environment_id))?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
@@ -265,7 +272,7 @@ impl ServiceClient {
     pub async fn wake_cloud_environment(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         reason: Option<&str>,
         link_generation: Option<&str>,
     ) -> ServiceResult<CloudWakeOutcome> {
@@ -303,7 +310,7 @@ impl ServiceClient {
     pub async fn report_cloud_heartbeat(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         request: &CloudHeartbeatRequest,
     ) -> ServiceResult<CloudHeartbeatResponse> {
         let body = serde_json::to_vec(request)
@@ -332,7 +339,7 @@ impl ServiceClient {
     pub async fn report_cloud_hibernate(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         request: &CloudHibernateRequest,
     ) -> ServiceResult<Option<CloudEnvironmentStatus>> {
         let body = serde_json::to_vec(request)
@@ -384,7 +391,7 @@ impl ServiceClient {
     pub async fn put_bot_presence_snapshot(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         upload: &BotPresenceSnapshotUpload,
     ) -> ServiceResult<bool> {
         self.signed_put_json(signer, &bot_presence_snapshot_path(environment_id), upload)
@@ -395,8 +402,8 @@ impl ServiceClient {
     pub async fn put_bot_read_snapshot(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
-        bot_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
         upload: &BotReadSnapshotUpload,
     ) -> ServiceResult<bool> {
         self.signed_put_json(
@@ -412,9 +419,9 @@ impl ServiceClient {
     pub async fn put_bot_read_archive_page(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
-        bot_id: &str,
-        page_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
+        page_id: &ArchivePageId,
         upload: &BotReadArchivePageUpload,
     ) -> ServiceResult<bool> {
         self.signed_put_json(
@@ -430,8 +437,8 @@ impl ServiceClient {
     pub async fn put_bot_migration_snapshot(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
-        bot_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
         upload: &BotMigrationSnapshotUpload,
     ) -> ServiceResult<bool> {
         self.signed_put_json(
@@ -550,10 +557,10 @@ mod tests {
         let hb = client
             .report_cloud_heartbeat(
                 &signer,
-                "11111111-1111-4111-8111-111111111111",
+                &EnvironmentId::from_static("11111111-1111-4111-8111-111111111111"),
                 &CloudHeartbeatRequest {
                     runtime_seconds_delta: 45,
-                    settlement_id: "hb-test-123456".to_owned(),
+                    settlement_id: CloudSettlementId::from_static("hb-test-123456"),
                     next_wake_at: Some(1_800_000_000_000),
                 },
             )
@@ -585,11 +592,11 @@ mod tests {
         let hib = client
             .report_cloud_hibernate(
                 &signer,
-                "11111111-1111-4111-8111-111111111111",
+                &EnvironmentId::from_static("11111111-1111-4111-8111-111111111111"),
                 &CloudHibernateRequest {
                     next_wake_at: None,
                     runtime_seconds_delta: 12,
-                    settlement_id: "hib-test-123456".to_owned(),
+                    settlement_id: CloudSettlementId::from_static("hib-test-123456"),
                 },
             )
             .await
@@ -607,7 +614,7 @@ mod tests {
 
     #[tokio::test]
     async fn wake_distinguishes_200_402_and_412_and_status_is_read_only() {
-        let env_id = "22222222-2222-4222-8222-222222222222";
+        let env_id = &EnvironmentId::from_static("22222222-2222-4222-8222-222222222222");
         let (origin_402, _) = spawn_mock_server(402, r#"{"error":"quota_exhausted"}"#).await;
         let client_402 = ServiceClient::new(origin_402).unwrap();
         let outcome = client_402
