@@ -569,12 +569,15 @@ impl WebSurfaceController {
                     let globals: Vec<String> = snap
                         .registered_bindings
                         .iter()
-                        .filter(|b| b.when == "always")
+                        .filter(|b| b.when == crate::shortcuts::ShortcutWhen::Always)
                         .map(|b| b.keystroke.clone())
                         .collect();
                     controller_sc.push_outgoing(&BridgeOutgoing::SyncShortcuts {
                         request_id: None,
-                        preferences_json: snap.preferences_json,
+                        preferences_json: crate::shortcuts::serialize_preferences(
+                            &snap.preferences,
+                        )
+                        .unwrap_or_default(),
                         global_keystrokes: globals,
                     });
                     tokio::select! {
@@ -1677,7 +1680,10 @@ impl WebSurfaceController {
             BridgeIncoming::UpdateShortcuts {
                 preferences_json, ..
             } => {
-                if let Err(err) = self.shortcuts.save_preferences(&preferences_json) {
+                let result = serde_json::from_str(&preferences_json)
+                    .map_err(|err| crate::ShortcutError::InvalidPreferences(err.to_string()))
+                    .and_then(|preferences| self.shortcuts.save_preferences(preferences));
+                if let Err(err) = result {
                     tracing::warn!(error = %err, "rejected shortcut update from Web surface");
                 }
                 Ok(None)
@@ -1744,12 +1750,13 @@ impl WebSurfaceController {
                 let globals: Vec<String> = sc_snap
                     .registered_bindings
                     .iter()
-                    .filter(|b| b.when == "always")
+                    .filter(|b| b.when == crate::shortcuts::ShortcutWhen::Always)
                     .map(|b| b.keystroke.clone())
                     .collect();
                 let sc_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncShortcuts {
                     request_id: None,
-                    preferences_json: sc_snap.preferences_json,
+                    preferences_json: crate::shortcuts::serialize_preferences(&sc_snap.preferences)
+                        .unwrap_or_default(),
                     global_keystrokes: globals,
                 });
                 let sc_b64 = BASE64_STD.encode(sc_bytes);

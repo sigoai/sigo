@@ -7,10 +7,7 @@
 use serde::{Deserialize, Serialize};
 use sigo_terminal_client::{LineEdit, TerminalPane};
 
-use crate::shortcuts::{RegisteredKeyBindingVm, normalize_keystroke};
-
-/// `when` of a binding that only a focused native terminal takes.
-pub const TERMINAL_ONLY_WHEN: &str = "terminal";
+use crate::shortcuts::{RegisteredKeyBindingVm, ShortcutScope, normalize_keystroke};
 
 /// Where a scrollback shortcut moves the viewport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,7 +109,8 @@ pub fn resolve_terminal_key(
         _ => {}
     }
     let binding = bindings.iter().find(|binding| {
-        binding.scope != "workbench" && normalize_keystroke(&binding.keystroke) == keystroke
+        binding.scope != ShortcutScope::Workbench
+            && normalize_keystroke(&binding.keystroke) == keystroke
     });
     if let Some(binding) = binding {
         return TerminalKeyCommand::from_action(&binding.action).map_or_else(
@@ -136,13 +134,13 @@ pub fn resolve_terminal_key(
 mod tests {
     use super::*;
 
-    fn binding(action: &str, keystroke: &str, scope: &str) -> RegisteredKeyBindingVm {
+    fn binding(action: &str, keystroke: &str, scope: ShortcutScope) -> RegisteredKeyBindingVm {
         RegisteredKeyBindingVm {
             action: action.to_owned(),
             keystroke: keystroke.to_owned(),
-            when: String::from("notEditing"),
+            when: crate::shortcuts::ShortcutWhen::NotEditing,
             repeat: false,
-            scope: scope.to_owned(),
+            scope,
             label: String::new(),
         }
     }
@@ -162,9 +160,9 @@ mod tests {
     #[test]
     fn terminal_commands_stay_native_and_workbench_commands_go_to_tsx() {
         let bindings = [
-            binding("font-increase", "cmd+plus", "terminal"),
-            binding("line-start", "cmd+left", "terminal"),
-            binding("toggle-sidebar", "cmd+b", "application"),
+            binding("font-increase", "cmd+plus", ShortcutScope::Terminal),
+            binding("line-start", "cmd+left", ShortcutScope::Terminal),
+            binding("toggle-sidebar", "cmd+b", ShortcutScope::Application),
         ];
         assert_eq!(
             resolve_terminal_key("cmd+=", false, &bindings, &[]),
@@ -190,13 +188,13 @@ mod tests {
     #[test]
     fn a_shortcut_handed_to_the_terminal_reaches_the_program() {
         let passes = [String::from("cmd+b")];
-        let workbench_only = [binding("toggle-sidebar", "cmd+b", "workbench")];
+        let workbench_only = [binding("toggle-sidebar", "cmd+b", ShortcutScope::Workbench)];
         assert_eq!(
             resolve_terminal_key("cmd+b", false, &workbench_only, &passes),
             TerminalKeyRoute::Program
         );
         // A live terminal binding wins over the default chord it replaced.
-        let rebound = [binding("new-tab", "cmd+b", "terminal")];
+        let rebound = [binding("new-tab", "cmd+b", ShortcutScope::Terminal)];
         assert_eq!(
             resolve_terminal_key("cmd+b", false, &rebound, &passes),
             TerminalKeyRoute::Workbench {
@@ -226,7 +224,11 @@ mod tests {
         );
 
         // The keys are fixed, so they win over a rebound Command only while the search is open.
-        let rebound = [binding("toggle-sidebar", "cmd+g", "application")];
+        let rebound = [binding(
+            "toggle-sidebar",
+            "cmd+g",
+            ShortcutScope::Application,
+        )];
         assert_eq!(resolve_terminal_key("cmd+g", true, &rebound, &[]), next);
         assert_eq!(
             resolve_terminal_key("cmd+g", false, &rebound, &[]),

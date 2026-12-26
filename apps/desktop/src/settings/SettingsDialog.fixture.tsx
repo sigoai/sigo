@@ -168,9 +168,9 @@ const computersSnap = signal<ComputersSnapshot>({
 });
 const updaterSnap = signal<UpdaterSnapshot>(makeFixtureUpdaterSnapshot("0.2.0"));
 const shortcutsSnap = signal<ShortcutsSnapshot>({
-  preferencesJson: "",
-  paletteMemoryJson: "",
-  paletteFavoritesJson: "",
+  preferences: { version: 3, host: "desktop", platform: "macos", autoCopy: false, bindings: [] },
+  paletteMemory: { version: 1, accountId: "local", visits: [], choices: [] },
+  paletteFavorites: { version: 1, accountId: "local", items: [] },
   paletteOpen: false,
   paletteInitialScope: "",
   paletteQuery: "",

@@ -41,17 +41,15 @@ export function keyEventToShortcutPress(event: KeyEvent): ShortcutPress {
 
 /** While on, app shortcuts do not run, so their keys can be pressed here. */
 function holdAppShortcuts(on: boolean) {
-  void SigoShortcuts.syncDiagnosticState(
-    JSON.stringify({
-      open: on,
-      focused: on,
-      context: "workbench",
-      lastChord: "",
-      lastOwner: "",
-      lastAction: "",
-      lastExecutable: false,
-    }),
-  );
+  void SigoShortcuts.syncDiagnosticState({
+    open: on,
+    focused: on,
+    context: "workbench",
+    lastChord: "",
+    lastOwner: "",
+    lastAction: "",
+    lastExecutable: false,
+  });
 }
 
 const SCOPE_LABELS: Readonly<Record<BindingScope, string>> = {

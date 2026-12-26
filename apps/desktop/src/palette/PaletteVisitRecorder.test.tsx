@@ -19,10 +19,8 @@ async function start(storage: Record<string, string> = {}) {
     storage,
     modules: {
       "sigo-native": {
-        "SigoShortcuts.savePaletteMemory": (json: string) => {
-          saved.push(
-            loadPaletteMemory(json).visits.map(({ itemId }) => JSON.parse(itemId).at(-1) as string),
-          );
+        "SigoShortcuts.savePaletteMemory": (memory: ReturnType<typeof loadPaletteMemory>) => {
+          saved.push(memory.visits.map(({ itemId }) => JSON.parse(itemId).at(-1) as string));
         },
         "SigoShortcuts.recordSpaceVisit": () => {},
       },
