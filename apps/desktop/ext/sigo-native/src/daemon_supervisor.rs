@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
+use sigo_desktop_supervisor::host_service_port::{ServiceError, SystemHostService};
 use sigo_environment_client::{
     BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthKind, CoreHealthSnapshot,
     CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot,
@@ -27,7 +28,6 @@ use sigo_environment_client::{
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, jitter_seed, resolve_local_socket_endpoint,
 };
-use sigo_os_service::ServiceError;
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -42,7 +42,6 @@ use crate::layout::LayoutController;
 use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, TrayCommand};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
-use sigo_desktop_supervisor::host_service_port::SystemHostService;
 use sigo_environment_client::{PowerEventStream, PowerMonitor};
 mod login;
 use crate::state::{ShellError, ShellStore, TraySnapshot};

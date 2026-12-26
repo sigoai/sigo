@@ -3727,6 +3727,7 @@ dependencies = [
  "sigo-daemon-client",
  "sigo-desktop-supervisor",
  "sigo-environment-client",
+ "sigo-host-state",
  "sigo-layout-client",
  "sigo-layout-machine",
  "sigo-live-preview-client",
