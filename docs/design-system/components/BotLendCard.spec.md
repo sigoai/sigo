@@ -2,7 +2,7 @@
 board: BotLendCard
 ---
 
-# BotLendCard (Pending Implementation)
+# BotLendCard
 
 What a Bot shows in its conversation about terminals it looks after: the ones it proposes, then the Task it drafted. Board [BotLendCard](../../design/BotLendCard.dc.html), rules [answering](../../design/rules/answering.md), design decision [0209](../../design/decisions/0209-lent-terminals-stay-with-agents.md).
 
@@ -25,10 +25,10 @@ What a Bot shows in its conversation about terminals it looks after: the ones it
 
 ## Props mapping
 
-| Board      | Code | Notes                                                                                                                                                                    |
-| ---------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `platform` | —    | Separate Web, Desktop and Mobile components                                                                                                                              |
-| `state`    | —    | From the proposal, the Attempt and the Task. `draftWaits` is a draft that cannot be typed because the person has text in the field; `editConflict` is `version_conflict` |
+| Board      | Code                                                                                           | Notes                                                                                                                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `platform` | Web `LendProposalCard` and `LendTaskCard` (Desktop shows the same page), Mobile the same names | Separate Web, Desktop and Mobile components                                                                                                                              |
+| `state`    | `proposalView()` and `lendTaskView()` of `@sigo/bots/contract`                                 | From the proposal, the Attempt and the Task. `draftWaits` is a draft that cannot be typed because the person has text in the field; `editConflict` is `version_conflict` |
 
 ## Tokens
 

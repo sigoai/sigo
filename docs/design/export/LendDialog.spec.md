@@ -23,10 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | desktop | not-started | 0 |
-| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | web | not-started | 0 |
-| platform=ios, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | ios | not-started | 0 |
-| platform=android, state=confirm | android | not-started | 0 |
+| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | desktop | partial | 1 |
+| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | web | partial | 2 |
+| platform=ios, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | ios | partial | 2 |
+| platform=android, state=confirm | android | partial | 0 |
 
 State screenshots (run `pnpm design:render LendDialog` into `docs/design/export/LendDialog/`, 2×, not committed):
 

@@ -23,10 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | desktop | not-started | 0 |
-| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | web | not-started | 0 |
-| platform=ios, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | ios | not-started | 0 |
-| platform=android, state=candidates | android | not-started | 0 |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | desktop | partial | 2 |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | web | partial | 2 |
+| platform=ios, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | ios | partial | 2 |
+| platform=android, state=candidates | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export/BotLendCard/`, 2×, not committed):
 

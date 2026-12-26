@@ -629,15 +629,22 @@
         "state": "command|commandMore|commandFilter|commandLoading|commandNone|commandFailed"
       },
       "platform": "web",
-      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker"
+      },
       "fixture": "gallery:chat-composer-commands",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
-      "state": { "agent": "codex", "state": "command|commandMore|skill|skillFilter" },
+      "state": {
+        "agent": "codex",
+        "state": "command|commandMore|skill|skillFilter"
+      },
       "platform": "web",
-      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker"
+      },
       "fixture": "gallery:chat-composer-commands",
       "status": "partial"
     },
@@ -3068,8 +3075,21 @@
         "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/lending/LendDialog.tsx#LendDialogHost"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/lending/LendDialog.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The keyboard starts at `Cancel`. `⌘⏎` presses the filled button",
+          "reason": "All dialogs of the app start there",
+          "ticket": "SIGO-1326"
+        }
+      ]
     },
     {
       "board": "LendDialog",
@@ -3078,8 +3098,29 @@
         "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/lend-dialog.tsx#LendDialog"
+      },
+      "status": "partial",
+      "fixture": "gallery:lend-dialog",
+      "exceptions": [
+        {
+          "state": {
+            "state": "agentTooNew"
+          },
+          "what": "Only `Close`, without `Update Sigo`",
+          "reason": "A page cannot update Sigo on a computer. The text says where to do it",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The title is 16px instead of 17px",
+          "reason": "`text-title` is the title size of all dialogs on Web",
+          "ticket": "SIGO-1326"
+        }
+      ]
     },
     {
       "board": "LendDialog",
@@ -3088,8 +3129,29 @@
         "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/lend-sheet/LendSheet.tsx#LendSheet"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendSheet",
+      "exceptions": [
+        {
+          "state": {
+            "state": "agentTooNew"
+          },
+          "what": "Only `Close`, without `Update Sigo`",
+          "reason": "A phone cannot update Sigo on a computer. The text says where to do it",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The title is centered in the title bar of the app",
+          "reason": "SheetHeader is shared by all sheets",
+          "ticket": "SIGO-1326"
+        }
+      ]
     },
     {
       "board": "LendDialog",
@@ -3098,8 +3160,11 @@
         "state": "confirm"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/lend-sheet/LendSheet.tsx#LendSheet"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendSheet"
     },
     {
       "board": "BotLendCard",
@@ -3108,8 +3173,29 @@
         "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-lend-card.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-lend-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editConflict"
+          },
+          "what": "The text says that the Task was changed somewhere else, without the name of the device",
+          "reason": "The Task does not record the device of an edit",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "reading"
+          },
+          "what": "The time says `just now`",
+          "reason": "All cards of a Bot use the same words for time",
+          "ticket": "SIGO-1326"
+        }
+      ]
     },
     {
       "board": "BotLendCard",
@@ -3118,8 +3204,29 @@
         "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-lend-card.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-lend-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editConflict"
+          },
+          "what": "The text says that the Task was changed somewhere else, without the name of the device",
+          "reason": "The Task does not record the device of an edit",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "reading"
+          },
+          "what": "The time says `just now`",
+          "reason": "All cards of a Bot use the same words for time",
+          "ticket": "SIGO-1326"
+        }
+      ]
     },
     {
       "board": "BotLendCard",
@@ -3128,8 +3235,29 @@
         "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-lend-card/BotLendCard.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendTaskCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editConflict"
+          },
+          "what": "The text says that the Task was changed somewhere else, without the name of the device",
+          "reason": "The Task does not record the device of an edit",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "reading"
+          },
+          "what": "The time says `just now`",
+          "reason": "All cards of a Bot use the same words for time",
+          "ticket": "SIGO-1326"
+        }
+      ]
     },
     {
       "board": "BotLendCard",
@@ -3138,8 +3266,11 @@
         "state": "candidates"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-lend-card/BotLendCard.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendTaskCard"
     },
     {
       "board": "DeskLend",
@@ -3148,8 +3279,11 @@
         "state": "rowMenu|titleMenu|confirm|neverAsks|cannot|justLent|lent|judging|needsYou|lentMenu|takenBack|offline|candidates|draft"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/lending/PaneLoan.tsx#PaneLoan"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx"
     },
     {
       "board": "DeskLend",
@@ -3158,8 +3292,11 @@
         "state": "rowMenu|titleMenu|confirm|neverAsks|cannot|justLent|lent|judging|needsYou|lentMenu|takenBack|offline|candidates|draft"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/lending/lending-host.tsx#ShellInbox"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "IOSLend",
@@ -3168,8 +3305,11 @@
         "state": "rowMenu|terminalMenu|confirm|neverAsks|cannot|offline|lent|lentMenu|judging|candidates|draft|edit|draftOffline"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/lending/lending-host.tsx#LendingHost"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSLend",
@@ -3178,8 +3318,11 @@
         "state": "rowMenu|confirm|lent|candidates|draft"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/lending/lending-host.tsx#LendingHost"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSLockScreen",
@@ -3866,7 +4009,9 @@
     },
     {
       "board": "IOSStateEmpty",
-      "state": { "state": "welcome" },
+      "state": {
+        "state": "welcome"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/welcome-screen.tsx#WelcomeScreen"

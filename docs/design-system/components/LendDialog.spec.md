@@ -2,7 +2,7 @@
 board: LendDialog
 ---
 
-# LendDialog (Pending Implementation)
+# LendDialog
 
 The one step between `Lend to a Bot…` and the loan, and the place that says why a terminal cannot be lent. Board [LendDialog](../../design/LendDialog.dc.html), rules [dialogs](../../design/rules/dialogs.md) and [phone](../../design/rules/phone.md), design decision [0209](../../design/decisions/0209-lent-terminals-stay-with-agents.md).
 
@@ -27,10 +27,10 @@ The one step between `Lend to a Bot…` and the loan, and the place that says wh
 
 ## Props mapping
 
-| Board      | Code | Notes                                                                                                                                                 |
-| ---------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | —    | Separate Web, Desktop and Mobile components                                                                                                           |
-| `state`    | —    | From what the computer says about the terminal: whether it can be lent, and how the agent handles permission. Unknown is `mayNotAsk`, never `confirm` |
+| Board      | Code                                                           | Notes                                                                                                                                                 |
+| ---------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | Web `LendDialog`, Desktop `LendDialogHost`, Mobile `LendSheet` | Separate Web, Desktop and Mobile components                                                                                                           |
+| `state`    | `lendDialogView()` of `@sigo/commands/lending`                 | From what the computer says about the terminal: whether it can be lent, and how the agent handles permission. Unknown is `mayNotAsk`, never `confirm` |
 
 ## Tokens
 

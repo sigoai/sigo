@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=rowMenu / terminalMenu / confirm / neverAsks / cannot / offline / lent / lentMenu / judging / candidates / draft / edit / draftOffline | ios | not-started | 0 |
-| platform=android, state=rowMenu / confirm / lent / candidates / draft | android | not-started | 0 |
+| platform=ios, state=rowMenu / terminalMenu / confirm / neverAsks / cannot / offline / lent / lentMenu / judging / candidates / draft / edit / draftOffline | ios | partial | 0 |
+| platform=android, state=rowMenu / confirm / lent / candidates / draft | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSLend` into `docs/design/export/IOSLend/`, 2×, not committed):
 

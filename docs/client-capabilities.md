@@ -42,14 +42,14 @@ While the computer cannot be reached, all three say `Computer offline` and take 
 
 ### Lending a terminal to a Bot
 
-Designed in [decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md) and not implemented yet (SIGO-1326). All three clients are meant to do the same; the computer decides and holds the loan.
+The computer decides whether a terminal can be lent and holds the loan; every client asks it and shows the same words ([decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md), [ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).
 
-| Capability                                | Web     | Mobile  | Desktop |
-| ----------------------------------------- | ------- | ------- | ------- |
-| Lend from the terminal or an `Agents` row | Planned | Planned | Planned |
-| Take back                                 | Planned | Planned | Planned |
-| Pick a terminal that a Bot proposes       | Planned | Planned | Planned |
-| Read and edit the Task the Bot drafted    | Planned | Planned | Planned |
+| Capability                             | Web                               | Mobile                                     | Desktop                                               |
+| -------------------------------------- | --------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
+| Lend a terminal                        | From an `Agents` row and the pane | From the row's sheet and the terminal menu | From an `Agents` row, the tab menu and the pane title |
+| Take back                              | The same places                   | The same places                            | The same places                                       |
+| Pick a terminal that a Bot proposes    | In the Bot conversation           | In the Bot conversation                    | In the Bot conversation, the Web page                 |
+| Read and edit the Task the Bot drafted | In the Bot conversation           | In the Bot conversation                    | In the Bot conversation, the Web page                 |
 
 Known limits, the same on all three:
 
