@@ -10,6 +10,7 @@ mod computer_place;
 pub mod computers;
 pub mod deep_link;
 mod error;
+pub mod explainer_ready;
 mod features;
 pub mod files;
 mod handoff;
@@ -44,6 +45,7 @@ pub use files::{
     build_loading_file_slice, parse_file_link,
 };
 pub use handoff::{HandoffController, HandoffSnapshot, HandoffSources};
+pub use inbox::actions as inbox_actions;
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,
     project_unified_inbox, shown_agent_state,
