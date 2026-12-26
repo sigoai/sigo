@@ -21,7 +21,7 @@ export type ComputerState =
   | { kind: "failed" }
   | {
       kind: "update-required";
-      action: NonNullable<MobileEnvironmentProjectionState["updateAction"]>;
+      update: NonNullable<MobileEnvironmentProjectionState["update"]>;
     };
 
 export function useComputerConnectionNotice(
@@ -89,8 +89,8 @@ export function useComputerAccess(
   }, [connection, enabled]);
 
   let state: ComputerState = { kind: "loading" };
-  if (storeState.updateAction) {
-    state = { kind: "update-required", action: storeState.updateAction };
+  if (storeState.update) {
+    state = { kind: "update-required", update: storeState.update };
   } else if (storeState.phase === "ready" && storeState.projection) {
     state = { kind: "ready", directory: storeState.projection.directory };
   } else if (storeState.phase === "waiting" && storeState.waiting) {

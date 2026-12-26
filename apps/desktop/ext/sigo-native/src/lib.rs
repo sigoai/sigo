@@ -59,6 +59,7 @@ pub mod page_zoom;
 pub mod power;
 pub mod presence;
 pub mod projection;
+mod remote_update;
 pub mod runtime;
 pub mod scratch;
 pub mod self_host;
@@ -328,6 +329,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             power_events.subscribe(),
             desktop_attendance(&workbench, &shortcuts, &live_previews),
         );
+        let attendance = desktop_attendance(&workbench, &shortcuts, &live_previews);
+        remote_update::follow_requests(&runtime, workbench.clone(), updater.clone(), move || {
+            (attendance.open_windows)() > 0
+        });
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
         handoff.start_presence_watch(&runtime, PresenceSources::system(power_events.subscribe()));
         handoff.start_auto_watch(&runtime);

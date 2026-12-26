@@ -36,6 +36,7 @@ use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
+use crate::computer_update::ComputerUpdates;
 use crate::conversations_port::ConversationsPort;
 use crate::core_manage::CoreManagement;
 use crate::core_manage::CoreManagementDeps;
@@ -268,6 +269,7 @@ impl DaemonRouter {
             allow_remote_writes: wiring.allow_remote_writes,
             agents: wiring.agents.clone(),
             activity: wiring.runtime.activity(),
+            updates: ComputerUpdates::new(&wiring.state_dir),
         });
         let core_deps = Arc::new(CoreManagementDeps {
             app_version: wiring.app_version.clone(),

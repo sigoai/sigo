@@ -219,7 +219,7 @@ The Inbox's **Quick reply** uses the same `look`, and presses one key. Entries s
 - **Stays:** `GetCallerContext` and `NativeExplainerService`, which the `sigo` CLI and Explainers use.
 - **Also deleted:** `ReplyInboxRequest.question`, which named one question among several of a blocked request. A `request` has an `id` for that.
 - **Moves to the new `request`:** the Inbox's request cards on Web and Mobile, which use helpers from that display folder, and Web's reading of a question's options, which uses the old channel.
-- An app and a computer of different ages have no Chat view with each other. Terminals and the Inbox still work, because the Environment protocol version does not change.
+- An app and a computer of different ages have no Chat view with each other. Terminals and the Inbox still work, because the Environment protocol version does not change. _Replaced by [ADR-0108](./0108-one-answer-to-compatibility.md): a break raises that version, and `proto:breaking` has no waivers._
 - `proto:breaking` needs a waiver for this ADR, as ADR-0081 had. [ADR-0101](./0101-one-os-managed-daemon-that-follows-desktop.md) is not needed for the work, only before the next release, so that an installed Desktop brings its Host daemon along.
 
 ## Considered options

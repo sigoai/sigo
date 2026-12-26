@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ access: { kind: "loading" } as Record<string, unknown> }));
 
+vi.mock("./computer-update-callout.tsx", () => ({ ComputerUpdateCallout: "Update" }));
 vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
   Platform: { OS: "ios" },
@@ -62,7 +63,6 @@ vi.mock("./approval-views.tsx", () => ({
   WaitingForApproval: "WaitingForApproval",
 }));
 vi.mock("./computer-screen.tsx", () => ({
-  ComputerUpdateCallout: "ComputerUpdateCallout",
   refusalMessages: {},
 }));
 vi.mock("./no-computer-guide.tsx", () => ({ NoComputerGuide: "NoComputerGuide" }));

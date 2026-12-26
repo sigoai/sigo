@@ -20,8 +20,9 @@ use sigo_protocol::environment::v1::{
     CoreManagementServiceClient, EnvironmentServiceClient, EnvironmentStreamServiceClient,
     GetAccountLinkStatusRequest, GetCoreLogRequest, GetCoreStateRequest,
     GetHostDaemonStatusRequest, GetLocalEnvironmentRequest, LinkAccountRequest, PingRequest,
-    PrepareRestartRequest, ReportCorePowerRequest, SelectCoreRequest, StreamEnvironmentRequest,
-    StreamEnvironmentResponse, WatchActivityRequest, WatchActivityResponse,
+    PrepareRestartRequest, ReportCorePowerRequest, ReportUpdateRequest, SelectCoreRequest,
+    StreamEnvironmentRequest, StreamEnvironmentResponse, WatchActivityRequest,
+    WatchActivityResponse, WatchUpdateRequestsRequest, WatchUpdateRequestsResponse,
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::notifications::v1::NotificationsServiceClient;
@@ -55,17 +56,17 @@ use crate::proto_edge::{
     map_host_daemon_status, map_inbox, map_link_account, map_local_environment, map_local_error,
     map_mux_error, map_owner_devices, map_power_report, map_prepare_restart, map_read_layout,
     map_rpc_error, map_select_core, map_status, map_stream_event, to_proto_power_event,
-    to_proto_stream_cursor,
+    to_proto_stream_cursor, wire_update_stage,
 };
 use crate::transport::records::MuxRecordsStream;
 use crate::transport::{
     ActivityStreamPort, BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
-    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
+    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort, UpdateRequestStreamPort,
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult, TerminalStreamPriority, TransportTarget,
+    LinkAccountResult, TerminalStreamPriority, TransportTarget, UpdateStage,
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
@@ -700,6 +701,38 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
+    fn watch_update_requests(
+        &self,
+    ) -> BoxFuture<'_, Result<Box<dyn UpdateRequestStreamPort>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            // The watch has no deadline, and closes with its connection.
+            let stream = EnvironmentServiceClient::new(rpc?)
+                .watch_update_requests(&WatchUpdateRequestsRequest {}, RpcCallOptions::default())
+                .await
+                .map_err(map_rpc_error)?;
+            Ok::<Box<dyn UpdateRequestStreamPort>, _>(Box::new(LocalUpdateRequests(stream)))
+        })
+    }
+
+    fn report_update(
+        &self,
+        stage: UpdateStage,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let request = ReportUpdateRequest {
+                stage: wire_update_stage(stage) as i32,
+            };
+            EnvironmentServiceClient::new(rpc?)
+                .report_update(&request, rpc_options(timeout))
+                .await
+                .map(drop)
+                .map_err(map_rpc_error)
+        })
+    }
+
     fn stream_environment(
         &self,
         resume_cursor: Option<EnvironmentStreamCursor>,
@@ -1099,6 +1132,17 @@ impl ActivityStreamPort for LocalActivityStream {
                 }
             }
             Ok(None)
+        })
+    }
+}
+
+struct LocalUpdateRequests(ServerResponseStream<WatchUpdateRequestsResponse>);
+
+impl UpdateRequestStreamPort for LocalUpdateRequests {
+    fn next(&mut self) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        Box::pin(async move {
+            let request = self.0.recv().await.map_err(map_rpc_error)?;
+            Ok(request.is_some())
         })
     }
 }

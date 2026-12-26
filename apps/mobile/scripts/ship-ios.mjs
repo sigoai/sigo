@@ -33,6 +33,12 @@ if (!existsSync(keyPath)) {
   );
 }
 
+if (options.submit) {
+  const hold = resolve(mobileRoot, "../../tooling/check/mobile-release-hold.mjs");
+  const { status } = spawnSync(process.execPath, [hold], { stdio: "inherit" });
+  if (status !== 0) process.exit(1);
+}
+
 const developerDir = developerDirOverride({
   env: process.env,
   selected: execFileSync("xcode-select", ["-p"], { encoding: "utf8" }).trim(),
