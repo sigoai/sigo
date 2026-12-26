@@ -26,7 +26,7 @@ impl LayoutInput {
     }
 
     pub fn sessions(&self) -> Arc<LayoutSessions> {
-        self.sessions.clone()
+        Arc::clone(&self.sessions)
     }
 
     fn pending(&self) -> MutexGuard<'_, PendingInput> {
