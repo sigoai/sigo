@@ -12,7 +12,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
-use sigo_types::id::AccountId;
+use sigo_types::id::{AccountId, SignInRequestId};
 use sigo_types::time::SystemClock;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -69,6 +69,7 @@ pub struct DesktopAccount {
     linked_notice: Arc<dyn LinkedNoticePort>,
     service_origin_file: PathBuf,
     switches: mpsc::Sender<Command>,
+    sign_in: watch::Sender<Option<SignInRequestId>>,
     service: watch::Receiver<ServiceState>,
     #[cfg(feature = "automation")]
     sign_out_events: watch::Receiver<Vec<crate::SignOutEvent>>,
@@ -104,6 +105,7 @@ impl DesktopAccount {
             sign_out_listener: AccountClientPorts::noop_sign_out_listener(),
         }));
         let (switches, incoming) = mpsc::channel(8);
+        let (sign_in, requests) = watch::channel(None);
         let (updates, service) = watch::channel(ServiceState::default());
         let owner = ServiceOwner {
             client: Arc::clone(&client),
@@ -117,12 +119,25 @@ impl DesktopAccount {
             linked_notice: ports.linked_notice,
             service_origin_file: ports.service_origin_file,
             switches,
+            sign_in,
             service,
             #[cfg(feature = "automation")]
             sign_out_events,
         };
+        let client = Arc::clone(&account.client);
+        let notice = Arc::clone(&account.linked_notice);
         (account, async move {
-            tokio::join!(broker, owner.run(incoming));
+            let background = async {
+                tokio::join!(
+                    monitor_sign_in(&client, requests),
+                    client.reconcile_retired_desktop_sign_ins(),
+                    refresh_linked_notice(&client, notice.as_ref()),
+                );
+            };
+            tokio::select! {
+                () = owner.run(incoming) => {}
+                () = async { tokio::join!(broker, background); } => {}
+            }
         })
     }
 
@@ -222,9 +237,14 @@ impl DesktopAccount {
     }
 
     pub async fn refresh_linked_notice(&self) {
-        let origin = self.client.service_origin();
-        let notice = self.linked_notice.linked_notice(&origin).await;
-        self.client.set_linked_notice(&origin, notice).await;
+        refresh_linked_notice(&self.client, self.linked_notice.as_ref()).await;
+    }
+
+    pub async fn begin_sign_in(&self) -> Result<(), AccountError> {
+        if let Some(request) = self.client.begin_desktop_sign_in_request().await? {
+            self.sign_in.send_replace(Some(request));
+        }
+        Ok(())
     }
 
     pub async fn confirm_phone_pairing(
@@ -256,17 +276,15 @@ impl DesktopAccount {
         )
     }
 
-    pub async fn dispatch_bridge_frame_b64(
-        &self,
-        frame: &str,
-        on_sign_in_started: impl FnOnce(sigo_types::id::SignInRequestId),
-    ) -> Result<String, AccountError> {
+    pub async fn dispatch_bridge_frame_b64(&self, frame: &str) -> Result<String, AccountError> {
         let raw = BASE64_STD.decode(frame).map_err(|err| {
             AccountError::InvalidRequest(format!("invalid base64 bridge frame: {err}"))
         })?;
         let reply = self
             .client
-            .handle_desktop_bridge_frame(&raw, on_sign_in_started)
+            .handle_desktop_bridge_frame(&raw, |request| {
+                self.sign_in.send_replace(Some(request));
+            })
             .await
             .map_err(|err| AccountError::InvalidRequest(err.to_string()))?;
         Ok(BASE64_STD.encode(reply))
@@ -278,6 +296,31 @@ impl DesktopAccount {
     ) -> Result<String, AccountError> {
         let jwt = self.client.account_jwt(force_refresh).await?;
         Ok(BASE64_STD.encode(AccountClient::encode_account_token_push_frame(&jwt)))
+    }
+}
+
+async fn refresh_linked_notice(client: &AccountClient, port: &dyn LinkedNoticePort) {
+    let origin = client.service_origin();
+    let notice = port.linked_notice(&origin).await;
+    client.set_linked_notice(&origin, notice).await;
+}
+
+/// Resume a durable request once. A newer browser request supersedes the old poll.
+async fn monitor_sign_in(
+    client: &AccountClient,
+    mut requests: watch::Receiver<Option<SignInRequestId>>,
+) {
+    let mut active = client.pending_desktop_sign_in().await;
+    loop {
+        if let Some(id) = active.take() {
+            tokio::select! {
+                () = client.complete_desktop_sign_in_request(&id) => continue,
+                changed = requests.changed() => if changed.is_err() { break; },
+            }
+        } else if requests.changed().await.is_err() {
+            break;
+        }
+        active = requests.borrow_and_update().clone();
     }
 }
 
