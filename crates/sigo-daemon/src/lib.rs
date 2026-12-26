@@ -164,12 +164,12 @@ mod tests {
         let hello =
             sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
                 .hello(
-                    &sigo_protocol::environment::v1::HelloRequest {
+                    &HelloRequest {
                         protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                         app_version: "0.1.0".to_owned(),
                         features: vec!["diagnostics".to_owned()],
                     },
-                    sigo_rpc::RpcCallOptions {
+                    RpcCallOptions {
                         deadline_ms: 2_000,
                         ..Default::default()
                     },
@@ -197,8 +197,8 @@ mod tests {
         let status =
             sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
                 .status(
-                    &sigo_protocol::environment::v1::StatusRequest {},
-                    sigo_rpc::RpcCallOptions {
+                    &StatusRequest {},
+                    RpcCallOptions {
                         deadline_ms: 2_000,
                         ..Default::default()
                     },
@@ -212,7 +212,7 @@ mod tests {
             sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
                 .diagnostics(
                     &sigo_protocol::environment::v1::DiagnosticsRequest {},
-                    sigo_rpc::RpcCallOptions {
+                    RpcCallOptions {
                         deadline_ms: 2_000,
                         ..Default::default()
                     },
@@ -288,8 +288,8 @@ mod tests {
         // The refusal ends no session: other calls need no hello.
         sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
             .status(
-                &sigo_protocol::environment::v1::StatusRequest {},
-                sigo_rpc::RpcCallOptions {
+                &StatusRequest {},
+                RpcCallOptions {
                     deadline_ms: 2_000,
                     ..Default::default()
                 },
@@ -334,12 +334,12 @@ mod tests {
         let hello =
             sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
                 .hello(
-                    &sigo_protocol::environment::v1::HelloRequest {
+                    &HelloRequest {
                         protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                         app_version: "0.1.0".to_owned(),
                         features: vec![],
                     },
-                    sigo_rpc::RpcCallOptions {
+                    RpcCallOptions {
                         deadline_ms: 2_000,
                         ..Default::default()
                     },

@@ -243,7 +243,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         sigo_protocol::environment::v1::EnvironmentServiceClient::new(local_rpc.rpc().clone())
             .diagnostics(
                 &sigo_protocol::environment::v1::DiagnosticsRequest {},
-                sigo_rpc::RpcCallOptions {
+                RpcCallOptions {
                     deadline_ms: 2_000,
                     ..Default::default()
                 },
@@ -553,8 +553,8 @@ impl Checkout {
         let status =
             sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
                 .status(
-                    &sigo_protocol::environment::v1::StatusRequest {},
-                    sigo_rpc::RpcCallOptions {
+                    &StatusRequest {},
+                    RpcCallOptions {
                         deadline_ms: 2_000,
                         ..Default::default()
                     },
