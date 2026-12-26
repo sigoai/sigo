@@ -1199,6 +1199,35 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
   gap: 2px;
   padding: 0 8px;
 }
+/* The way of a sign-in, from the service to the computer (DeskAddConnector board): the dots run while Sigo waits, are full while it saves, and stop short when nothing arrived. */
+@keyframes connector-way {
+  0%,
+  60%,
+  100% {
+    opacity: 0.16;
+  }
+  25% {
+    opacity: 1;
+  }
+}
+.connector-way i {
+  opacity: 0.7;
+}
+.connector-way[data-way="go"] i {
+  animation: connector-way 1600ms linear infinite;
+}
+.connector-way[data-way="cut"] i {
+  opacity: 0.4;
+}
+.connector-way[data-way="cut"] i:nth-child(n + 6) {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .connector-way[data-way="go"] i {
+    animation: none;
+    opacity: 0.5;
+  }
+}
 .bot-home-row {
   min-height: 38px;
 }

@@ -13,7 +13,7 @@ Bare monochrome brand glyph for model providers and connectors in Bot settings (
 
 ## Variants
 
-- `brand`: `anthropic`, `openai`, `gemini` (model providers); `github`, `linear`, `sentry`, `slack` (connectors).
+- `brand`: `anthropic`, `openai`, `gemini` (model providers); `github`, `linear`, `sentry`, `notion`, `vercel`, `cloudflare`, `slack` (connectors, drawn through `ConnectorMark`).
 
 ## States
 

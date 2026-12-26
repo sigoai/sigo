@@ -22,6 +22,7 @@ export { AspectRatio } from "./aspect-ratio.tsx";
 export { AutoHeight } from "./auto-height.tsx";
 export { BrandMark, isBrandMark } from "./brand-marks.tsx";
 export type { BrandMarkId, BrandMarkProps } from "./brand-marks.tsx";
+export { ConnectorMark } from "./connector-mark.tsx";
 export {
   Avatar,
   AvatarBadge,

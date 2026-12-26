@@ -7,7 +7,7 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = [
   {
     "id": "github",
     "name": "GitHub",
-    "description": "Repositories, issues, pull requests and CI",
+    "description": "Read code and issues, open pull requests",
     "category": "development",
     "mark": "github",
     "serverUrl": "https://api.githubcopilot.com/mcp/",
@@ -19,7 +19,7 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = [
   {
     "id": "linear",
     "name": "Linear",
-    "description": "Issues, projects and team updates",
+    "description": "Find, write and update issues",
     "category": "planning",
     "mark": "linear",
     "serverUrl": "https://mcp.linear.app/mcp",
