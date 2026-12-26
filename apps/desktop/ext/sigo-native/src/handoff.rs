@@ -4,6 +4,8 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, TerminalId};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,15 +37,15 @@ pub struct HandoffStateVm {
     /// True when the computer is currently locked/away.
     pub away: bool,
     /// Currently focused terminal's core ID (empty when unfocused).
-    pub focused_core_id: String,
+    pub focused_core_id: OptionalJsId<CoreId>,
     /// Currently focused terminal ID (empty when unfocused).
-    pub focused_terminal_id: String,
+    pub focused_terminal_id: OptionalJsId<TerminalId>,
     /// Focus start timestamp in Unix milliseconds (`0` when unfocused).
     pub focused_since_ms: u64,
     /// True when a dwelt handoff entry is currently surfaced.
     pub handoff_active: bool,
     /// Surfaced handoff terminal ID (empty when inactive).
-    pub handoff_terminal_id: String,
+    pub handoff_terminal_id: OptionalJsId<TerminalId>,
     /// Surfaced handoff terminal title (empty when inactive).
     pub handoff_title: String,
     /// Timestamp when the user left the computer (`0` when inactive).
@@ -223,7 +225,11 @@ impl HandoffController {
     }
 
     /// Records that a paired remote device opened `(core_id, terminal_id)`, clearing local handoff.
-    pub fn report_remote_opened(&self, core_id: &str, terminal_id: &str) -> HandoffStateVm {
+    pub fn report_remote_opened(
+        &self,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
+    ) -> HandoffStateVm {
         {
             let mut machine = self
                 .inner
@@ -443,11 +449,11 @@ fn project_vm(
     HandoffStateVm {
         phase: phase.label().to_owned(),
         away: phase.is_away(),
-        focused_core_id,
-        focused_terminal_id,
+        focused_core_id: focused_core_id.into(),
+        focused_terminal_id: focused_terminal_id.into(),
         focused_since_ms,
         handoff_active,
-        handoff_terminal_id,
+        handoff_terminal_id: handoff_terminal_id.into(),
         handoff_title,
         handoff_left_at,
         handoff_expires_at,

@@ -11,6 +11,8 @@
 //!    pages keep the Workbench root without binding Workspace, Project, or Git remote data).
 //! 6. Otherwise `None` -> Scratch exposes `needsSpace` for the Space chooser (`SIGO-1191`).
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -22,29 +24,29 @@ use crate::layout::LayoutController;
 use crate::workbench::WorkbenchManager;
 
 /// Latest projected terminal working directories keyed by `(environment_id, core_id, terminal_id)`.
-pub type TerminalCwdIndex = BTreeMap<(String, String, String), String>;
+pub type TerminalCwdIndex = BTreeMap<(EnvironmentId, CoreId, TerminalId), String>;
 
 /// Host summon target kind for a resolved Files root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FilesRootTargetKind {
-    Terminal { terminal_id: String },
+    Terminal { terminal_id: TerminalId },
     File { path: String },
-    Space { space_id: String },
+    Space { space_id: SpaceId },
 }
 
 /// Resolved Files root target with the originating Workbench context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesRootTarget {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     /// Target Space for `Open as pane` and empty-tab resolution.
-    pub space_id: String,
+    pub space_id: SpaceId,
     /// Target Tab inside `space_id` when known.
-    pub tab_id: String,
+    pub tab_id: OptionalJsId<TabId>,
     /// Focused/layout pane that supplied the target when known.
-    pub origin_pane_id: String,
+    pub origin_pane_id: OptionalJsId<PaneId>,
     pub kind: FilesRootTargetKind,
     /// `"terminal" | "file" | "space" | "retained" | "workspace_space"`.
     pub source: String,
@@ -87,40 +89,20 @@ impl FilesRootTarget {
 #[must_use]
 pub fn resolve_target_from_scene(
     scene: &LayoutSceneView,
-    environment_id: &str,
-    core_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
     retained: Option<&FilesRootTarget>,
 ) -> Option<FilesRootTarget> {
-    if environment_id.is_empty()
-        || core_id.is_empty()
-        || (!scene.core_id.is_empty() && scene.core_id != core_id)
-    {
-        return retained
-            .filter(|r| r.environment_id == environment_id && r.core_id == core_id)
-            .cloned()
-            .map(|mut r| {
-                r.source = String::from("retained");
-                r
-            });
+    if scene.core_id != *core_id {
+        return fallback_retained(retained, environment_id, core_id);
     }
-
-    let mut space_id = scene.active_space_id.clone().unwrap_or_default();
-    let mut tab_id = scene.active_tab_id.clone().unwrap_or_default();
-    if let Some(focused_id) = scene.focused_pane_id.as_deref()
+    if let Some(focused_id) = scene.focused_pane_id.as_ref()
         && let Some((space, tab, pane)) = scene.model.locate_pane(focused_id)
     {
-        let target_space_id = if space.id.is_empty() {
-            std::mem::take(&mut space_id)
-        } else {
-            space.id.clone()
-        };
-        let target_tab_id = if tab.id.is_empty() {
-            std::mem::take(&mut tab_id)
-        } else {
-            tab.id.clone()
-        };
+        let target_space_id = space.id.clone();
+        let target_tab_id = tab.id.clone();
         let (kind, source) = match &pane.content {
-            PaneContent::Terminal { terminal_id } if !terminal_id.trim().is_empty() => (
+            PaneContent::Terminal { terminal_id } => (
                 FilesRootTargetKind::Terminal {
                     terminal_id: terminal_id.clone(),
                 },
@@ -129,17 +111,13 @@ pub fn resolve_target_from_scene(
             PaneContent::File { path } if !path.trim().is_empty() => {
                 (FilesRootTargetKind::File { path: path.clone() }, "file")
             }
-            PaneContent::Empty | PaneContent::Terminal { .. } | PaneContent::File { .. }
-                if space_has_usable_root(space) && !target_space_id.is_empty() =>
-            {
-                (
-                    FilesRootTargetKind::Space {
-                        space_id: target_space_id.clone(),
-                    },
-                    "space",
-                )
-            }
-            PaneContent::Empty | PaneContent::Terminal { .. } | PaneContent::File { .. } => {
+            PaneContent::Empty | PaneContent::File { .. } if space_has_usable_root(space) => (
+                FilesRootTargetKind::Space {
+                    space_id: target_space_id.clone(),
+                },
+                "space",
+            ),
+            PaneContent::Empty | PaneContent::File { .. } => {
                 return fallback_retained(retained, environment_id, core_id);
             }
         };
@@ -147,8 +125,8 @@ pub fn resolve_target_from_scene(
             environment_id: environment_id.to_owned(),
             core_id: core_id.to_owned(),
             space_id: target_space_id,
-            tab_id: target_tab_id,
-            origin_pane_id: focused_id.to_owned(),
+            tab_id: target_tab_id.into(),
+            origin_pane_id: focused_id.clone().into(),
             kind,
             source: source.to_owned(),
             root_path_hint: String::new(),
@@ -156,20 +134,20 @@ pub fn resolve_target_from_scene(
         });
     }
 
-    if !space_id.is_empty()
+    if let Some(space_id) = scene.active_space_id.as_ref()
         && scene
             .model
-            .space(&space_id)
+            .space(space_id)
             .is_some_and(space_has_usable_root)
     {
         return Some(FilesRootTarget {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
-            space_id,
-            tab_id,
-            origin_pane_id: String::new(),
+            environment_id: environment_id.clone(),
+            core_id: core_id.clone(),
+            space_id: space_id.clone(),
+            tab_id: scene.active_tab_id.clone().into(),
+            origin_pane_id: Default::default(),
             kind: FilesRootTargetKind::Space {
-                space_id: scene.active_space_id.clone().unwrap_or_default(),
+                space_id: space_id.clone(),
             },
             source: String::from("space"),
             root_path_hint: String::new(),
@@ -200,8 +178,8 @@ fn space_has_usable_root(space: &sigo_layout_machine::SpaceModel) -> bool {
 
 fn fallback_retained(
     retained: Option<&FilesRootTarget>,
-    environment_id: &str,
-    core_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
 ) -> Option<FilesRootTarget> {
     retained
         .filter(|r| r.environment_id == environment_id && r.core_id == core_id)
@@ -288,16 +266,16 @@ pub fn target_root_hint(
 /// Workspace/Project/Git remote data (`SIGO-1191` wires the chooser UI).
 #[must_use]
 pub fn workspace_space_target(
-    environment_id: &str,
-    core_id: &str,
-    space_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
+    space_id: &SpaceId,
 ) -> FilesRootTarget {
     FilesRootTarget {
         environment_id: environment_id.to_owned(),
         core_id: core_id.to_owned(),
         space_id: space_id.to_owned(),
-        tab_id: String::new(),
-        origin_pane_id: String::new(),
+        tab_id: Default::default(),
+        origin_pane_id: Default::default(),
         kind: FilesRootTargetKind::Space {
             space_id: space_id.to_owned(),
         },

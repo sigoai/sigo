@@ -4,6 +4,8 @@
 //! Exposed to TSX as the `SigoInbox` `#[module]`. Zero `unsafe` code and
 //! zero `sigo-protocol` types appear here.
 
+use crate::binding_id::{JsId, OptionalJsId};
+use sigo_types::id::{BotId, DeviceId, EnvironmentId, PaneId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -36,7 +38,7 @@ pub struct InboxJumpResultVm {
     /// What opened, or `None` when nothing was waiting.
     pub target: Option<InboxTargetVm>,
     /// Pane that took focus. Empty for a Bot task.
-    pub pane_id: String,
+    pub pane_id: OptionalJsId<PaneId>,
     pub is_peek: bool,
 }
 
@@ -54,8 +56,8 @@ struct InboxControllerInner {
 
 #[derive(Clone, JsObject)]
 pub struct InboxDeviceApproval {
-    pub environment_id: String,
-    pub device_id: String,
+    pub environment_id: JsId<EnvironmentId>,
+    pub device_id: JsId<DeviceId>,
     pub name: String,
     pub code: String,
     pub expires_at_ms: i64,
@@ -100,6 +102,9 @@ impl InboxController {
         if !connection.connected {
             return Ok(Vec::new());
         }
+        let Some(environment) = connection.environment_id else {
+            return Ok(Vec::new());
+        };
         let devices = env
             .list_devices()
             .await
@@ -108,8 +113,8 @@ impl InboxController {
             .approvals
             .into_iter()
             .map(|approval| InboxDeviceApproval {
-                environment_id: connection.environment_id.clone(),
-                device_id: approval.device_id,
+                environment_id: environment.clone().into(),
+                device_id: approval.device_id.into(),
                 name: approval.name.unwrap_or_default(),
                 code: approval.code,
                 expires_at_ms: approval.expires_at_ms,
@@ -120,8 +125,8 @@ impl InboxController {
     /// Binds the local owner action to the Computer and request shown in Inbox.
     pub async fn approve_device(
         &self,
-        environment_id: String,
-        device_id: String,
+        environment_id: EnvironmentId,
+        device_id: DeviceId,
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
@@ -135,17 +140,12 @@ impl InboxController {
             .local_computer_identity(timeout)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        if environment.id.as_str() != environment_id
-            || self.inner.workbench.state_dir() != state_dir
-        {
+        if environment.id != environment_id || self.inner.workbench.state_dir() != state_dir {
             return Ok(false);
         }
-        let device = device_id
-            .parse()
-            .map_err(|_| ShellError::InvalidIntent("Refresh Inbox and try again.".into()))?;
         let approved = host
             .client
-            .approve_reviewed_device(&device, code, expires_at_ms, timeout)
+            .approve_reviewed_device(&device_id, code, expires_at_ms, timeout)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))?;
         Ok(approved.done)
@@ -226,7 +226,7 @@ impl InboxController {
     }
 
     /// Shows the Bot in the main area.
-    pub(crate) async fn open_bot_async(&self, environment_id: &str, bot_id: &str) {
+    pub(crate) async fn open_bot_async(&self, environment_id: &EnvironmentId, bot_id: &BotId) {
         if self.inner.layout.snapshot().peek.open {
             let _ = self
                 .inner
@@ -236,8 +236,8 @@ impl InboxController {
         }
         let projection = self.inner.projection.workbench();
         let _ = self.inner.web_surface.open_tab(
-            Some(format!("bot:{bot_id}")),
-            &bot_route(bot_id, environment_id),
+            format!("bot:{bot_id}").parse().ok(),
+            &bot_route(bot_id.as_str(), environment_id.as_str()),
             projection.bot_name(environment_id, bot_id),
         );
     }
@@ -267,8 +267,8 @@ impl InboxController {
     /// its row out of the sidebar.
     pub async fn delete_bot_async(
         &self,
-        environment_id: &str,
-        bot_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
     ) -> Result<(), ShellError> {
         let computer = self.inner.layout.reachable_computer(environment_id).await?;
         computer
@@ -286,7 +286,7 @@ impl InboxController {
         let (environment, _) = self
             .inner
             .computers
-            .resolve_environment_client(&target.environment_id)
+            .resolve_environment_client(Some(&target.environment_id))
             .await?;
         environment
             .mark_bot_task_read(&target.bot_id, &target.task_id)
@@ -407,9 +407,9 @@ impl InboxController {
         self.inner.projection.remove_inbox_entry(target);
         let front = layout.snapshot();
         if front.peek.open
-            && front.peek.terminal_id == target.terminal_id
-            && front.core_id == target.core_id
-            && front.environment_id == target.environment_id
+            && front.peek.terminal_id.as_ref() == Some(&target.terminal_id)
+            && front.core_id.as_ref() == Some(&target.core_id)
+            && front.environment_id.as_ref() == Some(&target.environment_id)
         {
             let _ = layout
                 .dispatch_intent_async(LayoutShellIntent::ClosePeek)

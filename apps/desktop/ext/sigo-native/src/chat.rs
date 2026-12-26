@@ -13,6 +13,7 @@ use sigo_chat_client::{
     ChatConnect, ChatPort, ChatRow, ChatTarget, ChatTerminal, ChatTerminals, ChatWatch,
 };
 use sigo_types::BoxFuture;
+use sigo_types::id::{CoreId, EnvironmentId, IdError, PaneId, TerminalId};
 
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -41,7 +42,7 @@ pub struct ChatViewModesSnapshot {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct PersistedViewPrefs {
     /// Per-device terminal view mode preferences (never synced across devices; ADR-0086).
-    terminals: BTreeMap<String, String>,
+    terminals: BTreeMap<TerminalId, String>,
 }
 
 /// One row of a Chat for a view: `json` is its `sigo.chat.v1.ChatRow`.
@@ -60,10 +61,51 @@ impl From<&ChatRow> for ChatRowVm {
     }
 }
 
+/// An open view can be selected by its generated key or the pane where it is shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatViewId(Arc<str>);
+
+impl AsRef<str> for ChatViewId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for ChatViewId {
+    type Err = IdError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value.is_empty() {
+            return Err(IdError::Empty {
+                id_type: "ChatViewId",
+            });
+        }
+        if value.len() > 256 {
+            return Err(IdError::TooLong {
+                id_type: "ChatViewId",
+                max_bytes: 256,
+            });
+        }
+        if value.chars().any(char::is_control) {
+            return Err(IdError::InvalidFormat {
+                id_type: "ChatViewId",
+            });
+        }
+        Ok(Self(Arc::from(value)))
+    }
+}
+
+/// A partial selection may inherit missing addresses from the mounted pane.
+pub struct ChatSelection {
+    pub environment_id: Option<EnvironmentId>,
+    pub core_id: Option<CoreId>,
+    pub terminal_id: Option<TerminalId>,
+}
+
 /// One open Chat view. Dropping it ends its signals and lets its terminal go.
 struct OpenView {
-    id: String,
-    pane_id: String,
+    id: ChatViewId,
+    pane_id: PaneId,
     chat: ChatTerminal,
     closed: CancellationToken,
     _watch: ChatWatch,
@@ -81,8 +123,8 @@ struct ChatControllerInner {
     terminals: ChatTerminals,
     /// The one opened last at the end.
     open: Mutex<Vec<OpenView>>,
-    pane_modes: RwLock<BTreeMap<String, String>>,
-    terminal_prefs: RwLock<BTreeMap<String, String>>,
+    pane_modes: RwLock<BTreeMap<PaneId, String>>,
+    terminal_prefs: RwLock<BTreeMap<TerminalId, String>>,
     view_modes_tx: watch::Sender<ChatViewModesSnapshot>,
     next_view_id: AtomicU64,
     view_mode_revision: AtomicU64,
@@ -153,7 +195,7 @@ impl ChatController {
     /// Returns the effective view mode (`"terminal"` by default on Desktop; ADR-0086) for a
     /// terminal, plus whether an explicit per-device preference was stored.
     #[must_use]
-    pub fn view_mode_for_terminal(&self, terminal_id: &str) -> (String, bool) {
+    pub fn view_mode_for_terminal(&self, terminal_id: &TerminalId) -> (String, bool) {
         let prefs = self
             .inner
             .terminal_prefs
@@ -169,7 +211,7 @@ impl ChatController {
     /// Returns the active view mode for a pane (checking explicit pane override, then per-device
     /// terminal preference, defaulting to `"terminal"` on Desktop per ADR-0086).
     #[must_use]
-    pub fn view_mode_for_pane(&self, pane_id: &str, terminal_id: Option<&str>) -> String {
+    pub fn view_mode_for_pane(&self, pane_id: &PaneId, terminal_id: Option<&TerminalId>) -> String {
         if let Some(mode) = self
             .inner
             .pane_modes
@@ -180,9 +222,7 @@ impl ChatController {
         {
             return mode;
         }
-        if let Some(tid) = terminal_id
-            && !tid.is_empty()
-        {
+        if let Some(tid) = terminal_id {
             return self.view_mode_for_terminal(tid).0;
         }
         String::from("terminal")
@@ -194,8 +234,8 @@ impl ChatController {
     /// `(updated_snapshot, elapsed_ms)`.
     pub fn set_pane_view_mode(
         &self,
-        pane_id: &str,
-        terminal_id: Option<&str>,
+        pane_id: &PaneId,
+        terminal_id: Option<&TerminalId>,
         raw_mode: &str,
     ) -> Result<(ChatViewModesSnapshot, f64), ShellError> {
         let started = Instant::now();
@@ -209,15 +249,12 @@ impl ChatController {
             }
         };
 
-        let resolved_terminal_id = terminal_id
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                self.inner
-                    .workbench
-                    .terminal_pane(pane_id)
-                    .map(|p| p.address().terminal_id.clone())
-            });
+        let resolved_terminal_id = terminal_id.cloned().or_else(|| {
+            self.inner
+                .workbench
+                .terminal_pane(pane_id)
+                .map(|p| p.address().terminal_id.clone())
+        });
 
         {
             let mut pane_modes = self
@@ -272,56 +309,59 @@ impl ChatController {
     pub fn open(
         &self,
         runtime: &Handle,
-        pane_id: &str,
-        target: ChatTarget,
+        pane_id: &PaneId,
+        target: ChatSelection,
     ) -> Result<String, ShellError> {
         let connected = self.inner.workbench.connected_core();
         let mounted = self.inner.workbench.terminal_pane(pane_id);
         let mounted = mounted.as_ref().map(|pane| pane.address());
-        let or = |given: String, mounted: Option<&String>| {
-            if given.is_empty() {
-                mounted.cloned().unwrap_or_default()
-            } else {
-                given
-            }
+        let missing = || {
+            ShellError::PaneNotFound("Refresh the workbench and select this terminal again.".into())
         };
         let target = ChatTarget {
-            environment_id: or(target.environment_id, mounted.map(|at| &at.environment_id)),
-            core_id: or(target.core_id, mounted.map(|at| &at.core_id)),
-            terminal_id: or(target.terminal_id, mounted.map(|at| &at.terminal_id)),
+            environment_id: target
+                .environment_id
+                .or_else(|| mounted.map(|at| at.environment_id.clone()))
+                .ok_or_else(missing)?,
+            core_id: target
+                .core_id
+                .or_else(|| mounted.map(|at| at.core_id.clone()))
+                .ok_or_else(missing)?,
+            terminal_id: target
+                .terminal_id
+                .or_else(|| mounted.map(|at| at.terminal_id.clone()))
+                .ok_or_else(missing)?,
         };
-        if target.terminal_id.is_empty() {
-            return Err(ShellError::PaneNotFound(format!(
-                "no terminal in pane '{pane_id}'"
-            )));
-        }
         let computer = connected
             .map(|core| core.computer_name)
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| String::from("The computer"));
         let chat = self.inner.terminals.open(target, computer);
         let view = OpenView {
-            id: format!(
-                "chat-{}",
-                self.inner.next_view_id.fetch_add(1, Ordering::Relaxed)
+            id: ChatViewId(
+                format!(
+                    "chat-{}",
+                    self.inner.next_view_id.fetch_add(1, Ordering::Relaxed)
+                )
+                .into(),
             ),
             pane_id: pane_id.to_owned(),
             closed: CancellationToken::new(),
             _watch: chat.watch(runtime),
             chat,
         };
-        let id = view.id.clone();
+        let id = view.id.0.to_string();
         self.views().push(view);
         Ok(id)
     }
 
     /// The Chat of an open view, by the view's id or its pane's.
-    pub fn chat(&self, view_or_pane: &str) -> Result<ChatTerminal, ShellError> {
+    pub fn chat(&self, view_or_pane: &ChatViewId) -> Result<ChatTerminal, ShellError> {
         self.find(view_or_pane, |view| view.chat.clone())
     }
 
     /// The rows of an open view, until it closes. Called where NSH's reactive graph runs.
-    pub fn rows(&self, view_id: &str) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
+    pub fn rows(&self, view_id: &ChatViewId) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
         self.find(view_id, |view| {
             show_while_open(view.chat.rows(), view.closed.clone(), |rows| {
                 rows.iter().map(ChatRowVm::from).collect()
@@ -330,7 +370,7 @@ impl ChatController {
     }
 
     /// Everything else of an open view as JSON, until it closes.
-    pub fn view(&self, view_id: &str) -> Result<Signal<SharedString>, ShellError> {
+    pub fn view(&self, view_id: &ChatViewId) -> Result<Signal<SharedString>, ShellError> {
         self.find(view_id, |view| {
             show_while_open(view.chat.view(), view.closed.clone(), |json| {
                 Arc::clone(json).into()
@@ -339,9 +379,9 @@ impl ChatController {
     }
 
     /// Closes the views with this id, or of this pane.
-    pub fn close(&self, view_or_pane: &str) {
+    pub fn close(&self, view_or_pane: &ChatViewId) {
         self.views()
-            .retain(|view| view.id != view_or_pane && view.pane_id != view_or_pane);
+            .retain(|view| &view.id != view_or_pane && view.pane_id.as_str() != &*view_or_pane.0);
     }
 
     /// Closes every view during application shutdown.
@@ -358,15 +398,19 @@ impl ChatController {
 
     fn find<T>(
         &self,
-        view_or_pane: &str,
+        view_or_pane: &ChatViewId,
         read: impl FnOnce(&OpenView) -> T,
     ) -> Result<T, ShellError> {
         self.views()
             .iter()
             .rev()
-            .find(|view| view.id == view_or_pane || view.pane_id == view_or_pane)
+            .find(|view| &view.id == view_or_pane || view.pane_id.as_str() == &*view_or_pane.0)
             .map(read)
-            .ok_or_else(|| ShellError::PaneNotFound(view_or_pane.to_owned()))
+            .ok_or_else(|| {
+                ShellError::PaneNotFound(
+                    "The Chat view is no longer open. Select the pane and open Chat again.".into(),
+                )
+            })
     }
 }
 
@@ -399,8 +443,8 @@ where
 }
 
 fn build_view_modes_snapshot(
-    pane_modes: &BTreeMap<String, String>,
-    terminal_prefs: &BTreeMap<String, String>,
+    pane_modes: &BTreeMap<PaneId, String>,
+    terminal_prefs: &BTreeMap<TerminalId, String>,
     revision: u64,
 ) -> ChatViewModesSnapshot {
     ChatViewModesSnapshot {
@@ -411,7 +455,7 @@ fn build_view_modes_snapshot(
     }
 }
 
-fn load_view_prefs(path: &Path) -> BTreeMap<String, String> {
+fn load_view_prefs(path: &Path) -> BTreeMap<TerminalId, String> {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return BTreeMap::new();
     };
@@ -420,7 +464,7 @@ fn load_view_prefs(path: &Path) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-fn save_view_prefs(path: &Path, terminals: &BTreeMap<String, String>) {
+fn save_view_prefs(path: &Path, terminals: &BTreeMap<TerminalId, String>) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -454,9 +498,15 @@ pub async fn handle_automation_method(
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
     };
+    let invalid = || {
+        (
+            -32602,
+            String::from("Refresh the workbench and select the Chat view again."),
+        )
+    };
     let opened = || {
         let key = opt_str("viewId").or_else(|| opt_str("paneId"));
-        chat.chat(&key.unwrap_or_default())
+        chat.chat(&key.unwrap_or_default().parse().map_err(|_| invalid())?)
             .map_err(|err| (-32000, err.to_string()))
     };
     let parsed = |text: &str| {
@@ -465,11 +515,26 @@ pub async fn handle_automation_method(
 
     match method {
         "chat.open" => {
-            let pane_id = opt_str("paneId").unwrap_or_else(|| String::from("pane-0"));
-            let target = ChatTarget {
-                environment_id: opt_str("environmentId").unwrap_or_default(),
-                core_id: opt_str("coreId").unwrap_or_default(),
-                terminal_id: opt_str("terminalId").unwrap_or_default(),
+            let pane_id: PaneId = opt_str("paneId")
+                .unwrap_or_else(|| String::from("pane-0"))
+                .parse()
+                .map_err(|_| invalid())?;
+            let target = ChatSelection {
+                environment_id: opt_str("environmentId")
+                    .filter(|v| !v.is_empty())
+                    .map(|v| v.parse())
+                    .transpose()
+                    .map_err(|_| invalid())?,
+                core_id: opt_str("coreId")
+                    .filter(|v| !v.is_empty())
+                    .map(|v| v.parse())
+                    .transpose()
+                    .map_err(|_| invalid())?,
+                terminal_id: opt_str("terminalId")
+                    .filter(|v| !v.is_empty())
+                    .map(|v| v.parse())
+                    .transpose()
+                    .map_err(|_| invalid())?,
             };
             let id = chat
                 .open(&Handle::current(), &pane_id, target)
@@ -502,26 +567,33 @@ pub async fn handle_automation_method(
         }
         "chat.close" => {
             let key = opt_str("viewId").or_else(|| opt_str("paneId"));
-            chat.close(&key.unwrap_or_default());
+            chat.close(&key.unwrap_or_default().parse().map_err(|_| invalid())?);
             Ok(json!({ "ok": true }))
         }
         "chat.getViewMode" => {
-            let pane_id = opt_str("paneId").unwrap_or_default();
-            let terminal_id = opt_str("terminalId").or_else(|| {
-                (!pane_id.is_empty())
-                    .then(|| workbench.terminal_pane(&pane_id))
-                    .flatten()
-                    .map(|p| p.address().terminal_id.clone())
-            });
-            let (persisted_mode, persisted) = terminal_id.as_deref().map_or_else(
+            let pane_id: Option<PaneId> = opt_str("paneId")
+                .filter(|v| !v.is_empty())
+                .map(|v| v.parse())
+                .transpose()
+                .map_err(|_| invalid())?;
+            let terminal_id: Option<TerminalId> = opt_str("terminalId")
+                .filter(|v| !v.is_empty())
+                .map(|v| v.parse())
+                .transpose()
+                .map_err(|_| invalid())?
+                .or_else(|| {
+                    pane_id
+                        .as_ref()
+                        .and_then(|id| workbench.terminal_pane(id))
+                        .map(|p| p.address().terminal_id.clone())
+                });
+            let (persisted_mode, persisted) = terminal_id.as_ref().map_or_else(
                 || (String::from("terminal"), false),
                 |tid| chat.view_mode_for_terminal(tid),
             );
-            let mode = if pane_id.is_empty() {
-                persisted_mode
-            } else {
-                chat.view_mode_for_pane(&pane_id, terminal_id.as_deref())
-            };
+            let mode = pane_id.as_ref().map_or(persisted_mode, |id| {
+                chat.view_mode_for_pane(id, terminal_id.as_ref())
+            });
             Ok(json!({
                 "mode": mode,
                 "persisted": persisted,
@@ -530,11 +602,18 @@ pub async fn handle_automation_method(
             }))
         }
         "chat.setViewMode" => {
-            let pane_id = opt_str("paneId").unwrap_or_else(|| String::from("pane-0"));
-            let terminal_id = opt_str("terminalId");
+            let pane_id: PaneId = opt_str("paneId")
+                .unwrap_or_else(|| String::from("pane-0"))
+                .parse()
+                .map_err(|_| invalid())?;
+            let terminal_id: Option<TerminalId> = opt_str("terminalId")
+                .filter(|v| !v.is_empty())
+                .map(|v| v.parse())
+                .transpose()
+                .map_err(|_| invalid())?;
             let mode = opt_str("mode").ok_or_else(|| (-32602, String::from("missing mode")))?;
             let (snapshot, elapsed_ms) = chat
-                .set_pane_view_mode(&pane_id, terminal_id.as_deref(), &mode)
+                .set_pane_view_mode(&pane_id, terminal_id.as_ref(), &mode)
                 .map_err(|err| (-32602, err.to_string()))?;
             Ok(json!({
                 "ok": true,
@@ -579,19 +658,24 @@ mod tests {
         let controller = ChatController::new(wb);
 
         // Desktop defaults to Terminal view per ADR-0086.
-        let (mode, persisted) = controller.view_mode_for_terminal("t-nonexistent");
+        let (mode, persisted) =
+            controller.view_mode_for_terminal(&TerminalId::from_static("t-nonexistent"));
         assert_eq!(mode, "terminal");
         assert!(!persisted);
 
         // Saving per-device preference writes 0600 file and reloads cleanly.
         let mut prefs = BTreeMap::new();
-        prefs.insert(String::from("t-claude"), String::from("chat"));
+        prefs.insert(TerminalId::from_static("t-claude"), String::from("chat"));
         save_view_prefs(&prefs_file, &prefs);
         let reloaded = load_view_prefs(&prefs_file);
         assert_eq!(reloaded.get("t-claude").map(String::as_str), Some("chat"));
 
         // Invalid view mode is rejected with typed error.
-        let err = controller.set_pane_view_mode("pane-0", Some("t1"), "invalid");
+        let err = controller.set_pane_view_mode(
+            &PaneId::from_static("pane-0"),
+            Some(&TerminalId::from_static("t1")),
+            "invalid",
+        );
         assert!(err.is_err());
 
         let _ = std::fs::remove_dir_all(&tmp);

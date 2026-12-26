@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_account_client::ConfirmationDecision;
+use sigo_types::id::{DeviceId, EnvironmentId, PaneId, SpaceId, TabId};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 #[cfg(unix)]
@@ -518,6 +519,53 @@ async fn dispatch_method(
     let inbox = &deps.inbox;
     let handoff = &deps.handoff;
     let web_surface = &deps.web_surface;
+    macro_rules! required_id {
+        ($name:literal, $ty:ty) => {
+            match params
+                .get($name)
+                .and_then(Value::as_str)
+                .and_then(|v| v.parse::<$ty>().ok())
+            {
+                Some(value) => value,
+                None => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        concat!(
+                            "Invalid ",
+                            $name,
+                            ". Refresh the workbench and select the item again."
+                        ),
+                        None,
+                    )
+                }
+            }
+        };
+    }
+    macro_rules! optional_id {
+        ($name:literal) => {
+            match params
+                .get($name)
+                .and_then(Value::as_str)
+                .map(str::parse)
+                .transpose()
+            {
+                Ok(value) => value,
+                Err(_) => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        concat!(
+                            "Invalid ",
+                            $name,
+                            ". Refresh the workbench and select the item again."
+                        ),
+                        None,
+                    )
+                }
+            }
+        };
+    }
     match method {
         "automation.health" => handle_health(id, store),
         "workbench.snapshot" => {
@@ -535,9 +583,7 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "pane.takeControl" => {
-            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
-            };
+            let pane_id = &required_id!("paneId", PaneId);
             match workbench.take_control_pane(pane_id) {
                 Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
                 Err(err) => rpc_shell_error(id, &err),
@@ -612,12 +658,24 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!(state))
         }
         "handoff.reportRemoteOpened" => {
-            let core_id = params.get("coreId").and_then(Value::as_str).unwrap_or("");
-            let terminal_id = params
-                .get("terminalId")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let state = handoff.report_remote_opened(core_id, terminal_id);
+            let (Some(core), Some(terminal)) = (
+                params
+                    .get("coreId")
+                    .and_then(Value::as_str)
+                    .and_then(|v| v.parse().ok()),
+                params
+                    .get("terminalId")
+                    .and_then(Value::as_str)
+                    .and_then(|v| v.parse().ok()),
+            ) else {
+                return RpcResponse::err(
+                    id,
+                    -32602,
+                    "Refresh the computer and select a terminal again.",
+                    None,
+                );
+            };
+            let state = handoff.report_remote_opened(&core, &terminal);
             RpcResponse::ok(id, json!(state))
         }
         "layout.snapshot" => RpcResponse::ok(id, json!(layout.snapshot())),
@@ -828,10 +886,7 @@ async fn dispatch_method(
         }
         "webview.carrierState" => RpcResponse::ok(id, json!(web_surface.carrier_snapshot())),
         "webview.openTab" => {
-            let tab_id = params
-                .get("tabId")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let tab_id = optional_id!("tabId");
             let route = params
                 .get("route")
                 .and_then(Value::as_str)
@@ -844,15 +899,11 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!(web_surface.open_tab(tab_id, &route, title)))
         }
         "webview.selectTab" => {
-            let Some(tab_id) = params.get("tabId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: tabId", None);
-            };
+            let tab_id = &required_id!("tabId", TabId);
             RpcResponse::ok(id, json!(web_surface.select_tab(tab_id)))
         }
         "webview.closeTab" => {
-            let Some(tab_id) = params.get("tabId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: tabId", None);
-            };
+            let tab_id = &required_id!("tabId", TabId);
             RpcResponse::ok(id, json!(web_surface.close_tab(tab_id)))
         }
         "webview.hide" => RpcResponse::ok(id, json!(web_surface.hide())),
@@ -878,10 +929,7 @@ async fn dispatch_method(
                 .and_then(Value::as_str)
                 .unwrap_or("webview");
             if target == "pane" {
-                let pane_id = params
-                    .get("paneId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
+                let pane_id = optional_id!("paneId");
                 let (focused, snapshot) = web_surface.focus_pane(pane_id).await;
                 RpcResponse::ok(id, json!({ "focused": focused, "snapshot": snapshot }))
             } else {
@@ -984,18 +1032,14 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "computers.retry" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
             match computers.retry_computer(env_id).await {
                 Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
         "computers.poll" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
             match computers.poll_computer(env_id).await {
                 Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
                 Err(err) => rpc_shell_error(id, &err),
@@ -1008,7 +1052,9 @@ async fn dispatch_method(
                     return RpcResponse::err(
                         id,
                         -32602,
-                        format!("invalid openTerminal params: {err}"),
+                        format!(
+                            "invalid openTerminal params: {err}. Refresh My computers and choose the terminal again."
+                        ),
                         None,
                     );
                 }
@@ -1019,12 +1065,8 @@ async fn dispatch_method(
             }
         }
         "computers.sendInput" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let pane_id = &required_id!("paneId", PaneId);
             let Some(text) = params.get("text").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: text", None);
             };
@@ -1034,12 +1076,8 @@ async fn dispatch_method(
             }
         }
         "computers.sendKey" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let pane_id = &required_id!("paneId", PaneId);
             let Some(code) = params.get("code").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: code", None);
             };
@@ -1058,12 +1096,8 @@ async fn dispatch_method(
             }
         }
         "computers.pasteImage" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let pane_id = &required_id!("paneId", PaneId);
             let mime_type = params
                 .get("mimeType")
                 .and_then(Value::as_str)
@@ -1084,41 +1118,25 @@ async fn dispatch_method(
             }
         }
         "computers.paneGridText" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let pane_id = &required_id!("paneId", PaneId);
             match computers.pane_grid_text(env_id, pane_id) {
                 Ok(grid) => RpcResponse::ok(id, json!(grid)),
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
         "computers.paneMetrics" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let pane_id = &required_id!("paneId", PaneId);
             match computers.pane_metrics(env_id, pane_id) {
                 Ok(metrics) => RpcResponse::ok(id, json!(metrics)),
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
         "computers.createTerminal" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let core_id = params
-                .get("coreId")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            let space_id = params
-                .get("spaceId")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let core_id = optional_id!("coreId");
+            let space_id = optional_id!("spaceId");
             let space_name = params
                 .get("spaceName")
                 .and_then(Value::as_str)
@@ -1150,19 +1168,12 @@ async fn dispatch_method(
             }
         }
         "computers.renameSpace" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(space_id) = params.get("spaceId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: spaceId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let space_id = &required_id!("spaceId", SpaceId);
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: name", None);
             };
-            let core_id = params
-                .get("coreId")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let core_id = optional_id!("coreId");
             match computers
                 .rename_space_on_computer(env_id, core_id, space_id, name)
                 .await
@@ -1172,9 +1183,7 @@ async fn dispatch_method(
             }
         }
         "computers.requestRemove" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
             match computers.request_remove_computer(env_id) {
                 Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
                 Err(err) => rpc_shell_error(id, &err),
@@ -1182,8 +1191,8 @@ async fn dispatch_method(
         }
         "computers.cancelRemove" => RpcResponse::ok(id, json!(computers.cancel_remove_computer())),
         "computers.confirmRemove" => {
-            let env_id = params.get("environmentId").and_then(Value::as_str);
-            match computers.confirm_remove_computer(env_id).await {
+            let env_id = optional_id!("environmentId");
+            match computers.confirm_remove_computer(env_id.as_ref()).await {
                 Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
                 Err(err) => rpc_shell_error(id, &err),
             }
@@ -1208,8 +1217,16 @@ async fn dispatch_method(
                     .unwrap_or_default()
                     .to_owned()
             };
+            let Ok(device_id) = param("deviceId").parse() else {
+                return RpcResponse::err(
+                    id,
+                    -32602,
+                    "Refresh Devices and select the device again.",
+                    None,
+                );
+            };
             let action = crate::owner_devices::OwnerDeviceAction::Revoke {
-                device_id: param("deviceId"),
+                device_id,
                 ask_as: Some(param("name")),
             };
             match crate::owner_devices::apply(computers, account, action).await {
@@ -1218,9 +1235,7 @@ async fn dispatch_method(
             }
         }
         "computers.listDevices" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
             match computers.list_devices(env_id).await {
                 Ok(info) => RpcResponse::ok(
                     id,
@@ -1249,12 +1264,8 @@ async fn dispatch_method(
             }
         }
         "computers.approveDevice" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(device_id) = params.get("deviceId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: deviceId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let device_id = &required_id!("deviceId", DeviceId);
             let code = params.get("expectedCode").and_then(Value::as_str);
             let expires = params.get("expectedExpiresAtMs").and_then(Value::as_i64);
             match computers
@@ -1266,12 +1277,8 @@ async fn dispatch_method(
             }
         }
         "computers.denyDevice" => {
-            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
-            };
-            let Some(device_id) = params.get("deviceId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: deviceId", None);
-            };
+            let env_id = &required_id!("environmentId", EnvironmentId);
+            let device_id = &required_id!("deviceId", DeviceId);
             match computers.deny_device(env_id, device_id).await {
                 Ok(done) => RpcResponse::ok(id, json!({ "done": done })),
                 Err(err) => rpc_shell_error(id, &err),
@@ -1330,7 +1337,15 @@ async fn dispatch_method(
             let Some(item_id) = params.get("id").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "id must be a non-empty string", None);
             };
-            match crate::menu_probe::shared().select(item_id) {
+            let Ok(item) = item_id.parse() else {
+                return RpcResponse::err(
+                    id,
+                    -32602,
+                    "Reopen the menu and select the item again.",
+                    None,
+                );
+            };
+            match crate::menu_probe::shared().select(&item) {
                 Ok(request) => RpcResponse::ok(id, json!({ "ok": true, "request": request })),
                 Err(err) => rpc_shell_error(id, &err),
             }
@@ -1483,10 +1498,8 @@ async fn dispatch_method(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            let restore_pane_id = params
-                .get("restorePaneId")
-                .and_then(Value::as_str)
-                .map_or_else(|| layout.snapshot().focused_pane_id, str::to_owned);
+            let restore_pane_id =
+                optional_id!("restorePaneId").unwrap_or_else(|| layout.snapshot().focused_pane_id);
             RpcResponse::ok(id, json!(shortcuts.open_palette(&scope, restore_pane_id)))
         }
         "shortcuts.closePalette" => RpcResponse::ok(id, json!(shortcuts.close_palette())),
@@ -1514,9 +1527,7 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!(shortcuts.sync_diagnostic_state(update)))
         }
         "shortcuts.recordSpaceVisit" => {
-            let Some(space_id) = params.get("spaceId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: spaceId", None);
-            };
+            let space_id = &required_id!("spaceId", SpaceId);
             shortcuts.record_space_visit(space_id);
             RpcResponse::ok(id, json!({ "ok": true }))
         }
@@ -1529,11 +1540,19 @@ async fn dispatch_method(
                 return RpcResponse::err(id, -32602, "missing string param: id", None);
             };
             let expected_generation = params.get("expectedGeneration").and_then(Value::as_u64);
-            let expected_space_id = params.get("expectedSpaceId").and_then(Value::as_str);
+            let expected_space_id = optional_id!("expectedSpaceId");
+            let Ok(item) = item_id.parse() else {
+                return RpcResponse::err(
+                    id,
+                    -32602,
+                    "Reopen the menu and select the item again.",
+                    None,
+                );
+            };
             match Box::pin(shortcuts.invoke_menu_item(
-                item_id,
+                &item,
                 expected_generation,
-                expected_space_id,
+                expected_space_id.as_ref(),
                 layout,
                 workbench,
             ))
@@ -1584,15 +1603,13 @@ async fn dispatch_method(
         }
         #[cfg(target_os = "macos")]
         "test.window.clickTerminal" => {
-            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "expected pane ID", None);
-            };
+            let pane_id = &required_id!("paneId", PaneId);
             let coordinate = |name| {
                 let value = params.get(name).and_then(Value::as_u64)?;
                 u16::try_from(value).ok()
             };
             let clicked = crate::appkit::pane::automation::click_terminal(
-                pane_id.to_owned(),
+                pane_id.clone(),
                 coordinate("col").zip(coordinate("row")),
                 crate::appkit::pane::automation::modifiers(&params),
             )
@@ -1853,9 +1870,7 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "scratch.openForSpace" => {
-            let Some(space_id) = params.get("spaceId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: spaceId", None);
-            };
+            let space_id = &required_id!("spaceId", SpaceId);
             match scratch.open_for_space(space_id) {
                 Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
                 Err(err) => rpc_shell_error(id, &err),
@@ -2213,7 +2228,12 @@ async fn handle_dispatch_intent(
     let intent: ShellIntent = match serde_json::from_value(intent_value) {
         Ok(intent) => intent,
         Err(err) => {
-            return RpcResponse::err(id, -32602, format!("invalid intent: {err}"), None);
+            return RpcResponse::err(
+                id,
+                -32602,
+                format!("invalid intent: {err}. Refresh the workbench and choose the item again."),
+                None,
+            );
         }
     };
     match workbench.dispatch_intent_async(intent).await {
@@ -2232,7 +2252,14 @@ async fn handle_layout_dispatch_intent(
     let intent: LayoutShellIntent = match serde_json::from_value(intent_value) {
         Ok(intent) => intent,
         Err(err) => {
-            return RpcResponse::err(id, -32602, format!("invalid layout intent: {err}"), None);
+            return RpcResponse::err(
+                id,
+                -32602,
+                format!(
+                    "invalid layout intent: {err}. Refresh the layout and choose the item again."
+                ),
+                None,
+            );
         }
     };
     match crate::dispatch_desktop_layout_intent(layout, web_surface, intent).await {
@@ -2243,9 +2270,22 @@ async fn handle_layout_dispatch_intent(
 
 fn handle_pane_grid_text(id: Value, params: &Value, workbench: &WorkbenchManager) -> RpcResponse {
     let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-        return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+        return RpcResponse::err(
+            id,
+            -32602,
+            "Refresh the workbench and select a pane again.",
+            None,
+        );
     };
-    match workbench.pane_grid_text(pane_id) {
+    let Ok(pane) = pane_id.parse() else {
+        return RpcResponse::err(
+            id,
+            -32602,
+            "Refresh the workbench and select a pane again.",
+            None,
+        );
+    };
+    match workbench.pane_grid_text(&pane) {
         Ok(grid) => RpcResponse::ok(id, json!(grid)),
         Err(err) => rpc_shell_error(id, &err),
     }
@@ -2253,9 +2293,22 @@ fn handle_pane_grid_text(id: Value, params: &Value, workbench: &WorkbenchManager
 
 fn handle_pane_metrics(id: Value, params: &Value, workbench: &WorkbenchManager) -> RpcResponse {
     let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-        return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+        return RpcResponse::err(
+            id,
+            -32602,
+            "Refresh the workbench and select a pane again.",
+            None,
+        );
     };
-    match workbench.pane_metrics(pane_id) {
+    let Ok(pane) = pane_id.parse() else {
+        return RpcResponse::err(
+            id,
+            -32602,
+            "Refresh the workbench and select a pane again.",
+            None,
+        );
+    };
+    match workbench.pane_metrics(&pane) {
         Ok(metrics) => RpcResponse::ok(id, json!(metrics)),
         Err(err) => rpc_shell_error(id, &err),
     }
@@ -2264,7 +2317,12 @@ fn handle_pane_metrics(id: Value, params: &Value, workbench: &WorkbenchManager) 
 #[cfg(target_os = "macos")]
 fn handle_pane_ime(id: Value, params: &Value) -> RpcResponse {
     let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-        return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+        return RpcResponse::err(
+            id,
+            -32602,
+            "Refresh the workbench and select a pane again.",
+            None,
+        );
     };
     let command: crate::appkit::pane::ime::automation_bridge::ImeAutomationCommand =
         match serde_json::from_value(params.clone()) {
@@ -2273,7 +2331,15 @@ fn handle_pane_ime(id: Value, params: &Value) -> RpcResponse {
                 return RpcResponse::err(id, -32602, format!("invalid IME command: {err}"), None);
             }
         };
-    match crate::appkit::pane::ime::automation_bridge::dispatch(pane_id.to_owned(), command) {
+    let Ok(pane) = pane_id.parse() else {
+        return RpcResponse::err(
+            id,
+            -32602,
+            "Refresh the workbench and select a pane again.",
+            None,
+        );
+    };
+    match crate::appkit::pane::ime::automation_bridge::dispatch(pane, command) {
         Some(snapshot) => RpcResponse::ok(id, json!(snapshot)),
         None => rpc_shell_error(id, &ShellError::PaneNotFound(pane_id.to_owned())),
     }
@@ -2561,7 +2627,15 @@ async fn handle_tray_click(
         }
     }
     if TrayCommand::parse(item_id).is_some() {
-        return match computer.click_tray_item(item_id).await {
+        let Ok(item) = item_id.parse() else {
+            return RpcResponse::err(
+                id,
+                -32602,
+                "Reopen the menu and select the item again.",
+                None,
+            );
+        };
+        return match computer.click_tray_item(&item).await {
             Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem {
                 id: item_id.to_owned(),
             }) {

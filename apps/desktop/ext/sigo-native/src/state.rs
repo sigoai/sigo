@@ -1,5 +1,7 @@
 //! Shell view-model snapshots, typed intents, and test capability state for `sigo-native`.
 
+use crate::binding_id::{JsId, OptionalJsId};
+use sigo_types::id::{EnvironmentId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -118,9 +120,9 @@ impl ShellError {
 )]
 pub struct PaneSummarySnapshot {
     /// Stable UI pane identifier (e.g. `"pane-0"`).
-    pub pane_id: String,
+    pub pane_id: JsId<PaneId>,
     /// Backing terminal identifier in `herdr-core`.
-    pub terminal_id: String,
+    pub terminal_id: JsId<TerminalId>,
     /// Changes each time a terminal is mounted into this pane, even the same terminal id.
     pub mount_key: u32,
     /// Coalesced terminal title.
@@ -203,7 +205,7 @@ pub struct ShellSnapshot {
     /// Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`).
     pub connection_state: String,
     /// Connected local environment identifier, or empty while disconnected.
-    pub environment_id: String,
+    pub environment_id: OptionalJsId<EnvironmentId>,
     /// Connected Host daemon PID, or `0` while disconnected.
     pub daemon_pid: u64,
     /// Global terminal font family (`NT-08`, `DP-080`).
@@ -238,7 +240,7 @@ impl Default for ShellSnapshot {
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
             connection_state: String::from("disconnected"),
-            environment_id: String::new(),
+            environment_id: Default::default(),
             daemon_pid: 0,
             terminal_font_family: String::from("JetBrains Mono"),
             terminal_font_size_px: 14,
@@ -297,9 +299,9 @@ pub enum ShellIntent {
     /// Mount a local terminal into a named pane slot.
     MountPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         #[serde(rename = "terminalId")]
-        terminal_id: Option<String>,
+        terminal_id: Option<TerminalId>,
         cols: Option<u16>,
         rows: Option<u16>,
         visible: Option<bool>,
@@ -308,29 +310,29 @@ pub enum ShellIntent {
     /// Unmount a terminal pane and join its render thread.
     UnmountPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Focus a mounted pane (switches render QoS and active focus state).
     FocusPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Show or hide a mounted pane (hidden panes perform 0 GPU renders while VT keeps feeding).
     SetPaneVisibility {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         visible: bool,
     },
     /// Send UTF-8 input text directly to a mounted terminal pane.
     SendPaneInput {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         text: String,
     },
     /// Encode and send a W3C key event through `sigo-vt::KeyEncoder` to a mounted terminal pane.
     SendPaneKey {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         code: String,
         text: Option<String>,
         mods: Option<u16>,
@@ -338,7 +340,7 @@ pub enum ShellIntent {
     /// Resize a mounted terminal pane explicitly.
     ResizePane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         cols: u16,
         rows: u16,
     },
@@ -350,13 +352,13 @@ pub enum ShellIntent {
     /// Open or close in-pane terminal search (`Cmd+F` / `Esc`, `NT-04`, `DP-103`).
     SetPaneSearchOpen {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         open: bool,
     },
     /// Update search query and case sensitivity for a pane (`NT-04`).
     UpdatePaneSearch {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         query: String,
         #[serde(rename = "caseSensitive")]
         case_sensitive: bool,
@@ -364,18 +366,18 @@ pub enum ShellIntent {
     /// Navigate to next or previous search match (`direction > 0` next, `direction < 0` prev).
     NavigatePaneSearch {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         direction: i8,
     },
     /// Snap a pane's scrollback viewport back to live bottom ("Back to latest", `NT-01`).
     ScrollPaneToBottom {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Move a pane's scrollback viewport (`"pageUp" | "pageDown" | "top" | "bottom"`).
     ScrollPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         target: TerminalScrollTarget,
     },
     /// Update terminal font family and/or size across all mounted panes (`NT-08`, `DP-080`).
@@ -397,12 +399,12 @@ pub enum ShellIntent {
     /// Trigger one redraw `SIGWINCH` cycle on a controlled pane (`DP-082`).
     RedrawPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Set keyboard access mode (`"input"` or `"output"`, `DP-101`).
     SetPaneKeyboardAccess {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         mode: String,
     },
     /// Close active File Peek (`DP-083`).
@@ -410,7 +412,7 @@ pub enum ShellIntent {
     /// Explicitly take write control of an `Observing` pane (`SIGO-1056`).
     TakeControl {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Leave the terminal workbench view, releasing all mounts and viewer presence immediately (`DP-075`).
     LeaveTerminalView,
@@ -423,7 +425,7 @@ pub enum ShellIntent {
 #[serde(rename_all = "camelCase")]
 pub struct PaneGridSnapshot {
     /// Stable pane identifier.
-    pub pane_id: String,
+    pub pane_id: PaneId,
     /// Terminal column count.
     pub cols: u16,
     /// Terminal row count.
@@ -450,8 +452,8 @@ pub(crate) fn last_take_label(pane: &sigo_terminal_client::TerminalPane) -> Stri
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneMetricsSnapshot {
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub pane_id: PaneId,
+    pub terminal_id: OptionalJsId<TerminalId>,
     pub cols: u16,
     pub rows: u16,
     pub visible: bool,
@@ -594,7 +596,7 @@ impl Default for TraySnapshot {
 #[derive(Debug, Default)]
 pub struct AutomationHooksState {
     /// Optional registered pane snapshots keyed by pane id.
-    pub panes: BTreeMap<String, PaneGridSnapshot>,
+    pub panes: BTreeMap<PaneId, PaneGridSnapshot>,
     /// Optional registered Web surface evaluation results (populated by `sigo.webview` in later tickets).
     pub web_surface_mounted: bool,
     /// Test-mode isolated keychain entries (never touches macOS Keychain).
@@ -786,20 +788,21 @@ impl ShellStore {
 
     /// Parses a JSON-encoded `ShellIntent` and dispatches it.
     pub fn dispatch_json(&self, intent_json: &str) -> Result<ShellSnapshot, ShellError> {
-        let intent: ShellIntent = serde_json::from_str(intent_json)
-            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let intent: ShellIntent = serde_json::from_str(intent_json).map_err(|err| {
+            ShellError::InvalidIntent(format!("{err} Refresh the workbench and try again."))
+        })?;
         self.dispatch(intent)
     }
 
     /// Reads a pane grid snapshot by pane identifier.
-    pub fn pane_grid_text(&self, pane_id: &str) -> Result<PaneGridSnapshot, ShellError> {
+    pub fn pane_grid_text(&self, pane_id: &PaneId) -> Result<PaneGridSnapshot, ShellError> {
         let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
         guard
             .hooks
             .panes
             .get(pane_id)
             .cloned()
-            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_string()))
     }
 
     /// Updates a pane grid snapshot (called by terminal pane mounts).

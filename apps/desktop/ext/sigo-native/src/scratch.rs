@@ -11,6 +11,8 @@
 //! Every open, hide, root switch, core loss, retry, and placement attempt advances a generation
 //! so stale async results can never reopen the sheet, move focus, or route input to an old target.
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,7 +56,11 @@ pub(crate) fn is_scratch_pane_id(pane_id: &str) -> bool {
 /// Provides the deterministic per-root overlay pane ID so cached roots keep their own mounted
 /// pane (and live VT history) when switching roots.
 #[must_use]
-pub fn scratch_pane_id_for_root(environment_id: &str, core_id: &str, root: &str) -> String {
+pub fn scratch_pane_id_for_root(
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
+    root: &str,
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(environment_id.as_bytes());
     hasher.update([0]);
@@ -99,8 +105,8 @@ pub struct ScratchSnapshot {
     pub open: bool,
     /// `"hidden" | "opening" | "ready" | "core_lost" | "error" | "needs_space"`.
     pub phase: String,
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub pane_id: OptionalJsId<PaneId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
     /// Canonical Files root path (empty before the first Host resolution).
     pub root: String,
     /// Short root name (`repo`).
@@ -126,7 +132,7 @@ pub struct ScratchSnapshot {
     /// `"terminal" | "file" | "space" | "retained" | "workspace_space"`.
     pub root_source: String,
     /// Target Space ID for Workspace `Open as pane` reveal (`SIGO-1191`).
-    pub space_id: String,
+    pub space_id: OptionalJsId<SpaceId>,
     /// Whether the hidden Scratch for the current root has an active foreground process.
     pub foreground_busy: bool,
     /// Runtime menu state: whether Scratch can open right now.
@@ -165,7 +171,7 @@ impl Default for ScratchSnapshot {
             open: false,
             phase: String::from("hidden"),
             pane_id: String::from(SCRATCH_PANE_ID),
-            terminal_id: String::new(),
+            terminal_id: Default::default(),
             root: String::new(),
             name: String::new(),
             heading: String::from("Scratch"),
@@ -180,7 +186,7 @@ impl Default for ScratchSnapshot {
             error: String::new(),
             recovery_action: String::new(),
             root_source: String::new(),
-            space_id: String::new(),
+            space_id: Default::default(),
             foreground_busy: false,
             can_open: false,
             disabled_reason: String::from("core_lost"),
@@ -218,10 +224,10 @@ pub struct GuardedPasteOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct OpenAsPaneOutcome {
     pub ok: bool,
-    pub space_id: String,
-    pub tab_id: String,
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub space_id: OptionalJsId<SpaceId>,
+    pub tab_id: OptionalJsId<TabId>,
+    pub pane_id: OptionalJsId<PaneId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
     pub error: String,
     pub recovery_action: String,
 }
@@ -232,7 +238,7 @@ impl OpenAsPaneOutcome {
             ok: false,
             space_id: space_id.to_owned(),
             tab_id: tab_id.to_owned(),
-            pane_id: String::new(),
+            pane_id: Default::default(),
             terminal_id: terminal_id.to_owned(),
             error,
             recovery_action: String::from("retry_open_as_pane"),
@@ -303,8 +309,8 @@ impl ActiveInfo {
         Self {
             environment_id: target.environment_id.clone(),
             core_id: target.core_id.clone(),
-            pane_id: String::new(),
-            terminal_id: String::new(),
+            pane_id: Default::default(),
+            terminal_id: Default::default(),
             root: target.root_path_hint.clone(),
             name: target.name_hint.clone(),
             space_id: target.space_id.clone(),
@@ -397,8 +403,8 @@ impl Default for Connectivity {
     fn default() -> Self {
         Self {
             connected: false,
-            environment_id: String::new(),
-            core_id: String::new(),
+            environment_id: Default::default(),
+            core_id: Default::default(),
             epoch: 0,
             disabled_reason: String::from("core_lost"),
             input_allowed: true,
@@ -1423,9 +1429,9 @@ impl ScratchCore {
                 core_id: core_id.to_owned(),
                 root_path: root.to_owned(),
                 name: String::new(),
-                pane_id: String::new(),
+                pane_id: Default::default(),
                 terminal_id: terminal_id.to_owned(),
-                space_id: String::new(),
+                space_id: Default::default(),
                 source: String::new(),
                 target_key: String::new(),
                 foreground_busy: false,
@@ -1489,8 +1495,8 @@ impl ScratchCore {
                 environment_id: active.environment_id.clone(),
                 core_id: active.core_id.clone(),
                 space_id: active.space_id.clone(),
-                tab_id: String::new(),
-                origin_pane_id: String::new(),
+                tab_id: Default::default(),
+                origin_pane_id: Default::default(),
                 kind: FilesRootTargetKind::Space {
                     space_id: active.space_id.clone(),
                 },
@@ -2278,7 +2284,7 @@ impl ScratchController {
     }
 
     /// Opens Scratch for an explicitly chosen Workspace Space (`SIGO-1191` chooser binding).
-    pub fn open_for_space(&self, space_id: &str) -> Result<ScratchSnapshot, ShellError> {
+    pub fn open_for_space(&self, space_id: &SpaceId) -> Result<ScratchSnapshot, ShellError> {
         if space_id.trim().is_empty() {
             return Err(ShellError::InvalidIntent(String::from(
                 "space_id is required",
@@ -2848,7 +2854,13 @@ impl ScratchController {
         })
     }
 
-    async fn reveal_placed_pane(&self, token: u64, space_id: &str, tab_id: &str, pane_id: &str) {
+    async fn reveal_placed_pane(
+        &self,
+        token: u64,
+        space_id: &SpaceId,
+        tab_id: &TabId,
+        pane_id: &PaneId,
+    ) {
         let focus_token = self.web_surface.begin_focus_generation();
         let ws = self.web_surface.snapshot();
         if ws.presentation != WebSurfacePresentation::Workbench {

@@ -7,6 +7,7 @@
 //! directly to flat-stage `NSView` frames, and presented inside one main-thread `CATransaction`
 //! (`presentsWithTransaction = YES`); layout persistence and PTY presize commit once on `mouseUp:`.
 
+use sigo_types::id::SplitId;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -45,12 +46,15 @@ pub(crate) fn is_drag_active() -> bool {
 thread_local! {
     /// Main-thread registry of live `SigoDividerView` instances keyed by `(split_id, divider_index)`
     /// so `resize_tx::apply_solved_geometry_for_live_resize` can reposition dividers synchronously.
-    static LIVE_DIVIDERS: RefCell<BTreeMap<(String, usize), Retained<SigoDividerView>>> =
+    static LIVE_DIVIDERS: RefCell<BTreeMap<(SplitId, usize), Retained<SigoDividerView>>> =
         const { RefCell::new(BTreeMap::new()) };
 }
 
 /// Looks up the NSH layout slot that hosts a live divider.
-pub(crate) fn live_divider_slot(split_id: &str, divider_index: usize) -> Option<Retained<NSView>> {
+pub(crate) fn live_divider_slot(
+    split_id: &SplitId,
+    divider_index: usize,
+) -> Option<Retained<NSView>> {
     LIVE_DIVIDERS.with(|cell| {
         cell.borrow()
             .get(&(split_id.to_owned(), divider_index))
@@ -83,20 +87,14 @@ pub(crate) fn update_projected_dividers(
     });
 }
 
-fn register_divider(split_id: &str, divider_index: usize, view: Retained<SigoDividerView>) {
-    if split_id.is_empty() {
-        return;
-    }
+fn register_divider(split_id: &SplitId, divider_index: usize, view: Retained<SigoDividerView>) {
     LIVE_DIVIDERS.with(|cell| {
         cell.borrow_mut()
             .insert((split_id.to_owned(), divider_index), view);
     });
 }
 
-fn unregister_divider(split_id: &str, divider_index: usize) {
-    if split_id.is_empty() {
-        return;
-    }
+fn unregister_divider(split_id: &SplitId, divider_index: usize) {
     LIVE_DIVIDERS.with(|cell| {
         cell.borrow_mut()
             .remove(&(split_id.to_owned(), divider_index));
@@ -105,7 +103,7 @@ fn unregister_divider(split_id: &str, divider_index: usize) {
 
 #[derive(Default)]
 struct DividerDragState {
-    split_id: String,
+    split_id: Option<SplitId>,
     vertical_split: bool,
     divider_index: usize,
     start_point: NSPoint,
@@ -176,8 +174,8 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            let split_id = self.ivars().state.borrow().split_id.clone();
-            if split_id.is_empty() || is_drag_active() {
+            let Some(split_id) = self.ivars().state.borrow().split_id.clone() else { return };
+            if is_drag_active() {
                 return;
             }
 
@@ -241,7 +239,8 @@ define_class!(
                 DispatchQueue::main().exec_async(move || {
                     DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
                     if let Some(solved) = layout.settled_divider_geometry(&drag)
-                        && let Some(slot) = live_divider_slot(&split_id, index)
+                        && let Some(split) = split_id.as_ref()
+                        && let Some(slot) = live_divider_slot(split, index)
                         // SAFETY: This callback runs on the AppKit main queue.
                         && let Some(stage) = (unsafe { slot.superview() })
                     {
@@ -376,7 +375,9 @@ impl Drop for DividerComponent {
         if was_dragging {
             DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
         }
-        unregister_divider(&split_id, divider_index);
+        if let Some(split) = split_id.as_ref() {
+            unregister_divider(split, divider_index);
+        }
     }
 }
 
@@ -392,10 +393,9 @@ impl NativeComponent for DividerComponent {
             let prev_idx = st.divider_index;
             match name {
                 "splitId" => {
-                    value
+                    st.split_id = value
                         .and_then(JsonValue::as_str)
-                        .unwrap_or("")
-                        .clone_into(&mut st.split_id);
+                        .and_then(|v| v.parse().ok());
                 }
                 "axis" => {
                     st.vertical_split = value.and_then(JsonValue::as_str) == Some("column");
@@ -411,8 +411,12 @@ impl NativeComponent for DividerComponent {
             (prev_split, prev_idx, st.split_id.clone(), st.divider_index)
         };
         if prev_split != next_split || prev_idx != next_idx {
-            unregister_divider(&prev_split, prev_idx);
-            register_divider(&next_split, next_idx, self.view.clone());
+            if let Some(split) = prev_split.as_ref() {
+                unregister_divider(split, prev_idx);
+            }
+            if let Some(split) = next_split.as_ref() {
+                register_divider(split, next_idx, self.view.clone());
+            }
         }
     }
 }

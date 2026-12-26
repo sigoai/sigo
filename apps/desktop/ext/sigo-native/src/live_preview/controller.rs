@@ -6,6 +6,7 @@
 //!
 //! What TSX and automation read holds no address, session or grant.
 
+use sigo_types::id::{BotId, EnvironmentId, ProofId};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use nsh_core::prelude::JsObject;
@@ -56,9 +57,9 @@ pub struct LivePreviewSnapshot {
 /// Names a preview, and what its window says about it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PreviewRequest {
-    pub environment_id: String,
-    pub bot_id: String,
-    pub proof_id: String,
+    pub environment_id: EnvironmentId,
+    pub bot_id: BotId,
+    pub proof_id: ProofId,
     pub title: String,
     pub bot: String,
     pub wake: bool,
@@ -98,16 +99,16 @@ pub(crate) type ViewEvents = Arc<dyn Fn(ViewEvent) + Send + Sync>;
 
 /// The computers, the native views and the browser.
 pub(crate) trait PreviewPort: Send + Sync + 'static {
-    fn computer_name(&self, environment_id: &str) -> String;
+    fn computer_name(&self, environment_id: &EnvironmentId) -> String;
     /// Whether the computer is connected, for as long as the receiver lives.
-    fn connection(&self, environment_id: &str) -> watch::Receiver<bool>;
+    fn connection(&self, environment_id: &EnvironmentId) -> watch::Receiver<bool>;
     fn ask(
         &self,
         request: &PreviewRequest,
         wake: bool,
     ) -> BoxFuture<'static, Result<PreviewLink, NoLink>>;
-    fn renew(&self, environment_id: &str, session: &str) -> BoxFuture<'static, Renewal>;
-    fn end(&self, environment_id: &str, session: &str) -> BoxFuture<'static, ()>;
+    fn renew(&self, environment_id: &EnvironmentId, session: &str) -> BoxFuture<'static, Renewal>;
+    fn end(&self, environment_id: &EnvironmentId, session: &str) -> BoxFuture<'static, ()>;
     fn view(&self, id: &str, command: ViewCommand, events: &ViewEvents);
     fn open_in_browser(&self, url: &str);
 }

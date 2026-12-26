@@ -4,6 +4,8 @@
 //! automation runs), file drop & upload staging, link activation (validated `http`/`https` external
 //! URL vs File Peek), live terminal font/Option settings persistence, and macOS Secure Keyboard Entry.
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -61,11 +63,11 @@ pub struct LinkActivationOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct FilePeekState {
     pub open: bool,
-    pub pane_id: String,
+    pub pane_id: OptionalJsId<PaneId>,
     /// Environment, core and terminal that printed the path.
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: OptionalJsId<EnvironmentId>,
+    pub core_id: OptionalJsId<CoreId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
     pub raw_path: String,
     pub resolved_path: String,
     pub line: Option<u32>,
@@ -547,10 +549,10 @@ impl TerminalInteractionController {
                 let address = pane.address();
                 let peek = FilePeekState {
                     open: true,
-                    pane_id: pane.pane_id().to_owned(),
-                    environment_id: address.environment_id.clone(),
-                    core_id: address.core_id.clone(),
-                    terminal_id: address.terminal_id.clone(),
+                    pane_id: pane.pane_id().to_owned().into(),
+                    environment_id: address.environment_id.clone().into(),
+                    core_id: address.core_id.clone().into(),
+                    terminal_id: address.terminal_id.clone().into(),
                     raw_path: raw,
                     resolved_path: resolved_path.clone(),
                     line,

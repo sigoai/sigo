@@ -1,6 +1,7 @@
 //! Layout intents that bring a file into the workbench: `Open as pane` and `Insert file...`
 //! (Decisions 0045 and 0081, SIGO-1196).
 
+use sigo_types::id::{CoreId, EnvironmentId, PaneId};
 use std::path::PathBuf;
 
 use sigo_layout_client::LayoutClient;
@@ -16,8 +17,8 @@ const FILE_NOT_INSERTED: &str = "Could not insert the file. Check that the file 
 
 /// A file and the computer that has it.
 pub(super) struct FileOnComputer {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     pub path: String,
 }
 
@@ -77,7 +78,7 @@ impl LayoutController {
     pub(super) async fn insert_file(
         &self,
         client: &LayoutClient,
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let workbench = &self.inner.workbench;
         let Some(pane) = pane_id

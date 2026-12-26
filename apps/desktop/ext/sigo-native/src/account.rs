@@ -1,5 +1,7 @@
 //! Desktop Account controller and NSH `SigoAccount` module for `sigo-native` (SIGO-1050).
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{AccountId, EnvironmentId, PersonalAccessTokenId, SignInRequestId};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,7 +50,7 @@ pub struct AccountSnapshot {
     pub service_origin: String,
     pub server_host: String,
     pub official: bool,
-    pub account_id: String,
+    pub account_id: OptionalJsId<AccountId>,
     pub account_name: String,
     pub account_email: String,
     pub provider: String,
@@ -86,7 +88,7 @@ impl Default for AccountSnapshot {
             service_origin: DEFAULT_SERVICE_ORIGIN.into(),
             server_host: "api.sigo.sh".into(),
             official: true,
-            account_id: String::new(),
+            account_id: Default::default(),
             account_name: String::new(),
             account_email: String::new(),
             provider: String::new(),
@@ -119,7 +121,7 @@ impl Default for AccountSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct AccountJwtSummary {
     pub token: String,
-    pub account_id: String,
+    pub account_id: AccountId,
     pub service_origin: String,
     pub issued_at_ms: Option<i64>,
     pub expires_at_ms: i64,
@@ -135,7 +137,7 @@ pub enum SensitiveActionRequest {
         expires_in_days: Option<u32>,
     },
     LinkEnvironment {
-        environment_id: String,
+        environment_id: EnvironmentId,
         name: String,
         #[serde(default)]
         public_key: Option<String>,
@@ -617,7 +619,7 @@ impl AccountController {
 
     pub(crate) async fn confirm_phone_pairing(
         &self,
-        expected_account: &str,
+        expected_account: &AccountId,
         origin: &ServiceOrigin,
     ) -> bool {
         use sigo_account_client::{ConfirmationPort, build_confirmation_prompt};
@@ -625,7 +627,7 @@ impl AccountController {
         let view = self.client.view_model();
         let Some(account) = view
             .account
-            .filter(|account| account.id == expected_account)
+            .filter(|account| &account.id == expected_account)
         else {
             return false;
         };
@@ -722,7 +724,7 @@ impl AccountController {
         Ok(self.publish_now(&self.client.view_model()))
     }
 
-    fn poll_sign_in_request(&self, request_id: String) {
+    fn poll_sign_in_request(&self, request_id: SignInRequestId) {
         let client = Arc::<AccountClient>::clone(&self.client);
         let shutdown = self.runtime.shutdown_token();
         self.runtime.spawn_tracked(async move {
@@ -910,7 +912,10 @@ impl AccountController {
     }
 
     /// Revokes an active personal access token or deletes an expired one.
-    pub async fn revoke_personal_access_token(&self, id: &str) -> Result<(), ShellError> {
+    pub async fn revoke_personal_access_token(
+        &self,
+        id: &PersonalAccessTokenId,
+    ) -> Result<(), ShellError> {
         self.client
             .revoke_personal_access_token(id)
             .await
@@ -1031,11 +1036,7 @@ fn build_snapshot(
         service_origin: view.service_origin.clone(),
         server_host: view.server_host.clone(),
         official: view.official,
-        account_id: view
-            .account
-            .as_ref()
-            .map(|a| a.id.clone())
-            .unwrap_or_default(),
+        account_id: view.account.as_ref().map(|a| a.id.clone()).into(),
         account_name: view
             .account
             .as_ref()

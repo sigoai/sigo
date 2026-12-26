@@ -3,10 +3,12 @@
 //! The Host daemon owns device trust; this module reads it and forwards the owner's decisions over
 //! the local socket. Nothing is cached, so Settings never shows a decision that did not happen.
 
+use crate::binding_id::JsId;
 use nsh_core::prelude::JsObject;
 use serde::Serialize;
 use sigo_account_client::{ConfirmationDecision, ConfirmationPort, ConfirmationPrompt};
 use sigo_environment_client::{EnvironmentClient, EnvironmentDevicesInfo};
+use sigo_types::id::DeviceId;
 
 use crate::account::AccountController;
 use crate::computers::ComputersManager;
@@ -16,7 +18,7 @@ use crate::state::ShellError;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct OwnerDevice {
-    pub id: String,
+    pub id: JsId<DeviceId>,
     pub name: Option<String>,
     /// `phone`, `tablet`, `computer` or `browser`.
     pub kind: Option<String>,
@@ -32,7 +34,7 @@ pub struct OwnerDevice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct OwnerDeviceApproval {
-    pub device_id: String,
+    pub device_id: JsId<DeviceId>,
     pub name: Option<String>,
     pub kind: Option<String>,
     pub code: String,
@@ -43,7 +45,7 @@ pub struct OwnerDeviceApproval {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct RevokedOwnerDevice {
-    pub id: String,
+    pub id: JsId<DeviceId>,
     pub revoked_at_ms: i64,
 }
 
@@ -70,7 +72,7 @@ impl From<EnvironmentDevicesInfo> for OwnerDevices {
                 .approvals
                 .into_iter()
                 .map(|approval| OwnerDeviceApproval {
-                    device_id: approval.device_id,
+                    device_id: approval.device_id.into(),
                     name: present(approval.name),
                     kind: present(approval.kind),
                     code: approval.code,
@@ -81,7 +83,7 @@ impl From<EnvironmentDevicesInfo> for OwnerDevices {
                 .devices
                 .into_iter()
                 .map(|device| OwnerDevice {
-                    id: device.id,
+                    id: device.id.into(),
                     name: present(device.name),
                     kind: present(device.kind),
                     added_with_ticket: device.added_via == "ticket",
@@ -95,7 +97,7 @@ impl From<EnvironmentDevicesInfo> for OwnerDevices {
                 .revoked
                 .into_iter()
                 .map(|device| RevokedOwnerDevice {
-                    id: device.id,
+                    id: device.id.into(),
                     revoked_at_ms: device.revoked_at_ms,
                 })
                 .collect(),
@@ -108,30 +110,30 @@ impl From<EnvironmentDevicesInfo> for OwnerDevices {
 pub(crate) enum OwnerDeviceAction {
     /// "That's me" on a new-device notice.
     Confirm {
-        device_id: String,
+        device_id: DeviceId,
     },
     /// `name` asks for confirmation first; `None` revokes at once ("Not me, revoke").
     Revoke {
-        device_id: String,
+        device_id: DeviceId,
         ask_as: Option<String>,
     },
     Restore {
-        device_id: String,
+        device_id: DeviceId,
     },
     /// Approves exactly the request whose code the owner compared.
     Approve {
-        device_id: String,
+        device_id: DeviceId,
         code: String,
         expires_at_ms: i64,
     },
     Deny {
-        device_id: String,
+        device_id: DeviceId,
     },
     AskBeforeConnecting(bool),
 }
 
 async fn local_client(computers: &ComputersManager) -> Result<EnvironmentClient, ShellError> {
-    let (client, _) = computers.resolve_environment_client("local").await?;
+    let (client, _) = computers.resolve_environment_client(None).await?;
     Ok(client)
 }
 
@@ -300,7 +302,7 @@ mod tests {
     #[test]
     fn maps_policy_and_treats_missing_names_as_absent() {
         let device = DeviceAccessInfo {
-            id: "d1".into(),
+            id: "1".repeat(64).parse().unwrap(),
             name: Some(String::new()),
             kind: None,
             added_via: "ticket".into(),
@@ -310,7 +312,7 @@ mod tests {
             confirmed: false,
         };
         let approval = PendingDeviceApprovalInfo {
-            device_id: "d2".into(),
+            device_id: "2".repeat(64).parse().unwrap(),
             name: Some("Pixel 8".into()),
             kind: Some("phone".into()),
             code: "K7QM-2XFD".into(),
