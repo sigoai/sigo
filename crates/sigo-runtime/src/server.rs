@@ -35,7 +35,7 @@ use sigo_rpc::{
 };
 use sigo_skills::{SkillsRpc, SkillsServiceState};
 use sigo_store::StoreError;
-use sigo_types::error::{DomainError, codes};
+use sigo_types::error::{DomainError, IntoDomainError, codes};
 use sigo_types::time::SystemClock;
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -221,9 +221,15 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
             .routines
             .require()?
             .deliver_relay_webhook_json(&request.delivery_json)
-            .await?;
+            .await
+            .map_err(IntoDomainError::into_domain_error)?;
         self.state_publisher.notify();
-        Ok(response)
+        Ok(WebhookDeliverResponse {
+            ack: response.ack,
+            outcome: response.outcome.as_str().to_owned(),
+            delivery_id: response.delivery_id.into_inner(),
+            next_wake_at_ms: response.next_wake_at_ms,
+        })
     }
 
     async fn relay_sync(
@@ -231,9 +237,18 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _caller: RuntimeInternalCtx,
         _request: RelaySyncRequest,
     ) -> Result<RelaySyncResponse, Trailer> {
-        let response = self.routines.require()?.sync_relay_webhooks().await?;
+        let response = self
+            .routines
+            .require()?
+            .sync_relay_webhooks()
+            .await
+            .map_err(IntoDomainError::into_domain_error)?;
         self.state_publisher.notify();
-        Ok(response)
+        Ok(RelaySyncResponse {
+            routes_synced: response.routes_synced,
+            deliveries_processed: response.deliveries_processed,
+            next_wake_at_ms: response.next_wake_at_ms,
+        })
     }
 
     async fn prepare_live_preview(
@@ -243,7 +258,20 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
         let bots = &self.bots.require()?.state;
         let _lease = self.activity.acquire_lease();
-        bots.prepare_live_preview(&request).await
+        let invalid_id = |source| {
+            sigo_bots::ProofError::InvalidId {
+                message: "Invalid OpenLivePreviewRequest.",
+                source,
+            }
+            .into_domain_error()
+        };
+        let bot_id = request.bot_id.trim().parse().map_err(invalid_id)?;
+        let proof_id = request.proof_id.trim().parse().map_err(invalid_id)?;
+        let preview = bots
+            .prepare_live_preview(&bot_id, &proof_id, request.wake)
+            .await
+            .map_err(IntoDomainError::into_domain_error)?;
+        Ok(crate::preview_conversion::to_response(preview))
     }
 
     async fn flush_snapshots(

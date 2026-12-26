@@ -7,6 +7,7 @@ mod domain_ports;
 mod host_rpc;
 mod internal_runtime;
 mod namespace;
+mod preview_conversion;
 mod rpc_auth;
 mod runtime_ports;
 mod server;

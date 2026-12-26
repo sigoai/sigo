@@ -1,5 +1,5 @@
 //! Protobuf `sigo.bots.v1.BotsService` handlers for Bots CRUD and Materials (`SOUL.md` / `MEMORY.md`).
-use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::id::{BotId, EnvironmentId, ProofId};
 
 use std::sync::Arc;
 
@@ -131,9 +131,13 @@ impl BotsServiceState {
 
     pub async fn prepare_live_preview(
         &self,
-        request: &sigo_protocol::runtime::v1::PrepareLivePreviewRequest,
-    ) -> Result<sigo_protocol::runtime::v1::PrepareLivePreviewResponse, Trailer> {
-        self.proofs.prepare_live_preview(request).await
+        bot_id: &BotId,
+        proof_id: &ProofId,
+        wake: bool,
+    ) -> Result<crate::LivePreview, crate::ProofError> {
+        self.proofs
+            .prepare_live_preview(bot_id, proof_id, wake)
+            .await
     }
 
     pub fn subscribe_events(
