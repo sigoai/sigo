@@ -21,13 +21,10 @@
             #if targetEnvironment(macCatalyst)
                 becomeFirstResponder()
             #else
-                pendingKeyboardDismissOnTouchEnd = false
+                // Only a finished tap raises or dismisses the keyboard. A drag,
+                // here or in an enclosing scroll view, leaves it as it is.
+                pendingKeyboardToggleOnTouchEnd = true
                 touchDidScrollDuringCurrentTouch = false
-                if softwareKeyboardVisible {
-                    pendingKeyboardDismissOnTouchEnd = true
-                } else {
-                    becomeFirstResponder()
-                }
             #endif
         }
 
@@ -49,10 +46,14 @@
                 return
             }
             #if !targetEnvironment(macCatalyst)
-                if pendingKeyboardDismissOnTouchEnd, !touchDidScrollDuringCurrentTouch {
-                    resignFirstResponder()
+                if pendingKeyboardToggleOnTouchEnd, !touchDidScrollDuringCurrentTouch {
+                    if softwareKeyboardVisible {
+                        resignFirstResponder()
+                    } else {
+                        becomeFirstResponder()
+                    }
                 }
-                pendingKeyboardDismissOnTouchEnd = false
+                pendingKeyboardToggleOnTouchEnd = false
                 touchDidScrollDuringCurrentTouch = false
             #endif
             super.touchesEnded(touches, with: event)
@@ -66,7 +67,7 @@
                 return
             }
             #if !targetEnvironment(macCatalyst)
-                pendingKeyboardDismissOnTouchEnd = false
+                pendingKeyboardToggleOnTouchEnd = false
                 touchDidScrollDuringCurrentTouch = false
             #endif
             super.touchesCancelled(touches, with: event)
@@ -350,7 +351,9 @@
                 )
                 gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
                 gesture.maximumNumberOfTouches = 1
+                gesture.delegate = self
                 addGestureRecognizer(gesture)
+                touchScrollGesture = gesture
 
                 let longPress = UILongPressGestureRecognizer(
                     target: self,
@@ -452,6 +455,8 @@
                 _ gesture: UILongPressGestureRecognizer
             ) {
                 guard gesture.state == .began else { return }
+                // Lifting the finger must not raise the keyboard over the selection.
+                if !softwareKeyboardVisible { pendingKeyboardToggleOnTouchEnd = false }
                 guard let delegate = delegate as? any TerminalSurfaceTextSelectionRequestDelegate else { return }
                 guard let surface else { return }
                 guard case let .inMemory(session) = configuration.backend else {
@@ -631,7 +636,40 @@
             if gestureRecognizer is UILongPressGestureRecognizer {
                 return (delegate as? any TerminalSurfaceTextSelectionRequestDelegate) != nil
             }
+            #if !targetEnvironment(macCatalyst)
+                // A sideways drag pans the enclosing scroll view while the grid
+                // is wider than the screen; the terminal keeps vertical scroll.
+                if let touchScrollGesture, gestureRecognizer === touchScrollGesture {
+                    let velocity = touchScrollGesture.velocity(in: self)
+                    return abs(velocity.x) <= abs(velocity.y) || !isInsideHorizontalScroller
+                }
+            #endif
             return true
+        }
+
+        private var isInsideHorizontalScroller: Bool {
+            var ancestor = superview
+            while let view = ancestor {
+                if let scrollView = view as? UIScrollView, scrollView.isScrollEnabled,
+                   scrollView.contentSize.width > scrollView.bounds.width
+                {
+                    return true
+                }
+                ancestor = view.superview
+            }
+            return false
+        }
+
+        /// A swipe from the screen edge belongs to the navigation controller
+        /// (interactive back). The scroll pan sits deeper in the view tree and
+        /// would otherwise recognize first. Away from the edge, the edge
+        /// recognizer fails at once and scrolling starts without delay.
+        open func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            gestureRecognizer is UIPanGestureRecognizer
+                && otherGestureRecognizer is UIScreenEdgePanGestureRecognizer
         }
 
         open func contextMenuInteraction(
