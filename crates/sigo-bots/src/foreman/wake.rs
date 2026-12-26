@@ -96,22 +96,24 @@ impl BotWaker {
         {
             return not_judged();
         }
-        let operation = wake_operation(effect.id, 1);
-        let started = self
-            .turns
-            .start_judging_turn(effect.bot.as_str(), &operation, prompt)
-            .await;
-        match started {
-            // The end of a turn has the effects looked at again.
-            Ok(WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore(EarlierTurn::Runs)) => {
-                EffectOutcome::NotYet
-            }
-            Ok(
-                WakeTurn::StartedBefore(EarlierTurn::Interrupted | EarlierTurn::Over)
-                | WakeTurn::NoBot,
-            ) => not_judged(),
-            Err(error) => not_yet(effect, &error),
+        for turn in 1..=WAKE_TURNS {
+            let operation = wake_operation(effect.id, turn);
+            let started = self
+                .turns
+                .start_judging_turn(effect.bot.as_str(), &operation, prompt.clone())
+                .await;
+            return match started {
+                // It gave no answer before the restart: an answer removes this effect.
+                Ok(WakeTurn::StartedBefore(EarlierTurn::Interrupted)) => continue,
+                // The end of a turn has the effects looked at again.
+                Ok(
+                    WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore(EarlierTurn::Runs),
+                ) => EffectOutcome::NotYet,
+                Ok(WakeTurn::StartedBefore(EarlierTurn::Over) | WakeTurn::NoBot) => not_judged(),
+                Err(error) => not_yet(effect, &error),
+            };
         }
+        not_judged()
     }
 
     /// Has the Bot look at what happened. The effect stays until its turn is over, so that a restart

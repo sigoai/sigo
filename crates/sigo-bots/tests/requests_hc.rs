@@ -17,11 +17,11 @@ use sigo_bots::{
     AttemptTerminalsPort, BotsServiceState, Patience, TerminalCallError, TerminalCallFuture,
 };
 use sigo_protocol::bots::v1::{
-    AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptRequest, BotAvatar,
-    BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest, DecideAgentGuardrailRequest,
-    GetBotRequest, ListLocalTasksRequest, LocalTask, LocalTaskInboxEntry, LocalTaskState,
-    LocalTaskWait, SendBotMessageRequest, StreamBotsRequest, TaskAttemptState,
-    UpdateBotPolicyRequest,
+    AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptReportOutcome,
+    AttemptRequest, BotAvatar, BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest,
+    DecideAgentGuardrailRequest, GetBotRequest, ListLocalTasksRequest, LocalTask,
+    LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, ReportAttemptRequest,
+    SendBotMessageRequest, StreamBotsRequest, TaskAttemptState, UpdateBotPolicyRequest,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -42,6 +42,17 @@ struct Desk {
     sent: Mutex<Vec<String>>,
     /// What the next calls that type end with, instead of success.
     refusals: Mutex<VecDeque<TerminalCallError>>,
+    /// Where Sigo dies in the next call that types.
+    dies: Mutex<Option<Dies>>,
+    /// While this is so, reading the conversation takes for ever.
+    reads_slowly: watch::Sender<bool>,
+}
+
+/// A point at which nobody has noted yet what happened in the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dies {
+    BeforeTyping,
+    AfterTyping,
 }
 
 impl Desk {
@@ -51,6 +62,8 @@ impl Desk {
             answers: Mutex::default(),
             sent: Mutex::default(),
             refusals: Mutex::default(),
+            dies: Mutex::default(),
+            reads_slowly: watch::Sender::default(),
         })
     }
 
@@ -87,6 +100,27 @@ impl Desk {
 
     fn fails(&self, error: TerminalCallError) {
         self.refusals.lock().unwrap().push_back(error);
+    }
+
+    /// Hangs in a call that Sigo does not survive.
+    async fn may_die(&self, at: Dies) {
+        let dies = {
+            let mut dies = self.dies.lock().unwrap();
+            let now = *dies == Some(at);
+            if now {
+                *dies = None;
+            }
+            now
+        };
+        if dies {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// Waits until Sigo hangs in the call that it does not survive.
+    async fn dead(&self) {
+        let reached = async || self.dies.lock().unwrap().is_none().then_some(());
+        eventually("Sigo to type", reached).await;
     }
 
     /// The options and the text of every answer that was typed, also of the refused ones.
@@ -138,7 +172,9 @@ impl AttemptTerminalsPort for Desk {
 
     fn record(&self, _: AttemptTerminal, _: i64) -> TerminalCallFuture<'_, AttemptRecord> {
         let messages = self.sent.lock().unwrap().clone();
-        Box::pin(async {
+        let mut slow = self.reads_slowly.subscribe();
+        Box::pin(async move {
+            slow.wait_for(|slow| !slow).await.unwrap();
             Ok(AttemptRecord {
                 messages,
                 ..AttemptRecord::default()
@@ -151,7 +187,9 @@ impl AttemptTerminalsPort for Desk {
             if let Some(error) = self.refusals.lock().unwrap().pop_front() {
                 return Err(error);
             }
+            self.may_die(Dies::BeforeTyping).await;
             self.sent.lock().unwrap().push(text);
+            self.may_die(Dies::AfterTyping).await;
             Ok(())
         })
     }
@@ -163,12 +201,14 @@ impl AttemptTerminalsPort for Desk {
         answers: Vec<ChatQuestionAnswer>,
     ) -> TerminalCallFuture<'_, ()> {
         Box::pin(async move {
-            let mut typed = self.answers.lock().unwrap();
-            typed.push((request.clone(), answers));
+            self.may_die(Dies::BeforeTyping).await;
+            let typed = (request.clone(), answers);
+            self.answers.lock().unwrap().push(typed);
             if let Some(error) = self.refusals.lock().unwrap().pop_front() {
                 return Err(error);
             }
             self.answered_by(&request, &terminal.bot_name);
+            self.may_die(Dies::AfterTyping).await;
             Ok(())
         })
     }
@@ -760,9 +800,9 @@ fn a_judgement_that_takes_too_long_goes_to_the_owner() {
 }
 
 #[test]
-fn a_judgement_that_a_restart_cut_off_goes_to_the_owner() {
+fn a_judgement_that_a_long_restart_cut_off_goes_to_the_owner() {
     isolated(
-        a_judgement_that_a_restart_cut_off_goes_to_the_owner,
+        a_judgement_that_a_long_restart_cut_off_goes_to_the_owner,
         async |bench| {
             let (office, _agent) = Office::at_work(&bench).await;
             let judge = bench.brain_replies(&Reply::when("Which color").hang());
@@ -777,6 +817,29 @@ fn a_judgement_that_a_restart_cut_off_goes_to_the_owner() {
             let office = office.restart(&bench).await;
             office.request(AgentRequestState::WaitsForOwner).await;
             assert_eq!(office.typed(), 0);
+            office.has_no_card().await;
+            office.stop();
+        },
+    );
+}
+
+#[test]
+fn a_judgement_that_a_short_restart_cut_off_is_made_again() {
+    isolated(
+        a_judgement_that_a_short_restart_cut_off_is_made_again,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            let judge = bench.brain_replies(&Reply::when("Which color").hang());
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            judge.event("prompted").await;
+            bench.brain_replies(&judges("Which color", json!({ "option": 2 })));
+            let office = office.restart(&bench).await;
+            let expected = ("q1".to_owned(), option("2"), String::new());
+            assert_eq!(office.desk.typed_once().await, expected);
+            let answered = office.request(AgentRequestState::Answered).await;
+            assert!(answered.answered_by_bot);
             office.has_no_card().await;
             office.stop();
         },
@@ -1028,6 +1091,113 @@ fn an_attempt_that_works_for_hours_wakes_the_bot_each_time() {
             office.until_attempt(TaskAttemptState::Running).await;
             assert_eq!(office.sent(), Vec::<String>::new());
             assert_eq!(bench.terminals()[0]["state"], "live");
+            office.stop();
+        },
+    );
+}
+
+#[test]
+fn an_answer_is_given_once_although_sigo_dies_while_it_answers() {
+    isolated(
+        an_answer_is_given_once_although_sigo_dies_while_it_answers,
+        async |bench| {
+            let (mut office, _agent) = Office::at_work(&bench).await;
+            for (id, dies) in [("q1", Dies::BeforeTyping), ("q2", Dies::AfterTyping)] {
+                bench.brain_replies(&judges("Which color", json!({ "option": 2 })));
+                *office.desk.dies.lock().unwrap() = Some(dies);
+                office
+                    .desk
+                    .shows(question(id, "Which color?", &["Red", "Blue"]));
+                office.desk.dead().await;
+                let sending = office.task().await.agent_requests.pop().unwrap();
+                assert_eq!(sending.state(), AgentRequestState::Sending, "{dies:?}");
+
+                office = office.restart(&bench).await;
+                let answered = eventually("the answer to be noted", async || {
+                    let request = office.task().await.agent_requests.pop()?;
+                    (request.id == sending.id && request.state() == AgentRequestState::Answered)
+                        .then_some(request)
+                })
+                .await;
+                assert!(answered.answered_by_bot, "{dies:?}");
+                settle().await;
+                let typed = office.desk.typed();
+                let given = typed.iter().filter(|(request, ..)| request == id);
+                assert_eq!(given.count(), 1, "{dies:?}: {typed:?}");
+            }
+            office.has_no_card().await;
+            office.stop();
+        },
+    );
+}
+
+#[test]
+fn an_agent_is_told_once_although_sigo_dies_while_it_types() {
+    isolated(
+        an_agent_is_told_once_although_sigo_dies_while_it_types,
+        async |bench| {
+            let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+            *office.desk.dies.lock().unwrap() = Some(Dies::AfterTyping);
+            office.desk.phase(Phase::Idle(ChatIdle::default()));
+            office.desk.dead().await;
+            office.desk.phase(Phase::Working(ChatWorking::default()));
+            let office = office.restart(&bench).await;
+            settle().await;
+            let sent = office.sent();
+            assert_eq!(sent.len(), 1, "{sent:?}");
+
+            *office.desk.dies.lock().unwrap() = Some(Dies::BeforeTyping);
+            let resets_at = office.clock.now().0 + HOUR_MS;
+            let limit = idle_with(used_up(resets_at));
+            office.desk.status.send_replace(limit);
+            let waits = TaskAttemptState::WaitingForLimit;
+            office.until_attempt(waits).await;
+            office.clock.advance(HOUR);
+            office.desk.dead().await;
+            office.desk.phase(Phase::Working(ChatWorking::default()));
+            let office = office.restart(&bench).await;
+            eventually("the message to go on", async || {
+                (office.sent().len() == 2).then_some(())
+            })
+            .await;
+            settle().await;
+            let sent = office.sent();
+            assert_eq!(sent.len(), 2, "{sent:?}");
+            assert!(sent[1].contains("your usage limit has reset"), "{sent:?}");
+            office.stop();
+        },
+    );
+}
+
+#[test]
+fn a_report_counts_although_its_terminal_ends_meanwhile() {
+    isolated(
+        a_report_counts_although_its_terminal_ends_meanwhile,
+        async |bench| {
+            let (office, agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+            let request = ReportAttemptRequest {
+                token: agent.report_token().await,
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Fixed it".to_owned(),
+            };
+            office.desk.reads_slowly.send_replace(true);
+            let report = office.client.report_attempt(&request, options());
+            let ending = async {
+                let read = async || (office.desk.reads_slowly.receiver_count() > 0).then_some(());
+                eventually("the evidence to be read", read).await;
+                let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
+                bench.hc(&["kill", &address]);
+                settle().await;
+                assert_eq!(bench.terminals()[0]["state"], "finished");
+                office.until_attempt(TaskAttemptState::Running).await;
+                office.desk.reads_slowly.send_replace(false);
+            };
+            let (reported, ()) = tokio::join!(report, ending);
+            reported.unwrap();
+            office.until_attempt(TaskAttemptState::Delivered).await;
+            settle().await;
+            office.until_attempt(TaskAttemptState::Delivered).await;
             office.stop();
         },
     );

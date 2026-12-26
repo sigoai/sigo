@@ -836,9 +836,10 @@ impl TurnEngine {
                 return;
             }
 
-            // Sigo ends. The turn of a wake-up stays as after a crash, and the next start runs it again.
+            // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
+            // it again.
             if turn_token.is_cancelled()
-                && initial_turn.kind == WAKE_TURN_KIND
+                && matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
                 && !matches!(step_outcome, ProviderStepOutcome::Completed { .. })
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
