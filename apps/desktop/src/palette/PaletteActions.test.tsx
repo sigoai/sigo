@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import type { SidebarSpacesSliceVm } from "sigo-native";
+import type { LayoutCommand, SidebarSpacesSliceVm } from "sigo-native";
 
 import { makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
 import { ROW_ACTIONS_PROJECTION } from "./palette-fixture-row-actions.ts";
@@ -25,8 +25,8 @@ async function openOn(row: string, answer: Record<string, unknown> = {}) {
     modules: {
       nsh: { "Clipboard.writeText": record("clipboard") },
       "sigo-native": {
-        "SigoLayout.dispatch": (intent: string) => {
-          calls.push(["layout", JSON.parse(intent)]);
+        "SigoLayout.dispatch": (intent: LayoutCommand) => {
+          calls.push(["layout", intent]);
           return answer;
         },
         "SigoShortcuts.closePalette": record("close"),

@@ -104,7 +104,7 @@ test("a picked option leaves at once, and comes back when it did not go in", asy
   refusal = null;
   await app.press("Wait for Android");
   await app.waitUntil(() => !app.shows("id:chat-request-card"));
-  const answer = JSON.stringify([{ questionId: "q1", optionIds: ["o2"], text: "" }]);
+  const answer = [{ questionId: "q1", optionIds: ["o2"], text: "" }];
   expect(done()).toEqual([
     ["answer", "ask-1", answer],
     ["answer", "ask-1", answer],
@@ -120,7 +120,7 @@ test("a number key answers once the question was there to read", async () => {
   await app.wait(READ);
   await app.keyboard.press("2");
   await app.waitUntil(() => done().length === 1);
-  expect(done()[0]?.[2]).toBe(JSON.stringify([{ questionId: "q1", optionIds: ["o2"], text: "" }]));
+  expect(done()[0]?.[2]).toEqual([{ questionId: "q1", optionIds: ["o2"], text: "" }]);
 });
 
 test("a number that is typed answers nothing, and the words answer instead", async () => {
@@ -131,7 +131,7 @@ test("a number that is typed answers nothing, and the words answer instead", asy
   await app.submit(FIELD);
   await app.waitUntil(() => !app.shows("id:chat-request-card"));
   expect(done()).toEqual([
-    ["answer", "ask-1", JSON.stringify([{ questionId: "q1", optionIds: [], text: "1 is fine" }])],
+    ["answer", "ask-1", [{ questionId: "q1", optionIds: [], text: "1 is fine" }]],
   ]);
   expect(app.value(FIELD)).toBe("");
 });
@@ -149,10 +149,10 @@ test("questions come one by one, go back, and are answered together", async () =
     [
       "answer",
       "ask-1",
-      JSON.stringify([
+      [
         { questionId: "q1", optionIds: ["o1"], text: "" },
         { questionId: "q2", optionIds: ["o1"], text: "" },
-      ]),
+      ],
     ],
   ]);
 });
@@ -165,9 +165,7 @@ test("several answers are ticked and leave with Send, which counts them", async 
   await app.wait(READ);
   await app.press("Send 2 answers");
   await app.waitUntil(() => done().length === 1);
-  expect(done()[0]?.[2]).toBe(
-    JSON.stringify([{ questionId: "q1", optionIds: ["o1", "o2"], text: "" }]),
-  );
+  expect(done()[0]?.[2]).toEqual([{ questionId: "q1", optionIds: ["o1", "o2"], text: "" }]);
 });
 
 test("an answer from another device says where and what, and one from here says nothing", async () => {
