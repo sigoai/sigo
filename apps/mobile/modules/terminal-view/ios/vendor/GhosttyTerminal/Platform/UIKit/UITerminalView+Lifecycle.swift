@@ -51,7 +51,7 @@
             )
             updateDisplayScale()
             if window != nil {
-                core.rebuildIfReady()
+                core.attach()
                 updateColorScheme()
                 core.startDisplayLink()
                 // Defer sublayer frame and metrics sync to the next runloop
@@ -62,8 +62,10 @@
                     core.fitToSize()
                 }
             } else {
-                core.stopDisplayLink()
-                core.freeSurface()
+                // A page pushed over the terminal, or a new parent, takes the
+                // view out of the window for a while. The surface holds the
+                // screen and scrollback, which the host does not send again.
+                core.detach()
             }
         }
 

@@ -191,6 +191,21 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     }
   }
 
+  /// React unmounted the view, unless the same mount transaction gives it a new
+  /// parent. A page pushed over the terminal keeps the parent. UIKit can hold
+  /// on to the last keyboard owner, so do not wait for deinit to free the surface.
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    guard superview == nil else {
+      terminalView.controller = TerminalController.shared
+      return
+    }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.superview == nil else { return }
+      self.terminalView.controller = nil
+    }
+  }
+
   /// Feed PTY output (terminal.output on the wire) into the grid.
   func write(_ data: Data, completion: @escaping @Sendable () -> Void) {
     guard let session else {
