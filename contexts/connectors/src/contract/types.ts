@@ -5,9 +5,13 @@ export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 export const CONNECTOR_SIGN_IN_METHODS = ["oauth", "token"] as const;
 export type ConnectorSignInMethod = (typeof CONNECTOR_SIGN_IN_METHODS)[number];
 
-/** `changed`: a server that the owner added changed its tools, and none runs until the review. */
+/**
+ * Of a server that the owner added, and no tool of it runs until the review: `unreviewed` waits for
+ * the first one, `changed` no longer offers the tools that were reviewed.
+ */
 export const CONNECTION_STATUSES = [
   "active",
+  "unreviewed",
   "changed",
   "reauth_required",
   "disconnected",
@@ -64,6 +68,7 @@ export interface McpFrozenManifest {
   readonly connectionId: string;
   readonly serverUrl: string;
   readonly serverName: string;
+  /** Zero until the owner approved the tools once. */
   readonly approvedAt: number;
   readonly approvedBy: string;
   readonly manifestHash: string;
@@ -127,6 +132,14 @@ export interface ConnectionGrant {
   readonly connectionId: string;
   readonly level: ConnectionGrantLevel;
   readonly updatedAt: number;
+}
+
+/** How many servers the owner may add by address. Services of the catalog do not count. */
+export interface AddedServerLimit {
+  /** Name of the plan, such as `Pro`. */
+  readonly plan: string;
+  readonly servers: number;
+  readonly used: number;
 }
 
 /** Structured `details` payload attached to a conversational `settingKind: "connect"` SettingsCard. */

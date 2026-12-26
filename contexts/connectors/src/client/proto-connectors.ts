@@ -1,6 +1,16 @@
-import { ConnectorsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
+import {
+  ConnectorsService,
+  createProto,
+  McpDiscoverSignInSchema,
+  McpNoSignInSchema,
+  McpTokenSignInSchema,
+  type AddMcpServerRequest as ProtoAddMcpServerRequest,
+  type DaemonRpcClient,
+} from "@sigo/daemon-protocol";
 
 import type {
+  AddMcpServerRequest,
+  AddMcpServerResponse,
   ApproveMcpDriftRequest,
   ApproveMcpDriftResponse,
   CompleteConnectorOAuthRequest,
@@ -11,32 +21,28 @@ import type {
   DisconnectConnectorResponse,
   ExecuteConnectorToolRequest,
   ExecuteConnectorToolResponse,
-  InspectMcpServerRequest,
-  InspectMcpServerResponse,
   ListConnectorsRequest,
   ListConnectorsResponse,
+  McpServerSignIn,
   RefreshMcpServerRequest,
   RefreshMcpServerResponse,
   RemoveMcpServerRequest,
   RemoveMcpServerResponse,
-  SaveMcpServerRequest,
-  SaveMcpServerResponse,
   SetConnectionGrantRequest,
   SetConnectionGrantResponse,
   StartConnectorOAuthRequest,
   StartConnectorOAuthResponse,
 } from "../contract.ts";
 import {
+  decodeProtoAddMcpResponse,
   decodeProtoApproveMcpDriftResponse,
   decodeProtoCompleteOAuthResponse,
   decodeProtoConnectTokenResponse,
   decodeProtoDisconnectResponse,
   decodeProtoExecuteToolResponse,
-  decodeProtoInspectMcpResponse,
   decodeProtoListConnectorsResponse,
   decodeProtoRefreshMcpResponse,
   decodeProtoRemoveMcpResponse,
-  decodeProtoSaveMcpResponse,
   decodeProtoSetGrantResponse,
   decodeProtoStartOAuthResponse,
 } from "./proto-connectors-decode.ts";
@@ -144,40 +150,37 @@ export async function setConnectionGrant(
   return decodeProtoSetGrantResponse(resp);
 }
 
-export async function inspectMcpServer(
-  rpc: DaemonRpcClient,
-  input: InspectMcpServerRequest,
-  signal?: AbortSignal,
-): Promise<InspectMcpServerResponse> {
-  const resp = await rpc.unary(
-    ConnectorsService.method.inspectMcpServer,
-    {
-      serverUrl: input.serverUrl,
-      ...(input.bearerToken !== undefined && { bearerToken: input.bearerToken.trim() }),
-    },
-    signal && { signal },
-  );
-  return decodeProtoInspectMcpResponse(resp);
+function encodeSignIn(signIn: McpServerSignIn): ProtoAddMcpServerRequest["signIn"] {
+  switch (signIn.method) {
+    case "discover": {
+      const { returnTo } = signIn;
+      return { case: "discover", value: createProto(McpDiscoverSignInSchema, { returnTo }) };
+    }
+    case "token":
+      return {
+        case: "token",
+        value: createProto(McpTokenSignInSchema, { token: signIn.token.trim() }),
+      };
+    case "none":
+      return { case: "none", value: createProto(McpNoSignInSchema, {}) };
+  }
 }
 
-export async function saveMcpServer(
+export async function addMcpServer(
   rpc: DaemonRpcClient,
-  input: SaveMcpServerRequest,
+  input: AddMcpServerRequest,
   signal?: AbortSignal,
-): Promise<SaveMcpServerResponse> {
+): Promise<AddMcpServerResponse> {
   const resp = await rpc.unary(
-    ConnectorsService.method.saveMcpServer,
+    ConnectorsService.method.addMcpServer,
     {
       serverUrl: input.serverUrl,
-      serverName: input.serverName.trim(),
-      expectedManifestHash: input.expectedManifestHash,
-      ...(input.bearerToken !== undefined && { bearerToken: input.bearerToken.trim() }),
+      signIn: encodeSignIn(input.signIn),
       ...(input.botId !== undefined && { botId: input.botId }),
-      ...(input.grantLevel !== undefined && { grantLevel: input.grantLevel }),
     },
     signal && { signal },
   );
-  return decodeProtoSaveMcpResponse(resp);
+  return decodeProtoAddMcpResponse(resp);
 }
 
 export async function refreshMcpServer(

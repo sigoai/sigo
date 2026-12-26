@@ -3,7 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { toast } from "../../ui/index.ts";
-import { signInProblem, takeReturnedSignIn } from "../connectors/connector-sign-in.ts";
+import {
+  signedInText,
+  signInProblem,
+  takeReturnedSignIn,
+} from "../connectors/connector-sign-in.ts";
 import { environmentClient, environmentKey } from "../environment/environment-api.ts";
 import type { DesktopHost } from "./desktop-host.ts";
 
@@ -25,7 +29,7 @@ export function useReturnedConnectorSignIn(
         const client = environmentClient({ via: "local", environmentId });
         void returned.complete(client.rpc).then(
           ({ connection }) => {
-            toast.success(`Connected ${connection.displayName}`);
+            toast.success(signedInText(connection));
             return invalidateConnectors(queryClient, environmentKey(client.target));
           },
           (error: unknown) => {

@@ -12,7 +12,12 @@ import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel"
 import { describe, expect, it } from "vitest";
 
 import { mcpFrozenToolSchema } from "../contract.ts";
-import { connectConnectorToken, executeConnectorTool, listConnectors } from "./proto-connectors.ts";
+import {
+  addMcpServer,
+  connectConnectorToken,
+  executeConnectorTool,
+  listConnectors,
+} from "./proto-connectors.ts";
 
 async function connectRpc(): Promise<{
   readonly rpc: DaemonRpcClient;
@@ -216,4 +221,62 @@ it("a drift kind that this client does not know leaves the manifest readable", (
   };
   expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "added" }).driftKind).toBe("added");
   expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "moved" }).driftKind).toBeUndefined();
+
+  it("adds a server by its address, at once or through its sign-in page", async () => {
+    const { rpc, server, close } = await connectRpc();
+    const asked: unknown[] = [];
+    server.handleUnary(ConnectorsService.method.addMcpServer, ({ serverUrl, signIn, botId }) => {
+      const way = signIn.case === "token" ? signIn.value.token : signIn.case;
+      asked.push([serverUrl, way, botId]);
+      if (signIn.case === "discover") {
+        return {
+          outcome: {
+            case: "signIn",
+            value: {
+              state: "s".repeat(32),
+              authorizeUrl: "https://login.example/authorize",
+              redirectUri: signIn.value.returnTo,
+              expiresAt: 1_700_000_600_000,
+            },
+          },
+        };
+      }
+      return {
+        outcome: {
+          case: "added",
+          value: {
+            connection: {
+              id: "conn_wiki",
+              environmentId: "env-proto-1",
+              connectorId: "mcp",
+              kind: "owner_added",
+              displayName: "Acme wiki",
+              status: "unreviewed",
+              updatedAt: 1_700_000_000_000,
+            },
+          },
+        },
+      };
+    });
+    const serverUrl = "https://wiki.example/mcp";
+    const returnTo = "https://app.example/oauth/callback";
+
+    const page = await addMcpServer(rpc, { serverUrl, signIn: { method: "discover", returnTo } });
+    expect(page).toMatchObject({
+      outcome: "sign_in",
+      signIn: { authorizeUrl: "https://login.example/authorize", redirectUri: returnTo },
+    });
+    for (const signIn of [{ method: "token", token: " t0 " }, { method: "none" }] as const) {
+      expect(await addMcpServer(rpc, { serverUrl, signIn, botId: "bot_1" })).toMatchObject({
+        outcome: "added",
+        connection: { id: "conn_wiki", status: "unreviewed" },
+      });
+    }
+    expect(asked).toEqual([
+      [serverUrl, "discover", undefined],
+      [serverUrl, "t0", "bot_1"],
+      [serverUrl, "none", "bot_1"],
+    ]);
+    close();
+  });
 });

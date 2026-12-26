@@ -61,5 +61,5 @@ export function RemoteMcpServersSection({
   }
 
   const { ownerAdded } = projectBotConnectors(api.data, botId);
-  return <OwnerAddedServers api={api} rows={ownerAdded} botId={botId} />;
+  return <OwnerAddedServers api={api} rows={ownerAdded} />;
 }
