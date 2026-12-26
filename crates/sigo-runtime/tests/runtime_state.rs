@@ -18,6 +18,7 @@ use sigo_protocol::runtime::v1::{
     DrainRequest, RuntimeInternalServiceClient, WakeRequest, WakeSource, WatchRuntimeStateRequest,
 };
 use sigo_protocol::runtime_state::{read_runtime_state, runtime_state_path};
+use sigo_rpc::generated::Message;
 use sigo_rpc::{RpcCallOptions, RpcClient};
 use sigo_runtime::{RuntimeHostConfig, RuntimeLifecycle, serve_runtime_unix_stream_with_lifecycle};
 use tokio::net::UnixStream;
@@ -73,7 +74,11 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
         .await
         .unwrap();
     let initial = updates.recv().await.unwrap().expect("initial state update");
-    assert!(!initial.has_configured_work.unwrap_or(false));
+    // A full update includes explicit false flags and empty lists, even on a fresh Computer.
+    assert_eq!(
+        initial.encode_to_vec(),
+        b"\x08\x01\x10\x00\x18\x00\x22\x00\x2a\x00\x32\x00\x3a\x00\x42\x00\x4a\x00\x50\x00"
+    );
     assert!(!runtime_state_path(&state_dir).exists());
 
     // Creating a Bot writes the snapshot atomically, owner-only, and pushes an incremental update.
