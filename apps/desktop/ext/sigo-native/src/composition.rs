@@ -31,7 +31,7 @@ pub(crate) struct CompositionRoot {
     pub(crate) layout: LayoutController,
     pub(crate) chat: ChatController,
     pub(crate) account: AccountController,
-    pub(crate) add_phone: add_phone::PhonePairing,
+    pub(crate) add_phone: sigo_environment_client::add_phone::PhonePairing,
     pub(crate) computers: ComputersManager,
     pub(crate) updater: UpdaterStore,
     pub(crate) computer: ComputerController,
@@ -198,9 +198,9 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
         }
 
         let root = CompositionRoot {
+            add_phone: add_phone::start(account.clone(), workbench.clone(), runtime.spawner()),
             runtime,
             store,
-            add_phone: add_phone::PhonePairing::new(account.clone(), workbench.clone()),
             workbench,
             layout,
             chat,

@@ -6,6 +6,7 @@
 //! Generated `sigo-protocol` types are translated strictly inside a private edge module and never
 //! appear in the public API.
 
+pub mod add_phone;
 mod bots;
 mod carrier;
 mod client;
@@ -17,6 +18,7 @@ mod inbox_handoff;
 mod live_preview;
 mod metrics;
 mod model_access;
+pub mod owner_devices;
 mod power;
 mod proto_edge;
 mod reconnect;

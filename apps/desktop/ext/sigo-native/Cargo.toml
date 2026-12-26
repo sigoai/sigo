@@ -21,7 +21,6 @@ test-support = []
 base64 = { workspace = true }
 log = { workspace = true }
 nsh-core = { workspace = true }
-qrcodegen = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -50,7 +49,6 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "process", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
-unicode-general-category = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
@@ -107,7 +105,6 @@ objc2-quartz-core = { workspace = true, features = [
 sigo-account-client = { workspace = true, features = ["automation"] }
 sigo-desktop-updater = { workspace = true, features = ["test-support"] }
 sigo-environment-client = { workspace = true, features = ["test-support"] }
-quircs = { workspace = true }
 sigo-native = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }
 
