@@ -49,7 +49,7 @@ fn evaluates_e2e_spec_prompts_identically_to_ts() {
             rule_label,
             ..
         } => {
-            assert_eq!(rule_id, "merge_main");
+            assert_eq!(rule_id, "merge_main".parse().unwrap());
             assert_eq!(rule_label, "No unapproved merge to main branch");
         }
         other => panic!("expected merge_main Guardrail, got {other:?}"),
@@ -69,7 +69,7 @@ fn enforces_signin_2fa_and_max_run_duration_guardrails() {
     );
     assert!(matches!(
         auth,
-        RunInterruptionDecision::Guardrail { ref rule_id, .. } if rule_id == "signin_2fa"
+        RunInterruptionDecision::Guardrail { ref rule_id, .. } if rule_id.as_str() == "signin_2fa"
     ));
 
     let timeout = evaluate_run_interruption(
@@ -81,7 +81,7 @@ fn enforces_signin_2fa_and_max_run_duration_guardrails() {
     );
     assert!(matches!(
         timeout,
-        RunInterruptionDecision::Guardrail { ref rule_id, .. } if rule_id == "max_run_duration"
+        RunInterruptionDecision::Guardrail { ref rule_id, .. } if rule_id.as_str() == "max_run_duration"
     ));
 }
 
@@ -473,8 +473,8 @@ fn a_question_about_a_command_shows_it_or_offers_no_yes() {
 #[test]
 fn a_reply_to_the_dialog_of_an_agent_declines_instead_of_pressing_enter_on_yes() {
     let mut open = DecisionCardView {
-        id: "card_1".to_owned(),
-        bot_id: "bot_1".to_owned(),
+        id: "card_1".parse().unwrap(),
+        bot_id: "bot_1".parse().unwrap(),
         task_id: None,
         task_number: None,
         kind: "guardrail".to_owned(),

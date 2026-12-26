@@ -5,12 +5,13 @@ use crate::presets::count_memory_notes;
 use crate::store::query_bot_by_id;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
+use sigo_types::id::{BotId, ConversationItemId, DecisionCardId, EnvironmentId, RunId, TaskId};
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::BotSummary;
 use sigo_protocol::routines::v1::{RoutineTrigger, routine_trigger::Trigger as TriggerOneof};
-use sigo_store::StoreError;
+use sigo_store::{StoreError, row_id, row_optional_id};
 use uuid::Uuid;
 
 use crate::presets::truncate_preview;
@@ -53,7 +54,7 @@ pub(crate) fn table_exists(conn: &Connection, table_name: &str) -> bool {
 /// Reads all delivery proofs for `bot_id` when `bot_delivery_proofs` exists in `bots.sqlite`.
 pub(crate) fn list_proofs_json_for_bot(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<Value>, StoreError> {
     if !table_exists(conn, "bot_delivery_proofs") {
         return Ok(Vec::new());
@@ -67,13 +68,13 @@ pub(crate) fn list_proofs_json_for_bot(
          WHERE bot_id = ?1
          ORDER BY created_at DESC",
     )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
-        let id: String = row.get(0)?;
-        let bid: String = row.get(1)?;
-        let task_id: String = row.get(2)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
+        let id = row_id::<sigo_types::id::ProofId>(row, 0)?;
+        let bid = row_id::<BotId>(row, 1)?;
+        let task_id: TaskId = row_id(row, 2)?;
         let task_number: u32 = row.get(3)?;
-        let run_id: Option<String> = row.get(4)?;
-        let card_id: Option<String> = row.get(5)?;
+        let run_id: Option<RunId> = row_optional_id(row, 4)?;
+        let card_id: Option<DecisionCardId> = row_optional_id(row, 5)?;
         let title: String = row.get(6)?;
         let elapsed_ms: i64 = row.get(7)?;
         let additions: i64 = row.get(8)?;
@@ -111,10 +112,10 @@ pub(crate) fn list_proofs_json_for_bot(
         });
         if let Some(map) = obj.as_object_mut() {
             if let Some(v) = run_id {
-                map.insert("runId".to_owned(), Value::String(v));
+                map.insert("runId".to_owned(), Value::String(v.into_inner()));
             }
             if let Some(v) = card_id {
-                map.insert("cardId".to_owned(), Value::String(v));
+                map.insert("cardId".to_owned(), Value::String(v.into_inner()));
             }
             if let Some(v) = pr_url {
                 map.insert("prUrl".to_owned(), Value::String(v));
@@ -213,7 +214,7 @@ pub(super) fn routine_trigger_to_json(trigger: &RoutineTrigger) -> Value {
 
 pub(super) fn export_skills_bundle(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<SkillsMigrationBundle, StoreError> {
     let bindings = sigo_skills::export_migration_bindings(conn, bot_id)
         .map_err(|err| StoreError::Io(std::io::Error::other(err)))?
@@ -244,8 +245,29 @@ pub(super) fn json_opt_i64(obj: &Value, key: &str) -> Option<i64> {
 }
 
 /// The Environment that a moved Bot arrives at.
+fn migration_item_payload(item: &Value, kind: &str) -> Result<String, StoreError> {
+    // Normalize legacy assistant_message with top-level `text` into `parts` shape.
+    let normalized_item = if kind == "assistant_message" && item.get("parts").is_none() {
+        let mut cloned = item.clone();
+        if let Some(map) = cloned.as_object_mut() {
+            let text = map
+                .remove("text")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            map.insert(
+                "parts".to_owned(),
+                json!([{ "id": "reply", "kind": "text", "text": text }]),
+            );
+        }
+        cloned
+    } else {
+        item.clone()
+    };
+    serde_json::to_string(&normalized_item).map_err(|e| StoreError::Io(std::io::Error::other(e)))
+}
+
 pub(super) struct ImportDestination<'a> {
-    pub(super) environment_id: &'a str,
+    pub(super) environment_id: &'a EnvironmentId,
     pub(super) environment_name: Option<&'a str>,
     pub(super) runtime: &'a str,
 }
@@ -260,7 +282,9 @@ pub(super) fn import_bot_core_tx(
     timestamp: i64,
 ) -> Result<BotSummary, StoreError> {
     let b = &core.bot;
-    let bot_id = json_str(b, "id", "");
+    let bot_id: BotId = json_str(b, "id", "")
+        .parse()
+        .map_err(std::io::Error::other)?;
     let dest_label = if destination.runtime == "cloud" {
         "cloud environment"
     } else {
@@ -270,10 +294,13 @@ pub(super) fn import_bot_core_tx(
             .unwrap_or("this computer")
     };
 
-    tx.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
+    tx.execute(
+        "DELETE FROM bot_bots WHERE id = ?1",
+        params![bot_id.as_str()],
+    )?;
     tx.execute(
         "DELETE FROM bot_decision_cards WHERE scope_id = ?1",
-        params![bot_id],
+        params![bot_id.as_str()],
     )?;
 
     let raw_status = json_str(b, "status", "active");
@@ -317,8 +344,8 @@ pub(super) fn import_bot_core_tx(
             ?25, ?26, ?27
          )",
         params![
-            bot_id,
-            destination.environment_id,
+            bot_id.as_str(),
+            destination.environment_id.as_str(),
             json_str(b, "name", "Bot"),
             json_str(b, "preset", "blank"),
             avatar_seed,
@@ -357,29 +384,11 @@ pub(super) fn import_bot_core_tx(
         let kind = json_str(item, "kind", "system_notice");
         let turn_id = json_opt_str(item, "turnId");
         let created_at = json_i64(item, "createdAt", timestamp);
-        // Normalize legacy assistant_message with top-level `text` into `parts` shape.
-        let normalized_item = if kind == "assistant_message" && item.get("parts").is_none() {
-            let mut cloned = item.clone();
-            if let Some(map) = cloned.as_object_mut() {
-                let text = map
-                    .remove("text")
-                    .and_then(|v| v.as_str().map(str::to_owned))
-                    .unwrap_or_default();
-                map.insert(
-                    "parts".to_owned(),
-                    json!([{ "id": "reply", "kind": "text", "text": text }]),
-                );
-            }
-            cloned
-        } else {
-            item.clone()
-        };
-        let payload_json = serde_json::to_string(&normalized_item)
-            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+        let payload_json = migration_item_payload(item, kind)?;
         tx.execute(
             "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![bot_id, seq, item_id, kind, turn_id, payload_json, created_at],
+            params![bot_id.as_str(), seq, item_id, kind, turn_id, payload_json, created_at],
         )?;
     }
 
@@ -403,7 +412,7 @@ pub(super) fn import_bot_core_tx(
              )",
             params![
                 json_str(task, "id", ""),
-                bot_id,
+                bot_id.as_str(),
                 json_i64(task, "number", 1),
                 json_str(task, "title", ""),
                 json_str(task, "source", "conversation"),
@@ -441,7 +450,7 @@ pub(super) fn import_bot_core_tx(
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, ?12, ?13, ?14)",
             params![
                 card_id,
-                bot_id,
+                bot_id.as_str(),
                 json_str(card, "kind", "question"),
                 format!("migrated:{card_id}"),
                 json_str(card, "status", "pending"),
@@ -472,7 +481,7 @@ pub(super) fn import_bot_core_tx(
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 json_str(delegated, "id", ""),
-                bot_id,
+                bot_id.as_str(),
                 json_str(delegated, "taskId", ""),
                 json_i64(delegated, "taskNumber", 1),
                 json_opt_str(delegated, "runId"),
@@ -503,7 +512,7 @@ pub(super) fn import_bot_core_tx(
                  )",
                 params![
                     json_str(proof, "id", ""),
-                    bot_id,
+                    bot_id.as_str(),
                     json_str(proof, "taskId", ""),
                     json_i64(proof, "taskNumber", 1),
                     json_opt_str(proof, "runId"),
@@ -558,7 +567,7 @@ pub(super) fn import_bot_core_tx(
             compacted_through_seq, tainted, updated_at
          ) VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6)",
         params![
-            bot_id,
+            bot_id.as_str(),
             context.summary,
             constraints_json,
             // A position after the last item would hide the messages that follow.
@@ -570,8 +579,12 @@ pub(super) fn import_bot_core_tx(
 
     // Append migration activity receipt item matching TS `bot-service-migration.ts`.
     let migration_line = format!("Migrated from {source_env_name} to {dest_label}");
-    let migrated_turn_id = format!("turn_mig_{}", &short_hex_12()[..10]);
-    let item_id = format!("item_{}", short_hex_12());
+    let migrated_turn_id: sigo_types::id::TurnId = format!("turn_mig_{}", &short_hex_12()[..10])
+        .parse()
+        .map_err(std::io::Error::other)?;
+    let item_id: ConversationItemId = format!("item_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?;
     let next_seq = max_seq + 1;
     let receipt_entry = |summary: &str| {
         json!({
@@ -606,10 +619,10 @@ pub(super) fn import_bot_core_tx(
         "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
          VALUES (?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
         params![
-            bot_id,
+            bot_id.as_str(),
             next_seq,
-            item_id,
-            migrated_turn_id,
+            item_id.as_str(),
+            migrated_turn_id.as_str(),
             receipt_json,
             timestamp
         ],
@@ -622,17 +635,17 @@ pub(super) fn import_bot_core_tx(
              last_activity_at = MAX(last_activity_at, ?3),
              updated_at = ?3
          WHERE id = ?4",
-        params![next_seq, preview, timestamp, bot_id],
+        params![next_seq, preview, timestamp, bot_id.as_str()],
     )?;
 
-    sync_bot_task_counts_tx(tx, bot_id)?;
-    query_bot_by_id(tx, bot_id)?
+    sync_bot_task_counts_tx(tx, &bot_id)?;
+    query_bot_by_id(tx, &bot_id)?
         .ok_or_else(|| StoreError::Io(std::io::Error::other("Imported bot could not be reloaded")))
 }
 
 pub(super) fn import_skills_tx(
     tx: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     skills: &SkillsMigrationBundle,
     timestamp: i64,
 ) -> Result<u32, StoreError> {

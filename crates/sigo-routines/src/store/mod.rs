@@ -11,6 +11,11 @@
 //! - `routine_proposals`
 //! - `routine_execution_ledger` (cross-restart idempotent operation ledger)
 
+use sigo_types::id::{
+    BotId, DecisionCardId, EnvironmentId, RoutineId, RoutineOutputId, RoutineProposalId, TurnId,
+    WebhookDeliveryId, WebhookRouteId,
+};
+
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_protocol::routines::v1::{
@@ -36,10 +41,10 @@ use rows::{
 /// Non-suppressed Routine output retained for Bot push alerts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushableRoutineOutput {
-    pub output_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub turn_id: Option<String>,
+    pub output_id: RoutineOutputId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub turn_id: Option<TurnId>,
     pub routine_name: String,
     pub trigger_summary: String,
     pub output_text: String,
@@ -209,10 +214,10 @@ pub(crate) const ROUTINES_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 /// Decrypted webhook endpoint material loaded from `routine_webhook_endpoints`.
 #[derive(Debug, Clone)]
 pub struct WebhookEndpointRecord {
-    pub route_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub environment_id: String,
+    pub route_id: WebhookRouteId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub environment_id: EnvironmentId,
     pub token_hash: String,
     pub url_origin: String,
     pub ingress_public_key: String,
@@ -226,10 +231,10 @@ pub struct WebhookEndpointRecord {
 /// Parameters for creating or rotating a webhook endpoint row.
 #[derive(Debug, Clone)]
 pub(crate) struct UpsertWebhookEndpoint {
-    pub route_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub environment_id: String,
+    pub route_id: WebhookRouteId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub environment_id: EnvironmentId,
     pub token_hash: String,
     pub url_origin: String,
     pub ingress_public_key: String,
@@ -244,8 +249,8 @@ pub(crate) struct UpsertWebhookEndpoint {
 /// Persisted inbound webhook delivery record (`routine_inbound_deliveries`).
 #[derive(Debug, Clone)]
 pub(crate) struct InboundDeliveryRecord {
-    pub delivery_id: String,
-    pub routine_id: String,
+    pub delivery_id: WebhookDeliveryId,
+    pub routine_id: RoutineId,
     pub received_at: i64,
     pub coalesced_count: u32,
     pub payload_summary: Option<String>,
@@ -254,9 +259,9 @@ pub(crate) struct InboundDeliveryRecord {
 /// Parameters for inserting a new Routine.
 #[derive(Debug, Clone)]
 pub(crate) struct InsertRoutineParams {
-    pub id: String,
-    pub environment_id: String,
-    pub bot_id: String,
+    pub id: RoutineId,
+    pub environment_id: EnvironmentId,
+    pub bot_id: BotId,
     pub name: String,
     pub instructions: String,
     pub trigger: RoutineTrigger,
@@ -271,7 +276,7 @@ pub(crate) struct InsertRoutineParams {
 /// Parameters for updating an existing Routine with CAS version guard.
 #[derive(Debug, Clone)]
 pub(crate) struct UpdateRoutineParams {
-    pub routine_id: String,
+    pub routine_id: RoutineId,
     pub expected_version: Option<u32>,
     pub name: Option<String>,
     pub instructions: Option<String>,
@@ -311,9 +316,9 @@ impl RoutineStore {
 
     pub(crate) async fn list_routines(
         &self,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
     ) -> Result<Vec<RoutineSummary>, StoreError> {
-        let bot_id = bot_id.map(str::to_owned);
+        let bot_id = bot_id.cloned();
         self.sqlite
             .read_async(move |conn| {
                 let mut out = Vec::new();
@@ -326,7 +331,7 @@ impl RoutineStore {
                      WHERE bot_id = ?1
                      ORDER BY created_at ASC",
                     )?;
-                    let rows = stmt.query_map(params![bid], map_routine_row)?;
+                    let rows = stmt.query_map(params![bid.as_str()], map_routine_row)?;
                     for r in rows {
                         out.push(r?);
                     }
@@ -353,7 +358,7 @@ impl RoutineStore {
 
     pub(crate) async fn get_routine(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
     ) -> Result<Option<RoutineSummary>, StoreError> {
         let routine_id = routine_id.to_owned();
         self.sqlite
@@ -394,7 +399,7 @@ impl RoutineStore {
     }
 
     /// Lists `(bot_id, next_run_at)` for every enabled schedule or condition routine due to wake.
-    pub(crate) async fn list_scheduled_wakes(&self) -> Result<Vec<(String, i64)>, StoreError> {
+    pub(crate) async fn list_scheduled_wakes(&self) -> Result<Vec<(BotId, i64)>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
@@ -405,7 +410,7 @@ impl RoutineStore {
                    AND next_run_at IS NOT NULL",
                 )?;
                 let rows = stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                    Ok((sigo_store::row_id(row, 0)?, row.get::<_, i64>(1)?))
                 })?;
                 let mut out = Vec::new();
                 for row in rows {
@@ -454,9 +459,9 @@ impl RoutineStore {
                     ?11, 1, ?12, ?12
                  )",
                 params![
-                    input.id,
-                    input.environment_id,
-                    input.bot_id,
+                    input.id.as_str(),
+                    input.environment_id.as_str(),
+                    input.bot_id.as_str(),
                     input.name,
                     input.instructions,
                     trigger_kind,
@@ -476,7 +481,7 @@ impl RoutineStore {
                         last_checked_at, triggered_at, rearmed_at, consecutive_errors,
                         last_error, updated_at
                      ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
-                    params![input.id, input.now_ms],
+                    params![input.id.as_str(), input.now_ms],
                 )?;
             }
 
@@ -570,7 +575,7 @@ impl RoutineStore {
                     next_cooldown,
                     next_run_at,
                     input.now_ms,
-                    input.routine_id,
+                    input.routine_id.as_str(),
                     check_version,
                 ],
             )?;
@@ -585,7 +590,7 @@ impl RoutineStore {
                         last_checked_at, triggered_at, rearmed_at, consecutive_errors,
                         last_error, updated_at
                      ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
-                    params![input.routine_id, input.now_ms],
+                    params![input.routine_id.as_str(), input.now_ms],
                 )?;
             }
 
@@ -594,7 +599,7 @@ impl RoutineStore {
             } else if input.delete_webhook {
                 tx.execute(
                     "DELETE FROM routine_webhook_endpoints WHERE routine_id = ?1",
-                    params![input.routine_id],
+                    params![input.routine_id.as_str()],
                 )?;
             }
 
@@ -610,7 +615,7 @@ impl RoutineStore {
 
     pub(crate) async fn delete_routine(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
         expected_version: Option<u32>,
         now_ms: i64,
     ) -> Result<Result<(), CasFailure>, StoreError> {
@@ -621,7 +626,7 @@ impl RoutineStore {
                 let existing: Option<u32> = tx
                     .query_row(
                         "SELECT version FROM routine_routines WHERE id = ?1",
-                        params![routine_id],
+                        params![routine_id.as_str()],
                         |r| r.get(0),
                     )
                     .optional()?;
@@ -637,12 +642,12 @@ impl RoutineStore {
                 let changed = if let Some(exp) = expected_version {
                     tx.execute(
                         "DELETE FROM routine_routines WHERE id = ?1 AND version = ?2",
-                        params![routine_id, exp],
+                        params![routine_id.as_str(), exp],
                     )?
                 } else {
                     tx.execute(
                         "DELETE FROM routine_routines WHERE id = ?1",
-                        params![routine_id],
+                        params![routine_id.as_str()],
                     )?
                 };
                 if changed == 0 {
@@ -656,11 +661,11 @@ impl RoutineStore {
 }
 
 pub(crate) struct InsertRoutineProposal {
-    pub id: String,
-    pub bot_id: String,
-    pub card_id: Option<String>,
+    pub id: RoutineProposalId,
+    pub bot_id: BotId,
+    pub card_id: Option<DecisionCardId>,
     pub action: String,
-    pub target_routine_id: Option<String>,
+    pub target_routine_id: Option<RoutineId>,
     pub expected_version: Option<u32>,
     pub proposal_json: String,
     pub now_ms: i64,
@@ -668,8 +673,8 @@ pub(crate) struct InsertRoutineProposal {
 
 #[derive(Debug, Clone)]
 pub(crate) struct RoutineProposalRecord {
-    pub id: String,
-    pub bot_id: String,
+    pub id: RoutineProposalId,
+    pub bot_id: BotId,
     pub proposal_json: String,
     pub status: String,
     pub stale_reason: Option<String>,

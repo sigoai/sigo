@@ -3,6 +3,7 @@
 //! `sigo-runtime` owns the only connection to `bots.sqlite`; the Host daemon consumes the
 //! compact snapshot file plus deltas pushed over `RuntimeInternalService/WatchRuntimeState`.
 
+use sigo_types::id::{BotId, EnvironmentId, TaskId};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,7 +32,7 @@ pub(crate) struct RuntimeStatePublisher {
 
 struct PublisherInner {
     state_dir: PathBuf,
-    environment_id: String,
+    environment_id: EnvironmentId,
     /// `None` while the namespace has migration drift: its state is then published as empty.
     bots: Option<Arc<BotsServiceState>>,
     /// `None` while the namespace has migration drift.
@@ -44,7 +45,7 @@ struct PublisherInner {
 impl RuntimeStatePublisher {
     pub(crate) fn new(
         state_dir: PathBuf,
-        environment_id: String,
+        environment_id: EnvironmentId,
         bots: Option<Arc<BotsServiceState>>,
         routines: Option<Arc<RoutinesServiceState>>,
     ) -> Self {
@@ -163,7 +164,7 @@ impl RuntimeStatePublisher {
             ),
             None => Default::default(),
         };
-        let muted: HashSet<String> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
+        let muted: HashSet<BotId> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
 
         let bot_entries: Vec<RuntimeBot> = bots
             .iter()
@@ -171,7 +172,7 @@ impl RuntimeStatePublisher {
                 id: bot.id.clone(),
                 name: bot.name.clone(),
                 status: bot.status.clone(),
-                notifications_muted: muted.contains(&bot.id),
+                notifications_muted: muted.contains(bot.id.as_str()),
             })
             .collect();
         let routine_entries: Vec<RuntimeRoutine> = routines_snapshot
@@ -208,8 +209,8 @@ impl RuntimeStatePublisher {
             .await
             .into_iter()
             .map(|item| RuntimeConnectorDegradation {
-                connection_id: item.connection_id,
-                connector_id: item.connector_id,
+                connection_id: item.connection_id.into_inner(),
+                connector_id: item.connector_id.into_inner(),
                 display_name: item.display_name,
                 message: item.message,
                 recovery_action: item.recovery_action,
@@ -358,9 +359,9 @@ fn extract_question_options(category: &str, payload: &Value) -> Vec<RuntimeBotPu
 }
 
 fn build_card_alerts(
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     bots: &HashMap<String, (String, String)>,
-    muted: &HashSet<String>,
+    muted: &HashSet<BotId>,
     cards: &[DecisionCardView],
 ) -> Vec<RuntimeBotPushAlert> {
     let mut alerts = Vec::new();
@@ -368,7 +369,7 @@ fn build_card_alerts(
         let Some(category) = parse_push_category(&card.kind) else {
             continue;
         };
-        let Some((bot_name, _)) = bots.get(&card.bot_id) else {
+        let Some((bot_name, _)) = bots.get(card.bot_id.as_str()) else {
             continue;
         };
         let payload = &card.payload;
@@ -376,12 +377,12 @@ fn build_card_alerts(
         alerts.push(RuntimeBotPushAlert {
             key: format!("bot:{environment_id}:{}:{}", card.bot_id, card.id),
             category: category.to_owned(),
-            environment_id: environment_id.to_owned(),
-            bot_id: card.bot_id.clone(),
+            environment_id: environment_id.to_string(),
+            bot_id: card.bot_id.to_string(),
             bot_name: bot_name.clone(),
-            card_id: card.id.clone(),
+            card_id: card.id.to_string(),
             card_version: u64::from(card.version.max(1)),
-            task_id: card.task_id.clone(),
+            task_id: card.task_id.as_ref().map(ToString::to_string),
             task_number,
             title: bot_name.clone(),
             message: format_card_subtitle(category, payload, task_number),
@@ -396,21 +397,20 @@ fn build_card_alerts(
 }
 
 fn build_routine_alerts(
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     bots: &HashMap<String, (String, String)>,
-    muted: &HashSet<String>,
+    muted: &HashSet<BotId>,
     routines: &RoutineRuntimeSnapshot,
 ) -> Vec<RuntimeBotPushAlert> {
     let mut alerts = Vec::new();
     for output in &routines.pushable_outputs {
-        let Some((bot_name, bot_status)) = bots.get(&output.bot_id) else {
+        let Some((bot_name, bot_status)) = bots.get(output.bot_id.as_str()) else {
             continue;
         };
         let token = output
             .turn_id
-            .as_deref()
-            .filter(|value| !value.is_empty())
-            .unwrap_or(&output.output_id);
+            .as_ref()
+            .map_or(output.output_id.as_str(), |id| id.as_str());
         let card_id = format!("routine:{}:{token}", output.routine_id);
         let trimmed = output.output_text.trim();
         let tail_line = if trimmed.is_empty() {
@@ -422,8 +422,8 @@ fn build_routine_alerts(
         alerts.push(RuntimeBotPushAlert {
             key: format!("bot:{environment_id}:{}:{card_id}", output.bot_id),
             category: "delivery".to_owned(),
-            environment_id: environment_id.to_owned(),
-            bot_id: output.bot_id.clone(),
+            environment_id: environment_id.to_string(),
+            bot_id: output.bot_id.to_string(),
             bot_name: bot_name.clone(),
             card_id,
             card_version: 1,
@@ -443,7 +443,7 @@ fn build_routine_alerts(
 
 fn build_live_activity(
     bots: &HashMap<String, (String, String)>,
-    muted: &HashSet<String>,
+    muted: &HashSet<BotId>,
     tasks: &[sigo_bots::BotTask],
     cards: &[DecisionCardView],
 ) -> RuntimeLiveActivity {
@@ -452,10 +452,10 @@ fn build_live_activity(
     let mut latest_since: Option<u64> = None;
     let mut front_title: Option<String> = None;
     let mut front_message: Option<String> = None;
-    let mut needs_you_task_ids: HashSet<String> = HashSet::new();
+    let mut needs_you_task_ids: HashSet<TaskId> = HashSet::new();
 
     for task in tasks {
-        let Some((bot_name, _)) = bots.get(&task.bot_id) else {
+        let Some((bot_name, _)) = bots.get(task.bot_id.as_str()) else {
             continue;
         };
         if task.status == "in_progress" || task.status == "waiting" {
@@ -479,10 +479,10 @@ fn build_live_activity(
         let Some(category) = parse_push_category(&card.kind) else {
             continue;
         };
-        let Some((bot_name, _)) = bots.get(&card.bot_id) else {
+        let Some((bot_name, _)) = bots.get(card.bot_id.as_str()) else {
             continue;
         };
-        if let Some(task_id) = card.task_id.as_deref()
+        if let Some(task_id) = card.task_id.as_ref()
             && needs_you_task_ids.contains(task_id)
         {
             continue;
@@ -503,5 +503,21 @@ fn build_live_activity(
         front_title,
         front_message,
         front_since: latest_since,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigo_rpc::generated::Message;
+
+    #[test]
+    fn decision_alert_preserves_protobuf_identity_and_optional_fields() {
+        let card: DecisionCardView = serde_json::from_str(
+            r#"{"id":"card1","botId":"bot1","taskId":"task1","taskNumber":3,"kind":"question","status":"pending","version":1,"payload":{"title":"Why","prompt":"Check"},"createdAt":42,"updatedAt":42}"#,
+        ).unwrap();
+        let bots = HashMap::from([("bot1".to_owned(), ("Iris".to_owned(), "active".to_owned()))]);
+        let alerts = build_card_alerts(&"env".parse().unwrap(), &bots, &HashSet::new(), &[card]);
+        assert_eq!(alerts[0].encode_to_vec(), b"\x0a\x12bot:env:bot1:card1\x12\x08question\x1a\x03env\x22\x04bot1\x2a\x04Iris\x32\x05card1\x38\x01\x42\x05task1\x48\x03\x52\x04Iris\x5a\x12#3 Why \xc2\xb7 question\x62\x05Check\x70\x2a");
     }
 }

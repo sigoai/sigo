@@ -1,4 +1,5 @@
 //! Overview, CLI discovery, model slots, quota, and coding-coding_plan sign-in handlers.
+use sigo_types::id::BotId;
 
 use super::{
     Arc, BASE_PROBE_INTERVAL_MS, ClearQuotaRequest, ClearQuotaResponse, DetectCliAgentsRequest,
@@ -34,9 +35,12 @@ impl ModelAccessServiceState {
         let (bot_model, readiness) = if bot_id.is_empty() {
             (None, None)
         } else {
-            let selection = self.store.get_bot_model(bot_id).await.map_err(store_err)?;
+            let bot_id = bot_id
+                .parse()
+                .map_err(|_| invalid_request("Invalid botId."))?;
+            let selection = self.store.get_bot_model(&bot_id).await.map_err(store_err)?;
             let r = bot_model_readiness(
-                selection.as_ref(),
+                selection.as_ref().and_then(|s| s.brain.as_ref()),
                 &raw_discovery,
                 &credentials,
                 &quota_windows,
@@ -45,12 +49,12 @@ impl ModelAccessServiceState {
         };
 
         Ok(GetOverviewResponse {
-            environment_id: self.store.environment_id().to_owned(),
-            credentials,
+            environment_id: self.store.environment_id().to_string(),
+            credentials: credentials.into_iter().map(Into::into).collect(),
             detected_clis,
             coding_plans,
-            bot_model,
-            bot_models,
+            bot_model: bot_model.map(Into::into),
+            bot_models: bot_models.into_iter().map(Into::into).collect(),
             readiness,
             quota_windows,
             coding_plan_choices: read_coding_plan_choices(),
@@ -83,22 +87,17 @@ impl ModelAccessServiceState {
         &self,
         req: UpdateSlotsRequest,
     ) -> Result<UpdateSlotsResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if bot_id.is_empty() || bot_id.len() > 128 {
-            return Err(invalid_request("Invalid botId."));
-        }
-        self.check_bot_exists(bot_id).await?;
-
-        if let Some(ref b) = req.brain {
-            validate_slot_target(b)?;
-        }
-        if let Some(ref r) = req.routine_cheap {
-            validate_slot_target(r)?;
-        }
-
-        let existing = self.store.get_bot_model(bot_id).await.map_err(store_err)?;
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+        self.check_bot_exists(&bot_id).await?;
+        let existing = self.store.get_bot_model(&bot_id).await.map_err(store_err)?;
         let brain = req
             .brain
+            .map(validate_slot_target)
+            .transpose()?
             .or_else(|| existing.and_then(|e| e.brain))
             .ok_or_else(|| {
                 model_error_trailer(NormalizedModelError {
@@ -113,38 +112,38 @@ impl ModelAccessServiceState {
             })?;
 
         let routine_cheap = match req.routine_cheap {
-            Some(r) => Some(r),
+            Some(r) => Some(validate_slot_target(r)?),
             None => self
                 .store
-                .get_routine_model_override(bot_id)
+                .get_routine_model_override(&bot_id)
                 .await
                 .map_err(store_err)?,
         };
 
         let slots = self
             .store
-            .upsert_bot_model(bot_id, &brain, routine_cheap.as_ref(), self.clock.now().0)
+            .upsert_bot_model(&bot_id, &brain, routine_cheap.as_ref(), self.clock.now().0)
             .await
             .map_err(store_err)?;
-        let readiness = self.readiness_of(bot_id).await?;
+        let readiness = self.readiness_of(&bot_id).await?;
         self.notify_readiness_changed();
 
         Ok(UpdateSlotsResponse {
-            slots: Some(slots),
+            slots: Some(slots.into()),
             readiness: Some(readiness),
         })
     }
 
     pub(super) async fn readiness_of(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<sigo_protocol::model_access::v1::ModelReadiness, Trailer> {
         let selection = self.store.get_bot_model(bot_id).await.map_err(store_err)?;
         let discovery = self.store.list_cli_detections().await.map_err(store_err)?;
         let credentials = self.store.list_credentials().await.map_err(store_err)?;
         let quota_windows = self.store.list_quota_windows().await.map_err(store_err)?;
         Ok(bot_model_readiness(
-            selection.as_ref(),
+            selection.as_ref().and_then(|s| s.brain.as_ref()),
             &discovery,
             &credentials,
             &quota_windows,
@@ -176,7 +175,7 @@ impl ModelAccessServiceState {
         cli_kind: &str,
         reason: &str,
         resets_at: Option<UnixMs>,
-        affected_bot_ids: Vec<String>,
+        affected_bot_ids: Vec<BotId>,
     ) {
         let subscription_key = subscription_key_for_cli(cli_kind);
         let trimmed_reason: String = reason.trim().chars().take(600).collect();
@@ -189,7 +188,10 @@ impl ModelAccessServiceState {
             },
             has_resets_at: resets_at.is_some(),
             resets_at: resets_at.map_or(0, |time| time.0),
-            affected_bot_ids,
+            affected_bot_ids: affected_bot_ids
+                .into_iter()
+                .map(BotId::into_inner)
+                .collect(),
         };
         let _ = self.report_quota(req).await;
     }
@@ -224,6 +226,11 @@ impl ModelAccessServiceState {
         }
         merged_bots.extend(req.affected_bot_ids);
 
+        let merged_bots = merged_bots
+            .into_iter()
+            .map(BotId::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| invalid_request("Invalid affectedBotIds."))?;
         let (resets_at, probe_count) = if req.has_resets_at && req.resets_at > now {
             (req.resets_at, 0u32)
         } else {
@@ -310,7 +317,7 @@ impl ModelAccessServiceState {
 
         let refresh_state = self.clone();
         start_coding_plan_sign_in(
-            self.store.environment_id().to_owned(),
+            self.store.environment_id().clone(),
             coding_plan,
             executable_path.as_deref(),
             Arc::clone(&self.activity),

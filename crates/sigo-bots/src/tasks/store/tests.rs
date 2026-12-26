@@ -5,8 +5,8 @@ use std::fs;
 async fn seed_bot(store: &BotStore, bot_id: &str) -> BotSummary {
     store
         .insert_bot_with_opening(InsertBotRecord {
-            id: bot_id.to_owned(),
-            environment_id: "env-1".to_owned(),
+            id: bot_id.parse().unwrap(),
+            environment_id: "env-1".parse().unwrap(),
             name: "Iris".to_owned(),
             preset: "issue-to-pr".to_owned(),
             avatar_seed: 1,
@@ -16,10 +16,10 @@ async fn seed_bot(store: &BotStore, bot_id: &str) -> BotSummary {
             agent_driver: "claude-code".to_owned(),
             now_ms: 1_000,
             memory_note_count: 0,
-            notice_item_id: "item_n1".to_owned(),
+            notice_item_id: "item_n1".parse().unwrap(),
             created_notice_text: "Created".to_owned(),
-            greeting_item_id: "item_g1".to_owned(),
-            opening_turn_id: "turn_0".to_owned(),
+            greeting_item_id: "item_g1".parse().unwrap(),
+            opening_turn_id: "turn_0".parse().unwrap(),
             opening_text: "Hello".to_owned(),
             opening_preview: "Hello".to_owned(),
         })
@@ -33,16 +33,16 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     let dir = std::env::temp_dir().join(format!("sigo-task-store-{}", Uuid::new_v4()));
     let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
     let bot = seed_bot(&bot_store, "bot_alpha00001").await;
-    let ts = TaskStore::new(bot_store.sqlite().clone(), "env-1".to_owned());
+    let ts = TaskStore::new(bot_store.sqlite().clone(), "env-1".parse().unwrap());
 
     // Create #1 and #2
     let (t1, b1) = ts
         .create_task(CreateTaskInput {
-            bot_id: bot.id.clone(),
+            bot_id: bot.id.parse().unwrap(),
             title: "Fix Safari click".to_owned(),
             source: "conversation".to_owned(),
             acceptance_criteria: vec![BotTaskCriterion {
-                id: "ac_1".to_owned(),
+                id: "ac_1".parse().unwrap(),
                 text: "Click works".to_owned(),
                 status: "pending".to_owned(),
                 note: None,
@@ -59,7 +59,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
 
     let (t2, b2) = ts
         .create_task(CreateTaskInput {
-            bot_id: bot.id.clone(),
+            bot_id: bot.id.parse().unwrap(),
             title: "Upgrade Vite".to_owned(),
             source: "conversation".to_owned(),
             acceptance_criteria: vec![],
@@ -75,19 +75,19 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
 
     // Attach run to #1 -> durable work becomes true
     let term = BotTerminalRef {
-        environment_id: "env-1".to_owned(),
-        core_id: "core-1".to_owned(),
+        environment_id: "env-1".parse().unwrap(),
+        core_id: "core-1".parse().unwrap(),
         address: "t1".to_owned(),
         space_id: None,
     };
     let (t1_running, run1, _) = ts
         .attach_spawned_run(
             InsertRunInput {
-                id: "run_001".to_owned(),
+                id: "run_001".parse().unwrap(),
                 task_id: t1.id.clone(),
-                bot_id: bot.id.clone(),
+                bot_id: bot.id.parse().unwrap(),
                 attempt: 1,
-                core_id: "core-1".to_owned(),
+                core_id: "core-1".parse().unwrap(),
                 terminal_address: "t1".to_owned(),
                 space_id: None,
                 worktree_path: Some("/tmp/wt".to_owned()),
@@ -108,7 +108,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     let (del, _item, _) = ts
         .record_delegated_answer(
             InsertDelegatedInput {
-                bot_id: bot.id.clone(),
+                bot_id: bot.id.parse().unwrap(),
                 task_id: t1.id.clone(),
                 task_number: 1,
                 run_id: Some(run1.id.clone()),
@@ -123,7 +123,12 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
         .unwrap()
         .unwrap();
     let corrected = ts
-        .correct_delegated_answer(&bot.id, &del.id, "Use workspace vitest", 2_700)
+        .correct_delegated_answer(
+            &bot.id.parse().unwrap(),
+            &del.id,
+            "Use workspace vitest",
+            2_700,
+        )
         .await
         .unwrap()
         .unwrap();
@@ -138,7 +143,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     // Open question card on #1 -> status becomes needs_you, Inbox projects attention group
     let opened = ts
         .open_task_decision_card(
-            &bot.id,
+            &bot.id.parse().unwrap(),
             "question",
             "run_001:q1",
             serde_json::json!({
@@ -169,7 +174,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
 
     // Cancel #1 -> pending card superseded, active run canceled, omitted from Inbox
     let canceled = ts
-        .cancel_task(&bot.id, &t1.id, 3_500)
+        .cancel_task(&bot.id.parse().unwrap(), &t1.id, 3_500)
         .await
         .unwrap()
         .unwrap();

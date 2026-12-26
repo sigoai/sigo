@@ -125,7 +125,7 @@ async fn open_state(
     .unwrap();
     let config = Config::new(
         state_dir.to_path_buf(),
-        "01234567-89ab-4cde-8012-3456789abcde",
+        "01234567-89ab-4cde-8012-3456789abcde".parse().unwrap(),
         sqlite,
         Arc::new(FakeActivity::new()),
         Arc::new(FakeBots { active }),
@@ -136,6 +136,139 @@ async fn open_state(
 
 fn base_time() -> UnixMs {
     UnixMs(1_760_000_000_000)
+}
+
+#[tokio::test]
+async fn tool_proposals_round_trip_without_changing_stored_bytes() {
+    use serde_json::json;
+    let root = std::env::temp_dir().join(format!("sigo-routine-proposal-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let clock = Arc::new(FakeClock::new(base_time()));
+    let state = open_state(&root, &clock, true).await;
+    let bot: BotId = "bot_test1".parse().unwrap();
+    let create = json!({"name": " Check ", "instructions": "Verify", "trigger": {"kind": "schedule", "cron": "0 9 * * *"}, "enabled": false, "cooldownMs": 0});
+    let create_card = state
+        .propose_create_from_tool(&bot, &create, |_, _| {
+            Box::pin(std::future::ready(Ok("create-card".parse().unwrap())))
+        })
+        .await
+        .unwrap()
+        .1
+        .unwrap();
+    drop(state);
+    let state = open_state(&root, &clock, true).await;
+    state.apply_proposal_by_card_id(&create_card).await.unwrap();
+    let routine = state
+        .list_routines(&ListRoutinesRequest {
+            bot_id: bot.to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .routines
+        .remove(0);
+    assert!(!routine.enabled);
+    assert_eq!(routine.cooldown_ms, 0);
+    let update = json!({"routineId": routine.id, "enabled": true});
+    let card = state
+        .propose_update_from_tool(&update, |_, _| {
+            Box::pin(std::future::ready(Ok("update-card".parse().unwrap())))
+        })
+        .await
+        .unwrap()
+        .1
+        .unwrap();
+    state.apply_proposal_by_card_id(&card).await.unwrap();
+    let delete = json!({"routineId": routine.id});
+    let card = state
+        .propose_delete_from_tool(&delete, |_, _| {
+            Box::pin(std::future::ready(Ok("delete-card".parse().unwrap())))
+        })
+        .await
+        .unwrap()
+        .1
+        .unwrap();
+    state.apply_proposal_by_card_id(&card).await.unwrap();
+    drop(state);
+    let db = rusqlite::Connection::open(root.join("bots.sqlite")).unwrap();
+    let json_for = |card: &str| -> String {
+        db.query_row(
+            "SELECT proposal_json FROM routine_proposals WHERE card_id = ?1",
+            [card],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        json_for("create-card"),
+        r#"{"action":"create","input":{"botId":"bot_test1","cooldownMs":0,"enabled":false,"instructions":"Verify","name":" Check ","trigger":{"cron":"0 9 * * *","kind":"schedule"}}}"#
+    );
+    assert_eq!(
+        json_for("update-card"),
+        format!(
+            r#"{{"action":"update","input":{{"enabled":true,"expectedVersion":{},"routineId":"{}"}}}}"#,
+            routine.version, routine.id
+        )
+    );
+    assert_eq!(
+        json_for("delete-card"),
+        format!(
+            r#"{{"action":"delete","expectedVersion":{},"routineId":"{}"}}"#,
+            routine.version + 1,
+            routine.id
+        )
+    );
+    drop(db);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn invalid_tool_arguments_never_open_a_proposal_card() {
+    use serde_json::json;
+
+    let root = std::env::temp_dir().join(format!("sigo-routine-tool-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let state = open_state(&root, &Arc::new(FakeClock::new(base_time())), true).await;
+    let valid = json!({"name": "Check", "instructions": "Check", "trigger": {"kind": "webhook"}});
+    for (field, value) in [
+        ("enabled", json!(1)),
+        ("botId", json!("untrusted")),
+        ("cooldownMs", json!(-1)),
+        (
+            "trigger",
+            json!({"kind": "condition", "source": {"sourceKind": "git", "typo": 1}}),
+        ),
+        (
+            "trigger",
+            json!({"kind": "webhook", "hmacSecret": "private", "typo": 1}),
+        ),
+        ("trigger", json!({"kind": "schedule", "cron": 12})),
+    ] {
+        let mut args = valid.clone();
+        args[field] = value;
+        let error = state
+            .propose_create_from_tool(&"bot_test1".parse().unwrap(), &args, |_, _| {
+                panic!("unexpected card")
+            })
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(field), "{error}");
+        assert!(!error.to_string().contains("private"));
+    }
+    let update = state
+        .propose_update_from_tool(&json!({"routineId": 42}), |_, _| panic!("unexpected card"))
+        .await
+        .unwrap_err();
+    assert!(update.to_string().contains("routineId"));
+    let delete = state
+        .propose_delete_from_tool(&json!({"routineId": "missing", "extra": true}), |_, _| {
+            panic!("unexpected card")
+        })
+        .await
+        .unwrap_err();
+    assert!(delete.to_string().contains("extra"));
+    drop(state);
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -214,11 +347,11 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
 
     // 3. Public endpoint DTO exposes ingress public key; seal invalid and valid deliveries.
     let endpoint = state
-        .webhook_endpoint_for_routine(&wh_id)
+        .webhook_endpoint_for_routine(&wh_id.parse().unwrap())
         .await
         .unwrap()
         .expect("webhook endpoint");
-    assert_eq!(endpoint.route_id, route_id);
+    assert_eq!(endpoint.route_id.as_str(), route_id);
     assert!(!format!("{endpoint:?}").contains("top-secret-hmac"));
     let body_bytes = br#"{"deploy":"v1.2.3"}"#;
     let hmac_key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"top-secret-hmac");
@@ -235,7 +368,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     );
     let bad_box = seal_webhook_payload(
         &endpoint.ingress_public_key,
-        &route_id,
+        &route_id.parse().unwrap(),
         &WebhookPlaintextEnvelope {
             method: "POST".to_owned(),
             path: "/wh/test".to_owned(),
@@ -273,7 +406,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     good_headers.insert("x-github-delivery".to_owned(), "gh-dedup-42".to_owned());
     let good_box = seal_webhook_payload(
         &endpoint.ingress_public_key,
-        &route_id,
+        &route_id.parse().unwrap(),
         &WebhookPlaintextEnvelope {
             method: "POST".to_owned(),
             path: "/wh/test".to_owned(),
@@ -413,7 +546,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     let restarted = open_state(&state_dir, &clock, true).await;
     let replay_box = seal_webhook_payload(
         &endpoint.ingress_public_key,
-        &route_id,
+        &route_id.parse().unwrap(),
         &WebhookPlaintextEnvelope {
             method: "POST".to_owned(),
             path: "/wh/test".to_owned(),
@@ -704,7 +837,7 @@ async fn deliver(
     secret: Option<&str>,
 ) -> String {
     let endpoint = state
-        .webhook_endpoint_for_routine(routine_id)
+        .webhook_endpoint_for_routine(&routine_id.parse().unwrap())
         .await
         .unwrap()
         .unwrap();
@@ -737,8 +870,8 @@ async fn deliver(
         .ingest_sealed_webhook(IngestSealedWebhookRequest {
             delivery: Some(SealedWebhookDelivery {
                 delivery_id: Uuid::new_v4().to_string(),
-                route_id: endpoint.route_id,
-                bot_id: endpoint.bot_id,
+                route_id: endpoint.route_id.into_inner(),
+                bot_id: endpoint.bot_id.into_inner(),
                 received_at,
                 r#box: Some(SealedWebhookBox {
                     version: sealed.version,
@@ -792,7 +925,7 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
     .unwrap();
     let keys = generate_webhook_crypto_material().unwrap();
     let prepared = HashMap::from([(
-        "rtn_moved1".to_owned(),
+        "rtn_moved1".parse().unwrap(),
         PreparedWebhookKeys {
             ingress_public_key: keys.ingress_public_key,
             ingress_private_key_pkcs8_b64: keys.ingress_private_key_pkcs8_b64,
@@ -800,7 +933,14 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
     )]);
     let conn = rusqlite::Connection::open(state_dir.join("bots.sqlite")).unwrap();
     state
-        .import_migration_routines_tx(&conn, "env", "bot_test1", &bundle, &prepared, now)
+        .import_migration_routines_tx(
+            &conn,
+            &"env".parse().unwrap(),
+            &"bot_test1".parse().unwrap(),
+            &bundle,
+            &prepared,
+            now,
+        )
         .unwrap();
     drop(conn);
 

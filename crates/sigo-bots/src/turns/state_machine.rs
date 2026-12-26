@@ -14,9 +14,13 @@ use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot, TurnStatus,
     step as machine_step,
 };
+use sigo_types::id::{BotId, CliSessionId, ConnectionId, ConversationItemId, ToolCallId, TurnId};
 
 impl TurnEngine {
-    async fn durable_state_for_bot(&self, bot_id: &str) -> Result<TurnSnapshot, TurnContextError> {
+    async fn durable_state_for_bot(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<TurnSnapshot, TurnContextError> {
         self.core
             .turn_store
             .load_bot_durable_state(bot_id)
@@ -30,8 +34,8 @@ impl TurnEngine {
 
     pub(super) async fn run_compaction_checkpoint(
         &self,
-        bot_id: &str,
-        active_turn_id: Option<&str>,
+        bot_id: &BotId,
+        active_turn_id: Option<&TurnId>,
         instructions: Option<&str>,
     ) -> Result<CompactionMirrorRecord, TurnContextError> {
         let now_ms = self.core.now_ms();
@@ -90,7 +94,7 @@ impl TurnEngine {
         &self,
         bot: &BotSummary,
         card: &DecisionCardView,
-        retry_item_id: &str,
+        retry_item_id: &ConversationItemId,
     ) {
         if bot.status != "active" {
             return;
@@ -98,31 +102,44 @@ impl TurnEngine {
         let Ok(Some(user_item)) = self
             .core
             .turn_store
-            .find_item_by_id(&bot.id, retry_item_id)
+            .find_item_by_id(&card.bot_id, retry_item_id)
             .await
         else {
             return;
         };
-        let op_id = format!("{RETRY_OPERATION_PREFIX}{}", card.id);
-        let turn_id = format!("turn_{}", short_hex_12());
+        let Ok(op_id) = format!("{RETRY_OPERATION_PREFIX}{}", card.id).parse() else {
+            return;
+        };
+        let Some(turn_id) = format!("turn_{}", short_hex_12()).parse().ok() else {
+            return;
+        };
         let now_ms = self.core.now_ms();
         let ts = &self.core.turn_store;
 
         let inserted = async {
             // The retried message keeps its taint even after a clean context start.
             let tainted = ts
-                .get_turn(&user_item.turn_id)
+                .get_turn(&user_item.turn_id.parse().map_err(io::Error::other)?)
                 .await?
                 .is_none_or(|original| original.tainted);
-            ts.insert_retry_turn(&bot.id, &turn_id, &op_id, &user_item.text, tainted, now_ms)
-                .await
+            ts.insert_retry_turn(
+                &card.bot_id,
+                &turn_id,
+                &op_id,
+                &user_item.text,
+                tainted,
+                now_ms,
+            )
+            .await
         }
         .await
         .ok()
         .flatten();
         if let Some(turn) = inserted {
             let engine = self.clone();
-            let item_id = user_item.id;
+            let Ok(item_id) = user_item.id.parse() else {
+                return;
+            };
             let _ = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
@@ -157,7 +174,7 @@ impl TurnEngine {
             .await
             .ok()
             .flatten()
-            .map(|i| i.id);
+            .and_then(|i| i.id.parse().ok());
 
         if resumed.approved
             && let Err(err) = self
@@ -168,7 +185,7 @@ impl TurnEngine {
                 &bot_id,
                 &turn_id,
                 resumed.turn.started_at,
-                retry_item_id.as_deref(),
+                retry_item_id.as_ref(),
                 &err,
             )
             .await;
@@ -191,8 +208,8 @@ impl TurnEngine {
     /// Runs the one tool call its Decision card approved.
     async fn run_approved_tool_call(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         call: &ToolIdempotencyRecord,
     ) -> Result<(), ToolRunError> {
         let not_run = |reason: TurnContextError| ToolRunError::NotRun {
@@ -207,11 +224,11 @@ impl TurnEngine {
         // built-in tool.
         let connection_id = call
             .card_id
-            .as_deref()
+            .as_ref()
             .and_then(|card_id| snapshot.card(card_id))
             .and_then(|card| card.payload.get("connectionId"))
             .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
+            .and_then(|id| id.parse().ok());
         let (next, effects) = machine_step(
             snapshot,
             TurnEvent::ToolCall {
@@ -226,7 +243,7 @@ impl TurnEngine {
             UnixMs(self.core.now_ms()),
         )
         .map_err(|err| not_run(err.into()))?;
-        self.run_recorded_tool(next, &effects, connection_id.as_deref())
+        self.run_recorded_tool(next, &effects, connection_id.as_ref())
             .await
     }
 
@@ -237,7 +254,7 @@ impl TurnEngine {
         &self,
         next: TurnSnapshot,
         effects: &[TurnEffect],
-        connection_id: Option<&str>,
+        connection_id: Option<&ConnectionId>,
     ) -> Result<(), ToolRunError> {
         let execution = effects.iter().find_map(|effect| match effect {
             TurnEffect::ExecuteTool {
@@ -333,9 +350,9 @@ impl TurnEngine {
         }
         if executed.documents_updated
             && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await
-            && let Ok(docs) = self.load_documents(&bot).await
+            && let Ok(docs) = self.load_documents(bot_id, &bot).await
         {
-            self.emit_documents_updated(&bot, &docs);
+            self.emit_documents_updated(bot_id, &bot, &docs);
         }
         if let Some(receipt) = executed.memory_receipt {
             self.push_live_activity(bot_id, receipt);
@@ -345,10 +362,10 @@ impl TurnEngine {
 
     async fn finish_tool_run_error(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
-        retry_item_id: Option<&str>,
+        retry_item_id: Option<&ConversationItemId>,
         err: &ToolRunError,
     ) {
         self.finish_failed(
@@ -365,9 +382,9 @@ impl TurnEngine {
     /// it with only the new tool results.
     async fn save_step_cursor(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         target: &ResolvedBrainTarget,
-        cli_session_id: Option<String>,
+        cli_session_id: Option<CliSessionId>,
         compaction_epoch: u32,
         system_prompt: &str,
         messages: &[BrainMessage],
@@ -378,7 +395,7 @@ impl TurnEngine {
             },
             Some(sid),
         ) = (target, cli_session_id)
-            && !sid.is_empty()
+            && !sid.as_str().is_empty()
         {
             let prefix_hash =
                 compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, messages);
@@ -402,8 +419,8 @@ impl TurnEngine {
     pub(super) async fn execute_turn_async(
         &self,
         initial_turn: TurnRecord,
-        retry_item_id: Option<String>,
-        preapproved_call_id: Option<String>,
+        retry_item_id: Option<ConversationItemId>,
+        preapproved_call_id: Option<ToolCallId>,
     ) {
         let _lease = self.core.activity.acquire_lease();
         let bot_id = initial_turn.bot_id.clone();
@@ -441,7 +458,7 @@ impl TurnEngine {
                     &bot_id,
                     &turn_id,
                     started_at,
-                    retry_item_id.as_deref(),
+                    retry_item_id.as_ref(),
                     local_failure(
                         "model_error",
                         "Bot exceeded maximum tool execution steps in a single turn.".to_owned(),
@@ -458,7 +475,7 @@ impl TurnEngine {
                         &bot_id,
                         &turn_id,
                         started_at,
-                        retry_item_id.as_deref(),
+                        retry_item_id.as_ref(),
                         local_failure("model_access", err.to_string()),
                     )
                     .await;
@@ -474,7 +491,7 @@ impl TurnEngine {
                             &bot_id,
                             &turn_id,
                             started_at,
-                            retry_item_id.as_deref(),
+                            retry_item_id.as_ref(),
                             local_failure("model_error", err.to_string()),
                         )
                         .await;
@@ -506,7 +523,7 @@ impl TurnEngine {
                         &bot_id,
                         &turn_id,
                         started_at,
-                        retry_item_id.as_deref(),
+                        retry_item_id.as_ref(),
                         local_failure("model_error", err.to_string()),
                     )
                     .await;
@@ -704,7 +721,7 @@ impl TurnEngine {
                         &bot_id,
                         &turn_id,
                         started_at,
-                        retry_item_id.as_deref(),
+                        retry_item_id.as_ref(),
                         failure,
                     )
                     .await;
@@ -725,7 +742,7 @@ impl TurnEngine {
                                     adapter, model_id, ..
                                 },
                                 Some(sid),
-                            ) if !sid.is_empty() => Some(FinishedCliSession {
+                            ) if !sid.as_str().is_empty() => Some(FinishedCliSession {
                                 adapter,
                                 model_id,
                                 cli_session_id: sid,
@@ -757,12 +774,7 @@ impl TurnEngine {
                     // Execute requested tool calls with capability gate + write-ahead idempotency!
                     for call in tool_calls {
                         match self
-                            .handle_tool_call(
-                                &bot_id,
-                                &turn_id,
-                                call,
-                                preapproved_call_id.as_deref(),
-                            )
+                            .handle_tool_call(&bot_id, &turn_id, call, preapproved_call_id.as_ref())
                             .await
                         {
                             Ok(ToolCallFlow::Continue) => {}
@@ -776,7 +788,7 @@ impl TurnEngine {
                                     &bot_id,
                                     &turn_id,
                                     started_at,
-                                    retry_item_id.as_deref(),
+                                    retry_item_id.as_ref(),
                                     &err,
                                 )
                                 .await;
@@ -793,10 +805,10 @@ impl TurnEngine {
     /// record or parks the turn on a Decision card.
     pub(super) async fn handle_tool_call(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         call: ModelToolCall,
-        preapproved_call_id: Option<&str>,
+        preapproved_call_id: Option<&ToolCallId>,
     ) -> Result<ToolCallFlow, ToolRunError> {
         let now_ms = self.core.now_ms();
         let store = &self.core.turn_store;
@@ -846,7 +858,7 @@ impl TurnEngine {
             tool_name: call.name.clone(),
             effect,
             args: call.arguments.clone(),
-            approved_for_call: preapproved_call_id == Some(call.id.as_str()),
+            approved_for_call: preapproved_call_id == Some(&call.id),
             expires_at: None,
         };
         let Ok((next, effects)) = machine_step(snapshot, event, UnixMs(now_ms)) else {

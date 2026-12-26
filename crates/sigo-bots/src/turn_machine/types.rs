@@ -6,6 +6,12 @@
 //! post-crash [`BotDurableState`] to the startup-recovery effects. The module performs no I/O,
 //! reads no clock, and uses no randomness or UUIDs, so simulations are fully deterministic.
 
+use sigo_types::id::{
+    BotId, CliSessionId, ConversationItemId, DecisionCardId, OperationId, TaskId, ToolCallId,
+    TurnId, TurnMessageId,
+};
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -147,44 +153,85 @@ pub struct ToolExecutionResultState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnState {
-    pub id: String,
-    pub bot_id: String,
-    pub operation_id: String,
+    #[serde(flatten)]
+    pub origin: Arc<TurnOrigin>,
+    #[serde(flatten)]
+    pub progress: TurnProgress,
+}
+
+/// Immutable input shared by the snapshot and effects that can insert a turn.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnOrigin {
+    pub operation_id: OperationId,
     pub kind: String,
+    pub started_at: i64,
+    pub prompt_text: Option<String>,
+}
+
+/// The columns that a lifecycle transition may update.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnProgress {
+    pub id: TurnId,
+    pub bot_id: BotId,
     pub status: TurnStatus,
     pub tainted: bool,
     pub taint_source: Option<String>,
-    pub started_at: i64,
     pub finished_at: Option<i64>,
     pub steering_count: u32,
-    pub parked_card_id: Option<String>,
-    pub parked_call_id: Option<String>,
-    pub prompt_text: Option<String>,
+    pub parked_card_id: Option<DecisionCardId>,
+    pub parked_call_id: Option<ToolCallId>,
     pub updated_at: i64,
+}
+
+impl TurnProgress {
+    pub(super) fn settle(&self, status: TurnStatus, now: i64) -> Self {
+        Self {
+            parked_card_id: None,
+            parked_call_id: None,
+            ..self.advance(status, now)
+        }
+    }
+
+    pub(super) fn advance(&self, status: TurnStatus, now: i64) -> Self {
+        Self {
+            id: self.id.clone(),
+            bot_id: self.bot_id.clone(),
+            status,
+            tainted: self.tainted,
+            taint_source: self.taint_source.clone(),
+            finished_at: status.is_terminal().then_some(now),
+            steering_count: self.steering_count,
+            parked_card_id: self.parked_card_id.clone(),
+            parked_call_id: self.parked_call_id.clone(),
+            updated_at: now,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCallState {
-    pub bot_id: String,
-    pub call_id: String,
-    pub turn_id: String,
+    pub bot_id: BotId,
+    pub call_id: ToolCallId,
+    pub turn_id: TurnId,
     pub tool_name: String,
     pub effect: ToolEffect,
     pub args_json: String,
     pub args_hash: String,
     pub status: ToolCallStatus,
     pub result: Option<ToolExecutionResultState>,
-    pub task_id: Option<String>,
+    pub task_id: Option<TaskId>,
     pub signal_key: Option<String>,
-    pub card_id: Option<String>,
+    pub card_id: Option<DecisionCardId>,
     pub tainted_at_call: bool,
     pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DecisionCardState {
-    pub id: String,
-    pub bot_id: String,
+    pub id: DecisionCardId,
+    pub bot_id: BotId,
     pub kind: String,
     pub intent_hash: String,
     pub status: CardStatus,
@@ -192,7 +239,7 @@ pub struct DecisionCardState {
     pub payload: Value,
     pub answer: Option<Value>,
     pub answered_by: Option<String>,
-    pub superseded_by: Option<String>,
+    pub superseded_by: Option<DecisionCardId>,
     pub stale_reason: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -202,7 +249,7 @@ pub struct DecisionCardState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompactionMirrorState {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub compaction_epoch: u32,
     pub summary: String,
     pub constraints: Vec<ConstraintLedgerEntry>,
@@ -213,10 +260,10 @@ pub struct CompactionMirrorState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CliCursorState {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub adapter: String,
     pub compaction_epoch: u32,
-    pub cli_session_id: String,
+    pub cli_session_id: CliSessionId,
     pub synced_message_count: u32,
     pub prefix_hash: String,
     pub updated_at: i64,
@@ -224,24 +271,24 @@ pub struct CliCursorState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConversationItemState {
-    pub id: String,
-    pub bot_id: String,
+    pub id: ConversationItemId,
+    pub bot_id: BotId,
     pub seq: u32,
     pub kind: String,
-    pub turn_id: Option<String>,
+    pub turn_id: Option<TurnId>,
     pub payload: Value,
     pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TurnMessageState {
-    pub id: String,
-    pub bot_id: String,
-    pub turn_id: String,
+    pub id: TurnMessageId,
+    pub bot_id: BotId,
+    pub turn_id: TurnId,
     pub seq: u32,
     pub role: String,
     pub tool_name: Option<String>,
-    pub tool_call_id: Option<String>,
+    pub tool_call_id: Option<ToolCallId>,
     pub content: String,
     pub tainted: bool,
     pub created_at: i64,
@@ -250,7 +297,7 @@ pub struct TurnMessageState {
 /// Complete durable state of one Bot as seen by the pure turn state machine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BotDurableState {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub bot_name: String,
     pub computer_name: String,
     pub bot_active: bool,
@@ -272,21 +319,21 @@ impl BotDurableState {
     pub fn has_pending_durable_work(&self) -> bool {
         self.turns
             .iter()
-            .any(|turn| turn.status.has_pending_durable_work())
+            .any(|turn| turn.progress.status.has_pending_durable_work())
     }
 
-    pub fn turn(&self, turn_id: &str) -> Option<&TurnState> {
-        self.turns.iter().find(|turn| turn.id == turn_id)
+    pub fn turn(&self, turn_id: &TurnId) -> Option<&TurnState> {
+        self.turns.iter().find(|turn| &turn.progress.id == turn_id)
     }
 
-    pub fn tool_call(&self, bot_id: &str, call_id: &str) -> Option<&ToolCallState> {
+    pub fn tool_call(&self, bot_id: &BotId, call_id: &ToolCallId) -> Option<&ToolCallState> {
         self.tool_calls
             .iter()
-            .find(|call| call.bot_id == bot_id && call.call_id == call_id)
+            .find(|call| &call.bot_id == bot_id && &call.call_id == call_id)
     }
 
-    pub fn card(&self, card_id: &str) -> Option<&DecisionCardState> {
-        self.cards.iter().find(|card| card.id == card_id)
+    pub fn card(&self, card_id: &DecisionCardId) -> Option<&DecisionCardState> {
+        self.cards.iter().find(|card| &card.id == card_id)
     }
 
     /// Whether the model context of the next step holds untrusted content.
@@ -304,11 +351,11 @@ impl BotDurableState {
             });
         checkpoint_tainted
             || self.turns.iter().any(|turn| {
-                turn.tainted
-                    && (!turn.status.is_terminal()
+                turn.progress.tainted
+                    && (!turn.progress.status.is_terminal()
                         || self.items.iter().any(|item| {
                             item.seq > checkpoint_seq
-                                && item.turn_id.as_deref() == Some(turn.id.as_str())
+                                && item.turn_id.as_ref() == Some(&turn.progress.id)
                         }))
             })
     }
@@ -319,28 +366,28 @@ impl BotDurableState {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TurnEvent {
     SendMessage {
-        turn_id: String,
-        operation_id: String,
+        turn_id: TurnId,
+        operation_id: OperationId,
         display_text: String,
         prompt_text: String,
         tainted: bool,
         taint_source: Option<String>,
     },
     SteerMessage {
-        turn_id: String,
-        operation_id: String,
+        turn_id: TurnId,
+        operation_id: OperationId,
         display_text: String,
         prompt_text: String,
         tainted: bool,
         taint_source: Option<String>,
     },
     ModelTextDelta {
-        turn_id: String,
+        turn_id: TurnId,
         text: String,
     },
     ToolCall {
-        turn_id: String,
-        call_id: String,
+        turn_id: TurnId,
+        call_id: ToolCallId,
         tool_name: String,
         effect: ToolEffect,
         args: Value,
@@ -348,42 +395,42 @@ pub enum TurnEvent {
         expires_at: Option<i64>,
     },
     ToolCallCommitted {
-        turn_id: String,
-        call_id: String,
+        turn_id: TurnId,
+        call_id: ToolCallId,
         tool_name: String,
         result: ToolExecutionResultState,
         tainted_output: bool,
     },
     AnswerDecision {
-        card_id: String,
+        card_id: DecisionCardId,
         expected_version: u32,
         answer: Value,
         answered_by: String,
     },
     AdvanceClock,
     CompactionRequired {
-        turn_id: String,
+        turn_id: TurnId,
     },
     CompactionCommit {
-        turn_id: Option<String>,
+        turn_id: Option<TurnId>,
         instructions: Option<String>,
         candidates: Vec<ConstraintCandidate>,
     },
     /// The user asked for an empty model context. The only event that ends context taint.
     StartCleanContext,
     ModelCompleted {
-        turn_id: String,
+        turn_id: TurnId,
         reply_text: String,
     },
     StopTurn {
-        turn_id: String,
+        turn_id: TurnId,
         partial_text: String,
     },
     ModelError {
-        turn_id: String,
+        turn_id: TurnId,
         failure_code: String,
         summary: String,
-        retry_item_id: Option<String>,
+        retry_item_id: Option<ConversationItemId>,
     },
 }
 
@@ -395,7 +442,7 @@ pub enum TurnEffect {
         turn: TurnState,
         item: ConversationItemState,
         turn_message: TurnMessageState,
-        steered_turn_id: Option<String>,
+        steered_turn_id: Option<TurnId>,
         steered_tainted: bool,
         steered_taint_source: Option<String>,
         steered_at: i64,
@@ -412,9 +459,9 @@ pub enum TurnEffect {
         tool_call: ToolCallState,
     },
     ExecuteTool {
-        bot_id: String,
-        turn_id: String,
-        call_id: String,
+        bot_id: BotId,
+        turn_id: TurnId,
+        call_id: ToolCallId,
         tool_name: String,
         effect: ToolEffect,
         args: Value,
@@ -424,7 +471,7 @@ pub enum TurnEffect {
     },
     CommitToolResult {
         tool_call: ToolCallState,
-        turn: TurnState,
+        taint_source: Option<String>,
         message: TurnMessageState,
         tainted_result: bool,
         now: i64,
@@ -434,30 +481,30 @@ pub enum TurnEffect {
         message: TurnMessageState,
     },
     ReplayToolResult {
-        bot_id: String,
-        call_id: String,
+        bot_id: BotId,
+        call_id: ToolCallId,
         tool_name: String,
         result: ToolExecutionResultState,
     },
     AnswerDecisionCard {
         card: DecisionCardState,
-        parked_turn: Option<TurnState>,
+        parked_turn: Option<TurnProgress>,
         reject_tool_call: Option<ToolCallState>,
         tool_message: Option<TurnMessageState>,
         now: i64,
     },
     ExpireDecisionCard {
         card: DecisionCardState,
-        parked_turn: Option<TurnState>,
+        parked_turn: Option<TurnProgress>,
         expired_tool_call: Option<ToolCallState>,
         now: i64,
     },
     SetTurnStatus {
-        turn: TurnState,
+        turn: TurnProgress,
     },
     CommitCompactionCheckpoint {
         record: CompactionMirrorState,
-        active_turn: Option<TurnState>,
+        active_turn: Option<TurnProgress>,
         delete_cursors_before_epoch: u32,
         now: i64,
     },
@@ -466,26 +513,26 @@ pub enum TurnEffect {
         record: CompactionMirrorState,
     },
     SettleTurnDone {
-        turn: TurnState,
+        turn: TurnProgress,
         items: Vec<ConversationItemState>,
         expired_cards: Vec<DecisionCardState>,
         now: i64,
     },
     SettleTurnAborted {
-        turn: TurnState,
+        turn: TurnProgress,
         items: Vec<ConversationItemState>,
         superseded_cards: Vec<DecisionCardState>,
         now: i64,
     },
     SettleTurnFailed {
-        turn: TurnState,
+        turn: TurnProgress,
         items: Vec<ConversationItemState>,
         error_card: Option<DecisionCardState>,
         card_created: bool,
         now: i64,
     },
     InterruptTurn {
-        turn: TurnState,
+        turn: TurnProgress,
         uncertain_tool_calls: Vec<ToolCallState>,
         error_card: Option<DecisionCardState>,
         card_created: bool,
@@ -493,7 +540,7 @@ pub enum TurnEffect {
         now: i64,
     },
     RecomputeNeedsYou {
-        bot_id: String,
+        bot_id: BotId,
         now: i64,
     },
 }
@@ -502,44 +549,50 @@ pub enum TurnEffect {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TurnError {
     #[error("Turn {turn_id} not found.")]
-    TurnNotFound { turn_id: String },
+    TurnNotFound { turn_id: TurnId },
     #[error("Bot {bot_id} is not active.")]
-    BotNotActive { bot_id: String },
+    BotNotActive { bot_id: BotId },
     #[error("Turn {turn_id} is terminal ({status:?}) and rejects further transitions.")]
-    TerminalTurn { turn_id: String, status: TurnStatus },
+    TerminalTurn { turn_id: TurnId, status: TurnStatus },
     #[error("Turn {turn_id} cannot handle {event} while {from:?}.")]
     InvalidTransition {
-        turn_id: String,
+        turn_id: TurnId,
         from: TurnStatus,
         event: &'static str,
     },
     #[error("No active turn on Bot {bot_id} to steer.")]
-    NoActiveTurn { bot_id: String },
+    NoActiveTurn { bot_id: BotId },
     #[error("Decision card {card_id} not found.")]
-    DecisionNotFound { card_id: String },
+    DecisionNotFound { card_id: DecisionCardId },
     #[error("Decision card {card_id} is already {status:?}.")]
-    DecisionAlreadySettled { card_id: String, status: CardStatus },
+    DecisionAlreadySettled {
+        card_id: DecisionCardId,
+        status: CardStatus,
+    },
     #[error("Decision card {card_id} version conflict: expected {expected}, actual {actual}.")]
     StaleDecisionVersion {
-        card_id: String,
+        card_id: DecisionCardId,
         expected: u32,
         actual: u32,
     },
     #[error("Decision card {card_id} has expired.")]
-    DecisionExpired { card_id: String },
+    DecisionExpired { card_id: DecisionCardId },
     #[error("Invalid answer for Decision card {card_id}: {detail}")]
-    InvalidDecisionAnswer { card_id: String, detail: String },
+    InvalidDecisionAnswer {
+        card_id: DecisionCardId,
+        detail: String,
+    },
     #[error("Tool call {call_id} cannot commit from status {status:?}.")]
     ToolCallNotInFlight {
-        call_id: String,
+        call_id: ToolCallId,
         status: ToolCallStatus,
     },
     #[error("Tool call {call_id} approval is not bound to these arguments.")]
-    ApprovalMismatch { call_id: String },
+    ApprovalMismatch { call_id: ToolCallId },
     #[error("{}", ApprovalTextTooLong)]
     ApprovalTextTooLong,
     #[error("Turn {turn_id} already has an in-flight tool call awaiting commit.")]
-    ToolCallInFlight { turn_id: String },
+    ToolCallInFlight { turn_id: TurnId },
     #[error("Turn {turn_id} has not ended, so its context cannot be replaced.")]
-    TurnNotSettled { turn_id: String },
+    TurnNotSettled { turn_id: TurnId },
 }

@@ -1,5 +1,6 @@
 //! Untrusted content nonce fencing, canonical hashing, and pre-execution CapabilityGate
 //! matching `docs/bot-durable-turn-state-machine.md`.
+use sigo_types::id::{BotId, GuardrailRuleId, ToolCallId, TurnId};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -207,7 +208,7 @@ pub(crate) fn compute_intent_hash(value: &Value) -> String {
 }
 
 /// Computes deterministic hash binding `(bot_id, tool_name, canonical_args)`.
-pub(crate) fn compute_tool_args_hash(bot_id: &str, tool_name: &str, args: &Value) -> String {
+pub(crate) fn compute_tool_args_hash(bot_id: &BotId, tool_name: &str, args: &Value) -> String {
     compute_intent_hash(&serde_json::json!({
         "botId": bot_id,
         "tool": tool_name,
@@ -226,9 +227,9 @@ pub(crate) fn task_command(args: &Value) -> Option<&str> {
 /// Input evaluated by `evaluate_capability_gate`.
 #[derive(Debug, Clone)]
 pub(crate) struct CapabilityGateRequest<'a> {
-    pub bot_id: &'a str,
-    pub turn_id: &'a str,
-    pub call_id: &'a str,
+    pub bot_id: &'a BotId,
+    pub turn_id: &'a TurnId,
+    pub call_id: &'a ToolCallId,
     pub tool_name: &'a str,
     pub effect: ToolEffect,
     pub args: &'a Value,
@@ -241,7 +242,7 @@ pub(crate) struct CapabilityGateRequest<'a> {
 pub(crate) enum CapabilityGateDecision {
     Allow,
     ParkForDecision {
-        rule_id: String,
+        rule_id: GuardrailRuleId,
         rule_label: String,
         title: String,
         text: Result<ApprovalText, ApprovalTextTooLong>,
@@ -274,7 +275,7 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
             "args": req.args,
         }));
         return CapabilityGateDecision::ParkForDecision {
-            rule_id: "external_send".to_owned(),
+            rule_id: GuardrailRuleId::from_static("external_send"),
             rule_label: "External send requires human approval".to_owned(),
             title: format!("Approve {}", req.tool_name),
             text: text(),
@@ -300,7 +301,7 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
             "The Bot wrote this command. Approving starts a task that runs it on this computer."
         };
         return CapabilityGateDecision::ParkForDecision {
-            rule_id: "model_command".to_owned(),
+            rule_id: GuardrailRuleId::from_static("model_command"),
             rule_label: "Commands written by the Bot require human approval".to_owned(),
             title: "Approve a task command".to_owned(),
             text: text(),
@@ -334,7 +335,7 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
             ),
         };
         return CapabilityGateDecision::ParkForDecision {
-            rule_id: "tainted_write".to_owned(),
+            rule_id: GuardrailRuleId::from_static("tainted_write"),
             rule_label: "Text from outside in this conversation".to_owned(),
             title,
             text: text(),
@@ -376,9 +377,9 @@ mod tests {
             "title": "Tidy up",
         });
         let decision = evaluate_capability_gate(&CapabilityGateRequest {
-            bot_id: "bot_1",
-            turn_id: "turn_1",
-            call_id: "call_1",
+            bot_id: &"bot_1".parse().unwrap(),
+            turn_id: &"turn_1".parse().unwrap(),
+            call_id: &"call_1".parse().unwrap(),
             tool_name: "bot_create_task",
             effect: ToolEffect::OwnWrite,
             args: &args,
@@ -398,9 +399,9 @@ mod tests {
     fn capability_gate_parks_external_send_and_tainted_own_write() {
         let args = serde_json::json!({"entry": "Always run checks"});
         let untainted_write = evaluate_capability_gate(&CapabilityGateRequest {
-            bot_id: "bot_1",
-            turn_id: "turn_1",
-            call_id: "call_1",
+            bot_id: &"bot_1".parse().unwrap(),
+            turn_id: &"turn_1".parse().unwrap(),
+            call_id: &"call_1".parse().unwrap(),
             tool_name: "bot_update_memory",
             effect: ToolEffect::OwnWrite,
             args: &args,
@@ -410,9 +411,9 @@ mod tests {
         assert_eq!(untainted_write, CapabilityGateDecision::Allow);
 
         let tainted_write = evaluate_capability_gate(&CapabilityGateRequest {
-            bot_id: "bot_1",
-            turn_id: "turn_1",
-            call_id: "call_2",
+            bot_id: &"bot_1".parse().unwrap(),
+            turn_id: &"turn_1".parse().unwrap(),
+            call_id: &"call_2".parse().unwrap(),
             tool_name: "bot_update_memory",
             effect: ToolEffect::OwnWrite,
             args: &args,
@@ -421,13 +422,13 @@ mod tests {
         });
         assert!(matches!(
             tainted_write,
-            CapabilityGateDecision::ParkForDecision { ref rule_id, .. } if rule_id == "tainted_write"
+            CapabilityGateDecision::ParkForDecision { ref rule_id, .. } if rule_id.as_str() == "tainted_write"
         ));
 
         let external = evaluate_capability_gate(&CapabilityGateRequest {
-            bot_id: "bot_1",
-            turn_id: "turn_1",
-            call_id: "call_3",
+            bot_id: &"bot_1".parse().unwrap(),
+            turn_id: &"turn_1".parse().unwrap(),
+            call_id: &"call_3".parse().unwrap(),
             tool_name: "bot_external_send",
             effect: ToolEffect::ExternalSend,
             args: &args,
@@ -436,13 +437,13 @@ mod tests {
         });
         assert!(matches!(
             external,
-            CapabilityGateDecision::ParkForDecision { ref rule_id, .. } if rule_id == "external_send"
+            CapabilityGateDecision::ParkForDecision { ref rule_id, .. } if rule_id.as_str() == "external_send"
         ));
 
         let approved_external = evaluate_capability_gate(&CapabilityGateRequest {
-            bot_id: "bot_1",
-            turn_id: "turn_1",
-            call_id: "call_3",
+            bot_id: &"bot_1".parse().unwrap(),
+            turn_id: &"turn_1".parse().unwrap(),
+            call_id: &"call_3".parse().unwrap(),
             tool_name: "bot_external_send",
             effect: ToolEffect::ExternalSend,
             args: &args,

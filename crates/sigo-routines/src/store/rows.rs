@@ -4,6 +4,7 @@ use super::{
     RoutineVault, Row, ScheduleTrigger, Serialize, StoreError, TriggerOneof, UpsertWebhookEndpoint,
     WebhookEndpointRecord, WebhookTrigger, create_uninitialized_condition_state, params,
 };
+use sigo_types::id::{BotId, ConnectionId, EnvironmentId, RoutineId, WebhookRouteId};
 
 /// JSON-serialized trigger representation stored in `routine_routines.trigger_json` (compatible with TS).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,7 +32,7 @@ pub(super) enum StoredTrigger {
     },
     #[serde(rename = "webhook", rename_all = "camelCase")]
     Webhook {
-        route_id: String,
+        route_id: WebhookRouteId,
         masked_url: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hmac_header: Option<String>,
@@ -48,7 +49,7 @@ pub(super) enum StoredConditionSource {
     Repository { repo_path: String, metric: String },
     #[serde(rename = "connector", rename_all = "camelCase")]
     Connector {
-        connection_id: String,
+        connection_id: ConnectionId,
         tool_name: String,
         #[serde(default)]
         args: serde_json::Value,
@@ -84,7 +85,9 @@ pub(super) fn encode_trigger_json(trigger: &RoutineTrigger) -> Result<String, St
                     serde_json::from_str(&src.args_json).unwrap_or_else(|_| serde_json::json!({}))
                 };
                 StoredConditionSource::Connector {
-                    connection_id: src.connection_id.clone(),
+                    connection_id: src.connection_id.parse().map_err(|err| {
+                        StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, err))
+                    })?,
                     tool_name: src.tool_name.clone(),
                     args,
                     metric: src.metric.clone(),
@@ -104,7 +107,10 @@ pub(super) fn encode_trigger_json(trigger: &RoutineTrigger) -> Result<String, St
             }
         }
         Some(TriggerOneof::Webhook(w)) => StoredTrigger::Webhook {
-            route_id: w.route_id.clone(),
+            route_id: w
+                .route_id
+                .parse()
+                .map_err(|err| StoreError::Io(std::io::Error::other(err)))?,
             masked_url: w.masked_url.clone(),
             hmac_header: (!w.hmac_header.is_empty()).then(|| w.hmac_header.clone()),
             hmac_algorithm: if w.hmac_algorithm.is_empty() {
@@ -164,7 +170,7 @@ pub(super) fn decode_trigger_json(raw: &str) -> Result<RoutineTrigger, rusqlite:
                     source_kind: "connector".to_owned(),
                     repo_path: String::new(),
                     metric,
-                    connection_id,
+                    connection_id: connection_id.into_inner(),
                     tool_name,
                     args_json: serde_json::to_string(&args).unwrap_or_else(|_| "{}".to_owned()),
                 },
@@ -187,7 +193,7 @@ pub(super) fn decode_trigger_json(raw: &str) -> Result<RoutineTrigger, rusqlite:
             has_hmac_secret,
             relay_registered,
         } => TriggerOneof::Webhook(WebhookTrigger {
-            route_id,
+            route_id: route_id.into_inner(),
             masked_url,
             hmac_header: hmac_header.unwrap_or_default(),
             hmac_algorithm,
@@ -208,7 +214,7 @@ pub(super) fn upsert_webhook_tx(
 ) -> Result<(), StoreError> {
     conn.execute(
         "DELETE FROM routine_webhook_endpoints WHERE routine_id = ?1",
-        params![wh.routine_id],
+        params![wh.routine_id.as_str()],
     )?;
     conn.execute(
         "INSERT INTO routine_webhook_endpoints (
@@ -217,10 +223,10 @@ pub(super) fn upsert_webhook_tx(
             hmac_algorithm, relay_registered, created_at, updated_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
         params![
-            wh.route_id,
-            wh.routine_id,
-            wh.bot_id,
-            wh.environment_id,
+            wh.route_id.as_str(),
+            wh.routine_id.as_str(),
+            wh.bot_id.as_str(),
+            wh.environment_id.as_str(),
             wh.token_hash,
             wh.url_origin,
             wh.ingress_public_key,
@@ -237,7 +243,7 @@ pub(super) fn upsert_webhook_tx(
 
 pub(super) fn invalidate_proposals_tx(
     conn: &Connection,
-    routine_id: &str,
+    routine_id: &RoutineId,
     now_ms: i64,
 ) -> Result<(), StoreError> {
     conn.execute(
@@ -246,14 +252,14 @@ pub(super) fn invalidate_proposals_tx(
              stale_reason = 'Stale request · already changed in Bot settings',
              settled_at = ?1
          WHERE target_routine_id = ?2 AND status = 'pending'",
-        params![now_ms, routine_id],
+        params![now_ms, routine_id.as_str()],
     )?;
     Ok(())
 }
 
 pub(super) fn query_routine_by_id(
     conn: &Connection,
-    routine_id: &str,
+    routine_id: &RoutineId,
 ) -> Result<Option<RoutineSummary>, StoreError> {
     let mut routine = conn
         .query_row(
@@ -262,7 +268,7 @@ pub(super) fn query_routine_by_id(
                     last_fired_at, next_run_at, version, created_at, updated_at
              FROM routine_routines
              WHERE id = ?1",
-            params![routine_id],
+            params![routine_id.as_str()],
             map_routine_row,
         )
         .optional()?;
@@ -280,8 +286,14 @@ pub(super) fn attach_condition_state_if_needed(
         routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
         Some(TriggerOneof::Condition(_))
     ) {
-        let state = query_condition_state(conn, &routine.id)?
-            .unwrap_or_else(create_uninitialized_condition_state);
+        let state = query_condition_state(
+            conn,
+            &routine
+                .id
+                .parse()
+                .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?,
+        )?
+        .unwrap_or_else(create_uninitialized_condition_state);
         routine.condition_state = Some(state);
     }
     Ok(())
@@ -289,7 +301,7 @@ pub(super) fn attach_condition_state_if_needed(
 
 pub(super) fn query_condition_state(
     conn: &Connection,
-    routine_id: &str,
+    routine_id: &RoutineId,
 ) -> Result<Option<ConditionStateSnapshot>, StoreError> {
     let state = conn
         .query_row(
@@ -297,7 +309,7 @@ pub(super) fn query_condition_state(
                     last_checked_at, triggered_at, rearmed_at, consecutive_errors, last_error
              FROM routine_condition_states
              WHERE routine_id = ?1",
-            params![routine_id],
+            params![routine_id.as_str()],
             map_condition_state_row,
         )
         .optional()?;
@@ -305,10 +317,10 @@ pub(super) fn query_condition_state(
 }
 
 pub(super) struct RawWebhookRow {
-    route_id: String,
-    routine_id: String,
-    bot_id: String,
-    environment_id: String,
+    route_id: WebhookRouteId,
+    routine_id: RoutineId,
+    bot_id: BotId,
+    environment_id: EnvironmentId,
     token_hash: String,
     url_origin: String,
     ingress_public_key: String,
@@ -321,10 +333,10 @@ pub(super) struct RawWebhookRow {
 
 pub(super) fn map_raw_webhook_row(row: &Row<'_>) -> rusqlite::Result<RawWebhookRow> {
     Ok(RawWebhookRow {
-        route_id: row.get(0)?,
-        routine_id: row.get(1)?,
-        bot_id: row.get(2)?,
-        environment_id: row.get(3)?,
+        route_id: sigo_store::row_id(row, 0)?,
+        routine_id: sigo_store::row_id(row, 1)?,
+        bot_id: sigo_store::row_id(row, 2)?,
+        environment_id: sigo_store::row_id(row, 3)?,
         token_hash: row.get(4)?,
         url_origin: row.get(5)?,
         ingress_public_key: row.get(6)?,
@@ -443,8 +455,8 @@ pub(super) fn map_condition_state_row(row: &Row<'_>) -> rusqlite::Result<Conditi
 
 pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliveryRecord> {
     Ok(InboundDeliveryRecord {
-        delivery_id: row.get(0)?,
-        routine_id: row.get(1)?,
+        delivery_id: sigo_store::row_id(row, 0)?,
+        routine_id: sigo_store::row_id(row, 1)?,
         received_at: row.get(2)?,
         coalesced_count: row.get(3)?,
         payload_summary: row.get(4)?,
@@ -452,7 +464,7 @@ pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliver
 }
 
 pub(super) fn map_output_row(row: &Row<'_>) -> rusqlite::Result<RoutineOutputRecord> {
-    let turn_id: Option<String> = row.get(3)?;
+    let turn_id = sigo_store::row_optional_id::<sigo_types::id::TurnId>(row, 3)?;
     let tainted: i32 = row.get(8)?;
     let push_suppressed_reason: Option<String> = row.get(9)?;
     Ok(RoutineOutputRecord {
@@ -460,7 +472,9 @@ pub(super) fn map_output_row(row: &Row<'_>) -> rusqlite::Result<RoutineOutputRec
         routine_id: row.get(1)?,
         bot_id: row.get(2)?,
         has_turn_id: turn_id.is_some(),
-        turn_id: turn_id.unwrap_or_default(),
+        turn_id: turn_id
+            .map(sigo_types::id::TurnId::into_inner)
+            .unwrap_or_default(),
         trigger_kind: row.get(4)?,
         trigger_summary: row.get(5)?,
         output_text: row.get(6)?,

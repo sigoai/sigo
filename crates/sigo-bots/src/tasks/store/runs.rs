@@ -3,6 +3,7 @@ use super::{
     StoreError, TaskPatch, TaskStore, map_run_row, params, query_bot_by_id, query_run_by_id,
     update_task_tx,
 };
+use sigo_types::id::{BotId, CoreId, RunId, SpaceId, TaskId};
 use sigo_types::patch::Patch;
 
 impl TaskStore {
@@ -22,13 +23,13 @@ impl TaskStore {
                     started_at, finished_at, exit_summary, last_prompt_key
                  ) VALUES (?1, ?2, ?3, ?4, 'running', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, NULL, NULL)",
                 params![
-                    run_input.id,
-                    run_input.task_id,
-                    run_input.bot_id,
+                    run_input.id.as_str(),
+                    run_input.task_id.as_str(),
+                    run_input.bot_id.as_str(),
                     run_input.attempt,
-                    run_input.core_id,
+                    run_input.core_id.as_str(),
                     run_input.terminal_address,
-                    run_input.space_id,
+                    run_input.space_id.as_ref().map(SpaceId::as_str),
                     run_input.worktree_path,
                     run_input.repo_root,
                     run_input.branch,
@@ -55,14 +56,14 @@ impl TaskStore {
         }).await
     }
 
-    pub async fn get_run(&self, run_id: &str) -> Result<Option<BotRunRow>, StoreError> {
+    pub async fn get_run(&self, run_id: &RunId) -> Result<Option<BotRunRow>, StoreError> {
         let run_id = run_id.to_owned();
         self.sqlite
             .read_async(move |conn| query_run_by_id(conn, &run_id))
             .await
     }
 
-    pub async fn list_runs_for_task(&self, task_id: &str) -> Result<Vec<BotRunRow>, StoreError> {
+    pub async fn list_runs_for_task(&self, task_id: &TaskId) -> Result<Vec<BotRunRow>, StoreError> {
         let task_id = task_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
@@ -74,7 +75,7 @@ impl TaskStore {
                  WHERE task_id = ?1
                  ORDER BY attempt ASC",
                 )?;
-                let rows = stmt.query_map(params![task_id], map_run_row)?;
+                let rows = stmt.query_map(params![task_id.as_str()], map_run_row)?;
                 rows.collect::<Result<Vec<_>, _>>()
                     .map_err(StoreError::from)
             })
@@ -101,7 +102,7 @@ impl TaskStore {
 
     pub async fn list_active_runs_for_bot(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<BotRunRow>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
@@ -114,7 +115,7 @@ impl TaskStore {
                  WHERE bot_id = ?1 AND status IN ('running', 'blocked')
                  ORDER BY started_at ASC",
                 )?;
-                let rows = stmt.query_map(params![bot_id], map_run_row)?;
+                let rows = stmt.query_map(params![bot_id.as_str()], map_run_row)?;
                 rows.collect::<Result<Vec<_>, _>>()
                     .map_err(StoreError::from)
             })
@@ -123,7 +124,7 @@ impl TaskStore {
 
     pub async fn find_run_by_terminal(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         terminal_address: &str,
     ) -> Result<Option<BotRunRow>, StoreError> {
         let core_id = core_id.to_owned();
@@ -138,7 +139,7 @@ impl TaskStore {
                  WHERE core_id = ?1 AND terminal_address = ?2
                  ORDER BY started_at DESC
                  LIMIT 1",
-                    params![core_id, terminal_address],
+                    params![core_id.as_str(), terminal_address],
                     map_run_row,
                 )
                 .optional()
@@ -149,7 +150,7 @@ impl TaskStore {
 
     pub async fn update_run(
         &self,
-        run_id: &str,
+        run_id: &RunId,
         patch: RunPatch,
     ) -> Result<Option<BotRunRow>, StoreError> {
         let run_id = run_id.to_owned();
@@ -158,25 +159,25 @@ impl TaskStore {
                 if let Some(ref status) = patch.status {
                     conn.execute(
                         "UPDATE bot_runs SET status = ?1 WHERE id = ?2",
-                        params![status, run_id],
+                        params![status, run_id.as_str()],
                     )?;
                 }
                 if let Patch::Set(finished_at) = patch.finished_at {
                     conn.execute(
                         "UPDATE bot_runs SET finished_at = ?1 WHERE id = ?2",
-                        params![finished_at, run_id],
+                        params![finished_at, run_id.as_str()],
                     )?;
                 }
                 if let Patch::Set(ref summary) = patch.exit_summary {
                     conn.execute(
                         "UPDATE bot_runs SET exit_summary = ?1 WHERE id = ?2",
-                        params![summary, run_id],
+                        params![summary, run_id.as_str()],
                     )?;
                 }
                 if let Patch::Set(ref prompt_key) = patch.last_prompt_key {
                     conn.execute(
                         "UPDATE bot_runs SET last_prompt_key = ?1 WHERE id = ?2",
-                        params![prompt_key, run_id],
+                        params![prompt_key, run_id.as_str()],
                     )?;
                 }
                 query_run_by_id(conn, &run_id)
@@ -187,7 +188,7 @@ impl TaskStore {
     /// Atomically marks a run succeeded and transitions its task to unread `done`.
     pub async fn mark_run_and_task_succeeded(
         &self,
-        run_id: &str,
+        run_id: &RunId,
         summary: Option<&str>,
         now_ms: i64,
     ) -> Result<Option<(BotTask, BotSummary)>, StoreError> {
@@ -204,7 +205,7 @@ impl TaskStore {
             }
             tx.execute(
                 "UPDATE bot_runs SET status = 'succeeded', finished_at = ?1, exit_summary = COALESCE(?2, exit_summary) WHERE id = ?3",
-                params![now_ms, summary, run_id],
+                params![now_ms, summary, run_id.as_str()],
             )?;
             let patch = TaskPatch {
                 status: Some("done".to_owned()),

@@ -1,4 +1,5 @@
 //! Snapshot key rotation and migration bundles, observed at the Service and at the destination.
+use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -56,12 +57,12 @@ struct SignedWebhookRoutine;
 impl RoutinesPort for SignedWebhookRoutine {
     fn list_routines_for_bot<'a>(
         &'a self,
-        bot_id: &'a str,
+        bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>> {
         Box::pin(async move {
             Ok(vec![RoutineSummary {
                 id: "rtn_deploy".to_owned(),
-                bot_id: bot_id.to_owned(),
+                bot_id: bot_id.to_string(),
                 name: "Deploy Hook".to_owned(),
                 instructions: "Check the deploy.".to_owned(),
                 trigger: Some(RoutineTrigger {
@@ -83,21 +84,21 @@ impl RoutinesPort for SignedWebhookRoutine {
 
     fn is_bot_routine_muted<'a>(
         &'a self,
-        _bot_id: &'a str,
+        _bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<bool, DomainError>> {
         Box::pin(async move { Ok(false) })
     }
 
     fn webhook_endpoint_for_routine<'a>(
         &'a self,
-        routine_id: &'a str,
+        routine_id: &'a RoutineId,
     ) -> BoxFuture<'a, Result<Option<WebhookEndpointRecord>, DomainError>> {
         Box::pin(async move {
             Ok(Some(WebhookEndpointRecord {
-                route_id: "route-1".to_owned(),
-                routine_id: routine_id.to_owned(),
-                bot_id: "bot".to_owned(),
-                environment_id: "env".to_owned(),
+                route_id: "route-1".parse().unwrap(),
+                routine_id: routine_id.clone(),
+                bot_id: "bot".parse().unwrap(),
+                environment_id: "env".parse().unwrap(),
                 token_hash: "hash".to_owned(),
                 url_origin: "https://hooks.example.test".to_owned(),
                 ingress_public_key: "public".to_owned(),
@@ -112,21 +113,21 @@ impl RoutinesPort for SignedWebhookRoutine {
 
     fn apply_proposal_by_card_id<'a>(
         &'a self,
-        _card_id: &'a str,
+        _card_id: &'a DecisionCardId,
     ) -> BoxFuture<'a, Result<(), AutomationError>> {
         unreachable!("no proposal is made")
     }
 
-    fn reject_proposal_by_card_id<'a>(&'a self, _card_id: &'a str) -> BoxFuture<'a, ()> {
+    fn reject_proposal_by_card_id<'a>(&'a self, _card_id: &'a DecisionCardId) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
     }
 
     fn propose_create_from_tool<'a>(
         &'a self,
-        _bot_id: &'a str,
+        _bot_id: &'a BotId,
         _args: &'a Value,
         _open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>> {
         Box::pin(async move { unreachable!("no proposal is made") })
     }
 
@@ -134,7 +135,7 @@ impl RoutinesPort for SignedWebhookRoutine {
         &'a self,
         _args: &'a Value,
         _open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>> {
         Box::pin(async move { unreachable!("no proposal is made") })
     }
 
@@ -142,17 +143,17 @@ impl RoutinesPort for SignedWebhookRoutine {
         &'a self,
         _args: &'a Value,
         _open_card: &'a ProposalCardOpener<'_>,
-    ) -> BoxFuture<'a, Result<(String, Option<String>), AutomationError>> {
+    ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>> {
         Box::pin(async move { unreachable!("no proposal is made") })
     }
 
     fn import_migration_routines_tx(
         &self,
         _tx: &Connection,
-        _env_id: &str,
-        _bot_id: &str,
+        _env_id: &EnvironmentId,
+        _bot_id: &BotId,
         _bundle: &BotRoutinesMigrationBundle,
-        _prepared_keys: &HashMap<String, PreparedWebhookKeys>,
+        _prepared_keys: &HashMap<RoutineId, PreparedWebhookKeys>,
         _timestamp: i64,
     ) -> Result<Vec<RepointedWebhookRoute>, StoreError> {
         Ok(Vec::new())
@@ -169,12 +170,12 @@ struct Computer {
 }
 
 impl Computer {
-    async fn new(environment_id: &str) -> Self {
+    async fn new(environment_id: &EnvironmentId) -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-snapshots-{}", uuid::Uuid::new_v4()));
         let store = BotsStore::open_in_state_dir(&dir).unwrap();
         let config = Config::new(
             &dir,
-            environment_id,
+            environment_id.clone(),
             Some("Studio Mac".to_owned()),
             store,
             Arc::new(NoActivity),
@@ -187,7 +188,7 @@ impl Computer {
         Self { dir, bots }
     }
 
-    async fn create_bot(&self) -> String {
+    async fn create_bot(&self) -> BotId {
         self.bots
             .create_bot(CreateBotRequest {
                 name: "Iris".to_owned(),
@@ -203,9 +204,11 @@ impl Computer {
             .bot
             .unwrap()
             .id
+            .parse()
+            .unwrap()
     }
 
-    async fn taint_context(&self, bot_id: &str) {
+    async fn taint_context(&self, bot_id: &BotId) {
         let bot_id = bot_id.to_owned();
         self.bots
             .core
@@ -216,7 +219,7 @@ impl Computer {
                     "INSERT INTO bot_compaction_mirror (bot_id, compaction_epoch, summary,
                         constraints_json, compacted_through_seq, tainted, updated_at)
                      VALUES (?1, 1, 'Read a web page', '[]', 1, 1, 1)",
-                    params![bot_id],
+                    params![bot_id.as_str()],
                 )?;
                 Ok(())
             })
@@ -225,13 +228,13 @@ impl Computer {
     }
 
     /// The user writes `text` and the Bot answers `reply`. `tainted` as if it read text from outside.
-    async fn talk(&self, bot_id: &str, turn_id: &str, text: &str, reply: &str, tainted: bool) {
+    async fn talk(&self, bot_id: &BotId, turn_id: &TurnId, text: &str, reply: &str, tainted: bool) {
         let turns = &self.bots.core.turn_store;
         turns
             .insert_user_turn_and_message(InsertUserTurnInput {
-                bot_id: bot_id.to_owned(),
+                bot_id: bot_id.clone(),
                 turn_id: turn_id.to_owned(),
-                operation_id: format!("op_{turn_id}"),
+                operation_id: format!("op_{turn_id}").parse().unwrap(),
                 display_text: text.to_owned(),
                 prompt_text: text.to_owned(),
                 steered_turn_id: None,
@@ -252,12 +255,13 @@ impl Computer {
     }
 
     /// Everything the model gets with the next message `text`.
-    async fn next_prompt(&self, bot_id: &str, text: &str) -> String {
-        self.talk(bot_id, "turn_next", text, "Ok.", false).await;
+    async fn next_prompt(&self, bot_id: &BotId, text: &str) -> String {
+        self.talk(bot_id, &"turn_next".parse().unwrap(), text, "Ok.", false)
+            .await;
         let (system, messages, _) = self
             .bots
             .turns
-            .build_turn_prompt(bot_id, "turn_next")
+            .build_turn_prompt(bot_id, &"turn_next".parse().unwrap())
             .await
             .unwrap();
         let texts: Vec<&str> = messages
@@ -267,7 +271,7 @@ impl Computer {
         format!("{system}\n{}", texts.join("\n"))
     }
 
-    async fn bundle(&self, bot_id: &str) -> Value {
+    async fn bundle(&self, bot_id: &BotId) -> Value {
         let bundle = build_migration_bundle(&self.bots, bot_id, 1)
             .await
             .unwrap()
@@ -276,16 +280,21 @@ impl Computer {
     }
 
     /// Imports `bundle` as it arrives from `source`.
-    async fn import(&self, bundle: &Value, bot_id: &str) -> Result<(), String> {
+    async fn import(&self, bundle: &Value, bot_id: &BotId) -> Result<(), String> {
         let key = generate_snapshot_key().unwrap();
-        let aad = bot_migration_bundle_aad("mig", "env-source", &self.bots.environment_id, bot_id);
+        let aad = bot_migration_bundle_aad(
+            &"mig".parse().unwrap(),
+            &"env-source".parse().unwrap(),
+            &self.bots.environment_id,
+            bot_id,
+        );
         let secret = key.key_base64_url.expose_secret();
         let ciphertext = encrypt_e2e_json(secret, &aad, bundle).unwrap();
         import_bot_migration(
             &self.bots,
             ImportMigrationRequest {
                 migration_id: "mig".to_owned(),
-                bot_id: bot_id.to_owned(),
+                bot_id: bot_id.to_string(),
                 source_environment_id: "env-source".to_owned(),
                 target_runtime: "local".to_owned(),
                 content_hash: sha256_hex_str(&ciphertext),
@@ -372,7 +381,7 @@ impl Service {
     }
 }
 
-async fn link(state_dir: &Path, origin: &str) -> String {
+async fn link(state_dir: &Path, origin: &str) -> EnvironmentId {
     let store = EnvironmentStore::new(state_dir);
     let environment_id = store.load_or_create_environment_id().await.unwrap();
     store
@@ -383,7 +392,7 @@ async fn link(state_dir: &Path, origin: &str) -> String {
         .save_account_link(origin, "account", None)
         .await
         .unwrap();
-    environment_id
+    environment_id.parse().unwrap()
 }
 
 async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshotPublisher {
@@ -403,7 +412,7 @@ async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSn
 
 #[tokio::test]
 async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
-    let computer = Computer::new("env-source").await;
+    let computer = Computer::new(&"env-source".parse().unwrap()).await;
     let service = Service::default();
     let env = link(&computer.dir, &service.start().await).await;
     let bot = computer.create_bot().await;
@@ -425,7 +434,7 @@ async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
     let key = publisher.key();
     assert_ne!(key.key_id, revoked.key_id);
     let presence = service.upload(&presence_path);
-    assert_eq!(presence["keyId"], key.key_id);
+    assert_eq!(presence["keyId"], key.key_id.as_str());
     assert_ne!(
         presence["readTokenHash"],
         sha256_hex_str(revoked_token.expose_secret())
@@ -448,7 +457,10 @@ async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
     assert!(uploads.keys().any(|path| path.contains("/pages/")));
     for (path, upload) in uploads {
         if let Some(page) = path.strip_prefix(&format!("{read_path}/pages/")) {
-            sealed.push((bot_archive_page_aad(&env, &bot, page), upload));
+            sealed.push((
+                bot_archive_page_aad(&env, &bot, &page.parse().unwrap()),
+                upload,
+            ));
         }
     }
     for (aad, upload) in sealed {
@@ -462,7 +474,7 @@ async fn a_revocation_uploads_every_snapshot_again_under_a_new_key() {
 
 #[tokio::test]
 async fn a_revocation_while_the_runtime_was_stopped_replaces_the_key_at_the_next_start() {
-    let computer = Computer::new("env-source").await;
+    let computer = Computer::new(&"env-source".parse().unwrap()).await;
     let revocations = Revocations::default();
     let first = open_publisher(&computer, &revocations).await.key();
     assert_eq!(
@@ -482,7 +494,7 @@ async fn a_new_key_counts_as_published_only_after_every_upload() {
         let raw = std::fs::read_to_string(dir.join("snapshot-key.json")).unwrap();
         serde_json::from_str::<Value>(&raw).unwrap()["published"].clone()
     };
-    let computer = Computer::new("env-source").await;
+    let computer = Computer::new(&"env-source".parse().unwrap()).await;
     let service = Service::default();
     link(&computer.dir, &service.start().await).await;
     computer.create_bot().await;
@@ -499,7 +511,7 @@ async fn a_new_key_counts_as_published_only_after_every_upload() {
 
 #[tokio::test]
 async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
-    let source = Computer::new("env-source").await;
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let bundle = source.bundle(&bot).await;
     assert!(!bundle.to_string().contains(HMAC_SECRET));
@@ -508,7 +520,7 @@ async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
     assert_eq!(route["trigger"]["hasHmacSecret"], json!(true));
 
     // The destination says what the user has to do before deliveries are accepted again.
-    let target = Computer::new("env-target").await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
     target.import(&bundle, &bot).await.unwrap();
     let items = target.bundle(&bot).await["core"]["items"].to_string();
     assert!(
@@ -527,13 +539,13 @@ async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
 
 #[tokio::test]
 async fn a_moved_bot_does_not_remember_what_it_forgot() {
-    let source = Computer::new("env-source").await;
-    let target = Computer::new("env-target").await;
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     source
         .talk(
             &bot,
-            "turn_1",
+            &"turn_1".parse().unwrap(),
             "Read the page",
             "OUTSIDE TEXT says hi",
             true,
@@ -543,12 +555,18 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
         .bots
         .turns
         .start_clean_context(StartCleanBotContextRequest {
-            bot_id: bot.clone(),
+            bot_id: bot.to_string(),
         })
         .await
         .unwrap();
     source
-        .talk(&bot, "turn_2", "Use pnpm", "Noted.", false)
+        .talk(
+            &bot,
+            &"turn_2".parse().unwrap(),
+            "Use pnpm",
+            "Noted.",
+            false,
+        )
         .await;
 
     target
@@ -580,17 +598,23 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
 
 #[tokio::test]
 async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
-    let source = Computer::new("env-source").await;
-    let target = Computer::new("env-target").await;
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     source
-        .talk(&bot, "turn_1", "Rule: use pnpm", "Long answer", false)
+        .talk(
+            &bot,
+            &"turn_1".parse().unwrap(),
+            "Rule: use pnpm",
+            "Long answer",
+            false,
+        )
         .await;
     source
         .bots
         .turns
         .compact_context(CompactBotContextRequest {
-            bot_id: bot.clone(),
+            bot_id: bot.to_string(),
             instructions: String::new(),
         })
         .await
@@ -606,8 +630,8 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
 
 #[tokio::test]
 async fn a_moved_bot_keeps_its_context_taint() {
-    let source = Computer::new("env-source").await;
-    let target = Computer::new("env-target").await;
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
     let clean = source.create_bot().await;
     let tainted = source.create_bot().await;
     source.taint_context(&tainted).await;
