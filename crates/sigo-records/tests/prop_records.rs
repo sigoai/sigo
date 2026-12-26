@@ -154,9 +154,9 @@ fn reference() -> impl Strategy<Value = TerminalReference> {
         text(MAX_STRING_BYTES),
     )
         .prop_map(|(environment_id, core_id, address)| TerminalReference {
-            environment_id,
-            core_id,
-            address,
+            environment_id: environment_id.into(),
+            core_id: core_id.into(),
+            address: address.into(),
         })
 }
 
@@ -437,7 +437,7 @@ fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
         })
     };
     let oversized_address = (reference(), wide_char()).prop_map(|(mut reference, ch)| {
-        reference.address = ch.to_string().repeat(MAX_STRING_BYTES + 1);
+        reference.address = ch.to_string().repeat(MAX_STRING_BYTES + 1).into();
         UpstreamRecord::Mount {
             mount_id: 1,
             client: ClientInstanceId([7; 16]),

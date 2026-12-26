@@ -191,10 +191,10 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
         .probe_now(HeartbeatTrigger::Manual)
         .await
         .expect("manual liveness probe");
-    assert_eq!(probe.id, session.core_id());
+    assert_eq!(&probe.id, session.core_id());
 
     let status = session.server_status().await.expect("server.status");
-    assert_eq!(status.core.id, session.core_id());
+    assert_eq!(status.core.id, session.core_id().as_str());
 
     let initial_list = session
         .terminal_list(TerminalListParams::default())

@@ -71,9 +71,9 @@ pub struct TerminalAddress {
 impl TerminalAddress {
     pub(crate) fn to_record_reference(&self) -> TerminalReference {
         TerminalReference {
-            environment_id: self.environment_id.clone(),
-            core_id: self.core_id.clone(),
-            address: self.terminal_id.clone(),
+            environment_id: self.environment_id.clone().into(),
+            core_id: self.core_id.clone().into(),
+            address: self.terminal_id.clone().into(),
         }
     }
 }

@@ -151,7 +151,8 @@ async fn plain_mode_rpc_and_events_work_end_to_end() {
     };
     let session = CoreSession::connect(&sock, opts).await.unwrap();
     assert!(!session.is_framed());
-    assert_eq!(session.core_id(), "core-plain");
+    let identity: &sigo_types::id::CoreId = session.core_id();
+    assert_eq!(identity.as_str(), "core-plain");
 
     let list = session
         .terminal_list(TerminalListParams::default())
@@ -876,7 +877,7 @@ async fn write_rpc_disconnect_reports_outcome_unknown_and_handoff_preserves_stat
 
     // Export handoff while channel 9 still has 14 bytes of outstanding unreturned credit!
     let handoff = s2.export_handoff().await.unwrap();
-    assert_eq!(handoff.metadata.core_id, "core-h");
+    assert_eq!(handoff.metadata.core_id.as_str(), "core-h");
     assert_eq!(handoff.metadata.outstanding_credit.get(&9), Some(&14));
 
     // Round-trip through OwnedFd + metadata (as SCM_RIGHTS would pass across processes).
