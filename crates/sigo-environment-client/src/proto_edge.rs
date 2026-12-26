@@ -79,6 +79,9 @@ pub(crate) fn map_local_error(err: LocalClientError) -> ChannelError {
             _ => ChannelError::Unreachable(io.to_string()),
         },
         LocalClientError::Rpc(msg) => ChannelError::Unreachable(msg),
+        LocalClientError::Transport(error) => ChannelError::Unreachable(error.to_string()),
+        LocalClientError::RpcFailure(error) => ChannelError::Unreachable(error.to_string()),
+        LocalClientError::InvalidId(error) => ChannelError::Unreachable(error.to_string()),
     }
 }
 

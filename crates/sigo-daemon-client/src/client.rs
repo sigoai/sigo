@@ -37,7 +37,16 @@ pub enum LocalClientError {
     Permissions(#[from] SocketPermissionError),
 
     #[error("could not connect to local daemon socket: {0}")]
-    Connect(std::io::Error),
+    Connect(#[source] std::io::Error),
+
+    #[error("RPC call failed: {0}")]
+    Transport(#[source] MuxError),
+
+    #[error("RPC call failed: {0}")]
+    RpcFailure(#[source] RpcError),
+
+    #[error("RPC call failed: {0}")]
+    InvalidId(#[source] sigo_types::id::IdError),
 
     #[error("daemon requires client update (daemon version: {daemon_version:?})")]
     UpdateClient { daemon_version: Option<String> },
@@ -164,7 +173,7 @@ impl LocalDaemonClient {
 
         let session =
             MuxSession::open_local_unix(stream, SessionRole::Initiator, SessionOptions::default())
-                .map_err(|err| LocalClientError::Rpc(err.to_string()))?;
+                .map_err(LocalClientError::Transport)?;
         let rpc = RpcClient::new(session.clone());
         Ok(Self { session, rpc })
     }
@@ -287,10 +296,7 @@ impl LocalDaemonClient {
             .await
             .map_err(map_rpc_error)?;
         Ok(LocalComputerIdentity {
-            id: local
-                .id
-                .parse()
-                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
+            id: local.id.parse().map_err(LocalClientError::InvalidId)?,
             name: local.name,
         })
     }
@@ -372,7 +378,7 @@ impl LocalDaemonClient {
             environment_id: issued
                 .environment_id
                 .parse()
-                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
+                .map_err(LocalClientError::InvalidId)?,
             fingerprint: issued.fingerprint,
             policy_enforced: issued.policy_enforced,
         })
@@ -558,7 +564,7 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                 message
             })
         }
-        other => LocalClientError::Rpc(other.to_string()),
+        other => LocalClientError::RpcFailure(other),
     }
 }
 

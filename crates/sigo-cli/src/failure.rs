@@ -210,7 +210,10 @@ pub fn local_client_failure(error: LocalClientError) -> DomainError {
         LocalClientError::PermissionDenied => {
             (ErrorKind::PermissionDenied, LOCAL_PERMISSION_DENIED)
         }
-        LocalClientError::Rpc(_) => (ErrorKind::Unavailable, LOCAL_RPC_FAILED),
+        LocalClientError::Rpc(_)
+        | LocalClientError::RpcFailure(_)
+        | LocalClientError::Transport(_)
+        | LocalClientError::InvalidId(_) => (ErrorKind::Unavailable, LOCAL_RPC_FAILED),
     };
     DomainError::new(kind, code, message)
 }
