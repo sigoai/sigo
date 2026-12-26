@@ -18,8 +18,8 @@ use sigo_shell_client::{
 };
 use sigo_types::{BoxFuture, id::EnvironmentId};
 
-use crate::shortcuts::write_private_file;
 use crate::worker::Worker;
+use sigo_platform::private_file::write_private_file;
 
 const MAX_ROOTS: usize = 20;
 const DIRECTORY: &str = "files-snapshots";
@@ -145,7 +145,8 @@ impl SnapshotFiles {
             version: FILES_SNAPSHOT_VERSION,
             snapshot,
         })?;
-        write_private_file(&self.dir.join(name), &content)?;
+        fs::create_dir_all(&self.dir)?;
+        write_private_file(&self.dir.join(name), content.as_bytes())?;
         self.evict()
     }
 

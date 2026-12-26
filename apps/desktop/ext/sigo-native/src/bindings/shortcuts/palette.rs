@@ -69,3 +69,111 @@ impl Default for Favorites {
         }
     }
 }
+
+use sigo_command_client as client;
+
+impl From<PaletteVisit> for client::PaletteVisit {
+    fn from(value: PaletteVisit) -> Self {
+        Self {
+            item_id: value.item_id.into_inner(),
+            owner: value.owner,
+            score: value.score,
+            visited_at: value.visited_at,
+        }
+    }
+}
+
+impl From<client::PaletteVisit> for PaletteVisit {
+    fn from(value: client::PaletteVisit) -> Self {
+        Self {
+            item_id: value.item_id.into(),
+            owner: value.owner,
+            score: value.score,
+            visited_at: value.visited_at,
+        }
+    }
+}
+
+impl From<PaletteChoice> for client::PaletteChoice {
+    fn from(value: PaletteChoice) -> Self {
+        Self {
+            scope: value.scope,
+            query: value.query,
+            item_id: value.item_id.into_inner(),
+            owner: value.owner,
+            chosen_at: value.chosen_at,
+        }
+    }
+}
+
+impl From<client::PaletteChoice> for PaletteChoice {
+    fn from(value: client::PaletteChoice) -> Self {
+        Self {
+            scope: value.scope,
+            query: value.query,
+            item_id: value.item_id.into(),
+            owner: value.owner,
+            chosen_at: value.chosen_at,
+        }
+    }
+}
+
+impl From<PaletteMemory> for client::PaletteMemory {
+    fn from(value: PaletteMemory) -> Self {
+        Self {
+            version: value.version,
+            account_id: value.account_id.into_inner(),
+            visits: value.visits.into_iter().map(Into::into).collect(),
+            choices: value.choices.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<client::PaletteMemory> for PaletteMemory {
+    fn from(value: client::PaletteMemory) -> Self {
+        Self {
+            version: value.version,
+            account_id: value.account_id.into(),
+            visits: value.visits.into_iter().map(Into::into).collect(),
+            choices: value.choices.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<Favorite> for client::Favorite {
+    fn from(value: Favorite) -> Self {
+        Self {
+            item_id: value.item_id.into_inner(),
+            owner: value.owner,
+        }
+    }
+}
+
+impl From<client::Favorite> for Favorite {
+    fn from(value: client::Favorite) -> Self {
+        Self {
+            item_id: value.item_id.into(),
+            owner: value.owner,
+        }
+    }
+}
+
+impl From<Favorites> for client::Favorites {
+    fn from(value: Favorites) -> Self {
+        Self {
+            version: value.version,
+            account_id: value.account_id.into_inner(),
+            items: value.items.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<client::Favorites> for Favorites {
+    fn from(value: client::Favorites) -> Self {
+        Self {
+            version: value.version,
+            account_id: value.account_id.into(),
+            items: value.items.into_iter().map(Into::into).collect(),
+        }
+    }
+}

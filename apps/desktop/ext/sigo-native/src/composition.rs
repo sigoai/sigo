@@ -95,8 +95,8 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
             store.clone(),
             updater.clone(),
         );
-        let shortcuts = ShortcutsController::from_env();
-        let sidebar_chrome = SidebarChromeController::from_env();
+        let shortcuts = ShortcutsController::from_env(&runtime);
+        let sidebar_chrome = SidebarChromeController::from_env(&runtime);
         shortcuts.attach_sidebar_chrome(sidebar_chrome.clone());
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
@@ -256,7 +256,7 @@ fn desktop_attendance(
     Attendance {
         open_windows: Box::new(move || {
             usize::from(demand.is_open())
-                + usize::from(shortcuts.snapshot().settings_open)
+                + usize::from(shortcuts.snapshot().dialogs.settings_open)
                 + live_previews.snapshot().windows.len()
         }),
         idle: Box::new(|| {

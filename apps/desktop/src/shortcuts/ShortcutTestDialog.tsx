@@ -61,7 +61,7 @@ export function ShortcutTestDialog(props: {
     if (!snap.diagnosticLastChord) return "If nothing shows, macOS or another app took the keys";
     if (snap.diagnosticLastOwner === "host") return "macOS or Sigo itself uses it";
     if (snap.diagnosticLastOwner === "terminal") return "Goes to the terminal";
-    return snap.diagnosticLastExecutable
+    return snap.diagnostic.lastExecutable
       ? snap.diagnosticLastAction
       : `${snap.diagnosticLastAction}, but not here`;
   }

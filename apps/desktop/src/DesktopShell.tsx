@@ -58,18 +58,18 @@ export function DesktopShell(props: DesktopShellProps) {
   const chrome = computed(() => props.sidebarChrome?.() ?? DEFAULT_SIDEBAR_CHROME);
   const chromeActions = props.chromeActions ?? nativeShellChromeActions;
   const sidebarManualOverlayOpen = signal(false);
-  const newTerminalOpen = signal(Boolean(props.shortcuts?.().newTerminalDialogOpen));
+  const newTerminalOpen = signal(Boolean(props.shortcuts?.().dialogs.newTerminalDialogOpen));
   const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
   // menu, Command palette `New terminal…`, and shortcut bindings for `new-terminal`).
-  let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().newTerminalDialogOpen);
+  let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().dialogs.newTerminalDialogOpen);
   effect(() => {
     const snap = props.shortcuts?.();
     if (!snap) return;
-    if (snap.newTerminalDialogOpen === lastShortcutNewTerminalOpen) return;
-    lastShortcutNewTerminalOpen = snap.newTerminalDialogOpen;
-    newTerminalOpen.set(snap.newTerminalDialogOpen);
+    if (snap.dialogs.newTerminalDialogOpen === lastShortcutNewTerminalOpen) return;
+    lastShortcutNewTerminalOpen = snap.dialogs.newTerminalDialogOpen;
+    newTerminalOpen.set(snap.dialogs.newTerminalDialogOpen);
   });
 
   const windowWidth = computed(() => props.windowWidth?.() ?? 1280);

@@ -58,7 +58,7 @@ export function SettingsContent(props: SettingsContentProps) {
   const signedIn = computed(() => props.account?.().phase === "signedIn");
   const computerNotice = computed(() => hasComputerNotice(props.computerSnapshot?.()));
   const accountName = computed(() => props.account?.().accountName ?? "");
-  const windowOpen = () => props.shortcuts?.().settingsOpen ?? true;
+  const windowOpen = () => props.shortcuts?.().dialogs.settingsOpen ?? true;
 
   return (
     <View testID="desk-settings-content" class="flex-1 flex-row bg-surface-pane overflow-hidden">

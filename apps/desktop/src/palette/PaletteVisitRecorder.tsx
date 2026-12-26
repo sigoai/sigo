@@ -36,7 +36,7 @@ export function PaletteVisitRecorder(props: PaletteVisitRecorderProps) {
     }),
   );
   const key = computed(() => frontKey(inFront()));
-  const paletteOpen = computed(() => props.shortcuts().paletteOpen);
+  const paletteOpen = computed(() => props.shortcuts().palette.open);
   let recorded = NOTHING_IN_FRONT;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
