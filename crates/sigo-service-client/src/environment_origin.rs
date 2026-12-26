@@ -4,7 +4,7 @@ use aws_lc_rs::hmac;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{AccountId, EnvironmentId};
+use sigo_types::id::{AccountId, EnvironmentId, OsUserId};
 use sigo_types::secret::SecretString;
 
 /// Longest development label the Service accepts, in UTF-16 code units.
@@ -53,7 +53,7 @@ pub fn derive_host_key(
     platform_id: &SecretString,
     service_origin: &str,
     account_id: &AccountId,
-    os_user_id: &str,
+    os_user_id: Option<&OsUserId>,
 ) -> String {
     let key = hmac::Key::new(hmac::HMAC_SHA256, platform_id.expose_secret().as_bytes());
     let mut context = hmac::Context::with_key(&key);
@@ -61,7 +61,7 @@ pub fn derive_host_key(
         HOST_KEY_DOMAIN,
         service_origin,
         account_id.as_str(),
-        os_user_id,
+        os_user_id.map_or("", OsUserId::as_str),
     ] {
         // No field comes near 4 GiB; saturating keeps the conversion total.
         let length = u32::try_from(field.len()).unwrap_or(u32::MAX);

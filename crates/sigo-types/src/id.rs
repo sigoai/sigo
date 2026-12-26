@@ -62,6 +62,10 @@ fn is_visible_ascii(value: &str) -> bool {
     value.bytes().all(|b| b.is_ascii_graphic())
 }
 
+fn is_decimal(value: &str) -> bool {
+    value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 /// A SHA-256 digest as 64 lowercase hex digits.
 fn is_lower_hex_digest(value: &str) -> bool {
     value.len() == 64
@@ -309,8 +313,18 @@ define_ids! {
     ExplainerThreadId: 128, is_opaque;
     /// A Cloud usage settlement shared between heartbeat and hibernation.
     CloudSettlementId: 128, is_opaque;
+    /// An instance allocated by a Cloud container runtime.
+    CloudContainerInstanceId: 256, is_opaque;
+    /// Exact decimal OS user identity in the host-key proof, including leading zeroes.
+    OsUserId: 32, is_decimal;
     /// A **Document**.
     DocumentId: 128, is_opaque;
+}
+
+impl From<u32> for OsUserId {
+    fn from(value: u32) -> Self {
+        Self(Arc::from(value.to_string()))
+    }
 }
 
 // A pane or split can appear in a split's weight list. Both have the same

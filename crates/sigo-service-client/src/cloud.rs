@@ -10,7 +10,8 @@
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
-    AccountId, ArchivePageId, BotId, CloudSettlementId, EnvironmentId, SnapshotKeyId,
+    AccountId, ArchivePageId, BotId, CloudContainerInstanceId, CloudSettlementId, EnvironmentId,
+    SnapshotKeyId,
 };
 
 use crate::ServiceClient;
@@ -72,7 +73,7 @@ pub struct CloudEnvironmentStatus {
     pub environment_id: EnvironmentId,
     pub account_id: AccountId,
     pub state: CloudEnvironmentState,
-    pub container_instance_id: Option<String>,
+    pub container_instance_id: Option<CloudContainerInstanceId>,
     pub started_at: Option<i64>,
     pub hibernated_at: Option<i64>,
     pub last_heartbeat_at: Option<i64>,
