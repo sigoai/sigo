@@ -1938,6 +1938,7 @@ fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
     let inbox = show(vec![
         waiting("iris", "result", LocalTaskWaitKind::Review, 200),
         waiting("iris", "stopped", LocalTaskWaitKind::Failure, 300),
+        waiting("iris", "asks", LocalTaskWaitKind::Guardrail, 100),
         // Its Bot is not known here yet.
         waiting("nobody", "other", LocalTaskWaitKind::Review, 400),
     ]);
@@ -1951,13 +1952,23 @@ fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
         [
             ("Needs you", "Iris", Some("Failed")),
             ("Needs you", "Iris", Some("Review")),
+            ("Needs you", "Iris", Some("Guardrail")),
         ]
     );
-    assert_eq!(inbox.needs_you_count, 2);
+    assert_eq!(inbox.needs_you_count, 3);
     assert_eq!(
         serde_json::to_value(&inbox.entries[1].target).expect("target JSON"),
         serde_json::json!({
             "kind": "localTask", "environmentId": "env-local", "botId": "iris", "taskId": "result",
+        })
+    );
+    // An agent is answered in the conversation.
+    assert_eq!(
+        inbox.entries[2].target,
+        InboxTarget::BotTask(BotTaskTarget {
+            environment_id: String::from("env-local"),
+            bot_id: String::from("iris"),
+            task_id: String::from("asks"),
         })
     );
     assert_eq!(show(Vec::new()).entries, []);

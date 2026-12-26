@@ -480,6 +480,19 @@ fn a_guardrail_never_reaches_the_bot() {
         let expected = ("p1".to_owned(), option("1"), String::new());
         assert_eq!(office.desk.typed_once().await, expected);
 
+        // Nobody approves what Sigo could not show whole.
+        let long = format!("git push origin main {}", "x".repeat(20_000));
+        office.desk.shows(permission("p3", &long));
+        let shown = office.request(AgentRequestState::WaitsForOwner).await;
+        assert!(shown.cut && !shown.can_approve, "{}", shown.command.len());
+        let unseen = DecideAgentGuardrailRequest {
+            request_id: shown.id,
+            operation_id: "unseen".to_owned(),
+            ..decide.clone()
+        };
+        let refused = office.client.decide_agent_guardrail(&unseen, options());
+        refused.await.unwrap_err();
+
         // What asks for a sign-in is one too, and the same operation decides nothing twice.
         let again = office.client.decide_agent_guardrail(&decide, options());
         again.await.unwrap();

@@ -91,6 +91,10 @@ pub enum LocalTaskWaitKind {
     Review,
     Failure,
     KeptWorktree,
+    /// An agent asks something that its Bot did not answer.
+    Question,
+    /// A guardrail stopped an agent.
+    Guardrail,
 }
 
 /// A Local Task that waits for its owner.
@@ -230,6 +234,8 @@ fn decode_local_tasks(inbox: LocalTaskInbox) -> Vec<LocalTaskInboxEntryInfo> {
                 LocalTaskWait::Review => LocalTaskWaitKind::Review,
                 LocalTaskWait::Failure => LocalTaskWaitKind::Failure,
                 LocalTaskWait::KeptWorktree => LocalTaskWaitKind::KeptWorktree,
+                LocalTaskWait::Question => LocalTaskWaitKind::Question,
+                LocalTaskWait::Guardrail => LocalTaskWaitKind::Guardrail,
             };
             Some(LocalTaskInboxEntryInfo {
                 task_id: entry.task_id,

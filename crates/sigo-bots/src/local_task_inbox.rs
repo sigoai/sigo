@@ -4,8 +4,9 @@ use rusqlite::Connection;
 use sigo_protocol::bots::v1::{LocalTaskInbox, LocalTaskInboxEntry, LocalTaskWait};
 use sigo_types::id::TaskId;
 
-use crate::attempt_machine::{OwnerDecision, TaskOutcome, TaskWork};
+use crate::attempt_machine::{OwnerDecision, RequestId, TaskOutcome, TaskWork};
 use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
+use crate::foreman::Records;
 use crate::local_tasks::{LocalTaskWork, of_task};
 
 impl LocalTaskWork {
@@ -32,14 +33,14 @@ impl LocalTaskWork {
     }
 }
 
-/// What the owner is asked, and since when. The questions of an agent have no card yet.
+/// What the owner is asked, and since when.
 fn waits_for(
     conn: &Connection,
     id: &TaskId,
     work: &TaskWork,
     records: &[AttemptRecord],
 ) -> Result<Option<(LocalTaskWait, i64)>, AttemptsError> {
-    for decision in work.open_decisions() {
+    if let Some(decision) = work.open_decisions().into_iter().next() {
         match decision {
             OwnerDecision::Review(revision) => {
                 let (presented_at, _) = Attempts::review_times_in(conn, id, revision)?;
@@ -52,7 +53,14 @@ fn waits_for(
                     .and_then(|record| record.ended_at_ms);
                 return Ok(Some((LocalTaskWait::Failure, ended_at.unwrap_or_default())));
             }
-            OwnerDecision::Question(_) | OwnerDecision::Guardrail(_) => {}
+            OwnerDecision::Question(request) => {
+                let asked_at = asked_at(conn, id, &request)?;
+                return Ok(Some((LocalTaskWait::Question, asked_at)));
+            }
+            OwnerDecision::Guardrail(request) => {
+                let asked_at = asked_at(conn, id, &request)?;
+                return Ok(Some((LocalTaskWait::Guardrail, asked_at)));
+            }
         }
     }
     if Attempts::kept_worktrees_in(conn, id)?.is_empty() {
@@ -67,4 +75,9 @@ fn waits_for(
         LocalTaskWait::KeptWorktree,
         answered_at.or(ended_at).unwrap_or_default(),
     )))
+}
+
+fn asked_at(conn: &Connection, task: &TaskId, request: &RequestId) -> Result<i64, AttemptsError> {
+    let record = Records { conn, task }.find(request)?;
+    Ok(record.map(|it| it.asked_at).unwrap_or_default())
 }

@@ -345,6 +345,8 @@ const fn local_task_message(waits_for: LocalTaskWaitKind) -> &'static str {
         LocalTaskWaitKind::Review => "Review",
         LocalTaskWaitKind::Failure => "Failed",
         LocalTaskWaitKind::KeptWorktree => "Changes left",
+        LocalTaskWaitKind::Question => "Question",
+        LocalTaskWaitKind::Guardrail => "Guardrail",
     }
 }
 
@@ -353,15 +355,30 @@ fn prepare_local_task(
     task: &LocalTaskInboxEntryInfo,
 ) -> Option<PreparedEntry> {
     let bot = source.bots.iter().find(|bot| bot.id == task.bot_id)?;
+    let environment_id = source.environment_id.to_owned();
+    let (bot_id, task_id) = (task.bot_id.clone(), task.task_id.clone());
+    let target = match task.waits_for {
+        LocalTaskWaitKind::Review
+        | LocalTaskWaitKind::Failure
+        | LocalTaskWaitKind::KeptWorktree => InboxTarget::LocalTask(LocalTaskTarget {
+            environment_id,
+            bot_id,
+            task_id,
+        }),
+        // What was said before is part of an answer to an agent, so the row opens the conversation.
+        LocalTaskWaitKind::Question | LocalTaskWaitKind::Guardrail => {
+            InboxTarget::BotTask(BotTaskTarget {
+                environment_id,
+                bot_id,
+                task_id,
+            })
+        }
+    };
     Some(PreparedEntry {
         parent: None,
         group: "Needs you",
         slice: InboxEntrySlice {
-            target: InboxTarget::LocalTask(LocalTaskTarget {
-                environment_id: source.environment_id.to_owned(),
-                bot_id: task.bot_id.clone(),
-                task_id: task.task_id.clone(),
-            }),
+            target,
             bot_avatar: Some(BotAvatarSlice {
                 seed: bot.avatar.seed,
                 tone: bot.avatar.tone.clamp(1, 5),
