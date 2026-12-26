@@ -776,6 +776,34 @@ fn a_terminal_taken_back_at_the_limit_gets_no_message_at_the_reset() {
 }
 
 #[test]
+fn a_lent_agent_is_looked_at_only_when_it_changes() {
+    isolated(
+        a_lent_agent_is_looked_at_only_when_it_changes,
+        async |bench| {
+            let office = Office::open_with(&bench, hasty()).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let calls = || office.desk.named.lock().unwrap().len();
+
+            settle().await;
+            let working = calls();
+
+            office.desk.waits(false);
+            settle().await;
+            let resting = calls();
+            assert!(resting > working, "nobody read the turn that ended");
+            settle().await;
+            assert_eq!(calls(), resting, "something looked without a change");
+            office.stop();
+        },
+    );
+}
+
+#[test]
 fn a_lent_agent_without_progress_is_reported_and_not_stopped() {
     isolated(
         a_lent_agent_without_progress_is_reported_and_not_stopped,

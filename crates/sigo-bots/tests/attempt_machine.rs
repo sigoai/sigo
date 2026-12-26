@@ -962,6 +962,21 @@ fn only_the_latest_unpresented_result_is_sent_back_or_presented() {
 }
 
 #[test]
+fn accepting_returns_a_lent_terminal_and_never_stops_it() {
+    let mut driver = Driver::lent();
+    driver.system(done("a1"));
+    driver.bot(present("a1"));
+    let effects = driver.owner(accept(1));
+    assert!(effects.contains(&Effect::ReturnTerminal(lent_terminal("t1"))));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::StopTerminal(_))),
+        "{effects:?}"
+    );
+}
+
+#[test]
 fn accepting_finishes_the_task_and_stops_the_bot_terminal() {
     let mut driver = Driver::dispatched();
     let terminal = driver.bot_terminal("a1");
