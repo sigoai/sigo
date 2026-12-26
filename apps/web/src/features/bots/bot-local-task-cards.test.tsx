@@ -609,7 +609,7 @@ test("the answers of the Bot are listed, and each can be corrected", async () =>
   ]);
 });
 
-test("a Task says when its agent waits for a place or for its limit", async () => {
+test("a Task says when its agent waits for a place, for its limit or for herdr-core", async () => {
   const [first] = working.attempts;
   const computer = showCards({
     ...working,
@@ -631,6 +631,12 @@ test("a Task says when its agent waits for a place or for its limit", async () =
   await waitFor(() =>
     expect(screen.getByRole("listitem")).toHaveTextContent(
       /Waiting for agent limit \u00b7 Goes on at .*40/,
+    ),
+  );
+  await computer.change({ ...working, coreUnreachable: true });
+  await waitFor(() =>
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "No connection to herdr-core \u00b7 Goes on by itself when herdr-core runs again",
     ),
   );
   await computer.change(working);

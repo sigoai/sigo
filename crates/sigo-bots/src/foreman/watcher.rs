@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_protocol::chat::v1::ChatStatus;
 use sigo_protocol::chat::v1::chat_status::Phase;
+use sigo_protocol::chat::v1::{ChatStatus, ChatUnavailableReason};
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
@@ -36,6 +36,9 @@ pub struct Patience {
     pub still_after: Duration,
     /// The Bot looks each time an Attempt has worked this much longer, without waits for a limit.
     pub long_after: Duration,
+    /// How long the agent of a Lent terminal can be away before the loan ends. After a restart of
+    /// core, the agent of a kept terminal is started again and takes a moment to say so.
+    pub away_after: Duration,
     /// How often the clock is compared with a limit's reset and the time worked. A timer would be
     /// late after the computer slept.
     pub look_every: Duration,
@@ -47,6 +50,7 @@ impl Default for Patience {
             quiet_after: Duration::from_secs(10),
             still_after: Duration::from_mins(10),
             long_after: Duration::from_hours(2),
+            away_after: Duration::from_mins(1),
             look_every: Duration::from_secs(30),
         }
     }
@@ -125,7 +129,9 @@ impl TerminalWatcher {
                     }
                 }
                 // Its address names it for good, so it does not come back.
-                Err(TerminalCallError::Gone) if is_lent(it) => self.lost(it).await,
+                Err(TerminalCallError::Gone) if is_lent(it) => {
+                    self.attempts.lose(&it.task, &it.attempt).await;
+                }
                 Err(_) => {}
             }
             // The terminal, its core or the Host daemon is away.
@@ -157,19 +163,6 @@ impl TerminalWatcher {
         }
     }
 
-    /// Ends an Attempt whose Lent terminal ended.
-    async fn lost(&self, it: &RunningAttempt) {
-        let (attempts, task, attempt) =
-            (self.attempts.clone(), it.task.clone(), it.attempt.clone());
-        let event = EventId::new(format!("gone:{}", attempt.as_str()));
-        let lost = AttemptInput::System(SystemEvent::TerminalLost { attempt });
-        match tokio::task::spawn_blocking(move || attempts.apply(&task, event, lost)).await {
-            Ok(Ok(_) | Err(AttemptsError::Refused(_))) => {}
-            Ok(Err(error)) => tracing::error!(%error, "A lost terminal could not be noted"),
-            Err(error) => tracing::error!(%error, "A lost terminal could not be noted"),
-        }
-    }
-
     /// Stores whether a lent agent can take its Task now. What waits for that is tried again then.
     async fn note_agent(&self, it: &RunningAttempt, agent: AgentIs) -> bool {
         let (attempts, task) = (self.attempts.clone(), it.task.clone());
@@ -192,12 +185,14 @@ impl TerminalWatcher {
             quiet_after,
             still_after,
             long_after,
+            away_after,
             look_every,
         } = self.patience;
         let mut sight = Sight::new();
         let mut seen: Option<ChatStatus> = None;
         let mut quiet_at: Option<Instant> = None;
         let mut still_at: Option<Instant> = None;
+        let mut away_at: Option<Instant> = None;
         let mut noted: Option<AgentIs> = None;
         let mut clock_runs = false;
         let mut clock = interval(look_every);
@@ -212,6 +207,8 @@ impl TerminalWatcher {
                     if is_lent(it) && noted != Some(agent) && self.note_agent(it, agent).await {
                         noted = Some(agent);
                     }
+                    away_at = (is_lent(it) && has_no_agent(&status))
+                        .then(|| away_at.unwrap_or_else(|| Instant::now() + away_after));
                     // One that never took up its first message has nothing to do either.
                     let idle = matches!(status.phase, Some(Phase::Idle(_) | Phase::NotStarted(_)));
                     quiet_at = idle.then(|| Instant::now() + quiet_after);
@@ -229,6 +226,12 @@ impl TerminalWatcher {
                 }
                 () = until(sight.due()) => {
                     self.requests.settle(it, &mut sight).await;
+                }
+                // An agent was lent, so the loan is over. Nothing may be typed there: a shell would run
+                // it, and the next agent is another one. The terminal stays as it is.
+                () = until(away_at) => {
+                    self.attempts.lose(&it.task, &it.attempt).await;
+                    away_at = Some(Instant::now() + away_after);
                 }
                 () = until(quiet_at) => {
                     let resets_at = seen.as_ref().and_then(own_limit_resets_at);
@@ -304,6 +307,14 @@ async fn until(at: Option<Instant>) {
 
 fn is_lent(it: &RunningAttempt) -> bool {
     matches!(it.terminal, WorksIn::Lent(_))
+}
+
+/// The terminal lives, but only a shell or something that Sigo does not know runs there.
+fn has_no_agent(status: &ChatStatus) -> bool {
+    matches!(
+        &status.phase,
+        Some(Phase::Unavailable(why)) if why.reason() == ChatUnavailableReason::NoAgent
+    )
 }
 
 const fn works(status: &ChatStatus) -> bool {

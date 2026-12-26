@@ -36,6 +36,28 @@ pub(super) fn describe_task(
     Ok(fence(&text, &format!("sigo:task/{task}")))
 }
 
+/// One line for each Task that `bot` took on at `since_ms` or later, also one that the owner began by
+/// lending a terminal.
+pub(super) fn describe_since(
+    work: &LocalTaskWork,
+    conn: &Connection,
+    bot: &BotId,
+    since_ms: i64,
+) -> Result<String, AttemptsError> {
+    let mut text = String::new();
+    for id in Attempts::tasks_since(conn, bot, since_ms)? {
+        let task = work.tasks.read(conn, &id).map_err(of_task)?;
+        let how = match task.outcome {
+            TaskOutcome::Open => "open",
+            TaskOutcome::Accepted(_) => "accepted",
+            TaskOutcome::Canceled => "canceled",
+        };
+        let title = task.requirements.title;
+        let _ = writeln!(text, "- {} ({how}), Task ID {id}", title.as_str());
+    }
+    Ok(text)
+}
+
 /// The open Tasks of `bot` in full, and its last closed ones by title.
 pub(super) fn describe_tasks(
     work: &LocalTaskWork,
@@ -208,7 +230,15 @@ fn write_attempt(
             AttemptEnd::Lost(LossReason::NoDirectory(why) | LossReason::StartFailed(why)) => {
                 ("it did not start", Some(why.clone()))
             }
-            AttemptEnd::Lost(LossReason::TerminalGone) => ("its terminal is gone", None),
+            AttemptEnd::Lost(LossReason::TerminalGone) => (
+                match &attempt.terminal {
+                    AttemptTerminal::Bot(_) => "its terminal is gone",
+                    AttemptTerminal::Lent(_) => {
+                        "its agent left the terminal or the terminal is gone, so the loan is over"
+                    }
+                },
+                None,
+            ),
             AttemptEnd::Canceled => ("stopped", None),
         },
     };

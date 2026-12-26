@@ -1,6 +1,8 @@
 use super::*;
 use crate::store::{BotStore, InsertBotRecord};
-use crate::turn_machine::{TurnEffect, TurnError, TurnEvent, step};
+use crate::turn_machine::{
+    CardStatus, ToolCallStatus, TurnEffect, TurnError, TurnEvent, TurnStatus, step,
+};
 use crate::turns::provider::BrainMessage;
 use sigo_store::ensure_private_dir;
 use sigo_types::time::UnixMs;
@@ -301,4 +303,68 @@ fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
 
     bot_store.close();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A turn that waits on a card which expires at `10_000`, in a store of its own.
+fn parked_until_10_000(name: &str) -> (std::path::PathBuf, BotStore, TurnStore, String) {
+    let dir = std::env::temp_dir().join(format!("sigo-{name}-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    seed_test_bot(&bot_store, "bot_1");
+    let store = TurnStore::new(bot_store.sqlite().clone());
+    insert_turn(&store, "turn_a", true, 2_000);
+    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+    let event = TurnEvent::ToolCall {
+        turn_id: "turn_a".to_owned(),
+        call_id: "call_a".to_owned(),
+        tool_name: "bot_update_memory".to_owned(),
+        effect: ToolEffect::OwnWrite,
+        args: serde_json::json!({ "content": "x" }),
+        approved_for_call: false,
+        expires_at: Some(10_000),
+    };
+    let effects = step(state, event, UnixMs(3_000)).unwrap().1;
+    store
+        .sqlite
+        .write(move |conn| {
+            for effect in &effects {
+                machine::apply_effect_tx(conn, effect)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+    let card = state.cards[0].id.clone();
+    (dir, bot_store, store, card)
+}
+
+#[test]
+fn an_expired_card_ends_its_turn_alike_when_answered_and_at_startup() {
+    let (dir, bots, answered, card) = parked_until_10_000("expired-answered");
+    let approve = serde_json::json!({ "decision": "approve" });
+    let outcome = answered
+        .answer_decision_card("env", "bot_1", &card, 1, &approve, "Mac", 11_000)
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        AnswerCardOutcome::Rejected {
+            reason: "expired",
+            ..
+        }
+    ));
+    let (other_dir, other_bots, restarted, _) = parked_until_10_000("expired-startup");
+    restarted.reconcile_on_startup(11_000, "Mac").unwrap();
+
+    for store in [&answered, &restarted] {
+        let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+        assert_eq!(state.cards[0].status, CardStatus::Expired);
+        assert_eq!(state.turns[0].status, TurnStatus::Failed);
+        assert_eq!(state.turns[0].finished_at, Some(11_000));
+        assert_eq!(state.tool_calls[0].status, ToolCallStatus::Committed);
+        assert!(state.tool_calls[0].result.as_ref().unwrap().is_error);
+    }
+    bots.close();
+    other_bots.close();
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&other_dir);
 }

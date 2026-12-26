@@ -12,7 +12,7 @@ use crate::store::{query_bot_by_id, query_items_by_bot};
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
     DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnError, TurnEvent, TurnMessageState, TurnState, TurnStatus, step,
+    TurnError, TurnEvent, TurnMessageState, TurnState, TurnStatus, decide_expire_card_effect, step,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_types::time::UnixMs;
@@ -494,6 +494,22 @@ fn update_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
 }
 
 /// Applies one [`TurnEffect`] atomically inside an existing transaction/connection.
+/// Expires a card that is overdue, and fails the turn that waits on it, as the start of the Runtime does.
+pub(super) fn expire_card_tx(
+    conn: &Connection,
+    bot_id: &str,
+    card_id: &str,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let Some(state) = load_bot_state_conn(conn, bot_id, "")? else {
+        return Ok(());
+    };
+    let Some(card) = state.card(card_id) else {
+        return Ok(());
+    };
+    apply_effect_tx(conn, &decide_expire_card_effect(&state, card, now_ms))
+}
+
 pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<(), StoreError> {
     match effect {
         TurnEffect::InsertUserTurn {

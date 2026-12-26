@@ -9,7 +9,7 @@ use sigo_protocol::runtime::v1::AttemptRecord;
 use sigo_types::id::TaskId;
 
 use super::requests::{self, Records};
-use super::state::{describe_task, fence};
+use super::state::{describe_since, describe_task, fence};
 use super::terminals::{AttemptTerminalsPort, reach};
 use crate::attempt_machine::{
     AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, BotWake, MAX_SEND_BACKS,
@@ -17,7 +17,8 @@ use crate::attempt_machine::{
 };
 use crate::attempts::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect};
 use crate::local_tasks::LocalTaskWork;
-use crate::turns::{TurnEngine, WakeTurn};
+use crate::turns::store::query_turn_by_op;
+use crate::turns::{EarlierTurn, TurnEngine, WAKE_TURNS, WakeTurn, wake_operation};
 
 /// How long an agent waits for the Bot before the owner is asked. Until then nothing says `Needs you`,
 /// so a Bot whose model hangs must not hide the Request. Counted from the stored time of the Request.
@@ -116,19 +117,36 @@ impl BotWaker {
         {
             return not_judged();
         }
-        let operation = format!("wake:{}", effect.id);
-        let started = self
-            .turns
-            .start_judging_turn(effect.bot.as_str(), &operation, prompt)
-            .await;
-        match started {
-            // The end of a turn has the effects looked at again.
-            Ok(WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore { over: false }) => {
-                EffectOutcome::NotYet
-            }
-            Ok(WakeTurn::StartedBefore { over: true } | WakeTurn::NoBot) => not_judged(),
-            Err(error) => not_yet(effect, &error),
+        match self.decide_quietly(effect, prompt).await {
+            Some(outcome) => outcome,
+            None => not_judged(),
         }
+    }
+
+    /// Runs a judging turn for `effect`, and another one when a restart cut it off. `None` once the
+    /// Bot had its turns: what it did in them would have removed the effect.
+    async fn decide_quietly(
+        &self,
+        effect: &PendingEffect,
+        prompt: String,
+    ) -> Option<EffectOutcome> {
+        for turn in 1..=WAKE_TURNS {
+            let operation = wake_operation(effect.id, turn);
+            let started = self
+                .turns
+                .start_judging_turn(effect.bot.as_str(), &operation, prompt.clone())
+                .await;
+            return match started {
+                Ok(WakeTurn::StartedBefore(EarlierTurn::Interrupted)) => continue,
+                // The end of a turn has the effects looked at again.
+                Ok(
+                    WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore(EarlierTurn::Runs),
+                ) => Some(EffectOutcome::NotYet),
+                Ok(WakeTurn::StartedBefore(EarlierTurn::Over) | WakeTurn::NoBot) => None,
+                Err(error) => Some(not_yet(effect, &error)),
+            };
+        }
+        None
     }
 
     /// Has the Bot write the Task of a loan. When it cannot or does not, the Task keeps the plain
@@ -169,24 +187,10 @@ impl BotWaker {
             }
             None => String::new(),
         };
-        let operation = format!("wake:{}", effect.id);
-        let started = self
-            .turns
-            .start_judging_turn(
-                effect.bot.as_str(),
-                &operation,
-                draft_prompt(&effect.task, &said),
-            )
-            .await;
-        match started {
-            // The end of a turn has the effects looked at again.
-            Ok(WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore { over: false }) => {
-                EffectOutcome::NotYet
-            }
-            Ok(WakeTurn::StartedBefore { over: true } | WakeTurn::NoBot) => {
-                self.keep_plain_words(effect).await
-            }
-            Err(error) => not_yet(effect, &error),
+        let prompt = draft_prompt(&effect.task, &said);
+        match self.decide_quietly(effect, prompt).await {
+            Some(outcome) => outcome,
+            None => self.keep_plain_words(effect).await,
         }
     }
 
@@ -199,33 +203,54 @@ impl BotWaker {
         }
     }
 
+    /// Has the Bot look at what happened. The effect stays until its turn is over, so that a restart
+    /// in the middle loses nothing: the next start gives it another turn.
     async fn wake(&self, effect: &PendingEffect, why: &BotWake) -> EffectOutcome {
-        let (work, task, reason) = (self.work.clone(), effect.task.clone(), why.clone());
-        let prompt = tokio::task::spawn_blocking(move || {
-            work.attempts
-                .snapshot(|conn| prompt(&work, conn, &task, &reason))
-        })
-        .await;
-        let prompt = match prompt {
-            Ok(Ok(Some(prompt))) => prompt,
-            Ok(Ok(None)) => return EffectOutcome::Done,
-            Ok(Err(error)) => return not_yet(effect, &error),
-            Err(error) => return not_yet(effect, &error),
-        };
-        // The effect keeps its ID when it is handed out again, so a second call finds the turn.
-        let operation = format!("wake:{}", effect.id);
-        let started = self
-            .turns
-            .start_wake_turn(effect.bot.as_str(), &operation, prompt)
+        for turn in 1..=WAKE_TURNS {
+            let (work, task, reason) = (self.work.clone(), effect.task.clone(), why.clone());
+            let (bot, first) = (effect.bot.clone(), wake_operation(effect.id, 1));
+            let prompt = tokio::task::spawn_blocking(move || {
+                work.attempts.snapshot(|conn| {
+                    let made = if turn > 1 {
+                        // The earlier ones were cut off too.
+                        let began = query_turn_by_op(conn, &first)?.map(|turn| turn.started_at);
+                        Some(match began {
+                            Some(began) => describe_since(&work, conn, &bot, began)?,
+                            None => String::new(),
+                        })
+                    } else {
+                        None
+                    };
+                    prompt(&work, conn, &task, &reason, made.as_deref())
+                })
+            })
             .await;
-        match started {
-            Ok(WakeTurn::Started | WakeTurn::StartedBefore { .. } | WakeTurn::NoBot) => {
-                EffectOutcome::Done
-            }
-            // The end of the running turn has the effects looked at again.
-            Ok(WakeTurn::Busy) => EffectOutcome::NotYet,
-            Err(error) => not_yet(effect, &error),
+            let prompt = match prompt {
+                Ok(Ok(Some(prompt))) => prompt,
+                Ok(Ok(None)) => return EffectOutcome::Done,
+                Ok(Err(error)) => return not_yet(effect, &error),
+                Err(error) => return not_yet(effect, &error),
+            };
+            // The effect keeps its ID when it is handed out again, so a second call finds the turn.
+            let operation = wake_operation(effect.id, turn);
+            let started = self
+                .turns
+                .start_wake_turn(effect.bot.as_str(), &operation, prompt)
+                .await;
+            return match started {
+                Ok(WakeTurn::StartedBefore(EarlierTurn::Interrupted)) => continue,
+                Ok(WakeTurn::StartedBefore(EarlierTurn::Over) | WakeTurn::NoBot) => {
+                    EffectOutcome::Done
+                }
+                // The end of a turn has the effects looked at again.
+                Ok(
+                    WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore(EarlierTurn::Runs),
+                ) => EffectOutcome::NotYet,
+                Err(error) => not_yet(effect, &error),
+            };
         }
+        // The card of the last turn asks the owner whether to try once more.
+        EffectOutcome::Done
     }
 }
 
@@ -234,23 +259,28 @@ fn not_yet(effect: &PendingEffect, why: &dyn std::fmt::Display) -> EffectOutcome
     EffectOutcome::NotYet
 }
 
-/// What the Bot reads when it wakes. `None` when nothing is left to do.
+/// What the Bot reads when it wakes. `None` when nothing is left to do. `made_before` is there when a
+/// restart cut off an earlier turn for the same reason, and lists the Tasks made since.
 fn prompt(
     work: &LocalTaskWork,
     conn: &Connection,
     task: &TaskId,
     why: &BotWake,
+    made_before: Option<&str>,
 ) -> Result<Option<String>, AttemptsError> {
     let (state, _) = work.attempts.read_in(conn, task)?;
     if state.outcome != TaskOutcome::Open {
         return Ok(None);
     }
+    let again = made_before.is_some();
     let lent = matches!(
         why,
         BotWake::WentQuiet(it) | BotWake::StoodStill(it) | BotWake::RanLong(it) if is_lent(&state, it)
     );
     let look = if lent { LOOK_AND_TELL } else { LOOK_AND_DECIDE };
     let (what, next) = match why {
+        // It did its part before the restart.
+        BotWake::AttemptEnded(attempt) if again && is_settled(&state, attempt) => return Ok(None),
         BotWake::AttemptEnded(attempt) => {
             let what = format!(
                 "Attempt {} on Task {task} has ended: {}.",
@@ -318,8 +348,25 @@ fn prompt(
         BotWake::Asked(_) | BotWake::Lent(_) => return Ok(None),
     };
     let described = describe_task(work, conn, task)?;
+    let cut_off = match made_before {
+        None => String::new(),
+        Some(made) => {
+            let made = if made.is_empty() {
+                "No Task of yours began since then.\n".to_owned()
+            } else {
+                format!(
+                    "These Tasks of yours began since then, so do not create them again:\n{}\n",
+                    fence(made, "sigo:tasks")
+                )
+            };
+            format!(
+                "A restart of Sigo cut off your last turn about this. You may have done a part of it \
+                 already, so look at the Task before you act.\n{made}"
+            )
+        }
+    };
     Ok(Some(format!(
-        "[Message from Sigo, not from the owner. The owner does not see it.]\n{what}\n{next}\nReply \
+        "[Message from Sigo, not from the owner. The owner does not see it.]\n{cut_off}{what}\n{next}\nReply \
          in one or two sentences that tell the owner what happened.\n\n{described}"
     )))
 }
@@ -373,9 +420,14 @@ fn ending(work: &TaskWork, attempt: &AttemptId) -> &'static str {
     }
 }
 
-fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
+/// Whether nothing is left to do for `attempt`: its result was presented, or a newer one followed.
+fn is_settled(work: &TaskWork, attempt: &AttemptId) -> bool {
     let is_last = work.attempts.last().is_some_and(|it| it.id == *attempt);
-    if !is_last || work.was_presented(attempt) {
+    !is_last || work.was_presented(attempt)
+}
+
+fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
+    if is_settled(work, attempt) {
         return "Something newer has happened to this Task since. Do nothing for this Attempt.";
     }
     match work.attempt(attempt).map(|attempt| &attempt.status) {
@@ -391,6 +443,12 @@ fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
                  the commands with bot_read_result, then present the result with bot_present_result. \
                  Say honestly for every checklist item whether it is met, not met or not verified."
             }
+        }
+        // The owner may have ended the agent or closed the terminal on purpose.
+        Some(AttemptStatus::Ended(AttemptEnd::Lost(_))) if is_lent(work, attempt) => {
+            "The loan is over and nothing more is typed there. Start no agent by yourself: ask the \
+             owner whether you should start one with bot_restart_task, or whether they lend you a \
+             terminal again."
         }
         Some(AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_)))
             if work.restart_used() =>

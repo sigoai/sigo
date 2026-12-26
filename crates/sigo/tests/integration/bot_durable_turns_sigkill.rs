@@ -58,7 +58,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
     dir
 }
 
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -81,7 +81,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     pids
 }
 
-fn sigkill_pid(pid: u32) {
+pub(crate) fn sigkill_pid(pid: u32) {
     let _ = signal_process(pid, Signal::Kill);
 }
 

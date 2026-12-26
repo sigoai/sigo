@@ -185,11 +185,12 @@ fn gone() -> Trailer {
     )
 }
 
-/// Fails for a terminal that ended.
+/// Fails for a terminal that Chat finds no more. Its core may only be away, so the next call has to
+/// find out whether it ended: a Lent terminal that is said to be gone ends its loan for good.
 fn of_live(status: ChatStatus) -> Result<ChatStatus, Trailer> {
     match &status.phase {
         Some(Phase::Unavailable(why)) if why.reason() == ChatUnavailableReason::NoTerminal => {
-            Err(gone())
+            Err(no_answer())
         }
         _ => Ok(status),
     }

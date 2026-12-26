@@ -16,7 +16,7 @@ use sigo_types::id::BotId;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner};
+use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner, TerminalGuard};
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
@@ -102,9 +102,16 @@ impl BotsServiceState {
                     sigo_program.to_string_lossy().into_owned(),
                     config.state_dir.to_string_lossy().into_owned(),
                 );
+                let stop = &config.attempts_token;
                 let executor = if let Some(executor) = config.attempt_executor {
                     executor
                 } else {
+                    let cores = Arc::new(CoreSessions::new(config.state_dir.clone()));
+                    let guard = TerminalGuard {
+                        attempts: work.attempts.clone(),
+                        cores: Arc::clone(&cores),
+                    };
+                    config.tracker.spawn(guard.run(stop.clone()));
                     let lender = Lender {
                         attempts: work.attempts.clone(),
                         bots: core.bot_store.clone(),
@@ -134,7 +141,7 @@ impl BotsServiceState {
                     Arc::new(AttemptLauncher {
                         attempts: work.attempts.clone(),
                         bots: core.bot_store.clone(),
-                        cores: CoreSessions::new(config.state_dir.clone()),
+                        cores,
                         state_dir: config.state_dir.clone(),
                         sigo_program,
                         next: Arc::new(answers),
@@ -145,7 +152,6 @@ impl BotsServiceState {
                     executor: Arc::clone(&executor),
                     activity: Arc::clone(&config.activity),
                 };
-                let stop = &config.attempts_token;
                 config.tracker.spawn(runner.run(stop.clone()));
                 if let Some(terminals) = &config.attempt_terminals {
                     let watcher = TerminalWatcher {

@@ -15,6 +15,7 @@ mod types;
 mod views;
 
 pub use apply::apply_effect;
+pub(crate) use decide::decide_expire_card_effect;
 pub use reconcile::reconcile_on_startup;
 pub use types::*;
 pub use views::{pending_intent_counts, sorted_cards, sorted_tool_calls, sorted_turns};

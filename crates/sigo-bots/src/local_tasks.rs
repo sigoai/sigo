@@ -372,6 +372,9 @@ impl LocalTaskWork {
                 })
                 .collect(),
             agent_requests: show_requests(conn, id, &work)?,
+            core_unreachable: work
+                .unfinished_attempt()
+                .is_some_and(|it| self.attempts.waits_for_core(&it.id)),
             lent: Attempts::loan_for(conn, id)?
                 .map(|loan| show_loan(loan, task.requirements.version, work.outcome)),
             // The owner may have removed it since.
