@@ -7,6 +7,8 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::binding_id::{JsId, OptionalJsId};
+use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, SpaceId, TerminalId};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -60,21 +62,21 @@ const DEFAULT_IMAGE_PASTE_TIMEOUT: Duration = Duration::from_secs(20);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerSpaceSnapshot {
-    pub id: String,
+    pub id: JsId<SpaceId>,
     pub name: String,
-    pub core_id: String,
+    pub core_id: JsId<CoreId>,
     pub checkout_directory: String,
-    pub first_terminal_id: String,
+    pub first_terminal_id: OptionalJsId<TerminalId>,
 }
 
 /// Acyclic view-model summary of one aggregated Inbox row across Computers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerInboxEntrySnapshot {
-    pub environment_id: String,
+    pub environment_id: JsId<EnvironmentId>,
     pub computer_name: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: JsId<CoreId>,
+    pub terminal_id: JsId<TerminalId>,
     pub title: String,
     pub agent: String,
     pub state: String,
@@ -90,7 +92,7 @@ pub struct ComputerInboxEntrySnapshot {
     reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
 )]
 pub struct ComputerEntrySnapshot {
-    pub environment_id: String,
+    pub environment_id: JsId<EnvironmentId>,
     pub name: String,
     pub is_self: bool,
     /// It is a development instance, listed under `Development` in Settings > Devices.
@@ -126,15 +128,15 @@ pub struct ComputersSnapshot {
     /// `computers` is what the Account's Service answered, and not the state before its answer.
     pub listed: bool,
     pub quota: u64,
-    pub active_environment_id: String,
-    pub active_space_id: String,
-    pub active_pane_id: String,
-    pub active_terminal_id: String,
+    pub active_environment_id: OptionalJsId<EnvironmentId>,
+    pub active_space_id: OptionalJsId<SpaceId>,
+    pub active_pane_id: OptionalJsId<PaneId>,
+    pub active_terminal_id: OptionalJsId<TerminalId>,
     pub opening: bool,
-    pub opening_environment_id: String,
+    pub opening_environment_id: OptionalJsId<EnvironmentId>,
     pub can_go_back: bool,
     pub can_go_forward: bool,
-    pub remove_confirm_environment_id: String,
+    pub remove_confirm_environment_id: OptionalJsId<EnvironmentId>,
     pub remove_confirm_name: String,
     pub computers: Vec<ComputerEntrySnapshot>,
     /// Development instances that a release build lists in Settings > Devices and nowhere else.
@@ -150,15 +152,15 @@ pub struct ComputersSnapshot {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenComputerTerminalRequest {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     #[serde(default)]
-    pub core_id: Option<String>,
+    pub core_id: Option<CoreId>,
     #[serde(default)]
-    pub space_id: Option<String>,
+    pub space_id: Option<SpaceId>,
     #[serde(default)]
-    pub terminal_id: Option<String>,
+    pub terminal_id: Option<TerminalId>,
     #[serde(default)]
-    pub pane_id: Option<String>,
+    pub pane_id: Option<PaneId>,
     #[serde(default)]
     pub cols: Option<u16>,
     #[serde(default)]
@@ -176,10 +178,10 @@ pub struct OpenComputerTerminalRequest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenComputerTerminalResult {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
-    pub pane_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
+    pub pane_id: PaneId,
     pub control_state: String,
     pub output_bytes: u64,
     pub snapshot: ComputersSnapshot,
@@ -254,7 +256,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
 
     fn bootstrap_grant<'a>(
         &'a self,
-        environment_id: &'a str,
+        environment_id: &'a EnvironmentId,
         device_key: &'a DeviceKeyJwk,
     ) -> BoxFuture<'a, Result<SecretString, ChannelError>> {
         let env_id = environment_id.to_owned();
@@ -322,15 +324,15 @@ impl RelayCredentialPort for AccountRelayCredentials {
     reason = "each field identifies a different entity (environment, Space, pane, terminal); the `_id` suffix keeps them apart from the entities themselves"
 )]
 struct ComputerHistoryEntry {
-    environment_id: String,
-    space_id: String,
-    pane_id: String,
-    terminal_id: String,
+    environment_id: EnvironmentId,
+    space_id: Option<SpaceId>,
+    pane_id: PaneId,
+    terminal_id: TerminalId,
 }
 
 #[derive(Debug, Clone)]
 struct PendingRemoval {
-    environment_id: String,
+    environment_id: EnvironmentId,
     name: String,
     generation: String,
 }
@@ -377,7 +379,7 @@ impl ComputerStatus {
 }
 
 struct ComputerSessionEntry {
-    environment_id: String,
+    environment_id: EnvironmentId,
     name: String,
     is_self: bool,
     development: bool,
@@ -393,7 +395,7 @@ struct ComputerSessionEntry {
     terminal_session: Option<TerminalSession>,
     catalog: Option<EnvironmentCatalog>,
     inbox: EnvironmentInbox,
-    panes: BTreeMap<String, Arc<TerminalPane>>,
+    panes: BTreeMap<PaneId, Arc<TerminalPane>>,
 }
 
 impl ComputerSessionEntry {
@@ -422,20 +424,19 @@ impl ComputerSessionEntry {
                         .tabs
                         .first()
                         .and_then(|tab| tab.panes.first())
-                        .map(|pane| pane.terminal_id.clone())
-                        .unwrap_or_default();
+                        .map(|pane| pane.terminal_id.clone());
                     spaces.push(ComputerSpaceSnapshot {
-                        id: space.id.clone(),
+                        id: space.id.clone().into(),
                         name: space.name.clone(),
-                        core_id: target.id.clone(),
+                        core_id: target.id.clone().into(),
                         checkout_directory: space.checkout_directory.clone(),
-                        first_terminal_id,
+                        first_terminal_id: first_terminal_id.into(),
                     });
                 }
             }
         }
         ComputerEntrySnapshot {
-            environment_id: self.environment_id.clone(),
+            environment_id: self.environment_id.clone().into(),
             name: self.name.clone(),
             is_self: self.is_self,
             development: self.development,
@@ -472,16 +473,16 @@ struct ComputersState {
     /// See [`ComputersSnapshot::listed`].
     listed: bool,
     quota: u64,
-    active_environment_id: String,
-    active_space_id: String,
-    active_pane_id: String,
-    active_terminal_id: String,
+    active_environment_id: Option<EnvironmentId>,
+    active_space_id: Option<SpaceId>,
+    active_pane_id: Option<PaneId>,
+    active_terminal_id: Option<TerminalId>,
     opening: bool,
-    opening_environment_id: String,
+    opening_environment_id: Option<EnvironmentId>,
     history: Vec<ComputerHistoryEntry>,
     history_index: usize,
     remove_confirm: Option<PendingRemoval>,
-    computers: BTreeMap<String, ComputerSessionEntry>,
+    computers: BTreeMap<EnvironmentId, ComputerSessionEntry>,
     place: AccountPlace,
 }
 
@@ -497,12 +498,12 @@ impl ComputersState {
             b.is_self
                 .cmp(&a.is_self)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                .then_with(|| a.environment_id.cmp(&b.environment_id))
+                .then_with(|| a.environment_id.as_ref().cmp(b.environment_id.as_ref()))
         });
 
         let (settings_only, entries) = entries.into_iter().partition(|entry| {
             self.computers
-                .get(&entry.environment_id)
+                .get(entry.environment_id.as_ref())
                 .is_some_and(|session| session.settings_only(self.shows_development))
         });
 
@@ -515,10 +516,10 @@ impl ComputersState {
                     .and_then(|cat| find_space_name_for_terminal(cat, &item.terminal_id))
                     .unwrap_or_default();
                 inbox.push(ComputerInboxEntrySnapshot {
-                    environment_id: entry.environment_id.clone(),
+                    environment_id: entry.environment_id.clone().into(),
                     computer_name: entry.name.clone(),
-                    core_id: item.core_id.clone(),
-                    terminal_id: item.terminal_id.clone(),
+                    core_id: item.core_id.clone().into(),
+                    terminal_id: item.terminal_id.clone().into(),
                     title: item.title.clone(),
                     agent: item.agent.clone(),
                     state: item.state.clone(),
@@ -529,8 +530,8 @@ impl ComputersState {
         }
 
         let (remove_confirm_environment_id, remove_confirm_name) = match &self.remove_confirm {
-            Some(pending) => (pending.environment_id.clone(), pending.name.clone()),
-            None => (String::new(), String::new()),
+            Some(pending) => (Some(pending.environment_id.clone()), pending.name.clone()),
+            None => (None, String::new()),
         };
 
         let can_go_back = self.history_index > 0;
@@ -540,15 +541,15 @@ impl ComputersState {
             signed_in: self.signed_in,
             listed: self.listed,
             quota: self.quota,
-            active_environment_id: self.active_environment_id.clone(),
-            active_space_id: self.active_space_id.clone(),
-            active_pane_id: self.active_pane_id.clone(),
-            active_terminal_id: self.active_terminal_id.clone(),
+            active_environment_id: self.active_environment_id.clone().into(),
+            active_space_id: self.active_space_id.clone().into(),
+            active_pane_id: self.active_pane_id.clone().into(),
+            active_terminal_id: self.active_terminal_id.clone().into(),
             opening: self.opening,
-            opening_environment_id: self.opening_environment_id.clone(),
+            opening_environment_id: self.opening_environment_id.clone().into(),
             can_go_back,
             can_go_forward,
-            remove_confirm_environment_id,
+            remove_confirm_environment_id: remove_confirm_environment_id.into(),
             remove_confirm_name,
             computers: entries,
             settings_only,
@@ -559,11 +560,14 @@ impl ComputersState {
     }
 }
 
-fn find_space_name_for_terminal(catalog: &EnvironmentCatalog, terminal_id: &str) -> Option<String> {
+fn find_space_name_for_terminal(
+    catalog: &EnvironmentCatalog,
+    terminal_id: &TerminalId,
+) -> Option<String> {
     for target in &catalog.targets {
         for space in &target.spaces {
             for tab in &space.tabs {
-                if tab.panes.iter().any(|p| p.terminal_id == terminal_id) {
+                if tab.panes.iter().any(|p| &p.terminal_id == terminal_id) {
                     return Some(space.name.clone());
                 }
             }
@@ -644,7 +648,7 @@ enum HeldComputers {
 /// See [`ComputersManager::hold_while_windowless`].
 pub(crate) struct ComputerHold {
     computers: ComputersManager,
-    environment_id: String,
+    environment_id: EnvironmentId,
 }
 
 impl Drop for ComputerHold {
@@ -706,12 +710,12 @@ impl ComputersManager {
             signed_in: initial_signed_in,
             listed: false,
             quota: 0,
-            active_environment_id: String::new(),
-            active_space_id: String::new(),
-            active_pane_id: String::new(),
-            active_terminal_id: String::new(),
+            active_environment_id: None,
+            active_space_id: None,
+            active_pane_id: None,
+            active_terminal_id: None,
             opening: false,
-            opening_environment_id: String::new(),
+            opening_environment_id: None,
             history: Vec::new(),
             history_index: 0,
             remove_confirm: None,
@@ -810,7 +814,7 @@ impl ComputersManager {
         }
         let _ = self.replace_window_pause_token();
         // The clients that were held lost their watchers with the window.
-        let kept: Vec<(String, EnvironmentClient)> = {
+        let kept: Vec<(EnvironmentId, EnvironmentClient)> = {
             let state = self
                 .inner
                 .state
@@ -831,7 +835,7 @@ impl ComputersManager {
 
     /// Keeps the connection to a Computer when the workbench window closes, until the hold is
     /// dropped.
-    pub(crate) fn hold_while_windowless(&self, environment_id: &str) -> ComputerHold {
+    pub(crate) fn hold_while_windowless(&self, environment_id: &EnvironmentId) -> ComputerHold {
         let mut held = self.inner.held();
         *held.entry(environment_id.to_owned()).or_default() += 1;
         ComputerHold {
@@ -987,7 +991,7 @@ impl ComputersManager {
             state.place.sign_out();
             state.remove_confirm = None;
             state.opening = false;
-            state.opening_environment_id.clear();
+            state.opening_environment_id = None;
             let mut sessions = Vec::new();
             let mut clients = Vec::new();
             let remote_ids: Vec<String> = state
@@ -1542,7 +1546,7 @@ impl ComputersManager {
         )
     }
 
-    fn spawn_remote_watcher(&self, env_id: String, client: EnvironmentClient) {
+    fn spawn_remote_watcher(&self, env_id: EnvironmentId, client: EnvironmentClient) {
         let manager = self.clone();
         let mut rx = client.subscribe();
         let shutdown = self.inner.watcher_shutdown.clone();
@@ -1587,7 +1591,7 @@ impl ComputersManager {
         }));
     }
 
-    async fn refresh_remote_metadata(&self, env_id: &str, client: &EnvironmentClient) {
+    async fn refresh_remote_metadata(&self, env_id: &EnvironmentId, client: &EnvironmentClient) {
         let catalog_res = client.get_catalog().await;
         let inbox_res = client.get_inbox().await;
         {
@@ -1621,7 +1625,7 @@ impl ComputersManager {
     /// Explicitly retries a refused or offline remote computer (`DP-032`).
     pub async fn retry_computer(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<ComputersSnapshot, ShellError> {
         let client = {
             let state = self
@@ -1658,7 +1662,7 @@ impl ComputersManager {
     /// Polls a remote computer's catalog (used to observe live revocations or remote updates).
     pub async fn poll_computer(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<ComputersSnapshot, ShellError> {
         let client = {
             let state = self
@@ -1708,13 +1712,13 @@ impl ComputersManager {
                 ))
             })?;
             let existing_session = entry.terminal_session.clone();
-            let pane_id_candidate = req.pane_id.clone();
-            let existing_pane = pane_id_candidate
-                .as_deref()
+            let existing_pane = req
+                .pane_id
+                .as_ref()
                 .and_then(|pid| entry.panes.get(pid).cloned());
             let is_self = entry.is_self;
             state.opening = true;
-            state.opening_environment_id.clone_from(&req.environment_id);
+            state.opening_environment_id = Some(req.environment_id.clone());
             (client, existing_session, existing_pane, is_self)
         };
         self.publish_snapshot();
@@ -1757,7 +1761,7 @@ impl ComputersManager {
         let core_id = target.id.clone();
 
         let (resolved_space_id, resolved_terminal_id) =
-            resolve_space_and_terminal(target, req.space_id.as_deref(), req.terminal_id.as_deref())
+            resolve_space_and_terminal(target, req.space_id.as_ref(), req.terminal_id.as_ref())
                 .ok_or_else(|| {
                     self.clear_opening();
                     ShellError::Workbench(format!(
@@ -1766,9 +1770,18 @@ impl ComputersManager {
                     ))
                 })?;
 
-        let pane_id = req
-            .pane_id
-            .unwrap_or_else(|| format!("remote-{}-{resolved_terminal_id}", req.environment_id));
+        let pane_id = if let Some(pane) = req.pane_id {
+            pane
+        } else {
+            format!("remote-{}-{resolved_terminal_id}", req.environment_id)
+                .parse::<PaneId>()
+                .map_err(|_| {
+                    self.clear_opening();
+                    ShellError::InvalidIntent(
+                        "Refresh My computers and choose the terminal again.".into(),
+                    )
+                })?
+        };
 
         let session = match existing_session {
             Some(s) => s,
@@ -1859,12 +1872,12 @@ impl ComputersManager {
             if let Some(entry) = state.computers.get_mut(&req.environment_id) {
                 entry.panes.insert(pane_id.clone(), Arc::clone(&pane));
             }
-            state.active_environment_id.clone_from(&req.environment_id);
-            state.active_space_id.clone_from(&resolved_space_id);
-            state.active_pane_id.clone_from(&pane_id);
-            state.active_terminal_id.clone_from(&resolved_terminal_id);
+            state.active_environment_id = Some(req.environment_id.clone());
+            state.active_space_id = resolved_space_id.clone();
+            state.active_pane_id = Some(pane_id.clone());
+            state.active_terminal_id = Some(resolved_terminal_id.clone());
             state.opening = false;
-            state.opening_environment_id.clear();
+            state.opening_environment_id = None;
 
             // Record cross-computer navigation history entry.
             let next_hist = ComputerHistoryEntry {
@@ -1915,7 +1928,7 @@ impl ComputersManager {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.opening = false;
-            state.opening_environment_id.clear();
+            state.opening_environment_id = None;
         }
         self.publish_snapshot();
     }
@@ -1979,8 +1992,8 @@ impl ComputersManager {
     /// Sends text input to a mounted Computer pane (gated while an atomic switch is opening).
     pub fn send_pane_input(
         &self,
-        environment_id: &str,
-        pane_id: &str,
+        environment_id: &EnvironmentId,
+        pane_id: &PaneId,
         text: &str,
     ) -> Result<usize, ShellError> {
         let pane = self.lookup_pane_if_not_opening(environment_id, pane_id)?;
@@ -1990,8 +2003,8 @@ impl ComputersManager {
     /// Encodes and sends a keyboard event to a mounted Computer pane (taking control if Observing).
     pub fn send_pane_key(
         &self,
-        environment_id: &str,
-        pane_id: &str,
+        environment_id: &EnvironmentId,
+        pane_id: &PaneId,
         code: &str,
         text: Option<&str>,
         mods: Option<u16>,
@@ -2017,8 +2030,8 @@ impl ComputersManager {
     /// Uploads a base64-encoded image over the Relay / local rev-7 records stream (`DP-090`).
     pub async fn paste_pane_image(
         &self,
-        environment_id: &str,
-        pane_id: &str,
+        environment_id: &EnvironmentId,
+        pane_id: &PaneId,
         mime_type: &str,
         data_base64: &str,
         bracketed: bool,
@@ -2056,8 +2069,8 @@ impl ComputersManager {
     /// Reads visible `sigo-vt` grid text from a mounted Computer pane.
     pub fn pane_grid_text(
         &self,
-        environment_id: &str,
-        pane_id: &str,
+        environment_id: &EnvironmentId,
+        pane_id: &PaneId,
     ) -> Result<PaneGridSnapshot, ShellError> {
         let pane = self.lookup_pane(environment_id, pane_id)?;
         let grid = pane
@@ -2075,8 +2088,8 @@ impl ComputersManager {
     /// Reads live stream & control-lease metrics from a mounted Computer pane.
     pub fn pane_metrics(
         &self,
-        environment_id: &str,
-        pane_id: &str,
+        environment_id: &EnvironmentId,
+        pane_id: &PaneId,
     ) -> Result<PaneMetricsSnapshot, ShellError> {
         let pane = self.lookup_pane(environment_id, pane_id)?;
         let vm = pane.view_model();
@@ -2108,9 +2121,9 @@ impl ComputersManager {
     )]
     pub async fn create_terminal_on_computer(
         &self,
-        environment_id: &str,
-        core_id: Option<String>,
-        space_id: Option<String>,
+        environment_id: &EnvironmentId,
+        core_id: Option<CoreId>,
+        space_id: Option<SpaceId>,
         space_name: Option<String>,
         folder: Option<String>,
         worktree: Option<String>,
@@ -2183,9 +2196,9 @@ impl ComputersManager {
     /// Renames an existing Space on `environment_id`'s core (`DP-034`).
     pub async fn rename_space_on_computer(
         &self,
-        environment_id: &str,
-        core_id: Option<String>,
-        space_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: Option<CoreId>,
+        space_id: &SpaceId,
         name: &str,
     ) -> Result<serde_json::Value, ShellError> {
         let client = self.require_writable_computer(environment_id)?;
@@ -2234,7 +2247,7 @@ impl ComputersManager {
     /// Opens the confirmation dialog to remove an offline non-self computer from `My computers` (`DP-045`).
     pub fn request_remove_computer(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<ComputersSnapshot, ShellError> {
         {
             let mut state = self
@@ -2277,7 +2290,7 @@ impl ComputersManager {
     /// guarded by `If-Match: "<generation>"` and only while it is offline (`DP-045`).
     pub async fn confirm_remove_computer(
         &self,
-        environment_id: Option<&str>,
+        environment_id: Option<&EnvironmentId>,
     ) -> Result<ComputersSnapshot, ShellError> {
         let pending = {
             let mut state = self
@@ -2317,7 +2330,7 @@ impl ComputersManager {
     /// Lists devices and pending new-device approvals on a local or remote computer.
     pub async fn list_devices(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<EnvironmentDevicesInfo, ShellError> {
         let client = self.require_writable_computer(environment_id)?;
         client
@@ -2329,8 +2342,8 @@ impl ComputersManager {
     /// Approves a pending device request on `environment_id`.
     pub async fn approve_device(
         &self,
-        environment_id: &str,
-        device_id: &str,
+        environment_id: &EnvironmentId,
+        device_id: &DeviceId,
         expected_code: Option<&str>,
         expected_expires_at_ms: Option<i64>,
     ) -> Result<bool, ShellError> {
@@ -2344,8 +2357,8 @@ impl ComputersManager {
     /// Denies a pending device request on `environment_id`.
     pub async fn deny_device(
         &self,
-        environment_id: &str,
-        device_id: &str,
+        environment_id: &EnvironmentId,
+        device_id: &DeviceId,
     ) -> Result<bool, ShellError> {
         let client = self.require_writable_computer(environment_id)?;
         client
@@ -2358,7 +2371,7 @@ impl ComputersManager {
     /// opened and what to do.
     pub(crate) async fn reachable_computer(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<ReachableComputer, ShellError> {
         let listed = {
             let state = self
@@ -2380,7 +2393,7 @@ impl ComputersManager {
             return Err(ShellError::Notice(unreachable_computer(&name, status)));
         }
         let (env, own_computer) = self
-            .resolve_environment_client(environment_id)
+            .resolve_environment_client(Some(environment_id))
             .await
             .map_err(|_| ShellError::Notice(computer_offline(&name)))?;
         Ok(ReachableComputer {
@@ -2406,7 +2419,7 @@ impl ComputersManager {
     }
 
     /// The clients of the other Computers while the window is open, by Environment.
-    pub(crate) fn remote_clients(&self) -> BTreeMap<String, EnvironmentClient> {
+    pub(crate) fn remote_clients(&self) -> BTreeMap<EnvironmentId, EnvironmentClient> {
         let state = self
             .inner
             .state
@@ -2424,13 +2437,12 @@ impl ComputersManager {
     /// Returns `(client, is_local)` so callers can enforce local-only policies (`OwnerAccessService`).
     pub async fn resolve_environment_client(
         &self,
-        environment_id: &str,
+        environment_id: Option<&EnvironmentId>,
     ) -> Result<(EnvironmentClient, bool), ShellError> {
-        let requested = environment_id.trim();
-        if requested.is_empty() || requested == "local" {
+        let Some(requested) = environment_id else {
             let local = self.inner.workbench.ensure_local_environment().await?;
             return Ok((local, true));
-        }
+        };
 
         let lookup = {
             let state = self
@@ -2465,7 +2477,7 @@ impl ComputersManager {
         // daemon whenever `requested` matches the local Environment ID.
         if let Ok(local) = self.inner.workbench.ensure_local_environment().await
             && let Ok(info) = local.get_local_environment().await
-            && info.id == requested
+            && &info.id == requested
         {
             return Ok((local, true));
         }
@@ -2475,31 +2487,29 @@ impl ComputersManager {
         )))
     }
 
-    pub(crate) fn is_this_computer(&self, environment_id: &str) -> bool {
+    pub(crate) fn is_this_computer(&self, environment_id: &EnvironmentId) -> bool {
         let local = self.inner.workbench.local_environment();
         local.is_some_and(|local| local.snapshot().environment_id == environment_id)
     }
 
     /// The name that people gave a Computer.
-    pub(crate) fn name(&self, environment_id: &str) -> Option<String> {
+    pub(crate) fn name(&self, environment_id: &EnvironmentId) -> Option<String> {
         let snapshot = self.inner.snapshot_tx.borrow();
         let mut computers = snapshot.computers.iter();
         computers
-            .find(|computer| computer.environment_id == environment_id)
+            .find(|computer| computer.environment_id.as_ref() == environment_id)
             .map(|computer| computer.name.clone())
     }
 
     /// The live connection to exactly this Computer, for calls that no other Computer may receive.
     /// Never connects, and never falls back to this computer.
-    pub fn connected_client(&self, environment_id: &str) -> Result<EnvironmentClient, ShellError> {
-        if environment_id.is_empty() {
-            return Err(ShellError::InvalidIntent(String::from(
-                "missing environment id",
-            )));
-        }
+    pub fn connected_client(
+        &self,
+        environment_id: &EnvironmentId,
+    ) -> Result<EnvironmentClient, ShellError> {
         if let Some(local) = self.inner.workbench.local_environment() {
             let snapshot = local.snapshot();
-            if snapshot.connected && snapshot.environment_id == environment_id {
+            if snapshot.connected && snapshot.environment_id.as_ref() == Some(environment_id) {
                 return Ok(local);
             }
         }
@@ -2510,12 +2520,12 @@ impl ComputersManager {
     #[cfg(test)]
     pub(crate) fn add_remote_for_test(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         status: ComputerStatus,
         client: Option<EnvironmentClient>,
     ) {
         let entry = ComputerSessionEntry {
-            environment_id: environment_id.to_owned(),
+            environment_id: environment_id.parse().unwrap(),
             name: environment_id.to_owned(),
             is_self: false,
             development: false,
@@ -2538,7 +2548,7 @@ impl ComputersManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .computers
-            .insert(environment_id.to_owned(), entry);
+            .insert(environment_id.parse().unwrap(), entry);
     }
 
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
@@ -2577,7 +2587,7 @@ impl ComputersManager {
 
     fn require_writable_computer(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<EnvironmentClient, ShellError> {
         let state = self
             .inner
@@ -2601,8 +2611,8 @@ impl ComputersManager {
 
     fn lookup_pane(
         &self,
-        environment_id: &str,
-        pane_id: &str,
+        environment_id: &EnvironmentId,
+        pane_id: &PaneId,
     ) -> Result<Arc<TerminalPane>, ShellError> {
         let state = self
             .inner
@@ -2619,8 +2629,8 @@ impl ComputersManager {
 
     fn lookup_pane_if_not_opening(
         &self,
-        environment_id: &str,
-        pane_id: &str,
+        environment_id: &EnvironmentId,
+        pane_id: &PaneId,
     ) -> Result<Arc<TerminalPane>, ShellError> {
         let state = self
             .inner
@@ -2717,9 +2727,9 @@ fn unreachable_computer(name: &str, status: ComputerStatus) -> String {
 
 fn resolve_space_and_terminal(
     target: &sigo_environment_client::CatalogTargetInfo,
-    requested_space: Option<&str>,
-    requested_terminal: Option<&str>,
-) -> Option<(String, String)> {
+    requested_space: Option<&SpaceId>,
+    requested_terminal: Option<&TerminalId>,
+) -> Option<(Option<SpaceId>, TerminalId)> {
     if let Some(tid) = requested_terminal {
         let space_id = target
             .spaces
@@ -2727,23 +2737,24 @@ fn resolve_space_and_terminal(
             .find(|s| {
                 s.tabs
                     .iter()
-                    .any(|tab| tab.panes.iter().any(|p| p.terminal_id == tid))
+                    .any(|tab| tab.panes.iter().any(|p| &p.terminal_id == tid))
             })
             .map(|s| s.id.clone())
-            .or_else(|| requested_space.map(str::to_owned))
-            .unwrap_or_default();
+            .or_else(|| requested_space.cloned());
         return Some((space_id, tid.to_owned()));
     }
     if let Some(sid) = requested_space
-        && let Some(space) = target.spaces.iter().find(|s| s.id == sid || s.name == sid)
+        && let Some(space) = target
+            .spaces
+            .iter()
+            .find(|s| &s.id == sid || s.name == sid.as_str())
         && let Some(tid) = space
             .tabs
             .first()
             .and_then(|tab| tab.panes.first())
             .map(|p| p.terminal_id.clone())
-            .filter(|id| !id.is_empty())
     {
-        return Some((space.id.clone(), tid));
+        return Some((Some(space.id.clone()), tid));
     }
     if let Some(space) = target.spaces.first()
         && let Some(tid) = space
@@ -2751,16 +2762,15 @@ fn resolve_space_and_terminal(
             .first()
             .and_then(|tab| tab.panes.first())
             .map(|p| p.terminal_id.clone())
-            .filter(|id| !id.is_empty())
     {
-        return Some((space.id.clone(), tid));
+        return Some((Some(space.id.clone()), tid));
     }
     target
         .terminals
         .iter()
         .find(|t| t.state == "live")
         .or_else(|| target.terminals.first())
-        .map(|t| (String::new(), t.terminal_id.clone()))
+        .map(|t| (None, t.terminal_id.clone()))
 }
 
 #[cfg(test)]
@@ -2770,6 +2780,28 @@ mod tests {
     use super::*;
     use crate::handoff::tests::fake_environment;
     use crate::state::ShellStore;
+
+    #[test]
+    fn invalid_open_terminal_ids_are_rejected_before_routing() {
+        let request = serde_json::json!({"environmentId":"env-local", "terminalId":"t1"});
+        let valid: OpenComputerTerminalRequest = serde_json::from_value(request.clone()).unwrap();
+        assert!(valid.pane_id.is_none());
+        assert!(valid.core_id.is_none());
+        for (key, invalid) in [
+            ("environmentId", "bad computer"),
+            ("coreId", ""),
+            ("paneId", "pane\n2"),
+            ("spaceId", ""),
+            ("terminalId", "bad\u{0000}terminal"),
+        ] {
+            let mut input = request.clone();
+            input[key] = serde_json::Value::String(invalid.to_owned());
+            assert!(
+                serde_json::from_value::<OpenComputerTerminalRequest>(input).is_err(),
+                "{key}"
+            );
+        }
+    }
 
     #[test]
     fn a_computer_in_use_beside_the_workbench_stays_connected_without_its_window() {
@@ -2993,12 +3025,12 @@ mod tests {
             signed_in: true,
             listed: true,
             quota: 10,
-            active_environment_id: String::new(),
-            active_space_id: String::new(),
-            active_pane_id: String::new(),
-            active_terminal_id: String::new(),
+            active_environment_id: None,
+            active_space_id: None,
+            active_pane_id: None,
+            active_terminal_id: None,
             opening: false,
-            opening_environment_id: String::new(),
+            opening_environment_id: None,
             history: Vec::new(),
             history_index: 0,
             remove_confirm: None,

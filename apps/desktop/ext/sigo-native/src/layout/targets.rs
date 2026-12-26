@@ -1,6 +1,7 @@
 //! Targets a layout intent can act on: this Computer, its Remote machines, and other Computers
 //! (SIGO-1214). Also owns the one layout stream of each Computer.
 
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,8 +30,8 @@ const SPACE_ARRIVAL: Duration = Duration::from_secs(5);
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LayoutTarget {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
 }
 
 /// The layout client of one edit: that of the target in front, or one in the background that lives
@@ -106,7 +107,7 @@ impl LayoutController {
     /// The connection to a Computer, or why there is none and what to do next.
     pub(crate) async fn reachable_computer(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<ReachableComputer, ShellError> {
         if let Some(local) = self.inner.workbench.local_environment()
             && local.snapshot().environment_id == environment_id
@@ -125,7 +126,7 @@ impl LayoutController {
 
     async fn resolve_target(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         core_id: Option<&str>,
     ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
         let computer = self.reachable_computer(environment_id).await?;
@@ -151,7 +152,7 @@ impl LayoutController {
     /// Puts a target in front: `core_id`, or the Computer's own core when it is `None`.
     pub(super) async fn select_layout_target(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         core_id: Option<&str>,
     ) -> Result<LayoutClient, ShellError> {
         let (handle, catalog) = self.resolve_target(environment_id, core_id).await?;
@@ -225,7 +226,7 @@ impl LayoutController {
     pub(super) async fn rename_space(
         &self,
         target: Option<LayoutTarget>,
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         name: String,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let edit = self.begin_edit(target.as_ref()).await?;
@@ -249,7 +250,7 @@ impl LayoutController {
     pub(super) async fn rename_terminal(
         &self,
         target: Option<LayoutTarget>,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
         name: String,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let edit = self.begin_edit(target.as_ref()).await?;
@@ -305,7 +306,11 @@ impl LayoutController {
     }
 
     /// Follows the target in front to a new connection of its Computer.
-    pub(crate) async fn rebind_computer(&self, environment_id: &str, env: &EnvironmentClient) {
+    pub(crate) async fn rebind_computer(
+        &self,
+        environment_id: &EnvironmentId,
+        env: &EnvironmentClient,
+    ) {
         let Some(front) = self.inner.workbench.connected_core().filter(|front| {
             !front.own_computer
                 && front.environment_id == environment_id
@@ -368,7 +373,7 @@ impl LayoutController {
 
 /// Selects a Space once the layout shows it. The layout read can be older than the Space, and
 /// selecting an unknown Space does nothing.
-pub(super) async fn select_new_space(client: &LayoutClient, space_id: &str) {
+pub(super) async fn select_new_space(client: &LayoutClient, space_id: &SpaceId) {
     let mut views = client.subscribe();
     let _ = timeout(
         SPACE_ARRIVAL,

@@ -4,6 +4,7 @@
 //! renamed or missing field is a startup error instead of a Web surface that never loads. Release
 //! builds do not read the variable and always use the bundled Web app.
 
+use sigo_types::id::AccountId;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -27,7 +28,7 @@ pub(crate) enum WebDataScope {
 
 impl WebDataScope {
     /// Identifier of the persistent store for `account_id`, or `None` for in-memory storage.
-    pub(crate) fn store_uuid(&self, account_id: &str) -> Option<String> {
+    pub(crate) fn store_uuid(&self, account_id: &AccountId) -> Option<String> {
         let account = account_id.trim();
         if account.is_empty() || account == "ephemeral" {
             return None;

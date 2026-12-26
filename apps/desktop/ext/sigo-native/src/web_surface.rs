@@ -5,6 +5,8 @@
 //! 100% safe Rust and never imports `sigo_protocol` (all protobuf encoding/decoding is delegated
 //! to Layer 3 `sigo-account-client`).
 
+use crate::binding_id::{JsId, OptionalJsId};
+use sigo_types::id::{AccountId, BotId, PaneId, TabId};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,7 +47,7 @@ const MAX_PENDING_OUTGOING_FRAMES: usize = 32;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct WebTabVm {
-    pub tab_id: String,
+    pub tab_id: JsId<TabId>,
     pub route: String,
     pub title: String,
     pub active: bool,
@@ -102,14 +104,14 @@ impl WebSurfacePresentation {
 pub struct WebSurfaceSnapshot {
     pub host: WebHostPhase,
     pub presentation: WebSurfacePresentation,
-    pub active_tab_id: String,
+    pub active_tab_id: OptionalJsId<TabId>,
     pub active_route: String,
     pub active_title: String,
     pub mounted_tabs: u32,
     pub open_tabs: Vec<WebTabVm>,
     /// The panel of the page in front; `None` when no page is.
     pub right_panel: WebRightPanel,
-    pub peek_tab_id: String,
+    pub peek_tab_id: OptionalJsId<TabId>,
     pub peek_route: String,
     pub peek_title: String,
     /// The page in front is a dialog over the whole window (New Bot), so the stage keeps showing
@@ -123,12 +125,12 @@ pub struct WebSurfaceSnapshot {
     pub page_zoom_percent: u32,
     pub reduced_motion: bool,
     pub service_origin: String,
-    pub account_id: String,
+    pub account_id: OptionalJsId<AccountId>,
     pub last_focus_target: String,
     pub blocked_bridge_count: u64,
     pub blocked_navigation_count: u64,
     pub store_wipe_count: u64,
-    pub last_wiped_account_id: String,
+    pub last_wiped_account_id: OptionalJsId<AccountId>,
     pub last_wiped_store_uuid: String,
     pub revision: u64,
 }
@@ -138,13 +140,13 @@ impl Default for WebSurfaceSnapshot {
         Self {
             host: WebHostPhase::Dormant,
             presentation: WebSurfacePresentation::Workbench,
-            active_tab_id: String::new(),
+            active_tab_id: Default::default(),
             active_route: "/".into(),
             active_title: String::new(),
             mounted_tabs: 0,
             open_tabs: Vec::new(),
             right_panel: WebRightPanel::None,
-            peek_tab_id: String::new(),
+            peek_tab_id: Default::default(),
             peek_route: String::new(),
             peek_title: String::new(),
             dialog: false,
@@ -155,12 +157,12 @@ impl Default for WebSurfaceSnapshot {
             page_zoom_percent: PageZoomLevel::default().percent(),
             reduced_motion: false,
             service_origin: String::new(),
-            account_id: String::new(),
+            account_id: Default::default(),
             last_focus_target: "pane".into(),
             blocked_bridge_count: 0,
             blocked_navigation_count: 0,
             store_wipe_count: 0,
-            last_wiped_account_id: String::new(),
+            last_wiped_account_id: Default::default(),
             last_wiped_store_uuid: String::new(),
             revision: 0,
         }
@@ -290,7 +292,7 @@ impl WebSurfaceInner {
         self.visits
             .retain(|visit| !matches!(visit, Destination::WebTab(id) if id == &tab_id));
         self.enqueue(&BridgeOutgoing::CloseWebTab {
-            request_id: String::new(),
+            request_id: Default::default(),
             tab_id,
         });
     }
@@ -632,7 +634,7 @@ impl WebSurfaceController {
                         .map(|b| b.keystroke.clone())
                         .collect();
                     controller_sc.push_outgoing(&BridgeOutgoing::SyncShortcuts {
-                        request_id: String::new(),
+                        request_id: Default::default(),
                         preferences_json: snap.preferences_json,
                         global_keystrokes: globals,
                     });
@@ -976,7 +978,7 @@ impl WebSurfaceController {
     }
 
     /// Selects an existing Web tab without unmounting the tab pool.
-    pub fn select_tab(&self, tab_id: &str) -> WebSurfaceSnapshot {
+    pub fn select_tab(&self, tab_id: &TabId) -> WebSurfaceSnapshot {
         let mut guard = self
             .inner
             .lock()
@@ -1000,12 +1002,12 @@ impl WebSurfaceController {
     }
 
     /// Closes a Web tab and evicts its mounted subtree from the SPA.
-    pub fn close_tab(&self, tab_id: &str) -> WebSurfaceSnapshot {
+    pub fn close_tab(&self, tab_id: &TabId) -> WebSurfaceSnapshot {
         self.close_tab_at(tab_id, None)
     }
 
     /// Closes the pages of a Bot. New Bot becomes the page of the Bot made in it, so its tab counts.
-    pub fn close_bot_pages(&self, bot_id: &str) {
+    pub fn close_bot_pages(&self, bot_id: &BotId) {
         for tab in self.snapshot().open_tabs {
             if bot_of_route(&tab.route).as_deref() == Some(bot_id) {
                 self.close_tab(&tab.tab_id);
@@ -1013,7 +1015,7 @@ impl WebSurfaceController {
         }
     }
 
-    fn close_tab_at(&self, tab_id: &str, epoch: Option<u64>) -> WebSurfaceSnapshot {
+    fn close_tab_at(&self, tab_id: &TabId, epoch: Option<u64>) -> WebSurfaceSnapshot {
         let mut guard = self
             .inner
             .lock()
@@ -1332,7 +1334,7 @@ impl WebSurfaceController {
 
         self.emit_web_focus_state(true, token);
         self.push_outgoing(&BridgeOutgoing::FocusWebSurface {
-            request_id: String::new(),
+            request_id: Default::default(),
             tab_id: active_tab_id,
             restore_caret,
             generation: token,
@@ -1374,7 +1376,7 @@ impl WebSurfaceController {
     }
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
-    pub async fn focus_pane(&self, pane_id: Option<String>) -> (bool, WebSurfaceSnapshot) {
+    pub async fn focus_pane(&self, pane_id: Option<PaneId>) -> (bool, WebSurfaceSnapshot) {
         let token = self.begin_focus_generation();
         self.focus_pane_with_token(pane_id, token).await
     }
@@ -1383,7 +1385,7 @@ impl WebSurfaceController {
     pub async fn focus_pane_guarded(
         &self,
         token: u64,
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
     ) -> (bool, WebSurfaceSnapshot) {
         if !self.is_focus_generation_current(token) {
             return (false, self.snapshot());
@@ -1401,7 +1403,7 @@ impl WebSurfaceController {
     )]
     async fn focus_pane_with_token(
         &self,
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
         token: u64,
     ) -> (bool, WebSurfaceSnapshot) {
         if !self.is_focus_generation_current(token) {
@@ -1494,7 +1496,7 @@ impl WebSurfaceController {
             .await;
 
         self.push_outgoing(&BridgeOutgoing::SyncPreferences {
-            request_id: String::new(),
+            request_id: Default::default(),
             theme: next_theme,
             density: next_density,
             reduced_motion: next_reduced,
@@ -1836,7 +1838,7 @@ impl WebSurfaceController {
                 // Flush initial appearance, shortcut sync, and Account JWT immediately on WebSurfaceReady
                 // when presented; while hidden they queue so hidden presentation/work stays paused.
                 let prefs_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncPreferences {
-                    request_id: String::new(),
+                    request_id: Default::default(),
                     theme: BridgeThemePreference::parse(&snap.theme),
                     density: BridgeDensityPreference::parse(&snap.density),
                     reduced_motion: snap.reduced_motion,
@@ -1851,7 +1853,7 @@ impl WebSurfaceController {
                     .map(|b| b.keystroke.clone())
                     .collect();
                 let sc_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncShortcuts {
-                    request_id: String::new(),
+                    request_id: Default::default(),
                     preferences_json: sc_snap.preferences_json,
                     global_keystrokes: globals,
                 });
@@ -2021,7 +2023,7 @@ impl WebSurfaceController {
         }
     }
 
-    pub fn record_store_wiped(&self, account_id: String, store_uuid: String) {
+    pub fn record_store_wiped(&self, account_id: AccountId, store_uuid: String) {
         self.update_snapshot(|snap| {
             snap.store_wipe_count = snap.store_wipe_count.saturating_add(1);
             snap.last_wiped_account_id = account_id;

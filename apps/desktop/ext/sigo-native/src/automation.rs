@@ -1008,7 +1008,9 @@ async fn dispatch_method(
                     return RpcResponse::err(
                         id,
                         -32602,
-                        format!("invalid openTerminal params: {err}"),
+                        format!(
+                            "invalid openTerminal params: {err}. Refresh My computers and choose the terminal again."
+                        ),
                         None,
                     );
                 }

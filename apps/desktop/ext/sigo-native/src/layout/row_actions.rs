@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
 use sigo_shell_client::{InboxEntrySlice, SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver};
+use sigo_types::id::{SpaceId, TerminalId};
 
 use super::{ActiveLayout, LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
@@ -55,7 +56,11 @@ impl LayoutController {
 
     /// What the sidebar calls a terminal: the name it was given, else the title of its agent, else
     /// its own title.
-    pub(super) fn title_on_screen(&self, at: &LayoutTarget, terminal_id: &str) -> Option<String> {
+    pub(super) fn title_on_screen(
+        &self,
+        at: &LayoutTarget,
+        terminal_id: &TerminalId,
+    ) -> Option<String> {
         let sidebar = self.inner.sidebar.get()?.borrow_clone();
         let row = sidebar
             .computers
@@ -79,7 +84,7 @@ impl LayoutController {
     pub(super) async fn close_space(
         &self,
         client: &LayoutClient,
-        space_id: String,
+        space_id: SpaceId,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let sidebar = self
             .inner
@@ -112,7 +117,7 @@ impl LayoutController {
     pub(crate) async fn end_placed_terminal(
         &self,
         target: LayoutTarget,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
     ) -> Result<bool, ShellError> {
         let edit = self.begin_edit(Some(&target)).await?;
         let ended = edit.client.end_terminal(terminal_id).await;
@@ -136,7 +141,7 @@ impl LayoutController {
     pub async fn worktree_state(
         &self,
         target: LayoutTarget,
-        space_id: String,
+        space_id: SpaceId,
     ) -> Result<WorktreeStateVm, ShellError> {
         let handle = self.target_core(&target).await?;
         let info = handle
@@ -164,7 +169,7 @@ impl LayoutController {
     pub async fn remove_worktree(
         &self,
         target: LayoutTarget,
-        space_id: String,
+        space_id: SpaceId,
         discard_changes: bool,
     ) -> Result<(), ShellError> {
         let handle = self.target_core(&target).await?;
@@ -228,7 +233,7 @@ pub(super) fn terminal_at<'a>(at: &LayoutTarget, agent: &'a InboxEntrySlice) -> 
 }
 
 /// Closes a Space with its programs. `false` when something of it is left.
-async fn end_space(client: &LayoutClient, space_id: &str) -> bool {
+async fn end_space(client: &LayoutClient, space_id: &SpaceId) -> bool {
     let tabs: Vec<String> = client.with_current_view(|view| {
         let space = view.model.space(space_id);
         space.map_or_else(Vec::new, |space| {
