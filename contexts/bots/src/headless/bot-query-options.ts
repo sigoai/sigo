@@ -32,10 +32,8 @@ export const botQueryKeys: {
   list(key: string): readonly ["environment", string, "bots", "list"];
   inbox(key: string): readonly ["environment", string, "bots", "inbox"];
   detail(key: string, botId: string): readonly ["environment", string, "bots", "detail", string];
-  localTasks(
-    key: string,
-    botId: string,
-  ): readonly ["environment", string, "bots", "local-tasks", string];
+  /** Without a Bot, the key of the Local Tasks of every Bot of the computer. */
+  localTasks(key: string, botId?: string): readonly string[];
   deliveryChange(
     key: string,
     attemptId: string,
@@ -46,8 +44,8 @@ export const botQueryKeys: {
   inbox: (environmentKey: string) => queryKeys.environment(environmentKey, "bots", "inbox"),
   detail: (environmentKey: string, botId: string) =>
     queryKeys.environment(environmentKey, "bots", "detail", botId),
-  localTasks: (environmentKey: string, botId: string) =>
-    queryKeys.environment(environmentKey, "bots", "local-tasks", botId),
+  localTasks: (environmentKey: string, botId?: string) =>
+    queryKeys.environment(environmentKey, "bots", "local-tasks", ...(botId ? [botId] : [])),
   deliveryChange: (environmentKey: string, attemptId: string, path: string) =>
     queryKeys.environment(environmentKey, "bots", "delivery-change", attemptId, path),
 };

@@ -362,7 +362,7 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
       ),
     );
     const text = allText(root);
-    expect(text).toContain("Error");
+    expect(text).toContain("Failed");
     expect(text).toContain("Last output from codex");
     expect(text).toContain("error: Codex exited (code 1)");
 

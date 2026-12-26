@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MonitorSmartphone, ShieldQuestion } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { SplitSidebarSection } from "../../../ui/index.ts";
+import { BotAvatar, cn, type SplitSidebarSection } from "../../../ui/index.ts";
 import { useAccountInbox } from "../../inbox/account-inbox.ts";
 import { AgentRows, AwayComputerRows, InboxGroup, rowKey } from "../../inbox/inbox-rows.tsx";
 import type { InboxListGroup } from "../../inbox/inbox-view.ts";
@@ -11,6 +11,7 @@ import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouRows,
 } from "../../workspaces/workspace-inbox-items.tsx";
+import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
 import { spaceRowClass } from "./sidebar-row.ts";
 
 /** A request that is answered on the first page. */
@@ -23,6 +24,37 @@ function RequestRow({ icon, title }: { icon: ReactNode; title: string }) {
   );
 }
 
+/** A Local Task that waits. Its card opens over the page. */
+function LocalTaskRow({
+  task,
+  onOpen,
+}: {
+  task: ShellLocalTasks["tasks"][number];
+  onOpen: ShellLocalTasks["onOpen"];
+}) {
+  const { bot, title } = task;
+  return (
+    <button
+      type="button"
+      data-slot="inbox-local-task"
+      aria-haspopup="dialog"
+      title={title}
+      onClick={() => onOpen(task)}
+      className={cn(spaceRowClass, "w-full cursor-pointer border-0 bg-transparent text-left")}
+    >
+      <BotAvatar
+        seed={bot.avatar.seed}
+        tone={bot.avatar.tone}
+        size="xs"
+        aria-hidden="true"
+        className="flex-none"
+      />
+      <span className="min-w-0 flex-1 truncate font-medium text-fg">{title}</span>
+      <span className="max-w-20 flex-none truncate text-caption text-fg-subtle">{bot.name}</span>
+    </button>
+  );
+}
+
 /**
  * The lower list of the sidebar: agents of every computer that trusts this browser, what operations
  * and devices ask, and what Workspaces ask.
@@ -30,13 +62,14 @@ function RequestRow({ icon, title }: { icon: ReactNode; title: string }) {
 export function useInboxSection(
   /** Terminal of the page in front. */
   current: string | undefined,
+  localTasks: ShellLocalTasks,
 ): SplitSidebarSection {
   const { view, devices, needsYou, now } = useAccountInbox();
   const { api, items, notifications } = useAccountWorkspaceInbox(true);
   const [closed, setClosed] = useState<ReadonlySet<InboxListGroup>>(
     () => new Set<InboxListGroup>(["snoozed", "idle"]),
   );
-  const count = needsYou + items.length;
+  const count = needsYou + items.length + localTasks.tasks.length;
   const operations = view.approvals.filter(({ state }) => state === "pending");
   const requests = devices.flatMap(({ environmentId, computer, requests: list }) =>
     list.map(({ deviceId, name }) => ({
@@ -46,9 +79,16 @@ export function useInboxSection(
   );
   const leading: Partial<Record<InboxListGroup, { count: number; rows: ReactNode }>> = {
     attention: {
-      count: requests.length + operations.length + items.length,
+      count: requests.length + operations.length + items.length + localTasks.tasks.length,
       rows: (
         <>
+          {localTasks.tasks.map((task) => (
+            <LocalTaskRow
+              key={`${task.environmentId}:${task.taskId}`}
+              task={task}
+              onOpen={localTasks.onOpen}
+            />
+          ))}
           {requests.map(({ key, title }) => (
             <RequestRow key={key} icon={<MonitorSmartphone className="size-4" />} title={title} />
           ))}

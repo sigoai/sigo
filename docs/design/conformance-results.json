@@ -3,6 +3,282 @@
   "version": 1,
   "results": [
     {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-guardrail__state-longText.dark.png",
+      "fixture": "gallery:bot-decision-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-guardrail__state-longText.light.png",
+      "fixture": "gallery:bot-decision-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-guardrail__state-outsideText.dark.png",
+      "fixture": "gallery:bot-decision-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-guardrail__state-outsideText.light.png",
+      "fixture": "gallery:bot-decision-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-confirm__cause-gaveUp.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-confirm__cause-gaveUp.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-confirm__cause-lost.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-confirm__cause-lost.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-confirm__cause-worktree.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-confirm__cause-worktree.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-note__cause-gaveUp.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-note__cause-gaveUp.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-note__cause-lost.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-note__cause-lost.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-note__cause-worktree.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-note__cause-worktree.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-notSent__cause-gaveUp.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-notSent__cause-gaveUp.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-notSent__cause-lost.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-notSent__cause-lost.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-notSent__cause-worktree.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-notSent__cause-worktree.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-offline__cause-gaveUp.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-offline__cause-gaveUp.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-offline__cause-lost.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-offline__cause-lost.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-offline__cause-worktree.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-offline__cause-worktree.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-open__cause-gaveUp.dark.png",
+      "fixture": "gallery:failed-question-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-open__cause-gaveUp.light.png",
+      "fixture": "gallery:failed-question-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-open__cause-lost.dark.png",
+      "fixture": "gallery:failed-question-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-open__cause-lost.light.png",
+      "fixture": "gallery:failed-question-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-open__cause-worktree.dark.png",
+      "fixture": "gallery:failed-question-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-open__cause-worktree.light.png",
+      "fixture": "gallery:failed-question-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolved__cause-gaveUp.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolved__cause-gaveUp.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolved__cause-lost.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolved__cause-lost.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolved__cause-worktree.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolved__cause-worktree.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolvedElsewhere__cause-gaveUp.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolvedElsewhere__cause-gaveUp.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolvedElsewhere__cause-lost.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolvedElsewhere__cause-lost.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolvedElsewhere__cause-worktree.dark.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotDecisionCard",
+      "file": "platform-desk__kind-question__state-resolvedElsewhere__cause-worktree.light.png",
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "over-threshold"
+    },
+    {
       "board": "ChatBlocks",
       "file": "block-attachments.dark.png",
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
@@ -1356,6 +1632,378 @@
       "board": "RequestCard",
       "file": "platform-desk__requestMode-question__settled-false.light.png",
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changes.dark.png",
+      "fixture": "gallery:review-changes",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changes.light.png",
+      "fixture": "gallery:review-changes",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changesFailed.dark.png",
+      "fixture": "gallery:review-changes",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changesFailed.light.png",
+      "fixture": "gallery:review-changes",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changesLoading.dark.png",
+      "fixture": "gallery:review-changes",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changesLoading.light.png",
+      "fixture": "gallery:review-changes",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changesRequested.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-changesRequested.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-discard.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-discard.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-leftover.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-leftover.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-loading.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-loading.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-note.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-note.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-notSent.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-notSent.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-offline__checks-unverified.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-offline__checks-unverified.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-many.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-many.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-met.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-met.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-none.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-none.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-notMet.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-notMet.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-unverified.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__checks-unverified.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__focused-false.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__focused-false.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__focused-true.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__focused-true.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__pictures-false.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__pictures-false.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__pictures-true.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__pictures-true.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__repository-false.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__repository-false.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__repository-true.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-open__repository-true.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-resolved.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-resolved.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-resolvedElsewhere.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-resolvedElsewhere.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-sending.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-sending.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-superseded__checks-unverified.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-superseded__checks-unverified.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-supersededLine.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-chat__state-supersededLine.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-offline__checks-unverified.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-offline__checks-unverified.light.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-open__checks-unverified.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-open__checks-unverified.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-open__focused-false.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-open__focused-false.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-open__focused-true.dark.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-open__focused-true.light.png",
+      "fixture": "gallery:review-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-superseded__checks-unverified.dark.png",
+      "fixture": "gallery:review-card-answers",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ReviewCard",
+      "file": "platform-desk__place-needsYou__state-superseded__checks-unverified.light.png",
+      "fixture": "gallery:review-card-answers",
       "status": "over-threshold"
     },
     {

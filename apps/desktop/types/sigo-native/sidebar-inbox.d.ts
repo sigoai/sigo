@@ -62,7 +62,8 @@ export interface TerminalTargetVm {
 export type InboxTargetVm =
   | ({ readonly kind: "terminal" } & TerminalTargetVm)
   | {
-      readonly kind: "botTask";
+      /** A task of a Bot, or a Local Task whose card waits for its owner. */
+      readonly kind: "botTask" | "localTask";
       readonly environmentId: string;
       readonly botId: string;
       readonly taskId: string;

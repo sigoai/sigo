@@ -8,7 +8,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { createAppRouter } from "../../router.tsx";
-import { serveBots } from "../bots/testing/bots-rpc.ts";
+import { serveBots, serveWaitingTask } from "../bots/testing/bots-rpc.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
 
 vi.mock("../environment/device-key.ts", async (original) => ({
@@ -42,7 +42,8 @@ function renderAt(path: string, environments = [computer(MAC, "Studio"), compute
     initialEntries: [`${path}?service=${encodeURIComponent(SERVICE)}`],
   });
   const router = createAppRouter({ queryClient }, history);
-  render(<RouterProvider router={router} />);
+  // It renders the whole page. Inside a container, React never ends an event of a dialog over it.
+  render(<RouterProvider router={router} />, { container: document });
   return router;
 }
 
@@ -168,4 +169,44 @@ test("Bots that their computer cannot serve say so alone, also before the cloud 
   expect(await bots.findByText("Bots unavailable")).toBeVisible();
   expect(bots.getByText("Run sigo doctor on Studio to fix it.")).toBeVisible();
   expect(bots.queryByText("Could not load your Bots")).toBeNull();
+});
+
+/** A page of the Mac, whose Bot Nova has a result that waits. */
+async function waitingTask() {
+  answer({ ...CONNECTING, "/v1/cloud/usage": unanswered });
+  const { client } = resolveEnvironmentSession({
+    service: new URL(SERVICE),
+    environmentId: MAC,
+  })!;
+  const served = serveWaitingTask(MAC, "bot_nova00000001", "Nova");
+  vi.spyOn(client, "rpc", "get").mockReturnValue(served.rpc);
+  const router = renderAt(`/computers/${MAC}`);
+  const needsYou = await within(await sidebar()).findByRole("region", { name: "Needs you" });
+  const row = within(needsYou).getByRole("button", { name: /Fix the login page/ });
+  fireEvent.click(row);
+  const dialog = await screen.findByRole("dialog", { name: "Nova needs you" });
+  const card = await within(dialog).findByRole("region", { name: "Review r1: Fix the login page" });
+  return { ...served, router, dialog, card };
+}
+
+test("a Local Task under Needs you opens its card over the page, and Accept settles both", async () => {
+  const { accepted, card, router } = await waitingTask();
+  expect(card).toHaveFocus();
+  expect(router.state.location.pathname).toBe(`/computers/${MAC}`);
+
+  fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(accepted).toEqual(["t1 r1"]);
+  await waitFor(() => expect(screen.queryByText("Fix the login page")).toBeNull());
+});
+
+test("an open card says that its Task was answered elsewhere, and leads to the Bot", async () => {
+  const { dialog, router, settle } = await waitingTask();
+  settle();
+  expect(await within(dialog).findByText(/^Accepted r1 .* Answered elsewhere/)).toBeVisible();
+  expect(within(dialog).queryByRole("button", { name: "Accept" })).toBeNull();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Open chat" }));
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/\/bots\/bot_nova00000001$/));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

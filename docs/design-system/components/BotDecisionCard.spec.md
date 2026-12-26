@@ -4,7 +4,7 @@ board: BotDecisionCard
 
 # BotDecisionCard (Pending Implementation)
 
-What a Bot asks for, in its conversation on the desk and on the phone: a question, a guardrail or a setting. A result to review is [ReviewCard](./ReviewCard.spec.md). Only the owner sees that conversation. It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md) and [0208](../../design/decisions/0208-one-review-card-and-the-failed-question.md).
+What a Bot asks for, in its conversation on the desk and on the phone: a question, a guardrail or a setting. A result to review is [ReviewCard](../../../apps/web/src/ui/review-card.spec.md). Only the owner sees that conversation. It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md) and [0208](../../design/decisions/0208-one-review-card-and-the-failed-question.md).
 
 ## Structure
 
@@ -25,7 +25,7 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / setting
+- `kind`: question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
 - `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `focused`: true / false
@@ -39,7 +39,7 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 | `platform` | -                                                       | Separate Web and Mobile components                                                                                                                                                                                                                            |
 | `kind`     | `card.kind`                                             | A failure is a `question` with a cause. The code still has `error` and `delivery` until SIGO-1328                                                                                                                                                             |
 | `state`    | `card.status`                                           | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note`, `confirm`, `notSent` and `offline` have no code yet |
-| `cause`    | `payload.cause` or `OpenTaskDecision.failed_attempt_id` | `model` and `interrupted` are cards of the conversation (decision 0122); the others are Local Task decisions. Nothing is sent again by itself                                                                                                                 |
+| `cause`    | `payload.cause` or `OpenTaskDecision.failed_attempt_id` | `model` and `interrupted` are cards of the conversation (decision 0122); the others are Local Task decisions. Nothing is sent again by itself. `FailedQuestionCard` (Web and Mobile) shows every cause, not wired yet                                         |
 | `focused`  | -                                                       | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                                         |
 | `place`    | -                                                       | `chat`, `needsYou` or `home`: where it is shown. Only the header and the plain text buttons differ                                                                                                                                                            |
 | `item`     | `card`                                                  | `setting` cards: `repo` or `connect`                                                                                                                                                                                                                          |

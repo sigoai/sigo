@@ -372,6 +372,34 @@ message BotInboxChange {
   // New and changed entries, in the JSON form of `GetBotInboxResponse.entries_json`.
   repeated string entries_json = 2;
   repeated string removed_task_ids = 3;
+  // Set on every snapshot, and when the Local Tasks that wait for their owner changed.
+  LocalTaskInbox local_tasks = 4;
+}
+
+// Every Local Task that waits for its owner, the longest wait first.
+message LocalTaskInbox {
+  repeated LocalTaskInboxEntry entries = 1;
+}
+
+// `ListLocalTasks` has what the card of the Task shows.
+message LocalTaskInboxEntry {
+  string task_id = 1;
+  string bot_id = 2;
+  string title = 3;
+  LocalTaskWait waits_for = 4;
+  int64 since = 5 [jstype = JS_NUMBER];
+}
+
+enum LocalTaskWait {
+  LOCAL_TASK_WAIT_UNSPECIFIED = 0;
+  LOCAL_TASK_WAIT_REVIEW = 1;
+  LOCAL_TASK_WAIT_FAILURE = 2;
+  // The Task is done, but its Worktree holds more than the accepted result.
+  LOCAL_TASK_WAIT_KEPT_WORKTREE = 3;
+  // An agent asks something that its Bot did not answer.
+  LOCAL_TASK_WAIT_QUESTION = 4;
+  // A guardrail stopped an agent.
+  LOCAL_TASK_WAIT_GUARDRAIL = 5;
 }
 
 message StreamBotsResponse {
@@ -473,6 +501,7 @@ message GetBotInboxResponse {
   string environment_id = 1;
   int64 revision = 2 [jstype = JS_NUMBER];
   repeated string entries_json = 3;
+  LocalTaskInbox local_tasks = 4;
 }
 
 message SubmitDeliveryProofRequest {
@@ -914,7 +943,8 @@ message AttemptRequest {
   repeated AgentRequestQuestion questions = 8;
   // The label of the Guardrail that stopped it. Only the owner decides it.
   optional string guardrail = 9;
-  // Whether `DecideAgentGuardrail` can approve it. Sigo then knows an option for this one time.
+  // Whether `DecideAgentGuardrail` can approve it. Sigo then knows an option for this one time, and
+  // everything that would be allowed is in this message.
   bool can_approve = 10;
   // The Bot gave the answer: a Delegated answer.
   bool answered_by_bot = 11;
@@ -925,6 +955,9 @@ message AttemptRequest {
   bool correction_waiting = 14;
   int64 asked_at = 15 [jstype = JS_NUMBER];
   optional int64 answered_at = 16 [jstype = JS_NUMBER];
+  // Something is too long and left out here. Only the terminal shows all of it, so it is answered
+  // there.
+  bool cut = 17;
 }
 
 message LocalTask {

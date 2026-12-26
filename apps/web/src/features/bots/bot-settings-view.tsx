@@ -1,7 +1,11 @@
-import type { BotAutonomyLevel, BotModelReadiness, BotSummary } from "@sigo/bots/contract";
+import {
+  type BotAutonomyLevel,
+  type BotModelReadiness,
+  type BotSummary,
+} from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { botComputerName } from "@sigo/model-access/headless";
-import { ChevronRight, ChevronsUpDown, Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -9,37 +13,18 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import { BotAnsweringSettings } from "./bot-answering-settings.tsx";
 import { BotModelSettingsSection } from "./bot-model-settings.tsx";
 import { cloudTimeLeft } from "./bot-place.ts";
 import {
   BOT_SETTINGS_ROW_BUTTON_CLASS,
   BOT_SETTINGS_ROW_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
-  BOT_SETTINGS_VALUE_MENU_CLASS,
   BotSettingsRowText,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
-
-const AUTONOMY_OPTIONS: readonly {
-  readonly id: BotAutonomyLevel;
-  readonly label: string;
-  readonly description: string;
-}[] = [
-  {
-    id: "answer_for_me",
-    label: "Answer for me",
-    description: "The Bot answers what it can judge and brings you the rest.",
-  },
-  {
-    id: "ask_everything",
-    label: "Ask me everything",
-    description: "Every question of an agent comes to you.",
-  },
-];
 
 /**
  * The `...` menu at the end of the tabs of Bot home (decision 0203): Pause or Resume, and Delete,
@@ -95,7 +80,7 @@ export function BotActionsMenu({
 }
 
 /**
- * Settings (DeskBotMaterials `view=settings`): what it answers with, what it decides alone, what
+ * Settings (DeskBotMaterials `view=settings`): what it answers with, whom an agent asks, what
  * starts it, what it is connected to, and the computer it works on.
  */
 export function BotSettingsView({
@@ -104,6 +89,7 @@ export function BotSettingsView({
   modelReadiness,
   updatingPolicy,
   onUpdateAutonomy,
+  onOpenGuarantees,
   onOpenMigration,
   onStartFresh,
   cloudUsage,
@@ -116,6 +102,7 @@ export function BotSettingsView({
   modelReadiness?: BotModelReadiness | undefined;
   updatingPolicy: boolean;
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
+  onOpenGuarantees: () => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
   /** Asks before the Bot forgets this conversation (decision 0205). */
   onStartFresh?: (() => void) | undefined;
@@ -127,7 +114,6 @@ export function BotSettingsView({
 }) {
   const [guardrailsOpen, setGuardrailsOpen] = useState(false);
   const computer = botComputerName(bot.runtime);
-  const autonomy = AUTONOMY_OPTIONS.find((opt) => opt.id === bot.autonomyLevel);
   const activeGuardrails = bot.guardrails.filter((rule) => rule.enabled).length;
 
   return (
@@ -140,50 +126,14 @@ export function BotSettingsView({
         modelReadiness={modelReadiness}
       />
 
-      <BotSettingsSection
-        label="Working alone"
-        description={`${bot.name} answers this agent for you. The agent keeps your access; Sigo does not sandbox it.`}
-      >
-        <div className={BOT_SETTINGS_ROW_CLASS}>
-          <BotSettingsRowText title="When an agent asks" />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={`When an agent asks: ${autonomy?.label}`}
-                data-slot="bot-autonomy-menu"
-                disabled={updatingPolicy}
-                className={BOT_SETTINGS_VALUE_MENU_CLASS}
-              >
-                <span className="truncate">{autonomy?.label}</span>
-                <ChevronsUpDown aria-hidden="true" className="size-3 flex-none" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuRadioGroup
-                value={bot.autonomyLevel}
-                onValueChange={(value) => {
-                  const next = AUTONOMY_OPTIONS.find((opt) => opt.id === value);
-                  if (next && next.id !== bot.autonomyLevel) onUpdateAutonomy(next.id);
-                }}
-              >
-                {AUTONOMY_OPTIONS.map((opt) => (
-                  <DropdownMenuRadioItem
-                    key={opt.id}
-                    value={opt.id}
-                    data-slot="bot-autonomy-option"
-                    data-autonomy={opt.id}
-                  >
-                    <span className="flex min-w-0 flex-col">
-                      <span>{opt.label}</span>
-                      <span className="text-caption text-fg-muted">{opt.description}</span>
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+      <BotSettingsSection label="Working alone">
+        <BotAnsweringSettings
+          botName={bot.name}
+          level={bot.autonomyLevel}
+          disabled={updatingPolicy}
+          onChange={onUpdateAutonomy}
+          onOpenGuarantees={onOpenGuarantees}
+        />
         <button
           type="button"
           aria-expanded={guardrailsOpen}

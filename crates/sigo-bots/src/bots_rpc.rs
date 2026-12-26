@@ -16,7 +16,7 @@ use sigo_protocol::bots::v1::{
     GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse, GetProofDiffRequest,
     GetProofDiffResponse, ListBotTasksRequest, ListBotTasksResponse, ListBotsRequest,
     ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse, ListLocalTasksRequest,
-    ListLocalTasksResponse, MarkBotReadRequest, MarkBotReadResponse, NoPatchReason,
+    ListLocalTasksResponse, LocalTaskInbox, MarkBotReadRequest, MarkBotReadResponse, NoPatchReason,
     OpenFollowUpTaskRequest, OpenFollowUpTaskResponse, ReadDeliveryChangeRequest,
     ReadDeliveryChangeResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
     ReportAttemptRequest, ReportAttemptResponse, RequestDeliveryChangesRequest,
@@ -34,7 +34,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
 use crate::evidence::{Changes, NoPatch};
-use crate::local_tasks::{LocalTaskWork, read_report};
+use crate::local_tasks::{LocalTaskWork, read_report, trailer};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
 use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
 
@@ -62,9 +62,22 @@ async fn with_local_tasks<T: Send + 'static>(
 
 async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trailer> {
     let state = Arc::clone(state);
-    tokio::task::spawn_blocking(move || state.tasks.inbox_entries())
-        .await
-        .map_err(internal_err)?
+    tokio::task::spawn_blocking(move || {
+        Ok(InboxEntries {
+            bot_tasks: state.tasks.inbox_entries()?,
+            local_tasks: local_task_inbox(&state)?,
+        })
+    })
+    .await
+    .map_err(internal_err)?
+}
+
+/// Without a readable table there are no Local Tasks to answer, and the rest of the Inbox works.
+fn local_task_inbox(state: &BotsServiceState) -> Result<LocalTaskInbox, Trailer> {
+    match state.local_tasks() {
+        Ok(work) => work.inbox().map_err(trailer),
+        Err(_) => Ok(LocalTaskInbox::default()),
+    }
 }
 
 /// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
@@ -402,9 +415,13 @@ where
     ) -> Result<GetBotInboxResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.get_inbox())
-            .await
-            .map_err(internal_err)?
+        tokio::task::spawn_blocking(move || {
+            let mut inbox = state.tasks.get_inbox()?;
+            inbox.local_tasks = Some(local_task_inbox(&state)?);
+            Ok(inbox)
+        })
+        .await
+        .map_err(internal_err)?
     }
 
     async fn submit_delivery_proof(

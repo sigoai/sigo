@@ -16,7 +16,7 @@ import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
-import { localTasksOf } from "./testing.ts";
+import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
 vi.mock("react-native-reanimated", async () => {
@@ -346,7 +346,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sending: false,
       stopping: false,
       stopTurn,
-      localTasks: localTasksOf([]),
+      localTasks: noLocalTasks(),
       answeringCardId: null,
       previewBusy: false,
       sendMessage,

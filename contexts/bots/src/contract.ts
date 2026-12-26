@@ -29,11 +29,6 @@ export {
   type SubmitDeliveryProofRequest,
 } from "./contract/delivery.ts";
 export {
-  basisText,
-  changesText,
-  changeText,
-  fileText,
-  findingText,
   missingChanges,
   type CapturedChanges,
   type ChangedFile,
@@ -57,15 +52,21 @@ export {
   type AgentRequestState,
   type AnswerAgentRequestRequest,
   type CancelLocalTaskRequest,
+  type CoreTerminalRef,
   type CorrectAgentAnswerRequest,
   type DecideAgentGuardrailRequest,
   type DeliveryReviewState,
+  type DiscardKeptWorktreeRequest,
   type EditLocalTaskRequest,
+  type KeptWorktree,
   type LocalTask,
   type LocalTaskState,
+  type OpenFollowUpTaskRequest,
   type OpenTaskDecision,
   type RequestDeliveryChangesRequest,
   type TaskAttempt,
+  type TaskAttemptFailure,
+  type TaskAttemptOrigin,
   type TaskAttemptState,
   type TaskDeliveryRevision,
 } from "./contract/local-tasks.ts";
@@ -152,6 +153,8 @@ export {
   type BotTask,
   type BotTaskCriterion,
   type BotTaskInboxEntry,
+  type LocalTaskInboxEntry,
+  type LocalTaskWait,
   type BotTaskStatus,
   type BotTaskWaitingReason,
   type BotTerminalRef,
@@ -322,3 +325,27 @@ export {
   OPEN_BOT_COMMAND,
   OPEN_BOT_CONVERSATION_COMMAND,
 } from "./contract/palette-items.ts";
+
+export * from "./contract/agent-request-view.ts";
+export * from "./contract/answering-view.ts";
+export * from "./contract/failed-question-view.ts";
+export * from "./contract/review-view.ts";
+export {
+  agentRequestView,
+  delegatedAnswerView,
+  failedQuestionView,
+  followUpTask,
+  holdsResult,
+  isOpenFailure,
+  isOpenRequest,
+  leftoverView,
+  reviewView,
+  type CardOnScreen,
+  type LocalTaskViewContext,
+} from "./contract/local-task-views.ts";
+export {
+  eagerDiffPaths,
+  parsePatch,
+  reviewDiffView,
+  type FilePatch,
+} from "./contract/review-diff.ts";

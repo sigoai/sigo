@@ -200,7 +200,7 @@ impl WorkbenchProjection {
                 Some(change) => self.apply_bot_inbox_change(environment_id, change),
                 None if !streams_inbox && can_change_bot_inbox(&event.kind) => {
                     let inbox = port.bot_inbox().await?;
-                    self.set_computer_bot_inbox(environment_id, inbox.entries);
+                    self.set_computer_bot_inbox(environment_id, inbox);
                 }
                 None => {}
             }

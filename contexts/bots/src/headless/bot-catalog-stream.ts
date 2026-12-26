@@ -58,6 +58,7 @@ function applyInboxChange(
     environmentId,
     revision,
     entries: [...applyBotInboxChange(current?.entries ?? [], change)],
+    localTasks: change.localTasks ?? current?.localTasks ?? [],
   }));
 }
 
@@ -78,6 +79,10 @@ function followCatalog(
   const onEvent: BotEventHandler = (event, inbox) => {
     if (event.kind === "heartbeat") return;
     applyCatalogEvent(client, store, target, event);
+    if (event.kind === "snapshot" || event.kind === "bots_updated") {
+      // Any of them can have changed, and an answer on another device is one of the reasons.
+      void client.invalidateQueries({ queryKey: botQueryKeys.localTasks(key) });
+    }
     if (event.kind === "snapshot") streamsInbox = inbox !== undefined;
     if (inbox) applyInboxChange(client, target, event.revision, inbox);
     else if (!streamsInbox && INBOX_EVENTS.has(event.kind)) invalidateInbox(false);

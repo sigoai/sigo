@@ -170,7 +170,7 @@ class Component extends DCLogic {
         state === 'modelProblem' ? { ...deepseek, name: 'DeepSeek', line: 'Key rejected. Replace it, or pick another.', bad: true, on: true } : { ...deepseek, name: 'DeepSeek', line: 'API key', on: true },
         { who: 'codex', name: 'Codex', line: 'Your ChatGPT plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in to use your Claude plan' }] }] },
       // The two levels and, right under them, what holds at both. The same words as Bot home on the desk (DeskBotMaterials)
-      answers: { title: 'When an agent asks', text: 'Iris answers this agent for you. The agent keeps your access; Sigo does not sandbox it.', action: '', groups: [
+      answers: { title: 'When an agent asks', text: 'Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.', action: '', groups: [
         { label: '', rows: [{ name: 'Answer for me', line: 'Iris answers what it can judge and brings you the rest.', on: true }, { name: 'Ask me everything', line: 'Every question of an agent comes to you.' }] },
         { label: 'Sigo makes sure', rows: [{ name: 'Iris runs no command and writes no file itself' }, { name: 'Only you answer a guardrail' }, { name: 'Iris never allows something from now on' }, { name: 'Iris never stops a terminal you lent' }, { name: 'Every answer is listed in the chat' }] },
         { label: 'Sigo cannot make sure', rows: [{ name: 'What an agent does with access it already has' }] }] }

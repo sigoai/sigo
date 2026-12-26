@@ -7,7 +7,11 @@ import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
-import { DesktopBotSurface, DesktopNewBotSurface } from "./desktop-environment-views.tsx";
+import {
+  DesktopBotSurface,
+  DesktopLocalTaskSurface,
+  DesktopNewBotSurface,
+} from "./desktop-environment-views.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
 import {
@@ -83,6 +87,19 @@ function DesktopWebTabContent({
         active={active}
         onClose={() => onReplaceRoute("/")}
         onCreated={(bot) => onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId))}
+      />
+    );
+  }
+
+  if (target.kind === "local-task") {
+    return (
+      <DesktopLocalTaskSurface
+        service={service}
+        environmentId={target.environmentId}
+        botId={target.botId}
+        taskId={target.taskId}
+        onOpenChat={() => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? ""))}
+        onClose={() => onReplaceRoute("/")}
       />
     );
   }

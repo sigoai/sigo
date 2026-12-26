@@ -67,7 +67,7 @@ impl LocalTaskWork {
         let id = RequestId::new(request.request_id);
         let (_, asked) = self.asked(&task, &id)?;
         let place = if request.approve {
-            asked.once()
+            approvable(&asked)
         } else {
             asked.decline()
         };
@@ -187,6 +187,11 @@ pub(crate) fn show_requests(
     Ok(shown)
 }
 
+/// The option that allows it this one time. Nobody approves what Sigo could not show whole.
+fn approvable(asked: &Asked) -> Option<usize> {
+    asked.once().filter(|_| !asked.cut)
+}
+
 fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
     let asked = record.asked;
     let is_settled = matches!(
@@ -203,7 +208,8 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
         }
         .into(),
         state: state.into(),
-        can_approve: asked.once().is_some(),
+        can_approve: approvable(&asked).is_some(),
+        cut: asked.cut,
         about: asked.about,
         command: asked.command,
         files: asked
