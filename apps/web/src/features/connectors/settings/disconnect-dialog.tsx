@@ -64,7 +64,7 @@ export function DisconnectDialog({
           event.preventDefault();
           onClosed();
         }}
-        className="bg-surface-float block border-0 p-6 shadow-(--elevation-modal) ring-1 ring-line-hair data-[size=default]:sm:max-w-100"
+        className="block border-0 bg-surface-popover p-6 shadow-(--elevation-modal) ring-1 ring-line-hair data-[size=default]:sm:max-w-100"
       >
         <DisconnectQuestion {...question} />
       </AlertDialogContent>

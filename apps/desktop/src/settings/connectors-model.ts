@@ -1,12 +1,10 @@
 import { isJsonRecord, parseJsonRecord } from "../platform/json-record.ts";
 
-// What native Settings reads about Connectors (ADR-0107, Decision 0209). The Web client has the same
-// rules in `contexts/connectors/src/headless`.
+// What native Settings says about Connectors (Decision 0209). Rust lists the rows
+// (`crates/sigo-environment-client/src/connectors.rs`); the words and the dates are here.
 
-// oxlint-disable-next-line sigo/derive-from-schema -- Desktop TSX imports no context package (coding-standards, Desktop on NSH); native Rust hands over this JSON
-export type ConnectionStatus = "active" | "unreviewed" | "changed" | "reauth_required";
-// oxlint-disable-next-line sigo/derive-from-schema -- Desktop TSX imports no context package (coding-standards, Desktop on NSH); native Rust hands over this JSON
 export type ConnectionLevel = "read" | "write";
+/** `offline`: the computer cannot be reached, which wins over what it said last. */
 export type ConnectionState = "connected" | "expired" | "unreviewed" | "changed" | "offline";
 
 /** One sign-in of a computer, as its row says it. */
@@ -15,9 +13,9 @@ export interface ConnectionRowData {
   /** The service, or the name of a server that was added by URL. */
   readonly name: string;
   readonly mark: string | undefined;
-  /** Whose account it is. Empty where the service has not said it and there is only one. */
+  /** Whose account it is, or the host of an added server. */
   readonly account: string;
-  readonly status: ConnectionStatus;
+  readonly state: Exclude<ConnectionState, "offline">;
   /** The page of the service where the owner chooses repositories. */
   readonly accessUrl: string | undefined;
   readonly addedByUrl: boolean;
@@ -44,15 +42,8 @@ export const LEVEL_LABELS: Readonly<Record<ConnectionLevel, string>> = {
   write: "Read and write",
 };
 
-const STATES: Readonly<Record<ConnectionStatus, ConnectionState>> = {
-  active: "connected",
-  unreviewed: "unreviewed",
-  changed: "changed",
-  reauth_required: "expired",
-};
-
 export function connectionState(row: ConnectionRowData, offline: boolean): ConnectionState {
-  return offline ? "offline" : STATES[row.status];
+  return offline ? "offline" : row.state;
 }
 
 type JsonRecord = Readonly<Record<string, unknown>>;
@@ -62,68 +53,49 @@ const records = (value: unknown): readonly JsonRecord[] =>
   Array.isArray(value) ? value.filter(isJsonRecord) : [];
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function hostOf(address: string): string {
-  return /^https?:\/\/([^/?#]+)/.exec(address)?.[1] ?? address;
-}
-
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
-function dayOf(ms: number): string {
-  const date = new Date(ms);
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+/** Two sign-ins of one account are told apart by the day they were made. */
+function accountOf(account: string, since: unknown): string {
+  if (typeof since !== "number") return account;
+  const date = new Date(since);
+  const day = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  return account ? `${account}, since ${day}` : `Since ${day}`;
 }
 
-function statusOf(value: unknown): ConnectionStatus | undefined {
+function stateOf(value: unknown): ConnectionRowData["state"] | undefined {
   switch (value) {
-    case "active":
+    case "connected":
+    case "expired":
     case "unreviewed":
     case "changed":
-    case "reauth_required":
       return value;
     default:
       return undefined;
   }
 }
 
-/** The rows of a computer: services as its catalog lists them, then added servers by name. */
+/** The rows of a computer, in the order that native gives them. */
 export function parseConnections(raw: string): readonly ConnectionRowData[] {
-  const data = parseJsonRecord(raw);
-  const catalog = records(data["catalog"]);
-  const connections = records(data["connections"]);
-  const grants = records(data["grants"]);
-  return connections
-    .flatMap((item) => {
-      const status = statusOf(item["status"]);
-      // A state from a newer computer has no words here.
-      if (!status) return [];
-      const id = text(item["id"]);
-      const addedByUrl = item["kind"] === "owner_added";
-      const found = addedByUrl
-        ? -1
-        : catalog.findIndex((entry) => entry["id"] === item["connectorId"]);
-      const entry = catalog[found];
-      const row: ConnectionRowData = {
-        id,
-        name: text(entry?.["name"]) || text(item["displayName"]),
-        mark: text(entry?.["mark"]) || undefined,
-        account: accountOf(item, connections, addedByUrl),
-        status,
-        accessUrl: text(entry?.["accessUrl"]) || undefined,
-        addedByUrl,
-        canSignIn: entry !== undefined || text(item["serverUrl"]) !== "",
-        uses: grants.flatMap((grant) => {
-          const level = grant["level"];
-          return grant["connectionId"] === id && (level === "read" || level === "write")
-            ? [{ botId: text(grant["botId"]), level }]
-            : [];
-        }),
-      };
-      return [{ row, index: found < 0 ? catalog.length : found }];
-    })
-    .sort(
-      (a, b) => a.index - b.index || compare(a.row.name, b.row.name) || compare(a.row.id, b.row.id),
-    )
-    .map(({ row }) => row);
+  return records(parseJsonRecord(raw)["connections"]).flatMap((item) => {
+    const state = stateOf(item["state"]);
+    if (!state) return [];
+    return [
+      {
+        id: text(item["id"]),
+        name: text(item["name"]),
+        mark: text(item["mark"]) || undefined,
+        account: accountOf(text(item["account"]), item["since"]),
+        state,
+        accessUrl: text(item["accessUrl"]) || undefined,
+        addedByUrl: item["addedByUrl"] === true,
+        canSignIn: item["canSignIn"] === true,
+        uses: records(item["uses"]).flatMap(({ botId, level }) =>
+          level === "read" || level === "write" ? [{ botId: text(botId), level }] : [],
+        ),
+      },
+    ];
+  });
 }
 
 /** The same row with its Bots by name, as grants come in an order that says nothing. */
@@ -133,18 +105,6 @@ export function withUsesByName(
 ): ConnectionRowData {
   const uses = [...row.uses].sort((a, b) => compare(nameOf(a.botId) ?? "", nameOf(b.botId) ?? ""));
   return { ...row, uses };
-}
-
-/** Two sign-ins of one account are told apart by the day they were made. */
-function accountOf(item: JsonRecord, all: readonly JsonRecord[], addedByUrl: boolean): string {
-  if (addedByUrl) return hostOf(text(item["serverUrl"]));
-  const account = text(item["account"]);
-  const twins = all.filter(
-    (other) => other["connectorId"] === item["connectorId"] && text(other["account"]) === account,
-  );
-  const since = item["authorizedAt"];
-  if (twins.length < 2 || typeof since !== "number") return account;
-  return account ? `${account}, since ${dayOf(since)}` : `Since ${dayOf(since)}`;
 }
 
 /** What is left to do at the service, if anything is. */

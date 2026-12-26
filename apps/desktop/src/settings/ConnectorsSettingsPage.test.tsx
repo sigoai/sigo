@@ -85,36 +85,37 @@ test("says why there is nothing to list", async () => {
   await out.waitFor("Sign in to connect services for your Bots");
 });
 
-test("a server that was added by URL is told apart, and unknown answers are left out", () => {
+test("two sign-ins of one account have their day, and unknown answers are left out", () => {
+  const row = { name: "Linear", canSignIn: true, uses: [], state: "connected" };
+  const since = new Date(2026, 11, 26, 12).getTime();
   const rows = parseConnections(
     JSON.stringify({
-      catalog: [{ id: "linear", name: "Linear", mark: "linear" }],
       connections: [
+        { ...row, id: "a", account: "Payments", since },
+        { ...row, id: "b", account: "", since },
+        { ...row, id: "c", account: "Payments", since: null },
+        { ...row, id: "x", state: "fromTheFuture" },
         {
+          ...row,
           id: "w",
-          kind: "owner_added",
-          displayName: "Wiki",
-          status: "active",
-          serverUrl: "https://w.example/mcp",
+          account: "w.example",
+          addedByUrl: true,
+          uses: [
+            { botId: "iris", level: "write" },
+            { botId: "nova", level: "admin" },
+          ],
         },
-        {
-          id: "l",
-          kind: "catalog",
-          connectorId: "linear",
-          account: "Payments",
-          status: "reauth_required",
-        },
-        { id: "x", kind: "catalog", connectorId: "linear", account: "", status: "from_the_future" },
-      ],
-      grants: [
-        { botId: "iris", connectionId: "w", level: "write" },
-        { botId: "nova", connectionId: "w", level: "off" },
       ],
     }),
   );
-  expect(rows.map(({ id }) => id)).toEqual(["l", "w"]);
-  expect(rows[1]?.uses).toEqual([{ botId: "iris", level: "write" }]);
-  expect(disconnectText(rows[1]!, "MacBook Pro")).toBe(
+  expect(rows.map(({ id, account }) => [id, account])).toEqual([
+    ["a", "Payments, since Dec 26"],
+    ["b", "Since Dec 26"],
+    ["c", "Payments"],
+    ["w", "w.example"],
+  ]);
+  expect(rows[3]?.uses).toEqual([{ botId: "iris", level: "write" }]);
+  expect(disconnectText(rows[3]!, "MacBook Pro")).toBe(
     "Its address, its tools and its token are deleted from MacBook Pro. To use it again, you add it by URL. These Bots lose it:",
   );
   expect(parseConnections("[]")).toEqual([]);

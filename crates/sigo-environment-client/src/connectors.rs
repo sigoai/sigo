@@ -10,58 +10,81 @@ use serde::{Deserialize, Serialize};
 use sigo_protocol::connectors::v2 as proto;
 use sigo_types::error::codes::CONNECTION_NOT_FOUND;
 use sigo_types::reveal::reveal_hidden_characters;
+use url::Url;
 
 use crate::EnvironmentClient;
 use crate::error::{CallError, EnvironmentClientError};
 
 const LIST_CONNECTORS_PATH: &str = "/sigo.connectors.v2.ConnectorsService/ListConnectors";
 const DISCONNECT_CONNECTOR_PATH: &str = "/sigo.connectors.v2.ConnectorsService/DisconnectConnector";
-/// The computer first asks the service to end the sign-in, and waits up to ten seconds for it.
+/// The computer deletes the sign-in at once, and then waits up to ten seconds for the service.
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The sign-ins of one computer and the Bots that use them.
+/// The sign-ins of one computer, as Settings lists them: the services in the order of the catalog,
+/// then the servers that were added by URL, by name.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorsInfo {
-    /// The services that this computer lists, in its order.
-    pub catalog: Vec<ConnectorServiceInfo>,
     pub connections: Vec<ConnectionInfo>,
-    pub grants: Vec<ConnectionGrantInfo>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConnectorServiceInfo {
-    pub id: String,
-    pub name: String,
-    pub mark: String,
-    /// The page of the service where the owner chooses what it shares, such as repositories.
-    pub access_url: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// One sign-in and the Bots that use it. The Web client has the same rules in
+/// `contexts/connectors/src/headless`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionInfo {
     pub id: String,
-    pub connector_id: String,
-    /// `catalog` or `owner_added`.
-    pub kind: String,
-    /// From the service or the server, with hidden characters shown.
-    pub display_name: String,
+    /// The service, or what a server that was added by URL calls itself, with hidden characters shown.
+    pub name: String,
+    pub mark: Option<String>,
+    /// Whose account it is, or the host of an added server. Empty where the service has not said it.
     pub account: String,
-    /// `active`, `unreviewed`, `changed` or `reauth_required`.
-    pub status: String,
-    pub authorized_at: Option<i64>,
-    pub server_url: Option<String>,
+    /// When it was signed in to. Set when only that tells it from another sign-in of the account.
+    pub since: Option<i64>,
+    pub state: ConnectionState,
+    /// The page of the service where the owner chooses what it shares, such as repositories.
+    pub access_url: Option<String>,
+    pub added_by_url: bool,
+    /// Something is there to sign in with: this version lists the service, or it has an address.
+    pub can_sign_in: bool,
+    pub uses: Vec<ConnectionUseInfo>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ConnectionGrantInfo {
+pub enum ConnectionState {
+    Connected,
+    Expired,
+    Unreviewed,
+    Changed,
+}
+
+impl ConnectionState {
+    /// `None` for a state from a newer computer, which has no words here.
+    fn of(status: &str) -> Option<Self> {
+        match status {
+            "active" => Some(Self::Connected),
+            "reauth_required" => Some(Self::Expired),
+            "unreviewed" => Some(Self::Unreviewed),
+            "changed" => Some(Self::Changed),
+            _ => None,
+        }
+    }
+}
+
+/// A Bot that uses a sign-in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionUseInfo {
     pub bot_id: String,
-    pub connection_id: String,
-    /// `off`, `read` or `write`.
-    pub level: String,
+    pub level: ConnectionLevel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionLevel {
+    Read,
+    Write,
 }
 
 /// What is left to do after a sign-in was ended.
@@ -88,41 +111,86 @@ fn unreadable(what: &str, err: &prost::DecodeError) -> EnvironmentClientError {
 fn decode_connectors(bytes: &[u8]) -> Result<ConnectorsInfo, EnvironmentClientError> {
     let resp = proto::ListConnectorsResponse::decode(bytes)
         .map_err(|err| unreadable("ListConnectorsResponse", &err))?;
+    let mut rows: Vec<(usize, ConnectionInfo)> = resp
+        .connections
+        .iter()
+        .filter_map(|connection| connection_row(connection, &resp))
+        .collect();
+    rows.sort_by(|(a, left), (b, right)| {
+        (a, &left.name, &left.id).cmp(&(b, &right.name, &right.id))
+    });
     Ok(ConnectorsInfo {
-        catalog: resp
-            .catalog
-            .into_iter()
-            .map(|entry| ConnectorServiceInfo {
-                id: entry.id,
-                name: entry.name,
-                mark: entry.mark,
-                access_url: entry.access_url,
-            })
-            .collect(),
-        connections: resp
-            .connections
-            .into_iter()
-            .map(|connection| ConnectionInfo {
-                id: connection.id,
-                connector_id: connection.connector_id,
-                kind: connection.kind,
-                display_name: reveal_hidden_characters(&connection.display_name).into(),
-                account: reveal_hidden_characters(&connection.external_account_label).into(),
-                status: connection.status,
-                authorized_at: connection.authorized_at,
-                server_url: connection.server_url,
-            })
-            .collect(),
-        grants: resp
-            .grants
-            .into_iter()
-            .map(|grant| ConnectionGrantInfo {
-                bot_id: grant.bot_id,
-                connection_id: grant.connection_id,
-                level: grant.level,
-            })
-            .collect(),
+        connections: rows.into_iter().map(|(_, row)| row).collect(),
     })
+}
+
+/// The row of a connection, and its place among the services.
+fn connection_row(
+    connection: &proto::ConnectionView,
+    all: &proto::ListConnectorsResponse,
+) -> Option<(usize, ConnectionInfo)> {
+    let state = ConnectionState::of(&connection.status)?;
+    let added_by_url = connection.kind == "owner_added";
+    let listed = all
+        .catalog
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| !added_by_url && entry.id == connection.connector_id);
+    let entry = listed.map(|(_, entry)| entry);
+    let twins = all.connections.iter().filter(|other| {
+        other.connector_id == connection.connector_id
+            && other.external_account_label == connection.external_account_label
+    });
+    let row = ConnectionInfo {
+        id: connection.id.clone(),
+        name: entry.map_or_else(
+            || reveal_hidden_characters(&connection.display_name).into(),
+            |entry| entry.name.clone(),
+        ),
+        mark: entry.map(|entry| entry.mark.clone()),
+        account: if added_by_url {
+            host_of(connection.server_url.as_deref().unwrap_or_default())
+        } else {
+            reveal_hidden_characters(&connection.external_account_label).into()
+        },
+        since: connection
+            .authorized_at
+            .filter(|_| !added_by_url && twins.count() > 1),
+        state,
+        access_url: entry.and_then(|entry| entry.access_url.clone()),
+        added_by_url,
+        can_sign_in: entry.is_some() || connection.server_url.is_some(),
+        uses: all
+            .grants
+            .iter()
+            .filter(|grant| grant.connection_id == connection.id)
+            .filter_map(|grant| {
+                let level = match grant.level.as_str() {
+                    "read" => ConnectionLevel::Read,
+                    "write" => ConnectionLevel::Write,
+                    _ => return None,
+                };
+                Some(ConnectionUseInfo {
+                    bot_id: grant.bot_id.clone(),
+                    level,
+                })
+            })
+            .collect(),
+    };
+    Some((listed.map_or(all.catalog.len(), |(place, _)| place), row))
+}
+
+/// The host of an address, with its port where that is not the usual one.
+fn host_of(address: &str) -> String {
+    let url = Url::parse(address).ok();
+    let host = url.as_ref().and_then(|url| {
+        let host = url.host_str()?;
+        Some(
+            url.port()
+                .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}")),
+        )
+    });
+    host.unwrap_or_else(|| address.to_owned())
 }
 
 fn decode_disconnected(bytes: &[u8]) -> Result<DisconnectConnectorInfo, EnvironmentClientError> {
@@ -173,32 +241,113 @@ impl EnvironmentClient {
 mod tests {
     use super::*;
 
+    fn connection(id: &str, connector_id: &str, account: &str) -> proto::ConnectionView {
+        proto::ConnectionView {
+            id: id.into(),
+            connector_id: connector_id.into(),
+            kind: "catalog".into(),
+            external_account_label: account.into(),
+            status: "active".into(),
+            authorized_at: Some(7),
+            ..Default::default()
+        }
+    }
+
+    fn grant(bot_id: &str, connection_id: &str, level: &str) -> proto::ConnectionGrant {
+        proto::ConnectionGrant {
+            bot_id: bot_id.into(),
+            connection_id: connection_id.into(),
+            level: level.into(),
+            updated_at: 1,
+        }
+    }
+
     #[test]
-    fn a_name_from_a_server_shows_its_hidden_characters() {
+    fn services_come_as_the_catalog_lists_them_and_added_servers_after_them() {
+        let entry = |id: &str, name: &str| proto::ConnectorCatalogEntry {
+            id: id.into(),
+            name: name.into(),
+            mark: id.into(),
+            ..Default::default()
+        };
         let bytes = proto::ListConnectorsResponse {
-            connections: vec![proto::ConnectionView {
-                id: "conn_1".into(),
-                kind: "owner_added".into(),
-                display_name: "Acme\u{202e}wiki".into(),
-                status: "changed".into(),
-                server_url: Some("https://wiki.acme.example/mcp".into()),
-                ..Default::default()
-            }],
-            grants: vec![proto::ConnectionGrant {
-                bot_id: "bot_iris".into(),
-                connection_id: "conn_1".into(),
-                level: "write".into(),
-                updated_at: 1,
-            }],
+            catalog: vec![entry("github", "GitHub"), entry("linear", "Linear")],
+            connections: vec![
+                proto::ConnectionView {
+                    id: "wiki".into(),
+                    connector_id: "mcp".into(),
+                    kind: "owner_added".into(),
+                    display_name: "Acme\u{202e}wiki".into(),
+                    status: "changed".into(),
+                    server_url: Some("https://wiki.acme.example/mcp".into()),
+                    ..Default::default()
+                },
+                proto::ConnectionView {
+                    status: "reauth_required".into(),
+                    ..connection("linear", "linear", "Payments")
+                },
+                connection("b", "github", "zio-314"),
+                connection("a", "github", "zio-314"),
+                proto::ConnectionView {
+                    status: "from_the_future".into(),
+                    ..connection("later", "linear", "")
+                },
+            ],
+            grants: vec![
+                grant("iris", "wiki", "write"),
+                grant("nova", "wiki", "off"),
+                grant("nova", "a", "read"),
+            ],
             ..Default::default()
         }
         .encode_to_vec();
 
-        let info = decode_connectors(&bytes).unwrap();
+        let rows = decode_connectors(&bytes).unwrap().connections;
 
-        assert_eq!(info.connections[0].display_name, "Acme\\u{202e}wiki");
-        assert_eq!(info.connections[0].status, "changed");
-        assert_eq!(info.grants[0].bot_id, "bot_iris");
+        let shown: Vec<_> = rows
+            .iter()
+            .map(|row| (&*row.id, &*row.name, &*row.account, row.since, row.state))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (
+                    "a",
+                    "GitHub",
+                    "zio-314",
+                    Some(7),
+                    ConnectionState::Connected
+                ),
+                (
+                    "b",
+                    "GitHub",
+                    "zio-314",
+                    Some(7),
+                    ConnectionState::Connected
+                ),
+                (
+                    "linear",
+                    "Linear",
+                    "Payments",
+                    None,
+                    ConnectionState::Expired
+                ),
+                (
+                    "wiki",
+                    "Acme\\u{202e}wiki",
+                    "wiki.acme.example",
+                    None,
+                    ConnectionState::Changed
+                ),
+            ]
+        );
+        let used = |id: &str, level| ConnectionUseInfo {
+            bot_id: id.into(),
+            level,
+        };
+        assert_eq!(rows[0].uses, [used("nova", ConnectionLevel::Read)]);
+        assert_eq!(rows[3].uses, [used("iris", ConnectionLevel::Write)]);
+        assert!(rows[3].added_by_url && rows[3].can_sign_in);
     }
 
     #[test]
