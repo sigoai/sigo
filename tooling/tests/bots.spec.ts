@@ -334,7 +334,7 @@ test.describe("Bots (SIGO-370)", () => {
       ).toBeVisible();
       const guardrailsLine = pageA.locator('[data-slot="bot-first-message-guardrails"]');
       await expect(guardrailsLine).toContainText(
-        "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
+        "Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA.",
       );
 
       await setTheme(pageA, "dark");

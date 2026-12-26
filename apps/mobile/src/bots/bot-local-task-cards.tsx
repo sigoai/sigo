@@ -5,11 +5,12 @@ import { Text, View } from "react-native";
 
 import { Button, Input } from "../ui/index.ts";
 import { DelegatedAnswerRow, GuardrailCard, QuestionCard } from "./bot-agent-request-cards.tsx";
+import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
 import { BotDeliveryEvidence } from "./bot-delivery-evidence.tsx";
 
 export function BotLocalTaskCards({
   botName,
-  tasks: { decisions, answered, failed, retry, change, decide },
+  tasks: { decisions, answered, waits, failed, retry, change, decide },
   onNotice,
 }: {
   readonly botName: string;
@@ -37,6 +38,7 @@ export function BotLocalTaskCards({
           onNotice={onNotice}
         />
       ))}
+      <BotAttemptWaits waits={waits} />
       {decisions.map((decision) => (
         <View
           key={decision.key}

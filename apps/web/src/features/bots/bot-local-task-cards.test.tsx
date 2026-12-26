@@ -423,3 +423,31 @@ test("an answer of the Bot is listed and corrected", async () => {
     { method: "CorrectAgentAnswer", requestId: "q1", text: "Use blue." },
   ]);
 });
+
+test("a Task says when its agent waits for a place or for its limit", async () => {
+  const [first] = working.attempts;
+  const computer = showCards({
+    ...working,
+    attempts: [{ ...first, state: TaskAttemptState.QUEUED, startedAt: undefined }],
+  });
+  expect(await screen.findByRole("listitem")).toHaveTextContent(
+    "Fix the login pageQueued \u00b7 Starts when another agent is finished",
+  );
+  await computer.change({
+    ...working,
+    attempts: [
+      {
+        ...first,
+        state: TaskAttemptState.WAITING_FOR_LIMIT,
+        limitResetsAt: new Date(2026, 0, 5, 15, 40).getTime(),
+      },
+    ],
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      /Waiting for agent limit \u00b7 Goes on at .*40/,
+    ),
+  );
+  await computer.change(working);
+  await waitFor(() => expect(screen.queryByRole("listitem")).toBeNull());
+});

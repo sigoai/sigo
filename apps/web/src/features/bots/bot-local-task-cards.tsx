@@ -3,6 +3,7 @@ import { useState, type SubmitEvent } from "react";
 
 import { Button, Input, toast } from "../../ui/index.ts";
 import { DelegatedAnswers, GuardrailCard, QuestionCard } from "./bot-agent-request-cards.tsx";
+import { BotAttemptWaits } from "./bot-attempt-waits.tsx";
 import { BotDeliveryEvidence } from "./bot-delivery-evidence.tsx";
 
 /** Results to accept and failed work to answer, below the conversation. SIGO-1328 brings the real review. */
@@ -17,6 +18,7 @@ export function BotLocalTaskCards({
   return (
     <>
       <DelegatedAnswers botName={botName} tasks={tasks} />
+      <BotAttemptWaits waits={tasks.waits} />
       {failed && (
         <p role="alert" className="m-0 flex items-center gap-2 text-body text-fg-muted">
           Could not read the Tasks of {botName}.
