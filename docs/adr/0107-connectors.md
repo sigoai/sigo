@@ -56,6 +56,7 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 5. The Host daemon exchanges the code and saves the tokens encrypted, as it does today.
 
 - **The redirect goes through the account service and not to a port on the computer,** because the app the owner holds may be a phone or a browser on another machine.
+- **The callback address is the same for every app,** as a registration and the metadata document fix it, so the `state` says which app to go back to. The account service reads it there and accepts only Sigo's own addresses.
 - **Desktop opens the system browser,** never a web view of its own, and comes back to the front when the sign-in ends.
 - **Read on 2026-12-26, not signed in to:** of fourteen servers, twelve allow this without an agreement with the vendor: Linear, Sentry, Notion, Atlassian, Vercel, Cloudflare, PostHog, Neon and Context7 by metadata document or registration, and Supabase, Netlify and Stripe by registration only. All fourteen offer PKCE with S256 and refresh tokens. GitHub and Slack accept only clients registered with them beforehand.
 - **Tried once, on 2026-12-26, with Linear,** by a throwaway script that registered itself and redirected to a port on the computer: no client secret was issued, the access token lasts a day, a refresh returns a new refresh token, the access token from before the refresh still worked, and revoking ended it. The redirect through the account service and the metadata document were not part of it.
@@ -172,7 +173,8 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 
 ## Open
 
-- **Not tried yet:** the redirect through the account service, naming the client by a metadata document, a sign-in with any server but Linear, and whether a token from the device flow of a GitHub App is taken by GitHub's MCP server. Each is tried before its part is built.
+- **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
+- **Not tried yet:** naming the client by a metadata document, a sign-in with any server but Linear, and whether a token from the device flow of a GitHub App is taken by GitHub's MCP server. Each is tried before its part is built.
 - **Which tools of each service are `own write`.** Without a list, every change a Bot makes in Linear asks first, 101 tools of 150. The list is written with each catalog entry.
 - **Not measured:** how well a model finds the right tool through search, by driver.
 - **Later:** servers started as a local command, request headers for owner-added servers, and adding a connector from a phone.

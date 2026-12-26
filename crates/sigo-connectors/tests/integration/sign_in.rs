@@ -131,7 +131,7 @@ async fn a_service_that_reads_client_documents_gets_no_registration() {
     assert_eq!(client_of(&started), CLIENT_DOCUMENT);
     let back = service.allow(&started.authorize_url);
     complete(&fixture, returned(back)).await.unwrap();
-    assert!(service.registrations().is_empty());
+    assert_eq!(service.registrations().len(), 0);
 
     // The services an owner signs in to may not reach a self-hosted account service.
     let service = linear(offer).await;
@@ -173,7 +173,7 @@ async fn a_registration_that_the_service_forgot_is_replaced() {
 
     service.forget_clients();
     start(&fixture, request()).await.unwrap();
-    fixture.clock.advance(Duration::from_secs(11 * 60));
+    fixture.clock.advance(Duration::from_mins(11));
     sign_in(&fixture, &service).await;
     assert_eq!(service.registrations().len(), 4);
 }
@@ -240,13 +240,13 @@ async fn a_sign_in_that_does_not_finish_connects_nothing_and_says_what_to_do() {
     // Too late.
     let started = start(&fixture, request()).await.unwrap();
     let back = service.allow(&started.authorize_url);
-    fixture.clock.advance(Duration::from_secs(10 * 60));
+    fixture.clock.advance(Duration::from_mins(10));
     let late = complete(&fixture, returned(back)).await.unwrap_err();
     assert_eq!(late.domain_code, codes::INVALID_OAUTH_STATE);
     assert!(late.message.contains("took too long"), "{}", late.message);
 
     // No code ever reached the service, and nothing is left.
-    assert!(service.token_requests().is_empty());
+    assert_eq!(service.token_requests().len(), 0);
     let left = fixture.list().await;
     assert_eq!((left.connections, left.grants), (vec![], vec![]));
 }

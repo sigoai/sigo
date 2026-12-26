@@ -13,6 +13,10 @@ use super::{HttpReply, HttpRequest};
 
 /// How a [`FakeService`](super::FakeService) lets the owner sign in.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one way in which real servers differ, in any combination"
+)]
 pub struct FakeSignIn {
     client_documents: BTreeSet<String>,
     registers: bool,
