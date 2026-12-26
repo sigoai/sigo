@@ -25,7 +25,21 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::bots_service::{BotsServiceState, invalid_request};
 use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
-use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
+use crate::stream_inbox::{InboxChange, InboxEntries, SentInbox, changes_inbox};
+
+impl From<InboxChange> for sigo_protocol::bots::v1::BotInboxChange {
+    fn from(change: InboxChange) -> Self {
+        Self {
+            reset: change.reset,
+            entries_json: change.entries_json,
+            removed_task_ids: change
+                .removed_task_ids
+                .into_iter()
+                .map(sigo_types::id::TaskId::into_inner)
+                .collect(),
+        }
+    }
+}
 
 /// Generated RPC service adapter for `sigo.bots.v1.BotsService`.
 pub struct BotsRpc {
@@ -50,7 +64,7 @@ async fn snapshot_frame(
 ) -> Result<StreamBotsResponse, Trailer> {
     let snapshot = state.turns.build_snapshot_event(target_bot).await?;
     let inbox = match sent_inbox {
-        Some(sent) => Some(sent.reset(read_inbox(state).await?)),
+        Some(sent) => Some(sent.reset(read_inbox(state).await?).into()),
         None => None,
     };
     Ok(StreamBotsResponse {
@@ -259,7 +273,7 @@ where
                             // failed read ends the stream and the client asks again.
                             let inbox = match sent_inbox.as_mut() {
                                 Some(sent) if changes_inbox(&envelope.kind) => {
-                                    sent.change(read_inbox(state).await?)
+                                    sent.change(read_inbox(state).await?).map(Into::into)
                                 }
                                 _ => None,
                             };
