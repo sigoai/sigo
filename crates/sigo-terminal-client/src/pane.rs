@@ -3,10 +3,9 @@
 
 use sigo_types::id::PaneId;
 use std::collections::{HashMap, HashSet};
-use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::{ptr, time::Duration};
 
 use sigo_records::records::{
     ClientInstanceId, ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES,

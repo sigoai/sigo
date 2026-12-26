@@ -14,18 +14,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use crate::ServiceClient;
-use crate::connect_websocket;
 use crate::error::{ServiceError, ServiceResult};
 pub use crate::sync_contract::{
     WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
     WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
 };
+use crate::{ServiceClient, connect_websocket};
 
 pub const WORKSPACES_PATH: &str = "/v1/workspaces";
 pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
@@ -1105,7 +1102,6 @@ impl WorkspaceSyncStream {
                         if raw_code == 4404 {
                             return Err(ServiceError::NotFound);
                         }
-                        let _ = CloseCode::from(raw_code);
                     }
                     return Ok(None);
                 }
