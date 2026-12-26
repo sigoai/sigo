@@ -7,6 +7,15 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, oneshot};
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
+fn activity_code(activity: crate::runtime_supervisor::HostActivity) -> i32 {
+    use crate::runtime_supervisor::HostActivity;
+    use sigo_protocol::environment::v1::HostActivity as Wire;
+    match activity {
+        HostActivity::Idle => Wire::Idle as i32,
+        HostActivity::BotTurnRunning => Wire::BotTurnRunning as i32,
+    }
+}
+
 impl From<crate::relay_link::RelayHealth> for sigo_protocol::environment::v1::RelayHealthState {
     fn from(health: crate::relay_link::RelayHealth) -> Self {
         use crate::relay_link::RelayHealth;
@@ -38,12 +47,11 @@ use std::time::Duration;
 use sigo_protocol::environment::v1::DaemonDescriptor;
 use sigo_protocol::environment::v1::{
     DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentMutationAction,
-    EnvironmentMutationOutcome, EnvironmentService, EnvironmentSnapshotReason,
-    EnvironmentStreamService, HelloRequest, HelloResponse, MutateEnvironmentRequest,
-    MutateEnvironmentResponse, PingRequest, PingResponse, PrepareRestartRequest,
-    PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest, StatusResponse,
-    StreamEnvironmentRequest, StreamEnvironmentResponse, WatchActivityRequest,
-    WatchActivityResponse, stream_environment_response,
+    EnvironmentMutationOutcome, EnvironmentService, EnvironmentStreamService, HelloRequest,
+    HelloResponse, MutateEnvironmentRequest, MutateEnvironmentResponse, PingRequest, PingResponse,
+    PrepareRestartRequest, PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse,
+    StatusRequest, StatusResponse, StreamEnvironmentRequest, StreamEnvironmentResponse,
+    WatchActivityRequest, WatchActivityResponse, stream_environment_response,
 };
 use sigo_protocol::negotiate_hello;
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
@@ -143,7 +151,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             trusted_devices,
             workbench_origin: state.workbench_origin.clone(),
             degraded: crate::supervision_rpc::degraded_snapshot(&state.supervision),
-            activity: Some(*state.activity.borrow() as i32),
+            activity: Some(activity_code(*state.activity.borrow())),
         })
     }
 
@@ -157,7 +165,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         let mut activity = self.state.activity.clone();
         loop {
             let response = WatchActivityResponse {
-                activity: *activity.borrow_and_update() as i32,
+                activity: activity_code(*activity.borrow_and_update()),
             };
             if responses.send(&response).await.is_err() {
                 return Ok(());
@@ -182,7 +190,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         let core = state.streams.core_manager().probe_diagnostics().await;
         Ok(DiagnosticsResponse {
             daemon: Some(state.descriptor().await),
-            core: Some(core),
+            core: Some(core.into()),
             relay: sigo_protocol::environment::v1::RelayHealthState::from(state.relay_state.get())
                 as i32,
             degraded: crate::supervision_rpc::degraded_snapshot(&state.supervision),
@@ -204,16 +212,20 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         let (reply_tx, reply_rx) = oneshot::channel();
         let next_executable =
             (!request.next_executable.is_empty()).then_some(request.next_executable);
-        tx.send(RestartRequest {
+        tx.try_send(RestartRequest {
             next_executable,
             reply: reply_tx,
         })
-        .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
-                "",
-                "Daemon is already shutting down.",
-            )
+        .map_err(|error| {
+            let message = match error {
+                tokio::sync::mpsc::error::TrySendError::Full(_) => {
+                    "A daemon restart is already pending. Wait for it to finish."
+                }
+                tokio::sync::mpsc::error::TrySendError::Closed(_) => {
+                    "Daemon is already shutting down."
+                }
+            };
+            Trailer::error(StatusCode::Unavailable, "", message)
         })?;
         match reply_rx.await {
             Ok(Ok(resp)) => Ok(PrepareRestartResponse {
@@ -344,7 +356,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             link_state: status.link_state,
             environment_id: status
                 .environment_id
-                .map_or_else(String::new, |id| id.into_inner()),
+                .map_or_else(String::new, sigo_types::id::EnvironmentId::into_inner),
             service_origin: status.service_origin,
         })
     }
@@ -374,11 +386,12 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
 
         let environment_id = self.state.environment_id().await;
         let hub = self.state.streams.environment_projection().clone();
+        let cursor = request.resume_cursor.map(Into::into);
         let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
             .subscribe_with_resume(
                 &self.state.streams.stream_handle(),
                 &environment_id,
-                request.resume_cursor.as_ref(),
+                cursor.as_ref(),
             )
             .await
         else {
@@ -390,7 +403,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         };
 
         for frame in initial_frames {
-            if responses.send(&frame).await.is_err() {
+            if responses.send(&frame.into()).await.is_err() {
                 return Ok(());
             }
         }
@@ -429,7 +442,8 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                 }
                 received = event_rx.recv() => {
                     match received {
-                        Ok(msg) => {
+                        Ok(event) => {
+                            let msg: StreamEnvironmentResponse = event.into();
                             if matches!(
                                 msg.event,
                                 Some(stream_environment_response::Event::ExplainerReady(_))
@@ -453,12 +467,12 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             if let Some(snap) = hub.current_snapshot(
                                 &environment_id,
-                                EnvironmentSnapshotReason::Lagged,
+                                sigo_workbench::EnvironmentSnapshotReason::Lagged,
                             ).await {
                                 last_revision = snap.revision;
                                 last_generation = snap.generation;
                                 let msg = StreamEnvironmentResponse {
-                                    event: Some(stream_environment_response::Event::Snapshot(snap)),
+                                    event: Some(stream_environment_response::Event::Snapshot(snap.into())),
                                 };
                                 if responses.send(&msg).await.is_err() {
                                     break;

@@ -1,4 +1,4 @@
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use sigo_types::id::{CoreId, EnvironmentId, ExplainerId, PaneId, TerminalId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EnvironmentEvent {
@@ -42,12 +42,12 @@ pub struct ProjectedTerminalScratch {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectedShellCompletion {
-    pub pane_id: String,
+    pub pane_id: PaneId,
     pub created_ms: u64,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectedTerminal {
-    pub terminal_id: String,
+    pub terminal_id: TerminalId,
     pub name: Option<String>,
     pub title: String,
     pub state: TerminalLifecycle,
@@ -174,7 +174,7 @@ pub struct EnvironmentStatusUpdate {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvironmentExplainerReady {
-    pub explainer_id: String,
+    pub explainer_id: ExplainerId,
     pub version: u32,
     pub title: String,
     pub core_id: CoreId,

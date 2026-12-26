@@ -66,7 +66,7 @@ impl From<ProjectedTerminalScratch> for term::ProjectedTerminalScratch {
 impl From<ProjectedShellCompletion> for term::ProjectedShellCompletion {
     fn from(value: ProjectedShellCompletion) -> Self {
         Self {
-            pane_id: value.pane_id,
+            pane_id: value.pane_id.into_inner(),
             created_ms: value.created_ms,
         }
     }
@@ -74,7 +74,7 @@ impl From<ProjectedShellCompletion> for term::ProjectedShellCompletion {
 impl From<ProjectedTerminal> for term::ProjectedTerminal {
     fn from(value: ProjectedTerminal) -> Self {
         Self {
-            terminal_id: value.terminal_id,
+            terminal_id: value.terminal_id.into_inner(),
             name: value.name,
             title: value.title,
             state: match value.state {
@@ -241,7 +241,7 @@ impl From<EnvironmentStatusUpdate> for env::EnvironmentStatusUpdate {
 impl From<EnvironmentExplainerReady> for env::EnvironmentExplainerReady {
     fn from(value: EnvironmentExplainerReady) -> Self {
         Self {
-            explainer_id: value.explainer_id,
+            explainer_id: value.explainer_id.into_inner(),
             version: value.version,
             title: value.title,
             core_id: value.core_id.into_inner(),

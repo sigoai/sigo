@@ -330,13 +330,15 @@ impl EnvironmentProjectionHub {
                     if !m_name.is_empty() && !stripped_addr.is_empty() {
                         let mut cloned = term.clone();
                         stripped_addr.clone_into(&mut cloned.address);
-                        machine_terms_by_name
-                            .entry(m_name.to_owned())
-                            .or_default()
-                            .push(project_core_terminal(&cloned));
+                        if let Some(projected) = project_core_terminal(&cloned) {
+                            machine_terms_by_name
+                                .entry(m_name.to_owned())
+                                .or_default()
+                                .push(projected);
+                        }
                     }
-                } else {
-                    local_terms.push(project_core_terminal(term));
+                } else if let Some(projected) = project_core_terminal(term) {
+                    local_terms.push(projected);
                 }
             }
             host.local_terminals = local_terms;
@@ -450,11 +452,11 @@ impl EnvironmentProjectionHub {
                     host.terminal_event_seqs.insert(terminal_id.clone(), seq);
                     if is_machine {
                         if let Some(list) = host.machine_terminals.get_mut(&target_core_id) {
-                            list.retain(|t| t.terminal_id != stripped_addr);
+                            list.retain(|t| t.terminal_id.as_str() != stripped_addr);
                         }
                     } else {
                         host.local_terminals
-                            .retain(|t| t.terminal_id != stripped_addr);
+                            .retain(|t| t.terminal_id.as_str() != stripped_addr);
                     }
                 }
                 g.revision = g.revision.saturating_add(1);
@@ -494,7 +496,9 @@ impl EnvironmentProjectionHub {
                 } else {
                     &mut host.local_terminals
                 };
-                let existing = list.iter_mut().find(|t| t.terminal_id == stripped_addr);
+                let existing = list
+                    .iter_mut()
+                    .find(|t| t.terminal_id.as_str() == stripped_addr);
                 if let Some(term) = existing {
                     term.title = cleaned;
                     let mut proj = term.clone();
@@ -540,21 +544,22 @@ impl EnvironmentProjectionHub {
             let mut raw = (*parsed).clone();
             terminal.clone_into(&mut raw.address);
             parsed.address.clone_from(&stripped_addr);
-            (Some(project_core_terminal(&parsed)), Some(raw))
+            (project_core_terminal(&parsed), Some(raw))
         } else {
             match session.terminal_get(terminal).await {
                 Ok(mut term) => {
                     let mut raw = term.clone();
                     terminal.clone_into(&mut raw.address);
                     term.address.clone_from(&stripped_addr);
-                    let mut projected = project_core_terminal(&term);
+                    let mut projected = project_core_terminal(&term)?;
                     if successful_finish_ms.is_some()
                         && term.finished_ms == successful_finish_ms
                         && let Some(pane_id) =
                             crate::shell_completion::completed_interactive_shell_pane(&term)
+                        && let Ok(pane_id) = pane_id.parse()
                     {
                         projected.shell_completion = Some(super::ProjectedShellCompletion {
-                            pane_id: pane_id.to_owned(),
+                            pane_id,
                             created_ms: term.created_ms,
                         });
                     }
@@ -580,7 +585,10 @@ impl EnvironmentProjectionHub {
             };
 
             let (upserts, removes) = if let Some(mut proj) = fetched {
-                if let Some(existing) = list.iter_mut().find(|t| t.terminal_id == stripped_addr) {
+                if let Some(existing) = list
+                    .iter_mut()
+                    .find(|t| t.terminal_id.as_str() == stripped_addr)
+                {
                     let previous_completion = existing
                         .shell_completion
                         .take()
@@ -597,7 +605,7 @@ impl EnvironmentProjectionHub {
                 }
                 (vec![proj], Vec::new())
             } else {
-                list.retain(|t| t.terminal_id != stripped_addr);
+                list.retain(|t| t.terminal_id.as_str() != stripped_addr);
                 (Vec::new(), vec![stripped_addr])
             };
 

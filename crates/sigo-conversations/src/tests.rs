@@ -83,7 +83,7 @@ struct State {
 struct Claude {
     home: TestDir,
     state: Mutex<State>,
-    told: Mutex<Vec<mpsc::UnboundedSender<()>>>,
+    told: Mutex<Vec<mpsc::Sender<()>>>,
 }
 
 impl Claude {
@@ -149,7 +149,7 @@ impl Claude {
         now.since += 1;
         drop(now);
         for told in self.told.lock().unwrap().iter() {
-            let _ = told.send(());
+            let _ = told.try_send(());
         }
     }
 
@@ -534,8 +534,8 @@ impl TerminalPort for Claude {
         Box::pin(std::future::ready(Ok(!state.stubborn)))
     }
 
-    fn changes<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
-        let (told, receiver) = mpsc::unbounded_channel();
+    fn changes<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, mpsc::Receiver<()>> {
+        let (told, receiver) = mpsc::channel(1);
         self.told.lock().unwrap().push(told);
         Box::pin(std::future::ready(receiver))
     }

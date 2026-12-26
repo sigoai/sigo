@@ -1,8 +1,9 @@
 //! Owner-scope local WorkbenchService RPC handlers (`GetCatalog`, `ReadScreen`)
 //! supporting local `herdr-core` targets and `hc machine` Remote machines (ADR-0063, ADR-0072).
 
+use sigo_workbench::{checkout_root, resolve_local_home};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
@@ -10,16 +11,13 @@ use herdr_client::types::{
     CoreErrorKind, DocGetParams, DocGetResult, METHOD_DOC_GET, MachineState, Terminal,
     TerminalListParams, TerminalReadParams, TerminalState,
 };
-use sigo_protocol::terminals::v1::{
+use sigo_peer_environment::{
     CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal, EnvironmentCatalog,
-    GetCatalogRequest, GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchService,
+    ReadScreen,
 };
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
-
-use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
+use sigo_types::error::{DomainError, ErrorKind, codes};
+mod rpc;
 use crate::streams::TerminalStreamManager;
-use sigo_access::SessionCaller;
 
 /// Generated `sigo.terminals.v1.WorkbenchService` implementation (ADR-0081).
 pub(crate) struct Workbench {
@@ -29,28 +27,6 @@ pub(crate) struct Workbench {
 impl Workbench {
     pub(crate) fn new(streams: TerminalStreamManager) -> Self {
         Self { streams }
-    }
-}
-
-impl WorkbenchService<DaemonAuthorizer> for Workbench {
-    async fn get_catalog(
-        &self,
-        caller: WorkbenchCtx,
-        _request: GetCatalogRequest,
-    ) -> Result<GetCatalogResponse, Trailer> {
-        let local_owner = matches!(caller.caller(), SessionCaller::Local(_));
-        let catalog = handle_get_catalog_for_caller(&self.streams, local_owner).await;
-        Ok(GetCatalogResponse {
-            catalog: Some(catalog),
-        })
-    }
-
-    async fn read_screen(
-        &self,
-        _caller: WorkbenchCtx,
-        request: ReadScreenRequest,
-    ) -> Result<ReadScreenResponse, Trailer> {
-        handle_read_screen(&self.streams, request).await
     }
 }
 
@@ -79,7 +55,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
 
         let Ok(list) = list_res else {
             targets.push(CatalogTarget {
-                id: core_id.into_inner(),
+                id: core_id,
                 name: String::new(),
                 socket_path: socket_str,
                 status: "offline".to_owned(),
@@ -119,7 +95,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
         .await;
 
         targets.push(CatalogTarget {
-            id: core_id.into_inner(),
+            id: core_id,
             name: String::new(),
             socket_path: socket_str,
             status: local_status.to_owned(),
@@ -133,12 +109,15 @@ pub(crate) async fn handle_get_catalog_for_caller(
                 if machine.id.is_empty() || machine.name.is_empty() {
                     continue;
                 }
+                let Ok(core_id) = machine.id.parse() else {
+                    continue;
+                };
                 let raw_terms = machine_raw.remove(&machine.name).unwrap_or_default();
                 let (m_terminals, m_names, m_cwds, m_titles) = summarize_terminals(&raw_terms);
                 let connected = machine.state == MachineState::Connected;
                 if !connected {
                     targets.push(CatalogTarget {
-                        id: machine.id,
+                        id: core_id,
                         name: machine.name,
                         socket_path: String::new(),
                         status: "offline".to_owned(),
@@ -159,7 +138,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
                 .await;
 
                 targets.push(CatalogTarget {
-                    id: machine.id,
+                    id: core_id,
                     name: machine.name,
                     socket_path: String::new(),
                     status: m_status.to_owned(),
@@ -171,7 +150,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
     }
 
     EnvironmentCatalog {
-        environment_id: environment_id.into_inner(),
+        environment_id,
         name: streams.account_linker().local_environment().await.name,
         targets,
     }
@@ -180,31 +159,27 @@ pub(crate) async fn handle_get_catalog_for_caller(
 /// Handles `WorkbenchService/ReadScreen` for a local core terminal or Remote machine terminal.
 pub(crate) async fn handle_read_screen(
     streams: &TerminalStreamManager,
-    req: ReadScreenRequest,
-) -> Result<ReadScreenResponse, Trailer> {
+    req: ReadScreen,
+) -> Result<String, DomainError> {
     let Some(reference) = req.reference else {
-        return Err(Trailer::error(
-            StatusCode::InvalidArgument,
+        return Err(DomainError::new(
+            ErrorKind::InvalidArgument,
             codes::INVALID_ARGUMENT,
             "Missing Terminal reference.",
         ));
     };
-    if reference.environment_id != streams.local_environment_id().await.as_str()
-        || reference.core_id.is_empty()
-        || reference.terminal_id.is_empty()
-        || reference.terminal_id.contains('/')
+    if reference.environment_id != streams.local_environment_id().await
+        || reference.terminal_id.as_str().contains('/')
     {
-        return Err(terminal_unavailable_trailer());
+        return Err(terminal_unavailable());
     }
 
     let cores = streams.list_core_sessions().await;
 
     // 1. Direct local core match.
-    if let Some((_, _, session)) = cores
-        .iter()
-        .find(|(id, _, _)| id.as_str() == reference.core_id)
-    {
-        return read_screen_from_session(session, reference.terminal_id, req.lines).await;
+    if let Some((_, _, session)) = cores.iter().find(|(id, _, _)| *id == reference.core_id) {
+        return read_screen_from_session(session, reference.terminal_id.into_inner(), req.lines)
+            .await;
     }
 
     // 2. Remote machine (`hc machine`) match hosted by a local core.
@@ -215,49 +190,49 @@ pub(crate) async fn handle_read_screen(
         if let Some(machine) = machines
             .machines
             .into_iter()
-            .find(|m| m.id == reference.core_id)
+            .find(|m| m.id == reference.core_id.as_str())
         {
             if machine.state != MachineState::Connected || machine.name.is_empty() {
-                return Err(core_unavailable_trailer());
+                return Err(core_unavailable());
             }
             let routed = format!("{}/{}", machine.name, reference.terminal_id);
             return read_screen_from_session(session, routed, req.lines).await;
         }
     }
 
-    Err(core_unavailable_trailer())
+    Err(core_unavailable())
 }
 
 async fn read_screen_from_session(
     session: &CoreSession,
     terminal: String,
     lines: u32,
-) -> Result<ReadScreenResponse, Trailer> {
+) -> Result<String, DomainError> {
     let params = TerminalReadParams {
         caller: None,
         lines: Some(u64::from(lines)),
         terminal,
     };
     match session.terminal_read(params).await {
-        Ok(res) => Ok(ReadScreenResponse { text: res.text }),
+        Ok(res) => Ok(res.text),
         Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
-            Err(terminal_unavailable_trailer())
+            Err(terminal_unavailable())
         }
-        Err(_) => Err(core_unavailable_trailer()),
+        Err(_) => Err(core_unavailable()),
     }
 }
 
-fn terminal_unavailable_trailer() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
+fn terminal_unavailable() -> DomainError {
+    DomainError::new(
+        ErrorKind::NotFound,
         codes::TERMINAL_UNAVAILABLE,
         "The selected Terminal is unavailable.",
     )
 }
 
-fn core_unavailable_trailer() -> Trailer {
-    Trailer::error(
-        StatusCode::Unavailable,
+fn core_unavailable() -> DomainError {
+    DomainError::new(
+        ErrorKind::Unavailable,
         codes::CORE_UNAVAILABLE,
         "The selected core is unavailable.",
     )
@@ -298,8 +273,11 @@ fn summarize_terminals(terminals: &[Terminal]) -> SummarizedTerminals {
         }
         names.insert(term.address.clone(), display_name.clone());
         titles.insert(term.address.clone(), term.title.clone());
+        let Ok(address) = term.address.parse() else {
+            continue;
+        };
         rows.push(CatalogTerminal {
-            terminal_id: term.address.clone(),
+            terminal_id: address,
             name: display_name,
             title: display_title,
             state: state.to_owned(),
@@ -392,14 +370,15 @@ async fn read_spaces_for_target(
                     .or_else(|| {
                         panes
                             .first()
-                            .and_then(|p| titles.get(&p.terminal_id))
+                            .and_then(|p| titles.get(p.terminal_id.as_str()))
                             .map(|t| t.trim())
                             .filter(|t| !t.is_empty())
                             .map(ToOwned::to_owned)
                     })
                     .unwrap_or_else(|| "Terminal".to_owned());
+                let Ok(id) = tab_id.parse() else { continue };
                 tabs.push(CatalogTab {
-                    id: tab_id.to_owned(),
+                    id,
                     name: tab_name,
                     panes,
                 });
@@ -439,8 +418,9 @@ async fn read_spaces_for_target(
             local_home.as_deref(),
         );
 
+        let Ok(id) = id.parse() else { continue };
         spaces.push(CatalogSpace {
-            id: id.to_owned(),
+            id,
             name: space_name,
             checkout_directory: checkout_directory.unwrap_or_default(),
             tabs,
@@ -479,10 +459,13 @@ fn collect_panes(
                 .and_then(serde_json::Value::as_str)
                 .filter(|s| !s.is_empty())
                 .unwrap_or(fallback_name.as_str());
+            let (Ok(id), Ok(terminal)) = (pane_id.parse(), addr.parse()) else {
+                return;
+            };
             panes.push(CatalogPane {
-                id: pane_id.to_owned(),
+                id,
                 name: title.to_owned(),
-                terminal_id: addr.to_owned(),
+                terminal_id: terminal,
             });
         }
         return;
@@ -492,69 +475,6 @@ fn collect_panes(
             collect_panes(child, names, cwds, panes, first_cwd);
         }
     }
-}
-
-/// The working tree root that contains `cwd`, read from the file system. Desktop waits for the
-/// catalog before it can show a terminal, so this must not spawn `git` once per Space.
-async fn checkout_root(cwd: &str) -> Option<String> {
-    // Let the catalog abandon a stalled network volume independently of filesystem I/O.
-    let lookup = find_checkout_root(Path::new(cwd));
-    let root = tokio::time::timeout(std::time::Duration::from_secs(3), lookup)
-        .await
-        .ok()??;
-    root.into_os_string().into_string().ok()
-}
-
-async fn find_checkout_root(cwd: &Path) -> Option<PathBuf> {
-    let cwd = tokio::fs::canonicalize(cwd).await.ok()?;
-    for dir in cwd.ancestors() {
-        let marker = dir.join(".git");
-        let metadata = tokio::fs::metadata(&marker).await;
-        if metadata.is_ok_and(|meta| meta.is_file()) {
-            // Linked worktrees and submodules point at their Git directory.
-            let text = tokio::fs::read_to_string(&marker).await.ok()?;
-            let target = text.strip_prefix("gitdir:")?.trim();
-            return is_git_dir(&dir.join(target)).await.then(|| dir.to_owned());
-        }
-        if is_git_dir(&marker).await {
-            return Some(dir.to_owned());
-        }
-        if is_git_dir(dir).await {
-            // Inside a bare repository or a Git directory there is no working tree.
-            return None;
-        }
-    }
-    None
-}
-
-async fn is_git_dir(dir: &Path) -> bool {
-    let head = tokio::fs::symlink_metadata(dir.join("HEAD")).await;
-    if head.is_err() {
-        return false;
-    }
-    let common = tokio::fs::metadata(dir.join("commondir")).await;
-    if common.is_ok_and(|meta| meta.is_file()) {
-        return true;
-    }
-    let objects = tokio::fs::metadata(dir.join("objects")).await;
-    let refs = tokio::fs::metadata(dir.join("refs")).await;
-    objects.is_ok_and(|meta| meta.is_dir()) && refs.is_ok_and(|meta| meta.is_dir())
-}
-
-fn resolve_local_home() -> Option<String> {
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return Some(home);
-    }
-    #[cfg(unix)]
-    if let Ok(Some(user)) = sigo_platform::host::current_user()
-        && let Some(home) = user.home_dir.to_str()
-        && !home.is_empty()
-    {
-        return Some(home.to_owned());
-    }
-    None
 }
 
 fn derive_catalog_space_name(
@@ -586,73 +506,7 @@ mod tests {
     use serde_json::json;
     use sigo_types::space_name::{SpaceNameSources, space_display_name};
 
-    use super::{derive_catalog_space_name, find_checkout_root};
-
-    fn git(cwd: &std::path::Path, args: &[&str]) -> Option<std::path::PathBuf> {
-        let output = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["-c", "protocol.file.allow=always"])
-            .args(args)
-            .current_dir(cwd)
-            .output()
-            .unwrap();
-        let text = String::from_utf8(output.stdout).unwrap();
-        output.status.success().then(|| text.trim_end().into())
-    }
-
-    #[tokio::test]
-    async fn checkout_root_agrees_with_git_for_every_repository_layout() {
-        let root = std::env::temp_dir().join(format!("sigo-checkout-root-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let root = root.as_path();
-        for dir in [
-            "plain/a",
-            "repo/a/b",
-            "repo/.git-not",
-            "broken/.git",
-            "stale",
-        ] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-        }
-        let repo = root.join("repo");
-        git(root, &["init", "-q", "repo"]).unwrap();
-        git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]).unwrap();
-        git(&repo, &["worktree", "add", "-q", "../linked"]).unwrap();
-        git(root, &["init", "-q", "--bare", "bare.git"]).unwrap();
-        git(root, &["init", "-q", "outer"]).unwrap();
-        git(
-            &root.join("outer"),
-            &["submodule", "add", "-q", "../repo", "sub"],
-        )
-        .unwrap();
-        std::fs::write(root.join("stale/.git"), "gitdir: /nonexistent/repo\n").unwrap();
-        std::os::unix::fs::symlink(repo.join("a"), root.join("alias")).unwrap();
-
-        for (dir, inside) in [
-            ("repo", true),
-            ("repo/a/b", true),
-            ("alias", true),
-            ("linked", true),
-            ("outer/sub", true),
-            ("outer", true),
-            ("plain/a", false),
-            ("broken", false),
-            ("stale", false),
-            ("bare.git", false),
-            ("bare.git/refs", false),
-            ("repo/.git/refs", false),
-            ("missing", false),
-        ] {
-            let cwd = root.join(dir);
-            let expected = cwd
-                .is_dir()
-                .then(|| git(&cwd, &["rev-parse", "--show-toplevel"]))
-                .flatten();
-            assert_eq!(expected.is_some(), inside, "git: {dir}");
-            assert_eq!(find_checkout_root(&cwd).await, expected, "{dir}");
-        }
-        std::fs::remove_dir_all(root).unwrap();
-    }
+    use super::derive_catalog_space_name;
 
     #[test]
     fn daemon_catalog_space_name_matches_shared_rule_including_home_tilde_and_fallback() {

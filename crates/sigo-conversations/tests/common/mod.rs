@@ -143,7 +143,7 @@ cat '{there}/answer'
 #[derive(Default)]
 struct OneTerminal {
     facts: Mutex<Option<TerminalFacts>>,
-    told: Mutex<Vec<mpsc::UnboundedSender<()>>>,
+    told: Mutex<Vec<mpsc::Sender<()>>>,
     looks: AtomicUsize,
 }
 
@@ -183,8 +183,8 @@ impl TerminalPort for OneTerminal {
         unreachable!("a list never stops the agent")
     }
 
-    fn changes<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
-        let (tell, changes) = mpsc::unbounded_channel();
+    fn changes<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, mpsc::Receiver<()>> {
+        let (tell, changes) = mpsc::channel(1);
         self.told.lock().unwrap().push(tell);
         Box::pin(async { changes })
     }
@@ -372,7 +372,7 @@ impl Service {
     pub fn becomes(&self, terminal: TerminalFacts) {
         *self.terminal.facts.lock().unwrap() = Some(terminal);
         for tell in &*self.terminal.told.lock().unwrap() {
-            let _ = tell.send(());
+            let _ = tell.try_send(());
         }
     }
 

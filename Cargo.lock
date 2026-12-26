@@ -3899,6 +3899,7 @@ dependencies = [
  "sigo-environment-store",
  "sigo-host-state",
  "sigo-notifications",
+ "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
  "sigo-service-client",

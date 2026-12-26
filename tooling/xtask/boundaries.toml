@@ -1,41 +1,9 @@
 # Exact production findings by rule, crate and file (ADR-0103 sections 6 and 8).
 # Lower counts as violations disappear, then remove empty groups. SIGO-1259 removes this file.
 
-[trailer.sigo-daemon]
-ticket = "SIGO-1246"
-"src/peer_environment_wiring.rs" = 3
-"src/runtime_supervisor.rs" = 13
-"src/streams.rs" = 2
-"src/workbench.rs" = 10
-
-[trailer.sigo-peer-environment]
-ticket = "SIGO-1246"
-"src/initiator.rs" = 14
-"src/ports.rs" = 8
-"src/prepare.rs" = 3
-"src/target.rs" = 16
-"src/writes.rs" = 14
-
-[trailer.sigo-terminal-streams]
-ticket = "SIGO-1246"
-"src/config.rs" = 3
-"src/service.rs" = 5
-
-[trailer.sigo-workbench]
-ticket = "SIGO-1246"
-"src/layout/mod.rs" = 3
-"src/terminal_directory/mod.rs" = 3
-"src/worktree/mod.rs" = 2
-
 [unbounded.sigo-channel]
 ticket = "SIGO-1246"
 "src/session.rs" = 1
-
-[unbounded.sigo-daemon]
-ticket = "SIGO-1253"
-"src/inbox_wiring.rs" = 1
-"src/notifications_wiring.rs" = 1
-"src/runtime_supervisor.rs" = 1
 
 [unbounded.sigo-environment-client]
 ticket = "SIGO-1248"
@@ -52,51 +20,3 @@ ticket = "SIGO-1257"
 [unbounded.sigo-terminal-client]
 ticket = "SIGO-1248"
 "src/session.rs" = 2
-
-[unbounded.sigo-terminal-streams]
-ticket = "SIGO-1246"
-"src/control/shell.rs" = 2
-"src/records/mod.rs" = 2
-"src/terminal_images.rs" = 1
-
-[unbounded.sigo-workbench]
-ticket = "SIGO-1246"
-"src/environment_projection/hub.rs" = 3
-
-[wire.sigo-daemon]
-ticket = "SIGO-1246"
-"src/core_manage.rs" = 55
-"src/core_probe.rs" = 21
-"src/explainer_outbox/mod.rs" = 4
-"src/peer_environment_wiring.rs" = 16
-"src/relay_responder.rs" = 5
-"src/runtime_supervisor.rs" = 57
-"src/streams.rs" = 11
-"src/workbench.rs" = 24
-
-[wire.sigo-peer-environment]
-ticket = "SIGO-1246"
-"src/actor.rs" = 5
-"src/attach.rs" = 10
-"src/initiator.rs" = 89
-"src/operations.rs" = 88
-"src/peer.rs" = 4
-"src/pool.rs" = 3
-"src/ports.rs" = 21
-"src/prepare.rs" = 10
-"src/target.rs" = 38
-"src/writes.rs" = 38
-
-[wire.sigo-terminal-streams]
-ticket = "SIGO-1246"
-"src/commands.rs" = 9
-"src/config.rs" = 5
-"src/service.rs" = 6
-
-[wire.sigo-workbench]
-ticket = "SIGO-1246"
-"src/environment_projection/mod.rs" = 25
-"src/environment_projection/watch_core.rs" = 1
-"src/layout/mod.rs" = 7
-"src/terminal_directory/mod.rs" = 5
-"src/worktree/mod.rs" = 4

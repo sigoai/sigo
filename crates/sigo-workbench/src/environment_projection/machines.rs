@@ -173,7 +173,7 @@ pub(super) fn reconcile_host_machines(
     }
 }
 
-pub(crate) fn project_core_terminal(term: &CoreTerminal) -> ProjectedTerminal {
+pub(crate) fn project_core_terminal(term: &CoreTerminal) -> Option<ProjectedTerminal> {
     crate::terminal_directory::project_terminal(term)
 }
 

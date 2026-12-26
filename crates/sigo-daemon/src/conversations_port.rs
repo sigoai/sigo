@@ -284,10 +284,7 @@ impl TerminalPort for ConversationsPort {
         })
     }
 
-    fn changes<'a>(
-        &'a self,
-        terminal: &'a ChatTerminal,
-    ) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
+    fn changes<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, mpsc::Receiver<()>> {
         Box::pin(async move {
             self.streams
                 .environment_projection()

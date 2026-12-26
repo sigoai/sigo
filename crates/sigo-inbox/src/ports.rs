@@ -70,7 +70,7 @@ pub trait TerminalCorePort: Send + Sync + 'static {
         &self,
         environment_id: EnvironmentId,
         shutdown: watch::Receiver<bool>,
-    ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>>;
+    ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>>;
 
     fn is_machine_target<'a>(
         &'a self,

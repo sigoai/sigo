@@ -456,9 +456,9 @@ mod lazy_feed_tests {
             &self,
             _environment_id: EnvironmentId,
             _shutdown: watch::Receiver<bool>,
-        ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+        ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>> {
             self.subscriptions.fetch_add(1, Ordering::SeqCst);
-            let (_tx, rx) = mpsc::unbounded_channel();
+            let (_tx, rx) = mpsc::channel(64);
             Box::pin(async move { rx })
         }
         fn is_machine_target<'a>(

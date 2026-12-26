@@ -146,7 +146,7 @@ impl TerminalDirectoryManager {
                 name: core_name,
                 machine: None,
                 freshness: DirectoryFreshness::Fresh,
-                terminals: local_terms.iter().map(project_terminal).collect(),
+                terminals: local_terms.iter().filter_map(project_terminal).collect(),
             });
 
             let mut seen_machine_ids: HashSet<CoreId> = HashSet::new();
@@ -173,7 +173,7 @@ impl TerminalDirectoryManager {
                     name: chosen.name.clone(),
                     machine: Some(project_machine(chosen, id)),
                     freshness,
-                    terminals: raw.iter().map(project_terminal).collect(),
+                    terminals: raw.iter().filter_map(project_terminal).collect(),
                 });
             }
         }

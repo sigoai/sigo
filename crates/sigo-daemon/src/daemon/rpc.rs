@@ -8,7 +8,7 @@ pub(super) fn supported_protocol_versions() -> &'static [u32] {
 impl RunningDaemon {
     /// Probes `herdr-core` on demand.
     pub async fn probe_core(&self) -> CoreDiagnostics {
-        self.streams.core_manager().probe_diagnostics().await
+        self.streams.core_manager().probe_diagnostics().await.into()
     }
 
     /// Current Relay health snapshot (host status).

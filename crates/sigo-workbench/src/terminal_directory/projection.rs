@@ -24,7 +24,7 @@ pub(super) fn project_machine(m: &MachineView, id: super::CoreId) -> ProjectedMa
     }
 }
 
-pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
+pub(crate) fn project_terminal(term: &CoreTerminal) -> Option<ProjectedTerminal> {
     let is_finished = term.state != TerminalState::Live;
     let state = if is_finished {
         super::TerminalLifecycle::Finished
@@ -91,8 +91,8 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
             .get(CHAT_BRIDGE_LABEL)
             .is_some_and(|v| !v.is_empty());
 
-    ProjectedTerminal {
-        terminal_id: term.address.clone(),
+    Some(ProjectedTerminal {
+        terminal_id: term.address.parse().ok()?,
         name,
         title: herdr_client::tab_label::session_title(&term.title, &term.labels),
         state,
@@ -108,7 +108,7 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
         chat_hook,
         scratch,
         shell_completion: None,
-    }
+    })
 }
 
 /// Strips leading, prefixed, and trailing agent spinner frames and Codex's blinking attention mark

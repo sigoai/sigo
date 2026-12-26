@@ -14,7 +14,7 @@
 "apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1923, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 1995, ticket = "SIGO-1256" }
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
-"crates/herdr-client/src/session.rs" = { lines = 2129, ticket = "SIGO-1258" }
+"crates/herdr-client/src/session.rs" = { lines = 1881, ticket = "SIGO-1258" }
 "crates/sigo-channel/src/session.rs" = { lines = 1260, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/agent.rs" = { lines = 1066, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/api.rs" = { lines = 1246, ticket = "SIGO-1258" }
@@ -23,7 +23,6 @@
 "crates/sigo-cli/src/workspace.rs" = { lines = 1283, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/claude/transcript.rs" = { lines = 1271, ticket = "SIGO-1258" }
 "crates/sigo-daemon/src/explainer_follow_ups/mod.rs" = { lines = 1186, ticket = "SIGO-1247" }
-"crates/sigo-daemon/src/runtime_supervisor.rs" = { lines = 1567, ticket = "SIGO-1251" }
 "crates/sigo-environment-client/src/client.rs" = { lines = 1002, ticket = "SIGO-1248" }
 "crates/sigo-environment-client/src/files.rs" = { lines = 1181, ticket = "SIGO-1248" }
 "crates/sigo-environment-client/src/transport/local.rs" = { lines = 1208, ticket = "SIGO-1248" }
@@ -37,10 +36,10 @@
 "crates/sigo-shell-client/src/palette.rs" = { lines = 1561, ticket = "SIGO-1258" }
 "crates/sigo-shell-client/src/projection.rs" = { lines = 2065, ticket = "SIGO-1258" }
 "crates/sigo-terminal-client/src/pane.rs" = { lines = 1967, ticket = "SIGO-1258" }
-"crates/sigo-workbench/src/layout/edit.rs" = { lines = 1212, ticket = "SIGO-1258" }
+"crates/sigo-workbench/src/layout/edit.rs" = { lines = 1200, ticket = "SIGO-1258" }
 
 [shells]
-sigo-daemon = { lines = 16272, ticket = "SIGO-1253" }
+sigo-daemon = { lines = 16131, ticket = "SIGO-1253" }
 sigo-native = { lines = 41294, ticket = "SIGO-1257" }
 
 [functions]
@@ -67,10 +66,10 @@ sigo-native = { lines = 41294, ticket = "SIGO-1257" }
 "crates/sigo-files/src/remote_machine/mod.rs#list_remote_dir" = { lines = 254, ticket = "SIGO-1258" }
 "crates/sigo-inbox/src/service/quick_reply.rs#InboxService::reply_inbox" = { lines = 320, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/edit.rs#apply_layout_intent" = { lines = 416, ticket = "SIGO-1258" }
-"crates/sigo-peer-environment/src/attach.rs#handle_attach_stream" = { lines = 352, ticket = "SIGO-1258" }
+"crates/sigo-peer-environment/src/attach.rs#handle_attach_stream" = { lines = 310, ticket = "SIGO-1258" }
 "crates/sigo-terminal-machine/src/lib.rs#TerminalMachine::transition" = { lines = 252, ticket = "SIGO-1258" }
 "crates/sigo-terminal-streams/src/records/handlers.rs#ChannelState::handle_data_record" = { lines = 272, ticket = "SIGO-1258" }
-"crates/sigo-terminal-streams/src/records/mod.rs#TerminalStreams::handle_records_stream_scoped_with_control" = { lines = 529, ticket = "SIGO-1258" }
+"crates/sigo-terminal-streams/src/records/mod.rs#TerminalStreams::handle_records_stream_scoped_with_control" = { lines = 525, ticket = "SIGO-1258" }
 "crates/sigo-workbench/src/layout/edit.rs#LayoutManager::handle_create_terminal" = { lines = 337, ticket = "SIGO-1258" }
 "crates/sigo-workbench/src/layout/watch_rpc.rs#LayoutManager::watch_layout" = { lines = 312, ticket = "SIGO-1258" }
-"crates/sigo-workbench/src/worktree/service_ops.rs#WorktreeManager::enter_worktree" = { lines = 299, ticket = "SIGO-1258" }
+"crates/sigo-workbench/src/worktree/service_ops.rs#WorktreeManager::enter_worktree" = { lines = 282, ticket = "SIGO-1258" }

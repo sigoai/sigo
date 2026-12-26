@@ -13,9 +13,7 @@ use crate::crypto::PUSH_TTL_SECONDS;
 use crate::ports::AccessEvent;
 use crate::transport::RECEIPT_MIN_WAIT_MS;
 
-async fn next_access_event(
-    rx: &mut Option<mpsc::UnboundedReceiver<AccessEvent>>,
-) -> Option<AccessEvent> {
+async fn next_access_event(rx: &mut Option<mpsc::Receiver<AccessEvent>>) -> Option<AccessEvent> {
     if let Some(receiver) = rx.as_mut() {
         let event = receiver.recv().await;
         if event.is_none() {

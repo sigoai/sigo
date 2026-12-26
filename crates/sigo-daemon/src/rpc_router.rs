@@ -97,7 +97,7 @@ pub(crate) struct DaemonWiring {
     pub worktree: WorktreeManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
-    pub restart_tx: Option<tokio::sync::mpsc::UnboundedSender<RestartRequest>>,
+    pub restart_tx: Option<tokio::sync::mpsc::Sender<RestartRequest>>,
     pub allow_remote_writes: bool,
     pub claude_home: PathBuf,
     pub explainer_outbox: Arc<OnceLock<ExplainerOutbox>>,

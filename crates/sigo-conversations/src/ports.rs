@@ -56,10 +56,7 @@ pub trait TerminalPort: Send + Sync {
     fn stop<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Result<bool, InputFailure>>;
 
     /// Says when core reports something new about the terminal. It ends when the receiver is dropped.
-    fn changes<'a>(
-        &'a self,
-        terminal: &'a ChatTerminal,
-    ) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>>;
+    fn changes<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, mpsc::Receiver<()>>;
 
     /// Saves an image where the terminal's programs can read it, and gives its path as a shell argument.
     fn save_image<'a>(

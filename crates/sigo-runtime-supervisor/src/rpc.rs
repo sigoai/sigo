@@ -1,4 +1,11 @@
 mod auth;
+mod operation;
+pub use operation::{Call, Command, OperationCompletion};
+mod client;
+pub use client::{
+    IdleStatus, PreviewError, PreviewResult, RuntimeClient, State, StateStream, StateUpdate,
+    WakeResult, WebhookResult,
+};
 mod forward;
 pub use forward::{
     RuntimeExitClass, RuntimeUnavailable, RuntimeWakeSource, classify_runtime_exit,

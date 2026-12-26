@@ -168,7 +168,7 @@ pub struct RunningDaemon {
     shutdown_tx: watch::Sender<bool>,
     rpc_listener: Option<LocalRpcListener>,
     instance_lock: Option<InstanceLock>,
-    restart_rx: mpsc::UnboundedReceiver<RestartRequest>,
+    restart_rx: mpsc::Receiver<RestartRequest>,
 }
 
 impl RunningDaemon {
@@ -577,7 +577,9 @@ pub async fn start_daemon_speaking(
     let access = daemon_access(options.state_dir.clone());
     let relay_state = RelayState::new();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (restart_tx, restart_rx) = mpsc::unbounded_channel();
+    // The daemon can perform only one restart. Reject concurrent requests
+    // while the first request is waiting for the supervisor.
+    let (restart_tx, restart_rx) = mpsc::channel(1);
     let core_manager = CoreManager::new(
         options.state_dir.clone(),
         &options.core_config,
@@ -761,7 +763,7 @@ pub async fn start_daemon_speaking(
     let _marks_loop = inbox_marks.spawn_loop(agents.clone(), shutdown_rx.clone());
     let _notifications_loop = notifications.spawn_loop(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
-    runtime.reconcile_startup_demand();
+    runtime.reconcile_startup_demand().await;
     tracker.spawn(crate::snapshot_key_rotation::run(
         rpc_state.access.clone(),
         runtime.clone(),

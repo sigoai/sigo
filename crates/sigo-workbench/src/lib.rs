@@ -4,6 +4,8 @@
 //! Exports only the minimal service facade: handles, `Config`, narrow Port traits, public DTOs,
 //! `schema_plan()`, and generated service implementations.
 
+mod catalog;
+pub use catalog::{checkout_root, resolve_local_home};
 mod config;
 mod environment_projection;
 mod layout;

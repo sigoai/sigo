@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use sigo_protocol::environment::v1::HostActivity;
+use crate::runtime_supervisor::HostActivity;
 use tokio::sync::watch;
 
 use crate::relay_link::{RelayState, read_environment_snapshot};
@@ -31,7 +31,7 @@ pub(crate) struct EnvironmentDeps {
     pub supervision: SupervisionRegistry,
     pub streams: TerminalStreamManager,
     pub operation_approvals: OperationApprovals,
-    pub restart_tx: Option<tokio::sync::mpsc::UnboundedSender<RestartRequest>>,
+    pub restart_tx: Option<tokio::sync::mpsc::Sender<RestartRequest>>,
     pub allow_remote_writes: bool,
     pub agents: AgentProjectionManager,
     pub activity: watch::Receiver<HostActivity>,

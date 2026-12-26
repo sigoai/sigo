@@ -15,7 +15,7 @@ fn mk_machine(id: &str, name: &str, state: &MachineState) -> MachineView {
 fn mk_proj_term(address: &str, name: &str) -> ProjectedTerminal {
     ProjectedTerminal {
         shell_completion: None,
-        terminal_id: address.to_owned(),
+        terminal_id: address.parse().unwrap(),
         name: Some(name.to_owned()),
         title: name.to_owned(),
         state: TerminalLifecycle::Live,
@@ -74,7 +74,10 @@ fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_rec
         DirectoryFreshness::Stale
     );
     assert_eq!(host.machine_terminals["machine-a"].len(), 1);
-    assert_eq!(host.machine_terminals["machine-a"][0].terminal_id, "t1");
+    assert_eq!(
+        host.machine_terminals["machine-a"][0].terminal_id.as_str(),
+        "t1"
+    );
     assert_eq!(host.tracked_machines["machine-b"].generation, 1);
 
     // Recover alpha with an additional terminal t2: alpha generation increments to 2, beta stays 1.

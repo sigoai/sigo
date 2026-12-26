@@ -455,12 +455,16 @@ impl EnvironmentProjectionHub {
                     };
                     let mut cloned = term.clone();
                     stripped_addr.clone_into(&mut cloned.address);
-                    let proj = project_core_terminal(&cloned);
+                    let Some(proj) = project_core_terminal(&cloned) else {
+                        continue;
+                    };
                     let list = host
                         .machine_terminals
                         .entry(machine_id.clone())
                         .or_default();
-                    if let Some(existing) = list.iter_mut().find(|t| t.terminal_id == stripped_addr)
+                    if let Some(existing) = list
+                        .iter_mut()
+                        .find(|t| t.terminal_id.as_str() == stripped_addr)
                     {
                         *existing = proj.clone();
                     } else {
@@ -468,11 +472,13 @@ impl EnvironmentProjectionHub {
                     }
                     machine_upserts.entry(machine_id).or_default().push(proj);
                 } else {
-                    let proj = project_core_terminal(term);
+                    let Some(proj) = project_core_terminal(term) else {
+                        continue;
+                    };
                     if let Some(existing) = host
                         .local_terminals
                         .iter_mut()
-                        .find(|t| t.terminal_id == term.address)
+                        .find(|t| t.terminal_id.as_str() == term.address)
                     {
                         *existing = proj.clone();
                     } else {
@@ -863,5 +869,69 @@ impl SharedCoreFeed {
             }
             return Some(event);
         }
+    }
+}
+
+#[cfg(test)]
+mod feed_tests {
+    use super::*;
+    use crate::LocalEnvironment;
+    use sigo_types::BoxFuture;
+
+    struct IdleHost;
+
+    impl CoreStatePort for IdleHost {
+        fn selection_generation(&self) -> u64 {
+            0
+        }
+        fn is_suspended(&self) -> bool {
+            false
+        }
+        fn subscribe_selection_changes(&self) -> watch::Receiver<u64> {
+            watch::channel(0).1
+        }
+    }
+
+    impl EnvironmentScopePort for IdleHost {
+        fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
+            Box::pin(async {
+                LocalEnvironment {
+                    id: "env".parse().unwrap(),
+                    name: String::new(),
+                }
+            })
+        }
+
+        fn environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
+            Box::pin(async { "env".parse().unwrap() })
+        }
+    }
+
+    #[tokio::test]
+    async fn lagged_feed_removes_disappeared_cores_before_resuming_live_events() {
+        let hub = EnvironmentProjectionHub::new(Arc::new(IdleHost), Arc::new(IdleHost));
+        let gone: CoreId = "gone".parse().unwrap();
+        let mut feed = SharedCoreFeed {
+            hub: hub.clone(),
+            rx: hub.inner.feed.subscribe(),
+            known: HashSet::from([gone.clone()]),
+            pending: VecDeque::new(),
+        };
+        for _ in 0..=BROADCAST_CAPACITY {
+            hub.emit_feed_event(&SharedCoreFeedEvent::Removed {
+                core_id: "stale".parse().unwrap(),
+            });
+        }
+        let event = tokio::time::timeout(std::time::Duration::from_secs(1), feed.recv())
+            .await
+            .unwrap();
+        assert!(matches!(event, Some(SharedCoreFeedEvent::Removed { core_id }) if core_id == gone));
+        assert!(feed.known.is_empty());
+        hub.emit_feed_event(&SharedCoreFeedEvent::Removed {
+            core_id: "next".parse().unwrap(),
+        });
+        assert!(
+            matches!(feed.recv().await, Some(SharedCoreFeedEvent::Removed { core_id }) if core_id.as_str() == "next")
+        );
     }
 }
