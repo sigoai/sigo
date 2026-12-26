@@ -1,7 +1,7 @@
 import { connectServicesSettingDetailsSchema } from "@sigo/connectors/contract";
 import {
   connectorErrorText,
-  connectorsProblem,
+  CONNECTORS_UNREADABLE,
   formatConnectionStatus,
   projectBotConnectors,
   type BotServiceRow,
@@ -45,7 +45,7 @@ export function ConnectServicesCardBody({
         data-slot="connect-services-list"
         className="rounded-inner bg-surface-card-dim px-3 py-2 text-body-sm text-fg-subtle ring-1 ring-line-hair"
       >
-        {error ? connectorsProblem(error) : "Loading services…"}
+        {error ? CONNECTORS_UNREADABLE : "Loading services…"}
       </div>
     );
   }

@@ -1,4 +1,5 @@
 import { CONNECTOR_CATALOG } from "@sigo/connectors/contract";
+import { CONNECTORS_UNREADABLE } from "@sigo/connectors/headless";
 import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -99,8 +100,8 @@ it("lists every connection with its state and changes what this Bot may do", asy
   });
 });
 
-it("says which side to update when the computer runs an older Sigo", async () => {
-  failure = new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "Unimplemented RPC method");
+it("says what to check when the computer does not answer", async () => {
+  failure = new DaemonRpcError(StatusCode.UNAVAILABLE, "", "Offline");
   const { texts } = await setup();
-  expect(texts()).toContain("Update Sigo on the computer that runs this Bot to use Connectors.");
+  expect(texts()).toContain(CONNECTORS_UNREADABLE);
 });

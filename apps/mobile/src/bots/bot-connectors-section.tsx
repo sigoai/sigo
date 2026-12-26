@@ -1,7 +1,7 @@
 // `Connectors` in mobile Bot settings (ADR-0107): the owner's connections, their state, and what this
 // Bot may do with each. Signing in happens on the web or desktop.
 import {
-  connectorsProblem,
+  CONNECTORS_UNREADABLE,
   formatConnectionStatus,
   projectBotConnectors,
   useBotConnectors,
@@ -74,7 +74,7 @@ export function BotConnectorsSection({
         {data
           ? "To connect a service or sign in again, use Sigo on the web or desktop."
           : error
-            ? connectorsProblem(error)
+            ? CONNECTORS_UNREADABLE
             : "Loading Connectors…"}
       </Note>
     </View>

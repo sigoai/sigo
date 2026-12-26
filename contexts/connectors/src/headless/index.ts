@@ -1,4 +1,4 @@
-import { DOMAIN_CODES, isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 
 import type {
   ConnectionGrant,
@@ -104,18 +104,9 @@ export function formatConnectionStatus(status: ConnectionStatus): string {
   }
 }
 
-/** Why the Connectors of a computer cannot be shown, with the next step. */
-export function connectorsProblem(error: unknown): string {
-  if (isDaemonRpcError(error)) {
-    if (error.domainCode === DOMAIN_CODES.UPDATE_CLIENT) {
-      return "Update Sigo on this device to use Connectors.";
-    }
-    if (error.status === StatusCode.UNIMPLEMENTED) {
-      return "Update Sigo on the computer that runs this Bot to use Connectors.";
-    }
-  }
-  return "Could not load Connectors. Check the connection to the computer.";
-}
+/** Shown when the Connectors of a computer cannot be read. */
+export const CONNECTORS_UNREADABLE =
+  "Could not load Connectors. Check the connection to the computer.";
 
 /** The Host daemon's message for a failure that it explains to the owner, or else `fallback`. */
 export function connectorErrorText(error: unknown, fallback: string): string {

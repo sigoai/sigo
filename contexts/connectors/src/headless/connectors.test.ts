@@ -5,7 +5,6 @@ import type { ConnectionGrant, ConnectionView, ListConnectorsResponse } from "..
 import {
   CONNECTOR_CATALOG,
   connectorErrorText,
-  connectorsProblem,
   formatConnectionStatus,
   projectBotConnectors,
 } from "./index.ts";
@@ -102,19 +101,6 @@ test("names the state of a connection", () => {
   expect(formatConnectionStatus("active")).toBe("Connected");
   expect(formatConnectionStatus("reauth_required")).toBe("Sign-in expired");
   expect(formatConnectionStatus("disconnected")).toBe("Not connected");
-});
-
-test("tells which side is too old to talk about Connectors", () => {
-  const error = (status: StatusCode, code = "") => new DaemonRpcError(status, code, "text");
-  expect(connectorsProblem(error(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.UPDATE_CLIENT))).toBe(
-    "Update Sigo on this device to use Connectors.",
-  );
-  expect(connectorsProblem(error(StatusCode.UNIMPLEMENTED))).toBe(
-    "Update Sigo on the computer that runs this Bot to use Connectors.",
-  );
-  expect(connectorsProblem(new Error("offline"))).toBe(
-    "Could not load Connectors. Check the connection to the computer.",
-  );
 });
 
 test("shows the daemon's own words only when they name the next step", () => {
