@@ -3,7 +3,7 @@
 # iOS · Connectors (IOSConnectors)
 
 - Source: [IOSConnectors.dc.html](../IOSConnectors.dc.html)
-- Source hash: `sha256:a4cf66a9bffde978`
+- Source hash: `sha256:60a24272002e38ad`
 - Page title: iOS · Connectors
 - Group: iOS
 - Preview size: 390 × 844
@@ -243,7 +243,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sentry on-call”
 - “Iris”
 - “Mac mini”
-- “Cloud computer”
+- “MacBook Pro”
 - “Read and write”
 - “Read only”
 - “Connected”
@@ -306,11 +306,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Use a token instead”
 - “Open GitHub again”
 - “Get a new code”
-- “Cloud computer did not reply. Iris can still read and write.”
+- “MacBook Pro did not reply. Iris can still read and write.”
 - “Waiting for Linear…”
 - “The code works for 15 minutes.”
 - “Waiting for GitHub…”
-- “It stays on Cloud computer. What the token may see, Iris may see.”
+- “It stays on MacBook Pro. What the token may see, Iris may see.”
 - “Connectors”
 - “What”
 - “can use on”

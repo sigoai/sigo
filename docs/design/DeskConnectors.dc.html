@@ -96,7 +96,7 @@ body{margin:0}
 .none h2{font-size:15px;line-height:20px;font-weight:600}
 .none p{margin-top:4px;color:var(--fg-muted)}
 .bar{height:8px;border-radius:var(--radius-capsule);background:var(--fill-regular)}
-/* Taller than the other Settings boards: every connection of three computers shows */
+/* Taller than the other Settings boards: every connection of both computers shows */
 .set-scene.tall,.tall .set-behind{height:1120px}
 /* One connection: the service, whose account it is and its state, then the Bots that use it with what each may do */
 .con{display:flex;gap:12px;padding:10px 0}
@@ -190,28 +190,27 @@ class Component extends DCLogic {
     const write = 'Read and write', read = 'Read only', away = broken ? 'Computer offline' : undefined;
     const shared = [uses('iris', write), uses('nova', read)];
     const computers = [
-      { name: 'Cloud computer', away: false, rows: [
-        row('github', 'GitHub', 'zio-314', [uses('iris', write)]), row('github', 'GitHub', 'zio-314, only acme-app', [uses('nova', read)]),
+      { name: 'MacBook Pro', away: false, rows: [
+        row('github', 'GitHub', 'zio-314', [uses('iris', write), uses('acceptance', write)]), row('github', 'GitHub', 'zio-314, only acme-app', [uses('nova', read)]),
         ...(view === 'notConfirmed' ? [] : [row('linear', 'Linear', 'Payments', shared, broken ? 'Sign-in expired' : undefined)]),
         row('sentry', 'Sentry', 'acme-app', [uses('iris', read)]), row('notion', 'Notion', 'Payments wiki', [uses('nova', write)]),
-        row('url', 'Acme wiki', 'wiki.acme.example', [uses('iris', write)], broken ? 'Changed' : undefined)] },
-      { name: 'MacBook Pro', away: false, rows: [row('github', 'GitHub', 'zio-314', [uses('acceptance', write)]), row('vercel', 'Vercel', 'zio-314', [])] },
+        row('url', 'Acme wiki', 'wiki.acme.example', [uses('iris', write)], broken ? 'Changed' : undefined), row('vercel', 'Vercel', 'zio-314', [])] },
       { name: 'Mac mini', away: broken, rows: [row('sentry', 'Sentry', 'acme-app', [uses('sentry', write)], away), row('linear', 'Linear', 'Payments', [uses('sentry', read)], away)] }
     ];
     const wait = view === 'loading' || view === 'slow';
     const note = {
       slow: { title: 'Still waiting for your computers', body: 'Sign-ins are kept on them, so Sigo has to ask each one.', button: 'Try again', close: false },
       error: { title: 'The connectors could not be loaded', body: 'Check your network. Your Bots are not affected.', button: 'Try again', close: false },
-      notConfirmed: { title: 'Linear is disconnected, but did not confirm it', body: 'The sign-in is deleted from Cloud computer. To be sure, also remove Sigo in the settings of Linear.', button: 'Open Linear', close: true }
+      notConfirmed: { title: 'Linear is disconnected, but did not confirm it', body: 'The sign-in is deleted from MacBook Pro. To be sure, also remove Sigo in the settings of Linear.', button: 'Open Linear', close: true }
     }[view] ?? null;
     const ends = view === 'disconnect' || view === 'disconnecting';
-    const ask = ends ? { title: 'Disconnect Linear?', body: 'The sign-in for Payments is deleted from Cloud computer, and Linear is asked to end it. To use it again, you sign in again. These Bots lose it:', bots: shared }
+    const ask = ends ? { title: 'Disconnect Linear?', body: 'The sign-in for Payments is deleted from MacBook Pro, and Linear is asked to end it. To use it again, you sign in again. These Bots lose it:', bots: shared }
       : view === 'disconnectUnused' ? { title: 'Disconnect Vercel?', body: 'The sign-in for zio-314 is deleted from MacBook Pro, and Vercel is asked to end it. No Bot uses it.', bots: null } : null;
     const busy = view === 'disconnecting';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       note, bars: wait ? ['34%', '26%', '40%'] : null, isEmpty: view === 'empty',
-      bots: [{ who: 'iris', name: 'Iris', place: 'Cloud computer' }, { who: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, { who: 'acceptance', name: 'PR acceptance', place: 'MacBook Pro' }],
+      bots: [{ who: 'iris', name: 'Iris', place: 'MacBook Pro' }, { who: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, { who: 'acceptance', name: 'PR acceptance', place: 'MacBook Pro' }],
       computers: wait || view === 'empty' || view === 'error' ? [] : computers,
       ask: ask ? { ...ask, busy: String(busy), spins: busy, key: !busy, button: busy ? 'Disconnecting…' : 'Disconnect' } : null
     };

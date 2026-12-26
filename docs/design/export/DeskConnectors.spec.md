@@ -3,7 +3,7 @@
 # Desktop · Connectors settings (DeskConnectors)
 
 - Source: [DeskConnectors.dc.html](../DeskConnectors.dc.html)
-- Source hash: `sha256:5f3b910f3eeae09b`
+- Source hash: `sha256:75b4f4687e928fcf`
 - Page title: Desktop · Connectors settings
 - Group: Desktop / Web
 - Preview size: 1440 × 1120
@@ -220,7 +220,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computer offline”
 - “Read and write”
 - “Read only”
-- “Cloud computer”
+- “MacBook Pro”
 - “GitHub”
 - “zio-314, only acme-app”
 - “Linear”
@@ -229,7 +229,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Notion”
 - “Payments wiki”
 - “Acme wiki”
-- “MacBook Pro”
 - “Vercel”
 - “Mac mini”
 - “Still waiting for your computers”
@@ -238,7 +237,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The connectors could not be loaded”
 - “Check your network. Your Bots are not affected.”
 - “Linear is disconnected, but did not confirm it”
-- “The sign-in is deleted from Cloud computer. To be sure, also remove Sigo in the settings of Linear.”
+- “The sign-in is deleted from MacBook Pro. To be sure, also remove Sigo in the settings of Linear.”
 - “Open Linear”
 - “Disconnect Linear?”
 - “Disconnect Vercel?”

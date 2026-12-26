@@ -143,7 +143,7 @@ class Component extends DCLogic {
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 44 : 48, tall = ios ? 50 : 48;
     const off = state === 'offline' || state === 'noConnection', onCall = off || state === 'changed' || state === 'review' || state === 'reviewed';
-    const bot = onCall ? 'Sentry on-call' : 'Iris', computer = onCall ? 'Mac mini' : 'Cloud computer';
+    const bot = onCall ? 'Sentry on-call' : 'Iris', computer = onCall ? 'Mac mini' : 'MacBook Pro';
     const small = 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px;';
     const hair = ' box-shadow: inset 0 -.5px 0 var(--line-hair);';
     // Rule T8: one filled button, the second fill-strong, the rest plain text
@@ -199,7 +199,7 @@ class Component extends DCLogic {
       cancelled: [button('Try again', filled)], signInFailed: [button('Try again', filled)], code: [button('Copy and open GitHub', filled), button('Use a token instead', plain)], codeOpened: [button('Open GitHub again', second), button('Cancel', plain)], codeExpired: [button('Get a new code', filled), button('Use a token instead', plain)], token: [button('Reconnect', waits, true)],
       manage: off1, manageReadOnly: off1, notSaved: off1, manageExpired: [button('Reconnect', filled), button('Turn off', second)]
     }[state] ?? null;
-    const help = { notSaved: 'Cloud computer did not reply. Iris can still read and write.', waiting: 'Waiting for Linear…', code: 'The code works for 15 minutes.', codeOpened: 'Waiting for GitHub…', token: 'It stays on Cloud computer. What the token may see, Iris may see.' }[state] ?? '';
+    const help = { notSaved: 'MacBook Pro did not reply. Iris can still read and write.', waiting: 'Waiting for Linear…', code: 'The code works for 15 minutes.', codeOpened: 'Waiting for GitHub…', token: 'It stays on MacBook Pro. What the token may see, Iris may see.' }[state] ?? '';
     const listed = groups.length > 0 || state === 'empty';
     const behind = ['expired', 'signIn', 'waiting', 'cancelled', 'signInFailed', 'manageExpired', 'reconnected'].includes(state) ? 'reconnect' : 'guardrail';
     return {

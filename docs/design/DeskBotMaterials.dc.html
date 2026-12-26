@@ -146,6 +146,7 @@ class Component extends DCLogic {
 
     // One connection of the Bot's computer. state: '' is Connected. off: this Bot does not use it. Broken ones say so in words and have the one button that fixes them
     const connector = view.startsWith('connectors') ? view.slice(10) : '';
+    // Connections are kept on an ordinary computer, never on a Cloud computer, so every page that lists them is a Bot on MacBook Pro, or on Mac mini when it is offline
     const away = connector === 'Offline';
     const who = away ? 'Sentry on-call' : 'Iris';
     const link = (of, name, account, level, o = {}) => {
@@ -159,13 +160,13 @@ class Component extends DCLogic {
         level: off ? '' : level, levelLabel: 'What Iris may do with ' + name + ': ' + level, locked: away, opens: !away, menuOpen: String(!!o.open),
         levelStyle: 'height: 20px; flex: none; display: flex; align-items: center; gap: 4px; margin: 0 ' + (away ? 0 : -4) + 'px 0 0; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle); font: inherit; white-space: nowrap;',
         stateStyle: 'flex: none; color: ' + color + ';',
-        menu: o.open ? [check('Read and write', 'Also makes changes. Asks you before it sends or deletes.'), check('Read only', 'Looks things up. Can’t change anything.'), { ...act('Use another account…', ''), line: true }, act('Turn off', 'Only for Iris. The sign-in stays on Cloud computer.')].map((m) => ({ ...m, style: 'width: 100%; display: flex; gap: 8px; margin: ' + (m.line ? '9px' : '0') + ' 0 0; padding: 5px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: inherit; font: inherit; text-align: left;' + (m.line ? ' box-shadow: 0 -5px 0 -4px var(--line);' : '') })) : null };
+        menu: o.open ? [check('Read and write', 'Also makes changes. Asks you before it sends or deletes.'), check('Read only', 'Looks things up. Can’t change anything.'), { ...act('Use another account…', ''), line: true }, act('Turn off', 'Only for Iris. The sign-in stays on MacBook Pro.')].map((m) => ({ ...m, style: 'width: 100%; display: flex; gap: 8px; margin: ' + (m.line ? '9px' : '0') + ' 0 0; padding: 5px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: inherit; font: inherit; text-align: left;' + (m.line ? ' box-shadow: 0 -5px 0 -4px var(--line);' : '') })) : null };
     };
     const broken = connector === 'Broken', narrowed = connector === 'Replaced';
     const mine = away ? [link('sentry', 'Sentry', 'acme-app', 'Read and write'), link('linear', 'Linear', 'Payments', 'Read only')]
       : [link('github', 'GitHub', narrowed ? 'zio-314, only acme-app' : 'zio-314', 'Read and write', narrowed ? { undo: true, why: 'It takes the place of zio-314, which is off now.' } : {}),
         // A change shows where it was made, with Undo, until the page is left; only then does the row go to the folded ones
-        connector === 'TurnedOff' ? link('linear', 'Linear', 'Payments', 'Off', { undo: true, why: 'Only for Iris. The sign-in stays on Cloud computer.' }) : link('linear', 'Linear', 'Payments', 'Read and write', { open: connector === 'Menu', state: broken ? 'Sign-in expired' : undefined }),
+        connector === 'TurnedOff' ? link('linear', 'Linear', 'Payments', 'Off', { undo: true, why: 'Only for Iris. The sign-in stays on MacBook Pro.' }) : link('linear', 'Linear', 'Payments', 'Read and write', { open: connector === 'Menu', state: broken ? 'Sign-in expired' : undefined }),
         link('sentry', 'Sentry', 'acme-app', 'Read only'), link('url', 'Acme wiki', 'wiki.acme.example', 'Read and write', { state: broken ? 'Changed' : undefined }),
         ...(connector === 'Added' ? [link('notion', 'Notion', 'Payments wiki', 'Read and write', { fresh: true })] : [])];
     const others = [link('github', 'GitHub', narrowed ? 'zio-314' : 'zio-314, only acme-app', 'Off'), ...(connector === 'Added' ? [] : [link('notion', 'Notion', 'Payments wiki', 'Off')])];
@@ -174,7 +175,7 @@ class Component extends DCLogic {
     const rest = away || wait || none ? [] : [{ of: '', fold: { open: String(offOpen), count: others.length, turn: 'flex: none; transform: rotate(' + (offOpen ? 90 : 0) + 'deg);' } }, ...(offOpen ? others : [])];
     const connectors = section('Connectors', [], { action: away || wait ? '' : 'Add…', links: wait || none ? [] : [...mine, ...rest],
       empty: none ? 'With a connector, Iris can read and change things in services like GitHub and Linear.' : '',
-      note: away ? { title: 'Mac mini is offline', body: 'Wake it or turn it on. Then its connectors can be changed.' } : connector === 'Slow' ? { title: 'Still waiting for Cloud computer', body: 'The sign-ins are kept there, so Sigo has to ask it.' } : null,
+      note: away ? { title: 'Mac mini is offline', body: 'Wake it or turn it on. Then its connectors can be changed.' } : connector === 'Slow' ? { title: 'Still waiting for MacBook Pro', body: 'The sign-ins are kept there, so Sigo has to ask it.' } : null,
       bars: wait ? ['38%', '30%', '44%'].map((w) => 'width: ' + w + '; height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);') : null });
 
     const fix = view === 'settingsFix', isNew = view === 'listNew';
@@ -195,7 +196,7 @@ class Component extends DCLogic {
         section('Working alone', [row('Decides by itself', { value: 'Everyday questions', menu: true }), row('Always asks you first', { value: '4 things', opens: true }), row('This conversation', { sub: who + ' remembers it', button: 'Start fresh…' })]),
         section('Starts by itself', [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Notify me about these', { toggle: true })], { action: 'Add…' }),
 connectors,
-        section('Computer', [row('Works on', away ? { value: 'Mac mini', menu: true } : { sub: '36 minutes left today', value: 'Cloud computer', menu: true })])
+        section('Computer', [row('Works on', away ? { value: 'Mac mini', menu: true } : { value: 'MacBook Pro', menu: true })])
       ]
     };
     const docs = {
