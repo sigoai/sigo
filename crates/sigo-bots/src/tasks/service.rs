@@ -13,7 +13,7 @@ use crate::stream_inbox::InboxEntries;
 use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
-    pub fn list_tasks(&self, bot_id: &str) -> Result<ListBotTasksResponse, Trailer> {
+    pub async fn list_tasks(&self, bot_id: &str) -> Result<ListBotTasksResponse, Trailer> {
         let bot_id = bot_id.trim();
         if !is_valid_bot_id(bot_id) {
             return Err(invalid_request("Invalid botId."));
@@ -22,6 +22,7 @@ impl TaskCoordinator {
             .core
             .bot_store
             .get_bot(bot_id)
+            .await
             .map_err(internal_err)?
             .is_none()
         {
@@ -30,15 +31,18 @@ impl TaskCoordinator {
         let tasks = self
             .task_store
             .list_tasks(Some(bot_id))
+            .await
             .map_err(internal_err)?;
         let cards = self
             .core
             .turn_store
             .list_decision_cards(bot_id)
+            .await
             .map_err(internal_err)?;
         let delegated = self
             .task_store
             .list_delegated_answers(bot_id)
+            .await
             .map_err(internal_err)?;
         Ok(ListBotTasksResponse {
             tasks_json: tasks
@@ -117,9 +121,9 @@ impl TaskCoordinator {
         } else {
             "planned"
         };
-        let ts = self.task_store.clone();
+        let ts = &self.task_store;
         let bid = bot_id.clone();
-        let created = tokio::task::spawn_blocking(move || {
+        let created = async {
             ts.create_task(CreateTaskInput {
                 bot_id: bid,
                 title,
@@ -129,9 +133,9 @@ impl TaskCoordinator {
                 max_retries: 2,
                 now_ms,
             })
-        })
+            .await
+        }
         .await
-        .map_err(internal_err)?
         .map_err(internal_err)?;
 
         let Some((mut task, mut bot)) = created else {
@@ -146,7 +150,7 @@ impl TaskCoordinator {
             task = started_task;
             bot = started_bot;
         } else {
-            self.emit_bot_and_task(&bot, &task);
+            self.emit_bot_and_task(&bot, &task).await;
         }
 
         let task_json = serde_json::to_string(&task).map_err(internal_err)?;
@@ -190,7 +194,12 @@ impl TaskCoordinator {
             return Err(invalid_request("Invalid UpdateBotTaskRequest."));
         }
 
-        let Some(existing) = self.task_store.get_task(&task_id).map_err(internal_err)? else {
+        let Some(existing) = self
+            .task_store
+            .get_task(&task_id)
+            .await
+            .map_err(internal_err)?
+        else {
             return Err(task_not_found());
         };
         if existing.bot_id != bot_id {
@@ -200,9 +209,9 @@ impl TaskCoordinator {
 
         match req.action.as_str() {
             "mark_read" => {
-                let ts = self.task_store.clone();
+                let ts = &self.task_store;
                 let tid = task_id.clone();
-                let res = tokio::task::spawn_blocking(move || {
+                let res = async {
                     ts.update_task(
                         &tid,
                         TaskPatch {
@@ -211,14 +220,14 @@ impl TaskCoordinator {
                             ..Default::default()
                         },
                     )
-                })
+                    .await
+                }
                 .await
-                .map_err(internal_err)?
                 .map_err(internal_err)?;
                 let Some((task, bot)) = res else {
                     return Err(task_not_found());
                 };
-                self.emit_bot_and_task(&bot, &task);
+                self.emit_bot_and_task(&bot, &task).await;
                 let task_json = serde_json::to_string(&task).map_err(internal_err)?;
                 Ok(UpdateBotTaskResponse {
                     bot: Some(bot),
@@ -229,12 +238,12 @@ impl TaskCoordinator {
                 if let Some(ref term) = existing.active_terminal {
                     self.supervisor.stop_run(term).await;
                 }
-                let ts = self.task_store.clone();
+                let ts = &self.task_store;
                 let bid = bot_id.clone();
                 let tid = task_id.clone();
-                let res = tokio::task::spawn_blocking(move || ts.cancel_task(&bid, &tid, now_ms))
+                let res = ts
+                    .cancel_task(&bid, &tid, now_ms)
                     .await
-                    .map_err(internal_err)?
                     .map_err(internal_err)?;
                 let Some(outcome) = res else {
                     return Err(task_not_found());
@@ -242,8 +251,8 @@ impl TaskCoordinator {
                 for card in &outcome.expired_cards {
                     self.emit_decision_card_updated(&outcome.bot, card);
                 }
-                self.emit_bot_and_task(&outcome.bot, &outcome.task);
-                self.refresh_active_lease();
+                self.emit_bot_and_task(&outcome.bot, &outcome.task).await;
+                self.refresh_active_lease().await;
                 let task_json = serde_json::to_string(&outcome.task).map_err(internal_err)?;
                 Ok(UpdateBotTaskResponse {
                     bot: Some(outcome.bot),
@@ -275,9 +284,9 @@ impl TaskCoordinator {
                     None
                 };
                 let is_done = next_status == "done";
-                let ts = self.task_store.clone();
+                let ts = &self.task_store;
                 let tid = task_id.clone();
-                let res = tokio::task::spawn_blocking(move || {
+                let res = async {
                     ts.update_task(
                         &tid,
                         TaskPatch {
@@ -293,14 +302,14 @@ impl TaskCoordinator {
                             ..Default::default()
                         },
                     )
-                })
+                    .await
+                }
                 .await
-                .map_err(internal_err)?
                 .map_err(internal_err)?;
                 let Some((task, bot)) = res else {
                     return Err(task_not_found());
                 };
-                self.emit_bot_and_task(&bot, &task);
+                self.emit_bot_and_task(&bot, &task).await;
                 let task_json = serde_json::to_string(&task).map_err(internal_err)?;
                 Ok(UpdateBotTaskResponse {
                     bot: Some(bot),
@@ -328,23 +337,23 @@ impl TaskCoordinator {
         }
 
         let now_ms = self.core.now_ms();
-        let ts = self.task_store.clone();
+        let ts = &self.task_store;
         let bid = bot_id.clone();
         let did = del_id.clone();
         let corr = correction.clone();
-        let outcome = tokio::task::spawn_blocking(move || {
-            ts.correct_delegated_answer(&bid, &did, &corr, now_ms)
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+        let outcome = async { ts.correct_delegated_answer(&bid, &did, &corr, now_ms).await }
+            .await
+            .map_err(internal_err)?;
 
         let Some(outcome) = outcome else {
             return Err(delegated_answer_not_found());
         };
 
         let mut routed_to_terminal = false;
-        if let Ok(Some(task)) = self.task_store.get_task(&outcome.delegated_answer.task_id)
+        if let Ok(Some(task)) = self
+            .task_store
+            .get_task(&outcome.delegated_answer.task_id)
+            .await
             && let Some(ref term) = task.active_terminal
         {
             routed_to_terminal = self.supervisor.send_run_input(term, &correction).await;
@@ -365,7 +374,7 @@ impl TaskCoordinator {
         }
         self.core
             .emit_event("delegated_answer_updated", rev, Some(&bot_id), &evt);
-        self.core.emit_bots_updated();
+        self.core.emit_bots_updated().await;
 
         let delegated_answer_json =
             serde_json::to_string(&outcome.delegated_answer).map_err(internal_err)?;
@@ -376,7 +385,7 @@ impl TaskCoordinator {
         })
     }
 
-    pub fn update_policy(
+    pub async fn update_policy(
         &self,
         req: &UpdateBotPolicyRequest,
     ) -> Result<UpdateBotPolicyResponse, Trailer> {
@@ -404,22 +413,33 @@ impl TaskCoordinator {
         let Some(bot) = self
             .task_store
             .update_bot_policy(bot_id, autonomy, guardrails.as_deref(), self.core.now_ms())
+            .await
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
         };
-        self.core.emit_bots_updated();
+        self.core.emit_bots_updated().await;
         Ok(UpdateBotPolicyResponse { bot: Some(bot) })
     }
 
     /// The Bot Inbox as task ID and JSON of each entry, in Inbox order.
-    pub(crate) fn inbox_entries(&self) -> Result<InboxEntries, Trailer> {
-        let bots = self.core.bot_store.list_bots().map_err(internal_err)?;
-        let tasks = self.task_store.list_tasks(None).map_err(internal_err)?;
+    pub(crate) async fn inbox_entries(&self) -> Result<InboxEntries, Trailer> {
+        let bots = self
+            .core
+            .bot_store
+            .list_bots()
+            .await
+            .map_err(internal_err)?;
+        let tasks = self
+            .task_store
+            .list_tasks(None)
+            .await
+            .map_err(internal_err)?;
         let pending_cards = self
             .core
             .turn_store
             .list_all_pending_decision_cards()
+            .await
             .map_err(internal_err)?;
         Ok(project_bot_tasks_to_inbox(&bots, &tasks, &pending_cards)
             .into_iter()
@@ -430,8 +450,8 @@ impl TaskCoordinator {
             .collect())
     }
 
-    pub fn get_inbox(&self) -> Result<GetBotInboxResponse, Trailer> {
-        let entries = self.inbox_entries()?;
+    pub async fn get_inbox(&self) -> Result<GetBotInboxResponse, Trailer> {
+        let entries = self.inbox_entries().await?;
         Ok(GetBotInboxResponse {
             environment_id: self.core.environment_id.clone(),
             revision: self.core.current_revision(),

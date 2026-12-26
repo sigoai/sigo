@@ -16,10 +16,11 @@ use crate::turn_machine::{
 };
 
 impl TurnEngine {
-    fn durable_state_for_bot(&self, bot_id: &str) -> Result<TurnSnapshot, TurnContextError> {
+    async fn durable_state_for_bot(&self, bot_id: &str) -> Result<TurnSnapshot, TurnContextError> {
         self.core
             .turn_store
-            .load_bot_durable_state(bot_id)?
+            .load_bot_durable_state(bot_id)
+            .await?
             .ok_or_else(|| {
                 TurnContextError::Store(StoreError::Io(io::Error::other(
                     "Bot durable state missing",
@@ -34,7 +35,7 @@ impl TurnEngine {
         instructions: Option<&str>,
     ) -> Result<CompactionMirrorRecord, TurnContextError> {
         let now_ms = self.core.now_ms();
-        let mut snapshot = self.durable_state_for_bot(bot_id)?;
+        let mut snapshot = self.durable_state_for_bot(bot_id).await?;
         if let Some(tid) = active_turn_id {
             let (next, effects) = machine_step(
                 snapshot,
@@ -44,7 +45,7 @@ impl TurnEngine {
                 UnixMs(now_ms),
             )?;
             for effect in &effects {
-                self.core.turn_store.apply_turn_effect(effect)?;
+                self.core.turn_store.apply_turn_effect(effect).await?;
             }
             snapshot = next;
         }
@@ -66,7 +67,7 @@ impl TurnEngine {
             if let TurnEffect::CommitCompactionCheckpoint { record, .. } = effect {
                 committed = Some(record.clone());
             }
-            self.core.turn_store.apply_turn_effect(effect)?;
+            self.core.turn_store.apply_turn_effect(effect).await?;
         }
         let _ = next;
         let record = committed.ok_or_else(|| {
@@ -94,28 +95,33 @@ impl TurnEngine {
         if bot.status != "active" {
             return;
         }
-        let Ok(Some(user_item)) = self.core.turn_store.find_item_by_id(&bot.id, retry_item_id)
+        let Ok(Some(user_item)) = self
+            .core
+            .turn_store
+            .find_item_by_id(&bot.id, retry_item_id)
+            .await
         else {
             return;
         };
         let op_id = format!("{RETRY_OPERATION_PREFIX}{}", card.id);
         let turn_id = format!("turn_{}", short_hex_12());
         let now_ms = self.core.now_ms();
-        let ts = self.core.turn_store.clone();
+        let ts = &self.core.turn_store;
         let bid = bot.id.clone();
         let tid = turn_id.clone();
         let prompt = user_item.text.clone();
         let original_turn_id = user_item.turn_id.clone();
-        let inserted = tokio::task::spawn_blocking(move || {
+        let inserted = async {
             // The retried message keeps its taint even after a clean context start.
             let tainted = ts
-                .get_turn(&original_turn_id)?
+                .get_turn(&original_turn_id)
+                .await?
                 .is_none_or(|original| original.tainted);
             ts.insert_retry_turn(&bid, &tid, &op_id, &prompt, tainted, now_ms)
-        })
+                .await
+        }
         .await
         .ok()
-        .and_then(Result::ok)
         .flatten();
         if let Some(turn) = inserted {
             let engine = self.clone();
@@ -140,6 +146,7 @@ impl TurnEngine {
             .core
             .turn_store
             .get_turn(&turn_id)
+            .await
             .is_ok_and(|turn| turn.is_none_or(|turn| turn.status != TurnStatus::Running.as_str()))
         {
             // The user stopped the turn or deleted the Bot in the meantime.
@@ -150,6 +157,7 @@ impl TurnEngine {
             .core
             .turn_store
             .find_user_item_for_turn(&bot_id, &turn_id)
+            .await
             .ok()
             .flatten()
             .map(|i| i.id);
@@ -175,6 +183,7 @@ impl TurnEngine {
             .core
             .turn_store
             .get_turn(&turn_id)
+            .await
             .ok()
             .flatten()
             .unwrap_or(resumed.turn);
@@ -195,7 +204,7 @@ impl TurnEngine {
         };
         let args: Value = serde_json::from_str(&call.args_json)
             .map_err(|err| not_run(StoreError::Io(io::Error::other(err)).into()))?;
-        let snapshot = self.durable_state_for_bot(bot_id).map_err(not_run)?;
+        let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;
         // A connector action runs on the Connection its card showed. Remote MCP servers choose
         // their own tool names, so the card, not the name, tells a connector action from a
         // built-in tool.
@@ -253,6 +262,7 @@ impl TurnEngine {
             self.core
                 .turn_store
                 .apply_turn_effect(effect)
+                .await
                 .map_err(|reason| ToolRunError::NotRun {
                     tool: tool.to_owned(),
                     reason: reason.into(),
@@ -321,10 +331,11 @@ impl TurnEngine {
             self.core
                 .turn_store
                 .apply_turn_effect(effect)
+                .await
                 .map_err(|err| not_saved(err.into()))?;
         }
         if executed.documents_updated
-            && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
+            && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await
             && let Ok(docs) = self.load_documents(&bot)
         {
             self.emit_documents_updated(&bot, &docs);
@@ -363,7 +374,7 @@ impl TurnEngine {
 
     /// Saves the Coding plan session of a step that ends in tool calls, so the next step resumes
     /// it with only the new tool results.
-    fn save_step_cursor(
+    async fn save_step_cursor(
         &self,
         bot_id: &str,
         target: &ResolvedBrainTarget,
@@ -382,15 +393,19 @@ impl TurnEngine {
         {
             let prefix_hash =
                 compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, messages);
-            let _ = self.core.turn_store.upsert_cli_cursor(CliCursorRecord {
-                bot_id: bot_id.to_owned(),
-                adapter: adapter.clone(),
-                compaction_epoch,
-                cli_session_id: sid,
-                synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
-                prefix_hash,
-                updated_at: self.core.now_ms(),
-            });
+            let _ = self
+                .core
+                .turn_store
+                .upsert_cli_cursor(CliCursorRecord {
+                    bot_id: bot_id.to_owned(),
+                    adapter: adapter.clone(),
+                    compaction_epoch,
+                    cli_session_id: sid,
+                    synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
+                    prefix_hash,
+                    updated_at: self.core.now_ms(),
+                })
+                .await;
         }
     }
 
@@ -453,7 +468,7 @@ impl TurnEngine {
                 return;
             }
 
-            let target = match self.resolve_brain_target(&bot_id) {
+            let target = match self.resolve_brain_target(&bot_id).await {
                 Ok(t) => t,
                 Err(err) => {
                     self.finish_failed(
@@ -477,7 +492,7 @@ impl TurnEngine {
             };
 
             let (mut system_prompt, mut messages, mut epoch) =
-                match self.build_turn_prompt(&bot_id, &turn_id) {
+                match self.build_turn_prompt(&bot_id, &turn_id).await {
                     Ok(triple) => triple,
                     Err(err) => {
                         self.finish_failed(
@@ -512,12 +527,12 @@ impl TurnEngine {
                     .run_compaction_checkpoint(&bot_id, Some(&turn_id), None)
                     .await
                     .is_ok()
-                && let Ok(rebuilt) = self.build_turn_prompt(&bot_id, &turn_id)
+                && let Ok(rebuilt) = self.build_turn_prompt(&bot_id, &turn_id).await
             {
                 (system_prompt, messages, epoch) = rebuilt;
             }
 
-            let (tools, mcp_routing) = match self.build_mcp_toolset_for_bot(&bot_id) {
+            let (tools, mcp_routing) = match self.build_mcp_toolset_for_bot(&bot_id).await {
                 Ok(toolset) => toolset,
                 Err(err) => {
                     self.finish_failed(
@@ -557,14 +572,19 @@ impl TurnEngine {
             let (mut mode_delta, mut resume_session_id, mut send_messages) = match &target {
                 ResolvedBrainTarget::SubscriptionCli {
                     adapter, model_id, ..
-                } => match self.core.turn_store.resolve_cli_cursor(
-                    &bot_id,
-                    adapter,
-                    model_id,
-                    epoch,
-                    &system_prompt,
-                    &messages,
-                ) {
+                } => match self
+                    .core
+                    .turn_store
+                    .resolve_cli_cursor(
+                        &bot_id,
+                        adapter,
+                        model_id,
+                        epoch,
+                        &system_prompt,
+                        &messages,
+                    )
+                    .await
+                {
                     Ok(CliCursorResolution::Resume {
                         cli_session_id,
                         delta_start_index,
@@ -638,7 +658,11 @@ impl TurnEngine {
                     && is_session_resume_failure(failure)
                     && let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target
                 {
-                    let _ = self.core.turn_store.delete_cli_cursor(&bot_id, adapter);
+                    let _ = self
+                        .core
+                        .turn_store
+                        .delete_cli_cursor(&bot_id, adapter)
+                        .await;
                     mode_delta = false;
                     resume_session_id = None;
                     send_messages = messages.clone();
@@ -661,7 +685,8 @@ impl TurnEngine {
                         epoch,
                         &system_prompt,
                         &messages,
-                    );
+                    )
+                    .await;
                 }
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
                 return;
@@ -670,7 +695,11 @@ impl TurnEngine {
             match step_outcome {
                 ProviderStepOutcome::Aborted { partial_text } => {
                     if let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target {
-                        let _ = self.core.turn_store.delete_cli_cursor(&bot_id, adapter);
+                        let _ = self
+                            .core
+                            .turn_store
+                            .delete_cli_cursor(&bot_id, adapter)
+                            .await;
                     }
                     let text = if partial_text.is_empty() {
                         self.supervisor.reply_text(&bot_id).unwrap_or(partial_text)
@@ -692,7 +721,8 @@ impl TurnEngine {
                                     &failure.summary,
                                     failure.resets_at.map(UnixMs),
                                     vec![bot_id.clone()],
-                                );
+                                )
+                                .await;
                             }
                         }
                         ResolvedBrainTarget::HttpApi { credential_id, .. }
@@ -705,7 +735,8 @@ impl TurnEngine {
                                 ma.report_credential_runtime_failure(
                                     credential_id,
                                     &failure.failure_code,
-                                );
+                                )
+                                .await;
                             }
                         }
                         _ => {}
@@ -761,7 +792,8 @@ impl TurnEngine {
                         epoch,
                         &system_prompt,
                         &messages,
-                    );
+                    )
+                    .await;
 
                     // Execute requested tool calls with capability gate + write-ahead idempotency!
                     for call in tool_calls {
@@ -834,16 +866,18 @@ impl TurnEngine {
                     false,
                     now_ms,
                 )
-                .and_then(|()| {
-                    store.record_tool_committed(
-                        bot_id, &call.id, turn_id, &call.name, &blocked, false, now_ms,
-                    )
-                })
+                .await
+                .map_err(|err| not_run(err.into()))?;
+            store
+                .record_tool_committed(
+                    bot_id, &call.id, turn_id, &call.name, &blocked, false, now_ms,
+                )
+                .await
                 .map_err(|err| not_run(err.into()))?;
             return Ok(ToolCallFlow::Continue);
         };
 
-        let snapshot = self.durable_state_for_bot(bot_id).map_err(not_run)?;
+        let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;
         let already_parked = snapshot
             .tool_call(bot_id, &call.id)
             .is_some_and(|existing| existing.status == ToolCallStatus::Parked);
@@ -872,14 +906,16 @@ impl TurnEngine {
         {
             store
                 .apply_turn_effect(park)
+                .await
                 .map_err(|err| not_run(err.into()))?;
-            let item = card_item
-                .as_ref()
-                .and_then(|item| store.find_item_by_id(bot_id, &item.id).ok().flatten());
-            if let Ok(Some(card)) = store.get_decision_card(&card.id)
-                && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
+            let item = match card_item {
+                Some(item) => store.find_item_by_id(bot_id, &item.id).await.ok().flatten(),
+                None => None,
+            };
+            if let Ok(Some(card)) = store.get_decision_card(&card.id).await
+                && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await
             {
-                self.emit_parked(bot_id, item.as_ref(), &card, &bot);
+                self.emit_parked(bot_id, item.as_ref(), &card, &bot).await;
             }
             return Ok(ToolCallFlow::Parked);
         }

@@ -153,19 +153,26 @@ fn require_migration_available(bots: &BotsServiceState) -> Result<(), Trailer> {
 
 /// Builds a complete plaintext [`BotMigrationBundle`] for `bot_id` (used both by explicit
 /// `ExportMigration` RPC and by background `migration-snapshot` publishing).
-pub(crate) fn build_migration_bundle(
+pub(crate) async fn build_migration_bundle(
     bots: &BotsServiceState,
     bot_id: &str,
     exported_at: i64,
 ) -> Result<Option<BotMigrationBundle>, Trailer> {
     require_migration_available(bots)?;
-    let Some(bot) = bots.core.bot_store.get_bot(bot_id).map_err(internal_err)? else {
+    let Some(bot) = bots
+        .core
+        .bot_store
+        .get_bot(bot_id)
+        .await
+        .map_err(internal_err)?
+    else {
         return Ok(None);
     };
     let items = bots
         .core
         .bot_store
         .list_items(bot_id)
+        .await
         .map_err(internal_err)?;
     let soul = bots
         .core
@@ -183,16 +190,19 @@ pub(crate) fn build_migration_bundle(
         .core
         .task_store
         .list_tasks(Some(bot_id))
+        .await
         .map_err(internal_err)?;
     let cards = bots
         .core
         .turn_store
         .list_decision_cards(bot_id)
+        .await
         .map_err(internal_err)?;
     let delegated = bots
         .core
         .task_store
         .list_delegated_answers(bot_id)
+        .await
         .map_err(internal_err)?;
 
     let bid = bot_id.to_owned();
@@ -200,7 +210,7 @@ pub(crate) fn build_migration_bundle(
         .core
         .store
         .sqlite()
-        .read(move |conn| {
+        .read_async(move |conn| {
             let next_num: u32 = conn
                 .query_row(
                     "SELECT next_task_number FROM bot_bots WHERE id = ?1",
@@ -215,14 +225,17 @@ pub(crate) fn build_migration_bundle(
             let context = ContextMigrationData::read(conn, &bid)?;
             Ok((next_num, proofs, skills, grants, context))
         })
+        .await
         .map_err(internal_err)?;
 
     let (notifications_muted, routine_entries) = if let Some(routines) = bots.routines.as_ref() {
         let routine_rows: Vec<RoutineSummary> = routines
             .list_routines_for_bot(bot_id)
+            .await
             .map_err(internal_err)?;
         let notifications_muted = routines
             .is_bot_routine_muted(bot_id)
+            .await
             .map_err(internal_err)?;
         let mut routine_entries = Vec::with_capacity(routine_rows.len());
         for rtn in routine_rows {
@@ -235,6 +248,7 @@ pub(crate) fn build_migration_bundle(
             ) {
                 routines
                     .webhook_endpoint_for_routine(&rtn.id)
+                    .await
                     .map_err(internal_err)?
                     .map(|ep| WebhookRouteMigrationRecord {
                         route_id: ep.route_id,
@@ -348,6 +362,7 @@ pub(crate) async fn export_bot_migration(
         .core
         .bot_store
         .get_bot(&bot_id)
+        .await
         .map_err(internal_err)?
         .is_none()
     {
@@ -362,6 +377,7 @@ pub(crate) async fn export_bot_migration(
         .core
         .task_store
         .list_tasks(Some(&bot_id))
+        .await
         .map_err(internal_err)?;
     let pending_acceptance_count =
         u32::try_from(all_tasks.iter().filter(|t| t.status == "needs_you").count())
@@ -401,6 +417,7 @@ pub(crate) async fn export_bot_migration(
                 .core
                 .task_store
                 .list_tasks(Some(&bot_id))
+                .await
                 .map_err(internal_err)?
                 .into_iter()
                 .filter(|t| t.status == "in_progress" || t.status == "waiting")
@@ -436,14 +453,12 @@ pub(crate) async fn export_bot_migration(
     }
 
     let exported_at = bots.core.now_ms();
-    let bots_ref = Arc::clone(bots);
-    let bid_clone = bot_id.clone();
-    let bundle = tokio::task::spawn_blocking(move || {
-        build_migration_bundle(&bots_ref, &bid_clone, exported_at)
-    })
-    .await
-    .map_err(internal_err)??
-    .ok_or_else(|| Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found."))?;
+
+    let bundle = async { build_migration_bundle(bots, &bot_id, exported_at).await }
+        .await?
+        .ok_or_else(|| {
+            Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
+        })?;
 
     let migration_id = if req.migration_id.is_empty() {
         Uuid::new_v4().to_string()
@@ -586,9 +601,9 @@ pub(crate) async fn import_bot_migration(
         .map(|routine| routine.name.clone())
         .collect();
 
-    let (imported_bot, webhook_routes_to_repoint, imported_skills_count) =
-        tokio::task::spawn_blocking(move || {
-            sqlite.write(move |conn| {
+    let (imported_bot, webhook_routes_to_repoint, imported_skills_count) = async {
+        sqlite
+            .write_async(move |conn| {
                 let tx = conn.transaction()?;
                 let bot = import_bot_core_tx(
                     &tx,
@@ -636,15 +651,15 @@ pub(crate) async fn import_bot_migration(
                 tx.commit()?;
                 Ok((bot, repoint_targets, skills_count))
             })
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+            .await
+    }
+    .await
+    .map_err(internal_err)?;
 
-    bots.turns.auto_assign_ready_coding_plan(&bot_id);
-    bots.core.emit_bots_updated();
+    bots.turns.auto_assign_ready_coding_plan(&bot_id).await;
+    bots.core.emit_bots_updated().await;
     if let Some(routines) = bots.routines.as_ref() {
-        routines.refresh_next_wake();
+        routines.refresh_next_wake().await;
     }
 
     Ok(ImportMigrationResponse {

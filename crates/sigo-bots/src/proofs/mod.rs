@@ -25,15 +25,15 @@ use crate::turns::{bot_item_to_json, bot_summary_to_json};
 
 /// Narrow constructor-wired port exposing proof persistence/capture to the Task coordinator.
 pub(crate) trait ProofOperationsPort: Send + Sync + 'static {
-    fn submit_captured_run_proof(
-        &self,
+    fn submit_captured_run_proof<'a>(
+        &'a self,
         input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer>;
-    fn list_proofs(
-        &self,
-        bot_id: &str,
-        task_id: Option<&str>,
-    ) -> Result<Vec<BotDeliveryProof>, StoreError>;
+    ) -> sigo_types::BoxFuture<'a, Result<SubmitDeliveryProofResponse, Trailer>>;
+    fn list_proofs<'a>(
+        &'a self,
+        bot_id: &'a str,
+        task_id: Option<&'a str>,
+    ) -> sigo_types::BoxFuture<'a, Result<Vec<BotDeliveryProof>, StoreError>>;
 }
 
 const MAX_SUMMARY_ITEMS: usize = 10;
@@ -227,7 +227,7 @@ impl ProofCoordinator {
         &self.core.proof_store
     }
 
-    pub fn list_delivery_proofs(
+    pub async fn list_delivery_proofs(
         &self,
         req: &ListDeliveryProofsRequest,
     ) -> Result<ListDeliveryProofsResponse, Trailer> {
@@ -245,6 +245,7 @@ impl ProofCoordinator {
             .core
             .bot_store
             .get_bot(bot_id)
+            .await
             .map_err(internal_err)?
             .is_none()
         {
@@ -254,6 +255,7 @@ impl ProofCoordinator {
             .core
             .proof_store
             .list_proofs(bot_id, task_id)
+            .await
             .map_err(internal_err)?;
         Ok(ListDeliveryProofsResponse {
             proofs_json: proofs
@@ -263,7 +265,7 @@ impl ProofCoordinator {
         })
     }
 
-    pub fn get_proof_diff(
+    pub async fn get_proof_diff(
         &self,
         req: &GetProofDiffRequest,
     ) -> Result<GetProofDiffResponse, Trailer> {
@@ -282,6 +284,7 @@ impl ProofCoordinator {
             .core
             .proof_store
             .get_proof(proof_id)
+            .await
             .map_err(internal_err)?
         else {
             return Err(proof_not_found());
@@ -306,7 +309,7 @@ impl ProofCoordinator {
         })
     }
 
-    pub fn submit_delivery_proof(
+    pub async fn submit_delivery_proof(
         &self,
         req: &SubmitDeliveryProofRequest,
     ) -> Result<SubmitDeliveryProofResponse, Trailer> {
@@ -318,19 +321,19 @@ impl ProofCoordinator {
         let parsed: SubmitPayloadJson = serde_json::from_str(&req.payload_json)
             .map_err(|_| invalid_request("Invalid SubmitDeliveryProof payload_json."))?;
         let input = build_validated_input(bot_id, task_id, parsed, self.core.now_ms())?;
-        self.commit_and_broadcast(input)
+        self.commit_and_broadcast(input).await
     }
 
     /// Internal helper used by `TaskCoordinator::handle_run_succeeded` when a coding run exits 0
     /// with captured uncommitted git worktree edits.
-    pub fn submit_captured_run_proof(
+    pub async fn submit_captured_run_proof(
         &self,
         input: CommitDeliveryProofInput,
     ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        self.commit_and_broadcast(input)
+        self.commit_and_broadcast(input).await
     }
 
-    fn commit_and_broadcast(
+    async fn commit_and_broadcast(
         &self,
         input: CommitDeliveryProofInput,
     ) -> Result<SubmitDeliveryProofResponse, Trailer> {
@@ -339,6 +342,7 @@ impl ProofCoordinator {
             .core
             .proof_store
             .commit_delivery_proof(input)
+            .await
             .map_err(|e| match e {
                 CommitDeliveryProofError::BotNotFound => bot_not_found(),
                 CommitDeliveryProofError::TaskNotFound => task_not_found(),
@@ -416,7 +420,7 @@ impl ProofCoordinator {
             }),
         );
 
-        self.core.emit_bots_updated();
+        self.core.emit_bots_updated().await;
 
         Ok(SubmitDeliveryProofResponse {
             proof_json: serde_json::to_string(&outcome.proof).map_err(internal_err)?,
@@ -428,7 +432,7 @@ impl ProofCoordinator {
 
     /// Validates a Delivery Proof for Live Preview launch, transitioning `asleep -> ready` and
     /// broadcasting `proof_updated` / `decision_card_updated` when `wake == true`.
-    pub fn prepare_live_preview(
+    pub async fn prepare_live_preview(
         &self,
         req: &PrepareLivePreviewRequest,
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
@@ -442,6 +446,7 @@ impl ProofCoordinator {
             .core
             .proof_store
             .get_proof(proof_id)
+            .await
             .map_err(internal_err)?
         else {
             return Ok(refused_preview("not_found", None));
@@ -467,6 +472,7 @@ impl ProofCoordinator {
                 .core
                 .proof_store
                 .update_proof_preview(bot_id, proof_id, woken_preview, self.core.now_ms())
+                .await
                 .map_err(internal_err)?
             {
                 let rev_proof = self.core.next_revision();
@@ -539,19 +545,19 @@ impl ProofCoordinator {
 }
 
 impl ProofOperationsPort for ProofCoordinator {
-    fn submit_captured_run_proof(
-        &self,
+    fn submit_captured_run_proof<'a>(
+        &'a self,
         input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        ProofCoordinator::submit_captured_run_proof(self, input)
+    ) -> sigo_types::BoxFuture<'a, Result<SubmitDeliveryProofResponse, Trailer>> {
+        Box::pin(async move { ProofCoordinator::submit_captured_run_proof(self, input).await })
     }
 
-    fn list_proofs(
-        &self,
-        bot_id: &str,
-        task_id: Option<&str>,
-    ) -> Result<Vec<BotDeliveryProof>, StoreError> {
-        self.core.proof_store.list_proofs(bot_id, task_id)
+    fn list_proofs<'a>(
+        &'a self,
+        bot_id: &'a str,
+        task_id: Option<&'a str>,
+    ) -> sigo_types::BoxFuture<'a, Result<Vec<BotDeliveryProof>, StoreError>> {
+        Box::pin(async move { self.core.proof_store.list_proofs(bot_id, task_id).await })
     }
 }
 

@@ -7,13 +7,13 @@ use sigo_types::patch::Patch;
 
 impl TaskStore {
     /// Atomically inserts a newly spawned run and attaches its terminal to the task.
-    pub fn attach_spawned_run(
+    pub async fn attach_spawned_run(
         &self,
         run_input: InsertRunInput,
         terminal_ref: BotTerminalRef,
     ) -> Result<(BotTask, BotRunRow, BotSummary), StoreError> {
         let env_id = self.environment_id.clone();
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             tx.execute(
                 "INSERT INTO bot_runs (
@@ -52,125 +52,140 @@ impl TaskStore {
                 .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
             tx.commit()?;
             Ok((task, run, bot))
-        })
+        }).await
     }
 
-    pub fn get_run(&self, run_id: &str) -> Result<Option<BotRunRow>, StoreError> {
+    pub async fn get_run(&self, run_id: &str) -> Result<Option<BotRunRow>, StoreError> {
         let run_id = run_id.to_owned();
-        self.sqlite.read(move |conn| query_run_by_id(conn, &run_id))
+        self.sqlite
+            .read_async(move |conn| query_run_by_id(conn, &run_id))
+            .await
     }
 
-    pub fn list_runs_for_task(&self, task_id: &str) -> Result<Vec<BotRunRow>, StoreError> {
+    pub async fn list_runs_for_task(&self, task_id: &str) -> Result<Vec<BotRunRow>, StoreError> {
         let task_id = task_id.to_owned();
-        self.sqlite.read(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
                         space_id, worktree_path, repo_root, branch, command,
                         started_at, finished_at, exit_summary, last_prompt_key
                  FROM bot_runs
                  WHERE task_id = ?1
                  ORDER BY attempt ASC",
-            )?;
-            let rows = stmt.query_map(params![task_id], map_run_row)?;
-            rows.collect::<Result<Vec<_>, _>>()
-                .map_err(StoreError::from)
-        })
+                )?;
+                let rows = stmt.query_map(params![task_id], map_run_row)?;
+                rows.collect::<Result<Vec<_>, _>>()
+                    .map_err(StoreError::from)
+            })
+            .await
     }
 
-    pub fn list_active_runs(&self) -> Result<Vec<BotRunRow>, StoreError> {
-        self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
+    pub async fn list_active_runs(&self) -> Result<Vec<BotRunRow>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
                         space_id, worktree_path, repo_root, branch, command,
                         started_at, finished_at, exit_summary, last_prompt_key
                  FROM bot_runs
                  WHERE status IN ('running', 'blocked')
                  ORDER BY started_at ASC",
-            )?;
-            let rows = stmt.query_map([], map_run_row)?;
-            rows.collect::<Result<Vec<_>, _>>()
-                .map_err(StoreError::from)
-        })
+                )?;
+                let rows = stmt.query_map([], map_run_row)?;
+                rows.collect::<Result<Vec<_>, _>>()
+                    .map_err(StoreError::from)
+            })
+            .await
     }
 
-    pub fn list_active_runs_for_bot(&self, bot_id: &str) -> Result<Vec<BotRunRow>, StoreError> {
+    pub async fn list_active_runs_for_bot(
+        &self,
+        bot_id: &str,
+    ) -> Result<Vec<BotRunRow>, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.read(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
                         space_id, worktree_path, repo_root, branch, command,
                         started_at, finished_at, exit_summary, last_prompt_key
                  FROM bot_runs
                  WHERE bot_id = ?1 AND status IN ('running', 'blocked')
                  ORDER BY started_at ASC",
-            )?;
-            let rows = stmt.query_map(params![bot_id], map_run_row)?;
-            rows.collect::<Result<Vec<_>, _>>()
-                .map_err(StoreError::from)
-        })
+                )?;
+                let rows = stmt.query_map(params![bot_id], map_run_row)?;
+                rows.collect::<Result<Vec<_>, _>>()
+                    .map_err(StoreError::from)
+            })
+            .await
     }
 
-    pub fn find_run_by_terminal(
+    pub async fn find_run_by_terminal(
         &self,
         core_id: &str,
         terminal_address: &str,
     ) -> Result<Option<BotRunRow>, StoreError> {
         let core_id = core_id.to_owned();
         let terminal_address = terminal_address.to_owned();
-        self.sqlite.read(move |conn| {
-            conn.query_row(
-                "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
+        self.sqlite
+            .read_async(move |conn| {
+                conn.query_row(
+                    "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
                         space_id, worktree_path, repo_root, branch, command,
                         started_at, finished_at, exit_summary, last_prompt_key
                  FROM bot_runs
                  WHERE core_id = ?1 AND terminal_address = ?2
                  ORDER BY started_at DESC
                  LIMIT 1",
-                params![core_id, terminal_address],
-                map_run_row,
-            )
-            .optional()
-            .map_err(StoreError::from)
-        })
+                    params![core_id, terminal_address],
+                    map_run_row,
+                )
+                .optional()
+                .map_err(StoreError::from)
+            })
+            .await
     }
 
-    pub fn update_run(
+    pub async fn update_run(
         &self,
         run_id: &str,
         patch: RunPatch,
     ) -> Result<Option<BotRunRow>, StoreError> {
         let run_id = run_id.to_owned();
-        self.sqlite.write(move |conn| {
-            if let Some(ref status) = patch.status {
-                conn.execute(
-                    "UPDATE bot_runs SET status = ?1 WHERE id = ?2",
-                    params![status, run_id],
-                )?;
-            }
-            if let Patch::Set(finished_at) = patch.finished_at {
-                conn.execute(
-                    "UPDATE bot_runs SET finished_at = ?1 WHERE id = ?2",
-                    params![finished_at, run_id],
-                )?;
-            }
-            if let Patch::Set(ref summary) = patch.exit_summary {
-                conn.execute(
-                    "UPDATE bot_runs SET exit_summary = ?1 WHERE id = ?2",
-                    params![summary, run_id],
-                )?;
-            }
-            if let Patch::Set(ref prompt_key) = patch.last_prompt_key {
-                conn.execute(
-                    "UPDATE bot_runs SET last_prompt_key = ?1 WHERE id = ?2",
-                    params![prompt_key, run_id],
-                )?;
-            }
-            query_run_by_id(conn, &run_id)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                if let Some(ref status) = patch.status {
+                    conn.execute(
+                        "UPDATE bot_runs SET status = ?1 WHERE id = ?2",
+                        params![status, run_id],
+                    )?;
+                }
+                if let Patch::Set(finished_at) = patch.finished_at {
+                    conn.execute(
+                        "UPDATE bot_runs SET finished_at = ?1 WHERE id = ?2",
+                        params![finished_at, run_id],
+                    )?;
+                }
+                if let Patch::Set(ref summary) = patch.exit_summary {
+                    conn.execute(
+                        "UPDATE bot_runs SET exit_summary = ?1 WHERE id = ?2",
+                        params![summary, run_id],
+                    )?;
+                }
+                if let Patch::Set(ref prompt_key) = patch.last_prompt_key {
+                    conn.execute(
+                        "UPDATE bot_runs SET last_prompt_key = ?1 WHERE id = ?2",
+                        params![prompt_key, run_id],
+                    )?;
+                }
+                query_run_by_id(conn, &run_id)
+            })
+            .await
     }
 
     /// Atomically marks a run succeeded and transitions its task to unread `done`.
-    pub fn mark_run_and_task_succeeded(
+    pub async fn mark_run_and_task_succeeded(
         &self,
         run_id: &str,
         summary: Option<&str>,
@@ -179,7 +194,7 @@ impl TaskStore {
         let run_id = run_id.to_owned();
         let summary = summary.map(ToOwned::to_owned);
         let env_id = self.environment_id.clone();
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let Some(run) = query_run_by_id(&tx, &run_id)? else {
                 return Ok(None);
@@ -206,6 +221,6 @@ impl TaskStore {
                 .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
             tx.commit()?;
             Ok(Some((task, bot)))
-        })
+        }).await
     }
 }

@@ -1,6 +1,6 @@
 use super::{
-    Arc, BotSummary, BotTask, DecisionCardView, RunPatch, TaskCoordinator, Value, answer_to_run,
-    bot_summary_to_json, extract_terminal_ref,
+    Arc, BotSummary, BotTask, BotTerminalRef, DecisionCardView, RunPatch, TaskCoordinator, Value,
+    answer_to_run, bot_summary_to_json, extract_terminal_ref,
 };
 
 impl TaskCoordinator {
@@ -64,7 +64,7 @@ impl TaskCoordinator {
             if let Some(ref term) = terminal {
                 self.supervisor.stop_run(term).await;
             }
-            self.refresh_active_lease();
+            self.refresh_active_lease().await;
             return;
         }
 
@@ -75,6 +75,7 @@ impl TaskCoordinator {
             let last_run = self
                 .task_store
                 .list_runs_for_task(&task.id)
+                .await
                 .ok()
                 .and_then(|mut v| v.pop());
             let cmd = last_run.as_ref().and_then(|r| r.command.as_deref());
@@ -104,24 +105,32 @@ impl TaskCoordinator {
                 }
             };
             if let Some(run_id) = card.payload.get("runId").and_then(Value::as_str) {
-                let _ = self.task_store.update_run(
-                    run_id,
-                    RunPatch {
-                        status: Some("running".to_owned()),
-                        ..Default::default()
-                    },
-                );
+                let _ = self
+                    .task_store
+                    .update_run(
+                        run_id,
+                        RunPatch {
+                            status: Some("running".to_owned()),
+                            ..Default::default()
+                        },
+                    )
+                    .await;
             }
         }
     }
 
+    pub(super) async fn card_terminal(&self, card: &DecisionCardView) -> Option<BotTerminalRef> {
+        let task_id = card.task_id.as_deref()?;
+        self.task_store
+            .get_task(task_id)
+            .await
+            .ok()??
+            .active_terminal
+    }
+
     /// Returns true when the card or its linked task points to an active terminal reference.
-    pub fn has_terminal_for_card(&self, card: &DecisionCardView) -> bool {
-        let task_term = card
-            .task_id
-            .as_deref()
-            .and_then(|tid| self.task_store.get_task(tid).ok().flatten())
-            .and_then(|t| t.active_terminal);
+    pub async fn has_terminal_for_card(&self, card: &DecisionCardView) -> bool {
+        let task_term = self.card_terminal(card).await;
         extract_terminal_ref(&card.payload).or(task_term).is_some()
     }
 
@@ -131,11 +140,7 @@ impl TaskCoordinator {
         card: &DecisionCardView,
         text: &str,
     ) -> bool {
-        let task_term = card
-            .task_id
-            .as_deref()
-            .and_then(|tid| self.task_store.get_task(tid).ok().flatten())
-            .and_then(|t| t.active_terminal);
+        let task_term = self.card_terminal(card).await;
         let Some(terminal) = extract_terminal_ref(&card.payload).or(task_term) else {
             return false;
         };
