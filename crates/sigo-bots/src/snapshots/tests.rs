@@ -211,7 +211,7 @@ impl Computer {
             .core
             .store
             .sqlite()
-            .write(move |conn| {
+            .write_async(move |conn| {
                 conn.execute(
                     "INSERT INTO bot_compaction_mirror (bot_id, compaction_epoch, summary,
                         constraints_json, compacted_through_seq, tainted, updated_at)
@@ -220,6 +220,7 @@ impl Computer {
                 )?;
                 Ok(())
             })
+            .await
             .unwrap();
     }
 
