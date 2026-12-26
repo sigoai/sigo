@@ -1,6 +1,7 @@
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
 use serde_json::{Value, json};
 use sigo_types::id::ConnectorId;
+use url::Url;
 
 use super::{
     ConnectorHttpClient, ConnectorHttpError, ProviderToolResult, assert_allowed_connector_url,
