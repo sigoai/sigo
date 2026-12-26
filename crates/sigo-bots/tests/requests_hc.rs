@@ -579,6 +579,8 @@ fn the_inbox_says_what_the_agent_asks_the_owner() {
             assert_eq!(asked[0].title, "Fix the login page");
             office.answer(&shown, &[0]).await;
             until(&[]).await;
+            // It leaves the Inbox while it is still being typed. An agent asks nothing new before that.
+            office.desk.typed_once().await;
 
             office.desk.shows(permission("p1", "git push origin main"));
             until(&[LocalTaskWait::Guardrail]).await;
