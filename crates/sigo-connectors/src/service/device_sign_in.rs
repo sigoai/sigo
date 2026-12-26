@@ -287,11 +287,11 @@ fn done(
     choose_access_retry_after_ms: Option<i64>,
 ) -> PollConnectorDeviceSignInResponse {
     PollConnectorDeviceSignInResponse {
-        outcome: Some(Outcome::Done(ConnectorDeviceSignInDone {
+        outcome: Some(Outcome::Done(Box::new(ConnectorDeviceSignInDone {
             connection: Some(connection),
             grant,
             choose_access_retry_after_ms,
-        })),
+        }))),
     }
 }
 
