@@ -532,6 +532,52 @@ async fn idle_heartbeat_detects_identity_change_and_terminates_session() {
     ));
 }
 
+/// The Host daemon looks at a screen this way for Chat. The look must not move the PTY, also on a
+/// core that would let this client control the size (ADR-0095).
+#[tokio::test]
+async fn an_observing_viewer_names_no_size_and_never_controls_it() {
+    let sock = temp_socket_path("observe");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let _ = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        stream
+            .write_all(hello_reply(1, "core-size", true, &["size_control"]).as_bytes())
+            .await
+            .unwrap();
+        loop {
+            let frame = read_one_frame(&mut stream, &mut buf).await.unwrap();
+            let request: Value = serde_json::from_slice(&frame.payload).unwrap();
+            if request["method"] == "terminal.attach" {
+                break request["params"].clone();
+            }
+        }
+    });
+    let session = CoreSession::connect(&sock, CoreSessionOptions::default())
+        .await
+        .unwrap();
+    assert!(session.supports_size_control());
+    // This core never answers; only the request matters.
+    let options = ViewerOptions {
+        attach_timeout: Some(Duration::from_millis(200)),
+        ..ViewerOptions::default()
+    };
+    assert!(
+        TerminalViewer::observe(&session, "t1", options)
+            .await
+            .is_err()
+    );
+    let params = server.await.unwrap();
+    session.close("done");
+    let _ = std::fs::remove_file(&sock);
+
+    assert_eq!(params["observe"], true);
+    assert_eq!((&params["cols"], &params["rows"]), (&json!(0), &json!(0)));
+    assert!(params["size_control"].is_null(), "{params}");
+    assert!(params["resumed"].is_null(), "{params}");
+}
+
 #[tokio::test]
 async fn legacy_core_observe_uses_size_polling_fallback() {
     let sock = temp_socket_path("poll");

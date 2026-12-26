@@ -9,6 +9,7 @@ import {
 } from "../shell/fixture-snapshots.ts";
 import {
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  NO_RIGHT_PANEL,
   resolveDesktopBindings,
 } from "../shortcuts/index.ts";
 import { itemRefForPaletteRow, itemRefForRoute, rowIdsForItemKeys } from "./palette-item-ref.ts";
@@ -106,15 +107,17 @@ function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForIt
         actionsOpen: false,
         quickSwitchPhase: "idle",
         selectedId: "",
-        layout: undefined,
+        context: {
+          layout: undefined,
+          sidebarCollapsed: false,
+          rightPanel: NO_RIGHT_PANEL,
+        },
         effective: resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
         memory: loadPaletteMemory(memoryJson),
         favorites: loadPaletteFavorites(""),
         webResults,
         currentIds: [],
         signedIn: true,
-        sidebarCollapsed: false,
-        explainerReady: false,
       }),
     ),
   );

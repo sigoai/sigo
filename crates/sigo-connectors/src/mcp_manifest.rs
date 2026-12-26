@@ -1,5 +1,5 @@
 //! Frozen MCP manifest hashing, canonical JSON serialization, untrusted content fencing, and
-//! schema/description drift detection.
+//! schema/description/effect drift detection.
 
 use std::collections::{HashMap, HashSet};
 
@@ -70,21 +70,118 @@ pub(crate) fn hash_mcp_tool_schema(input_schema: &Value) -> String {
     sha256_hex(canonical_json(input_schema).as_bytes())
 }
 
-/// Computes SHA-256 lowercase hex digest over a sorted list of `(name, description, schema_hash)` tuples.
-pub(crate) fn hash_mcp_manifest_tools(tools: &[(&str, &str, &str)]) -> String {
-    let mut sorted: Vec<(&str, &str, &str)> = tools.to_vec();
-    sorted.sort_by(|a, b| a.0.cmp(b.0));
-    let items: Vec<Value> = sorted
-        .into_iter()
-        .map(|(name, description, schema_hash)| {
-            serde_json::json!({
-                "name": name,
-                "description": description,
-                "schemaHash": schema_hash,
-            })
-        })
-        .collect();
-    sha256_hex(canonical_json(&Value::Array(items)).as_bytes())
+/// What approving a manifest binds about one tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ApprovedTool {
+    pub name: String,
+    pub description: String,
+    pub schema_hash: String,
+    pub effect: String,
+}
+
+impl From<&McpLiveTool> for ApprovedTool {
+    fn from(tool: &McpLiveTool) -> Self {
+        Self {
+            name: tool.name.clone(),
+            description: tool.description.clone(),
+            schema_hash: hash_mcp_tool_schema(&tool.input_schema),
+            effect: classify_mcp_tool_effect(tool).to_owned(),
+        }
+    }
+}
+
+/// Hash that a review of these tools approves, as `v2:<sha256 hex>`.
+///
+/// A manifest approved before SIGO-1266 keeps its bare digest, which did not cover the effect. The
+/// stored hash is a record of that approval and is never recomputed; [`diff_mcp_manifest`] compares
+/// the frozen fields themselves.
+pub(crate) fn hash_mcp_manifest_tools(mut tools: Vec<ApprovedTool>) -> String {
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    let items = serde_json::json!({ "version": 2, "tools": tools });
+    format!("v2:{}", sha256_hex(canonical_json(&items).as_bytes()))
+}
+
+pub(crate) fn hash_live_mcp_tools(tools: &[McpLiveTool]) -> String {
+    hash_mcp_manifest_tools(tools.iter().map(ApprovedTool::from).collect())
+}
+
+/// Hash of the manifest that approving the recorded drift would freeze. `None` without drift, and
+/// when a version that did not compare effects recorded it.
+pub(crate) fn live_manifest_hash(tools: &[McpFrozenTool]) -> Option<String> {
+    if !tools.iter().any(|tool| tool.drifted) {
+        return None;
+    }
+    let mut live = Vec::with_capacity(tools.len());
+    for tool in tools {
+        let approved = if tool.drifted {
+            // A removed tool has no live fields and is not in the next manifest.
+            let Some(description) = tool.live_description.clone() else {
+                continue;
+            };
+            ApprovedTool {
+                name: tool.name.clone(),
+                description,
+                schema_hash: tool.live_schema_hash.clone()?,
+                effect: tool.live_effect.clone()?,
+            }
+        } else {
+            ApprovedTool {
+                name: tool.name.clone(),
+                description: tool.description.clone(),
+                schema_hash: tool.schema_hash.clone(),
+                effect: tool.effect.clone(),
+            }
+        };
+        live.push(approved);
+    }
+    Some(hash_mcp_manifest_tools(live))
+}
+
+/// Keywords of a JSON Schema that only carry prose or sample values.
+const SCHEMA_PROSE: &[&str] = &[
+    "title",
+    "description",
+    "markdownDescription",
+    "$comment",
+    "examples",
+    "default",
+];
+/// Keywords whose value maps names chosen by the server to schemas.
+const SCHEMA_MAPS: &[&str] = &[
+    "properties",
+    "patternProperties",
+    "$defs",
+    "definitions",
+    "dependentSchemas",
+];
+
+/// The input schema without its prose, for the model's tool list, where it cannot be fenced.
+pub(crate) fn schema_without_prose(schema: &Value) -> Value {
+    match schema {
+        Value::Array(items) => Value::Array(items.iter().map(schema_without_prose).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(key, _)| !SCHEMA_PROSE.contains(&key.as_str()) && !key.starts_with("x-"))
+                .map(|(key, value)| {
+                    let next = match value {
+                        Value::Object(named) if SCHEMA_MAPS.contains(&key.as_str()) => {
+                            Value::Object(
+                                named
+                                    .iter()
+                                    .map(|(name, item)| (name.clone(), schema_without_prose(item)))
+                                    .collect(),
+                            )
+                        }
+                        _ if matches!(key.as_str(), "enum" | "const") => value.clone(),
+                        _ => schema_without_prose(value),
+                    };
+                    (key.clone(), next)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -206,6 +303,7 @@ pub(crate) fn freeze_mcp_manifest(
     approved_by: &str,
     now_ms: i64,
 ) -> McpFrozenManifest {
+    let manifest_hash = hash_live_mcp_tools(live_tools);
     let mut sorted = live_tools.to_vec();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
 
@@ -224,25 +322,15 @@ pub(crate) fn freeze_mcp_manifest(
                 effect,
                 enabled: true,
                 drifted: false,
+                drift_kind: None,
                 drift_summary: None,
                 live_description: None,
                 live_input_schema_json: None,
                 live_schema_hash: None,
+                live_effect: None,
             }
         })
         .collect();
-
-    let hash_inputs: Vec<(&str, &str, &str)> = tools
-        .iter()
-        .map(|t| {
-            (
-                t.name.as_str(),
-                t.description.as_str(),
-                t.schema_hash.as_str(),
-            )
-        })
-        .collect();
-    let manifest_hash = hash_mcp_manifest_tools(&hash_inputs);
 
     McpFrozenManifest {
         connection_id: connection_id.to_owned(),
@@ -254,11 +342,40 @@ pub(crate) fn freeze_mcp_manifest(
         last_checked_at: now_ms,
         has_drift: false,
         tools,
+        live_manifest_hash: None,
     }
 }
 
+/// Why a stored tool is drifted, as `drift_kind` holds it.
+pub(crate) const DRIFT_ADDED: &str = "added";
+pub(crate) const DRIFT_CHANGED: &str = "changed";
+pub(crate) const DRIFT_REMOVED: &str = "removed";
+
+const ADDED_SUMMARY: &str = "New unreviewed tool added by remote MCP server.";
+const REMOVED_SUMMARY: &str = "Tool removed from remote MCP server.";
+const CHANGED_SUMMARY_START: &str = "Disabled automatically: ";
+
+/// The kind of a drift that was stored before kinds were, read from the sentence of that version.
+pub(crate) fn drift_kind_of_old_summary(summary: &str) -> Option<&'static str> {
+    match summary {
+        ADDED_SUMMARY => Some(DRIFT_ADDED),
+        REMOVED_SUMMARY => Some(DRIFT_REMOVED),
+        _ if summary.starts_with(CHANGED_SUMMARY_START) => Some(DRIFT_CHANGED),
+        _ => None,
+    }
+}
+
+/// Whether the owner approved the frozen text of a tool. A drift of unknown kind counts as not.
+fn was_reviewed(tool: &McpFrozenTool) -> bool {
+    !tool.drifted
+        || matches!(
+            tool.drift_kind.as_deref(),
+            Some(DRIFT_CHANGED | DRIFT_REMOVED)
+        )
+}
+
 /// Compares a live `tools/list` snapshot against a frozen `McpFrozenManifest`.
-/// Any tool whose description or input schema changed (or that was removed/added) is
+/// Any tool whose description, input schema or effect changed (or that was removed/added) is
 /// automatically marked `drifted = true` and `enabled = false` until re-approved.
 pub(crate) fn diff_mcp_manifest(
     frozen: &McpFrozenManifest,
@@ -269,15 +386,18 @@ pub(crate) fn diff_mcp_manifest(
     for tool in live_tools {
         live_by_name.insert(tool.name.as_str(), tool);
     }
-    let mut frozen_names: HashSet<&str> = HashSet::new();
-    for tool in &frozen.tools {
-        frozen_names.insert(tool.name.as_str());
-    }
+    // A tool that an earlier check added was never reviewed, so it is new again on every check.
+    let reviewed: Vec<&McpFrozenTool> = frozen
+        .tools
+        .iter()
+        .filter(|tool| was_reviewed(tool))
+        .collect();
+    let frozen_names: HashSet<&str> = reviewed.iter().map(|tool| tool.name.as_str()).collect();
 
     let mut drift_items: Vec<McpToolDriftItem> = Vec::new();
     let mut next_tools: Vec<McpFrozenTool> = Vec::new();
 
-    for existing in &frozen.tools {
+    for existing in reviewed {
         let Some(live) = live_by_name.get(existing.name.as_str()) else {
             drift_items.push(McpToolDriftItem {
                 tool_name: existing.name.clone(),
@@ -286,61 +406,51 @@ pub(crate) fn diff_mcp_manifest(
                 live_description: None,
                 frozen_schema_hash: Some(existing.schema_hash.clone()),
                 live_schema_hash: None,
+                frozen_effect: Some(existing.effect.clone()),
+                live_effect: None,
             });
             let mut next = existing.clone();
             next.enabled = false;
             next.drifted = true;
-            next.drift_summary = Some("Tool removed from remote MCP server.".to_owned());
+            next.drift_kind = Some(DRIFT_REMOVED.to_owned());
+            next.drift_summary = Some(REMOVED_SUMMARY.to_owned());
+            // An earlier check can have left the text of a change here.
+            next.live_description = None;
+            next.live_input_schema_json = None;
+            next.live_schema_hash = None;
+            next.live_effect = None;
             next_tools.push(next);
             continue;
         };
 
-        let live_schema_hash = hash_mcp_tool_schema(&live.input_schema);
-        let schema_changed = live_schema_hash != existing.schema_hash;
-        let desc_changed = live.description != existing.description;
+        let ApprovedTool {
+            description: live_description,
+            schema_hash: live_schema_hash,
+            effect: live_effect,
+            ..
+        } = ApprovedTool::from(*live);
+        let changes: Vec<(&str, &str)> = [
+            (
+                live_schema_hash != existing.schema_hash,
+                "schema_changed",
+                "input schema changed",
+            ),
+            (
+                live_description != existing.description,
+                "description_changed",
+                "description changed",
+            ),
+            (
+                live_effect != existing.effect,
+                "effect_changed",
+                "effect changed",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(changed, kind, reason)| changed.then_some((kind, reason)))
+        .collect();
 
-        if schema_changed || desc_changed {
-            if schema_changed {
-                drift_items.push(McpToolDriftItem {
-                    tool_name: existing.name.clone(),
-                    kind: "schema_changed".to_owned(),
-                    frozen_description: Some(existing.description.clone()),
-                    live_description: Some(live.description.clone()),
-                    frozen_schema_hash: Some(existing.schema_hash.clone()),
-                    live_schema_hash: Some(live_schema_hash.clone()),
-                });
-            }
-            if desc_changed {
-                drift_items.push(McpToolDriftItem {
-                    tool_name: existing.name.clone(),
-                    kind: "description_changed".to_owned(),
-                    frozen_description: Some(existing.description.clone()),
-                    live_description: Some(live.description.clone()),
-                    frozen_schema_hash: Some(existing.schema_hash.clone()),
-                    live_schema_hash: Some(live_schema_hash.clone()),
-                });
-            }
-            let mut reasons = Vec::new();
-            if schema_changed {
-                reasons.push("input schema changed");
-            }
-            if desc_changed {
-                reasons.push("description changed");
-            }
-            let live_schema_json = serde_json::to_string(&live.input_schema)
-                .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
-            let mut next = existing.clone();
-            next.enabled = false;
-            next.drifted = true;
-            next.drift_summary = Some(format!(
-                "Disabled automatically: {}.",
-                reasons.join(" and ")
-            ));
-            next.live_description = Some(live.description.clone());
-            next.live_input_schema_json = Some(live_schema_json);
-            next.live_schema_hash = Some(live_schema_hash);
-            next_tools.push(next);
-        } else {
+        if changes.is_empty() {
             let mut next = existing.clone();
             next.enabled = if existing.drifted {
                 false
@@ -348,10 +458,38 @@ pub(crate) fn diff_mcp_manifest(
                 existing.enabled
             };
             next.drifted = false;
+            next.drift_kind = None;
             next.drift_summary = None;
             next.live_description = None;
             next.live_input_schema_json = None;
             next.live_schema_hash = None;
+            next.live_effect = None;
+            next_tools.push(next);
+        } else {
+            for (kind, _) in &changes {
+                drift_items.push(McpToolDriftItem {
+                    tool_name: existing.name.clone(),
+                    kind: (*kind).to_owned(),
+                    frozen_description: Some(existing.description.clone()),
+                    live_description: Some(live_description.clone()),
+                    frozen_schema_hash: Some(existing.schema_hash.clone()),
+                    live_schema_hash: Some(live_schema_hash.clone()),
+                    frozen_effect: Some(existing.effect.clone()),
+                    live_effect: Some(live_effect.clone()),
+                });
+            }
+            let reasons: Vec<&str> = changes.iter().map(|(_, reason)| *reason).collect();
+            let live_schema_json = serde_json::to_string(&live.input_schema)
+                .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
+            let mut next = existing.clone();
+            next.enabled = false;
+            next.drifted = true;
+            next.drift_kind = Some(DRIFT_CHANGED.to_owned());
+            next.drift_summary = Some(format!("{CHANGED_SUMMARY_START}{}.", reasons.join(" and ")));
+            next.live_description = Some(live_description);
+            next.live_input_schema_json = Some(live_schema_json);
+            next.live_schema_hash = Some(live_schema_hash);
+            next.live_effect = Some(live_effect);
             next_tools.push(next);
         }
     }
@@ -363,6 +501,7 @@ pub(crate) fn diff_mcp_manifest(
             continue;
         }
         let live_schema_hash = hash_mcp_tool_schema(&live.input_schema);
+        let live_effect = classify_mcp_tool_effect(&live).to_owned();
         let live_schema_json = serde_json::to_string(&live.input_schema)
             .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
         drift_items.push(McpToolDriftItem {
@@ -372,30 +511,28 @@ pub(crate) fn diff_mcp_manifest(
             live_description: Some(live.description.clone()),
             frozen_schema_hash: None,
             live_schema_hash: Some(live_schema_hash.clone()),
+            frozen_effect: None,
+            live_effect: Some(live_effect.clone()),
         });
         next_tools.push(McpFrozenTool {
             name: live.name,
             description: live.description.clone(),
             input_schema_json: live_schema_json.clone(),
             schema_hash: live_schema_hash.clone(),
-            effect: classify_mcp_tool_effect(&McpLiveTool {
-                name: String::new(),
-                description: String::new(),
-                input_schema: Value::Null,
-                read_only_hint: live.read_only_hint,
-                destructive_hint: live.destructive_hint,
-            })
-            .to_owned(),
+            effect: live_effect.clone(),
             enabled: false,
             drifted: true,
-            drift_summary: Some("New unreviewed tool added by remote MCP server.".to_owned()),
+            drift_kind: Some(DRIFT_ADDED.to_owned()),
+            drift_summary: Some(ADDED_SUMMARY.to_owned()),
             live_description: Some(live.description),
             live_input_schema_json: Some(live_schema_json),
             live_schema_hash: Some(live_schema_hash),
+            live_effect: Some(live_effect),
         });
     }
 
     let has_drift = !drift_items.is_empty();
+    let live_manifest_hash = live_manifest_hash(&next_tools);
     let manifest = McpFrozenManifest {
         connection_id: frozen.connection_id.clone(),
         server_url: frozen.server_url.clone(),
@@ -406,6 +543,7 @@ pub(crate) fn diff_mcp_manifest(
         last_checked_at: checked_at_ms,
         has_drift,
         tools: next_tools,
+        live_manifest_hash,
     };
     let diff = McpManifestDiff {
         has_drift,
@@ -517,6 +655,89 @@ mod tests {
         assert!(reapproved.tools.iter().all(|t| t.enabled && !t.drifted));
     }
 
+    fn tool(name: &str, read_only_hint: Option<bool>) -> McpLiveTool {
+        McpLiveTool {
+            name: name.to_owned(),
+            description: "Delete a page".to_owned(),
+            input_schema: json!({ "type": "object", "properties": {} }),
+            read_only_hint,
+            destructive_hint: None,
+        }
+    }
+
+    fn freeze(live: &[McpLiveTool]) -> McpFrozenManifest {
+        freeze_mcp_manifest(
+            "conn_1",
+            "http://127.0.0.1:9000",
+            "Docs",
+            live,
+            "owner",
+            1000,
+        )
+    }
+
+    #[test]
+    fn a_flipped_read_only_hint_is_drift() {
+        let frozen = freeze(&[tool("delete_page", Some(false))]);
+        let live = [tool("delete_page", Some(true))];
+
+        let (manifest, diff) = diff_mcp_manifest(&frozen, &live, 2000);
+
+        assert!(diff.has_drift);
+        assert_eq!(diff.items.len(), 1);
+        assert_eq!(diff.items[0].kind, "effect_changed");
+        assert_eq!(
+            diff.items[0].frozen_effect.as_deref(),
+            Some("external_send")
+        );
+        assert_eq!(diff.items[0].live_effect.as_deref(), Some("read"));
+        assert!(manifest.tools[0].drifted && !manifest.tools[0].enabled);
+        assert_eq!(manifest.tools[0].effect, "external_send");
+        assert_eq!(manifest.tools[0].live_effect.as_deref(), Some("read"));
+        assert_ne!(freeze(&live).manifest_hash, frozen.manifest_hash);
+    }
+
+    #[test]
+    fn the_live_hash_of_a_drift_is_the_hash_that_approving_it_freezes() {
+        let frozen = freeze(&[tool("a", None), tool("b", None), tool("gone", None)]);
+        let mut changed = tool("b", Some(true));
+        changed.description = "Now reads".to_owned();
+        let live = [tool("new", None), changed, tool("a", None)];
+
+        let (manifest, _) = diff_mcp_manifest(&frozen, &live, 2000);
+
+        assert_eq!(manifest.manifest_hash, frozen.manifest_hash);
+        assert_eq!(
+            manifest.live_manifest_hash.as_ref(),
+            Some(&freeze(&live).manifest_hash)
+        );
+        assert_eq!(frozen.live_manifest_hash, None);
+    }
+
+    /// Before the effect was part of the hash, its string was the bare digest.
+    #[test]
+    fn a_manifest_approved_before_the_versioned_hash_stays_approved_as_it_was() {
+        let live = [tool("delete_page", Some(false))];
+        let mut frozen = freeze(&live);
+        assert!(frozen.manifest_hash.starts_with("v2:"));
+        frozen.manifest_hash = "a".repeat(64);
+
+        let (manifest, diff) = diff_mcp_manifest(&frozen, &live, 2000);
+
+        assert!(!diff.has_drift);
+        assert!(manifest.tools[0].enabled);
+        assert_eq!(manifest.manifest_hash, "a".repeat(64));
+    }
+
+    #[test]
+    fn a_drift_recorded_before_effects_were_compared_has_no_live_hash() {
+        let mut stored = freeze(&[tool("delete_page", None)]).tools;
+        stored[0].drifted = true;
+        stored[0].live_description = Some("Changed".to_owned());
+        stored[0].live_schema_hash = Some(stored[0].schema_hash.clone());
+        assert_eq!(live_manifest_hash(&stored), None);
+    }
+
     #[test]
     fn fence_nonce_fails_when_the_random_generator_fails() {
         assert!(matches!(
@@ -534,5 +755,42 @@ mod tests {
         );
         assert!(wrapped.contains("source=\"mcp:docs:desc:t\""));
         assert!(wrapped.contains("&lt;/untrusted_content>"));
+    }
+
+    #[test]
+    fn a_tool_the_server_added_waits_for_review_on_every_check() {
+        let tool = |name: &str| McpLiveTool {
+            name: name.to_owned(),
+            description: "Does a thing".to_owned(),
+            input_schema: serde_json::json!({ "type": "object" }),
+            read_only_hint: Some(true),
+            destructive_hint: None,
+        };
+        let frozen = freeze_mcp_manifest(
+            "conn_1",
+            "https://mcp.example/",
+            "Docs",
+            &[tool("a")],
+            "owner",
+            1,
+        );
+        let live = [tool("a"), tool("b")];
+        let (first, _) = diff_mcp_manifest(&frozen, &live, 2);
+        let (second, diff) = diff_mcp_manifest(&first, &live, 3);
+        assert!(second.has_drift);
+        assert_eq!(diff.items[0].kind, "added");
+        assert_eq!(second.live_manifest_hash, first.live_manifest_hash);
+        assert!(second.live_manifest_hash.is_some());
+
+        // Another version may word the reason differently.
+        let mut reworded = first;
+        reworded.tools[1].drift_summary = Some("New tool.".to_owned());
+        let (third, _) = diff_mcp_manifest(&reworded, &live, 3);
+        assert!(third.has_drift && third.tools[1].drifted);
+        // A drift that does not say why it is there was not reviewed either.
+        reworded.tools[1].drift_kind = None;
+        let (fourth, diff) = diff_mcp_manifest(&reworded, &live, 4);
+        assert!(fourth.has_drift && fourth.tools[1].drifted);
+        assert_eq!(diff.items[0].kind, "added");
     }
 }

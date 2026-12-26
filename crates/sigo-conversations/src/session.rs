@@ -21,14 +21,16 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Setting, Settings, TerminalFacts, adapter,
 };
 use crate::constants::may_be_typed;
-use crate::fold::{Folded, Seed};
+use crate::fold::{Folded, Seed, with_images};
 use crate::keys::{Miss, Seat, still_there};
 use crate::limits::{Reading, to_chat};
+use crate::lists::Lists;
 use crate::look::{Hint, Look, look, same_words};
 use crate::model::PermissionEntry;
 use crate::paint::Screen;
 use crate::phase::{self, Phase};
 use crate::ports::{InputFailure, TerminalPort};
+use crate::query::Queries;
 use crate::reader::{Before, Reader};
 use crate::updates::Snapshot;
 use crate::words::now_ms;
@@ -52,6 +54,8 @@ const SETTINGS: &[(&str, &str)] = &[("model", "Model"), ("effort", "Effort")];
 pub(crate) struct Host {
     pub port: Arc<dyn TerminalPort>,
     pub paths: AdapterPaths,
+    pub queries: Queries,
+    pub lists: Lists,
 }
 
 /// Work that takes too long to wait for. It runs beside the reader and comes back as [`Late`].
@@ -145,7 +149,8 @@ impl Files {
             .asked
             .as_ref()
             .filter(|asked| Some(asked.id.as_str()) != done_with);
-        let phase = phase::phase(terminal, &look, asked, folded.open_turn);
+        let report = self.reader.report(terminal);
+        let phase = phase::phase(terminal, &look, asked, folded.open_turn, report.as_ref());
         if live && matches!(phase, Phase::Idle { .. }) {
             folded = self.fold(false);
         }
@@ -175,7 +180,7 @@ impl Files {
         Seen {
             look,
             phase,
-            report: self.reader.report(terminal),
+            report,
             folded,
             conversation,
             epoch: self.reader.epoch(),
@@ -672,10 +677,14 @@ impl Session {
         }
         let folded = &seen.folded;
         match &seen.phase {
-            Phase::Idle { .. } if seen.conversation.is_empty() && folded.rows.is_empty() => {
-                StatusPhase::NotStarted(ChatNotStarted {})
+            Phase::Idle { example, .. }
+                if seen.conversation.is_empty() && folded.rows.is_empty() =>
+            {
+                StatusPhase::NotStarted(ChatNotStarted {
+                    example: example.clone(),
+                })
             }
-            Phase::Idle { suggestion } => StatusPhase::Idle(ChatIdle {
+            Phase::Idle { suggestion, .. } => StatusPhase::Idle(ChatIdle {
                 suggestion: suggestion.clone(),
             }),
             _ => StatusPhase::Working(ChatWorking {
@@ -743,6 +752,10 @@ impl Session {
             .filter_map(|left| u64::try_from(left).ok().filter(|left| *left > 0))
             .min()
             .map(|left| Duration::from_millis(left) + LOOK_AGAIN)
+    }
+
+    pub(crate) fn facts(&self) -> &TerminalFacts {
+        &self.facts
     }
 
     pub(crate) fn watched(&self) -> &[PathBuf] {
@@ -924,19 +937,11 @@ impl Session {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
         let seat = seat(&host, &terminal, adapter);
-        let mut message = images
-            .iter()
-            .map(String::as_str)
-            .chain((!text.is_empty()).then_some(text))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let message = with_images(text, images);
         if message.trim().is_empty() || !may_be_typed(&message) {
             return Err(unknown_text());
         }
-        // A backslash before Enter makes a new line.
-        if message.ends_with('\\') {
-            message.push(' ');
-        }
+        let message = adapter.keys.ready_to_send(message);
         let shown = seat
             .until(DRAWN_WITHIN, |_, look| {
                 (!matches!(look, Look::Unknown { .. })).then(|| look.clone())

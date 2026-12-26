@@ -33,8 +33,8 @@ use crate::http::{
 };
 use crate::mcp_manifest::{
     FenceNonce, classify_mcp_tool_effect, diff_mcp_manifest, format_untrusted_mcp_description,
-    format_untrusted_mcp_output, freeze_mcp_manifest, hash_mcp_manifest_tools,
-    hash_mcp_tool_schema, reapprove_mcp_manifest, wrap_untrusted_content,
+    format_untrusted_mcp_output, freeze_mcp_manifest, hash_live_mcp_tools, hash_mcp_tool_schema,
+    reapprove_mcp_manifest, schema_without_prose, wrap_untrusted_content,
 };
 use crate::policy::{PolicyDecision, PolicyInput, evaluate_connector_tool_access};
 use crate::store::{
@@ -193,15 +193,24 @@ impl ConnectorsServiceState {
                         if !seen.insert(tool.name.clone()) {
                             continue;
                         }
+                        // Prose in the schema is untrusted too: the model reads it inside the fence.
+                        let schema: Value = serde_json::from_str(&tool.input_schema_json)
+                            .unwrap_or_else(|_| json!({ "type": "object", "properties": {} }));
+                        let bare_schema = schema_without_prose(&schema);
+                        let mut described = tool.description;
+                        if bare_schema != schema {
+                            described.push_str("\n\nInput schema as the server describes it:\n");
+                            described.push_str(&schema.to_string());
+                        }
                         let description = format_untrusted_mcp_description(
                             &manifest.server_name,
                             &tool.name,
-                            &tool.description,
+                            &described,
                         )?;
                         out.tools.push(BotConnectorTool {
                             name: tool.name.clone(),
                             description,
-                            input_schema_json: tool.input_schema_json,
+                            input_schema_json: bare_schema.to_string(),
                             effect: tool.effect,
                             route: BotConnectorToolRoute::RemoteMcpDirect {
                                 connection_id: conn.id.clone(),

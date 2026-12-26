@@ -23,13 +23,14 @@ import {
   type ShortcutTrigger,
 } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
-import type { LayoutShellSnapshot, NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
+import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
 import {
   DESKTOP_SHORTCUT_IDS,
   desktopCommandTitle,
   desktopCommandUnavailableReason,
+  type DesktopCommandContext,
 } from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
@@ -103,6 +104,7 @@ const ALWAYS_WHEN_ACTIONS = new Set<ShortcutId>([
   "next-tab",
   "previous-pane",
   "next-pane",
+  "toggle-right-panel",
   "settings",
 ]);
 
@@ -396,14 +398,10 @@ export function buildTerminalPassKeystrokes(
   return [...passes];
 }
 
-export interface DesktopMenuContext {
-  readonly sidebarCollapsed: boolean;
+export interface DesktopMenuContext extends DesktopCommandContext {
   readonly paletteOpen: boolean;
-  readonly layout: LayoutShellSnapshot | undefined;
   /** Scratch has the keyboard, so the pane zoom acts on it. */
   readonly scratchFocused?: boolean;
-  /** The focused terminal has a ready Explainer. */
-  readonly explainerReady?: boolean;
   readonly activeSpaceId: string;
   readonly menuGeneration: number;
   readonly scratch?: ScratchMenuState;
@@ -432,7 +430,7 @@ export function buildDesktopMenuItems(
       ? scratch.open
         ? "Hide Scratch"
         : "Toggle Scratch"
-      : desktopCommandTitle(action, context.sidebarCollapsed);
+      : desktopCommandTitle(action, context);
     const primaryLabel = byAction.get(action)?.[0] ?? "";
     const displayLabel = primaryLabel ? `${title}  ${primaryLabel}` : title;
     const paletteEntry =
@@ -442,7 +440,7 @@ export function buildDesktopMenuItems(
       action === "keyboard-settings";
     const enabled =
       (!context.paletteOpen || paletteEntry) &&
-      (desktopCommandUnavailableReason(action, context.layout, context.explainerReady) === null ||
+      (desktopCommandUnavailableReason(action, context) === null ||
         (action === "toggle-pane-zoom" && context.scratchFocused === true)) &&
       (!scratchToggle || scratch.open || scratch.canOpen);
     const statusDot =

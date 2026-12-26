@@ -1,5 +1,8 @@
+import { AGENT_COMMAND_KIND, AGENT_COMMAND_SOURCE } from "@sigo/commands/agent";
+
 import {
   type ChatAgent,
+  type ChatCommand,
   type ChatDetail,
   type ChatFileChange,
   type ChatLine,
@@ -91,6 +94,22 @@ export const detail = (extra: Partial<ChatDetail>): ChatDetail => ({
   ...extra,
 });
 
+/** One of the agent's own commands. */
+export const command = (
+  name: string,
+  description: string,
+  hint = "",
+  extra: Partial<ChatCommand> = {},
+): ChatCommand => ({
+  name,
+  description,
+  hint,
+  aliases: [],
+  kind: AGENT_COMMAND_KIND.command,
+  source: AGENT_COMMAND_SOURCE.builtin,
+  ...extra,
+});
+
 export const item = (id: string, text: string, state = 0, since = 0): ChatWorkItem => ({
   id,
   text,
@@ -162,7 +181,7 @@ export const PHASE = {
   }),
   asking: (asked: ChatRequest): ChatPhase => ({ case: "asking", value: { request: asked } }),
   panel: (shown: ChatPanel): ChatPhase => ({ case: "panel", value: shown }),
-  notStarted: { case: "notStarted", value: {} } as ChatPhase,
+  notStarted: { case: "notStarted", value: { example: 'Try "fix lint errors"' } } as ChatPhase,
   unavailable: (text: string, shown: ChatPanel | null = null): ChatPhase => ({
     case: "unavailable",
     value: { text, panel: shown },

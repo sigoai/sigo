@@ -5,6 +5,7 @@ import {
   botReadSnapshotUploadSchema,
   MAX_READ_SNAPSHOT_BYTES,
   sha256Hex,
+  SNAPSHOT_READ_TOKEN_HEADER,
   type BotPresenceSnapshotResponse,
   type BotReadArchivePageResponse,
   type BotReadSnapshotResponse,
@@ -14,6 +15,7 @@ import {
   getBotPresenceSnapshot,
   getBotReadSnapshotMeta,
   getCloudUsage,
+  mayReadSnapshots,
   putBotPresenceSnapshot,
   putBotReadSnapshotMeta,
   readArchivePageR2Key,
@@ -28,6 +30,7 @@ import {
   MAX_PRESENCE_BODY,
   MAX_READ_SNAPSHOT_BODY,
   readBoundedText,
+  refuseUntrustedDevice,
   verifySignedEnvironment,
   type CloudApiDeps,
 } from "./cloud-api-support.ts";
@@ -38,7 +41,7 @@ import {
 /**
  * `PUT` / `GET /v1/environments/:id/bot-presence`:
  * - `PUT` (Host daemon, environment-signed): persists opaque environment-key-encrypted presence metadata.
- * - `GET` (Trusted device, Account Bearer): serves cached ciphertext annotated with live `queuedCount`
+ * - `GET` (Trusted device, Account Bearer and read token): serves cached ciphertext annotated with live `queuedCount`
  *   and cloud status WITHOUT waking `CloudEnvironmentDO`.
  */
 export async function handleBotPresenceSnapshot(
@@ -53,7 +56,7 @@ export async function handleBotPresenceSnapshot(
   if (request.method === "OPTIONS" && cors) {
     return cors.preflight(request, {
       methods: "GET, PUT",
-      headers: "Authorization, Content-Type",
+      headers: `Authorization, Content-Type, ${SNAPSHOT_READ_TOKEN_HEADER}`,
     });
   }
 
@@ -81,6 +84,7 @@ export async function handleBotPresenceSnapshot(
         keyId: parsed.data.keyId ?? null,
         ciphertext: parsed.data.ciphertext,
         updatedAt: parsed.data.updatedAt,
+        readTokenHash: parsed.data.readTokenHash ?? null,
       },
       activeLinkPredicate(deps.db, environmentId, link),
     );
@@ -110,11 +114,13 @@ export async function handleBotPresenceSnapshot(
     return jsonResponse({ error: "unknown_environment" }, 404, headers);
   }
   const ownsCloud = cloudEnv?.accountId === accountId;
+  const readToken = request.headers.get(SNAPSHOT_READ_TOKEN_HEADER);
   const body: BotPresenceSnapshotResponse = {
     environmentId: snapshot.environmentId,
     snapshotSeq: snapshot.snapshotSeq,
     keyId: snapshot.keyId,
-    ciphertext: snapshot.ciphertext,
+    // The counts belong to the Account. The sealed content is for Trusted devices only.
+    ciphertext: (await mayReadSnapshots(snapshot, readToken)) ? snapshot.ciphertext : "",
     updatedAt: snapshot.updatedAt,
     queuedCount,
     cloudState: ownsCloud ? cloudEnv.state : null,
@@ -126,7 +132,7 @@ export async function handleBotPresenceSnapshot(
 /**
  * `PUT` / `GET /v1/environments/:id/bots/:botId/read-snapshot`:
  * - `PUT` (Host daemon, environment-signed): stores opaque ciphertext blob in R2 and metadata in D1.
- * - `GET` (Trusted device, Account Bearer): fetches encrypted blob directly from R2 WITHOUT waking
+ * - `GET` (Trusted device, Account Bearer and read token): fetches encrypted blob directly from R2 WITHOUT waking
  *   a Hibernated or quota-locked `CloudEnvironmentDO`.
  */
 export async function handleBotReadSnapshot(
@@ -142,7 +148,7 @@ export async function handleBotReadSnapshot(
   if (request.method === "OPTIONS" && cors) {
     return cors.preflight(request, {
       methods: "GET, PUT",
-      headers: "Authorization, Content-Type",
+      headers: `Authorization, Content-Type, ${SNAPSHOT_READ_TOKEN_HEADER}`,
     });
   }
 
@@ -212,6 +218,9 @@ export async function handleBotReadSnapshot(
     return jsonResponse({ error: "unknown_environment" }, 404, headers);
   }
 
+  const refused = await refuseUntrustedDevice(request, deps.db, accountId, environmentId, headers);
+  if (refused) return refused;
+
   // Zero-wake: reads strictly from D1 metadata + R2 blob without calling CloudEnvironmentDO.
   const meta = await getBotReadSnapshotMeta(deps.db, accountId, environmentId, botId);
   if (!meta) return jsonResponse({ error: "snapshot_not_found" }, 404, headers);
@@ -238,7 +247,7 @@ export async function handleBotReadSnapshot(
  * `PUT` / `GET /v1/environments/:id/bots/:botId/read-snapshot/pages/:pageId`:
  * Generational R2 cold-archive pages for older Bot conversation history.
  * - `PUT` (Host daemon, environment-signed): stores opaque ciphertext page in R2.
- * - `GET` (Trusted device, Account Bearer): fetches encrypted page directly from R2 with ZERO wake.
+ * - `GET` (Trusted device, Account Bearer and read token): fetches encrypted page directly from R2 with ZERO wake.
  */
 export async function handleBotReadArchivePage(
   request: Request,
@@ -254,7 +263,7 @@ export async function handleBotReadArchivePage(
   if (request.method === "OPTIONS" && cors) {
     return cors.preflight(request, {
       methods: "GET, PUT",
-      headers: "Authorization, Content-Type",
+      headers: `Authorization, Content-Type, ${SNAPSHOT_READ_TOKEN_HEADER}`,
     });
   }
 
@@ -304,6 +313,9 @@ export async function handleBotReadArchivePage(
   if (!link || link.accountId !== accountId) {
     return jsonResponse({ error: "unknown_environment" }, 404, headers);
   }
+
+  const refused = await refuseUntrustedDevice(request, deps.db, accountId, environmentId, headers);
+  if (refused) return refused;
 
   const object = await deps.storage.get(
     readArchivePageR2Key(accountId, environmentId, botId, pageId),

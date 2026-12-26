@@ -48,7 +48,7 @@ export interface PhysicalKey {
 
 /** A record to send upstream. `epoch`, `seq` and `takeId` come only from the machine. */
 export type TerminalAction =
-| { readonly kind: "mount"; readonly visible: boolean }
+| { readonly kind: "mount"; readonly cols: number; readonly rows: number; readonly visible: boolean }
 | { readonly kind: "visibility"; readonly visible: boolean }
 | { readonly kind: "take"; readonly takeId: number; readonly cols: number; readonly rows: number; readonly resume: boolean }
 | { readonly kind: "resize"; readonly epoch: number; readonly seq: number; readonly cols: number; readonly rows: number }
@@ -393,10 +393,10 @@ export class TerminalMachine {
      */
     leave(): TerminalAction[];
     /**
-     * The user opened the pane. With `autoTake` it takes control once mounted and measured;
-     * without it the pane stays Observing. Report the size with `resized`, before or after.
+     * The pane was opened and measured: its grid, and the cell size in device pixels (0 when
+     * unknown). With `autoTake` it takes control once mounted; without it the pane stays Observing.
      */
-    mount(visible: boolean, autoTake: boolean): TerminalAction[];
+    mount(cols: number, rows: number, cellWidth: number, cellHeight: number, visible: boolean, autoTake: boolean): TerminalAction[];
     /**
      * The Host daemon confirmed the mount.
      */

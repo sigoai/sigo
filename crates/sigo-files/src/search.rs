@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
 use sigo_protocol::files::v1::{
     FilesEntryKind, FilesRootKind, FilesSearchEntry, FilesSearchMatchSpan, FilesWatchEventKind,
     SearchResponse,
@@ -24,7 +25,6 @@ use tokio::sync::{Notify, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::error::FilesError;
-use crate::git_run::{GitRunOutcome, run_readonly_git_full};
 use crate::local_source::ResolvedLocalRoot;
 use crate::paths::{is_inside_root, validate_relative_path};
 use crate::watch::{LocalFilesWatcher, WatchNotification};

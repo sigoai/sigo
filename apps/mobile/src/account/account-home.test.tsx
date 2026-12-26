@@ -37,6 +37,7 @@ vi.mock("./service-switch.tsx", () => ({
 vi.mock("./account-client.ts", () => ({}));
 
 import { AccountHome } from "./account-home.tsx";
+import { selectSpacesFilter, spacesFilterStore } from "./spaces-filter.ts";
 
 function render(split: boolean) {
   const props = {
@@ -64,12 +65,18 @@ it("expands the collapsed Spaces section on iPad when a computer is opened there
   const ipad = render(true);
   act(() => ipad.tabs()?.showInSpaces({ id: "mac", name: "MacBook" }));
   expect(ipad.props.onSpacesOpen).toHaveBeenCalledWith(true);
+  expect(spacesFilterStore.getState()).toEqual({ kind: "all" });
   act(() => ipad.root.unmount());
 
   const phone = render(false);
   act(() => phone.tabs()?.showInSpaces({ id: "mac", name: "MacBook" }));
   expect(phone.props.onTab).toHaveBeenCalledWith("spaces");
+  expect(phone.tabs()?.currentEnvironmentId).toBe("mac");
+  act(() => selectSpacesFilter({ kind: "computer", id: "vps" }));
+  expect(phone.tabs()?.currentEnvironmentId).toBe("vps");
+  act(() => selectSpacesFilter({ kind: "computer", id: "mac" }));
   expect(phone.props.onSpacesOpen).not.toHaveBeenCalled();
+  expect(spacesFilterStore.getState()).toEqual({ kind: "computer", id: "mac" });
   act(() => phone.root.unmount());
 });
 

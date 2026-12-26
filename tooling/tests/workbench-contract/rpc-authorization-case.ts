@@ -156,6 +156,7 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [environment.hello, PUBLIC],
   [environment.ping, PUBLIC],
   [environment.status, LOCAL_OWNER],
+  [environment.watchActivity, LOCAL_OWNER],
   [environment.diagnostics, LOCAL_OWNER],
   [environment.prepareRestart, LOCAL_OWNER],
   [environment.mutateEnvironment, LOCAL_OWNER],
@@ -291,7 +292,10 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
     const declared = MIGRATED_SERVICES.flatMap((service): ProtoMethodSpec[] =>
       Object.values(service.method),
     );
-    expect(new Set(POLICIES.keys())).toEqual(new Set(declared));
+    // Compare paths: printing the difference of two descriptor sets runs out of memory.
+    expect([...POLICIES.keys()].map(({ path }) => path).sort()).toEqual(
+      declared.map(({ path }) => path).sort(),
+    );
     // All 5 external AuthPolicy levels must be exercised, plus AUTH_POLICY_INTERNAL_RUNTIME below.
     const coveredPolicies = new Set(POLICIES.values());
     for (const policy of [PUBLIC, LOCAL_OWNER, RELAY_DEVICE, TRUSTED_RELAY_DEVICE, WORKBENCH]) {

@@ -152,8 +152,22 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
 
     const liveRelay = relayChannel;
     const liveLocal = localChannel;
-    liveRelay.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
-    liveLocal.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
+    liveRelay.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      grid: { cols: 80, rows: 24 },
+    });
+    liveLocal.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      grid: { cols: 80, rows: 24 },
+    });
     await expect
       .poll(() => liveRelay.records.some((r) => r.kind === "mounted" && r.mountId === 1))
       .toBe(true);
@@ -247,6 +261,7 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
         mountId: 1,
         clientInstance,
         visible: true,
+        grid: { cols: 80, rows: 24 },
         reference: { environmentId: target.environmentId, coreId, terminalId: "t7" },
       },
       { kind: "take", mountId: 1, rows: 24, cols: 80, takeId: 1 },
@@ -262,6 +277,7 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
       mountId: 1,
       clientInstance,
       visible: true,
+      grid: { cols: 80, rows: 24 },
       reference,
       resume: {},
     });
@@ -291,6 +307,9 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
     await expect.poll(async () => (await core.probe()).keys).toBe("730d");
     const restored = runSigoCapture(env, ["device", "restore", id, "--json"]);
     expect(restored.code, restored.output).toBe(0);
+    // The revocation turned New-device approval on (SIGO-1265). This test is about cursors, so turn it off again.
+    const relaxed = runSigoCapture(env, ["device", "approval", "off", "--yes", "--json"]);
+    expect(relaxed.code, relaxed.output).toBe(0);
     const reenrolled = await linked.trust(device);
     const replacement = (await openDeviceRecords(target, device, reenrolled)).channel;
     if (!replacement) throw new Error("Missing terminal stream after device re-enrollment.");
@@ -299,6 +318,7 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
       mountId: 1,
       clientInstance,
       visible: true,
+      grid: { cols: 80, rows: 24 },
       reference,
       resume: { cursor },
     });
@@ -352,6 +372,7 @@ test("full Host daemon restart preserves the trusted Relay terminal and original
       mountId: 1,
       clientInstance,
       visible: true,
+      grid: { cols: 80, rows: 24 },
       reference,
       resume: {},
     });
@@ -389,6 +410,7 @@ test("full Host daemon restart preserves the trusted Relay terminal and original
       mountId: 1,
       clientInstance,
       visible: true,
+      grid: { cols: 80, rows: 24 },
       reference,
       resume: { cursor },
     });

@@ -9,12 +9,6 @@ import {
   type ProviderEndpointRegion,
 } from "./provider-registry.ts";
 
-/** Migration namespace for the `@sigo/model-access` bounded context (ADR-0031). */
-export const MODEL_ACCESS_NAMESPACE = "model-access" as const;
-
-/** Required SQLite table/index/trigger prefix for `@sigo/model-access` in `bots.sqlite`. */
-export const MODEL_ACCESS_TABLE_PREFIX = "model_" as const;
-
 /**
  * Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. A Sigo
  * hosted mode returns with the Free model (ADR-0057), not before.

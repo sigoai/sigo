@@ -12,9 +12,10 @@ use crate::store::{query_bot_by_id, query_items_by_bot};
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
     DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnMessageState, TurnState, TurnStatus,
+    TurnError, TurnEvent, TurnMessageState, TurnState, TurnStatus, step,
 };
 use rusqlite::{Connection, OptionalExtension, params};
+use sigo_types::time::UnixMs;
 
 fn json_string<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|err| StoreError::Io(std::io::Error::other(err)))
@@ -643,6 +644,35 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             }
             let _ = now;
         }
+        TurnEffect::StartCleanContext { record } => {
+            // Unlike a compaction checkpoint, this one overwrites the taint latch.
+            conn.execute(
+                "INSERT INTO bot_compaction_mirror (
+                    bot_id, compaction_epoch, summary, constraints_json,
+                    compacted_through_seq, tainted, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (bot_id) DO UPDATE SET
+                    compaction_epoch = excluded.compaction_epoch,
+                    summary = excluded.summary,
+                    constraints_json = excluded.constraints_json,
+                    compacted_through_seq = excluded.compacted_through_seq,
+                    tainted = excluded.tainted,
+                    updated_at = excluded.updated_at",
+                params![
+                    record.bot_id,
+                    record.compaction_epoch,
+                    record.summary,
+                    json_string(&record.constraints)?,
+                    record.compacted_through_seq,
+                    i32::from(record.tainted),
+                    record.updated_at,
+                ],
+            )?;
+            conn.execute(
+                "DELETE FROM bot_cli_cursors WHERE bot_id = ?1",
+                params![record.bot_id],
+            )?;
+        }
         TurnEffect::SettleTurnDone {
             turn,
             items,
@@ -740,6 +770,32 @@ impl TurnStore {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read(move |conn| load_bot_state_conn(conn, &bot_id, ""))
+    }
+
+    /// Runs [`TurnEvent::StartCleanContext`] in one transaction, so no turn can start between the
+    /// check and the new checkpoint. Returns `None` for an unknown Bot.
+    pub fn start_clean_context(
+        &self,
+        bot_id: &str,
+        now_ms: i64,
+    ) -> Result<Option<Result<CompactionMirrorState, TurnError>>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        self.sqlite.write(move |conn| {
+            let tx = conn.transaction()?;
+            let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
+                return Ok(None);
+            };
+            let effects = match step(state, TurnEvent::StartCleanContext, UnixMs(now_ms)) {
+                Ok((_, effects)) => effects,
+                Err(err) => return Ok(Some(Err(err))),
+            };
+            for effect in &effects {
+                apply_effect_tx(&tx, effect)?;
+            }
+            let checkpoint = load_mirror(&tx, &bot_id)?;
+            tx.commit()?;
+            Ok(checkpoint.map(Ok))
+        })
     }
 
     /// Applies one [`TurnEffect`] atomically to `bots.sqlite`.

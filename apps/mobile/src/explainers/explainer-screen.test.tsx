@@ -36,7 +36,7 @@ vi.mock("../ui/index.ts", () => ({
   LoadingPanel: "LoadingPanel",
   Segmented: "Segmented",
 }));
-vi.mock("../inbox/inbox-screen.tsx", () => ({ useNow: () => 1 }));
+vi.mock("../inbox/use-now.ts", () => ({ useNow: () => 1 }));
 vi.mock("../page-header/page-header-slot.tsx", () => ({ PageHeaderDeclaration: "PageHeader" }));
 vi.mock("./explainer-data.ts", () => ({ useExplainerBody: () => body }));
 vi.mock("./explainer-interactions.tsx", () => ({ MobileExplainerInteractions: "Interactions" }));

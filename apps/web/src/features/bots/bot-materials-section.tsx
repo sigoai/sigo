@@ -1,17 +1,23 @@
 import type { BotDocument, BotDocumentKind } from "@sigo/bots/contract";
-import { Book, ChevronRight, FileText } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 
-import { cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS, toast } from "../../ui/index.ts";
+import { toast } from "../../ui/index.ts";
+import { useUnsavedBotDocuments } from "./bot-document-drafts.ts";
 import { botDocumentTitle } from "./bot-document-view.tsx";
-import { BOT_HOME_FILE_TAG_CLASS, BOT_HOME_GROUP_ROW_CLASS, formatAgo } from "./bot-home-card.tsx";
+import { BotHomeUnsavedMarker } from "./bot-home-card.tsx";
 import {
   formatBotMaterialImportRejection,
   formatBotMaterialImportSuccess,
   prepareBotMaterialImports,
   type BotMaterialFileInput,
 } from "./bot-materials-import.ts";
-import { BOT_SETTINGS_TEXT_ACTION_CLASS, BotSettingsSection } from "./bot-settings-section.tsx";
+import {
+  BOT_SETTINGS_ROW_BUTTON_CLASS,
+  BOT_SETTINGS_TEXT_ACTION_CLASS,
+  BotSettingsRowText,
+  BotSettingsSection,
+} from "./bot-settings-section.tsx";
 
 export interface SaveBotDocumentOptions {
   readonly silent?: boolean | undefined;
@@ -53,40 +59,44 @@ async function runMaterialFileImport(
   }
 }
 
-function formatDocumentMeta(
-  doc: BotDocument,
-  botName: string,
-  memoryNoteCount: number,
-  now: number,
-): string {
-  const changed = `${doc.updatedBy === "user" ? "You edited" : `${botName} updated`} ${formatAgo(doc.updatedAt, now)}`;
-  if (doc.kind === "soul") return changed;
-  const notes = memoryNoteCount === 1 ? "1 note" : `${memoryNoteCount} notes`;
-  return `${notes} · ${changed}`;
+const DOCUMENT_ORDER: readonly BotDocumentKind[] = ["soul", "memory"];
+
+function documentSummary(doc: BotDocument, botName: string, memoryNoteCount: number): string {
+  if (doc.kind === "soul") {
+    return doc.content.trim() === ""
+      ? "Nothing yet. Write what it must and must not do."
+      : "What it must and must not do";
+  }
+  if (memoryNoteCount === 0) return `${botName} writes down here what it learns`;
+  return memoryNoteCount === 1
+    ? "1 thing it has learned"
+    : `${memoryNoteCount} things it has learned`;
 }
 
 /**
- * Rules and memory section of Bot home's Materials tab (decision 0142): "Rules" (`SOUL.md`) and
- * "Memory" (`MEMORY.md`) rows that open the document view, and "Import", which saves local
- * `SOUL.md` / `MEMORY.md` files over the matching document.
+ * What the Bot knows (DeskBotMaterials `view=list`): Rules (`SOUL.md`) and Memory (`MEMORY.md`), which
+ * open as pages, and Import, which saves local files over them.
  */
 export function BotMaterialsSection({
+  environmentId,
+  botId,
   botName,
   memoryNoteCount,
   documents,
-  now,
   savingDocument,
   onOpenDocument,
   onSaveDocument,
 }: {
+  readonly environmentId: string;
+  readonly botId: string;
   readonly botName: string;
   readonly memoryNoteCount: number;
   readonly documents: readonly BotDocument[];
-  readonly now: number;
   readonly savingDocument: boolean;
-  readonly onOpenDocument: (doc: BotDocument) => void;
+  readonly onOpenDocument: (doc: BotDocumentKind) => void;
   readonly onSaveDocument: SaveBotDocumentFn;
 }) {
+  const unsaved = useUnsavedBotDocuments({ environmentId, botId }, documents);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const busy = savingDocument || importing;
@@ -106,8 +116,8 @@ export function BotMaterialsSection({
 
   return (
     <BotSettingsSection
-      label="Rules and memory"
-      description={`${botName} reads both before every task.`}
+      label={`What ${botName} knows`}
+      data-slot="bot-materials-knowledge"
       action={
         <>
           <button
@@ -118,7 +128,7 @@ export function BotMaterialsSection({
             onClick={() => fileInputRef.current?.click()}
             className={BOT_SETTINGS_TEXT_ACTION_CLASS}
           >
-            {importing ? "Importing…" : "Import"}
+            {importing ? "Importing…" : "Import…"}
           </button>
           <input
             ref={fileInputRef}
@@ -134,40 +144,24 @@ export function BotMaterialsSection({
         </>
       }
     >
-      <div className={INSET_GROUP_CLASS}>
-        {documents.map((doc, index) => (
-          <button
-            key={doc.kind}
-            type="button"
-            data-slot="bot-material-row"
-            data-doc-kind={doc.kind}
-            onClick={() => onOpenDocument(doc)}
-            className={cn(
-              BOT_HOME_GROUP_ROW_CLASS,
-              "cursor-pointer border-0 bg-transparent",
-              index > 0 && INSET_GROUP_DIVIDER_CLASS,
-            )}
-          >
-            <span className="grid w-4 flex-none place-items-center text-fg-subtle">
-              {doc.kind === "soul" ? (
-                <FileText aria-hidden="true" className="size-3.75" />
-              ) : (
-                <Book aria-hidden="true" className="size-3.75" />
-              )}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-body text-fg">
-                {botDocumentTitle(doc)}{" "}
-                <span className={cn(BOT_HOME_FILE_TAG_CLASS, "ml-0.5")}>{doc.fileName}</span>
-              </span>
-              <span className="truncate text-label text-fg-muted">
-                {formatDocumentMeta(doc, botName, memoryNoteCount, now)}
-              </span>
-            </span>
-            <ChevronRight aria-hidden="true" className="size-2.5 flex-none text-fg-subtle" />
-          </button>
-        ))}
-      </div>
+      {DOCUMENT_ORDER.flatMap((kind) => documents.filter((doc) => doc.kind === kind)).map((doc) => (
+        <button
+          key={doc.kind}
+          type="button"
+          data-slot="bot-material-row"
+          data-doc-kind={doc.kind}
+          title={doc.fileName}
+          onClick={() => onOpenDocument(doc.kind)}
+          className={BOT_SETTINGS_ROW_BUTTON_CLASS}
+        >
+          <BotSettingsRowText
+            title={botDocumentTitle(doc)}
+            sub={documentSummary(doc, botName, memoryNoteCount)}
+          />
+          {unsaved.includes(doc.kind) && <BotHomeUnsavedMarker />}
+          <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
+        </button>
+      ))}
     </BotSettingsSection>
   );
 }

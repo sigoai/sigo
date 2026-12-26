@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 rusqlite.workspace = true
 serde_json.workspace = true
+sigo-access.workspace = true
 sigo-bots.workspace = true
 sigo-channel.workspace = true
 sigo-connectors.workspace = true

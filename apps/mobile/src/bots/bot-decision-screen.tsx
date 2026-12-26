@@ -70,7 +70,7 @@ export function BotDecisionScreen({
   readonly onClose: () => void;
   readonly onAnswer: (
     answer: BotDecisionAnswer,
-  ) => Promise<{ ok: boolean; reason?: string; answeredBy?: string }>;
+  ) => Promise<{ ok: boolean; reason?: string; detail?: string | undefined; answeredBy?: string }>;
   readonly onReply?: ((text: string) => Promise<void>) | undefined;
   readonly onOpenTerminal?: ((ref: TerminalReference) => void) | undefined;
   readonly onOpenPreview?: (
@@ -137,7 +137,7 @@ export function BotDecisionScreen({
       } else if (result.reason === "expired") {
         warn("This request has expired.");
       } else {
-        warn("Could not submit decision. Please try again.");
+        warn(result.detail ?? "Could not submit decision. Please try again.");
       }
     } catch {
       warn(DECISION_NOT_SENT);

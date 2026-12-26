@@ -26,6 +26,7 @@ export {
   RELAY_WEBHOOK_DRAIN,
   SEALED_WEBHOOK_NAMESPACE,
   SEALED_WEBHOOK_TABLE_PREFIX,
+  SNAPSHOT_READ_TOKEN_HEADER,
   cloudEnvironmentStateSchema,
   cloudPlanTierSchema,
   type CloudEnvironmentState,
@@ -103,6 +104,7 @@ export {
   generateSnapshotKey,
   SNAPSHOT_KEY_PATTERN,
   snapshotKeyMaterialSchema,
+  snapshotReadToken,
   type SnapshotKeyMaterial,
 } from "./domain/snapshot-crypto.ts";
 

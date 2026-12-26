@@ -4,6 +4,7 @@ import {
   MAX_READ_SNAPSHOT_BYTES,
   migrationStageUploadSchema,
   sha256Hex,
+  SNAPSHOT_READ_TOKEN_HEADER,
   type BotMigrationSnapshotResponse,
   type MigrationStageResponse,
 } from "@sigo/cloud-environments/contract";
@@ -15,6 +16,7 @@ import {
   jsonResponse,
   MAX_READ_SNAPSHOT_BODY,
   readBoundedText,
+  refuseUntrustedDevice,
   verifySignedEnvironment,
   type CloudApiDeps,
 } from "./cloud-api-support.ts";
@@ -113,7 +115,7 @@ export async function handleBotMigrationSnapshot(
   if (request.method === "OPTIONS" && cors) {
     return cors.preflight(request, {
       methods: "GET, PUT",
-      headers: "Authorization, Content-Type",
+      headers: `Authorization, Content-Type, ${SNAPSHOT_READ_TOKEN_HEADER}`,
     });
   }
 
@@ -164,6 +166,9 @@ export async function handleBotMigrationSnapshot(
   if (!link || link.accountId !== accountId) {
     return jsonResponse({ error: "unknown_environment" }, 404, headers);
   }
+
+  const refused = await refuseUntrustedDevice(request, deps.db, accountId, environmentId, headers);
+  if (refused) return refused;
 
   const object = await deps.storage.get(botMigrationSnapshotR2Key(accountId, environmentId, botId));
   if (!object) return jsonResponse({ error: "snapshot_not_found" }, 404, headers);

@@ -77,8 +77,6 @@ export {
   CONNECTOR_AUTH_MODES,
   CONNECTOR_EFFECT_CLASSES,
   CONNECTOR_KINDS,
-  CONNECTORS_NAMESPACE,
-  CONNECTORS_TABLE_PREFIX,
   FIRST_PARTY_CONNECTOR_IDS,
   type BotMigrationGrantRecord,
   type ConnectionGrant,
@@ -94,8 +92,10 @@ export {
   type ConnectServicesSettingDetails,
   type FirstPartyConnectorId,
   type McpFrozenManifest,
+  type McpDriftKind,
   type McpFrozenTool,
   type McpManifestDiff,
   type McpToolDriftItem,
   type McpToolDriftKind,
 } from "./contract/types.ts";
+export { revealHiddenCharacters } from "./contract/display-text.ts";

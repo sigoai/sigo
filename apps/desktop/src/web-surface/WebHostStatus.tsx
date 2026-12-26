@@ -1,7 +1,8 @@
 import { type Accessor, computed, Text, View } from "nsh";
 import type { WebHostPhase } from "sigo-native";
 
-import { Button } from "../ui/index.ts";
+import { CARD_GAP } from "../shell/narrow-window.ts";
+import { Button, CARD_CLASS } from "../ui/index.ts";
 
 type FailureKind = Extract<WebHostPhase, { kind: "failed" }>["reason"]["kind"];
 
@@ -33,21 +34,30 @@ const FAILURES: Readonly<
 export interface WebHostStatusProps {
   readonly phase: Accessor<WebHostPhase>;
   readonly title: Accessor<string>;
-  readonly headerInset: Accessor<number>;
+  /** Set for a full page, whose card is drawn here; a peek is in a native one already. */
+  readonly headerInset: Accessor<number | undefined>;
   readonly onRetry: () => void;
 }
 
 /** What the main stage shows while the Web surface host has no page (`DeskWebSurfaceHost.dc.html`). */
 export function WebHostStatus(props: WebHostStatusProps) {
+  const card = () => props.headerInset() !== undefined;
   return (
-    <View testID="web-host-status" class="absolute inset-0 z-10 flex-col bg-surface-ground">
+    <View class="absolute inset-0 z-10 bg-surface-ground">
       <View
-        class="h-[52px] shrink-0 justify-center px-3"
-        style={{ paddingLeft: Math.max(12, props.headerInset()) }}
+        testID="web-host-status"
+        class={`flex-1 flex-col bg-surface-pane ${card() ? CARD_CLASS : ""}`}
+        style={{ margin: card() ? CARD_GAP : 0 }}
       >
-        <Text class="text-(--text-body) font-semibold text-fg">{props.title()}</Text>
+        <View
+          class="h-[44px] shrink-0 justify-center px-[18px]"
+          style={{ paddingLeft: Math.max(18, (props.headerInset() ?? 0) - CARD_GAP) }}
+          desktop={{ windowDrag: card() }}
+        >
+          <Text class="text-(--text-body) font-medium text-fg">{props.title()}</Text>
+        </View>
+        <WebHostProgress phase={props.phase} title={props.title} onRetry={props.onRetry} />
       </View>
-      <WebHostProgress phase={props.phase} title={props.title} onRetry={props.onRetry} />
     </View>
   );
 }
@@ -109,7 +119,7 @@ function Failure(props: { readonly kind: FailureKind; readonly onRetry: () => vo
     <View
       testID="web-host-failure"
       role="alert"
-      class="flex-1 flex-col items-center justify-center gap-2 px-6 pb-[52px]"
+      class="flex-1 flex-col items-center justify-center gap-2 px-6 pb-[44px]"
     >
       <Text class="text-(--text-body-lg) font-semibold text-fg">{copy().title}</Text>
       <Text class="max-w-[420px] text-center text-(--text-body) text-fg-muted">

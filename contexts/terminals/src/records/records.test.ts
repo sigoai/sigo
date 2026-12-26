@@ -52,15 +52,17 @@ test("round trips an empty upload and a landing path without adding a PTY write"
 });
 
 const clientInstance = "00112233445566778899aabbccddeeff";
+const grid = { cols: 108, rows: 36 };
 const upstream: UpstreamRecord[] = [
-  { kind: "mount", mountId: 1, clientInstance, visible: true, reference },
+  { kind: "mount", mountId: 1, clientInstance, visible: true, reference, grid },
   {
     kind: "mount",
     mountId: 4,
     clientInstance,
     visible: true,
     reference,
-    initialGrid: { cols: 108, rows: 36 },
+    grid,
+    resume: { cursor: { id: "s-1", offset: 7 } },
   },
   {
     kind: "mount",
@@ -68,8 +70,9 @@ const upstream: UpstreamRecord[] = [
     clientInstance,
     visible: false,
     reference: { ...reference, terminalId: "dev/t3" },
+    grid,
   },
-  { kind: "mount", mountId: 3, clientInstance, visible: true, reference, screenOnly: true },
+  { kind: "mount", mountId: 3, clientInstance, visible: true, reference, grid, screenOnly: true },
   { kind: "unmount", mountId: 1 },
   { kind: "visibility", mountId: 7, visible: false },
   { kind: "take", mountId: 1, takeId: 9, cols: 120, rows: 40 },
@@ -163,7 +166,7 @@ describe("往返编解码", () => {
   });
 
   test("线上字节与格式定义一致", () => {
-    // Length 0x29 = type 1 + mountId 4 + clientInstance 16 + flags 1 + three str16 fields (2+5, 2+6, 2+2), hand-written field by field.
+    // Length 0x2d = type 1 + mountId 4 + clientInstance 16 + flags 1 + three str16 fields (2+5, 2+6, 2+2) + grid 4, hand-written field by field.
     expect(
       hex(
         encodeTerminalRecord({
@@ -172,11 +175,12 @@ describe("往返编解码", () => {
           clientInstance,
           visible: true,
           reference,
+          grid,
         }),
       ),
     ).toBe(
       wire(
-        "29000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437",
+        "2d000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437 6c00 2400",
       ),
     );
     // SIGO-294: flags bit1 = screen-only (mobile).
@@ -188,12 +192,13 @@ describe("往返编解码", () => {
           clientInstance,
           visible: false,
           reference,
+          grid,
           screenOnly: true,
         }),
       ),
     ).toBe(
       wire(
-        "29000000 01 01000000 00112233445566778899aabbccddeeff 02 0500656e762d31 0600636f72652d31 02007437",
+        "2d000000 01 01000000 00112233445566778899aabbccddeeff 02 0500656e762d31 0600636f72652d31 02007437 6c00 2400",
       ),
     );
     // SIGO-300: input carries client sequence number (after epoch).
@@ -393,22 +398,6 @@ describe("非法输入一律失败，不跳过继续", () => {
     ).toBe("accepted");
   });
 
-  test("rejects a resume mount with an initial grid", () => {
-    expect(
-      failure(() =>
-        encodeTerminalRecord({
-          kind: "mount",
-          mountId: 1,
-          clientInstance,
-          visible: true,
-          reference,
-          resume: {},
-          initialGrid: { cols: 108, rows: 36 },
-        }),
-      ),
-    ).toBe("out_of_range");
-  });
-
   test("未知类型：没登记的类型码，以及另一方向的类型", () => {
     expect(failure(() => decodeTerminalRecords(bytes("01000000 7f"), "up"))).toBe("unknown_type");
     expect(failure(() => decodeTerminalRecords(bytes("01000000 00"), "down"))).toBe("unknown_type");
@@ -452,7 +441,7 @@ describe("非法输入一律失败，不跳过继续", () => {
     [
       "mount 的未定义标志位",
       "up",
-      "29000000 01 01000000 00112233445566778899aabbccddeeff 04 0500656e762d31 0600636f72652d31 02007437",
+      "2d000000 01 01000000 00112233445566778899aabbccddeeff 04 0500656e762d31 0600636f72652d31 02007437 6c00 2400",
     ],
     ["可见性不是 0/1", "up", "06000000 03 01000000 02"],
     ["结束原因越界", "down", "02000000 48 ff"],
@@ -465,7 +454,7 @@ describe("非法输入一律失败，不跳过继续", () => {
     [
       "字符串不是 UTF-8",
       "up",
-      "29000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762dff 0600636f72652d31 02007437",
+      "2d000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762dff 0600636f72652d31 02007437 6c00 2400",
     ],
     ["定长记录尾部多余字节", "up", "06000000 02 01000000 00"],
     ["空的输出", "down", "05000000 44 01000000"],

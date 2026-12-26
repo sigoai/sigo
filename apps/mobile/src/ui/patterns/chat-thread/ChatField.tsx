@@ -55,6 +55,8 @@ export interface ChatFieldProps {
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   /** Placeholder, also the input's accessibility label. */
   readonly placeholder: string;
+  /** Shown in place of the placeholder, which stays the label. */
+  readonly example?: string | undefined;
   readonly onSend: () => void;
   /** Ticked answers that leave with Send, which says how many (rule A19). */
   readonly ticked?: number | undefined;
@@ -79,6 +81,7 @@ export function ChatField({
   onSelectionChange,
   onFocusChange,
   placeholder,
+  example,
   onSend,
   ticked = 0,
   onStop,
@@ -123,7 +126,7 @@ export function ChatField({
             key={secret ? "secret" : "text"}
             testID="chat-field-input"
             accessibilityLabel={placeholder}
-            placeholder={placeholder}
+            placeholder={example || placeholder}
             placeholderTextColor={colors.fgMuted}
             {...textSelectionColors(colors, platform)}
             value={value}

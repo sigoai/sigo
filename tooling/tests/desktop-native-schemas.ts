@@ -269,11 +269,18 @@ export const updateHandoffSchema = z.object({
 
 export type UpdateHandoff = z.infer<typeof updateHandoffSchema>;
 
-export const webTabSchema = z.object({
+export const webRightPanelSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }),
+  z.object({ kind: z.literal("botHomeClosed") }),
+  z.object({ kind: z.literal("botHomeOpen") }),
+]);
+
+const webTabSchema = z.object({
   tabId: z.string(),
   route: z.string(),
   title: z.string(),
   active: z.boolean(),
+  rightPanel: webRightPanelSchema,
 });
 
 const webHostPhaseSchema = z.discriminatedUnion("kind", [
@@ -300,6 +307,7 @@ export const webSurfaceSnapshotSchema = z.object({
   peekRoute: z.string(),
   peekTitle: z.string(),
   dialog: z.boolean(),
+  rightPanel: webRightPanelSchema,
   behindRoute: z.string(),
   theme: z.string(),
   resolvedTheme: z.string(),

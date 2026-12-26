@@ -6,14 +6,16 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use herdr_client::types::{AgentStatusState, BlockedKind, Terminal, TerminalState};
-use sigo_protocol::chat::v1::{ChatChoice, ChatCommand};
+use sigo_protocol::chat::v1::ChatChoice;
 
+use crate::commands::Listed;
 use crate::keys::KeyFacts;
 use crate::limits::Reading;
 use crate::log::Source;
 use crate::look::ScreenFacts;
 use crate::model::PermissionEntry;
 use crate::paint::Screen;
+use crate::query::Queries;
 
 pub(crate) struct Adapter {
     /// `status.app` that the agent reports.
@@ -24,8 +26,11 @@ pub(crate) struct Adapter {
     pub keys: KeyFacts,
     /// The conversation of a terminal. It reads files and asks the system, so it blocks.
     pub find: fn(&TerminalFacts, &AdapterPaths) -> Found,
-    /// Its `/` list; blocks.
-    pub commands: fn(&TerminalFacts, &AdapterPaths) -> Vec<ChatCommand>,
+    /// What its `/` lists in the terminal's folder; blocks. Call it through `Host::read_commands`.
+    pub commands: fn(&TerminalFacts, &AdapterPaths, &Queries) -> Listed,
+    /// Files and folders that the list comes from: when one changes, it is read again. A list kept for a while finds
+    /// what is not among them.
+    pub places: fn(&Path, &AdapterPaths) -> Vec<PathBuf>,
     pub settings: fn(&TerminalFacts, &AdapterPaths) -> Box<dyn Settings>,
     /// The newest limits that any of its sessions on this computer reported, with the transcript of
     /// this one; blocks.
@@ -142,7 +147,7 @@ pub(crate) const NEWER_THAN_KNOWN: &str =
     "Sigo does not know this version of the agent yet. You can answer and write here as always.";
 
 /// Where agents and the Host daemon keep files.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AdapterPaths {
     pub claude_home: PathBuf,
     pub codex_home: PathBuf,

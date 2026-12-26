@@ -1,5 +1,5 @@
-// What fits the last word, above the message field: files after `@`, the agent's commands after `/` (IOSChat
-// `mention` and `commands`). A tap puts it in. Presentation only: the thread finds them.
+// The files that fit the word after `@`, above the message field (IOSChat `mention`). A tap puts one in. Presentation
+// only: the thread finds them.
 import { Pressable, Text, View } from "react-native";
 
 import { useChatLook } from "./useChatLook.ts";
@@ -11,18 +11,12 @@ export interface ChatPick {
   readonly onPick: () => void;
 }
 
-export function ChatPicker({
-  label,
-  picks,
-}: {
-  readonly label: "Files" | "Commands";
-  readonly picks: readonly ChatPick[];
-}) {
+export function ChatPicker({ picks }: { readonly picks: readonly ChatPick[] }) {
   const { radius } = useChatLook();
   return (
     <View
       accessibilityRole="list"
-      accessibilityLabel={label}
+      accessibilityLabel="Files"
       testID="chat-picker"
       className={`overflow-hidden bg-surface-card ${radius}`}
     >

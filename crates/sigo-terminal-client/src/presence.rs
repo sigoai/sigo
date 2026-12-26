@@ -89,8 +89,6 @@ impl SessionPresenceTracker {
 
 #[cfg(test)]
 mod tests {
-    use sigo_terminal_machine::TakePolicy;
-
     use super::*;
 
     #[test]
@@ -186,7 +184,7 @@ mod tests {
         .await
         .unwrap();
 
-        let mut cfg = TerminalPaneConfig::new(
+        let cfg = TerminalPaneConfig::new(
             "pane-1",
             TerminalAddress {
                 environment_id: String::from("env-1"),
@@ -195,7 +193,6 @@ mod tests {
             },
             sigo_terminal_machine::GridSize::new(80, 24),
         );
-        cfg.take = TakePolicy::Observe;
         let pane = session
             .mount_pane(cfg, TerminalStreamPriority::Interactive)
             .unwrap();
@@ -239,7 +236,10 @@ mod tests {
             session.active_viewers_label().as_deref(),
             Some("Ada's iPhone is observing")
         );
-        assert_eq!(pane.view_model().control_state, "Observing");
+        assert_eq!(
+            pane.view_model().control_state,
+            sigo_terminal_machine::ControlPhase::Observing
+        );
 
         // Leaving terminal view releases mount and emits UpstreamRecord::Unmount.
         let released = session.release_all_mounts();

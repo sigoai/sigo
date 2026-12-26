@@ -15,6 +15,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -22,7 +23,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use sigo_types::sync::MutexExt;
 use tracing::level_filters::LevelFilter;
 use tracing::{Level, Metadata, Subscriber};
-use tracing_subscriber::filter::{Targets, filter_fn};
+use tracing_subscriber::Layer;
+use tracing_subscriber::filter::{FilterExt, Targets, filter_fn};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -35,6 +37,12 @@ pub const DAEMON_LOG_FILE_NAME: &str = "daemon.log";
 /// Active Runtime `tracing` log filename inside `<state_dir>/logs/` (`0600`). Runtime is a separate
 /// process, and two processes cannot rotate one file.
 pub const RUNTIME_LOG_FILE_NAME: &str = "runtime.log";
+
+/// Active Desktop native `tracing` log filename inside `<state_dir>/logs/` (`0600`).
+pub const DESKTOP_LOG_FILE_NAME: &str = "desktop.log";
+
+/// Desktop log files retained: today's and six earlier ones.
+pub const DESKTOP_MAX_LOG_FILES: usize = 7;
 
 /// Default maximum bytes per log file before rotating (5 MiB).
 pub const DEFAULT_MAX_LOG_FILE_BYTES: u64 = 5 * 1024 * 1024;
@@ -60,17 +68,28 @@ pub struct LogRotationConfig {
     pub log_path: PathBuf,
     pub max_file_bytes: u64,
     pub max_files: usize,
+    /// Also starts a new file on the first record of each UTC day.
+    pub daily: bool,
 }
 
 impl LogRotationConfig {
     /// Builds the default `<state_dir>/logs/daemon.log` rotation config, honoring optional
     /// `SIGO_LOG_MAX_BYTES` and `SIGO_LOG_MAX_FILES` overrides (clamped to safe bounds).
     pub fn for_state_dir(state_dir: &Path) -> Self {
-        Self::for_log_path(daemon_log_path(state_dir))
+        Self::for_log_path(daemon_log_path(state_dir), DEFAULT_MAX_LOG_FILES)
+    }
+
+    /// Builds the `<state_dir>/logs/desktop.log` config: a new file each day, seven files kept. The
+    /// size limit still applies, so a repeating failure cannot fill the disk within one day.
+    pub fn for_desktop(state_dir: &Path) -> Self {
+        Self {
+            daily: true,
+            ..Self::for_log_path(desktop_log_path(state_dir), DESKTOP_MAX_LOG_FILES)
+        }
     }
 
     /// Builds the same rotation config for another log file.
-    fn for_log_path(log_path: PathBuf) -> Self {
+    fn for_log_path(log_path: PathBuf, default_max_files: usize) -> Self {
         let max_file_bytes = std::env::var("SIGO_LOG_MAX_BYTES")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
@@ -80,11 +99,12 @@ impl LogRotationConfig {
         let max_files = std::env::var("SIGO_LOG_MAX_FILES")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
-            .map_or(DEFAULT_MAX_LOG_FILES, |v| v.clamp(1, MAX_ALLOWED_LOG_FILES));
+            .map_or(default_max_files, |v| v.clamp(1, MAX_ALLOWED_LOG_FILES));
         Self {
             log_path,
             max_file_bytes,
             max_files,
+            daily: false,
         }
     }
 }
@@ -101,6 +121,13 @@ pub fn runtime_log_path(state_dir: &Path) -> PathBuf {
     state_dir
         .join(DAEMON_LOG_DIR_NAME)
         .join(RUNTIME_LOG_FILE_NAME)
+}
+
+/// Returns the canonical path `<state_dir>/logs/desktop.log`.
+pub fn desktop_log_path(state_dir: &Path) -> PathBuf {
+    state_dir
+        .join(DAEMON_LOG_DIR_NAME)
+        .join(DESKTOP_LOG_FILE_NAME)
 }
 
 /// Returns the rotated file path for `generation` (`1` -> `daemon.log.1`, etc.).
@@ -120,10 +147,33 @@ impl std::fmt::Display for RedactedTerminalPayload {
     }
 }
 
+fn utc_day(at: SystemTime) -> u64 {
+    at.duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() / (24 * 60 * 60))
+}
+
+/// Redacts one formatted record and bounds its length.
+fn sanitize_record(raw: &[u8]) -> String {
+    let mut sanitized = redact_log_message(&String::from_utf8_lossy(raw));
+    if sanitized.len() > MAX_LOG_LINE_BYTES {
+        let suffix = "...[truncated]\n";
+        let budget = MAX_LOG_LINE_BYTES.saturating_sub(suffix.len());
+        let mut cut = budget.min(sanitized.len());
+        while cut > 0 && !sanitized.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        sanitized.truncate(cut);
+        sanitized.push_str(suffix);
+    }
+    sanitized
+}
+
 struct SinkState {
     config: LogRotationConfig,
     file: File,
     current_size: u64,
+    /// UTC day of the newest record in the active file.
+    current_day: u64,
 }
 
 impl SinkState {
@@ -134,36 +184,31 @@ impl SinkState {
             log_path: config.log_path,
             max_file_bytes,
             max_files,
+            daily: config.daily,
         };
         if let Some(parent) = normalized.log_path.parent() {
             ensure_owner_only_dir(parent)?;
         }
         let (file, current_size) = open_owner_only_log_file(&normalized.log_path)?;
+        let current_day = utc_day(file.metadata()?.modified()?);
         Ok(Self {
             config: normalized,
             file,
             current_size,
+            current_day,
         })
     }
 
-    fn write_record(&mut self, raw: &[u8]) -> io::Result<()> {
-        let text = String::from_utf8_lossy(raw);
-        let mut sanitized = redact_log_message(&text);
-        if sanitized.len() > MAX_LOG_LINE_BYTES {
-            let suffix = "...[truncated]\n";
-            let budget = MAX_LOG_LINE_BYTES.saturating_sub(suffix.len());
-            let mut cut = budget.min(sanitized.len());
-            while cut > 0 && !sanitized.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            sanitized.truncate(cut);
-            sanitized.push_str(suffix);
-        }
+    fn write_record(&mut self, raw: &[u8], now: SystemTime) -> io::Result<()> {
+        let sanitized = sanitize_record(raw);
         let bytes = sanitized.as_bytes();
         let next_size = self.current_size.saturating_add(bytes.len() as u64);
-        if self.current_size > 0 && next_size > self.config.max_file_bytes {
+        let day = utc_day(now);
+        let new_day = self.config.daily && day != self.current_day;
+        if self.current_size > 0 && (new_day || next_size > self.config.max_file_bytes) {
             self.rotate()?;
         }
+        self.current_day = day;
         self.file.write_all(bytes)?;
         self.file.flush()?;
         self.current_size = self.current_size.saturating_add(bytes.len() as u64);
@@ -221,14 +266,35 @@ impl RotatingOwnerLogWriter {
     }
 }
 
+/// Receives one redacted record: its level, target and text. Desktop passes it on to NSH.
+pub type LogForwarder = fn(Level, &str, &str);
+
+enum EventSink {
+    File(Arc<Mutex<SinkState>>),
+    Forward {
+        forward: LogForwarder,
+        level: Level,
+        target: String,
+    },
+}
+
 /// Line-buffered per-event writer returned by [`RotatingOwnerLogWriter::make_writer`].
 ///
 /// Buffers the single formatted `tracing` event in memory and flushes it atomically through the
 /// redactor on `Drop` so multi-write events (timestamp + level + target + fields) cannot split a
 /// secret across two separate `write()` calls.
 pub struct RedactingEventWriter {
-    state: Arc<Mutex<SinkState>>,
+    sink: EventSink,
     buffer: Vec<u8>,
+}
+
+impl RedactingEventWriter {
+    fn new(sink: EventSink) -> Self {
+        Self {
+            sink,
+            buffer: Vec::with_capacity(256),
+        }
+    }
 }
 
 impl Write for RedactingEventWriter {
@@ -253,7 +319,18 @@ impl Drop for RedactingEventWriter {
         if self.buffer.is_empty() {
             return;
         }
-        let _ = self.state.lock_unpoisoned().write_record(&self.buffer);
+        match &self.sink {
+            EventSink::File(state) => {
+                let _ = state
+                    .lock_unpoisoned()
+                    .write_record(&self.buffer, SystemTime::now());
+            }
+            EventSink::Forward {
+                forward,
+                level,
+                target,
+            } => forward(*level, target, sanitize_record(&self.buffer).trim_end()),
+        }
     }
 }
 
@@ -261,10 +338,31 @@ impl<'a> MakeWriter<'a> for RotatingOwnerLogWriter {
     type Writer = RedactingEventWriter;
 
     fn make_writer(&'a self) -> Self::Writer {
-        RedactingEventWriter {
-            state: Arc::clone(&self.state),
-            buffer: Vec::with_capacity(256),
-        }
+        RedactingEventWriter::new(EventSink::File(Arc::clone(&self.state)))
+    }
+}
+
+struct ForwardingWriter(LogForwarder);
+
+impl<'a> MakeWriter<'a> for ForwardingWriter {
+    type Writer = RedactingEventWriter;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.writer(Level::WARN, "")
+    }
+
+    fn make_writer_for(&'a self, metadata: &Metadata<'_>) -> Self::Writer {
+        self.writer(*metadata.level(), metadata.target())
+    }
+}
+
+impl ForwardingWriter {
+    fn writer(&self, level: Level, target: &str) -> RedactingEventWriter {
+        RedactingEventWriter::new(EventSink::Forward {
+            forward: self.0,
+            level,
+            target: target.to_owned(),
+        })
     }
 }
 
@@ -320,22 +418,78 @@ pub fn init_daemon_logging(state_dir: &Path) -> io::Result<()> {
 /// Installs the global `tracing` subscriber of the on-demand Runtime process, which writes to
 /// [`runtime_log_path`] under the same bounds, permissions, and redaction as the Host daemon.
 pub fn init_runtime_logging(state_dir: &Path) -> io::Result<()> {
-    let config = LogRotationConfig::for_log_path(runtime_log_path(state_dir));
+    let config =
+        LogRotationConfig::for_log_path(runtime_log_path(state_dir), DEFAULT_MAX_LOG_FILES);
     let subscriber = build_runtime_subscriber(config, env_filter_spec().as_deref())?;
     let _ = tracing::subscriber::set_global_default(subscriber);
     Ok(())
+}
+
+/// Installs the global `tracing` subscriber of the Desktop native layer, which writes to
+/// [`desktop_log_path`] and hands every warning and error to `forward`. When the file cannot be
+/// opened, warnings are still forwarded and the error is returned.
+pub fn init_desktop_logging(state_dir: &Path, forward: LogForwarder) -> io::Result<()> {
+    let config = LogRotationConfig::for_desktop(state_dir);
+    match build_desktop_subscriber(config, env_filter_spec().as_deref(), forward) {
+        Ok(subscriber) => {
+            let _ = tracing::subscriber::set_global_default(subscriber);
+            Ok(())
+        }
+        Err(err) => {
+            let subscriber = tracing_subscriber::registry().with(forward_layer(forward));
+            let _ = tracing::subscriber::set_global_default(subscriber);
+            Err(err)
+        }
+    }
+}
+
+/// Builds the Desktop subscriber. `filter_spec` applies to the file only, so narrowing it to one
+/// crate never hides a warning from `forward`.
+pub fn build_desktop_subscriber(
+    config: LogRotationConfig,
+    filter_spec: Option<&str>,
+    forward: LogForwarder,
+) -> io::Result<impl Subscriber + Send + Sync> {
+    let file_filter = parse_log_filter(filter_spec).and(filter_fn(is_sigo_event_or_warning));
+    let file_layer = tracing_subscriber::fmt::layer()
+        .with_writer(RotatingOwnerLogWriter::new(config)?)
+        .with_ansi(false)
+        .with_filter(file_filter);
+    Ok(tracing_subscriber::registry()
+        .with(file_layer)
+        .with(forward_layer(forward)))
+}
+
+/// Formats warnings and errors without time, level and target: the receiver adds its own.
+fn forward_layer<S>(forward: LogForwarder) -> impl Layer<S> + Send + Sync
+where
+    S: Subscriber + for<'span> tracing_subscriber::registry::LookupSpan<'span>,
+{
+    tracing_subscriber::fmt::layer()
+        .with_writer(ForwardingWriter(forward))
+        .with_ansi(false)
+        .without_time()
+        .with_level(false)
+        .with_target(false)
+        .with_filter(filter_fn(is_forwarded))
+}
+
+/// Warnings and errors, and the spans that say which connection or lane they belong to.
+fn is_forwarded(metadata: &Metadata<'_>) -> bool {
+    let sigo_span = metadata.is_span() && metadata.target().starts_with("sigo");
+    *metadata.level() <= if sigo_span { Level::INFO } else { Level::WARN }
 }
 
 fn build_runtime_subscriber(
     config: LogRotationConfig,
     filter_spec: Option<&str>,
 ) -> io::Result<impl Subscriber + Send + Sync> {
-    Ok(build_daemon_subscriber(config, filter_spec)?.with(filter_fn(is_runtime_event_allowed)))
+    Ok(build_daemon_subscriber(config, filter_spec)?.with(filter_fn(is_sigo_event_or_warning)))
 }
 
-/// Runtime sends users' provider keys and agent output through HTTP crates. Their verbose events can
+/// Runtime and Desktop send credentials and agent output through HTTP crates. Their verbose events can
 /// contain headers and bodies in forms the redactor does not know, so `SIGO_LOG` cannot enable them.
-fn is_runtime_event_allowed(metadata: &Metadata<'_>) -> bool {
+fn is_sigo_event_or_warning(metadata: &Metadata<'_>) -> bool {
     metadata.target().starts_with("sigo") || *metadata.level() <= Level::WARN
 }
 
@@ -669,6 +823,8 @@ fn redact_header_value_to_eol(input: &str, header_lower: &str) -> String {
 const SENSITIVE_KEYS: &[&str] = &[
     "sigo_token",
     "sigo_session",
+    // One-time grant of a Live Preview link.
+    "grant",
     "sigo-session",
     "better-auth.session_token",
     "__secure-better-auth.session_token",
@@ -862,7 +1018,7 @@ fn is_token_char(b: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::Duration;
 
     use super::*;
 
@@ -886,6 +1042,7 @@ mod tests {
             log_path: log_path.clone(),
             max_file_bytes: 512,
             max_files: 3,
+            daily: false,
         };
         let subscriber = build_daemon_subscriber(config, Some("trace")).unwrap();
 
@@ -938,7 +1095,7 @@ mod tests {
     fn runtime_log_is_separate_and_drops_verbose_dependency_events() {
         let state = temp_state("sigo-runtime-log");
         let log_path = runtime_log_path(&state);
-        let config = LogRotationConfig::for_log_path(log_path.clone());
+        let config = LogRotationConfig::for_log_path(log_path.clone(), DEFAULT_MAX_LOG_FILES);
         let subscriber = build_runtime_subscriber(config, Some("trace")).unwrap();
 
         tracing::subscriber::with_default(subscriber, || {
@@ -958,6 +1115,119 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
 
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    fn day(number: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(number * 24 * 60 * 60 + 12 * 60 * 60)
+    }
+
+    #[test]
+    fn desktop_log_starts_a_file_each_day_and_keeps_seven() {
+        let state = temp_state("sigo-desktop-log-days");
+        let log_path = desktop_log_path(&state);
+        let mut sink = SinkState::open(LogRotationConfig::for_desktop(&state)).unwrap();
+        for number in 0..9 {
+            sink.write_record(format!("first {number}\n").as_bytes(), day(20_000 + number))
+                .unwrap();
+            sink.write_record(
+                format!("second {number}\n").as_bytes(),
+                day(20_000 + number),
+            )
+            .unwrap();
+        }
+
+        assert_eq!(
+            fs::read_to_string(&log_path).unwrap(),
+            "first 8\nsecond 8\n"
+        );
+        assert_eq!(
+            fs::read_to_string(rotated_log_path(&log_path, 6)).unwrap(),
+            "first 2\nsecond 2\n"
+        );
+        assert!(!rotated_log_path(&log_path, 7).exists());
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn desktop_log_of_an_earlier_day_rotates_when_the_app_starts_again() {
+        let state = temp_state("sigo-desktop-log-restart");
+        let log_path = desktop_log_path(&state);
+        let log = |message: &str| {
+            let config = LogRotationConfig::for_desktop(&state);
+            let subscriber = build_desktop_subscriber(config, None, |_, _, _| {}).unwrap();
+            tracing::subscriber::with_default(subscriber, || tracing::info!("{message}"));
+        };
+        log("yesterday");
+        File::options()
+            .write(true)
+            .open(&log_path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_hours(24))
+            .unwrap();
+        log("today");
+        log("later today");
+
+        let active = fs::read_to_string(&log_path).unwrap();
+        assert!(active.contains("today") && active.contains("later today"));
+        assert!(!active.contains("yesterday"));
+        let rotated = fs::read_to_string(rotated_log_path(&log_path, 1)).unwrap();
+        assert!(rotated.contains("yesterday"));
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn desktop_forwards_redacted_warnings_whatever_the_file_filter_is() {
+        static FORWARDED: Mutex<Vec<(Level, String, String)>> = Mutex::new(Vec::new());
+        let state = temp_state("sigo-desktop-log-forward");
+        let config = LogRotationConfig::for_desktop(&state);
+        let subscriber = build_desktop_subscriber(
+            config,
+            Some("sigo_terminal_client=debug"),
+            |level, target, message| {
+                FORWARDED
+                    .lock_unpoisoned()
+                    .push((level, target.to_owned(), message.to_owned()));
+            },
+        )
+        .unwrap();
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::debug!(target: "sigo_terminal_client::session", "lane ended");
+            tracing::info!(target: "sigo_native", "ordinary event");
+            let channel =
+                tracing::info_span!(target: "sigo_native", "secure_channel", generation = 3);
+            channel.in_scope(|| {
+                tracing::warn!(target: "sigo_native", token = "owner-secret", "needs attention");
+            });
+        });
+
+        assert_eq!(
+            *FORWARDED.lock_unpoisoned(),
+            [(
+                Level::WARN,
+                "sigo_native".to_owned(),
+                "secure_channel{generation=3}: needs attention token=\"[REDACTED]\"".to_owned()
+            )]
+        );
+        let contents = fs::read_to_string(desktop_log_path(&state)).unwrap();
+        assert!(contents.contains("lane ended"));
+        assert!(!contents.contains("ordinary event"));
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn desktop_log_drops_verbose_dependency_events() {
+        let state = temp_state("sigo-desktop-log-deps");
+        let config = LogRotationConfig::for_desktop(&state);
+        let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::trace!(target: "h2::codec", "x-goog-api-key: provider-secret");
+            tracing::debug!(target: "sigo_native", url = "http://127.0.0.1:1/preview/redeem?grant=once-secret", "own event");
+        });
+        let contents = fs::read_to_string(desktop_log_path(&state)).unwrap();
+        assert!(contents.contains("own event"));
+        assert!(!contents.contains("provider-secret") && !contents.contains("once-secret"));
         let _ = fs::remove_dir_all(&state);
     }
 
@@ -994,6 +1264,7 @@ mod tests {
             log_path: log_path.clone(),
             max_file_bytes: 64 * 1024,
             max_files: 2,
+            daily: false,
         };
         let subscriber = build_daemon_subscriber(config, Some("trace")).unwrap();
 

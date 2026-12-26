@@ -14,7 +14,6 @@ import { dirname, join } from "node:path";
 
 import { test, vi } from "vitest";
 
-import { runCheck } from "../check/check.mjs";
 import { runQuickCheck } from "../check/quick-check.mjs";
 import { main as harnessMain } from "../harness/cli.mjs";
 import { main, parseArgs } from "./cli.mjs";
@@ -449,7 +448,7 @@ test("tickets started with --on-main can close --in-review, close, and audit on 
         .replace("[ ] Works on main →", "[x] Works on main → verified on main"),
     );
 
-    // Quick check proof enables close --in-review on main.
+    // A quick check record enables close --in-review on main.
     assert.equal(runQuickCheck(root, { held: false, run: () => 0 }), 0);
     const reviewOut = [];
     const reviewErr = [];
@@ -480,8 +479,7 @@ test("tickets started with --on-main can close --in-review, close, and audit on 
     );
     assert.match(auditOut.join(""), /✓ Commits: \w+ feat\(tooling\): ship on main \(SIGO-1\)/);
 
-    // Full check proof enables final done close on main as well.
-    assert.equal(runCheck(root, { run: () => 0 }), 0);
+    // The same quick check record enables the final done close on main as well.
     const doneOut = [];
     assert.equal(
       main(["close", "SIGO-1"], {

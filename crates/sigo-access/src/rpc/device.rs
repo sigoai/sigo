@@ -180,15 +180,19 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         caller: TrustedRelayCtx,
         _request: ListDevicesRequest,
     ) -> impl Future<Output = Result<ListDevicesResponse, Trailer>> + Send {
-        std::future::ready({
-            let access = &self.access;
-            Ok(ListDevicesResponse {
-                current_device_id: caller.device().device_id.clone().into_inner(),
-                devices: trusted_devices(access),
-                policy: access.store().policy().as_str().to_owned(),
-                approvals: pending_approvals(access),
-            })
-        })
+        let access = &self.access;
+        std::future::ready(
+            access
+                .store()
+                .require_readable()
+                .map_err(internal)
+                .map(|()| ListDevicesResponse {
+                    current_device_id: caller.device().device_id.clone().into_inner(),
+                    devices: trusted_devices(access),
+                    policy: access.store().policy().as_str().to_owned(),
+                    approvals: pending_approvals(access),
+                }),
+        )
     }
 
     fn set_policy(

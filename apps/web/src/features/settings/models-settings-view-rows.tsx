@@ -53,7 +53,7 @@ function FixAction({
 }) {
   const className = cn(
     quiet
-      ? BOT_SETTINGS_FIX_ACTION_CLASS
+      ? cn(BOT_SETTINGS_FIX_ACTION_CLASS, "-mr-1.5 rounded-inner px-1.5 font-medium")
       : cn(buttonVariants({ variant: "secondary", size: "small" }), "no-underline"),
     "relative",
   );

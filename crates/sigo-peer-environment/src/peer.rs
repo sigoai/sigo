@@ -2,16 +2,25 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
 
 use sigo_channel::error::MuxError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
 use sigo_protocol::METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS;
-use sigo_protocol::environment::v1::GetRemoteStatusResponse;
-use sigo_rpc::{OpenHeader, RpcClient, encode_open_header, new_trace_id};
+use sigo_protocol::environment::v1::{
+    EnvironmentServiceClient, GetRemoteStatusResponse, PingRequest,
+};
+use sigo_rpc::{OpenHeader, RpcCallOptions, RpcClient, RpcError, encode_open_header, new_trace_id};
 use sigo_types::sync::MutexExt;
 
 pub(crate) const MAX_CACHED_PEERS: usize = 32;
+
+/// How long a call that broke off waits for its channel to report its own close.
+const CLOSE_SETTLE: Duration = Duration::from_millis(500);
+
+/// How long a Computer that left a call without an answer has to answer a ping.
+const PING_TIMEOUT_MS: u64 = 5_000;
 
 /// Cached session identity: `(service_origin, account, linked_at, source_gen, target_env,
 /// target_gen, target_public_key)`.
@@ -50,6 +59,33 @@ impl CachedRemotePeer {
     pub(crate) fn close(&self, reason: &str) {
         self.mark_closed();
         self.session.close(reason);
+    }
+
+    /// Whether the Secure channel itself ended under a call that failed with `err`.
+    pub(crate) async fn ended_under(&self, err: &RpcError) -> bool {
+        match err {
+            RpcError::Mux(_) => tokio::time::timeout(CLOSE_SETTLE, self.session.closed())
+                .await
+                .is_ok(),
+            RpcError::DeadlineExceeded => !self.answers().await,
+            RpcError::Status { .. } | RpcError::Cancelled | RpcError::Protocol(_) => {
+                self.is_closed()
+            }
+        }
+    }
+
+    /// Whether the other Computer still answers on this channel. An error is an answer too.
+    pub(crate) async fn answers(&self) -> bool {
+        let opts = RpcCallOptions {
+            deadline_ms: PING_TIMEOUT_MS,
+            ..Default::default()
+        };
+        !matches!(
+            EnvironmentServiceClient::new(self.rpc.clone())
+                .ping(&PingRequest {}, opts)
+                .await,
+            Err(RpcError::DeadlineExceeded | RpcError::Mux(_))
+        )
     }
 
     pub(crate) fn pending_snapshot(&self) -> Option<(String, i64)> {

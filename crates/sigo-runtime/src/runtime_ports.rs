@@ -28,6 +28,7 @@ use sigo_types::error::DomainError;
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
 
+use crate::namespace::Namespace;
 use crate::wake::RuntimeActivityTracker;
 
 impl RoutineActivityPort for RuntimeActivityTracker {
@@ -54,18 +55,18 @@ impl BotActivityPort for RuntimeActivityTracker {
 
 /// Reads Bot activity through the Runtime-owned `BotsStore` without exposing store queries.
 pub(crate) struct BotStoreDirectory {
-    store: sigo_bots::BotsStore,
+    store: Namespace<sigo_bots::BotsStore>,
 }
 
 impl BotStoreDirectory {
-    pub(crate) fn new(store: sigo_bots::BotsStore) -> Self {
+    pub(crate) fn new(store: Namespace<sigo_bots::BotsStore>) -> Self {
         Self { store }
     }
 }
 
 impl BotDirectoryPort for BotStoreDirectory {
     fn is_bot_active(&self, bot_id: &BotId) -> Result<bool, DomainError> {
-        self.store.is_bot_active(bot_id)
+        self.store.require()?.is_bot_active(bot_id)
     }
 }
 

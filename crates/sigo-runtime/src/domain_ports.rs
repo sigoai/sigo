@@ -1,32 +1,35 @@
 //! Runtime-side port adapters wiring the Layer 3 Model Access and Connectors crates to the
 //! Bots store and Runtime activity tracker (ADR-0082 section 3).
 
+use std::path::Path;
 use std::sync::Arc;
 
+use sigo_access::OfflineAccess;
 use sigo_bots::BotsStore;
 use sigo_connectors::ActivityLease as ConnectorsActivityLease;
 use sigo_model_access::ActivityLease as ModelAccessActivityLease;
-use sigo_types::error::DomainError;
+use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
 
+use crate::namespace::Namespace;
 use crate::rpc_auth::WorkbenchCtx;
 use crate::wake::RuntimeActivityTracker;
 
 /// Narrow `BotExistsPort` adapter backed by the Runtime `BotsStore`.
 pub(crate) struct BotStoreExistsPort {
-    store: BotsStore,
+    store: Namespace<BotsStore>,
 }
 
 impl BotStoreExistsPort {
-    pub(crate) fn new(store: BotsStore) -> Self {
+    pub(crate) fn new(store: Namespace<BotsStore>) -> Self {
         Self { store }
     }
 }
 
 impl sigo_model_access::BotExistsPort for BotStoreExistsPort {
     fn bot_exists(&self, bot_id: &BotId) -> Result<bool, DomainError> {
-        self.store.bot_exists(bot_id)
+        self.store.require()?.bot_exists(bot_id)
     }
 }
 
@@ -67,6 +70,27 @@ impl ConnectorsActivityPort {
 impl sigo_connectors::ActivityPort for ConnectorsActivityPort {
     fn acquire_lease(&self) -> ConnectorsActivityLease {
         ConnectorsActivityLease::new(self.tracker.acquire_lease())
+    }
+}
+
+/// Reads the revocation epoch that the Host daemon and the CLI advance in `access.sqlite`.
+pub(crate) struct AccessRevocationEpoch {
+    access: OfflineAccess,
+}
+
+impl AccessRevocationEpoch {
+    pub(crate) fn new(state_dir: &Path) -> Self {
+        Self {
+            access: OfflineAccess::new(sigo_access::Config::new(state_dir)),
+        }
+    }
+}
+
+impl sigo_bots::RevocationEpochPort for AccessRevocationEpoch {
+    fn revocation_epoch(&self) -> Result<i64, DomainError> {
+        self.access
+            .revocation_epoch()
+            .map_err(IntoDomainError::into_domain_error)
     }
 }
 

@@ -16,7 +16,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- One Space (IOSSpaces leads here): who works in it, what changed, and handing something off to it. No live pictures of terminals here: at this size nobody can read them, and the last line of each agent says more. The picture of a split is in IOSPaneMap -->
+<!-- One Space (IOSSpaces leads here): who works in it, what changed, and handing something off to it. No live pictures of terminals here: at this size nobody can read them, and the last line of each agent says more. Rows keep the order of the tabs, and a line joins the marks of the panes that share a tab. The picture of a split is in IOSPaneMap -->
 <div class="{{themeClass}}" style="{{page}}">
   <main aria-label="{{name}}" style="position: absolute; left: 0; right: 0; top: {{s.top}}">
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; {{s.note}}">{{note}}</p></sc-if>
@@ -24,6 +24,7 @@ body{margin:0}
       <div role="group" aria-label="Agents and terminals" style="{{list}} margin-top: 8px">
         <sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
           <button type="button" aria-label="{{r.label}}" style="{{r.style}}">
+            <sc-if value="{{r.joined}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{r.joined}}"></span></sc-if>
             <sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="24" hint-size="24px,24px"></dc-import></sc-if>
             <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{r.icon}}"></path></svg></sc-if>
             <span style="{{r.body}}">
@@ -60,9 +61,10 @@ body{margin:0}
   <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: {{s.top}}; pointer-events: none; background: linear-gradient(var(--surface-grouped) 78%, transparent)"></div>
   <!-- Detail bar (rule T7): back, the name with its place, and one button with everything else behind it -->
   <header aria-label="Space bar" style="{{s.bar}}">
-    <button type="button" aria-label="Back to Computers" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"></path></svg></sc-if></button>
+    <button type="button" aria-label="Back to Spaces" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"></path></svg></sc-if></button>
     <span style="{{s.names}}"><h1 style="{{s.name}}">{{name}}</h1><span style="{{s.place}}">{{place}}</span></span>
-    <button type="button" aria-label="More for {{name}}" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="{{s.round}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{s.dots}}"></path></svg></button>
+    <sc-if value="{{outside}}" hint-placeholder-val="{{ false }}"><span style="width: 44px; flex: none"></span></sc-if>
+    <sc-if value="{{more}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="More for {{name}}" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="{{s.round}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{s.dots}}"></path></svg></button></sc-if>
   </header>
 
   <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
@@ -77,11 +79,11 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","nothingRuns","offline","menu","long"],"default":"open"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","split","outside","nothingRuns","offline","menu","long"],"default":"open"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // open = agents and a terminal at work, with changes; nothingRuns = a Space without agents; offline = its computer cannot be reached; menu = the button with everything else; long = many rows and long names
+    // open = agents and a terminal at work, with changes; split = three panes of one tab; outside = what no Space shows, which has no folder to hand anything to; nothingRuns = a Space without agents; offline = its computer cannot be reached; menu = the button with everything else; long = many rows and long names
     const state = this.props.state ?? 'open';
     const platform = this.props.platform ?? 'ios';
     const ios = platform === 'ios';
@@ -95,13 +97,14 @@ class Component extends DCLogic {
     const row = (r, i, all) => {
       const off = !!r.off;
       return { who: '', icon: '', letter: '', time: '', needs: false, runs: false, ...r, off,
-        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'Working' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
-        style: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 16px 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+        joined: r.tab && all[i + 1]?.tab === r.tab ? 'position: absolute; left: 27.5px; top: calc(50% + 17px); height: calc(100% - 34px); width: 1.5px; border-radius: 999px; background: var(--fg-subtle);' : '',
+        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'Working' : r.time ? 'Done ' + r.time + ' ago' : '', r.line, r.tab ? 'shares a tab' : ''].filter(Boolean).join(', '),
+        style: 'position: relative; width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 16px 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
         body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 11px 16px 11px 0; margin-right: -16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
         nameStyle: 'flex: 1; ' + one + ' font-size: ' + body + 'px; line-height: 22px; font-weight: ' + (r.needs || r.time ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
         lineStyle: one + ' font-size: ' + small + 'px; line-height: 20px; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg-muted)') + ';' };
     };
-    const offline = state === 'offline', empty = state === 'nothingRuns', long = state === 'long';
+    const offline = state === 'offline', outside = state === 'outside', split = state === 'split', empty = state === 'nothingRuns', long = state === 'long';
     const sigo = [
       { who: 'claude', name: 'SIGO-13 wrap-up', line: 'Mark the Android items as unverified and move on to done?', needs: true },
       { who: 'agy', name: 'Computer slowdown check', line: 'Reading powermetrics needs sudo.', needs: true },
@@ -114,10 +117,10 @@ class Component extends DCLogic {
       { who: 'codex', name: 'Remove unused icons', line: '41 icons removed, nothing looks different', time: '3h' },
       { who: 'shell', name: 'zsh', line: '~/repos/sigo' }
     ];
-    const rows = empty ? null : (offline ? [{ who: 'agy', name: 'Metrics API', line: 'Was running cargo test 12 minutes ago', off: true }] : long ? [...sigo.slice(0, 2), more[0], more[1], ...sigo.slice(2), ...more.slice(2)] : sigo).map(row);
+    const rows = empty ? null : (offline ? [{ who: 'agy', name: 'Metrics API', line: 'Was running cargo test 12 minutes ago', off: true }] : long ? [...sigo.slice(0, 2), more[0], more[1], ...sigo.slice(2), ...more.slice(2)] : outside ? [{ who: 'shell', name: 'pnpm test --watch', line: '~/repos/acme-app', runs: true }, { who: 'shell', name: 'zsh', line: '~' }] : split ? [sigo[0], ...[sigo[1], sigo[3], more[3]].map((r) => ({ ...r, tab: 'checks' })), sigo[2]] : sigo).map(row);
     return {
-      theme, platform, ios, android: !ios, themeClass, page, rows, empty, changes: !offline, canStart: !offline,
-      name: empty ? 'acme-app' : offline ? 'service-api' : long ? 'sigo-checkout-redesign-with-apple-pay-and-instant-payouts' : 'sigo', place: offline ? 'vps-tokyo' : 'MacBook Pro',
+      theme, platform, ios, android: !ios, themeClass, page, rows, empty, outside, changes: !offline && !outside, canStart: !offline && !outside, more: !outside,
+      name: empty ? 'acme-app' : offline ? 'service-api' : long ? 'sigo-checkout-redesign-with-apple-pay-and-instant-payouts' : outside ? 'Not in a Space' : 'sigo', place: offline ? 'vps-tokyo' : 'MacBook Pro',
       note: offline ? 'vps-tokyo is offline. Its agents keep running.' : '',
       list: 'margin: 0 16px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);',
       s: {

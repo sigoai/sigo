@@ -1,5 +1,5 @@
 import { formatBotRelativeTime } from "@sigo/bots/contract";
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -12,44 +12,29 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   RailScrollArea,
+  Skeleton,
   cn,
 } from "../../ui/index.ts";
 
-/** "2h ago", or "just now" (Materials row copy, decision 0142). */
+/** "2h ago", or "just now". */
 export function formatAgo(timestampMs: number, nowMs: number): string {
   const ago = formatBotRelativeTime(timestampMs, nowMs);
   return ago === "just now" ? ago : `${ago} ago`;
 }
 
-/** Title in a Bot home card bar: 13px semibold, with an optional file name or marker beside it. */
+/** The title of a page over a tab, with an optional marker beside it. */
 export const BOT_HOME_BAR_TITLE_CLASS =
-  "m-0 flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden text-body font-semibold whitespace-nowrap text-fg";
+  "m-0 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pl-0.5 text-body font-semibold whitespace-nowrap text-fg";
 
-/** File name beside a title (`SOUL.md`): 11px mono `fg-subtle`. */
-export const BOT_HOME_FILE_TAG_CLASS = "font-mono text-caption font-normal text-fg-muted";
+/** Buttons at the end of a form in Bot home. */
+export const BOT_HOME_FORM_ACTIONS_CLASS = "flex justify-end gap-2";
 
-/**
- * A sub-view's primary action in the card bar (Save, Import, Fork to edit; decision 0142): a 28px
- * capsule that stays disabled until there is something to save; focus draws a 2px `line-focus` ring
- * with a 2px `surface-card` gap.
- */
-export const BOT_HOME_BAR_ACTION_CLASS =
-  "h-7 px-3 text-body focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card";
-
-/**
- * Full-bleed row of a Materials inset group (decision 0142): hover fills `fill-hover`, and keyboard
- * focus draws an inset 2px `line-focus` ring that takes the group's corner radius on the first and
- * last row, so the group's clip never cuts it. Pair with `INSET_GROUP_DIVIDER_CLASS` after the first.
- */
-export const BOT_HOME_GROUP_ROW_CLASS =
-  "flex min-h-12 w-full items-center gap-2.5 px-3 py-1.75 text-left text-fg transition-colors outline-none first:rounded-t-card last:rounded-b-card hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset";
-
-/** "Unsaved" marker after a bar title while the draft differs from what is saved. */
+/** "Unsaved", while the draft differs from what is saved. */
 export function BotHomeUnsavedMarker() {
   return (
     <span
       data-slot="bot-home-unsaved"
-      className="inline-flex items-center gap-1.25 self-center font-sans text-label font-normal text-fg-muted"
+      className="inline-flex flex-none items-center gap-1.25 text-label font-normal text-fg-muted"
     >
       <span aria-hidden="true" className="size-1.25 rounded-capsule bg-current" />
       Unsaved
@@ -57,55 +42,75 @@ export function BotHomeUnsavedMarker() {
   );
 }
 
+/** Asks before unsaved text is thrown away. */
+export function BotHomeDiscardDialog({
+  open,
+  onOpenChange,
+  subject,
+  onDiscard,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  /** What the dialog names ("Rules", "/release-notes"). */
+  readonly subject: string;
+  readonly onDiscard: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent data-slot="discard-changes-dialog">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard changes to {subject}?</AlertDialogTitle>
+          <AlertDialogDescription>Your edits haven&apos;t been saved.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDiscard}>
+            Discard
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 /**
- * 44px card bar of a Bot home sub-view: Back, then the title and actions passed as children. With
- * unsaved changes Back asks before discarding them (decision 0142).
+ * The title row of a page over Materials: the way back, then the title and its actions. A page whose
+ * draft goes away with it asks first.
  */
 export function BotHomeCardBar({
-  backLabel,
   onBack,
-  dirty = false,
-  discardSubject,
+  discard,
   children,
 }: {
-  readonly backLabel: string;
   readonly onBack: () => void;
-  readonly dirty?: boolean | undefined;
-  /** What the discard dialog names ("Rules", "/release-notes"). */
-  readonly discardSubject?: string | undefined;
+  /** What unsaved text would be lost on the way back; undefined when nothing is. */
+  readonly discard?: string | undefined;
   readonly children: ReactNode;
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   return (
-    <div data-slot="bot-home-card-bar" className="bot-home-card-bar">
+    <div data-slot="bot-home-card-bar" className="bot-home-bar">
       <button
         type="button"
-        aria-label={backLabel}
-        onClick={() => (dirty ? setConfirmOpen(true) : onBack())}
+        aria-label="Back to Materials"
+        title="Back to Materials"
+        onClick={() => (discard === undefined ? onBack() : setConfirmOpen(true))}
         className="right-rail-icon-btn"
       >
-        <ArrowLeft aria-hidden="true" className="size-4" />
+        <ChevronLeft aria-hidden="true" className="size-4" />
       </button>
       {children}
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent data-slot="discard-changes-dialog">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard changes to {discardSubject}?</AlertDialogTitle>
-            <AlertDialogDescription>Your edits haven&apos;t been saved.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={onBack}>
-              Discard
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <BotHomeDiscardDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        subject={discard ?? ""}
+        onDiscard={onBack}
+      />
     </div>
   );
 }
 
-/** Bot home card body with a scrollbar aligned to the outer Right rail edge. */
+/** The one scroller below the title row of Bot home. */
 export function BotHomeCardBody({
   className,
   children,
@@ -117,9 +122,28 @@ export function BotHomeCardBody({
     <RailScrollArea
       className="bot-home-scroll"
       viewportProps={{ "data-slot": "bot-home-scroll" }}
-      contentClassName={cn("bot-home-scroll-content flex min-h-full flex-col pt-1 pb-4", className)}
+      contentClassName={cn("flex min-h-full flex-col pt-1.5 pb-4 pl-2", className)}
     >
       {children}
     </RailScrollArea>
+  );
+}
+
+/** Bot home while another Bot is loaded, in the shape of its rows. */
+export function BotHomeSkeleton() {
+  return (
+    <div data-slot="bot-home-skeleton" aria-busy="true" className="flex min-h-0 flex-1 flex-col">
+      <div className="bot-home-bar">
+        <Skeleton className="ml-2 h-3 w-10 rounded-capsule" />
+        <Skeleton className="ml-4 h-3 w-14 rounded-capsule" />
+        <Skeleton className="ml-4 h-3 w-12 rounded-capsule" />
+      </div>
+      <div className="flex flex-col gap-5 px-4 pt-3">
+        <Skeleton className="h-3 w-20 rounded-capsule" />
+        <Skeleton className="h-3 w-4/5 rounded-capsule" />
+        <Skeleton className="h-3 w-3/5 rounded-capsule" />
+        <Skeleton className="h-3 w-2/3 rounded-capsule" />
+      </div>
+    </div>
   );
 }

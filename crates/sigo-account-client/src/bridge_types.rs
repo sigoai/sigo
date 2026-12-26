@@ -145,6 +145,14 @@ pub struct BridgePaletteSearchResultItem {
     pub unread: bool,
 }
 
+/// What a page has at its right edge, as the page reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeRightPanel {
+    None,
+    BotHomeClosed,
+    BotHomeOpen,
+}
+
 /// Decoded incoming `WebToNative` frame routed at the composition root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeIncoming {
@@ -178,6 +186,10 @@ pub enum BridgeIncoming {
         route: String,
         title: String,
         peek: bool,
+    },
+    ReportRightPanel {
+        tab_id: String,
+        panel: BridgeRightPanel,
     },
     UpdatePreferences {
         request_id: String,
@@ -271,6 +283,9 @@ pub enum BridgeOutgoing {
     WebFocusState {
         page_focused: bool,
         generation: u64,
+    },
+    ToggleRightPanel {
+        tab_id: String,
     },
     SessionCleared {
         service_origin: String,

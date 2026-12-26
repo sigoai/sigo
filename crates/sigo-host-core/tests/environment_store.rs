@@ -287,3 +287,69 @@ fn a_superseded_link_stays_superseded_until_the_computer_is_linked_again() {
     assert_eq!(state(), "unlinked");
     let _ = fs::remove_dir_all(dir);
 }
+
+fn drift(dir: &std::path::Path) {
+    rusqlite::Connection::open(dir.join(ENVIRONMENT_DB_FILE))
+        .unwrap()
+        .execute(
+            "UPDATE schema_migrations SET checksum = 'other' WHERE version = 1",
+            [],
+        )
+        .unwrap();
+}
+
+/// The identity and Account link of an unknown schema must not be guessed at.
+#[test]
+fn a_drifted_store_answers_every_read_and_write_with_the_drift() {
+    let dir = temp_state_dir("sigo-hc-env-drift");
+    let store = EnvironmentStore::new(&dir);
+    store.load_or_create_environment_id().unwrap();
+    store
+        .save_account_link("https://sigo.test", "acct", Some("Ada"))
+        .unwrap();
+    assert!(store.read_account_link().unwrap().is_some());
+    drift(&dir);
+
+    let errors = [
+        store.read_environment_id().unwrap_err(),
+        store.load_or_create_environment_id().unwrap_err(),
+        store.read_account_link().unwrap_err(),
+        store.read_link_snapshot().map(|_| ()).unwrap_err(),
+        store.read_core_selection().unwrap_err(),
+        store.save_core_selection("/tmp/other.sock").unwrap_err(),
+    ];
+    for err in errors {
+        let err = sigo_types::error::DomainError::from(err);
+        assert_eq!(err.code.as_ref(), "store_migration_drift");
+        assert_eq!(
+            err.details.get("namespace").map(String::as_str),
+            Some("environment")
+        );
+    }
+    assert_eq!(store.read_account_link_snapshot_fast(), None);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Terminal references carry this ID, so it must not change between two calls or two starts.
+#[test]
+fn the_fallback_environment_id_of_an_unreadable_store_is_stable() {
+    let dir = temp_state_dir("sigo-hc-env-fallback");
+    let store = EnvironmentStore::new(&dir);
+    store.load_or_create_environment_id().unwrap();
+    drift(&dir);
+
+    let fallback = store.fallback_environment_id();
+    assert!(Uuid::parse_str(&fallback).is_ok());
+    assert_eq!(store.fallback_environment_id(), fallback);
+    assert_eq!(
+        EnvironmentStore::new(&dir).fallback_environment_id(),
+        fallback
+    );
+
+    // A new store after the recovery command keeps the ID that clients saw meanwhile.
+    fs::remove_file(store.db_path()).unwrap();
+    assert_eq!(store.load_or_create_environment_id().unwrap(), fallback);
+
+    let _ = fs::remove_dir_all(&dir);
+}

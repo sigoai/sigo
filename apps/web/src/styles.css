@@ -585,10 +585,6 @@
   z-index: 3;
   min-width: 0;
 }
-.workbench-shell[data-shell-dragging="true"] {
-  cursor: col-resize;
-  user-select: none;
-}
 .window-scene-slot {
   display: contents;
 }
@@ -630,23 +626,41 @@
   min-width: 0;
   background: var(--surface-ground);
 }
-[data-host="desktop"] [data-slot="workspace-top-bar"] {
-  padding-inline-start: max(calc(var(--spacing) * 3), var(--sigo-native-header-inset, 0px));
+/* The Desktop window draws no frame around a page (decision 0203): the page is one card on the ground, 8px from the edges (rules M1 and M2), and nothing inside is a card again. */
+[data-slot="desktop-page-card"] {
+  inset: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--surface-pane);
+  box-shadow: 0 0 0 0.5px var(--line);
 }
-[data-host="desktop"]
-  [data-slot="desktop-explainer-tab"]
-  :is([data-slot="explainer-list-bar"], [data-slot="explainer-reader-bar"]) {
-  padding-inline-start: max(calc(var(--spacing) * 2), var(--sigo-native-header-inset, 0px));
+[data-slot="desktop-page-card"]
+  :is(.workspaces-view, .workbench-cover, [data-slot="my-computers"]) {
+  flex: 1;
+  padding: 0;
+  background: transparent;
 }
-/* The Bot shell covers both tabs and panes rows. Its cards sit inside that area. */
-[data-slot="bot-chat-shell"] {
-  grid-column: 1 / -1;
-  grid-row: 1 / -1;
-  min-height: 0;
-  min-width: 0;
+[data-slot="desktop-page-card"]
+  :is(
+    [data-slot="workspaces-view"] > :is(section, main),
+    :is([data-slot="explainer-list-bar"], [data-slot="explainer-reader-bar"]) ~ *
+  ) {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
-/* When a required update banner is active, keep full-canvas Bot and Workspaces views strictly below the banner row. */
-.workbench-shell[data-update-banner="true"] [data-slot="bot-chat-shell"],
+/* The title row is level with the window controls, and starts after them while the sidebar is folded. */
+[data-slot="desktop-page-card"]
+  :is(
+    [data-slot="workspace-top-bar"],
+    [data-slot="explainer-list-bar"],
+    [data-slot="explainer-reader-bar"]
+  ) {
+  height: 44px;
+  padding-inline: max(12px, calc(var(--sigo-native-header-inset, 0px) - 8px)) 8px;
+}
+/* When a required update banner is active, keep full-canvas Workspaces views strictly below the banner row. */
 .workbench-shell[data-update-banner="true"] :is(.workspaces-view, .workbench-cover) {
   grid-row: panes-start / panes-end;
 }
@@ -752,29 +766,25 @@
 .workbench-shell:not([data-sidebar="inline"]) {
   --tabs-end: 44px;
 }
-.workbench-shell[data-right-rail-profile="files"]:is(
-    [data-right-rail="closed"],
-    [data-right-rail-overlay]
-  ) {
+.workbench-shell[data-right-rail]:is([data-right-rail="closed"], [data-right-rail-overlay]) {
   --tabs-end: 44px;
 }
-.workbench-shell[data-right-rail-profile="files"]:not([data-sidebar="inline"]) {
+.workbench-shell[data-right-rail]:not([data-sidebar="inline"]) {
   --tabs-end: 80px;
 }
-.workbench-shell[data-right-rail-profile="files"]:not(
-    [data-sidebar="inline"]
-  )[data-right-rail="open"]:not([data-right-rail-overlay]) {
+.workbench-shell[data-right-rail]:not([data-sidebar="inline"])[data-right-rail="open"]:not(
+    [data-right-rail-overlay]
+  ) {
   --tabs-end: 8px;
 }
-.workbench-shell[data-right-rail-profile="files"]:has([data-slot="tab-strip"]) > .workbench-strip {
+.workbench-shell[data-right-rail]:has([data-slot="tab-strip"]) > .workbench-strip {
   right: 44px;
 }
 /* The Files rail is a card level with the panes, below the row of the tabs (DeskFiles board). */
-.workbench-shell[data-right-rail-profile="files"] .workbench-right-rail-track {
+.workbench-shell[data-right-rail] .workbench-right-rail-track {
   padding-top: calc(var(--spacing) * 11);
 }
-.workbench-shell[data-right-rail-profile="files"][data-right-rail-overlay="true"]
-  .workbench-right-rail-track {
+.workbench-shell[data-right-rail][data-right-rail-overlay="true"] .workbench-right-rail-track {
   top: calc(var(--spacing) * 11);
   padding-top: 0;
   background: transparent;
@@ -918,7 +928,7 @@ body:has(> [data-slot="desktop-update-restarting"])
   display: none;
 }
 
-/* Desktop windows have no system title bar (macOS hiddenInset, Windows titleBarStyle hidden): the sidebar top row, empty tab bar space, Bot chat header, right-rail headers, and top header
+/* Desktop windows have no system title bar (macOS hiddenInset, Windows titleBarStyle hidden): the sidebar top row, empty tab bar space, and top header
    drag the window; interactive controls inside do not drag. macOS traffic lights sit on the left, Windows window controls on the right. */
 .window-drag {
   display: none;
@@ -954,16 +964,8 @@ body:has(> [data-slot="desktop-update-restarting"])
 :root[data-titlebar] {
   /* Electron still registers clipped background tab bars whose drag regions would cover foreground buttons. */
   &
-    :is(
-      .workbench-titlebar,
-      .workbench-tabs,
-      .bot-home-rail-header,
-      [data-slot="bot-chat-header"],
-      body > #root > header,
-      .window-drag
-    ):not(
+    :is(.workbench-titlebar, .workbench-tabs, body > #root > header, .window-drag):not(
       [data-sidebar="collapsed"] .workbench-titlebar,
-      [data-right-rail-phase="collapsed"] .bot-home-rail-header,
       [data-scene-role="hidden"] *,
       [data-layer-hidden] *
     ) {
@@ -1010,11 +1012,6 @@ body:has(> [data-slot="desktop-update-restarting"])
       6px + (1 - var(--shell-left-progress)) * (var(--sidebar-collapsed-titlebar-inset) - 6px)
     );
   }
-  & .bot-chat-header {
-    padding-left: calc(
-      42px + (1 - var(--shell-left-progress, 1)) * (var(--sidebar-collapsed-titlebar-inset) - 42px)
-    );
-  }
   & body > #root > header {
     padding-left: 84px;
   }
@@ -1029,8 +1026,7 @@ body:has(> [data-slot="desktop-update-restarting"])
   isolation: isolate;
 }
 
-/* Contextual Right rail (ADR-0071, Decisions 0081 & 0133): flat full-height right rail mirroring the left sidebar.
-   Spring-driven outer track with fixed-width inner host, asymmetric opacity + micro-parallax, and left-edge drag resize. */
+/* The right rail of the browser shell: the files of the Space in front (ADR-0071). */
 .workbench-right-rail-track {
   grid-area: right-rail;
   position: relative;
@@ -1068,116 +1064,149 @@ body:has(> [data-slot="desktop-update-restarting"])
     -1px 0 0 var(--line-hair),
     var(--shadow-overlay);
 }
-.workbench-shell[data-right-rail-phase="collapsed"] .workbench-right-rail-track {
+.workbench-shell[data-right-rail="closed"] .workbench-right-rail-track {
   visibility: hidden;
   content-visibility: hidden;
 }
-.workbench-right-rail-resize-handle {
+/* Toasts stay over the work area while Files is docked or Bot home stands beside the conversation: that is where the user
+   just acted, and a toast there would cover its next control. Over the work area, they leave no room, so toasts stay put. */
+html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]))
+  [data-sonner-toaster][data-x-position="right"] {
+  right: calc(var(--offset-right) + var(--shell-right-visual, 0px));
+}
+html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not([inert] *))
+  [data-sonner-toaster][data-x-position="right"] {
+  right: calc(var(--offset-right) + var(--bot-home-width, 0px) + 8px);
+}
+
+/* The Bot page (DeskBotChat and DeskBotMaterials boards, decision 0203): two cards on the ground, 8px from each other and
+   from the edges. `useBotPanelMotion` writes what moves: the right edge of the conversation, and the place of Bot home. */
+.bot-page {
+  /* The boards set 13px text on 20px lines. */
+  --text-body--line-height: 20px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--surface-ground);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 20px;
+}
+.bot-page[data-dragging] {
+  cursor: col-resize;
+  user-select: none;
+}
+.bot-page-card {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--surface-pane);
+  outline: none;
+}
+/* Drawn over the content, so nothing inside the card covers its line. */
+.bot-page-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 0.5px solid var(--line);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.bot-page-conversation {
+  inset: 8px;
+  /* What floats inside the conversation stays below the veil and Bot home. */
+  isolation: isolate;
+}
+.bot-page-title {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 8px 0 14px;
+}
+/* The window controls lie over the start of the page while the Desktop sidebar is folded. */
+[data-host="desktop"] .bot-page-title {
+  padding-inline-start: max(14px, calc(var(--sigo-native-header-inset, 0px) - 8px));
+}
+.bot-page-home {
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  will-change: transform;
+}
+.bot-page[data-placement="over"] .bot-page-home {
+  top: 52px;
+  right: 16px;
+  bottom: 16px;
+  box-shadow: var(--shadow-overlay);
+}
+.bot-page[data-placement="over"] .bot-page-home::after {
+  border-color: var(--line-overlay);
+}
+/* From the title row down: the button that closes Bot home stays in reach. */
+.bot-page-veil {
+  position: absolute;
+  inset: 52px 8px 8px;
+  z-index: 1;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: color-mix(in oklab, transparent, var(--surface-pane) 62%);
+}
+.bot-page-veil[hidden] {
+  display: none;
+}
+.bot-page-resize {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 4;
   width: 6px;
-  z-index: 6;
   cursor: col-resize;
   touch-action: none;
   outline: none;
 }
-.workbench-right-rail-resize-handle::after {
+.bot-page-resize::after {
   content: "";
   position: absolute;
-  top: 44px;
-  bottom: 8px;
-  left: 2px;
+  inset: 12px auto 12px 0;
   width: 2px;
   border-radius: var(--radius-capsule);
   background: var(--line-focus);
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
-.workbench-right-rail-resize-handle:hover::after,
-.workbench-right-rail-resize-handle:focus-visible::after,
-.workbench-shell[data-shell-dragging="true"] .workbench-right-rail-resize-handle::after {
+.bot-page-resize:is(:hover, :focus-visible)::after,
+.bot-page[data-dragging] .bot-page-resize::after {
   opacity: 0.7;
 }
-.workbench-right-rail-surface {
-  --right-rail-inset: 8px;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--right-rail-inset) 8px 0;
-  background: transparent;
-  overflow: hidden;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--fg);
-}
-.workbench-right-rail-surface[hidden] {
-  display: none;
-}
-/* Bot home keeps its own card (decisions 0134, 0137): 6px from the window edges like the Bot conversation card, and 2px
-   in from the rail edge, so the 8px gap to the conversation card ends inside the rail where the resize handle lives. */
-.bot-home-surface {
-  --right-rail-inset: 6px;
-  padding: 0 var(--right-rail-inset) 6px 2px;
-}
-.bot-home-card {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-/* Let the scroller reach beyond the card while keeping the content at the card's 12px inset. */
-.bot-home-scroll {
-  margin-right: calc(-1 * var(--right-rail-inset));
-}
-.bot-home-scroll-content {
-  --bot-home-content-inset: calc(var(--spacing) * 3);
-  padding-left: var(--bot-home-content-inset);
-  padding-right: calc(
-    var(--bot-home-content-inset) + var(--right-rail-inset) - var(--rail-scrollbar-gutter)
-  );
-}
-/* Back + title (+ actions) at the top of the card in Settings and the document editor. */
-.bot-home-card-bar {
+/* The title row of Bot home: its tabs, or the way back and the name of a page. */
+.bot-home-bar {
   height: 44px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px 0 6px;
+  gap: 2px;
+  padding: 0 8px;
 }
-/* Home view: the settings gear sits in the card's top-right corner, beside the Bot identity, and never scrolls. */
-.bot-home-settings-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
+.bot-home-row {
+  min-height: 38px;
 }
-/* Toasts stay over the work area while a docked right rail (Bot home, Files) is open: the rail is where the user just
-   acted, and a toast there would cover its next control. An overlay drawer fills the window, so toasts stay put. */
-html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]))
-  [data-sonner-toaster][data-x-position="right"] {
-  right: calc(var(--offset-right) + var(--shell-right-visual, 0px));
+.bot-home-row:has([data-slot="bot-row-sub"]) {
+  min-height: 48px;
 }
-/* The track clips, so the hover line fills the 2px of the gap the rail owns, flush with the card, card-high. */
-.workbench-right-rail-track:has(> #bot-home) .workbench-right-rail-resize-handle::after {
-  left: 0;
-  bottom: 6px;
-}
-/* Bot conversation 44px surface-ground header aligned to the y = 22px title centerline (Decision 0133). */
-.bot-chat-header {
-  position: relative;
-  height: 44px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 calc(42px + var(--window-controls-width)) 0
-    calc(42px + (1 - var(--shell-left-progress, 1)) * 42px);
+.bot-home-scroll :is(.rail-scroll, .rail-scrollbar) {
+  --rail-scrollbar-gutter: 8px;
 }
 /* The Desktop window lifts the page over itself for New Bot and puts the rest out of focus itself, so only the dialog is drawn. The page that comes next waits until it is back in its place. */
 html[data-sigo-dialog],
@@ -1193,27 +1222,6 @@ html[data-sigo-dialog]
 html[data-sigo-dialog]
   [data-slot="desktop-web-tab"]:not(:has([data-slot="desktop-new-bot-surface"])) {
   visibility: hidden;
-}
-[data-host="desktop"] .bot-chat-header {
-  padding-inline-start: max(
-    calc(42px + (1 - var(--shell-left-progress, 1)) * 42px),
-    var(--sigo-native-header-inset, 0px)
-  );
-}
-.bot-home-rail-header {
-  height: 44px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 calc(32px + var(--window-controls-width)) 0 12px;
-}
-.right-rail-title {
-  margin: 0;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-  color: var(--fg);
 }
 .right-rail-icon-btn,
 .window-control {
@@ -1262,9 +1270,6 @@ html[data-sigo-dialog]
   }
   .workbench-right-rail-inner {
     width: min(var(--shell-right-width), max(240px, calc(100vw - 48px)));
-  }
-  .workbench-right-rail-resize-handle {
-    display: none;
   }
 }
 #desktop-update-frame {

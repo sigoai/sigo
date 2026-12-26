@@ -741,10 +741,12 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       ).toBeVisible();
 
       // Open Bot Home -> verify 80% daily notice (`19% cloud time left today`)!
-      await page.locator('[data-slot="bot-header-capsule"]').click();
-      await expect(page.locator('[data-slot="bot-home-quota-notice"]')).toContainText(
-        "% cloud time left today",
+      await page.locator('[data-slot="bot-home-toggle"]').click();
+      await expect(page.locator('[data-slot="bot-place"]')).toHaveText(
+        /^Cloud computer · \d+% left today$/,
       );
+      await page.getByRole("tab", { name: "Settings" }).click();
+      await expect(page.getByRole("region", { name: "Computer" })).toContainText("left today");
 
       // Confirm CloudEnvironmentDO NEVER woke!
       const statusAfterBrowse = (await (

@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::backup::Backup;
-use rusqlite::{Connection, OpenFlags, params};
-use sigo_types::time::{Clock, SystemClock};
+use rusqlite::{Connection, OpenFlags};
 use uuid::Uuid;
 
 use crate::error::StoreError;
+use crate::ledger;
 use crate::permissions::enforce_private_file_mode;
 use crate::store::open_query_only_existing;
 
@@ -25,16 +25,6 @@ pub struct SchemaPlan {
     pub namespace: &'static str,
     pub migrations: &'static [Migration],
 }
-
-const CREATE_MIGRATIONS_TABLE: &str = "
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    namespace TEXT NOT NULL,
-    version INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    applied_at INTEGER NOT NULL,
-    PRIMARY KEY (namespace, version)
-);
-";
 
 struct RehearsalGuard {
     base: PathBuf,
@@ -105,25 +95,6 @@ pub fn snapshot_sqlite_database(src: &Path, dst: &Path) -> Result<(), StoreError
     snapshot_connection_to_path(&src_conn, dst)
 }
 
-fn read_applied_max_version(conn: &Connection, namespace: &str) -> Result<u32, StoreError> {
-    let has_table: bool = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'",
-            [],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
-    if !has_table {
-        return Ok(0);
-    }
-    let max: Option<u32> = conn.query_row(
-        "SELECT MAX(version) FROM schema_migrations WHERE namespace = ?1",
-        params![namespace],
-        |row| row.get(0),
-    )?;
-    Ok(max.unwrap_or(0))
-}
-
 fn validate_plan(plan: &SchemaPlan) -> Result<(), StoreError> {
     let mut prev = 0u32;
     for m in plan.migrations {
@@ -142,23 +113,28 @@ fn validate_plan(plan: &SchemaPlan) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn apply_pending_tx(
+/// Brings the ledger and the schema of `plan` up to date in one transaction, so a crash leaves
+/// either the previous state or the finished one. Returns the number of migrations applied.
+///
+/// The ledger is checked again inside the transaction: another process may have moved it on since
+/// the caller looked.
+fn bring_current(
+    db_path: &Path,
     conn: &mut Connection,
-    namespace: &str,
-    pending: &[Migration],
-) -> Result<(), StoreError> {
+    plan: &SchemaPlan,
+) -> Result<usize, StoreError> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    tx.execute_batch(CREATE_MIGRATIONS_TABLE)?;
-    let now = SystemClock.now().0;
-    for m in pending {
+    ledger::ensure_table(&tx)?;
+    let state = ledger::check(db_path, &tx, plan)?;
+    for m in &state.unverified {
+        ledger::record_checksum(&tx, plan.namespace, m)?;
+    }
+    for m in &state.pending {
         tx.execute_batch(m.sql)?;
-        tx.execute(
-            "INSERT INTO schema_migrations (namespace, version, name, applied_at) VALUES (?1, ?2, ?3, ?4)",
-            params![namespace, m.version, m.name, now],
-        )?;
+        ledger::record_applied(&tx, plan.namespace, m)?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(state.pending.len())
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -177,23 +153,25 @@ fn check_integrity(conn: &Connection) -> Result<(), IntegrityError> {
     Ok(())
 }
 
-/// Rehearses all pending migrations on a private copy of `db_path` before applying them to `conn`.
+/// Checks the applied migrations of `plan` against the ledger, then applies the pending ones to
+/// `conn` after rehearsing them on a private copy of `db_path`.
 ///
-/// If rehearsal fails, `db_path` is left completely untouched and `MigrationRehearsalFailed` is returned.
+/// Returns [`StoreError::MigrationDrift`] without writing anything when the ledger and the plan
+/// disagree: nothing may read or migrate that schema. If rehearsal fails, `db_path` is left
+/// completely untouched and `MigrationRehearsalFailed` is returned.
 pub fn rehearse_and_apply(
     db_path: &Path,
     conn: &mut Connection,
     plan: &SchemaPlan,
 ) -> Result<usize, StoreError> {
     validate_plan(plan)?;
-    let current = read_applied_max_version(conn, plan.namespace)?;
-    let pending: Vec<Migration> = plan
-        .migrations
-        .iter()
-        .copied()
-        .filter(|m| m.version > current)
-        .collect();
-    if pending.is_empty() {
+    let state = ledger::check(db_path, conn, plan)?;
+    if state.pending.is_empty() {
+        // Only a ledger of a release without checksums still needs a write. It touches no table
+        // of the namespace, so there is nothing to rehearse.
+        if !state.unverified.is_empty() {
+            bring_current(db_path, conn, plan)?;
+        }
         return Ok(0);
     }
 
@@ -221,7 +199,7 @@ pub fn rehearse_and_apply(
     let _ = copy_conn.busy_timeout(Duration::from_secs(5));
     let _ = copy_conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -1024;");
 
-    if let Err(err) = apply_pending_tx(&mut copy_conn, plan.namespace, &pending) {
+    if let Err(err) = bring_current(db_path, &mut copy_conn, plan) {
         return Err(StoreError::MigrationRehearsalFailed {
             namespace: plan.namespace.to_owned(),
             path: db_path.to_path_buf(),
@@ -238,6 +216,5 @@ pub fn rehearse_and_apply(
     drop(copy_conn);
     drop(rehearsal);
 
-    apply_pending_tx(conn, plan.namespace, &pending)?;
-    Ok(pending.len())
+    bring_current(db_path, conn, plan)
 }

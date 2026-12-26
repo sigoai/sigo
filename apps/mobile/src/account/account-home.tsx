@@ -16,7 +16,8 @@ import type {
 } from "../workspaces/workspace-join-state.ts";
 import { DeviceConfirmScreen } from "./device-confirm.tsx";
 import { serviceProblemText, ServiceSwitch } from "./service-switch.tsx";
-import type { OpenedSpaceTarget } from "./space-list.tsx";
+import type { SpacePageTarget } from "./space-target.ts";
+import { selectSpacesFilter, spacesFilterStore } from "./spaces-filter.ts";
 import { SpacesHome, type IndexedSpace } from "./spaces-home.tsx";
 import { useAccount } from "./use-account.ts";
 import type { Computer } from "./use-computers.ts";
@@ -87,7 +88,7 @@ export function AccountHome({
   /** Computer prioritized immediately after QR pairing completes. */
   initialComputer?: OpenedComputer | undefined;
   /** Push IOSSpaceDetail onto the navigation stack. */
-  onOpenSpace: (target: OpenedSpaceTarget) => void;
+  onOpenSpace: (target: SpacePageTarget) => void;
   /**
    * `viaInbox`: opened from Inbox so the Terminal screen prompts to verify the request first;
    * `title`: known Terminal title; `place`: real working directory and computer name for the Terminal screen subtitle.
@@ -99,7 +100,7 @@ export function AccountHome({
     place?: TerminalPlace,
   ) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */
-  onOpenBot: (ref: SelectedBotRef, environmentName: string, online: boolean) => void;
+  onOpenBot: (ref: SelectedBotRef) => void;
   /** Returns false when the choice could not be saved on the phone. */
   onChangeService: (service: URL) => boolean;
   /** "Scan QR code on computer" action on the welcome screen. */
@@ -120,6 +121,10 @@ export function AccountHome({
   const [focusedComputer, setFocusedComputer] = useState<OpenedComputer | undefined>(
     initialComputer,
   );
+  const spacesFilter = useStore(spacesFilterStore, (value) => value);
+  // The phone asks for access only to the computer in front, so the one that is chosen has to be that.
+  const chosenComputer =
+    !split && spacesFilter.kind === "computer" ? spacesFilter.id : focusedComputer?.id;
   const [confirmingDevice, setConfirmingDevice] = useState(false);
   const [spacesByComputer, setSpacesByComputer] = useState<Record<string, readonly IndexedSpace[]>>(
     {},
@@ -215,9 +220,7 @@ export function AccountHome({
       split={split}
       selected={selected}
       selectedBot={selectedBot}
-      currentEnvironmentId={
-        currentEnvironmentId ?? (spacesActive ? focusedComputer?.id : undefined)
-      }
+      currentEnvironmentId={currentEnvironmentId ?? (spacesActive ? chosenComputer : undefined)}
       viewed={viewed}
       onInlineReply={onInlineReply}
       active={active}
@@ -233,6 +236,7 @@ export function AccountHome({
       showInSpaces={(opened) => {
         setConfirmingDevice(false);
         setFocusedComputer(opened);
+        if (!split) selectSpacesFilter({ kind: "computer", id: opened.id });
         // The iPad sidebar has no tabs: a collapsed Spaces section has to open to show the computer.
         if (split) onSpacesOpen(true);
         onTab("spaces");
@@ -256,7 +260,7 @@ export function AccountHome({
           ? { title: "Spaces", onPress: () => setConfirmingDevice(false) }
           : undefined
       }
-      spaces={
+      spacesNode={
         confirmingDevice ? (
           <View style={split ? styles.sidebarScreen : styles.screen}>
             <DeviceConfirmScreen
@@ -270,6 +274,7 @@ export function AccountHome({
             <SpacesHome
               service={service}
               accountName={state.name}
+              tree={split}
               inboxes={inboxes}
               active={spacesActive}
               terminalEnvironmentId={selected?.environmentId}

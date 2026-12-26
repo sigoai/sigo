@@ -22,6 +22,13 @@ export function useAccountComputerCount(service: URL): number | undefined {
   return useQuery(directoryQuery(service)).data?.environments.length;
 }
 
+/** One computer of the account, or `undefined` while the list is not there or does not have it. */
+export function useComputer(service: URL, environmentId: string): Computer | undefined {
+  return useQuery(directoryQuery(service)).data?.environments.find(
+    ({ id }) => id === environmentId,
+  );
+}
+
 /** Computers this app offers (one query for Inbox, Spaces, filters, pickers, and Settings). */
 export function useComputers(service: URL, onExpired: () => void) {
   const query = useQuery({ ...directoryQuery(service), select: offered });

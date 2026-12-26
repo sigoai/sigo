@@ -14,6 +14,8 @@ export interface AgentAvailabilityVm {
 export interface PaneSummarySnapshot {
   readonly paneId: string;
   readonly terminalId: string;
+  /** Changes each time a terminal is mounted into this pane, even the same terminal id. */
+  readonly mountKey: number;
   readonly title: string;
   readonly cols: number;
   readonly rows: number;

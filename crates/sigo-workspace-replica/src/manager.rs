@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use sigo_service_client::pat::parse_personal_access_token;
 use sigo_service_client::workspaces::WORKSPACE_SYNC_CONTRACT_VERSION;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::error::{ErrorKind, codes};
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
@@ -235,7 +236,14 @@ impl WorkspaceReplicaManager {
             &self.inner.state_dir,
             Arc::clone(&self.inner.clock),
         )
-        .map_err(|err| ReplicaError::failed(format!("Workspace replica store error: {err}")))?;
+        .map_err(|err| match err.migration_drift() {
+            Some(drift) => ReplicaError::new(
+                ErrorKind::FailedPrecondition,
+                codes::STORE_MIGRATION_DRIFT,
+                drift.to_string(),
+            ),
+            None => ReplicaError::failed(format!("Workspace replica store error: {err}")),
+        })?;
         guard.store = Some(store.clone());
         Ok(store)
     }

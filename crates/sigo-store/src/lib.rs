@@ -2,6 +2,7 @@
 
 pub mod error;
 pub mod instance_lock;
+mod ledger;
 pub mod migrations;
 pub mod permissions;
 pub mod store;
@@ -11,6 +12,7 @@ pub use instance_lock::{
     AcquireOutcome, HolderRecord, INSTANCE_LOCK_FILE, InstanceLock, is_process_alive,
     read_instance_holder,
 };
+pub use ledger::{LedgerMismatch, MigrationDrift, verify_migration_ledger};
 pub use migrations::{Migration, SchemaPlan, rehearse_and_apply, snapshot_sqlite_database};
 pub use permissions::{enforce_private_file_mode, ensure_private_dir, verify_private_dir_meta};
 pub use store::{SqliteStore, StoreConfig, open_query_only_existing, verify_existing_wal_database};

@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { forgetBotWorkOf } from "../bots/bot-drafts.ts";
 import { SkillDetailSurface } from "./skill-detail-surface.tsx";
 import { SkillDetailView } from "./skill-detail-view.tsx";
 import { FIXTURE_NOW, skillDetail, skillVersion } from "./skill-fixtures.ts";
@@ -19,6 +20,7 @@ vi.mock("./skills-api.ts", () => ({
 }));
 
 afterEach(() => {
+  forgetBotWorkOf(undefined);
   api.detail = undefined;
   api.mutations = {};
 });
@@ -61,8 +63,9 @@ function renderSurface(detail: SkillDetail) {
     onRequestRevoke: vi.fn(),
     onRestore: vi.fn(),
   };
-  render(
+  const { unmount } = render(
     <SkillDetailSurface
+      bot={{ environmentId: "env_1", botId: "bot_1" }}
       detail={detail}
       botName="Iris"
       now={FIXTURE_NOW}
@@ -71,23 +74,21 @@ function renderSurface(detail: SkillDetail) {
       {...handlers}
     />,
   );
-  return handlers;
+  return { ...handlers, unmount };
 }
 
 describe("SkillDetailSurface (DeskBotMaterials view=skill|skillOfficial|skillUntrusted)", () => {
-  test("Save stays disabled until a field changes, then saves the trimmed draft", async () => {
+  test("Save comes with the first change, and saves the trimmed draft", async () => {
     const user = userEvent.setup();
     const { onSave } = renderSurface(custom);
-    expect(screen.getByRole("heading", { name: "/release-notes" })).toBeVisible();
-    expect(screen.getByText("Custom · version 3 · you edited 3d ago")).toBeVisible();
-    const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Release notes" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
     const name = screen.getByLabelText("Name");
     await user.clear(name);
     await user.type(name, "  Notes  ");
-    expect(save).toBeEnabled();
-    await user.click(save);
+    expect(screen.getByText("Unsaved")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).toHaveBeenCalledWith({
       name: "Notes",
       description: "Draft release notes from merged PRs.",
@@ -98,7 +99,7 @@ describe("SkillDetailSurface (DeskBotMaterials view=skill|skillOfficial|skillUnt
   test("lists reference files with their size and versions newest first with Restore on older ones", async () => {
     const user = userEvent.setup();
     const { onRestore } = renderSurface(custom);
-    expect(screen.getByRole("region", { name: "Reference files" }).textContent).toContain(
+    expect(screen.getByRole("region", { name: "Files" }).textContent).toContain(
       "template.md1.2 KB",
     );
     const versions = screen.getByRole("region", { name: "Versions" });
@@ -115,26 +116,42 @@ describe("SkillDetailSurface (DeskBotMaterials view=skill|skillOfficial|skillUnt
   test("Back with unsaved changes asks before discarding them", async () => {
     const user = userEvent.setup();
     const { onBack } = renderSurface(custom);
-    await user.type(screen.getByLabelText("Instructions"), "\n2. More.");
+    await user.type(screen.getByLabelText("Steps"), "\n2. More.");
     await user.click(screen.getByRole("button", { name: "Back to Materials" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Discard changes to /release-notes?",
+      name: "Discard changes to Release notes?",
     });
     expect(onBack).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Discard" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Unsaved")).toBeNull();
   });
 
-  test("an untrusted skill's Description starts empty and Save waits for your own words", async () => {
+  test("a change is still there after another tab or Bot was in front, until a newer version", async () => {
+    const user = userEvent.setup();
+    const first = renderSurface(custom);
+    await user.type(screen.getByLabelText("Name"), " again");
+    first.unmount();
+
+    const second = renderSurface(custom);
+    expect(screen.getByLabelText("Name")).toHaveValue("Release notes again");
+    expect(screen.getByText("Unsaved")).toBeVisible();
+    second.unmount();
+
+    renderSurface({ ...custom, activeVersionNumber: 4 });
+    expect(screen.getByLabelText("Name")).toHaveValue("Release notes");
+  });
+
+  test("a skill from a file is read first: its description waits for your own words", async () => {
     const user = userEvent.setup();
     const { onSave, onRequestRevoke } = renderSurface(untrusted);
     expect(screen.getByRole("note").textContent).toBe(
-      "Imported from github.com/zio-labs/skills. Iris won't list it until you write its description.",
+      "Read this before Iris uses itYou added it from github.com/zio-labs/skills. A skill can make Iris run commands.",
     );
-    const description = screen.getByLabelText("Description");
+    const description = screen.getByLabelText("What it does, and when to use it");
     expect(description).toHaveValue("");
     expect(screen.getByText(/^Write it in your own words\./)).toBeVisible();
-    const save = screen.getByRole("button", { name: "Save" });
+    const save = screen.getByRole("button", { name: "Let Iris use it" });
     expect(save).toBeDisabled();
 
     await user.type(description, "   ");
@@ -146,23 +163,22 @@ describe("SkillDetailSurface (DeskBotMaterials view=skill|skillOfficial|skillUnt
       expect.objectContaining({ description: "Fix lint in changed packages" }),
     );
 
-    await user.click(screen.getByRole("button", { name: "More actions for /team-lint" }));
-    await user.click(screen.getByRole("menuitem", { name: "Revoke…" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRequestRevoke).toHaveBeenCalledTimes(1);
   });
 
-  test("an Official skill is read-only and leads with Fork to edit", async () => {
+  test("a skill from Sigo is only read, and can be copied", async () => {
     const user = userEvent.setup();
     const { onFork } = renderSurface(official);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-    expect(screen.getByText("Updates with Sigo. Fork to edit your own copy.")).toBeVisible();
+    expect(screen.getByText("From Sigo, version 1.4.0. It updates by itself.")).toBeVisible();
     expect(screen.getByText("# Issue -> PR", { exact: false })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Fork to edit" }));
+    await user.click(screen.getByRole("button", { name: "Make my own copy" }));
     expect(onFork).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "More actions for /issue-to-pr" }));
+    await user.click(screen.getByRole("button", { name: "More for Issue -> PR" }));
     expect(screen.getByRole("menuitem", { name: "Export SKILL.md" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Revoke…" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Remove…" })).toBeNull();
   });
 });
 
@@ -178,7 +194,7 @@ describe("SkillDetailView", () => {
     };
   }
 
-  test("Revoke… confirms with the affected skills before revoking", async () => {
+  test("Remove names the skills that it changes before it does", async () => {
     const user = userEvent.setup();
     const preview: CascadeRevocationPreview = {
       rootSkillId: untrusted.id,
@@ -228,15 +244,14 @@ describe("SkillDetailView", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "More actions for /team-lint" }));
-    await user.click(screen.getByRole("menuitem", { name: "Revoke…" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Revoke /team-lint?" });
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove /team-lint?" });
     expect(dialog.textContent).toContain("Iris stops using it.");
     expect(dialog.textContent).toContain("/derived-ruleBack to version 2");
     expect(dialog.textContent).toContain("/team-lintTurns off");
     expect(api.mutations["executeRevocation"]?.mutate).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     expect(api.mutations["executeRevocation"]?.mutate).toHaveBeenCalledWith(
       expect.objectContaining({ skillId: untrusted.id }),
       expect.anything(),

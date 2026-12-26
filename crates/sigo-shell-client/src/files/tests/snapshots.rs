@@ -202,7 +202,7 @@ async fn nothing_is_read_from_a_tree_the_computer_has_not_opened_again() {
     proj.open_file_peek("README.md", None);
     settle().await;
     let peek = proj.file_peek_snapshot();
-    let away = files_error_message(&EnvironmentClientError::NotConnected);
+    let away = files_error_message(&EnvironmentClientError::Channel(ChannelError::NotConnected));
     assert_eq!((peek.error, peek.image_id), (Some(away), None));
 }
 

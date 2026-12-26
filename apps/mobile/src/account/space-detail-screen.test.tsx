@@ -1,3 +1,4 @@
+import { LayoutEditUnconfirmed } from "@sigo/layout/client";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -67,10 +68,6 @@ vi.mock("./use-computer-layouts.ts", () => ({
     retry: vi.fn(),
   }),
 }));
-vi.mock("./use-terminal-previews.ts", () => ({
-  useTerminalPreviews: () => ({ previews: new Map(), refetch: vi.fn() }),
-}));
-
 import { SpaceDetailScreen } from "./space-detail-screen.tsx";
 
 it("disables the start actions in More while a terminal is being added", async () => {
@@ -113,9 +110,21 @@ it("disables the start actions in More while a terminal is being added", async (
   expect(disabled()).toEqual([]);
   act(() => more()[0]?.onPress());
   expect(applyLayoutEdit).toHaveBeenCalledTimes(1);
-  expect(disabled()).toEqual(["New tab", "Start Claude in tab", "Start Codex in tab"]);
+  expect(disabled()).toEqual(["New terminal", "Start Claude", "Start Codex"]);
   await act(async () => refuse(new Error("Offline")));
   expect(disabled()).toEqual([]);
+
+  // The computer answered nothing: the message says so, and nothing is sent again.
+  const error = () =>
+    root.container.queryAll((node) => node.type === "SpaceDetail")[0]?.props.createError;
+  applyLayoutEdit.mockRejectedValueOnce(new LayoutEditUnconfirmed(new Error("timeout")));
+  await act(async () => more()[1]?.onPress());
+  expect(error()).toContain("Look for it here before you try again.");
+  expect(applyLayoutEdit).toHaveBeenCalledTimes(2);
+  expect(applyLayoutEdit.mock.calls[1]?.[1].intent).toMatchObject({
+    placement: { kind: "tab-current-directory", spaceId: "space-1", terminal: "t1" },
+    run: { kind: "agent-preset", preset: "claude" },
+  });
   act(() => root.unmount());
   client.clear();
 });

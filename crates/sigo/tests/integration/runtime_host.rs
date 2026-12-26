@@ -18,7 +18,7 @@ use sigo_protocol::bots::v1::{
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_protocol::runtime::v1::{RuntimeInternalServiceClient, WakeRequest, WakeSource};
 use sigo_records::{
-    ClientInstanceId, DownstreamRecord, MountMode, RecordDecoder, TerminalReference,
+    ClientInstanceId, DownstreamRecord, MountMode, RecordDecoder, TerminalGrid, TerminalReference,
     UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
@@ -26,11 +26,11 @@ use sigo_store::ensure_private_dir;
 use sigo_types::error::codes;
 use uuid::Uuid;
 
-fn sigo_bin() -> PathBuf {
+pub(crate) fn sigo_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_sigo"))
 }
 
-fn temp_dir(prefix: &str) -> PathBuf {
+pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
     let dir = PathBuf::from("/tmp").join(format!(
         "{prefix}-{}-{}",
         std::process::id(),
@@ -68,13 +68,18 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     pids
 }
 
-struct SpawnedDaemon {
+pub(crate) struct SpawnedDaemon {
     child: Child,
     pid: u32,
 }
 
 impl SpawnedDaemon {
-    fn start(root: &Path, state_dir: &Path, hc_socket: &Path, extra_env: &[(&str, &str)]) -> Self {
+    pub(crate) fn start(
+        root: &Path,
+        state_dir: &Path,
+        hc_socket: &Path,
+        extra_env: &[(&str, &str)],
+    ) -> Self {
         let mut cmd = Command::new(sigo_bin());
         cmd.args(["daemon", "run"])
             .env("HOME", root)
@@ -120,7 +125,7 @@ impl SpawnedDaemon {
         Self { child, pid }
     }
 
-    fn stop(mut self) {
+    pub(crate) fn stop(mut self) {
         let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -558,7 +563,7 @@ async fn doctor_compares_release_versions_of_the_cli_and_the_daemon() {
 }
 
 #[cfg(unix)]
-fn find_hc_binary() -> Option<PathBuf> {
+pub(crate) fn find_hc_binary() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("SIGO_TEST_HC")
         && !explicit.is_empty()
     {
@@ -653,7 +658,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         address: term_addr,
     };
 
-    // Open a live revision 9 terminal records stream and mount the terminal.
+    // Open a live terminal records stream and mount the terminal.
     let records_stream = client
         .open_terminal_records_stream()
         .expect("open terminal records stream");
@@ -663,6 +668,10 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         visible: true,
         screen_only: false,
         reference,
+        grid: TerminalGrid {
+            cols: 100,
+            rows: 30,
+        },
         mode: MountMode::Resume(None),
     })
     .expect("encode mount");

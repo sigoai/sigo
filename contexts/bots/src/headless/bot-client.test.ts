@@ -161,7 +161,7 @@ test("classifies an old response before parsing legacy reply fields", async () =
   expect(readConversation).toHaveBeenCalledOnce();
 });
 
-test("rejects old sealed conversation versions and stops retrying an incompatible live stream", async () => {
+test("rejects old sealed conversation versions and reports an incompatible live stream at once", async () => {
   expect(() => parseBotReadSnapshot({ ...snapshot, version: 1 })).toThrow(BotConversationError);
   expect(parseBotReadSnapshot(snapshot)).toEqual(snapshot);
   const target = targetForSnapshot();
@@ -169,9 +169,11 @@ test("rejects old sealed conversation versions and stops retrying an incompatibl
     { eventJson: JSON.stringify({ kind: "snapshot", bots: [] }) },
   ]);
   const onEvent = vi.fn();
-  const onDisconnect = vi.fn();
+  const controller = new AbortController();
+  // An update of the computer can end this state, so without the abort the next try would follow.
+  const onDisconnect = vi.fn(() => controller.abort());
   await runBotStream(target.rpc, {
-    signal: new AbortController().signal,
+    signal: controller.signal,
     onEvent,
     onDisconnect,
   });
@@ -386,4 +388,53 @@ test("window focus only refreshes a Bot conversation while its stream is disconn
     queryClient.unmount();
     focusManager.setFocused(undefined);
   }
+});
+
+test("shows the saved conversation until the computer answers, and never after", async () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  };
+  const open = () => {
+    const queryClient = createTestQueryClient();
+    const target = targetForSnapshot();
+    const saved = deferred<BotReadSnapshotPlaintext>();
+    const answer = deferred<typeof conversationReply>();
+    target.snapshots.readConversation = vi.fn(() => saved.promise);
+    target.unary.mockImplementation(() => answer.promise);
+    const options = botDetailQueryOptions(target, botId, false, () => false, true);
+    const read = queryClient.fetchQuery(options);
+    const source = () => queryClient.getQueryData<BotConversationRead>(options.queryKey)?.source;
+    return { queryClient, options, read, source, saved, answer };
+  };
+
+  const savedFirst = open();
+  savedFirst.saved.resolve(snapshot);
+  await expect.poll(savedFirst.source).toBe("snapshot");
+  savedFirst.answer.resolve(conversationReply);
+  await savedFirst.read;
+  expect(savedFirst.source()).toBe("live");
+
+  const answerFirst = open();
+  answerFirst.answer.resolve(conversationReply);
+  await answerFirst.read;
+  answerFirst.saved.resolve(snapshot);
+  await new Promise((done) => setTimeout(done, 0));
+  expect(answerFirst.source()).toBe("live");
+
+  // The stream answered: its conversation stays when the read that it replaces is cancelled.
+  const streamed = open();
+  streamed.saved.resolve(snapshot);
+  await expect.poll(streamed.source).toBe("snapshot");
+  const cancelled = streamed.read.catch(() => undefined);
+  void streamed.queryClient.cancelQueries({ queryKey: streamed.options.queryKey, exact: true });
+  streamed.queryClient.setQueryData<BotConversationRead>(streamed.options.queryKey, {
+    source: "live",
+    conversation: { ...snapshot, activeTurn: null },
+  });
+  await cancelled;
+  expect(streamed.source()).toBe("live");
 });

@@ -1,7 +1,8 @@
 import type { EffectiveShortcutBindings } from "@sigo/keymap";
-import type { LayoutShellSnapshot, PaletteIndexSliceVm } from "sigo-native";
+import type { PaletteIndexSliceVm } from "sigo-native";
 
 import { spaceRefKey } from "../shell/space-ref.ts";
+import type { DesktopCommandContext } from "../shortcuts/desktop-command-routing.ts";
 import type { QuickSwitchPhase, ScopeStack } from "./palette-model.ts";
 import { buildRustCommandInputs } from "./palette-model.ts";
 import type {
@@ -41,21 +42,14 @@ export function buildFallbackPaletteProjection(params: {
   readonly stack: ScopeStack;
   readonly actionsOpen: boolean;
   readonly quickSwitchPhase: QuickSwitchPhase;
-  readonly layout: LayoutShellSnapshot | undefined;
+  readonly context: DesktopCommandContext;
   readonly paletteIndex: PaletteIndexSliceVm | undefined;
   readonly effective: EffectiveShortcutBindings;
   readonly signedIn: boolean;
-  readonly sidebarCollapsed: boolean;
-  readonly explainerReady: boolean;
 }): PaletteQueryResultVm {
+  const { layout } = params.context;
   const needle = params.query.trim().toLowerCase();
-  const commands = buildRustCommandInputs(
-    params.layout,
-    params.effective,
-    params.signedIn,
-    params.sidebarCollapsed,
-    params.explainerReady,
-  );
+  const commands = buildRustCommandInputs(params.context, params.effective, params.signedIn);
   const rows: PaletteResultRowVm[] = [];
 
   for (const space of params.paletteIndex?.spaces ?? []) {
@@ -79,8 +73,7 @@ export function buildFallbackPaletteProjection(params: {
       statusDot: null,
       kbd: null,
       disabled: false,
-      current:
-        space.coreId === params.layout?.coreId && space.spaceId === params.layout.activeSpaceId,
+      current: space.coreId === layout?.coreId && space.spaceId === layout.activeSpaceId,
       enterable: true,
       targetId: space.spaceId,
       targetRoute: "",

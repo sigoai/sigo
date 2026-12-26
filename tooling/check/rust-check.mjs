@@ -2,7 +2,7 @@
 // `-p <crate>` limits the run to those crates; `pnpm check:affected` passes the affected ones.
 // `--affected-base <ref>` prunes crates from git changes; `--plan-only --github-output` publishes the plan.
 // `--macos` plans and runs the macOS job (ADR-0097 section 7); `--only <tool>,...` keeps the checks run by those tools.
-// `--linux` lints the platform-specific crates for glibc Linux from another OS, as the CI `rust` job sees them.
+// `--linux` lints the platform-specific crates for glibc Linux from another OS, as the CI `rust-lint` job sees them.
 // Missing tools fail the gate under CI or --strict. Local runs degrade only where LOCAL_FALLBACKS allows it (ADR-0080).
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
@@ -424,7 +424,7 @@ export function selectChecks(checks, only, knownTools) {
 const LINUX_TARGET = "x86_64-unknown-linux-gnu";
 const LINUX_CROSS_DIR = fileURLToPath(new URL("linux-cross", import.meta.url));
 
-/** The clippy passes of `buildChecks`, compiled for glibc Linux, the host of the CI `rust` job. */
+/** The clippy passes of `buildChecks`, compiled for glibc Linux, the host of the CI `rust-lint` job. */
 export function buildLinuxChecks(packages) {
   const scope = packages.flatMap((name) => ["-p", name]);
   return buildChecks({ scoped: true, scope, packages, ci: false })

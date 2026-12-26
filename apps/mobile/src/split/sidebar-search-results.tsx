@@ -2,7 +2,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { lazy, Suspense, use } from "react";
 import type { ScrollViewProps } from "react-native";
 
-import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import type { OpenedSpaceTarget } from "../account/space-target.ts";
 import { TerminalTile } from "../account/terminal-tile.tsx";
 import { MobileExplainerContext } from "../explainers/explainer-context.ts";
 import type { TerminalPlace } from "../terminal-link.ts";

@@ -617,7 +617,7 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
       "Back to Spaces",
     );
     const mismatchNotice = textOf(byTestID(renderer, "terminal-draft-notice"));
-    expect(mismatchNotice).toContain("return to Spaces");
+    expect(mismatchNotice).toContain("return to Computers");
     expect(mismatchNotice).not.toContain("Unsent");
     const mismatchComposer = byTestID(renderer, "terminal-message-box");
     expect(mismatchComposer.props.readOnly).toBe(true);

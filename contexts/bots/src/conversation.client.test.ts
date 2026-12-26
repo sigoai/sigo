@@ -1,3 +1,4 @@
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { expect, test, vi } from "vitest";
 
@@ -70,6 +71,24 @@ test("resubscribes at exponential delays after disconnect and stops on abort", a
     controller.abort();
     vi.useRealTimers();
   }
+});
+
+test("only a missing Bot ends the subscription", async () => {
+  const openStream = vi.fn((): Iterable<unknown> => {
+    throw new DaemonRpcError(StatusCode.NOT_FOUND, DOMAIN_CODES.BOT_NOT_FOUND, "gone");
+  });
+  const disconnected = vi.fn();
+  await runBotStream(
+    createFakeRpcClient(() => ({}), openStream),
+    {
+      botId,
+      signal: new AbortController().signal,
+      onEvent: () => undefined,
+      onDisconnect: disconnected,
+    },
+  );
+  expect(openStream).toHaveBeenCalledOnce();
+  expect(disconnected).toHaveBeenCalledWith(expect.objectContaining({ kind: "not_found" }));
 });
 
 test("streamBots delivers typed events and fails closed on an unreadable one", async () => {

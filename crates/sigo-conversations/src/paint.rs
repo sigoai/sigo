@@ -25,6 +25,18 @@ pub(crate) struct Style {
     pub inverse: bool,
 }
 
+impl Style {
+    /// Drawn to stand back: dim, or in the middle gray that a light theme has in its place. What a person types has
+    /// the terminal's own color or a bright one.
+    pub(crate) fn is_quiet(self) -> bool {
+        self.dim
+            || self.color.is_some_and(|color| {
+                let [_, red, green, blue] = color.to_be_bytes();
+                red == green && green == blue && (0x40..=0xC0).contains(&red)
+            })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Screen {
     pub(crate) rows: Vec<Vec<Span>>,

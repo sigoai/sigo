@@ -1,5 +1,6 @@
 import { and, eq, gte, notExists, sql, type SQL } from "drizzle-orm";
 
+import { sha256Hex } from "../domain/sealed-box.ts";
 import type { CloudEnvironmentsDatabase } from "./cloud-runtime-ledger.ts";
 import {
   accountBotPresenceSnapshots,
@@ -15,6 +16,8 @@ export interface StoredPresenceSnapshot {
   keyId: string | null;
   ciphertext: string;
   updatedAt: number;
+  /** SHA-256 of the token that reading requires. `null` while only an earlier daemon has uploaded. */
+  readTokenHash: string | null;
 }
 
 export interface StoredReadSnapshotMeta {
@@ -68,7 +71,8 @@ export async function putBotPresenceSnapshot(
   input: StoredPresenceSnapshot,
   activeLink: SQL<boolean>,
 ): Promise<StoredPresenceSnapshot | undefined> {
-  const { environmentId, accountId, snapshotSeq, keyId, ciphertext, updatedAt } = input;
+  const { environmentId, accountId, snapshotSeq, keyId, ciphertext, updatedAt, readTokenHash } =
+    input;
   const table = accountBotPresenceSnapshots;
   const legacy = db
     .select({ sequence: botPresenceSnapshots.snapshotSeq })
@@ -91,13 +95,23 @@ export async function putBotPresenceSnapshot(
           keyId: sql`${keyId}`.as("key_id"),
           ciphertext: sql`${ciphertext}`.as("ciphertext"),
           updatedAt: sql`${updatedAt}`.as("updated_at"),
+          readTokenHash: sql`${readTokenHash}`.as("read_token_hash"),
         })
         .from(sql`(select 1)`)
         .where(and(activeLink, notExists(legacy))),
     )
     .onConflictDoUpdate({
       target: [table.accountId, table.environmentId],
-      set: { snapshotSeq, keyId, ciphertext, updatedAt: new Date(updatedAt) },
+      set: {
+        snapshotSeq,
+        keyId,
+        ciphertext,
+        updatedAt: new Date(updatedAt),
+        // An earlier daemon sends no hash, but the one of the same key still holds.
+        readTokenHash: sql`case when excluded.key_id is ${table.keyId}
+          then coalesce(excluded.read_token_hash, ${table.readTokenHash})
+          else excluded.read_token_hash end`,
+      },
       setWhere: sql`excluded.snapshot_seq > ${table.snapshotSeq}`,
     })
     .returning();
@@ -124,7 +138,26 @@ export async function getBotPresenceSnapshot(
       .limit(1),
   ]);
   const row = newest(current, previous);
-  return row && { ...row, updatedAt: row.updatedAt.getTime() };
+  return (
+    row && {
+      ...row,
+      updatedAt: row.updatedAt.getTime(),
+      readTokenHash: current?.readTokenHash ?? null,
+    }
+  );
+}
+
+/**
+ * Whether `readToken` proves that a device holds the current snapshot key of the Environment, which
+ * its Host daemon hands to Trusted devices only. An Account session alone does not. True while only
+ * a daemon that names no token has uploaded.
+ */
+export async function mayReadSnapshots(
+  snapshot: Pick<StoredPresenceSnapshot, "readTokenHash"> | undefined,
+  readToken: string | null,
+): Promise<boolean> {
+  if (!snapshot?.readTokenHash) return true;
+  return readToken !== null && (await sha256Hex(readToken)) === snapshot.readTokenHash;
 }
 
 /** Returns the superseded scoped object so the caller can remove it after committing the metadata. */

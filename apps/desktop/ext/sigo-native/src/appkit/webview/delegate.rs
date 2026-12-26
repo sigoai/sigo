@@ -20,12 +20,14 @@ use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NS
 use nsh_platform_macos::objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 };
+use nsh_platform_macos::objc2_app_kit::NSView;
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, ns_string,
 };
 
 use crate::appkit::webview::bridge_script::BRIDGE_HANDLER_NAME;
 use crate::appkit::webview::policy::{self, NavigationDecision, WebOriginMode};
+use crate::appkit::webview::window_drag::{self, WINDOW_DRAG_HANDLER_NAME};
 use crate::web_host::WebHostFailure;
 
 pub(crate) struct DelegateIvars {
@@ -94,6 +96,16 @@ define_class!(
                 return;
             }
 
+            if msg_name == WINDOW_DRAG_HANDLER_NAME {
+                // SAFETY: `WKScriptMessage.webView` returns a nullable retained WKWebView, which
+                // is an NSView.
+                let web: Option<Retained<NSView>> = unsafe { msg_send![message, webView] };
+                if let Some(window) = web.and_then(|web| web.window()) {
+                    window_drag::act(&body_str, &window, self.mtm());
+                }
+                return;
+            }
+
             if msg_name == BRIDGE_HANDLER_NAME
                 && let Ok((spawner, web_surface)) = crate::web_surface_handles()
             {
@@ -154,7 +166,7 @@ define_class!(
                     decide.call((0,));
                 }
                 NavigationDecision::Cancel => {
-                    tracing::warn!(url = %url, is_main, "blocked disallowed WKWebView navigation");
+                    tracing::warn!(url = %policy::url_for_log(&url), is_main, "blocked disallowed WKWebView navigation");
                     if let Ok((_, web_surface)) = crate::web_surface_handles() {
                         web_surface.record_blocked_navigation(&url);
                     }
@@ -255,7 +267,7 @@ define_class!(
                     }
                 }
                 NavigationDecision::Cancel => {
-                    tracing::warn!(url = %url, "blocked disallowed WKWebView target=_blank popup");
+                    tracing::warn!(url = %policy::url_for_log(&url), "blocked disallowed WKWebView target=_blank popup");
                     if let Ok((_, web_surface)) = crate::web_surface_handles() {
                         web_surface.record_blocked_navigation(&url);
                     }

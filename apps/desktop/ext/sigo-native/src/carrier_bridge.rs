@@ -17,7 +17,8 @@ use sigo_account_client::{
 };
 use sigo_environment_client::{
     CarrierEvent, CarrierEventSink, CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy,
-    CarrierStreamPriority, EnvironmentClientError, EnvironmentDevicesInfo, classify_open_header,
+    CarrierStreamPriority, ChannelError, EnvironmentClientError, EnvironmentDevicesInfo,
+    classify_open_header,
 };
 
 use crate::account::AccountController;
@@ -493,11 +494,11 @@ fn owner_json_ok(request_id: String, value: &serde_json::Value) -> BridgeOutgoin
 
 fn map_env_owner_error(request_id: String, err: EnvironmentClientError) -> BridgeOutgoing {
     match err {
-        EnvironmentClientError::PermissionDenied(msg) => {
+        EnvironmentClientError::Channel(ChannelError::PermissionDenied(msg)) => {
             owner_error(request_id, BridgeSensitiveErrorCode::Forbidden, msg, 403)
         }
-        EnvironmentClientError::Domain { code, message } => {
-            let mapped = match code.as_str() {
+        EnvironmentClientError::Call(call) if !call.is_unanswered() => {
+            let mapped = match call.code() {
                 "owner_only" | "permission_denied" => BridgeSensitiveErrorCode::Forbidden,
                 "invalid_request" | "invalid_argument" => BridgeSensitiveErrorCode::InvalidRequest,
                 _ => BridgeSensitiveErrorCode::ServiceError,
@@ -507,7 +508,7 @@ fn map_env_owner_error(request_id: String, err: EnvironmentClientError) -> Bridg
                 BridgeSensitiveErrorCode::InvalidRequest => 400,
                 _ => 500,
             };
-            owner_error(request_id, mapped, message, status)
+            owner_error(request_id, mapped, call.message, status)
         }
         other => owner_error(
             request_id,
@@ -699,7 +700,7 @@ fn build_owner_confirmation_prompt(
                 action_kind: "owner_revoke_device".to_owned(),
                 title: format!("Revoke {label}?"),
                 message: format!(
-                    "{label} will be disconnected immediately and can no longer access this computer."
+                    "{label} disconnects now and can't open this computer until you restore it from Revoked. From then on, a new device waits for your approval. {label} stays signed in to your account."
                 ),
                 target: label.to_owned(),
                 confirm_label: "Revoke device".to_owned(),

@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use prost::Message as _;
 use serde_json::{Value, json};
-use sigo_environment_client::EnvironmentClientError;
 use sigo_environment_client::transport::{BoxFuture, RpcResponseStreamPort};
+use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError};
+use sigo_host_core::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
 use sigo_protocol::chat::v1 as pb;
 use sigo_protocol::chat::v1::chat_service::methods;
 use sigo_protocol::chat::v1::chat_service_watch_response::Update;
+use sigo_types::error::ErrorKind;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
@@ -37,6 +39,18 @@ impl RpcResponseStreamPort for Stream {
 }
 
 impl ChatPort for Computer {
+    fn next_generation(
+        &self,
+        after: Option<u64>,
+    ) -> BoxFuture<'_, Result<u64, EnvironmentClientError>> {
+        Box::pin(async move {
+            match after {
+                None => Ok(1),
+                Some(_) => std::future::pending().await,
+            }
+        })
+    }
+
     fn call<'a>(
         &'a self,
         method: &'a str,
@@ -74,6 +88,19 @@ impl ChatPort for Computer {
     }
 }
 
+/// A connection that stays open and is never replaced.
+struct Here(Arc<Computer>);
+
+impl ChatConnect for Here {
+    fn port(&self, _target: &ChatTarget) -> Option<Arc<dyn ChatPort>> {
+        Some(Arc::<Computer>::clone(&self.0))
+    }
+
+    fn changed(&self) -> BoxFuture<'static, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
 impl Computer {
     fn stream(&self) -> mpsc::UnboundedSender<Reply> {
         let (sender, receiver) = mpsc::unbounded_channel();
@@ -90,9 +117,8 @@ impl Computer {
         ChatTerminal::new(target("t1"), "MacBook Pro".to_owned(), self.connect())
     }
 
-    fn connect(self: &Arc<Self>) -> ChatConnect {
-        let port: Arc<dyn ChatPort> = Arc::<Self>::clone(self);
-        Arc::new(move |_| Some(Arc::clone(&port)))
+    fn connect(self: &Arc<Self>) -> Arc<dyn ChatConnect> {
+        Arc::new(Here(Arc::clone(self)))
     }
 }
 
@@ -189,7 +215,7 @@ async fn a_lost_stream_is_opened_again_and_an_error_waits_for_the_person() {
     first.send(Ok(full(vec![reply_row("a")], false))).unwrap();
     settle().await;
     first
-        .send(Err(EnvironmentClientError::Transport(String::new())))
+        .send(Err(ChannelError::Lost(String::new()).into()))
         .unwrap();
     settle().await;
     assert_eq!(view(&chat)["connection"], "waiting");
@@ -199,10 +225,7 @@ async fn a_lost_stream_is_opened_again_and_an_error_waits_for_the_person() {
         .streams
         .lock()
         .unwrap()
-        .push_back(Err(EnvironmentClientError::Domain {
-            code: "rpc_status_12".to_owned(),
-            message: String::new(),
-        }));
+        .push_back(Err(CallError::new(ErrorKind::Internal, "").into()));
     tokio::time::sleep(Duration::from_millis(500)).await;
     settle().await;
     assert_eq!(view(&chat)["connection"], "failed");
@@ -219,13 +242,10 @@ async fn a_lost_stream_is_opened_again_and_an_error_waits_for_the_person() {
 async fn an_older_computer_and_a_lost_access_are_not_tried_again() {
     for (error, connection) in [
         (
-            EnvironmentClientError::Domain {
-                code: "rpc_status_11".to_owned(),
-                message: String::new(),
-            },
+            CallError::new(ErrorKind::Unimplemented, "").into(),
             "unsupported",
         ),
-        (EnvironmentClientError::DeviceRevoked, "ended"),
+        (ChannelError::DeviceRevoked.into(), "ended"),
     ] {
         let computer = Arc::new(Computer::default());
         computer.streams.lock().unwrap().push_back(Err(error));
@@ -235,6 +255,75 @@ async fn an_older_computer_and_a_lost_access_are_not_tried_again() {
         assert_eq!(view(&chat)["connection"], connection);
         assert_eq!(computer.watched.load(Ordering::Relaxed), 1);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stream_that_broke_off_waits_and_an_answered_error_shows() {
+    let cases: [(EnvironmentClientError, &str); 8] = [
+        (ChannelError::NotConnected.into(), "waiting"),
+        (
+            ChannelError::ComputerOffline(String::new()).into(),
+            "waiting",
+        ),
+        // A Host daemon that restarts answers so just before it closes the channel.
+        (CallError::unanswered("draining").into(), "waiting"),
+        (CallError::deadline().into(), "failed"),
+        (
+            CallError::new(ErrorKind::PermissionDenied, "").into(),
+            "failed",
+        ),
+        (
+            CallError::domain(ErrorKind::Unavailable, "store_migration_drift", "").into(),
+            "failed",
+        ),
+        // The Host knows the call here, but not what it was asked for.
+        (
+            CallError::domain(ErrorKind::Unimplemented, "unsupported", "").into(),
+            "failed",
+        ),
+        (CallError::invalid_response("").into(), "failed"),
+    ];
+    for (error, connection) in cases {
+        let label = error.to_string();
+        let computer = Arc::new(Computer::default());
+        computer.streams.lock().unwrap().push_back(Err(error));
+        let chat = computer.chat();
+        let _watch = chat.watch(&Handle::current());
+        settle().await;
+        assert_eq!(view(&chat)["connection"], connection, "{label}");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(computer.watched.load(Ordering::Relaxed), 2, "{label}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn desktop_log_says_why_a_stream_ended_and_never_what_the_chat_says() {
+    const SAID: &str = "sentinel-chat-text";
+    let state = std::env::temp_dir().join(format!("sigo-chat-log-{}", std::process::id()));
+    let config = LogRotationConfig::for_desktop(&state);
+    let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+    let logging = tracing::subscriber::set_default(subscriber);
+
+    let computer = Arc::new(Computer::default());
+    let updates = computer.stream();
+    let chat = computer.chat();
+    let _watch = chat.watch(&Handle::current());
+    updates
+        .send(Ok(full(vec![reply_row(SAID)], false)))
+        .unwrap();
+    computer.reply(&pb::ChatServiceSendResponse::default());
+    let _sent = chat.send(SAID.to_owned(), Vec::new(), false).await;
+    updates
+        .send(Err(CallError::new(ErrorKind::Internal, "no store").into()))
+        .unwrap();
+    settle().await;
+    drop(logging);
+    let contents = std::fs::read_to_string(desktop_log_path(&state)).unwrap();
+    let _ = std::fs::remove_dir_all(&state);
+
+    assert!(contents.contains("chat stream ended"), "{contents}");
+    assert!(contents.contains("no store"), "{contents}");
+    assert!(!contents.contains(SAID), "{contents}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -278,7 +367,7 @@ async fn a_message_whose_reply_was_lost_waits_for_its_row_before_it_is_given_bac
     let _watch = chat.watch(&Handle::current());
     updates.send(Ok(full(Vec::new(), false))).unwrap();
     settle().await;
-    let lost = || Err(EnvironmentClientError::Transport(String::new()));
+    let lost = || Err(ChannelError::Lost(String::new()).into());
     let send = || {
         computer.replies.lock().unwrap().push_back(lost());
         let chat = chat.clone();
@@ -426,4 +515,58 @@ async fn a_closed_terminal_keeps_its_rows_until_twenty_others_were_opened() {
         let _closed = open(&format!("other{at}"));
     }
     assert_eq!(ids(&open("t1")), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_command_list_comes_with_what_each_entry_is_or_why_there_is_none() {
+    let computer = Arc::new(Computer::default());
+    let chat = computer.chat();
+    let read = async || serde_json::from_str::<Value>(&chat.read_commands().await).unwrap();
+    computer.reply(&pb::ChatServiceReadCommandsResponse {
+        commands: vec![
+            pb::ChatCommand {
+                name: "/design".to_owned(),
+                kind: pb::ChatCommandKind::Skill as i32,
+                source: pb::ChatCommandSource::Project as i32,
+                aliases: vec!["/draw".to_owned()],
+                ..pb::ChatCommand::default()
+            },
+            // As an older Host daemon sends it.
+            pb::ChatCommand {
+                name: "/model".to_owned(),
+                ..pb::ChatCommand::default()
+            },
+        ],
+        problem: None,
+    });
+    assert_eq!(
+        read().await,
+        json!({
+            "commands": [
+                {"name": "/design", "description": "", "hint": "", "kind": 2, "source": 1, "aliases": ["/draw"]},
+                {"name": "/model", "description": "", "hint": "", "kind": 0, "source": 0, "aliases": []},
+            ],
+            "problem": null,
+        })
+    );
+    computer.reply(&pb::ChatServiceReadCommandsResponse {
+        commands: Vec::new(),
+        problem: Some(pb::ChatCommandsProblem {
+            reason: pb::ChatCommandsProblemReason::Unsupported as i32,
+            text: "Not here.".to_owned(),
+        }),
+    });
+    assert_eq!(
+        read().await["problem"],
+        json!({"reason": 2, "text": "Not here."})
+    );
+    computer
+        .replies
+        .lock()
+        .unwrap()
+        .push_back(Err(ChannelError::Lost(String::new()).into()));
+    assert_eq!(
+        read().await["problem"],
+        json!({"reason": 1, "text": "MacBook Pro did not reply."})
+    );
 }

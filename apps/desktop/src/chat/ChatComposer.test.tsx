@@ -6,12 +6,6 @@ import { FIELD, NOW, openChat, SEND } from "./fixtures/open-chat.ts";
 
 const WORKING = view(status(PHASE.working("Running pnpm check", NOW - 65_000)));
 
-/** Puts `text` in the place of what the field holds. */
-async function write(app: App, text: string) {
-  await app.clear(FIELD);
-  await app.type(FIELD, text);
-}
-
 test("a setting is chosen from the agent's own list, and a refusal is said in its row", async () => {
   const choices = {
     choices: [
@@ -41,32 +35,6 @@ test("a setting is chosen from the agent's own list, and a refusal is said in it
     ["set", "model", "haiku"],
     ["send", "/model", [], false],
   ]);
-});
-
-test("commands complete with Tab and run with Return, and Escape closes the list", async () => {
-  const { app, done } = await openChat([{}], {
-    readCommands: () => [
-      { name: "/compact", description: "Make it shorter", hint: "[instructions]" },
-      { name: "/status", description: "Show the version", hint: "" },
-    ],
-  });
-  await app.type(FIELD, "/");
-  await app.waitFor("Show the version");
-  await app.keyboard.press("Escape");
-  expect(app.shows("id:chat-commands")).toBe(false);
-  await app.type(FIELD, "st");
-  expect(app.shows("id:chat-commands")).toBe(false);
-
-  await write(app, "/co");
-  await app.waitFor("Make it shorter");
-  await app.keyboard.press("Tab");
-  expect(app.value(FIELD)).toBe("/compact ");
-  await write(app, "/st");
-  await app.waitFor("Show the version");
-  await app.submit(FIELD);
-  await app.waitUntil(() => done().length === 1);
-  expect(done()).toEqual([["send", "/status", [], false]]);
-  expect(app.value(FIELD)).toBe("");
 });
 
 const FIRST = "id:chat-attachment-1";

@@ -1,13 +1,20 @@
 import { useChat } from "@sigo/conversations/headless";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { ChatComposer } from "../../ui/chat-composer.tsx";
 import { createChatDrafts } from "../../ui/chat-drafts.ts";
 import { ChatThread } from "../../ui/chat-thread.tsx";
 import { AgentMark, MessageActions, MessageComposer } from "../../ui/index.ts";
 // oxlint-disable-next-line sigo/no-test-doubles -- The Gallery is a development page; production bundles leave it out.
 import { fakeChat, type FakeChatScript } from "../../ui/testing/fake-chat.ts";
 import type { GalleryGroup } from "../entry.ts";
-import { GALLERY_CHAT_CARDS, GALLERY_CHAT_THREADS } from "../fixtures.ts";
+import {
+  GALLERY_CHAT_CARDS,
+  GALLERY_CHAT_COMMANDS,
+  GALLERY_CHAT_SETTINGS,
+  GALLERY_CHAT_STATUS,
+  GALLERY_CHAT_THREADS,
+} from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
 const noop = () => undefined;
@@ -71,6 +78,71 @@ function ChatComposerPlusGallery() {
   );
 }
 
+/** Types into the message field and presses its keys as a person does, so the menu is the real one. */
+async function typeInto(
+  field: HTMLTextAreaElement,
+  { words, up, signal }: { words: string; up: number; signal: AbortSignal },
+) {
+  field.setRangeText(words, 0, field.value.length, "end");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  for (let pressed = 0; pressed < up;) {
+    await new Promise(requestAnimationFrame);
+    if (signal.aborted) return;
+    if (!field.getAttribute("aria-activedescendant")) continue;
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    pressed += 1;
+  }
+}
+
+/** The message field alone, on the frame of its board. */
+function ComposerMenu({ agent, typed, up = 0, read }: (typeof GALLERY_CHAT_COMMANDS)[number]) {
+  const [{ chat }] = useState(() =>
+    fakeChat({
+      status: {
+        ...GALLERY_CHAT_STATUS,
+        phase: { case: "idle", value: {} },
+        settings: GALLERY_CHAT_SETTINGS[agent],
+      },
+      replies: { ReadCommands: read },
+    }),
+  );
+  const [draftSlot] = useState(() => createChatDrafts().slot("gallery"));
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const field = frame.current?.querySelector("textarea");
+    const controller = new AbortController();
+    if (field) void typeInto(field, { words: typed, up, signal: controller.signal });
+    return () => controller.abort();
+  }, [typed, up]);
+  return (
+    <div ref={frame} className="flex h-95 w-160 flex-col justify-end bg-surface-pane px-3 pb-1.5">
+      <ChatComposer
+        chat={chat}
+        agentName={agent === "codex" ? "Codex" : "Claude Code"}
+        folder="sigo"
+        status={useChat(chat, 0).state?.status}
+        target={{ kind: "message" }}
+        top={undefined}
+        draftSlot={draftSlot}
+        searchFiles={FILES.searchFiles}
+        onBlank={noop}
+      />
+    </div>
+  );
+}
+
+function ChatComposerCommandsGallery() {
+  return GALLERY_CHAT_COMMANDS.map((menu) => (
+    <GalleryState
+      key={`${menu.agent}-${menu.state}`}
+      title="Commands and skills"
+      code={`agent=${menu.agent} state=${menu.state}`}
+    >
+      <ComposerMenu {...menu} />
+    </GalleryState>
+  ));
+}
+
 // Bot chat composer (DeskBotChat board): the bottom stack's 720 column with its 12px padding, on the session card.
 function MessageComposerGallery() {
   return (
@@ -109,5 +181,6 @@ export const chatEntries = {
   "chat-thread": { covers: [AgentMark], render: ChatThreadGallery },
   "chat-card": { covers: [], render: ChatCardGallery },
   "chat-composer-plus": { covers: [], render: ChatComposerPlusGallery },
+  "chat-composer-commands": { covers: [], render: ChatComposerCommandsGallery },
   "message-composer": { covers: [MessageComposer, MessageActions], render: MessageComposerGallery },
 } satisfies GalleryGroup;

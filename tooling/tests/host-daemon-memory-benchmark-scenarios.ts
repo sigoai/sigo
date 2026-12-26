@@ -293,6 +293,7 @@ export async function runSustainedOutputScenario(params: {
         mountId: 1,
         clientInstance,
         visible: true,
+        grid: { cols: 80, rows: 24 },
         reference: probeRef,
       });
       for (const [index, address] of core.floodAddresses.entries()) {
@@ -301,6 +302,7 @@ export async function runSustainedOutputScenario(params: {
           mountId: index + 2,
           clientInstance,
           visible: true,
+          grid: { cols: 80, rows: 24 },
           reference: {
             environmentId: environment.target.environmentId,
             coreId,
@@ -380,6 +382,7 @@ async function measureExplicitChannelReattach(params: {
       mountId: 1,
       clientInstance,
       visible: true,
+      grid: { cols: 80, rows: 24 },
       reference: params.reference,
     });
     await channel.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
@@ -429,7 +432,14 @@ export async function runScriptExplicitReattachScenario(params: {
 
     const before = await core.probe();
     const previous = await openMeasuredRelayChannel(environment.target, device, session);
-    previous.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
+    previous.send({
+      kind: "mount",
+      mountId: 1,
+      clientInstance,
+      visible: true,
+      reference,
+      grid: { cols: 80, rows: 24 },
+    });
     await previous.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
 
     const restarting = environment.restartHostDaemon();

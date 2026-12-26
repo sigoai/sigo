@@ -1,4 +1,3 @@
-import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
 import {
   explainerShareInputSchema,
   EXPLAINERS_PATH,
@@ -8,7 +7,6 @@ import {
 import { findWorkspace, listMemberWorkspaceRosters, listWorkspaces } from "@sigo/workspaces/server";
 import { z } from "zod";
 
-import { readBearerToken } from "./account-sync-auth.ts";
 import { readBoundedText } from "./cloud-api-support.ts";
 import { handleExplainerComments } from "./explainer-comments-api.ts";
 import { handleRetainedExplainer } from "./explainer-copy-api.ts";
@@ -348,7 +346,10 @@ async function sharedEntry(
 
 export async function handleExplainerSharing(
   request: Request,
-  deps: SharingDeps,
+  deps: SharingDeps & {
+    /** False for a personal access token and for a JWT it minted. */
+    interactive: boolean;
+  },
 ): Promise<Response | undefined> {
   const mention = await handleExplainerMentions(request, deps);
   if (mention) return mention;
@@ -374,10 +375,8 @@ export async function handleExplainerSharing(
     throw error;
   }
   if (!route) return;
-  const bearer = readBearerToken(request);
   if (
-    bearer &&
-    isPersonalAccessTokenBearer(bearer) &&
+    !deps.interactive &&
     (request.method === "POST" || (route.kind === "member" && route.comments))
   )
     return code(403, "APPROVAL_REQUIRED");

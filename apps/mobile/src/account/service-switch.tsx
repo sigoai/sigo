@@ -3,7 +3,7 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { Button, Field, FieldError } from "../ui/index.ts";
-import { accountApi } from "./account-api.ts";
+import { accountApi, type ServiceProbe } from "./account-api.ts";
 import { isOfficial, officialService } from "./service-choice.ts";
 import type { ServiceProblem } from "./use-account.ts";
 
@@ -33,19 +33,24 @@ export function serviceProblemText(problem: ChoiceProblem): string {
   }
 }
 
-async function chooseService(input: string): Promise<URL | ChoiceProblem> {
-  const service = readServiceAddress(input);
-  if (!service) return { ok: false, reason: "invalid_address" };
-  const probe = await accountApi(service)
+/** Checks that a Service is usable before the app switches to it. */
+export function probeService(service: URL): Promise<ServiceProbe> {
+  return accountApi(service)
     .probe()
     .catch((): ServiceProblem => ({
       ok: false,
       reason: "unreachable",
     }));
+}
+
+async function chooseService(input: string): Promise<URL | ChoiceProblem> {
+  const service = readServiceAddress(input);
+  if (!service) return { ok: false, reason: "invalid_address" };
+  const probe = await probeService(service);
   return probe.ok ? service : probe;
 }
 
-const NOT_SAVED = "Could not save this server on the phone. Try again.";
+export const SERVICE_NOT_SAVED = "Could not save this server on the phone. Try again.";
 
 /** Validates the entered Service address and passes it to onChoose, which returns whether it was saved. */
 export function ServiceForm({
@@ -87,7 +92,7 @@ export function ServiceForm({
         onSubmitEditing={submit}
       />
       {problem && <FieldError testID="service-problem">{serviceProblemText(problem)}</FieldError>}
-      {notSaved && <FieldError testID="service-not-saved">{NOT_SAVED}</FieldError>}
+      {notSaved && <FieldError testID="service-not-saved">{SERVICE_NOT_SAVED}</FieldError>}
       <View style={styles.buttons}>
         {onCancel && (
           <Button variant="ghost" onPress={onCancel}>
@@ -145,7 +150,7 @@ export function ServiceSwitch({
           Switch back to official
         </Button>
       )}
-      {notSaved && <FieldError testID="service-not-saved">{NOT_SAVED}</FieldError>}
+      {notSaved && <FieldError testID="service-not-saved">{SERVICE_NOT_SAVED}</FieldError>}
     </View>
   );
 }

@@ -62,6 +62,9 @@ test("bars inside a pane say what happens to it", async () => {
   expect(app.shows("iPhone is typing here")).toBe(true);
   expect(app.shows("Continue here")).toBe(true);
   expect(app.shows("id:terminal-pane-take-control-p1")).toBe(true);
+  // Sigo opens a pane without taking control. Nobody types there, so there is nothing to say.
+  await app.press("id:btn-p1-vacant");
+  expect(app.shows("id:terminal-pane-observing-p1")).toBe(false);
   await app.press("id:btn-p1-observing");
 
   await app.press("id:btn-p1-other-typed");
@@ -334,14 +337,14 @@ test("the top of terminal history says whether older output was dropped, clear o
   expect(app.shows("id:terminal-scroll-latest-p1")).toBe(false);
 });
 
-test("a pane that gets another terminal tells its surface which one is mounted", async () => {
+test("a pane whose terminal is mounted again tells its surface, even with the same terminal id", async () => {
   const app = await open("./PaneChrome.fixture.tsx", {
     width: 1120,
     height: 560,
     platform: "macos",
   });
   const surface = "id:pane-surface-p1";
-  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", terminalId: "t1" } });
+  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", mountKey: 1 } });
   await app.press("id:btn-p1-replace-terminal");
-  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", terminalId: "t9" } });
+  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", mountKey: 2 } });
 });

@@ -10,7 +10,7 @@ import type { TerminalReference } from "../reference.ts";
 //
 // Upstream:
 //   0x01 mount       mountId u32, clientInstance 16 bytes, flags u8 (bit0 visible, bit1 screen-only without history), environmentId str16, coreId str16,
-//                    address str16
+//                    address str16, cols u16, rows u16 -- the grid the client measured (revision 10); a mount never resizes the PTY
 //   0x02 unmount     mountId u32
 //   0x03 visibility  mountId u32, visible u8 (0/1)
 //   0x04 take        mountId u32, takeId u32 (>=1, client-assigned), cols u16, rows u16 -- combines take control and RESIZE into one record
@@ -30,7 +30,7 @@ import type { TerminalReference } from "../reference.ts";
 //                    never replayed (SIGO-353)
 //   0x0c traced input: same fields as 0x06, requests a timestamped receipt (revision 3, local Dev HUD).
 //   0x0e resume mount: same mount fields as 0x01, then cursor-present u8 and (if present) stream ID str16 and byte offset f64.
-//   0x10 initial grid mount: same mount fields as 0x01, then cols u16 and rows u16.
+//   0x10 retired in revision 10 (initial grid mount); do not assign it again.
 //   0x0f resume take: same fields as 0x04, refuses to displace another holder or take a replacement terminal; cols x rows is this client's own grid.
 //   0x0d file_upload mountId u32, pasteId u32, epoch u32, total u32, offset u32, name str16, bytes (0..32 KiB)
 //   0x11 colors      mountId u32, fg u32, bg u32, cursor u32 (0xRRGGBB each, 0..0xFFFFFF) -- revision 7: this pane's default colors;
@@ -74,8 +74,9 @@ import type { TerminalReference } from "../reference.ts";
  *   holder's PTY moved. A guarded take no longer resizes; the holder compares the stated grid with its own. Every mount
  *   names its running client, so a returning client is told apart from another client of the same device. `moved` tells a
  *   holder that something else resized its PTY; `size` alone cannot, because core merges and delays the sizes it reports.
+ * - 10: every mount, standard and resume, states the grid that its client measured. The initial grid mount (0x10) is gone.
  */
-export const TERMINAL_RECORDS_VERSION = 9;
+export const TERMINAL_RECORDS_VERSION = 10;
 /**
  * WebSocket subprotocol: names the framing (length-prefixed records), not the record set. The handshake fails (426) on a framing mismatch;
  * the record set has its own revision in `hello.version`, so this string stays `.v1`.
@@ -208,10 +209,11 @@ export type UpstreamRecord =
       clientInstance: string;
       visible: boolean;
       reference: TerminalReference;
+      /** What the client measured. It asks for no control: only a take or a resize changes the PTY's size (ADR-0095). */
+      grid: { cols: number; rows: number };
       /** Initial screen only without core's recent history (native mobile terminal reuses the observe stream's first screen to save relay traffic). */
       screenOnly?: boolean;
       resume?: { cursor?: TerminalResumeCursor };
-      initialGrid?: { cols: number; rows: number };
     }
   | { kind: "unmount"; mountId: number }
   | { kind: "visibility"; mountId: number; visible: boolean }

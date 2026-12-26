@@ -9,8 +9,8 @@ export interface DeskMainStageProps {
   readonly dimWorkbench?: Accessor<boolean>;
   readonly slots: DeskShellMainStageSlots;
   readonly recovery: () => JSX.Element;
-  /** Gap at the left: none beside the open sidebar, which has its own padding. */
-  readonly leftInset: Accessor<number>;
+  /** The sidebar is open beside the stage, and its padding is the gap at the left of the cards. */
+  readonly besideSidebar: Accessor<boolean>;
   /** A Space is in front, so its tabs are above the cards. */
   readonly tabs: Accessor<boolean>;
   /** Room for the sidebar button and window controls in the title row of a page. */
@@ -41,6 +41,10 @@ function shown(visible: boolean) {
  * size. Workbench (`SplitTree` / `sigo.pane`) and the Web surface host (`sigo.webview`) stay
  * mounted and only toggle visibility and pointer events, so switching causes zero `sigo.pane`
  * rebuilds.
+ *
+ * A full Web page has the whole stage and draws its own cards on it (decision 0203), so nothing
+ * here cuts their edges. The stage reaches over the empty padding of the open sidebar, so that
+ * page has the same gap on every side in every state of the sidebar.
  */
 export function DeskMainStage(props: DeskMainStageProps) {
   const showWorkbench = computed(() => props.mode() === "workbench" || props.mode() === "coreLost");
@@ -50,26 +54,29 @@ export function DeskMainStage(props: DeskMainStageProps) {
   const showWebHost = computed(
     () => showWebSurface() || (props.webPeekActive() && props.mode() !== "recovery"),
   );
-  const webInset = computed(() => (showWebSurface() ? props.leadInset() : 0));
-  const dimmed = computed(() => Boolean(props.dimWorkbench?.()) && showWorkbench());
-  const frame = () => ({
-    top: CARD_GAP,
-    right: CARD_GAP,
-    bottom: CARD_GAP,
-    left: props.leftInset(),
+  const webInset = computed(() => {
+    if (!showWebSurface()) return undefined;
+    // A page counts from its own edge, which is a gap before its first card.
+    const inset = props.leadInset();
+    return inset > 0 ? CARD_GAP + inset : 0;
   });
+  const dimmed = computed(() => Boolean(props.dimWorkbench?.()) && showWorkbench());
+  const frame = { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: CARD_GAP };
 
   return (
     <View
       testID="desk-main-stage"
       class="relative flex-1 overflow-hidden bg-surface-ground"
-      style={{ filter: props.blurred?.() ? "blur(8px)" : "none" }}
+      style={{
+        filter: props.blurred?.() ? "blur(8px)" : "none",
+        marginLeft: props.besideSidebar() ? -CARD_GAP : 0,
+      }}
     >
       <View
         testID="desktop-workbench-stage-host"
         class="absolute flex-col"
         style={{
-          ...frame(),
+          ...frame,
           top: PANES_TOP,
           visibility: showWorkbench() ? "visible" : "hidden",
           pointerEvents: showWorkbench() && !dimmed() ? "auto" : "none",
@@ -89,7 +96,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
         testID="desk-empty-work-stage-host"
         class="absolute flex-col"
         style={{
-          ...frame(),
+          ...frame,
           ...(props.tabs() ? { top: PANES_TOP } : {}),
           ...shown(showEmptyWork()),
         }}
@@ -99,21 +106,25 @@ export function DeskMainStage(props: DeskMainStageProps) {
 
       <View
         testID="desk-web-surface-stage-host"
-        class={`absolute flex-col ${CARD_CLASS}`}
+        class={`absolute flex-col ${showWebSurface() ? "" : CARD_CLASS}`}
         style={{
-          ...frame(),
-          ...(showWebSurface() ? {} : { top: CARD_GAP + PEEK_HEADER_HEIGHT }),
+          ...(showWebSurface()
+            ? { top: 0, right: 0, bottom: 0, left: 0 }
+            : { ...frame, top: CARD_GAP + PEEK_HEADER_HEIGHT }),
           ...shown(showWebHost()),
         }}
       >
-        {props.slots.webSurface?.({ active: showWebHost, headerInset: webInset })}
+        {props.slots.webSurface?.({
+          active: showWebHost,
+          headerInset: webInset,
+        })}
       </View>
 
       <View
         testID="desk-core-lost-overlay-host"
         class="absolute z-10"
         style={{
-          ...frame(),
+          ...frame,
           top: PANES_TOP,
           visibility: showWorkbench() || showEmptyWork() ? "visible" : "hidden",
           pointerEvents: "box-none",
@@ -124,7 +135,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
 
       {() =>
         props.mode() === "recovery" ? (
-          <View class="absolute flex-col" style={frame()}>
+          <View class="absolute flex-col" style={frame}>
             {props.recovery()}
           </View>
         ) : null

@@ -12,9 +12,10 @@ import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
-import { useNow, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
+import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
+import { useNow } from "./inbox/use-now.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
@@ -74,7 +75,7 @@ export function TerminalScreen({
   visible: boolean;
   /** Chat after an answer, when nothing else waits: clears the detail stack and switches to Inbox. */
   onInbox: () => void;
-  /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Spaces. */
+  /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Computers. */
   onSpaces: () => void;
   onViewing: (viewing: boolean) => void;
   onOpenChanges: (title: string, path?: string) => void;
@@ -376,9 +377,9 @@ export function InlineReplyPanel({
       onClose={onClose}
       onOpenTerminal={onOpenTerminal}
       onMark={reply.onMark}
-      onShowInSpaces={() => {
+      onShowInComputers={() => {
         onClose();
-        reply.onShowInSpaces();
+        reply.onShowInComputers();
       }}
     />
   );

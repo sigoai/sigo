@@ -2,7 +2,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import type { OpenedSpaceTarget } from "../account/space-target.ts";
 import type { IndexedSpace } from "../account/spaces-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
@@ -21,7 +21,7 @@ export function SplitSidebar({
   inboxes,
   indexedSpaces,
   inbox,
-  spaces,
+  spacesNode,
   spacesOpen,
   onSpacesOpen,
   spacesBack,
@@ -33,7 +33,7 @@ export function SplitSidebar({
   readonly indexedSpaces?: readonly IndexedSpace[] | undefined;
   /** Sidebar Inbox; its ScrollView must come first in the column. */
   readonly inbox: ReactNode;
-  readonly spaces: ReactNode;
+  readonly spacesNode: ReactNode;
   readonly spacesOpen: boolean;
   readonly onSpacesOpen: (open: boolean) => void;
   /** Optional back action in the docked Spaces section (e.g. device confirmation). */
@@ -94,12 +94,12 @@ export function SplitSidebar({
             />
           </Pressable>
         </View>
-        {/* Spaces in the iPad sidebar scrolls independently. */}
+        {/* Computers in the iPad sidebar scrolls independently. */}
         <View
           className="bg-surface-grouped"
           style={spacesOpen ? styles.spacesContent : styles.hidden}
         >
-          {spaces}
+          {spacesNode}
         </View>
       </View>
     </JumpSearchLayout>

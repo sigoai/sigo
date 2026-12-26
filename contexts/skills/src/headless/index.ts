@@ -8,8 +8,6 @@ import {
 export {
   filterSlashSkills,
   parseSlashSkillInvocation,
-  SKILLS_NAMESPACE,
-  SKILLS_TABLE_PREFIX,
   type SkillSummary,
   type SlashSkillInvocation,
 } from "../contract.ts";

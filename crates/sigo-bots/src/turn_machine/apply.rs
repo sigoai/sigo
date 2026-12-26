@@ -118,6 +118,10 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
                 .cli_cursors
                 .retain(|cursor| cursor.compaction_epoch >= *delete_cursors_before_epoch);
         }
+        TurnEffect::StartCleanContext { record } => {
+            state.compaction_mirror = Some(record.clone());
+            state.cli_cursors.clear();
+        }
         TurnEffect::SettleTurnDone {
             turn,
             items,

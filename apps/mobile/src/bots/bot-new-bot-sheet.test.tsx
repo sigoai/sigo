@@ -11,7 +11,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { botDrafts } from "../terminal-drafts.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
-vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
+vi.mock("react-native-reanimated", async () => {
+  const { createElement } = await import("react");
+  return {
+    default: { View: (props: Record<string, unknown>) => createElement("Animated.View", props) },
+    css: { keyframes: (frames: unknown) => frames },
+    cubicBezier: () => undefined,
+    Easing: { bezier: () => undefined, linear: undefined },
+    FadeOut: { duration: () => undefined },
+    useAnimatedStyle: () => ({}),
+    useReducedMotion: () => false,
+  };
+});
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
@@ -87,6 +98,7 @@ vi.mock("../ui/index.ts", async () => {
     WorkingText: host("WorkingText"),
     Segmented: host("Segmented"),
     Sheet: host("Sheet"),
+    SheetHeader: host("SheetHeader"),
     SheetScrollView: host("SheetScrollView"),
     StatusDot: host("StatusDot"),
     Toggle: host("Toggle"),
@@ -477,6 +489,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       answerCard: vi.fn(),
       replyCard: vi.fn(),
       correctDelegated: vi.fn(),
+      freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),

@@ -99,38 +99,16 @@ struct AttachDaemonNotice {
     code: Option<String>,
 }
 
-/// Standard stream whose terminal supplies the grid size.
+/// The size of the terminal that this command runs in, or `None` when it reports none.
 #[cfg(unix)]
-#[derive(Debug, Clone, Copy)]
-enum GeometrySource {
-    Stdin,
-    Stdout,
-    Stderr,
-}
-
-#[cfg(unix)]
-impl GeometrySource {
-    fn detect() -> Self {
-        if std::io::stdout().is_terminal() {
-            Self::Stdout
-        } else if std::io::stderr().is_terminal() {
-            Self::Stderr
-        } else {
-            Self::Stdin
-        }
-    }
-
-    fn grid(self) -> TerminalGrid {
-        let size = match self {
-            Self::Stdin => terminal_size(std::io::stdin()),
-            Self::Stdout => terminal_size(std::io::stdout()),
-            Self::Stderr => terminal_size(std::io::stderr()),
-        };
-        size.map_or(TerminalGrid { cols: 80, rows: 24 }, |size| TerminalGrid {
-            cols: size.columns,
-            rows: size.rows,
-        })
-    }
+fn measure_grid() -> Option<TerminalGrid> {
+    let size = terminal_size(std::io::stdout())
+        .or_else(|| terminal_size(std::io::stderr()))
+        .or_else(|| terminal_size(std::io::stdin()))?;
+    Some(TerminalGrid {
+        cols: size.columns,
+        rows: size.rows,
+    })
 }
 
 struct RemoteAttachTarget {
@@ -628,6 +606,15 @@ pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> Exi
         ));
     }
 
+    #[cfg(unix)]
+    let Some(grid) = measure_grid() else {
+        return output.failure(&CliError::new(
+            ErrorCode::Usage,
+            "This terminal does not report its size.",
+            "stty rows <rows> cols <columns>",
+        ));
+    };
+
     let state_dir = cli_state_dir();
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
@@ -654,7 +641,9 @@ pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> Exi
             }
         };
 
-        let exit_code = rt.block_on(run_attach_loop(&state_dir, target, target_ref, output));
+        let exit_code = rt.block_on(run_attach_loop(
+            &state_dir, target, target_ref, grid, output,
+        ));
         // Explicitly drop raw mode guard before returning so `termios` is always restored cleanly.
         drop(raw_guard);
         exit_code
@@ -756,12 +745,14 @@ struct AttachState {
     queue: VecDeque<Vec<u8>>,
     queued_bytes: usize,
     queue_expires: Option<Instant>,
-    geometry: GeometrySource,
+    /// The grid measured last. A mount and a take state it (ADR-0095).
+    grid: TerminalGrid,
+    measure: fn() -> Option<TerminalGrid>,
 }
 
 #[cfg(unix)]
 impl AttachState {
-    fn new(geometry: GeometrySource) -> Self {
+    fn new(grid: TerminalGrid, measure: fn() -> Option<TerminalGrid>) -> Self {
         Self {
             cursor: None,
             mounts: MountHistory::Never,
@@ -778,8 +769,15 @@ impl AttachState {
             queue: VecDeque::new(),
             queued_bytes: 0,
             queue_expires: None,
-            geometry,
+            grid,
+            measure,
         }
+    }
+
+    /// Measures again. A terminal that stopped reporting its size keeps the last one.
+    fn current_grid(&mut self) -> TerminalGrid {
+        self.grid = (self.measure)().unwrap_or(self.grid);
+        self.grid
     }
 
     fn report(output: &mut OutputWriter<'_>, state: &'static str, message: Option<&str>) {
@@ -900,7 +898,7 @@ impl AttachState {
     fn build_take(&mut self, resume: bool) -> UpstreamRecord {
         self.take_id = self.take_id.saturating_add(1).max(1);
         self.pending_take = Some((self.take_id, resume));
-        let grid = self.geometry.grid();
+        let grid = self.current_grid();
         self.sent_size = Some(grid);
         self.resize_seq = 0;
         UpstreamRecord::Take {
@@ -914,7 +912,7 @@ impl AttachState {
 
     fn build_resize_if_changed(&mut self) -> Option<UpstreamRecord> {
         let epoch = self.epoch?;
-        let grid = self.geometry.grid();
+        let grid = self.current_grid();
         if self.sent_size == Some(grid) {
             return None;
         }
@@ -971,6 +969,7 @@ async fn run_attach_loop(
     state_dir: &Path,
     mut target: AttachTarget,
     reference: TerminalReference,
+    grid: TerminalGrid,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     use tokio::signal::unix::{SignalKind, signal};
@@ -982,7 +981,7 @@ async fn run_attach_loop(
     let mut sigwinch = signal(SignalKind::window_change()).ok();
 
     let (mut stdin_handle, mut stdin_rx) = StdinReaderHandle::spawn();
-    let mut state = AttachState::new(GeometrySource::detect());
+    let mut state = AttachState::new(grid, measure_grid);
 
     let mut attempts: usize = 0;
     let mut reconnect_deadline: Option<Instant> = None;
@@ -1280,6 +1279,7 @@ async fn run_single_connection(
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
+                                grid: state.current_grid(),
                                 mode: MountMode::Resume(state.cursor.clone()),
                             };
                             if let Ok(encoded) = encode_upstream(&mount)
@@ -1552,7 +1552,13 @@ mod tests {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut writer = OutputWriter::new(true, false, true, &mut stdout, &mut stderr);
-        let mut state = AttachState::new(GeometrySource::Stdin);
+        let mut state = AttachState::new(
+            TerminalGrid {
+                cols: 120,
+                rows: 40,
+            },
+            || None,
+        );
         state.ready = true;
         state.epoch = Some(2);
         state.enqueue_input(b"secret".to_vec(), &mut writer);
@@ -1590,9 +1596,15 @@ mod tests {
 
     #[test]
     fn a_stated_grid_is_what_the_next_resize_is_measured_against() {
-        let mut state = AttachState::new(GeometrySource::Stdin);
+        let mut state = AttachState::new(
+            TerminalGrid {
+                cols: 120,
+                rows: 40,
+            },
+            || None,
+        );
         state.epoch = Some(2);
-        let grid = state.geometry.grid();
+        let grid = state.grid;
         state.sent_size = Some(TerminalGrid {
             cols: grid.cols + 1,
             rows: grid.rows,
@@ -1603,5 +1615,28 @@ mod tests {
         ));
         state.sent_size = Some(grid);
         assert!(state.build_resize_if_changed().is_none());
+    }
+
+    #[test]
+    fn a_grid_is_measured_again_and_never_replaced_by_a_default() {
+        let measured = TerminalGrid { cols: 72, rows: 22 };
+        let mut state = AttachState::new(
+            TerminalGrid {
+                cols: 120,
+                rows: 40,
+            },
+            || Some(TerminalGrid { cols: 72, rows: 22 }),
+        );
+        assert_eq!(state.current_grid(), measured);
+        assert!(matches!(
+            state.build_take(false),
+            UpstreamRecord::Take {
+                cols: 72,
+                rows: 22,
+                ..
+            }
+        ));
+        state.measure = || None;
+        assert_eq!(state.current_grid(), measured, "the size measured last");
     }
 }

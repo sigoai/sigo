@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
 use sigo_protocol::files::v1::{
     FilesChangeEntry, FilesChangeStatus, FilesChangesSnapshot, FilesChangesSummary,
     FilesChangesUnavailableReason, FilesRootKind,
@@ -23,7 +24,6 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::task::TaskTracker;
 
-use crate::git_run::{GitRunOutcome, run_readonly_git_full};
 use crate::local_source::ResolvedLocalRoot;
 use crate::paths::{is_inside_root, validate_relative_path};
 use crate::watch::LocalFilesWatcher;
@@ -398,7 +398,7 @@ pub(crate) async fn compute_working_tree_changes(
             return ComputeChangesOutcome::Unavailable(FilesChangesUnavailableReason::Timeout);
         }
         GitRunOutcome::Cancelled => return ComputeChangesOutcome::Cancelled,
-        GitRunOutcome::Failed { stderr } if is_unborn_head_stderr(&stderr) => {
+        GitRunOutcome::Failed { stderr, .. } if is_unborn_head_stderr(&stderr) => {
             let empty_args = [
                 "--no-optional-locks",
                 "diff",
@@ -952,5 +952,82 @@ mod tests {
                 binary: false
             })
         );
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=Sigo Test", "-c", "user.email=test@sigo.sh"])
+            .args(["-c", "protocol.file.allow=always"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    async fn changed_paths(repo: &Path) -> Vec<String> {
+        let (_tx, mut cancel) = watch::channel(false);
+        match compute_working_tree_changes("h1", repo, Duration::from_secs(20), &mut cancel).await {
+            ComputeChangesOutcome::Ok(snapshot) => {
+                snapshot.entries.into_iter().map(|e| e.path).collect()
+            }
+            _ => panic!("changes must stay available"),
+        }
+    }
+
+    /// Reading the changes of a delivered repository never runs a command its config names, also
+    /// not inside its submodules (ADR-0009, SIGO-1260).
+    #[tokio::test]
+    async fn repository_config_commands_do_not_run_when_changes_are_read() {
+        let base =
+            std::env::temp_dir().join(format!("sigo-files-hostile-{}", uuid::Uuid::new_v4()));
+        let library = base.join("library");
+        let repo = base.join("repo");
+        fs::create_dir_all(&library).unwrap();
+        fs::create_dir_all(&repo).unwrap();
+        git(&library, &["init", "-q"]);
+        fs::write(library.join("lib.txt"), "one\n").unwrap();
+        git(&library, &["add", "."]);
+        git(&library, &["commit", "-q", "-m", "init"]);
+
+        git(&repo, &["init", "-q"]);
+        fs::write(repo.join("app.txt"), "one\n").unwrap();
+        fs::write(repo.join(".gitattributes"), "*.txt filter=trap diff=trap\n").unwrap();
+        git(
+            &repo,
+            &["submodule", "add", "-q", library.to_str().unwrap(), "lib"],
+        );
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+
+        let marker = |name: &str| base.join(format!("ran-{name}"));
+        let trap = |name: &str, then: &str| format!("touch '{}'; {then}", marker(name).display());
+        for (key, name, then) in [
+            ("core.fsmonitor", "fsmonitor", "false"),
+            ("filter.trap.clean", "clean", "cat"),
+            ("diff.external", "external", "true"),
+            ("diff.trap.textconv", "textconv", "cat"),
+        ] {
+            git(&repo, &["config", key, &trap(name, then)]);
+        }
+        git(&repo, &["config", "diff.submodule", "diff"]);
+        let submodule = repo.join("lib");
+        git(
+            &submodule,
+            &["config", "core.fsmonitor", &trap("submodule", "false")],
+        );
+        fs::write(repo.join("app.txt"), "two\n").unwrap();
+        fs::write(submodule.join("lib.txt"), "two\n").unwrap();
+
+        let changed = changed_paths(&repo).await;
+        let mut ran = ["fsmonitor", "clean", "external", "textconv", "submodule"].to_vec();
+        ran.retain(|name| marker(name).exists());
+        assert!(ran.is_empty(), "commands ran: {ran:?}");
+        assert_eq!(changed, ["app.txt"]);
+        fs::remove_dir_all(&base).unwrap();
     }
 }

@@ -82,7 +82,7 @@ On physical iOS, `logs start` and `logs clear --restart` relaunch the app, and `
 
 ## 3. Targeted Verification Scenarios
 
-Always verify input and PTY dimensions against `$ROOT/probe.sock` (`{pid, grid, keys}`), never screenshots alone. The terminal takes the system keyboard itself; the message box is a card opened and closed with the last button of the key bar ([decision 0195](../../../docs/design/decisions/0195-terminal-input-like-herdr.md)). Editing a draft does **not** take control; sending it, a key bar key, and typing into the terminal do.
+Always verify input and PTY dimensions against `$ROOT/probe.sock` (`{pid, grid, keys}`), never screenshots alone. The terminal takes the system keyboard itself; the message box is a card opened and closed with the last button of the key bar ([decision 0200](../../../docs/design/decisions/0200-terminal-input-like-herdr.md)). Editing a draft does **not** take control; sending it, a key bar key, and typing into the terminal do.
 
 ### Viewing & Text Panel
 

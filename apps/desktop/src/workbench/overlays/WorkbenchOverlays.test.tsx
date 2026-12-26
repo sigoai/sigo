@@ -118,6 +118,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   // Inbox up/down wrap-around browsing.
   const inbox: SidebarInboxSliceVm = {
     connected: true,
+    problem: null,
     inboxCollapsed: false,
     needsYouCount: 1,
     hasFallback: false,

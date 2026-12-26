@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ghosttyCacheRoot, hasFile, pinnedArchive, sha256 } from "./pinned-archive.ts";
+import { ghosttyCacheRoot, hasFile, pinnedArchive, retry, sha256 } from "./pinned-archive.ts";
 
 export { ghosttyCacheRoot, sha256 };
 
@@ -297,6 +297,21 @@ export function defaultHostCargoTriple(): string {
   throw new Error(`Unsupported host platform for native libghostty-vt: ${process.platform}`);
 }
 
+/**
+ * Run a Zig build again when it fails, because the build also downloads its packages. Packages that
+ * already arrived stay in the global Zig cache, so a retry downloads only the missing ones.
+ */
+export async function runZigBuild(
+  zig: string,
+  args: readonly string[],
+  source: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  await retry("build libghostty-vt", () => {
+    execFileSync(zig, args, { cwd: source, env, stdio: ["ignore", "inherit", "inherit"] });
+  });
+}
+
 export interface NativeBuildOptions {
   readonly targetTriple?: string;
   readonly optimize?: "ReleaseFast" | "ReleaseSafe" | "ReleaseSmall" | "Debug";
@@ -352,7 +367,7 @@ export async function buildNativeLibVt(options: NativeBuildOptions = {}): Promis
     console.error(
       `Building native libghostty-vt for ${targetTriple} (${zigTarget}, ${optimize})...`,
     );
-    execFileSync(zig, zigArgs, { cwd: source, env, stdio: ["ignore", "inherit", "inherit"] });
+    await runZigBuild(zig, zigArgs, source, env);
 
     const staged = join(cacheStaging, "entry");
     mkdirSync(join(staged, "lib"), { recursive: true });

@@ -181,6 +181,7 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
       ["/sign-out", {}],
       ["/update-user", { name: "attacker" }],
       ["/revoke-sessions", {}],
+      ["/revoke-other-sessions", {}],
     ];
     for (const [path, body] of forbiddenPosts) {
       const response = await postAuth(service, path, jwt, body);

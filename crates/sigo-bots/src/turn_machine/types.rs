@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::approval_text::ApprovalTextTooLong;
 pub use crate::turns::compaction::ConstraintCandidate;
 pub(crate) use crate::turns::compaction::ConstraintLedgerEntry;
 pub use crate::turns::taint::ToolEffect;
@@ -287,6 +288,30 @@ impl BotDurableState {
     pub fn card(&self, card_id: &str) -> Option<&DecisionCardState> {
         self.cards.iter().find(|card| card.id == card_id)
     }
+
+    /// Whether the model context of the next step holds untrusted content.
+    ///
+    /// The context is the compaction checkpoint plus everything after it: a resumed CLI session
+    /// still holds the raw tool output of those turns, and a replayed history holds what the model
+    /// wrote after reading it. A turn that ended before the checkpoint counts through the
+    /// checkpoint's own latch.
+    pub fn context_tainted(&self) -> bool {
+        let (checkpoint_seq, checkpoint_tainted) = self
+            .compaction_mirror
+            .as_ref()
+            .map_or((0, false), |mirror| {
+                (mirror.compacted_through_seq, mirror.tainted)
+            });
+        checkpoint_tainted
+            || self.turns.iter().any(|turn| {
+                turn.tainted
+                    && (!turn.status.is_terminal()
+                        || self.items.iter().any(|item| {
+                            item.seq > checkpoint_seq
+                                && item.turn_id.as_deref() == Some(turn.id.as_str())
+                        }))
+            })
+    }
 }
 
 /// A single deterministic turn event.
@@ -344,6 +369,8 @@ pub enum TurnEvent {
         instructions: Option<String>,
         candidates: Vec<ConstraintCandidate>,
     },
+    /// The user asked for an empty model context. The only event that ends context taint.
+    StartCleanContext,
     ModelCompleted {
         turn_id: String,
         reply_text: String,
@@ -434,6 +461,10 @@ pub enum TurnEffect {
         delete_cursors_before_epoch: u32,
         now: i64,
     },
+    /// Replaces the checkpoint with an empty, untainted one and drops every CLI session.
+    StartCleanContext {
+        record: CompactionMirrorState,
+    },
     SettleTurnDone {
         turn: TurnState,
         items: Vec<ConversationItemState>,
@@ -505,6 +536,10 @@ pub enum TurnError {
     },
     #[error("Tool call {call_id} approval is not bound to these arguments.")]
     ApprovalMismatch { call_id: String },
+    #[error("{}", ApprovalTextTooLong)]
+    ApprovalTextTooLong,
     #[error("Turn {turn_id} already has an in-flight tool call awaiting commit.")]
     ToolCallInFlight { turn_id: String },
+    #[error("Turn {turn_id} has not ended, so its context cannot be replaced.")]
+    TurnNotSettled { turn_id: String },
 }

@@ -138,6 +138,10 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     await expect
       .poll(async () => (await session!.client.snapshot()).panes.length, { timeout: 20_000 })
       .toBeGreaterThanOrEqual(1);
+    // Only a pane that the user turned to gives its size to the program (ADR-0095).
+    await expect
+      .poll(() => session!.client.call("test.window.clickTerminal", { paneId: "probe-pane" }))
+      .toEqual({ clicked: true });
     await expect
       .poll(
         async () => {
@@ -373,6 +377,10 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
       .poll(async () => (await session!.client.paneGridText("pane-1")).text, { timeout: 20_000 })
       .toContain("KEYS[]");
 
+    // Only a pane that the user turned to gives its size to the program (ADR-0095).
+    for (const paneId of ["left", "right"])
+      await session.client.call("test.window.clickTerminal", { paneId });
+
     // NT-08 & DP-080: Wait for both split panes to settle at their rendered 14px layout, then
     // verify font size changes update BOTH panes and real PTYs immediately.
     expect((await ux.font()).sizePx).toBe(14);
@@ -512,7 +520,6 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
       rows: 24,
       visible: true,
       focused: false,
-      autoTake: false,
     });
     await expect
       .poll(async () => (await session!.client.paneMetrics("pane-peek")).controlState, {
@@ -690,6 +697,9 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
         return [];
       }
     };
+    await expect
+      .poll(() => session!.client.call("test.window.clickTerminal", { paneId: "probe-pane" }))
+      .toEqual({ clicked: true });
     await expect.poll(() => readWinches().length, { timeout: 20_000 }).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 300));
     const settled = readWinches().at(-1)!;

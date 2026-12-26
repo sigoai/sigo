@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::compaction::truncate_tool_output;
 use super::provider::BrainToolSpec;
 use super::store::ToolExecutionResult;
-use super::taint::ToolEffect;
+use super::taint::{ToolEffect, task_command};
 use crate::files::BotFileStore;
 use crate::presets::count_memory_notes;
 use crate::store::BotStore;
@@ -86,7 +86,7 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
         },
         BrainToolSpec {
             name: "bot_create_task".to_owned(),
-            description: "Create a numbered Bot task (#N) with acceptance criteria and start a coding session for it.".to_owned(),
+            description: "Create a numbered Bot task (#N) with acceptance criteria and start a coding session for it. Passing a command always requires explicit human approval via a Decision card.".to_owned(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -493,12 +493,7 @@ pub(crate) async fn execute_builtin_tool(
                         .collect()
                 })
                 .unwrap_or_default();
-            let command = args
-                .get("command")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned);
+            let command = task_command(args).map(ToOwned::to_owned);
             match Arc::clone(coordinator)
                 .create_task_from_tool(bot_id, title, criteria, command)
                 .await

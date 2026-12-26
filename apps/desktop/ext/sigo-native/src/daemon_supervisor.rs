@@ -4,7 +4,7 @@
 //! 100% safe Rust (zero `unsafe` blocks, zero `sigo-protocol` types). Coordinates:
 //! - The workbench connection, which opens and closes with the service state
 //! - One reconnecting banner and input gating while the daemon restarts (`DP-024`, `DP-025`)
-//! - Seamless `TerminalSession::reconnect_on` stream resume with `MountMode::Resume` (`DP-023`, `DP-030`)
+//! - Seamless `TerminalSession::recover` stream resume with `MountMode::Resume` (`DP-023`, `DP-030`)
 //! - Multi-core discovery, persisted core selection, core-lost grace/warning/retry (`DP-010..014`, `DP-029`)
 //! - Event-driven `EnvironmentStreamService` directory projection & slow-directory tolerance (`DP-002`, `DP-015`)
 //! - System sleep/wake forwarding (`ReportCorePower`) and degraded modules (`DP-001`, `DP-006`)
@@ -17,11 +17,11 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    CoreDisconnectCause, CoreHealthEvent, CoreHealthKind, CoreHealthSnapshot, CoreLogEntryInfo,
-    CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot,
+    BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthKind, CoreHealthSnapshot,
+    CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot,
     DegradedCapabilityInfo, EnvironmentClient, EnvironmentClientError,
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
-    LocalEnvironmentInfo, PrepareRestartInfo, resolve_local_socket_endpoint,
+    LocalEnvironmentInfo, PrepareRestartInfo, jitter_seed, resolve_local_socket_endpoint,
 };
 use sigo_host_core::ServiceError;
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
@@ -45,7 +45,6 @@ use crate::workbench::WorkbenchManager;
 
 /// How long a lost daemon connection stays a reconnect before the service is checked again.
 const LOST_CONNECTION_DELAY: Duration = Duration::from_secs(10);
-const CONNECT_RETRY: Duration = Duration::from_secs(1);
 /// A daemon that restarts leaves the Account for a moment. Longer than this is worth a word.
 const UNREACHABLE_DELAY: Duration = Duration::from_secs(30);
 
@@ -277,23 +276,35 @@ impl ComputerController {
 
     async fn follow_service(&self) {
         let mut service = self.service.subscribe();
+        let mut restarts = self.service.subscribe_restarts();
+        let mut failed_opens = 0;
         loop {
+            restarts.mark_unchanged();
             let state = service.borrow_and_update().clone();
             let _ = self.refresh_projection();
             if state.opens_workbench() {
                 self.workbench.allow_local_connection(true);
                 if let Err(error) = self.connect_workbench().await {
                     tracing::warn!(%error, "could not open the workbench of this computer");
-                    tokio::time::sleep(CONNECT_RETRY).await;
-                    self.service.look_again().await;
+                    failed_opens += 1;
+                    let pause = BackoffConfig::default().delay_ms(failed_opens, jitter_seed());
+                    // Another state of the service ends the pause.
+                    let _ =
+                        tokio::time::timeout(Duration::from_millis(pause), service.changed()).await;
+                    // A daemon that answers is there: a look would only dial it once more.
+                    if !self.workbench.has_unopened_connection().await {
+                        self.service.look_again().await;
+                    }
                     continue;
                 }
+                failed_opens = 0;
             } else if state == HostService::TurnedOff {
                 self.workbench.disconnect_local().await;
             }
             let blocked = matches!(state, HostService::Blocked { .. });
             tokio::select! {
                 changed = service.changed() => if changed.is_err() { return },
+                changed = restarts.changed() => if changed.is_err() { return },
                 () = self.service.wait_until_allowed(), if blocked => {
                     self.try_service_again().await;
                 }
@@ -527,7 +538,7 @@ impl ComputerController {
         let _ = tokio::time::timeout(Duration::from_secs(15), wait_connected).await;
 
         // Seamlessly resume all mounted panes on the replacement daemon without losing history.
-        let _ = self.workbench.reconnect_terminal_session().await;
+        let _ = self.workbench.recover_terminal_session().await;
         let _ = self.workbench.sync_store_snapshot();
         self.set_planned_restart(false);
         Ok(handoff)
@@ -632,7 +643,7 @@ impl ComputerController {
                 "Local core is not responding. Choose a core or try again.",
             )));
         }
-        self.workbench.reconnect_terminal_session().await
+        self.workbench.remount_terminal_session().await
     }
 
     /// `Turn off on this computer` (`DP-007`). It stays off until `turn_on`.
@@ -917,7 +928,9 @@ impl ComputerController {
         let power_state = self.power.current_state().label().to_owned();
 
         let env_snap = self.workbench.active_environment().map(|e| e.snapshot());
-        let planned = planned_restart || env_snap.as_ref().is_some_and(|e| e.planned_restart);
+        let planned = planned_restart
+            || self.service.restarts()
+            || env_snap.as_ref().is_some_and(|e| e.planned_restart);
         // Keep the single reconnecting banner visible across a daemon restart until the Rust
         // Environment client reports its new generation connected and panes are resumed.
         let env_reconnecting = env_snap.as_ref().is_some_and(|env| {
@@ -978,9 +991,9 @@ impl ComputerController {
             .collect::<Vec<_>>()
             .join("; ");
 
-        let env_input_allowed = env_snap.as_ref().is_none_or(|env| {
-            env.connected || env.planned_restart || env.suppress_interruption_notice()
-        });
+        let env_input_allowed = env_snap
+            .as_ref()
+            .is_none_or(|env| env.connected || planned || env.suppress_interruption_notice());
         snap.input_allowed = service.opens_workbench()
             && !transport_banner
             && env_input_allowed
@@ -1110,7 +1123,7 @@ impl ComputerController {
                     break;
                 }
                 let timer = async {
-                    match state.persistent_deadline {
+                    match state.lost.look_at() {
                         Some(deadline) => {
                             tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
                         }
@@ -1212,7 +1225,7 @@ impl ComputerController {
                         }
                     }
                     () = timer => {
-                        state.persistent_deadline = None;
+                        state.lost = LostConnection::Looked;
                         controller.look_at_service_again(&spawner);
                     }
                 }
@@ -1315,6 +1328,9 @@ impl ComputerController {
         tracker.spawn_on(
             async move {
                 let mut cursor = None;
+                let mut retry = StreamRetry::default();
+                // The last generation on which the core was seen connected.
+                let mut core_seen_on = None;
                 let mut rx = env.subscribe();
                 loop {
                     if task_cancel.is_cancelled() || shutdown.is_cancelled() {
@@ -1334,33 +1350,15 @@ impl ComputerController {
                         continue;
                     }
                     let generation = snap.generation;
-                    let stream = match env.stream_environment(cursor.clone()).await {
-                        Ok(stream) => stream,
-                        Err(EnvironmentClientError::Domain { code, .. })
-                            if code == "core_unavailable" =>
-                        {
-                            // The local Host connection is healthy; only the core is unavailable.
-                            // Retry after a cancellable delay until a core appears.
-                            tokio::select! {
-                                () = task_cancel.cancelled() => break,
-                                () = shutdown.cancelled() => break,
-                                () = tokio::time::sleep(Duration::from_millis(500)) => {}
-                            }
-                            continue;
+                    let Ok(stream) = env.stream_environment(cursor.clone()).await else {
+                        // The channel can stay healthy, for example without a local core, so
+                        // nothing but the next try finds out when the stream works again.
+                        if !retry.wait(&mut rx, &task_cancel, &shutdown).await {
+                            break;
                         }
-                        Err(_) => {
-                            tokio::select! {
-                                () = task_cancel.cancelled() => break,
-                                () = shutdown.cancelled() => break,
-                                changed = rx.changed() => {
-                                    if changed.is_err() {
-                                        break;
-                                    }
-                                }
-                            }
-                            continue;
-                        }
+                        continue;
                     };
+                    let opened_at = Instant::now();
                     let mut active_stream = Some(stream);
                     loop {
                         let outcome = {
@@ -1401,8 +1399,6 @@ impl ComputerController {
                                 if let EnvironmentStreamEvent::Heartbeat { superseded, .. } = event
                                 {
                                     controller.workbench.observe_superseded(superseded);
-                                    let _ =
-                                        controller.workbench.recover_terminal_session(&env).await;
                                     continue;
                                 }
                                 if let EnvironmentStreamEvent::ExplainerReady(ready) = event {
@@ -1417,7 +1413,6 @@ impl ComputerController {
                                 }
                                 layout.observe_shell_completion(&env, &event, &spawner);
                                 scratch.observe_environment_event(&env, &event);
-                                let _ = controller.workbench.recover_terminal_session(&env).await;
                                 if !env
                                     .ingest_stream_event_for_generation(&event, generation)
                                     .await
@@ -1461,32 +1456,19 @@ impl ComputerController {
                                     if previous_core_phase != "connected"
                                         && let Ok(_lifecycle) = controller.lifecycle.try_lock()
                                     {
-                                        let _ =
-                                            controller.workbench.reconnect_terminal_session().await;
-                                        let _ = controller.workbench.sync_store_snapshot();
+                                        let workbench = &controller.workbench;
+                                        // A new generation has already brought the streams back.
+                                        // A core that left and came back on this one took them.
+                                        let _ = if core_seen_on == Some(generation) {
+                                            workbench.remount_terminal_session().await
+                                        } else {
+                                            workbench.recover_terminal_session().await
+                                        };
+                                        let _ = workbench.sync_store_snapshot();
                                     }
+                                    core_seen_on = Some(generation);
                                 }
                                 let _ = controller.refresh_projection();
-                            }
-                            Wait::Event(Err(EnvironmentClientError::Domain { code, .. }))
-                                if code == "core_unavailable" =>
-                            {
-                                // No local core exists yet. Keep the environment connection healthy;
-                                // retry stream readiness after a cancellable delay or snapshot change.
-                                if let Some(stream) = active_stream.take() {
-                                    stream.close();
-                                }
-                                tokio::select! {
-                                    () = task_cancel.cancelled() => return,
-                                    () = shutdown.cancelled() => return,
-                                    changed = rx.changed() => {
-                                        if changed.is_err() {
-                                            return;
-                                        }
-                                    }
-                                    () = tokio::time::sleep(Duration::from_millis(500)) => {}
-                                }
-                                break;
                             }
                             Wait::Event(Ok(None) | Err(_)) => {
                                 // Server streams may end or fail independently of the healthy local
@@ -1495,6 +1477,10 @@ impl ComputerController {
                                 // observed by the connection close watcher.
                                 if let Some(stream) = active_stream.take() {
                                     stream.close();
+                                }
+                                retry.ended_after(opened_at.elapsed());
+                                if !retry.wait(&mut rx, &task_cancel, &shutdown).await {
+                                    return;
                                 }
                                 break;
                             }
@@ -1508,11 +1494,84 @@ impl ComputerController {
     }
 }
 
+/// The pauses between the tries to open the Environment stream on a channel that stays healthy.
+#[derive(Default)]
+struct StreamRetry {
+    failures: u32,
+}
+
+impl StreamRetry {
+    /// A stream that ended sooner than this did not work, so the pauses keep growing.
+    const WORKED: Duration = Duration::from_secs(5);
+
+    fn ended_after(&mut self, lived: Duration) {
+        if lived >= Self::WORKED {
+            self.failures = 0;
+        }
+    }
+
+    fn next_pause(&mut self) -> Duration {
+        self.failures = self.failures.saturating_add(1);
+        Duration::from_millis(BackoffConfig::default().delay_ms(self.failures, jitter_seed()))
+    }
+
+    /// Waits for the next try. A change of the connection ends the pause, and a new connection
+    /// starts with short ones. Returns `false` when there is nothing more to follow.
+    async fn wait(
+        &mut self,
+        connection: &mut watch::Receiver<EnvironmentConnectionSnapshot>,
+        cancel: &CancellationToken,
+        shutdown: &CancellationToken,
+    ) -> bool {
+        let generation = connection.borrow().generation;
+        let moved = connection.wait_for(|now| !now.connected || now.generation != generation);
+        tokio::select! {
+            // A cancel wins over a connection that is away at the same time.
+            biased;
+            () = cancel.cancelled() => false,
+            () = shutdown.cancelled() => false,
+            moved = moved => {
+                self.failures = 0;
+                moved.is_ok()
+            }
+            () = tokio::time::sleep(self.next_pause()) => true,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum SupervisorEvent {
     EnvironmentChanged,
     StateDirChanged,
     EnvironmentSnapshot(EnvironmentClient, EnvironmentConnectionSnapshot),
+}
+
+/// What became of a connection that ended without a planned restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum LostConnection {
+    #[default]
+    No,
+    /// It may come back by itself. Then the service is looked at.
+    LookAt(Instant),
+    /// The service was looked at. From now on only the client dials, with its own pauses, and an
+    /// event of the state directory asks for another look (ADR-0093).
+    Looked,
+}
+
+impl LostConnection {
+    /// The connection is still away, which its client reports on every attempt.
+    fn still_lost(&mut self, now: Instant) {
+        if *self == Self::No {
+            *self = Self::LookAt(now + LOST_CONNECTION_DELAY);
+        }
+    }
+
+    const fn look_at(self) -> Option<Instant> {
+        match self {
+            Self::LookAt(at) => Some(at),
+            Self::No | Self::Looked => None,
+        }
+    }
 }
 
 struct SupervisorState {
@@ -1522,8 +1581,7 @@ struct SupervisorState {
     stream_cancel: Option<CancellationToken>,
     last_connected_generation: Option<u64>,
     was_connected: bool,
-    /// When a lost connection stops being a reconnect.
-    persistent_deadline: Option<Instant>,
+    lost: LostConnection,
 }
 
 impl SupervisorState {
@@ -1535,7 +1593,7 @@ impl SupervisorState {
             stream_cancel: None,
             last_connected_generation: None,
             was_connected: false,
-            persistent_deadline: None,
+            lost: LostConnection::No,
         }
     }
 
@@ -1544,7 +1602,7 @@ impl SupervisorState {
         self.env_snapshot = None;
         self.last_connected_generation = None;
         self.was_connected = false;
-        self.persistent_deadline = None;
+        self.lost = LostConnection::No;
     }
 }
 
@@ -1652,7 +1710,7 @@ async fn handle_supervisor_environment_snapshot(
         let previous_generation = state.last_connected_generation;
         let was_connected = state.was_connected;
         state.was_connected = true;
-        state.persistent_deadline = None;
+        state.lost = LostConnection::No;
         if !controller.service.current().opens_workbench() {
             controller.look_at_service_again(spawner);
         }
@@ -1661,9 +1719,10 @@ async fn handle_supervisor_environment_snapshot(
         if new_generation {
             if let Ok(_lifecycle) = controller.lifecycle.try_lock() {
                 let _ = controller.sync_environment_locked().await;
-                let _ = controller.workbench.recover_terminal_session(env).await;
+                // The terminal session follows the generation by itself. Only a window that opened
+                // while there was no connection still has its streams suspended.
+                let _ = controller.workbench.resume_window_work().await;
                 if previous_generation.is_some() && !was_connected {
-                    let _ = controller.workbench.reconnect_terminal_session().await;
                     let _ = controller.workbench.sync_store_snapshot();
                 }
             } else {
@@ -1673,17 +1732,18 @@ async fn handle_supervisor_environment_snapshot(
     } else {
         let was_connected = state.was_connected;
         state.was_connected = false;
-        if snap.planned_restart || snap.suppress_interruption_notice() {
-            if snap.planned_restart {
-                state.persistent_deadline = None;
+        let planned = snap.planned_restart || controller.service.restarts();
+        if planned || snap.suppress_interruption_notice() {
+            if planned {
+                state.lost = LostConnection::No;
             }
         } else {
             // A failed client or another protocol needs a decision now; a lost one may come back.
             if snap.state_label == "failed" || snap.version_mismatch.is_some() {
-                state.persistent_deadline = None;
+                state.lost = LostConnection::Looked;
                 controller.look_at_service_again(spawner);
-            } else if state.persistent_deadline.is_none() {
-                state.persistent_deadline = Some(Instant::now() + LOST_CONNECTION_DELAY);
+            } else {
+                state.lost.still_lost(Instant::now());
             }
             if was_connected {
                 controller.workbench.set_all_pane_input_gated(true);
@@ -1703,19 +1763,85 @@ async fn handle_supervisor_environment_snapshot(
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_fails_on_a_healthy_channel_is_opened_again_ever_more_rarely() {
+        let connected = EnvironmentConnectionSnapshot {
+            connected: true,
+            generation: 1,
+            ..EnvironmentConnectionSnapshot::default()
+        };
+        let (connection, mut rx) = watch::channel(connected.clone());
+        let (cancel, shutdown) = (CancellationToken::new(), CancellationToken::new());
+        let mut retry = StreamRetry::default();
+        let started = tokio::time::Instant::now();
+        for _ in 0..10 {
+            // The stream opens and ends at once.
+            retry.ended_after(Duration::ZERO);
+            assert!(retry.wait(&mut rx, &cancel, &shutdown).await);
+        }
+        let waited = started.elapsed();
+        assert!(waited > Duration::from_secs(20), "{waited:?}");
+        assert!(waited < Duration::from_secs(50), "{waited:?}");
+
+        // A stream that worked, and a new connection, are tried soon.
+        retry.ended_after(Duration::from_secs(60));
+        assert!(retry.next_pause() < Duration::from_millis(200));
+        retry.failures = 10;
+        connection.send_replace(EnvironmentConnectionSnapshot {
+            generation: 2,
+            ..connected
+        });
+        let started = tokio::time::Instant::now();
+        rx.mark_unchanged();
+        connection.send_modify(|now| now.connected = false);
+        assert!(retry.wait(&mut rx, &cancel, &shutdown).await);
+        assert_eq!(started.elapsed(), Duration::ZERO);
+
+        cancel.cancel();
+        assert!(!retry.wait(&mut rx, &cancel, &shutdown).await);
+    }
+
     #[test]
-    fn a_core_phase_read_before_a_newer_one_is_not_projected() {
+    fn a_connection_that_stays_away_asks_for_one_look_at_the_service() {
+        let now = Instant::now();
+        let mut lost = LostConnection::default();
+        lost.still_lost(now);
+        assert_eq!(lost.look_at(), Some(now + LOST_CONNECTION_DELAY));
+        // The client tries again meanwhile, which does not move the look.
+        lost.still_lost(now + Duration::from_secs(5));
+        assert_eq!(lost.look_at(), Some(now + LOST_CONNECTION_DELAY));
+
+        lost = LostConnection::Looked;
+        lost.still_lost(now + Duration::from_secs(20));
+        assert_eq!(lost.look_at(), None);
+    }
+
+    fn controller() -> ComputerController {
         let runtime = ShellRuntime::new().expect("runtime");
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
             .expect("account");
-        let controller = ComputerController::from_env(
+        ComputerController::from_env(
             workbench,
             account,
             store.clone(),
             UpdaterStore::disabled(store),
-        );
+        )
+    }
+
+    #[test]
+    fn a_restart_of_the_service_by_sigo_is_a_planned_one() {
+        let controller = controller();
+        let announced = controller.service.announce_restart();
+        assert!(controller.refresh_projection().planned_restart_in_flight);
+        drop(announced);
+        assert!(!controller.refresh_projection().planned_restart_in_flight);
+    }
+
+    #[test]
+    fn a_core_phase_read_before_a_newer_one_is_not_projected() {
+        let controller = controller();
         let health = |phase| CoreHealthSnapshot {
             phase,
             ..CoreHealthSnapshot::default()

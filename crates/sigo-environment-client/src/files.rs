@@ -29,8 +29,8 @@ use sigo_protocol::files::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 
 use crate::EnvironmentClient;
+use crate::error::{CallError, ChannelError, EnvironmentClientError};
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
-use crate::types::EnvironmentClientError;
 
 pub(crate) const FILES_HELLO_PATH: &str = "/sigo.files.v1.FilesService/FilesHello";
 pub(crate) const FILES_OPEN_ROOT_FOR_SPACE_PATH: &str =
@@ -130,7 +130,7 @@ impl FilesTarget {
     pub fn parse(environment_id: &str, core_id: &str) -> Result<Self, EnvironmentClientError> {
         let (environment_id, core_id) = (environment_id.trim(), core_id.trim());
         if environment_id.is_empty() || environment_id == "local" || core_id.is_empty() {
-            return Err(EnvironmentClientError::NotConnected);
+            return Err(EnvironmentClientError::Channel(ChannelError::NotConnected));
         }
         Ok(Self {
             environment_id: environment_id.to_owned(),
@@ -160,7 +160,7 @@ impl FilesTerminalSource {
     pub fn parse(target: FilesTarget, terminal_id: &str) -> Result<Self, EnvironmentClientError> {
         let terminal_id = terminal_id.trim();
         if terminal_id.is_empty() {
-            return Err(EnvironmentClientError::NotConnected);
+            return Err(EnvironmentClientError::Channel(ChannelError::NotConnected));
         }
         Ok(Self {
             target,
@@ -794,7 +794,9 @@ pub(crate) fn decode_files_hello_response(
     bytes: &[u8],
 ) -> Result<FilesHelloInfo, EnvironmentClientError> {
     let resp = FilesHelloResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid FilesHelloResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid FilesHelloResponse: {err}"
+        )))
     })?;
     Ok(FilesHelloInfo {
         version: resp.version,
@@ -807,10 +809,14 @@ pub(crate) fn decode_open_root_for_space_response(
     bytes: &[u8],
 ) -> Result<FilesRootInfo, EnvironmentClientError> {
     let resp = OpenRootForSpaceResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid OpenRootForSpaceResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid OpenRootForSpaceResponse: {err}"
+        )))
     })?;
     let root = resp.root.ok_or_else(|| {
-        EnvironmentClientError::Transport("OpenRootForSpaceResponse missing root".into())
+        EnvironmentClientError::Call(CallError::invalid_response(
+            "OpenRootForSpaceResponse missing root",
+        ))
     })?;
     Ok(map_root_info(root))
 }
@@ -819,10 +825,14 @@ pub(crate) fn decode_open_root_for_file_response(
     bytes: &[u8],
 ) -> Result<OpenRootForFileInfo, EnvironmentClientError> {
     let resp = OpenRootForFileResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid OpenRootForFileResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid OpenRootForFileResponse: {err}"
+        )))
     })?;
     let root = resp.root.ok_or_else(|| {
-        EnvironmentClientError::Transport("OpenRootForFileResponse missing root".into())
+        EnvironmentClientError::Call(CallError::invalid_response(
+            "OpenRootForFileResponse missing root",
+        ))
     })?;
     Ok(OpenRootForFileInfo {
         root: map_root_info(root),
@@ -834,7 +844,9 @@ pub(crate) fn decode_resolve_terminal_path_response(
     bytes: &[u8],
 ) -> Result<ResolveTerminalPathInfo, EnvironmentClientError> {
     let resp = ResolveTerminalPathResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid ResolveTerminalPathResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid ResolveTerminalPathResponse: {err}"
+        )))
     })?;
     Ok(ResolveTerminalPathInfo {
         found: resp.found,
@@ -848,7 +860,9 @@ pub(crate) fn decode_list_dir_response(
     bytes: &[u8],
 ) -> Result<ListDirInfo, EnvironmentClientError> {
     let resp = ListDirResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid ListDirResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid ListDirResponse: {err}"
+        )))
     })?;
     Ok(ListDirInfo {
         root: resp.root,
@@ -860,7 +874,9 @@ pub(crate) fn decode_list_dir_response(
 
 pub(crate) fn decode_set_open_files_response(bytes: &[u8]) -> Result<(), EnvironmentClientError> {
     SetOpenFilesResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid SetOpenFilesResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid SetOpenFilesResponse: {err}"
+        )))
     })?;
     Ok(())
 }
@@ -869,7 +885,9 @@ pub(crate) fn decode_cancel_operation_response(
     bytes: &[u8],
 ) -> Result<bool, EnvironmentClientError> {
     let resp = CancelOperationResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid CancelOperationResponse: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid CancelOperationResponse: {err}"
+        )))
     })?;
     Ok(resp.cancelled)
 }
@@ -882,7 +900,9 @@ pub(crate) async fn collect_read_file_stream(
     let mut partial = false;
     while let Some(raw) = stream.recv().await? {
         let frame = ReadFileResponse::decode(raw.as_slice()).map_err(|err| {
-            EnvironmentClientError::Transport(format!("invalid ReadFileResponse frame: {err}"))
+            EnvironmentClientError::Call(CallError::invalid_response(format!(
+                "invalid ReadFileResponse frame: {err}"
+            )))
         })?;
         match frame.frame {
             Some(read_file_response::Frame::Meta(m)) => {
@@ -904,7 +924,9 @@ pub(crate) async fn collect_read_file_stream(
         }
     }
     let meta = meta.ok_or_else(|| {
-        EnvironmentClientError::Transport("ReadFile stream ended without metadata frame".into())
+        EnvironmentClientError::Call(CallError::invalid_response(
+            "ReadFile stream ended without metadata frame",
+        ))
     })?;
     Ok(FilesReadFileResult {
         meta,
@@ -920,7 +942,9 @@ pub(crate) async fn collect_read_diff_stream(
     let mut hunks = Vec::new();
     while let Some(raw) = stream.recv().await? {
         let frame = ReadDiffResponse::decode(raw.as_slice()).map_err(|err| {
-            EnvironmentClientError::Transport(format!("invalid ReadDiffResponse frame: {err}"))
+            EnvironmentClientError::Call(CallError::invalid_response(format!(
+                "invalid ReadDiffResponse frame: {err}"
+            )))
         })?;
         match frame.frame {
             Some(read_diff_response::Frame::Meta(m)) => {
@@ -941,7 +965,9 @@ pub(crate) async fn collect_read_diff_stream(
         }
     }
     let meta = meta.ok_or_else(|| {
-        EnvironmentClientError::Transport("ReadDiff stream ended without metadata frame".into())
+        EnvironmentClientError::Call(CallError::invalid_response(
+            "ReadDiff stream ended without metadata frame",
+        ))
     })?;
     Ok(FilesReadDiffResult { meta, hunks })
 }
@@ -950,7 +976,9 @@ pub(crate) fn decode_watch_response(
     bytes: &[u8],
 ) -> Result<FilesWatchEvent, EnvironmentClientError> {
     let frame = WatchResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid WatchResponse frame: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid WatchResponse frame: {err}"
+        )))
     })?;
     match frame.frame {
         Some(watch_response::Frame::Ready(ready)) => {
@@ -975,9 +1003,9 @@ pub(crate) fn decode_watch_response(
                 agent_writes,
             })
         }
-        None => Err(EnvironmentClientError::Transport(
-            "WatchResponse missing frame".into(),
-        )),
+        None => Err(EnvironmentClientError::Call(CallError::invalid_response(
+            "WatchResponse missing frame",
+        ))),
     }
 }
 
@@ -985,7 +1013,9 @@ pub(crate) fn decode_watch_changes_response(
     bytes: &[u8],
 ) -> Result<FilesWatchChangesEvent, EnvironmentClientError> {
     let frame = WatchChangesResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid WatchChangesResponse frame: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid WatchChangesResponse frame: {err}"
+        )))
     })?;
     match frame.frame {
         Some(watch_changes_response::Frame::Ready(ready)) => {
@@ -999,9 +1029,9 @@ pub(crate) fn decode_watch_changes_response(
                 snapshot,
             })
         }
-        None => Err(EnvironmentClientError::Transport(
-            "WatchChangesResponse missing frame".into(),
-        )),
+        None => Err(EnvironmentClientError::Call(CallError::invalid_response(
+            "WatchChangesResponse missing frame",
+        ))),
     }
 }
 
@@ -1009,7 +1039,9 @@ pub(crate) fn decode_search_response(
     bytes: &[u8],
 ) -> Result<FilesSearchBatchInfo, EnvironmentClientError> {
     let resp = SearchResponse::decode(bytes).map_err(|err| {
-        EnvironmentClientError::Transport(format!("invalid SearchResponse frame: {err}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid SearchResponse frame: {err}"
+        )))
     })?;
     Ok(FilesSearchBatchInfo {
         root: resp.root,
@@ -1519,7 +1551,7 @@ mod tests {
         for (environment_id, core_id) in [("", "core-1"), ("env-1", " "), ("local", "core-1")] {
             assert!(matches!(
                 FilesTarget::parse(environment_id, core_id),
-                Err(EnvironmentClientError::NotConnected)
+                Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
             ));
         }
         let target = FilesTarget::parse("env-1", "core-1").unwrap();

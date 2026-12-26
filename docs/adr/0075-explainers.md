@@ -120,7 +120,7 @@ These rules apply everywhere the content is shown, in the app and on the public 
 
 - An agent can publish, read, and revise its person's Explainers. Opening or moving a public link and sharing with a Workspace show content to other people, so in Agent context both become a Request in the Inbox. Deletion already does under ADR-0063.
 - A request to make content public is stored on the Explainer and names one exact version. It does not expire after two minutes as ADR-0063 Requests do, because it needs no computer to carry it out. A request for a newer version replaces it.
-- The service accepts approval of a public version only from a signed-in app. It refuses a Personal access token, so a script or an agent holding `SIGO_TOKEN` cannot approve its own request.
+- The service accepts approval of a public version only from a signed-in app. It refuses a Personal access token, so a script or an agent holding `SIGO_TOKEN` cannot approve its own request. It also refuses a `sigo login` session. An Account JWT counts as a signed-in app only when an app session minted it.
 
 ### Follow-ups
 

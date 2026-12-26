@@ -137,6 +137,8 @@ export function botDetailQueryOptions(
   botId: string,
   avoidWake: boolean,
   online: () => boolean,
+  /** Show the saved conversation until the computer answers. The caller tells it apart by its `source`. */
+  snapshotWhileConnecting = false,
 ): UseQueryOptions<BotConversationRead> {
   const loadSnapshot = () => readBotSnapshot(client.snapshots, client.environmentId, botId);
   return {
@@ -148,17 +150,28 @@ export function botDetailQueryOptions(
     retry: false,
     refetchOnWindowFocus: () => !online(),
     refetchOnReconnect: () => !online(),
-    async queryFn({ signal }) {
+    async queryFn({ client: queries, queryKey, signal }) {
       if (avoidWake) return loadSnapshot();
+      let settled = false;
+      const empty = () => queries.getQueryData(queryKey) === undefined;
+      const early = snapshotWhileConnecting && empty() ? loadSnapshot() : undefined;
+      void early?.then(
+        (read) => {
+          // The computer or its stream may have answered first; the saved conversation is older.
+          if (!settled && !signal.aborted && empty()) queries.setQueryData(queryKey, read);
+        },
+        () => undefined,
+      );
       try {
         const conversation = await getBot(client.rpc, botId, signal);
+        settled = true;
         if (!signal.aborted) syncBotSnapshotKey(client);
         return { source: "live", conversation };
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof BotConversationError) throw error;
         try {
-          return await loadSnapshot();
+          return await (early ?? loadSnapshot());
         } catch (snapshotError) {
           signal.throwIfAborted();
           if (

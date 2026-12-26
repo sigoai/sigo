@@ -13,8 +13,9 @@ const EXCLUDED_JOB_PREFIXES = ["ci-ok"];
 const PREFIX_BOUNDARY_RE = /^[\s(/:]/;
 
 export const DEFAULT_CI_JOB_BUDGETS = Object.freeze({
-  rust: 240,
-  "rust-macos": 600,
+  "rust-lint": 360,
+  "rust-test": 360,
+  macos: 900,
   "sigo-bin": 240,
   "cli-binary": 240,
   "test-web": 240,

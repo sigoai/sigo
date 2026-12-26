@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -27,15 +27,11 @@ describe("resolveSkillImport", () => {
 
   test("puts every naming problem on Name and blocks the import", () => {
     const cases = [
-      [
-        { markdown: WITHOUT_NAME, name: null },
-        [],
-        "This SKILL.md has no name. Enter one to import it.",
-      ],
+      [{ markdown: WITHOUT_NAME, name: null }, [], "The file has no name. Write one here."],
       [
         { markdown: WITH_NAME, name: "issue-to-pr" },
         [],
-        "An Official skill is named /issue-to-pr. Choose another name.",
+        "Sigo has a skill named /issue-to-pr. Choose another name.",
       ],
       [
         { markdown: WITH_NAME, name: null },
@@ -71,7 +67,6 @@ function Harness({
     <SkillImportForm
       draft={{ markdown, name, source }}
       existingSlugs={[]}
-      botName="Iris"
       pending={false}
       onMarkdownChange={setMarkdown}
       onNameChange={setName}
@@ -83,47 +78,42 @@ function Harness({
 }
 
 describe("SkillImportForm (DeskBotMaterials view=import|importError)", () => {
-  test("labels every field, fills Name from the front matter and imports with it", async () => {
+  test("labels every field, fills Name from the front matter and adds it", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     render(<Harness initialMarkdown={WITH_NAME} onSubmit={onSubmit} />);
-    expect(screen.getByRole("note").textContent).toBe(
-      "Imported skills start untrusted. Iris won't list one until you review it and write its description.",
-    );
-    expect(screen.getByLabelText("SKILL.md")).toHaveValue(WITH_NAME);
+    expect(screen.getByLabelText("Skill file")).toHaveValue(WITH_NAME);
     expect(screen.getByLabelText("Name")).toHaveValue("team-lint");
     expect(screen.getByText("Type /team-lint in the conversation to use it.")).toBeVisible();
     expect(screen.getByLabelText("Source (optional)")).toHaveValue("");
-    await user.click(screen.getByRole("button", { name: "Import" }));
+    await user.click(screen.getByRole("button", { name: "Add" }));
     expect(onSubmit).toHaveBeenCalledWith("team-lint");
   });
 
-  test("a SKILL.md without a name shows the error on Name and keeps Import off until you enter one", async () => {
+  test("a SKILL.md without a name shows the error on Name and keeps Add off until you enter one", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     render(<Harness initialMarkdown={WITHOUT_NAME} onSubmit={onSubmit} />);
     const name = screen.getByLabelText("Name");
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("This SKILL.md has no name. Enter one to import it.");
+    expect(alert).toHaveTextContent("The file has no name. Write one here.");
     expect(alert).toHaveClass("text-danger");
     expect(name).toHaveAttribute("aria-invalid", "true");
     expect(name.getAttribute("aria-describedby")).toBe(alert.id);
-    const importButton = within(
-      document.querySelector<HTMLElement>('[data-slot="bot-home-card-bar"]')!,
-    ).getByRole("button", { name: "Import" });
-    expect(importButton).toBeDisabled();
+    const add = screen.getByRole("button", { name: "Add" });
+    expect(add).toBeDisabled();
 
     await user.type(name, "Team Lint");
     expect(name).toHaveValue("team-lint");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(importButton).toBeEnabled();
-    await user.click(importButton);
+    expect(add).toBeEnabled();
+    await user.click(add);
     expect(onSubmit).toHaveBeenCalledWith("team-lint");
   });
 
-  test("Import stays off while SKILL.md is empty", () => {
+  test("Add stays off while the file is empty", () => {
     render(<Harness initialMarkdown="" onSubmit={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

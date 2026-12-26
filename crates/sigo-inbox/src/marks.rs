@@ -256,10 +256,6 @@ impl InboxMarksStore {
         if let Some(ref existing) = guard.store {
             return Ok(existing.clone());
         }
-        let recovery = format!(
-            "rm '{}' && sigo daemon restart",
-            self.inner.db_path.display()
-        );
         match SqliteStore::open(
             &self.inner.db_path,
             Some(&INBOX_MARKS_SCHEMA),
@@ -271,6 +267,15 @@ impl InboxMarksStore {
                 Ok(store)
             }
             Err(err) => {
+                let recovery = err.migration_drift().map_or_else(
+                    || {
+                        format!(
+                            "rm '{}' && sigo daemon restart",
+                            self.inner.db_path.display()
+                        )
+                    },
+                    sigo_store::MigrationDrift::recovery_action,
+                );
                 self.inner.supervision.degrade(
                     INBOX_MARKS_MODULE,
                     DegradedCapabilityCode::StoreDegraded,

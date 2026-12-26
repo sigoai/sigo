@@ -1,4 +1,4 @@
-import type { OpenedSpaceTarget } from "./account/space-list.tsx";
+import { isOutsideTarget, type SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
@@ -13,14 +13,14 @@ export interface MobileBotDetail {
   readonly kind: "bot";
   readonly key: string;
   readonly ref: SelectedBotRef;
-  readonly environmentName: string;
-  readonly online: boolean;
+  /** What a notification calls the Bot, for the page before the Bot is read. */
+  readonly name?: string | undefined;
 }
 
 export interface MobileSpaceDetail {
   readonly kind: "space";
   readonly key: string;
-  readonly target: OpenedSpaceTarget;
+  readonly target: SpacePageTarget;
 }
 
 export interface MobileTerminalDetail {
@@ -66,8 +66,7 @@ export interface OpenTerminalFromHomeInput {
 
 export interface OpenBotInput {
   readonly ref: SelectedBotRef;
-  readonly environmentName: string;
-  readonly online: boolean;
+  readonly name?: string | undefined;
 }
 
 export interface OpenTerminalFromBotInput {
@@ -90,18 +89,25 @@ function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
   return a.environmentId === b.environmentId && a.botId === b.botId;
 }
 
-function sameSpaceTarget(a: OpenedSpaceTarget, b: OpenedSpaceTarget): boolean {
-  return a.environmentId === b.environmentId && a.coreId === b.coreId && a.spaceId === b.spaceId;
+function sameSpaceTarget(a: SpacePageTarget, b: SpacePageTarget): boolean {
+  if (a.environmentId !== b.environmentId) return false;
+  if (isOutsideTarget(a) || isOutsideTarget(b)) return isOutsideTarget(a) && isOutsideTarget(b);
+  return a.coreId === b.coreId && a.spaceId === b.spaceId;
 }
 
 function spaceEntry(
   existing: MobileSpaceDetail | undefined,
-  target: OpenedSpaceTarget,
+  target: SpacePageTarget,
 ): MobileSpaceDetail {
   const key =
     existing && sameSpaceTarget(existing.target, target)
       ? existing.key
-      : allocateDetailKey("space", `${target.environmentId}:${target.coreId}:${target.spaceId}`);
+      : allocateDetailKey(
+          "space",
+          isOutsideTarget(target)
+            ? `${target.environmentId}:outside`
+            : `${target.environmentId}:${target.coreId}:${target.spaceId}`,
+        );
   return {
     kind: "space",
     key,
@@ -111,7 +117,7 @@ function spaceEntry(
 
 function botEntry(
   existing: MobileBotDetail | undefined,
-  { ref, environmentName, online }: OpenBotInput,
+  { ref, name }: OpenBotInput,
 ): MobileBotDetail {
   const key =
     existing && sameBotRef(existing.ref, ref)
@@ -121,8 +127,7 @@ function botEntry(
     kind: "bot",
     key,
     ref,
-    environmentName,
-    online,
+    ...(name !== undefined && { name }),
   };
 }
 
@@ -232,7 +237,7 @@ export function openBotFromHome(
 
 export function openSpaceFromHome(
   state: MobileNavigationState,
-  target: OpenedSpaceTarget,
+  target: SpacePageTarget,
 ): MobileNavigationState {
   return {
     tab: "spaces",

@@ -29,11 +29,12 @@ fn internal(error: AccessError) -> Trailer {
 }
 
 /// [`internal`] for a caller that may be untrusted. A store error can name files on this computer,
-/// so its text goes to the log only.
+/// so its text and details go to the log only.
 fn internal_for_untrusted(error: AccessError) -> Trailer {
     tracing::warn!(error = %error, "Access call of an untrusted device failed");
     let mut trailer = internal(error);
     "The computer could not handle this request. Try again.".clone_into(&mut trailer.message);
+    trailer.details.clear();
     trailer
 }
 
@@ -174,6 +175,22 @@ mod tests {
 
         let public = internal_for_untrusted(corrupt());
         assert_eq!(public.domain_code, codes::STORE_CORRUPT);
+        assert!(!public.message.contains("/Users/ada"));
+        assert!(public.details.is_empty());
+
+        let drift = AccessError::Store(
+            Box::new(sigo_store::MigrationDrift {
+                namespace: "access".to_owned(),
+                path: "/Users/ada/.sigo/access.sqlite".into(),
+                version: 1,
+                mismatch: sigo_store::LedgerMismatch::NotApplied {
+                    expected: "initial".to_owned(),
+                },
+            })
+            .into(),
+        );
+        let public = internal_for_untrusted(drift);
+        assert_eq!(public.domain_code, codes::STORE_MIGRATION_DRIFT);
         assert!(!public.message.contains("/Users/ada"));
         assert!(public.details.is_empty());
     }

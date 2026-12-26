@@ -16,14 +16,16 @@ import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, PullRefreshControl, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
+import { DirectoryNote, DirectoryShape } from "./computer-directory-note.tsx";
 import { ComputerRefused } from "./computer-refused.tsx";
 import { ComputerUpdateCallout } from "./computer-screen.tsx";
+import { ComputerSectionHeader } from "./computer-section-header.tsx";
 import { computerStatus } from "./computer-status.ts";
+import { ComputerTreeSection } from "./computer-tree-section.tsx";
 import { NoComputerGuide } from "./no-computer-guide.tsx";
-import { buildPaneStatusLookup, type PaneStatusLookup } from "./pane-geometry.ts";
-import { SpaceListSectionContent, type OpenedSpaceTarget } from "./space-list.tsx";
-import { ComputerSectionHeader } from "./spaces-computer-section-header.tsx";
-import { OfflineComputerSection } from "./spaces-offline-computer.tsx";
+import { OfflineComputerSection } from "./offline-computer.tsx";
+import { type SpacePageTarget } from "./space-target.ts";
+import { shownComputer, spacesFilterStore } from "./spaces-filter.ts";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useApprovalCancel } from "./use-approval-cancel.ts";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
@@ -34,12 +36,10 @@ import {
   useComputerConnectionNotice,
 } from "./use-computer.ts";
 import { useComputers, type Computer } from "./use-computers.ts";
+import { useNewSpace } from "./use-new-space.ts";
 
-// Multi-computer Spaces screen (IOSSpaces): renders every computer's Spaces directly on one scrollable page
-// grouped under computer headers (icon, name, status dot, connection channel), with live agent-colored mini-maps.
-
-// Multi-computer Spaces screen (IOSSpaces): renders every computer's Spaces directly on one scrollable page
-// grouped under computer headers (icon, name, status dot, connection channel), with live agent-colored mini-maps.
+// The Spaces page (board IOSSpaces, decision 0202): every computer of the account as a heading, its Spaces as rows. The
+// phone can show one computer; the iPad sidebar shows the same list as a tree that opens in place.
 
 export interface IndexedSpace {
   readonly environmentId: string;
@@ -54,6 +54,7 @@ export interface IndexedSpace {
 export function SpacesHome({
   service,
   accountName,
+  tree = false,
   inboxes,
   active,
   terminalEnvironmentId,
@@ -67,15 +68,17 @@ export function SpacesHome({
 }: {
   readonly service: URL;
   readonly accountName: string;
+  /** The iPad sidebar: Spaces open in place, and there is no filter. */
+  readonly tree?: boolean;
   readonly inboxes: readonly ComputerInbox[];
-  /** Spaces tab is visible and app is in foreground; pauses streams and layout polling when inactive. */
+  /** The Spaces tab is visible and app is in foreground; pauses streams and layout polling when inactive. */
   readonly active: boolean;
   readonly terminalEnvironmentId?: string | undefined;
   readonly networkEpoch?: number | undefined;
   /** Optional computer prioritized at the top (e.g. opened from Settings or QR pairing). */
   readonly focusedComputerId?: string | undefined;
   readonly onConfirmDevice: () => void;
-  readonly onOpenSpace: (target: OpenedSpaceTarget) => void;
+  readonly onOpenSpace: (target: SpacePageTarget) => void;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -88,8 +91,10 @@ export function SpacesHome({
   const { computers, readAt: now, failed, checking, retry } = useComputers(service, onExpired);
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const statusLookup = buildPaneStatusLookup(inboxes);
   const demanded = useStore(mobileChannelDemand, (keys) => keys);
+  const filter = useStore(spacesFilterStore, (value) => value);
+  const shown = tree ? undefined : shownComputer(filter, computers?.environments ?? []);
+  const newSpace = useNewSpace(service, onOpenSpace);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -112,32 +117,22 @@ export function SpacesHome({
   return (
     <SpacesScrollView
       className="bg-surface-grouped"
-      contentContainerClassName="gap-5 px-4 pb-6 pt-2"
+      contentContainerClassName="gap-2 px-4 pb-6"
       testID="spaces-home"
       refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
     >
-      {failed && (
-        <Callout
-          tone="destructive"
-          action={{ label: "Retry", loading: checking, onPress: retry }}
-          testID="spaces-computers-failed"
-        >
-          Could not reach the server. The list may be out of date.
-        </Callout>
-      )}
-      {!computers && !failed && (
-        <SkeletonList
-          count={3}
-          accessibilityLabel="Loading Spaces"
-          itemClassName="h-[52px] w-full rounded-card"
-          className="gap-2.5 pt-2"
-        />
-      )}
+      <DirectoryNote
+        readAt={computers ? now : undefined}
+        failed={failed}
+        checking={checking}
+        onRetry={retry}
+      />
+      {!computers && <DirectoryShape />}
       {computers && orderedComputers.length === 0 && (
         <NoComputerGuide name={accountName} onConfirmDevice={onConfirmDevice} />
       )}
-      {orderedComputers.map((computer) => (
-        <OnlineComputerSection
+      {orderedComputers.map((computer, index) => (
+        <ComputerSection
           key={computer.id}
           service={service}
           computer={computer}
@@ -151,8 +146,11 @@ export function SpacesHome({
           now={now}
           terminalShowsConnection={terminalEnvironmentId === computer.id}
           networkEpoch={networkEpoch + refreshEpoch}
-          statusLookup={statusLookup}
-          showEmptyState={orderedComputers.length === 1}
+          inbox={inboxes.find((item) => item.computer.id === computer.id)}
+          // Another computer stays mounted, so search still knows its Spaces.
+          hidden={shown !== undefined && shown.id !== computer.id}
+          tree={tree ? { startOpen: index === 0 } : undefined}
+          onNewSpace={() => newSpace.create(computer)}
           onOpenSpace={onOpenSpace}
           onOpenTerminal={onOpenTerminal}
           onSpacesIndex={onSpacesIndex}
@@ -162,15 +160,17 @@ export function SpacesHome({
   );
 }
 
-function OnlineComputerSection({
+function ComputerSection({
   service,
   computer,
   active,
   now,
   terminalShowsConnection,
   networkEpoch,
-  statusLookup,
-  showEmptyState,
+  inbox,
+  hidden,
+  tree,
+  onNewSpace,
   onOpenSpace,
   onOpenTerminal,
   onSpacesIndex,
@@ -181,9 +181,11 @@ function OnlineComputerSection({
   readonly now: number;
   readonly terminalShowsConnection: boolean;
   readonly networkEpoch: number;
-  readonly statusLookup: PaneStatusLookup;
-  readonly showEmptyState: boolean;
-  readonly onOpenSpace: (target: OpenedSpaceTarget) => void;
+  readonly inbox: ComputerInbox | undefined;
+  readonly hidden: boolean;
+  readonly tree: { readonly startOpen: boolean } | undefined;
+  readonly onNewSpace: () => void;
+  readonly onOpenSpace: (target: SpacePageTarget) => void;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -197,8 +199,12 @@ function OnlineComputerSection({
   const [reopened, setReopened] = useState<EnvironmentConnection>();
   const connection = reopened ?? relayConnectionFor(service, computer.id);
   const removal = useComputerRemoval(service, computer);
-  const { state, projection, banner, readAt, reconnecting, offlineSnapshotAt, retry } =
-    useComputerAccess(connection, active, networkEpoch, !computer.online);
+  const { state, projection, banner, readAt, reconnecting, retry } = useComputerAccess(
+    connection,
+    active,
+    networkEpoch,
+    !computer.online,
+  );
   const [requested, setRequested] = useState(false);
   const waiting = state.kind === "waiting";
   if (waiting !== requested && (waiting || state.kind === "ready" || state.kind === "refused"))
@@ -219,6 +225,7 @@ function OnlineComputerSection({
     banner,
     projection,
     retry,
+    active,
     terminalShowsConnection,
   );
   const showReconnect = reconnecting && (!interrupted || Boolean(connectionBanner));
@@ -255,21 +262,18 @@ function OnlineComputerSection({
 
   if (!computer.online && !directory)
     return (
-      <OfflineComputerSection
-        computer={computer}
-        removal={removal}
-        now={now}
-        requestInterrupted={requested && approval.outcome === undefined}
-      />
+      <View style={hidden && styles.hidden}>
+        <OfflineComputerSection
+          computer={computer}
+          removal={removal}
+          now={now}
+          requestInterrupted={requested && approval.outcome === undefined}
+        />
+      </View>
     );
 
-  const headerTone: "online" | "attention" | "offline" =
-    state.kind === "waiting" || state.kind === "refused" || state.kind === "update-required"
-      ? "attention"
-      : state.kind === "failed" || showReconnect || !computer.online
-        ? "offline"
-        : "online";
-  const headerVia = !computer.online
+  const off = !computer.online || state.kind === "failed";
+  const note = !computer.online
     ? computerStatus(computer, now)
     : state.kind === "waiting"
       ? "Needs approval"
@@ -281,27 +285,27 @@ function OnlineComputerSection({
             ? "Offline"
             : showReconnect
               ? "Reconnecting…"
-              : "cross-network relay";
+              : "";
 
   return (
-    <View style={styles.section} testID={`spaces-computer-${computer.id}`}>
+    <View
+      style={[styles.section, hidden && styles.hidden]}
+      testID={`computer-section-${computer.id}`}
+    >
       <ComputerSectionHeader
         name={computer.name}
-        via={headerVia}
-        tone={headerTone}
+        note={note}
+        {...(!computer.online && {
+          foot: "Its agents keep running. What they do shows up here when it is back.",
+        })}
         removal={removal}
-        testID={`spaces-computer-header-${computer.id}`}
+        testID={`computer-header-${computer.id}`}
       />
-      {offlineSnapshotAt !== undefined && (
-        <Callout tone="neutral" testID={`spaces-computer-offline-snapshot-${computer.id}`}>
-          Showing last known state. This snapshot is not live.
-        </Callout>
-      )}
       {state.kind === "loading" && approval.outcome === undefined && (
         <SkeletonList
           count={2}
           accessibilityLabel={`Loading ${computer.name}`}
-          itemClassName="h-[52px] w-full rounded-card"
+          itemClassName="h-[52px] w-full rounded-grouped"
           className="gap-2.5"
         />
       )}
@@ -354,7 +358,7 @@ function OnlineComputerSection({
         </Callout>
       )}
       {directory && (
-        <SpaceListSectionContent
+        <ComputerTreeSection
           directory={directory}
           layouts={layouts.views}
           loading={layouts.loading}
@@ -362,11 +366,18 @@ function OnlineComputerSection({
           failedCoreIds={layouts.failedCoreIds}
           banner={connectionBanner}
           retryConnection={retryNotice}
-          reconnecting={reconnecting && !interrupted}
           onRetry={layouts.retry}
-          statusLookup={statusLookup}
-          showComputerHeading={false}
-          showEmptyState={showEmptyState}
+          entries={inbox?.inbox?.entries}
+          off={off}
+          tree={tree}
+          onNewSpace={onNewSpace}
+          onOpenOutside={() =>
+            onOpenSpace({
+              environmentId: computer.id,
+              computerName: computer.name,
+              outside: true,
+            })
+          }
           approvals={
             <ApprovalRequests
               requests={requests.approvals}
@@ -395,4 +406,5 @@ function OnlineComputerSection({
 
 const styles = StyleSheet.create({
   section: { gap: 8 },
+  hidden: { display: "none" },
 });

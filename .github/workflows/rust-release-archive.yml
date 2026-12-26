@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          playwright-cache: "false"
+          cache: "false"
       - name: Build Local workbench web assets
         run: pnpm exec turbo run build --filter=@sigo/web...
       - name: Verify Local workbench entry asset exists
@@ -106,13 +106,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           terminal-vt: "false"
-          playwright-cache: "false"
-      - uses: taiki-e/install-action@v2
+          cache: "false"
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-deny,cargo-bloat,cargo-nextest
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
       - name: Build stripped macOS Rust release binary and packager
         env:
           SIGN: ${{ needs.validate-inputs.outputs.sign }}
@@ -189,7 +186,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           terminal-vt: "false"
-          playwright-cache: "false"
+          cache: "false"
       - name: Install Linux musl toolchain target
         shell: bash
         run: |
@@ -203,12 +200,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools file
           rustup target add "$TARGET"
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-deny,cargo-bloat
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
       - name: Build static Linux musl (+ mimalloc) release binary and packager
         env:
           SIGN: ${{ needs.validate-inputs.outputs.sign }}
@@ -264,10 +258,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           terminal-vt: "false"
-          playwright-cache: "false"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: .
+          cache: "false"
       - name: Build sigo-release manifest signer and verifier
         run: cargo build --release --locked -p sigo-release
       - name: Download all 4 platform archives

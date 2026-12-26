@@ -34,6 +34,7 @@ use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
+use crate::error::{ChannelError, EnvironmentClientError};
 use crate::inbox_handoff::{
     InboxCursorInfo, InboxDisplayStreamEvent, InboxDisplayStreamPort,
     OperationApprovalDecisionKind, OperationApprovalInfo, build_decide_operation_approval_request,
@@ -43,16 +44,18 @@ use crate::inbox_handoff::{
 use crate::proto_edge::{
     build_create_terminal_request, build_end_terminal_request, build_rename_space_request,
     build_rerun_terminal_request, map_catalog, map_diagnostics, map_edit_layout, map_hello,
-    map_hello_error, map_inbox, map_read_layout, map_remote_devices, map_rpc_error, map_status,
+    map_hello_error, map_inbox, map_mux_error, map_read_layout, map_remote_devices, map_rpc_error,
+    map_status,
 };
+use crate::transport::records::MuxRecordsStream;
 use crate::transport::{
     BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
-    LayoutSnapshot, TerminalStreamPriority, TransportTarget,
+    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
+    TerminalStreamPriority, TransportTarget,
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, WorktreeRemovalInfo,
@@ -67,10 +70,8 @@ use crate::worktree::{
 /// identity so `sigo-environment-client` never depends on `sigo-account-client` (ADR-0087 §3).
 pub trait RelayCredentialPort: Send + Sync {
     /// Returns a valid short-lived Account JWT for Relay WebSocket admission.
-    fn account_jwt(
-        &self,
-        force_refresh: bool,
-    ) -> BoxFuture<'_, Result<SecretString, EnvironmentClientError>>;
+    fn account_jwt(&self, force_refresh: bool)
+    -> BoxFuture<'_, Result<SecretString, ChannelError>>;
 
     /// Requests a 60-second BootstrapGrant JWT from Service for enrolling `device_key` on
     /// `environment_id`.
@@ -78,10 +79,10 @@ pub trait RelayCredentialPort: Send + Sync {
         &'a self,
         environment_id: &'a str,
         device_key: &'a DeviceKeyJwk,
-    ) -> BoxFuture<'a, Result<SecretString, EnvironmentClientError>>;
+    ) -> BoxFuture<'a, Result<SecretString, ChannelError>>;
 
     /// Returns this Desktop app instance's persistent P-256 device identity signer.
-    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, EnvironmentClientError>;
+    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, ChannelError>;
 
     /// Returns the human-readable Computer name reported in `DeviceLabel` during enrollment.
     fn device_label_name(&self) -> String;
@@ -102,11 +103,9 @@ impl BootstrapGrantProvider for PortGrantProvider {
                 .bootstrap_grant(environment_id, device_key)
                 .await
                 .map_err(|err| match err {
-                    EnvironmentClientError::SignInRequired => RelayInitiatorError::SignInRequired,
-                    EnvironmentClientError::DeviceRevoked => RelayInitiatorError::DeviceRevoked,
-                    EnvironmentClientError::ComputerOffline(msg) => {
-                        RelayInitiatorError::ComputerOffline(msg)
-                    }
+                    ChannelError::SignInRequired => RelayInitiatorError::SignInRequired,
+                    ChannelError::DeviceRevoked => RelayInitiatorError::DeviceRevoked,
+                    ChannelError::ComputerOffline(msg) => RelayInitiatorError::ComputerOffline(msg),
                     other => RelayInitiatorError::Failed(other.to_string()),
                 })
         })
@@ -167,12 +166,12 @@ impl RelayConnector {
     }
 }
 
-fn map_initiator_error(err: RelayInitiatorError) -> EnvironmentClientError {
+fn map_initiator_error(err: RelayInitiatorError) -> ChannelError {
     match err {
-        RelayInitiatorError::ComputerOffline(msg) => EnvironmentClientError::ComputerOffline(msg),
-        RelayInitiatorError::DeviceRevoked => EnvironmentClientError::DeviceRevoked,
-        RelayInitiatorError::SignInRequired => EnvironmentClientError::SignInRequired,
-        RelayInitiatorError::UpdateDaemon(_) => EnvironmentClientError::VersionMismatch {
+        RelayInitiatorError::ComputerOffline(msg) => ChannelError::ComputerOffline(msg),
+        RelayInitiatorError::DeviceRevoked => ChannelError::DeviceRevoked,
+        RelayInitiatorError::SignInRequired => ChannelError::SignInRequired,
+        RelayInitiatorError::UpdateDaemon(_) => ChannelError::VersionMismatch {
             update_desktop: false,
             daemon_version: None,
         },
@@ -183,15 +182,10 @@ fn map_initiator_error(err: RelayInitiatorError) -> EnvironmentClientError {
         | RelayInitiatorError::MetadataMismatch
         | RelayInitiatorError::Expired
         | RelayInitiatorError::SignatureEncoding(_)
-        | RelayInitiatorError::Signature(_) => {
-            EnvironmentClientError::ProtocolMismatch(err.to_string())
-        }
-        RelayInitiatorError::LinkChanged => EnvironmentClientError::Domain {
-            code: "link_changed".to_owned(),
-            message: err.to_string(),
-        },
+        | RelayInitiatorError::Signature(_) => ChannelError::ProtocolMismatch(err.to_string()),
+        RelayInitiatorError::LinkChanged => ChannelError::LinkChanged(err.to_string()),
         RelayInitiatorError::Signer | RelayInitiatorError::Failed(_) => {
-            EnvironmentClientError::Transport(err.to_string())
+            ChannelError::Unreachable(err.to_string())
         }
     }
 }
@@ -201,10 +195,10 @@ impl EnvironmentConnector for RelayConnector {
         &'a self,
         target: &'a TransportTarget,
         timeout: Duration,
-    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
         Box::pin(async move {
             let TransportTarget::Relay(relay_target) = target else {
-                return Err(EnvironmentClientError::Transport(String::from(
+                return Err(ChannelError::Unreachable(String::from(
                     "RelayConnector only supports Relay targets",
                 )));
             };
@@ -229,14 +223,14 @@ impl EnvironmentConnector for RelayConnector {
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .insert(relay_target.environment_id.clone(), pending);
-                        return Err(EnvironmentClientError::ApprovalPending {
+                        return Err(ChannelError::ApprovalPending {
                             verification_code: code,
                             expires_at_ms,
                         });
                     }
                     Ok(ApprovalPollOutcome::Denied) => {
                         pending.session.close("approval denied");
-                        return Err(EnvironmentClientError::DeviceRevoked);
+                        return Err(ChannelError::DeviceRevoked);
                     }
                     Ok(ApprovalPollOutcome::Expired) | Err(_) => {
                         pending.session.close("pending session expired or lost");
@@ -291,7 +285,7 @@ impl EnvironmentConnector for RelayConnector {
                                 verification_code: verification_code.clone(),
                             },
                         );
-                    Err(EnvironmentClientError::ApprovalPending {
+                    Err(ChannelError::ApprovalPending {
                         verification_code,
                         expires_at_ms,
                     })
@@ -771,8 +765,8 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                     .with_compressible(false)
                     .with_metadata(metadata),
             )
-            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
-        Ok(Box::new(RelayRecordsStream { stream }))
+            .map_err(|err| map_mux_error(&err))?;
+        Ok(Box::new(MuxRecordsStream::new(stream)))
     }
 
     fn unary_rpc_bytes<'a>(
@@ -836,7 +830,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                     .with_compressible(allow_compress)
                     .with_metadata(open_header),
             )
-            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+            .map_err(|err| map_mux_error(&err))?;
         Ok(Box::new(RelayCarrierStream { stream }))
     }
 
@@ -872,10 +866,6 @@ fn channel_close(reason: &str) -> ChannelClose {
     } else {
         ChannelClose::Lost(reason.to_owned())
     }
-}
-
-struct RelayRecordsStream {
-    stream: MuxStream,
 }
 
 struct RelayInboxDisplayStream {
@@ -915,30 +905,6 @@ impl InboxDisplayStreamPort for RelayInboxDisplayStream {
     }
 }
 
-impl RecordsStreamPort for RelayRecordsStream {
-    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .send(bytes)
-                .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
-        })
-    }
-
-    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .recv()
-                .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
-        })
-    }
-
-    fn close(&self) {
-        self.stream.reset();
-    }
-}
-
 struct RelayRpcResponseStream {
     call: RpcCallStream,
 }
@@ -963,17 +929,12 @@ impl CarrierStreamPort for RelayCarrierStream {
             self.stream
                 .send(bytes)
                 .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+                .map_err(|err| map_mux_error(&err))
         })
     }
 
     fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .recv()
-                .await
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
-        })
+        Box::pin(async move { self.stream.recv().await.map_err(|err| map_mux_error(&err)) })
     }
 
     fn close(&self) {
@@ -1040,7 +1001,7 @@ mod tests {
         fn account_jwt(
             &self,
             _force_refresh: bool,
-        ) -> BoxFuture<'_, Result<SecretString, EnvironmentClientError>> {
+        ) -> BoxFuture<'_, Result<SecretString, ChannelError>> {
             Box::pin(async { Ok(SecretString::new("fake-account-jwt".to_owned())) })
         }
 
@@ -1048,11 +1009,11 @@ mod tests {
             &'a self,
             _environment_id: &'a str,
             _device_key: &'a DeviceKeyJwk,
-        ) -> BoxFuture<'a, Result<SecretString, EnvironmentClientError>> {
+        ) -> BoxFuture<'a, Result<SecretString, ChannelError>> {
             Box::pin(async { Ok(SecretString::new("fake-bootstrap-grant".to_owned())) })
         }
 
-        fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, EnvironmentClientError> {
+        fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, ChannelError> {
             Ok(Arc::clone(&self.signer))
         }
 

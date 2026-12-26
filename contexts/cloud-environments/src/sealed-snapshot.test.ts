@@ -43,56 +43,50 @@ describe("openSealedSnapshot", () => {
   });
 
   test("returns null when there is no envelope", async () => {
-    const loadKey = vi.fn(() => "unused");
     const result = await openSealedSnapshot({
       live: () => true,
-      loadKey,
+      loadKey: () => "unused",
       fetchEnvelope: async () => null,
       aad: () => "aad",
       schema: anySchema,
     });
     expect(result).toBeNull();
-    expect(loadKey).not.toHaveBeenCalled();
   });
 
   test("returns null when the lease ends during the fetch", async () => {
     let live = true;
-    const loadKey = vi.fn(() => "unused");
+    const aad = vi.fn(() => "aad");
     const result = await openSealedSnapshot({
       live: () => live,
-      loadKey,
+      loadKey: () => "unused",
       fetchEnvelope: async () => {
         live = false;
         return { ciphertext: "x" };
       },
-      aad: () => "aad",
+      aad,
       schema: anySchema,
     });
     expect(result).toBeNull();
-    expect(loadKey).not.toHaveBeenCalled();
+    // `aad` is evaluated only as the decrypt argument, so it not running proves decrypt never started.
+    expect(aad).not.toHaveBeenCalled();
   });
 
-  test("returns null and skips decrypt when the lease ends during the key load", async () => {
-    const { keyBase64Url } = generateSnapshotKey();
-    const ciphertext = await seal(keyBase64Url, "aad", { ok: true });
-    const parse = vi.fn((value: unknown) => value);
-    const aad = vi.fn(() => "aad");
+  test("returns null and skips the fetch when the lease ends during the key load", async () => {
+    const fetchEnvelope = vi.fn(async () => ({ ciphertext: "x" }));
     let live = true;
     const key = deferred<string>();
     const pending = openSealedSnapshot({
       live: () => live,
       loadKey: () => key.promise,
-      fetchEnvelope: async () => ({ ciphertext }),
-      aad,
-      schema: { parse },
+      fetchEnvelope,
+      aad: () => "aad",
+      schema: anySchema,
     });
     await Promise.resolve();
     live = false;
-    key.resolve(keyBase64Url);
+    key.resolve("unused");
     expect(await pending).toBeNull();
-    // `aad` is evaluated only as the decrypt argument, so it not running proves decrypt never started.
-    expect(aad).not.toHaveBeenCalled();
-    expect(parse).not.toHaveBeenCalled();
+    expect(fetchEnvelope).not.toHaveBeenCalled();
   });
 
   test("returns null and skips parse when the lease ends during decrypt", async () => {
@@ -186,6 +180,18 @@ describe("openSealedSnapshot", () => {
       schema: z.object({ bots: z.array(z.object({ id: z.string(), unread: z.boolean() })) }),
     });
     expect(result).toEqual({ envelope, plaintext: payload });
+  });
+
+  test("fetches as a holder of the loaded key", async () => {
+    const fetchEnvelope = vi.fn(async () => null);
+    await openSealedSnapshot({
+      live: () => true,
+      loadKey: () => "the-key",
+      fetchEnvelope,
+      aad: () => "aad",
+      schema: anySchema,
+    });
+    expect(fetchEnvelope).toHaveBeenCalledWith("the-key");
   });
 
   test("opens a read snapshot", async () => {

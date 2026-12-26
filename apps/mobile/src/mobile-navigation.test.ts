@@ -68,7 +68,7 @@ describe("mobile-navigation", () => {
     expect(popped).toEqual({ tab: "inbox", stack: [] });
   });
 
-  it("returns to Spaces when popping a terminal opened from Spaces", () => {
+  it("returns to Computers when popping a terminal opened from Computers", () => {
     const link = makeLink("env-1", "t1");
     const onSpaces = selectMobileTab(initialMobileNavigation(undefined), "spaces");
     const inTerminal = openTerminalFromHome(onSpaces, {
@@ -98,8 +98,6 @@ describe("mobile-navigation", () => {
     const onBots = selectMobileTab(initialMobileNavigation(undefined), "bots");
     const inBot = openBotFromHome(onBots, {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: true,
     });
 
     expect(inBot.tab).toBe("bots");
@@ -159,8 +157,6 @@ describe("mobile-navigation", () => {
     const onBotTerminal = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
         ref: { environmentId: "env-1", botId: "bot-1" },
-        environmentName: "MacBook",
-        online: true,
       }),
       { link: first, title: "First" },
     );
@@ -185,8 +181,6 @@ describe("mobile-navigation", () => {
 
     const next = openBotFromPush(onSpaceTerminal, {
       ref: { environmentId: "env-2", botId: "bot-9" },
-      environmentName: "Studio",
-      online: true,
     });
 
     expect(next.tab).toBe("bots");
@@ -203,8 +197,6 @@ describe("mobile-navigation", () => {
     const deep = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
         ref: { environmentId: "env-1", botId: "bot-1" },
-        environmentName: "MacBook",
-        online: true,
       }),
       { link },
     );
@@ -217,8 +209,6 @@ describe("mobile-navigation", () => {
     const link = makeLink("env-1", "t1");
     const onBot = openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: true,
     });
     const onTerminal = openTerminalFromBot(onBot, { link });
     const terminalKey = onTerminal.stack[1]!.key;
@@ -234,8 +224,6 @@ describe("mobile-navigation", () => {
     const onBotAndTerminal = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
         ref: { environmentId: "env-1", botId: "bot-1" },
-        environmentName: "MacBook",
-        online: true,
       }),
       { link: linkEnv1 },
     );
@@ -297,8 +285,6 @@ describe("mobile-navigation", () => {
     // Same guarantee for Bot conversations popped and re-pushed before native onDismissed arrives.
     const botInput = {
       ref: { environmentId: "env-1", botId: "bot-repush" },
-      environmentName: "MacBook",
-      online: true,
     };
     const firstBot = openBotFromHome(
       selectMobileTab(initialMobileNavigation(undefined), "bots"),
@@ -331,15 +317,27 @@ describe("mobile-navigation", () => {
 
     const botOpened = openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: true,
     });
     const botRefreshed = openBotFromHome(botOpened, {
       ref: { environmentId: "env-1", botId: "bot-1" },
-      environmentName: "MacBook",
-      online: false,
     });
     expect(topMobileDetail(botRefreshed)?.key).toBe(topMobileDetail(botOpened)?.key);
+  });
+
+  it("keeps the page of what no Space shows apart from the Spaces of its computer", () => {
+    const outside = { environmentId: "env-1", computerName: "MacBook Pro", outside: true } as const;
+    const space = {
+      environmentId: "env-1",
+      computerName: "MacBook Pro",
+      coreId: "core-1",
+      spaceId: "sp-13",
+      spaceName: "sigo-13",
+    };
+    const opened = openSpaceFromHome(initialMobileNavigation(undefined), outside);
+    const again = openSpaceFromHome(opened, outside);
+    const other = openSpaceFromHome(opened, space);
+    expect(topMobileDetail(again)?.key).toBe(topMobileDetail(opened)?.key);
+    expect(topMobileDetail(other)?.key).not.toBe(topMobileDetail(opened)?.key);
   });
 
   it("pops Spaces -> Space detail -> Terminal back to Space detail and clears revoked Spaces", () => {

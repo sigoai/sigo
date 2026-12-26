@@ -1,4 +1,6 @@
+import type { AgentCommandList } from "@sigo/commands/agent";
 import {
+  ChatCommandsProblemReason,
   ChatRefusalCode,
   ChatRefusalSchema,
   ChatService,
@@ -57,6 +59,9 @@ export interface ChatAnswer {
   /** The person's own words. */
   readonly text?: string | undefined;
 }
+
+/** What reading the `/` list of a terminal came to. */
+export type ChatCommandList = AgentCommandList<ChatCommand>;
 
 export interface ChatTerminalOptions {
   readonly rpc: DaemonRpcClient;
@@ -133,13 +138,21 @@ export class ChatTerminal {
     return detail;
   }
 
-  async readCommands(): Promise<readonly ChatCommand[]> {
-    const { commands } = await this.#options.rpc.unary(
-      ChatService.method.readCommands,
-      { terminal: this.#ref },
-      { deadlineMs: CALL_DEADLINE_MS },
-    );
-    return commands;
+  /** Never rejects: typing goes on without a list. */
+  async readCommands(): Promise<ChatCommandList> {
+    try {
+      const { commands, problem } = await this.#options.rpc.unary(
+        ChatService.method.readCommands,
+        { terminal: this.#ref },
+        { deadlineMs: CALL_DEADLINE_MS },
+      );
+      if (!problem) return { status: "listed", commands };
+      return problem.reason === ChatCommandsProblemReason.UNSUPPORTED
+        ? { status: "unsupported" }
+        : { status: "failed", reason: problem.text };
+    } catch {
+      return { status: "failed", reason: this.#noReply("").text };
+    }
   }
 
   async readChoices(setting: string): Promise<{

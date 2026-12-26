@@ -102,6 +102,12 @@ export function candidate(commit, api = githubApi) {
     .find((job) => job.name === "ci-ok" && job.conclusion === "success");
   if (!gate) return { state: "waiting-for-ci", ci: ci[0] ?? null };
 
+  // The required tier has no macOS checks (ADR-0041), so the candidate needs its own green run.
+  const macosRuns = workflowRuns(api, "macos.yml", filters);
+  const macos = macosRuns.find((run) => run.conclusion === "success");
+  if (!macos)
+    return { state: "waiting-for-macos", ciUrl: gate.html_url, macos: macosRuns[0] ?? null };
+
   const previews = workflowRuns(
     api,
     "desktop-nsh-package.yml",
@@ -115,8 +121,18 @@ export function candidate(commit, api = githubApi) {
         .some(({ name, expired }) => name === "desktop-nsh-preview-macos-aarch64" && !expired),
   );
   if (!preview)
-    return { state: "waiting-for-preview", ciUrl: gate.html_url, preview: previews[0] ?? null };
-  return { state: "ready", ciUrl: gate.html_url, previewUrl: preview.html_url };
+    return {
+      state: "waiting-for-preview",
+      ciUrl: gate.html_url,
+      macosUrl: macos.html_url,
+      preview: previews[0] ?? null,
+    };
+  return {
+    state: "ready",
+    ciUrl: gate.html_url,
+    macosUrl: macos.html_url,
+    previewUrl: preview.html_url,
+  };
 }
 
 export function preflight(

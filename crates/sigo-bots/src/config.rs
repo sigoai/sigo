@@ -137,6 +137,9 @@ pub struct Config {
     pub skills: Option<Arc<dyn SkillsPort>>,
     pub connectors: Option<Arc<dyn ConnectorsPort>>,
     pub routines: Option<Arc<dyn RoutinesPort>>,
+    /// Why Bots cannot move to or from this computer: the store of a capability that travels
+    /// with a Bot is unavailable, and a bundle without it would lose that data.
+    pub migration_blocked: Option<DomainError>,
     pub active_turns_token: CancellationToken,
     pub run_supervisor_token: CancellationToken,
     pub tracker: TaskTracker,
@@ -168,6 +171,7 @@ impl Config {
             skills: None,
             connectors: None,
             routines: None,
+            migration_blocked: None,
             active_turns_token,
             run_supervisor_token,
             tracker,
@@ -195,6 +199,12 @@ impl Config {
     #[must_use]
     pub fn with_connectors(mut self, connectors: Arc<dyn ConnectorsPort>) -> Self {
         self.connectors = Some(connectors);
+        self
+    }
+
+    #[must_use]
+    pub fn with_migration_blocked(mut self, reason: Option<DomainError>) -> Self {
+        self.migration_blocked = reason;
         self
     }
 

@@ -266,7 +266,9 @@ impl LayoutController {
 fn worktree_failure(core: &ConnectedCoreHandle, error: &EnvironmentClientError) -> String {
     let computer = &core.computer_name;
     match error {
-        EnvironmentClientError::Domain { code, message } => refusal(computer, code, message),
+        EnvironmentClientError::Call(call) if !call.is_unanswered() => {
+            refusal(computer, call.code(), &call.message)
+        }
         _ => computer_offline(computer),
     }
 }

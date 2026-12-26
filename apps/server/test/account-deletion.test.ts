@@ -85,7 +85,9 @@ async function seedCleanupResources(
       .prepare("INSERT INTO bot_read_snapshots VALUES (?, ?, ?, 'bot', 1, ?, 'test', 4, 1)")
       .bind(environmentId, environmentId, accountId, snapshot),
     db
-      .prepare("INSERT INTO account_bot_presence_snapshots VALUES (?, ?, 1, null, 'test', 1)")
+      .prepare(
+        "INSERT INTO account_bot_presence_snapshots (environment_id, account_id, snapshot_seq, key_id, ciphertext, updated_at) VALUES (?, ?, 1, null, 'test', 1)",
+      )
       .bind(environmentId, accountId),
     db
       .prepare("INSERT INTO account_bot_read_snapshots VALUES (?, ?, 'bot', 1, ?, 'test', 4, 1)")

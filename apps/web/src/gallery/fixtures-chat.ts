@@ -16,7 +16,7 @@ const NOW = GALLERY_NOW.getTime();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-const SETTINGS: FakeStatus = {
+export const GALLERY_CHAT_STATUS: FakeStatus = {
   settings: [
     { id: "model", name: "Model", value: "Opus 5.6" },
     { id: "effort", name: "Effort", value: "High" },
@@ -202,7 +202,7 @@ const asking = (
     Extract<NonNullable<FakeStatus["phase"]>, { case: "asking" }>["value"]["request"]
   >,
 ): FakeStatus => ({
-  ...SETTINGS,
+  ...GALLERY_CHAT_STATUS,
   phase: {
     case: "asking",
     value: { request: { kind: ChatRequestKind.QUESTION, since: NOW - 4 * MINUTE, ...request } },
@@ -214,12 +214,12 @@ export const GALLERY_CHAT_THREADS = {
   result: {
     rows: ROWS,
     details: GALLERY_CHAT_DETAILS,
-    status: { ...SETTINGS, phase: { case: "idle", value: {} } },
+    status: { ...GALLERY_CHAT_STATUS, phase: { case: "idle", value: {} } },
   },
   working: {
     rows: ROWS.slice(0, 5),
     status: {
-      ...SETTINGS,
+      ...GALLERY_CHAT_STATUS,
       phase: { case: "working", value: { since: NOW - 72_000, line: "Running pnpm check" } },
       queued: [{ id: "q1", text: "Then open a pull request" }],
       tasks: {
@@ -250,7 +250,12 @@ export const GALLERY_CHAT_THREADS = {
       },
     },
   },
-  notStarted: { status: { ...SETTINGS, phase: { case: "notStarted", value: {} } } },
+  notStarted: {
+    status: {
+      ...GALLERY_CHAT_STATUS,
+      phase: { case: "notStarted", value: { example: 'Try "fix lint errors"' } },
+    },
+  },
   unavailable: {
     mayType: false,
     status: {
@@ -313,7 +318,7 @@ export const GALLERY_CHAT_CARDS = {
   },
   panel: {
     status: {
-      ...SETTINGS,
+      ...GALLERY_CHAT_STATUS,
       phase: {
         case: "panel",
         value: {
@@ -338,7 +343,7 @@ export const GALLERY_CHAT_CARDS = {
   },
   password: {
     status: {
-      ...SETTINGS,
+      ...GALLERY_CHAT_STATUS,
       phase: {
         case: "panel",
         value: {

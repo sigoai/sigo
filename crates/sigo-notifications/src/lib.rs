@@ -35,7 +35,7 @@ pub use sigo_inbox::{
 };
 pub use store::{
     DeliveryRecord, DeliveryState, GatewayCredentialInput, LiveActivityKeyInput,
-    NotificationsStoreError, OpenTarget, PushRegistrationInput, Recipient,
+    NotificationsStoreError, OpenTarget, PushRegistrationInput, Recipient, rehearse_store,
 };
 pub use transport::{
     BotLiveActivitySummary, PushDeliveryError, PushTransportConfig, RECEIPT_MIN_WAIT_MS,

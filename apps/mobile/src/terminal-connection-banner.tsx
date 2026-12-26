@@ -134,7 +134,7 @@ export function TerminalConnectionBanner({
   /** Terminal unavailability was already re-checked once: do not offer another retry to avoid futile actions. */
   retryExhausted?: boolean | undefined;
   onRetry: () => void;
-  /** Prefer returning to Spaces when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
+  /** Prefer returning to Computers when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
 }) {
   const colors = useThemeColors();

@@ -40,6 +40,7 @@ export {
   botMigrationSnapshotR2Key,
   getBotPresenceSnapshot,
   getBotReadSnapshotMeta,
+  mayReadSnapshots,
   migrationStageR2Key,
   putBotPresenceSnapshot,
   putBotReadSnapshotMeta,

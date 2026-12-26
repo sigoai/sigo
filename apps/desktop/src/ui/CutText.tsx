@@ -17,25 +17,29 @@ export interface CutTextProps {
 /** Wider than any name, so the text is laid out on one line and takes only what it needs. */
 const ALL_THE_ROOM = 9999;
 
+/** Compares the two widths. They are no signals: nothing draws them, and a row of a list is used again for another text. */
+function measure(props: Pick<CutTextProps, "hovered" | "onCut">) {
+  const widths = { room: 0, wants: 0 };
+  return (changed: Partial<typeof widths>) => {
+    Object.assign(widths, changed);
+    // Half a point is rounding, not a letter.
+    if (props.hovered) props.onCut(widths.wants > widths.room + 0.5);
+  };
+}
+
 /**
  * A name that is cut off when there is no room for it. The toolkit does not say when that happens, so
  * while the pointer is there the name is laid out once more, unseen and with all the room it wants.
  */
 export function CutText(props: CutTextProps): JSX.Element {
-  const room = signal(0);
-  const wants = signal(0);
-  // Half a point is rounding, not a letter.
-  const tell = () => props.onCut(wants() > room() + 0.5);
+  const measured = measure(props);
   return (
     <>
       <Text
         class={props.class}
         {...(props.style !== undefined && { style: props.style })}
         {...(props.testID !== undefined && { testID: props.testID })}
-        onLayout={({ bounds }) => {
-          room.set(bounds.size.width);
-          tell();
-        }}
+        onLayout={({ bounds }) => measured({ room: bounds.size.width })}
       >
         {props.text}
       </Text>
@@ -50,10 +54,7 @@ export function CutText(props: CutTextProps): JSX.Element {
               <Text
                 class={props.class}
                 style={{ flexGrow: 0, flexShrink: 0, flexBasis: "auto", maxWidth: ALL_THE_ROOM }}
-                onLayout={({ bounds }) => {
-                  wants.set(bounds.size.width);
-                  tell();
-                }}
+                onLayout={({ bounds }) => measured({ wants: bounds.size.width })}
               >
                 {props.text}
               </Text>

@@ -216,7 +216,7 @@ pub async fn handle_workbench_deep_link(
                         pane_id: None,
                         cols: None,
                         rows: None,
-                        auto_take: false,
+                        take_control: false,
                         wait_for_first_frame_ms: None,
                     })
                     .await;
@@ -249,7 +249,7 @@ pub async fn handle_workbench_deep_link(
                         pane_id: None,
                         cols: None,
                         rows: None,
-                        auto_take: false,
+                        take_control: false,
                         wait_for_first_frame_ms: None,
                     })
                     .await;

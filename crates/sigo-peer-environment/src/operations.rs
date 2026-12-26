@@ -1,6 +1,5 @@
 //! Approval-guarded remote write operations executed against the cached peer session.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::environment::v1::{
@@ -55,9 +54,9 @@ pub(crate) async fn execute_update_remote_computer(
                 }
             } else {
                 let target_req = ApplyRemoteUpdateRequest {
-                    target_generation: ready.target_generation,
-                    source_environment_id: ready.source_id,
-                    source_generation: ready.source_generation,
+                    target_generation: ready.target_generation.clone(),
+                    source_environment_id: ready.source_id.clone(),
+                    source_generation: ready.source_generation.clone(),
                     admission: 1,
                 };
                 let opts = RpcCallOptions {
@@ -81,11 +80,8 @@ pub(crate) async fn execute_update_remote_computer(
                         error_code: "unconfirmed".to_owned(),
                     },
                     Err(err) => {
-                        let (code, should_evict) = classify_remote_update_rpc_error(&err);
-                        if should_evict {
-                            pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                .await;
-                        }
+                        let code = classify_remote_update_rpc_error(&err);
+                        pool.call_failed(&ready, &err).await;
                         UpdatePeerEnvironmentResponse {
                             outcome: PeerEnvironmentOutcome::Error as i32,
                             verification_code: String::new(),
@@ -150,11 +146,8 @@ pub(crate) async fn execute_reply_remote_agent(
                         error_code: String::new(),
                     },
                     Err(err) => {
+                        pool.call_failed(&ready, &err).await;
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != codes::REMOTE_WRITE_DISABLED {
-                                pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                    .await;
-                            }
                             ReplyRemoteAgentResponse {
                                 outcome: PeerEnvironmentOutcome::Error as i32,
                                 status: String::new(),
@@ -165,8 +158,6 @@ pub(crate) async fn execute_reply_remote_agent(
                                 error_code: code.to_owned(),
                             }
                         } else {
-                            pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                .await;
                             ReplyRemoteAgentResponse {
                                 outcome: PeerEnvironmentOutcome::AgentReply as i32,
                                 status: String::new(),
@@ -243,11 +234,8 @@ pub(crate) async fn execute_stop_remote_agent(
                         error_code: String::new(),
                     },
                     Err(err) => {
+                        pool.call_failed(&ready, &err).await;
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != codes::REMOTE_WRITE_DISABLED {
-                                pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                    .await;
-                            }
                             StopRemoteAgentResponse {
                                 outcome: PeerEnvironmentOutcome::Error as i32,
                                 stopped: false,
@@ -257,8 +245,6 @@ pub(crate) async fn execute_stop_remote_agent(
                                 error_code: code.to_owned(),
                             }
                         } else {
-                            pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                .await;
                             StopRemoteAgentResponse {
                                 outcome: PeerEnvironmentOutcome::AgentStopped as i32,
                                 stopped: false,
@@ -336,11 +322,8 @@ pub(crate) async fn execute_send_remote_terminal_input(
                         error_code: String::new(),
                     },
                     Err(err) => {
+                        pool.call_failed(&ready, &err).await;
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != codes::REMOTE_WRITE_DISABLED {
-                                pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                    .await;
-                            }
                             SendRemoteTerminalInputResponse {
                                 outcome: PeerEnvironmentOutcome::Error as i32,
                                 accepted: false,
@@ -350,8 +333,6 @@ pub(crate) async fn execute_send_remote_terminal_input(
                                 error_code: code.to_owned(),
                             }
                         } else {
-                            pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                .await;
                             SendRemoteTerminalInputResponse {
                                 outcome: PeerEnvironmentOutcome::TerminalSent as i32,
                                 accepted: false,
@@ -443,11 +424,8 @@ pub(crate) async fn execute_exec_remote_terminal_program(
                         error_code: String::new(),
                     },
                     Err(err) => {
+                        pool.call_failed(&ready, &err).await;
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != codes::REMOTE_WRITE_DISABLED {
-                                pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                    .await;
-                            }
                             ExecRemoteTerminalProgramResponse {
                                 outcome: PeerEnvironmentOutcome::Error as i32,
                                 stdout: Vec::new(),
@@ -462,8 +440,6 @@ pub(crate) async fn execute_exec_remote_terminal_program(
                                 error_code: code.to_owned(),
                             }
                         } else {
-                            pool.evict(ready.scope.clone(), Arc::clone(&ready.peer))
-                                .await;
                             ExecRemoteTerminalProgramResponse {
                                 outcome: PeerEnvironmentOutcome::TerminalExecuted as i32,
                                 stdout: Vec::new(),

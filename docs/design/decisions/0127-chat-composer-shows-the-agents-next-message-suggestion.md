@@ -15,6 +15,8 @@ date: 2026-12-12
 - **The other agents have none.** Codex 0.177 keeps its fixed `Ask Codex to do anything` after a turn, and Antigravity 1.5.29 shows a mode tip in its input; neither has a next-message suggestion. Claude Code's `Try "fix lint errors"` in a new conversation is an example, not a suggestion about the conversation.
 - **Chat could not see it.** Chat reads the agent's records, and the suggestion is only on screen.
 
+> 2026-12-25, asked for by the owner: the `Try "…"` example shows in Chat too. In a conversation that has not started, the empty field holds it word for word, in the placeholder's color, on Desktop, Web and phones. It stays an example: Tab does not take it, as in Claude Code's own field, screen readers still hear `Message Claude Code`, and it goes with the first message. The Host daemon now reads the screen with its styles (ADR-0102), so it tells a draft from quiet text: dim in Claude Code's dark theme, gray in its light one.
+
 Boards: [ChatComposer](../ChatComposer.dc.html), [ChatThread](../ChatThread.dc.html).
 
 ## Decision

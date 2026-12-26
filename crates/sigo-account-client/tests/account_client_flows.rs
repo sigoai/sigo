@@ -280,6 +280,20 @@ impl ServiceAccountPort for FakeService {
         })
     }
 
+    fn revoke_other_sessions<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        self.record("revoke_other_sessions");
+        let revoked = *self.bearer_revoked.lock().unwrap();
+        Box::pin(async move {
+            if revoked || bearer != TEST_BEARER {
+                return Err(ServiceError::Unauthorized);
+            }
+            Ok(())
+        })
+    }
+
     fn fetch_cloud_usage<'a>(
         &'a self,
         bearer: &'a str,

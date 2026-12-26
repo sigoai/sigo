@@ -1,5 +1,7 @@
 import {
   isTurnErrorCard,
+  type ApprovalCause,
+  type ApprovalReview,
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
@@ -15,12 +17,18 @@ import {
 } from "lucide-react";
 import type * as React from "react";
 
+import { ApprovalText } from "./approval-text.tsx";
 import { QuestionOptions, QuestionSteps } from "./bot-decision-card-question.tsx";
 import { BTN_BASE, TurnErrorBody } from "./bot-decision-card-shared.tsx";
 import { cn } from "./lib/utils.ts";
 
 export interface DecisionBodyProps {
   readonly card: BotDecisionCardView;
+  /** Only on a guardrail card. */
+  readonly review: ApprovalReview | undefined;
+  /** Only on a guardrail card. */
+  readonly cause: ApprovalCause | undefined;
+  readonly onShowFullText: () => void;
   readonly isStale: boolean;
   readonly disabled: boolean;
   readonly botName: string | undefined;
@@ -38,6 +46,9 @@ export interface DecisionBodyProps {
 /** The type-specific body of an open Bot Decision card. */
 export function DecisionBody({
   card,
+  review,
+  cause,
+  onShowFullText,
   isStale,
   disabled,
   botName,
@@ -91,21 +102,13 @@ export function DecisionBody({
             )}
           >
             <span className="text-label text-fg-muted">Trigger rule</span>
-            <span className="text-body font-medium">{card.payload.ruleLabel}</span>
+            <span className="text-body font-medium">{cause?.label}</span>
           </div>
           <div className="flex flex-col gap-1.5">
-            <span className="text-label text-fg-subtle">Pending action</span>
-            <pre
-              className={cn(
-                "m-0 rounded-inner bg-surface-terminal px-2.5 py-2 font-mono text-label break-all whitespace-pre-wrap",
-                isStale ? "text-fg-terminal-dim" : "text-fg-terminal",
-              )}
-            >
-              {card.payload.actionCommand}
-            </pre>
-            {card.payload.detail && (
-              <span className="text-label text-fg-subtle">{card.payload.detail}</span>
+            {review && (
+              <ApprovalText review={review} stale={isStale} onShowFullText={onShowFullText} />
             )}
+            {cause?.detail && <span className="text-label text-fg-subtle">{cause.detail}</span>}
           </div>
         </>
       )}

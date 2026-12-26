@@ -13,7 +13,6 @@ mod config;
 mod diff;
 mod error;
 mod git_changes;
-mod git_run;
 mod local_source;
 mod manager;
 mod numeric;

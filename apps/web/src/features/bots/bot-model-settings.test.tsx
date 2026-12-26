@@ -183,7 +183,7 @@ beforeEach(() => {
 const READY: ModelReadiness = { state: "ready", fix: null, checkedAt: 1 };
 
 describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
-  test("shows Provider, Model and Thinking rows; with no model the value menus wait for a ready provider", () => {
+  test("shows Answers with, Model and Thinking rows; with no model the value menus wait for a ready provider", () => {
     overview = overviewWith({
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
     });
@@ -197,14 +197,13 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("radiogroup")).toBeNull();
 
-    expect(screen.getByRole("button", { name: "Provider: Choose…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Answers with: Choose…" })).toBeTruthy();
     expect(screen.getByText("No model")).toBeTruthy();
     const model = screen.getByRole("button", { name: "Model: —" });
     expect(model.hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Choose a ready provider first")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Thinking: —" }).hasAttribute("disabled")).toBe(true);
 
-    expect(screen.getByText("Routines use the same model.")).toBeTruthy();
     expect(detect).toHaveBeenCalled();
     const text = container.textContent ?? "";
     for (const retired of ["Brain model slot", "BYOK", "Subscription CLI", "Scan CLIs"]) {
@@ -216,7 +215,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     overview = overviewWith({ credentials: [sampleCredential()] });
     renderSection();
 
-    openMenu(/^Provider/);
+    openMenu(/^Answers with/);
     const options = screen.getAllByRole("menuitemradio").map((item) => item.textContent);
     expect(options).toEqual([
       "Claude CodeSign in required",
@@ -245,7 +244,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     overview = overviewWith({});
     renderSection("Iris");
 
-    openMenu(/^Provider/);
+    openMenu(/^Answers with/);
     fireEvent.click(screen.getByRole("menuitem", { name: "Add provider…" }));
     expect(screen.getByRole("heading", { name: "Add provider" })).toBeTruthy();
   });
@@ -262,7 +261,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     });
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Provider: Claude Code" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Answers with: Claude Code" })).toBeTruthy();
     expect(screen.getByText("Sign in required")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Model: —" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -439,7 +438,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     overview = overviewWith({ credentials: [sampleCredential()] });
     renderSection();
 
-    openMenu(/^Provider/);
+    openMenu(/^Answers with/);
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^Anthropic/ }));
     expect(updateSlots).toHaveBeenCalledWith(
       { botId: "bot_1", brain: ANTHROPIC_KEY },
@@ -455,7 +454,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     });
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Provider: Anthropic" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Answers with: Anthropic" })).toBeTruthy();
     expect(screen.getByText("API key ••••4f2a · Ready")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Model: Claude Sonnet 4.6" })).toBeTruthy();
     expect(screen.getByText("Recommended")).toBeTruthy();
@@ -524,7 +523,7 @@ describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
     });
     renderSection();
 
-    expect(screen.getByRole("button", { name: "Provider: llm.example.com:8443" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Answers with: llm.example.com:8443" })).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Model: qwen2.5-coder" }).hasAttribute("disabled"),
     ).toBe(true);

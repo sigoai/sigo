@@ -19,7 +19,7 @@ import {
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { botLink } from "./bot-links.ts";
-import type { EnvironmentBotPresenceMeta } from "./bots-api.ts";
+import type { EnvironmentBotPresenceMeta, UnavailableBots } from "./bots-api.ts";
 
 function BotRow({
   bot,
@@ -135,12 +135,35 @@ function DashedNewBotIcon() {
   );
 }
 
+/** The step outside this browser, when trying again cannot help before it is done. */
+function firstStep({ problem, computerName }: UnavailableBots): string | undefined {
+  if (problem === "needsFix") return `Run sigo doctor on ${computerName} to fix it.`;
+  if (problem === "needsUpdate") return `Update Sigo on ${computerName} to use them.`;
+  return undefined;
+}
+
+function BotsUnavailable({ bots }: { readonly bots: UnavailableBots }) {
+  const note = firstStep(bots);
+  return (
+    <div role="status" title={bots.computerName} className="flex flex-col px-2 pb-1">
+      <div className="flex min-h-7.5 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-body text-fg-muted">Bots unavailable</span>
+        <Button size="small" onClick={bots.retry}>
+          Try again
+        </Button>
+      </div>
+      {note && <p className="m-0 text-label text-pretty text-fg-muted">{note}</p>}
+    </div>
+  );
+}
+
 /** Content inside the sidebar `Bots` section (DeskShell `bots` axis, Decisions 0051 / 0080). */
 export function BotsSidebarContent({
   bots,
   status,
   onRetry,
   presenceByEnv,
+  unavailable,
   selectedBotId,
   signedOut = false,
   onNewBot,
@@ -150,6 +173,8 @@ export function BotsSidebarContent({
   status: BotListStatus;
   onRetry: () => void;
   presenceByEnv?: ReadonlyMap<string, EnvironmentBotPresenceMeta> | undefined;
+  /** Computers that are online while their Bots are not. */
+  unavailable?: readonly UnavailableBots[] | undefined;
   selectedBotId: string | undefined;
   /** Signed-out account state (decision 0080): hide Bots and render one quiet link to Settings -> Account. */
   signedOut?: boolean;
@@ -173,30 +198,47 @@ export function BotsSidebarContent({
     );
   }
 
+  const notices = (unavailable ?? []).map((item) => (
+    <BotsUnavailable key={item.environmentId} bots={item} />
+  ));
+
   if (bots.length === 0 && status === "loading")
     return (
-      <div role="status" aria-label="Loading Bots" className="flex h-7.5 items-center gap-2 px-2">
-        <Skeleton className="size-4.5 flex-none rounded-capsule" />
-        <Skeleton className="h-3 w-24" />
-      </div>
+      <>
+        {notices}
+        <div role="status" aria-label="Loading Bots" className="flex h-7.5 items-center gap-2 px-2">
+          <Skeleton className="size-4.5 flex-none rounded-capsule" />
+          <Skeleton className="h-3 w-24" />
+        </div>
+      </>
     );
 
   if (bots.length === 0 && status === "failed")
     return (
-      <div role="status" className="flex items-center gap-2 px-2 py-1 text-caption text-fg-subtle">
-        <span className="min-w-0 flex-1">Could not load your Bots</span>
-        <Button type="button" variant="secondary" size="small" onClick={onRetry}>
-          Try again
-        </Button>
-      </div>
+      <>
+        {notices}
+        <div
+          role="status"
+          className="flex items-center gap-2 px-2 py-1 text-caption text-fg-subtle"
+        >
+          <span className="min-w-0 flex-1">Could not load your Bots</span>
+          <Button type="button" variant="secondary" size="small" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      </>
     );
 
   if (bots.length === 0 && status === "locked")
     return (
-      <p className="m-0 px-2 py-1 text-caption text-fg-subtle">Open a computer to see its Bots</p>
+      <>
+        {notices}
+        <p className="m-0 px-2 py-1 text-caption text-fg-subtle">Open a computer to see its Bots</p>
+      </>
     );
 
   if (bots.length === 0) {
+    if (notices.length > 0) return notices;
     if (!onNewBot) return <p className="m-0 px-2 py-1 text-caption text-fg-subtle">No Bots yet</p>;
     return (
       <button
@@ -215,6 +257,7 @@ export function BotsSidebarContent({
 
   return (
     <div className="flex flex-col gap-0.5">
+      {notices}
       {visible.map((bot) => (
         <BotRow
           key={bot.id}
@@ -260,6 +303,7 @@ export function buildBotsSidebarSection({
   status,
   onRetry,
   presenceByEnv,
+  unavailable,
   selectedBotId,
   signedOut = false,
   open,
@@ -272,6 +316,8 @@ export function buildBotsSidebarSection({
   status: BotListStatus;
   onRetry: () => void;
   presenceByEnv?: ReadonlyMap<string, EnvironmentBotPresenceMeta> | undefined;
+  /** Computers that are online while their Bots are not. */
+  unavailable?: readonly UnavailableBots[] | undefined;
   selectedBotId: string | undefined;
   signedOut?: boolean;
   open: boolean;
@@ -327,6 +373,7 @@ export function buildBotsSidebarSection({
         status={status}
         onRetry={onRetry}
         presenceByEnv={presenceByEnv}
+        unavailable={signedOut ? undefined : unavailable}
         selectedBotId={selectedBotId}
         signedOut={signedOut}
         onNewBot={onNewBot}

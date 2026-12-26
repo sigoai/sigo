@@ -23,6 +23,7 @@ export const RECORDS_VECTORS = "terminal-records/records.json";
 
 const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t7" };
 const clientInstance = "00112233445566778899aabbccddeeff";
+const grid = { cols: 108, rows: 36 };
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
 const REVISIONS: Record<number, number> = {
@@ -35,14 +36,13 @@ const REVISIONS: Record<number, number> = {
   0x0e: 5,
   0x0f: 5,
   0x4c: 5,
-  0x10: 6,
   0x11: 7,
 };
 
 type Named<T> = [name: string, record: T];
 
 export const UPSTREAM: Named<UpstreamRecord>[] = [
-  ["mount", { kind: "mount", mountId: 1, clientInstance, visible: true, reference }],
+  ["mount", { kind: "mount", mountId: 1, clientInstance, visible: true, reference, grid }],
   [
     "mount-hidden-screen-only",
     {
@@ -52,22 +52,12 @@ export const UPSTREAM: Named<UpstreamRecord>[] = [
       visible: false,
       screenOnly: true,
       reference: { environmentId: "環境", coreId: "core-1", terminalId: "dev/t3" },
-    },
-  ],
-  [
-    "mount-initial-grid",
-    {
-      kind: "mount",
-      mountId: 3,
-      clientInstance,
-      visible: true,
-      reference,
-      initialGrid: { cols: 108, rows: 36 },
+      grid: { cols: 1, rows: 65_535 },
     },
   ],
   [
     "mount-resume-without-cursor",
-    { kind: "mount", mountId: 4, clientInstance, visible: true, reference, resume: {} },
+    { kind: "mount", mountId: 4, clientInstance, visible: true, reference, grid, resume: {} },
   ],
   [
     "mount-resume-with-cursor",
@@ -77,6 +67,7 @@ export const UPSTREAM: Named<UpstreamRecord>[] = [
       clientInstance,
       visible: true,
       reference,
+      grid,
       resume: { cursor: { id: "s-9f2c", offset: 1_048_576 } },
     },
   ],
@@ -336,6 +327,43 @@ export const DECODE_FAILURES: { name: string; direction: RecordDirection; bytes:
     direction: "up",
     bytes: "0c000000 01 01000000 00112233445566".replaceAll(" ", ""),
   },
+  // What revision 9 sent: a mount must state the grid that the client measured.
+  {
+    name: "mount-without-grid",
+    direction: "up",
+    bytes:
+      "29000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437".replaceAll(
+        " ",
+        "",
+      ),
+  },
+  {
+    name: "resume-mount-without-grid",
+    direction: "up",
+    bytes:
+      "2a000000 0e 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437 00".replaceAll(
+        " ",
+        "",
+      ),
+  },
+  {
+    name: "mount-zero-grid",
+    direction: "up",
+    bytes:
+      "2d000000 01 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437 0000 1800".replaceAll(
+        " ",
+        "",
+      ),
+  },
+  {
+    name: "retired-initial-grid-mount",
+    direction: "up",
+    bytes:
+      "2d000000 10 01000000 00112233445566778899aabbccddeeff 01 0500656e762d31 0600636f72652d31 02007437 5000 1800".replaceAll(
+        " ",
+        "",
+      ),
+  },
   { name: "visibility-not-boolean", direction: "up", bytes: "06000000030700000002" },
 ];
 
@@ -349,20 +377,19 @@ export const ENCODE_FAILURES: Named<TerminalRecord>[] = [
   ["cell-zero-width", { kind: "cell", mountId: 1, width: 0, height: 36 }],
   ["colors-over-24-bit", { kind: "colors", mountId: 1, fg: 0x1000000, bg: 0, cursor: 0 }],
   [
-    "mount-resume-and-grid",
+    "mount-zero-cols",
     {
       kind: "mount",
       mountId: 1,
       clientInstance,
       visible: true,
       reference,
-      resume: {},
-      initialGrid: { cols: 80, rows: 24 },
+      grid: { cols: 0, rows: 24 },
     },
   ],
   [
     "mount-short-client-instance",
-    { kind: "mount", mountId: 1, clientInstance: "00ff", visible: true, reference },
+    { kind: "mount", mountId: 1, clientInstance: "00ff", visible: true, reference, grid },
   ],
   [
     "file-upload-path-name",

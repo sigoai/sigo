@@ -1,4 +1,4 @@
-//! Property tests for the revision 9 terminal record codec (ADR-0085 section 2, P0 item 1).
+//! Property tests for the revision 10 terminal record codec (ADR-0085 section 2, P0 item 1).
 
 use std::fmt::Debug;
 
@@ -13,7 +13,7 @@ const MAX_CURSOR_OFFSET: u64 = (1 << 53) - 1;
 
 /// One record direction, so each property is written once and runs for both.
 trait Wire: Clone + Debug + PartialEq + Sized {
-    const TYPE_CODES: std::ops::RangeInclusive<u8>;
+    const TYPE_CODES: &'static [u8];
     fn encode_into(&self, out: &mut Vec<u8>) -> Result<(), TerminalRecordError>;
     fn encode(&self) -> Result<Vec<u8>, TerminalRecordError>;
     fn decode(frame: &[u8]) -> Result<Self, TerminalRecordError>;
@@ -28,7 +28,7 @@ trait Wire: Clone + Debug + PartialEq + Sized {
 macro_rules! impl_wire {
     ($record:ty, $codes:expr, $encode_into:ident, $encode:ident, $decode:ident, $decoder:ident) => {
         impl Wire for $record {
-            const TYPE_CODES: std::ops::RangeInclusive<u8> = $codes;
+            const TYPE_CODES: &'static [u8] = $codes;
             fn encode_into(&self, out: &mut Vec<u8>) -> Result<(), TerminalRecordError> {
                 $encode_into(self, out)
             }
@@ -56,7 +56,11 @@ macro_rules! impl_wire {
 
 impl_wire!(
     UpstreamRecord,
-    0x01..=0x11,
+    // 0x10 is retired.
+    &[
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x11,
+    ],
     encode_upstream_into,
     encode_upstream,
     decode_upstream,
@@ -64,7 +68,9 @@ impl_wire!(
 );
 impl_wire!(
     DownstreamRecord,
-    0x41..=0x4d,
+    &[
+        0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d,
+    ],
     encode_downstream_into,
     encode_downstream,
     decode_downstream,
@@ -158,9 +164,11 @@ fn mount_mode() -> impl Strategy<Value = MountMode> {
     prop_oneof![
         Just(MountMode::Standard),
         proptest::option::of(cursor()).prop_map(MountMode::Resume),
-        (dimension(), dimension())
-            .prop_map(|(cols, rows)| MountMode::InitialGrid(TerminalGrid { cols, rows })),
     ]
+}
+
+fn grid() -> impl Strategy<Value = TerminalGrid> {
+    (dimension(), dimension()).prop_map(|(cols, rows)| TerminalGrid { cols, rows })
 }
 
 /// A chunk inside an upload as `(data, offset, total)`. About half the chunks end the upload.
@@ -239,13 +247,14 @@ fn file_upload() -> impl Strategy<Value = UpstreamRecord> {
 fn upstream() -> impl Strategy<Value = UpstreamRecord> {
     let color = || 0..=0x00ff_ffffu32;
     prop_oneof![
-        3 => (id(), any::<[u8; 16]>(), any::<bool>(), any::<bool>(), reference(), mount_mode()).prop_map(
-            |(mount_id, client, visible, screen_only, reference, mode)| UpstreamRecord::Mount {
+        3 => (id(), any::<[u8; 16]>(), any::<bool>(), any::<bool>(), reference(), grid(), mount_mode()).prop_map(
+            |(mount_id, client, visible, screen_only, reference, grid, mode)| UpstreamRecord::Mount {
                 mount_id,
                 client: ClientInstanceId(client),
                 visible,
                 screen_only,
                 reference,
+                grid,
                 mode,
             }
         ),
@@ -416,13 +425,14 @@ fn downstream() -> impl Strategy<Value = DownstreamRecord> {
 
 /// Upstream records the encoder must refuse, most of them after it has already written fields.
 fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
-    let mount = |mode| {
-        (reference(), mode).prop_map(|(reference, mode)| UpstreamRecord::Mount {
+    let mount = |grid, mode| {
+        (reference(), grid, mode).prop_map(|(reference, grid, mode)| UpstreamRecord::Mount {
             mount_id: 1,
             client: ClientInstanceId([7; 16]),
             visible: true,
             screen_only: false,
             reference,
+            grid,
             mode,
         })
     };
@@ -434,6 +444,7 @@ fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
             visible: true,
             screen_only: false,
             reference,
+            grid: TerminalGrid { cols: 80, rows: 24 },
             mode: MountMode::Standard,
         }
     });
@@ -444,12 +455,12 @@ fn invalid_upstream() -> impl Strategy<Value = UpstreamRecord> {
         }))
     });
     let empty_grid = dimension()
-        .prop_map(|cols| MountMode::InitialGrid(TerminalGrid { cols, rows: 0 }))
+        .prop_map(|cols| TerminalGrid { cols, rows: 0 })
         .boxed();
     prop_oneof![
         oversized_address,
-        mount(unsafe_offset.boxed()),
-        mount(empty_grid),
+        mount(grid().boxed(), unsafe_offset.boxed()),
+        mount(empty_grid, mount_mode().boxed()),
         (1..64usize).prop_map(|extra| UpstreamRecord::Input {
             mount_id: 1,
             epoch: 1,
@@ -552,10 +563,11 @@ fn chunk_sizes() -> impl Strategy<Value = Vec<usize>> {
 
 /// Arbitrary bytes, and frames with a plausible header so decoding gets past the length and type.
 fn hostile_bytes<T: Wire>(records: impl Strategy<Value = T>) -> impl Strategy<Value = Vec<u8>> {
-    let typed_body = (T::TYPE_CODES, vec(any::<u8>(), 0..80)).prop_map(|(code, mut body)| {
-        body.insert(0, code);
-        frame_of(&body)
-    });
+    let typed_body =
+        (select(T::TYPE_CODES), vec(any::<u8>(), 0..80)).prop_map(|(code, mut body)| {
+            body.insert(0, code);
+            frame_of(&body)
+        });
     let mutated = (
         records.prop_map(|record| record.encode().unwrap()),
         any::<proptest::sample::Index>(),
@@ -704,7 +716,7 @@ fn check_classification<T: Wire>(
     Ok(())
 }
 
-/// Every type code outside the assigned range fails as unknown, and none inside it does, whatever
+/// Every unassigned type code fails as unknown, and no assigned one does, whatever
 /// follows the code. A new record type changes `TYPE_CODES` with it.
 fn check_type_codes<T: Wire>() {
     for code in 0..=u8::MAX {

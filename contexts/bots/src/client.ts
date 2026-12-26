@@ -1,11 +1,13 @@
 export * from "./client/bots-rpc.ts";
 export {
+  applyBotInboxChange,
   correctDelegatedAnswer,
   createBotTask,
   listBotInbox,
   listBotTasks,
   updateBotPolicy,
   updateBotTask,
+  type BotInboxChange,
 } from "./client/bot-tasks-rpc.ts";
 export {
   getProofDiff,
@@ -20,7 +22,7 @@ export {
   importBotMigration,
   publishBotSnapshots,
 } from "./client/bot-snapshots-rpc.ts";
-export { isModelNotReady } from "./client/bots-errors.ts";
+export { botsProblem, isModelNotReady, type BotsProblem } from "./client/bots-errors.ts";
 export {
   createBotConversationStore,
   mergeBotItems,
@@ -34,7 +36,7 @@ export {
   type BotSnapshotPresence,
   type BotSnapshotReaderPort,
 } from "./client/bot-snapshots.client.ts";
-export { runBotStream, streamBots } from "./client/bot-stream-rpc.ts";
+export { runBotStream, streamBots, type BotEventHandler } from "./client/bot-stream-rpc.ts";
 export {
   BotConversationError,
   parseBotArchivePage,

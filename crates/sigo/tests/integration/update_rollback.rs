@@ -19,7 +19,7 @@ use sigo_host_core::{
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
-    TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
+    TerminalGrid, TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
 };
 use sigo_release::{
     MANIFEST_SCHEMA_VERSION, PackOptions, ReleaseArtifact, ReleaseKeyPair, ReleaseManifest,
@@ -984,6 +984,10 @@ while True:
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
+                                grid: TerminalGrid {
+                                    cols: 100,
+                                    rows: 30,
+                                },
                                 mode: MountMode::Resume(None),
                             })
                             .unwrap(),
@@ -1106,6 +1110,10 @@ while True:
                                 visible: true,
                                 screen_only: false,
                                 reference: reference.clone(),
+                                grid: TerminalGrid {
+                                    cols: 100,
+                                    rows: 30,
+                                },
                                 mode: MountMode::Resume(cursor.clone()),
                             })
                             .unwrap(),

@@ -530,7 +530,7 @@ describe("TerminalObserver 断线保帧", () => {
       renderer.container.queryAll((element) => element.props.testID === "terminal-message-box"),
     ).toHaveLength(0);
     expect(byTestID(renderer, "terminal-no-frame").props.message).toContain(
-      "Return to Spaces to reopen it.",
+      "Return to Computers to reopen it.",
     );
   });
 
@@ -547,7 +547,7 @@ describe("TerminalObserver 断线保帧", () => {
 
     const notice = textOf(byTestID(renderer, "terminal-draft-notice"));
     expect(notice).toContain("This terminal is no longer available");
-    expect(notice).toContain("return to Spaces");
+    expect(notice).toContain("return to Computers");
     expect(notice).not.toContain("After reconnecting");
     expect(notice).not.toContain("Unsent");
   });

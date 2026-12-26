@@ -362,6 +362,12 @@ pub trait ServiceAccountPort: Send + Sync {
         id: &'a str,
     ) -> BoxFuture<'a, Result<(), ServiceError>>;
 
+    /// Ends every session of the account except the one of `bearer`.
+    fn revoke_other_sessions<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>>;
+
     fn fetch_cloud_usage<'a>(
         &'a self,
         bearer: &'a str,
@@ -471,6 +477,13 @@ impl ServiceAccountPort for HttpServiceAccountPort {
         id: &'a str,
     ) -> BoxFuture<'a, Result<(), ServiceError>> {
         Box::pin(async move { self.client.revoke_personal_access_token(bearer, id).await })
+    }
+
+    fn revoke_other_sessions<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        Box::pin(async move { self.client.revoke_other_sessions(bearer).await })
     }
 
     fn fetch_cloud_usage<'a>(

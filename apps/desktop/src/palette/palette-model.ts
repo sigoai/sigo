@@ -29,6 +29,7 @@ import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.
 import {
   desktopCommandTitle,
   desktopCommandUnavailableReason,
+  type DesktopCommandContext,
 } from "../shortcuts/desktop-command-routing.ts";
 import { itemRefForPaletteRow, rowIdsForItemKeys } from "./palette-item-ref.ts";
 import {
@@ -122,17 +123,15 @@ function shortcutLabelsByAction(
 }
 
 export function buildRustCommandInputs(
-  layout: LayoutShellSnapshot | undefined,
+  context: DesktopCommandContext,
   effective: EffectiveShortcutBindings,
   signedIn: boolean,
-  sidebarCollapsed: boolean,
-  explainerReady = false,
 ): readonly RustCommandInput[] {
   const shortcuts = shortcutLabelsByAction(effective);
   const commands: RustCommandInput[] = [];
   for (const action of DESKTOP_COMMAND_IDS) {
     const copy = SHORTCUT_COMMAND_COPY[action];
-    const title = desktopCommandTitle(action, sidebarCollapsed);
+    const title = desktopCommandTitle(action, context);
     const binding = shortcuts.get(action)?.[0] ?? null;
     commands.push({
       id: `command:${action}`,
@@ -141,7 +140,7 @@ export function buildRustCommandInputs(
       subtitle: copy[1],
       searchTerms: [action, copy[2]],
       shortcut: binding,
-      unavailableReason: desktopCommandUnavailableReason(action, layout, explainerReady),
+      unavailableReason: desktopCommandUnavailableReason(action, context),
       targetId: action,
     });
   }
@@ -206,7 +205,7 @@ export function buildPaletteQueryRequestJson(params: {
   readonly actionsOpen: boolean;
   readonly quickSwitchPhase: QuickSwitchPhase;
   readonly selectedId: string;
-  readonly layout: LayoutShellSnapshot | undefined;
+  readonly context: DesktopCommandContext;
   readonly effective: EffectiveShortcutBindings;
   readonly memory: PaletteMemory;
   readonly favorites: Favorites;
@@ -215,9 +214,8 @@ export function buildPaletteQueryRequestJson(params: {
   /** Rows of what the person looks at now. */
   readonly currentIds: readonly string[];
   readonly signedIn: boolean;
-  readonly sidebarCollapsed: boolean;
-  readonly explainerReady: boolean;
 }): string {
+  const { layout } = params.context;
   const topScope = params.stack.at(-1);
   const insideSpaceId =
     topScope?.kind === "inside" && topScope.container.kind === "space"
@@ -235,25 +233,17 @@ export function buildPaletteQueryRequestJson(params: {
   return JSON.stringify({
     query: params.query,
     scopeStack: encodeRustScopeStack(params.stack),
-    activeSpaceId: params.layout?.activeSpaceId || null,
-    activeEnvironmentId: params.layout?.environmentId || null,
-    activeCoreId: params.layout?.coreId || null,
+    activeSpaceId: layout?.activeSpaceId || null,
+    activeEnvironmentId: layout?.environmentId || null,
+    activeCoreId: layout?.coreId || null,
     quickSwitchPhase: params.quickSwitchPhase,
     actionsOpen: params.actionsOpen,
     selectedId: params.selectedId || null,
     recentIds,
     currentIds: params.currentIds,
     favoriteIds,
-    commands: buildRustCommandInputs(
-      params.layout,
-      params.effective,
-      params.signedIn,
-      params.sidebarCollapsed,
-      params.explainerReady,
-    ),
-    insideTabs: insideSpaceId
-      ? buildRustInsideTabs(params.layout, params.effective, insideSpaceId)
-      : [],
+    commands: buildRustCommandInputs(params.context, params.effective, params.signedIn),
+    insideTabs: insideSpaceId ? buildRustInsideTabs(layout, params.effective, insideSpaceId) : [],
   });
 }
 

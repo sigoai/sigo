@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { hostDaemonChildEnvironment } from "./dev-environment.ts";
 import { type HostDaemonConfig, type HostDaemonReport } from "./host-daemon-protocol.ts";
+import { readMigrationDrift, type MigrationDrift } from "./migration-drift.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
 // Host daemon for the dev entrypoint: runs the Rust `sigo daemon run --json` binary and rebuilds/restarts
@@ -142,6 +143,8 @@ export function resolveRustBinary(root: string, options: ResolveRustBinaryOption
 export interface DevHostDaemonOptions {
   /** Called on every ready start/restart with the current PID, version, and socket for diagnostics. */
   onReady?: ((ready: HostDaemonReady) => void | Promise<void>) | undefined;
+  /** Called after a start/restart when the Host daemon reports Migration drift. */
+  onMigrationDrift?: ((drifts: readonly MigrationDrift[]) => void) | undefined;
 }
 
 export class DevHostDaemon {
@@ -271,6 +274,10 @@ export class DevHostDaemon {
     const version = await readBinaryVersion(binary, childEnv);
     const ready: HostDaemonReady = { kind: "ready", socket, pid, version };
     await this.#options.onReady?.(ready);
+    // Not awaited: the instance is usable, and only the drifted features are not.
+    void readMigrationDrift(binary, childEnv).then((drifts) => {
+      if (drifts.length > 0 && !this.#stopped) this.#options.onMigrationDrift?.(drifts);
+    });
     return ready;
   }
 

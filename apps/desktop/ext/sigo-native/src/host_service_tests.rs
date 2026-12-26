@@ -122,7 +122,11 @@ impl HostServicePort for FakePort {
     }
 
     fn restart(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
-        self.request("restart")
+        self.call("restart");
+        Box::pin(async {
+            tokio::time::sleep(self.update_time).await;
+            self.request_result.clone()
+        })
     }
 
     fn turn_off(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
@@ -284,6 +288,48 @@ async fn a_working_bot_keeps_the_old_version_until_it_is_done() {
     launch.abort();
     assert_eq!(port.calls(), ["update"]);
     assert_eq!(store.current(), HostService::Running);
+}
+
+/// Whether Sigo said, before and after `work` changed the service, that it restarts it.
+async fn announced_around(store: &HostServiceStore, work: impl Future<Output = ()>) -> [bool; 3] {
+    let before = store.restarts();
+    tokio::pin!(work);
+    let during = tokio::select! {
+        () = &mut work => panic!("the work takes longer"),
+        () = tokio::time::sleep(Duration::from_secs(2)) => store.restarts(),
+    };
+    work.await;
+    [before, during, store.restarts()]
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_that_sigo_starts_is_announced_until_it_is_over() {
+    for result in [Ok(()), Err(failed())] {
+        let mut port = FakePort::new([current()]);
+        port.update_time = Duration::from_secs(5);
+        port.request_result = result;
+        let (store, _) = store(port);
+        store.look_again().await;
+        assert_eq!(
+            announced_around(&store, store.reconnect()).await,
+            [false, true, false]
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_update_under_an_open_workbench_is_announced() {
+    let old = daemon("0.1.30", true, Some(HostActivity::Idle));
+    let mut port = FakePort::new([old.clone(), old, current()]);
+    port.update_time = Duration::from_secs(5);
+    port.idle.notify_one();
+    let (store, port) = store(port);
+    store.look_again().await;
+    assert_eq!(
+        announced_around(&store, store.update_when_idle()).await,
+        [false, true, false]
+    );
+    assert_eq!(port.calls(), ["update"]);
 }
 
 #[tokio::test(start_paused = true)]

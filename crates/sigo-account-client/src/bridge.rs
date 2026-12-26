@@ -7,11 +7,12 @@ use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, CreatedPersonalAccessTokenResult,
     DensityPreference, FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
-    PaletteSearchItemKind, PaletteSearchRequest, SensitiveAccountActionCompleted,
+    PaletteSearchItemKind, PaletteSearchRequest, RightPanelState, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
-    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, WebFocusState, WebToNative,
-    native_to_web, owner_access_action_request, owner_access_action_response,
-    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
+    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, ToggleRightPanel,
+    WebFocusState, WebToNative, native_to_web, owner_access_action_request,
+    owner_access_action_response, sensitive_account_action_request,
+    sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
@@ -20,7 +21,7 @@ use sigo_service_client::environments::EnvironmentLinkOutcome;
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
     BridgePaletteSearchItemKind, BridgePaletteSearchResultItem, BridgePreferences,
-    BridgeSensitiveErrorCode, BridgeThemePreference,
+    BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference,
 };
 use crate::client::AccountClient;
 use crate::error::{AccountError, BridgeDecodeError};
@@ -147,7 +148,8 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
             | web_to_native::Payload::PaletteSearchResponse(_)
-            | web_to_native::Payload::OpenLivePreview(_),
+            | web_to_native::Payload::OpenLivePreview(_)
+            | web_to_native::Payload::ReportRightPanel(_),
         ) => native_to_web::Payload::Error(BridgeError {
             code: "non_account_payload".into(),
             message: "Navigation, sync, and carrier payloads must be routed through decode_bridge_incoming."
@@ -548,6 +550,21 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             title: report.title,
             peek: report.peek,
         },
+        Some(web_to_native::Payload::ReportRightPanel(report)) => {
+            BridgeIncoming::ReportRightPanel {
+                tab_id: report.tab_id,
+                panel: match RightPanelState::try_from(report.state) {
+                    Ok(RightPanelState::None) => BridgeRightPanel::None,
+                    Ok(RightPanelState::BotHomeClosed) => BridgeRightPanel::BotHomeClosed,
+                    Ok(RightPanelState::BotHomeOpen) => BridgeRightPanel::BotHomeOpen,
+                    Ok(RightPanelState::Unspecified) | Err(_) => {
+                        return Err(BridgeDecodeError::InvalidFrame(
+                            "ReportRightPanel has invalid or unspecified state.".into(),
+                        ));
+                    }
+                },
+            }
+        }
         Some(web_to_native::Payload::UpdatePreferences(intent)) => {
             BridgeIncoming::UpdatePreferences {
                 request_id,
@@ -749,6 +766,12 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             payload: Some(native_to_web::Payload::WebFocusState(WebFocusState {
                 page_focused: *page_focused,
                 generation: *generation,
+            })),
+        },
+        BridgeOutgoing::ToggleRightPanel { tab_id } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::ToggleRightPanel(ToggleRightPanel {
+                tab_id: tab_id.clone(),
             })),
         },
         BridgeOutgoing::SessionCleared {
@@ -1015,6 +1038,51 @@ mod tests {
             decoded_state.payload,
             Some(native_to_web::Payload::WebFocusState(s))
                 if !s.page_focused && s.generation == 8
+        ));
+    }
+
+    #[test]
+    fn right_panel_frames_carry_a_known_state_only() {
+        let report = |state: i32| {
+            decode_bridge_incoming(
+                &WebToNative {
+                    request_id: String::new(),
+                    payload: Some(web_to_native::Payload::ReportRightPanel(
+                        sigo_protocol::desktop_bridge::v1::ReportRightPanel {
+                            tab_id: "tab-1".into(),
+                            state,
+                        },
+                    )),
+                }
+                .encode_to_vec(),
+            )
+        };
+        for (state, panel) in [
+            (1, BridgeRightPanel::None),
+            (2, BridgeRightPanel::BotHomeClosed),
+            (3, BridgeRightPanel::BotHomeOpen),
+        ] {
+            assert_eq!(
+                report(state).unwrap(),
+                BridgeIncoming::ReportRightPanel {
+                    tab_id: "tab-1".into(),
+                    panel,
+                }
+            );
+        }
+        for state in [0, 4, -1] {
+            assert!(matches!(
+                report(state),
+                Err(BridgeDecodeError::InvalidFrame(_))
+            ));
+        }
+
+        let toggle = encode_bridge_outgoing(&BridgeOutgoing::ToggleRightPanel {
+            tab_id: "tab-1".into(),
+        });
+        assert!(matches!(
+            NativeToWeb::decode(toggle.as_slice()).unwrap().payload,
+            Some(native_to_web::Payload::ToggleRightPanel(toggle)) if toggle.tab_id == "tab-1"
         ));
     }
 

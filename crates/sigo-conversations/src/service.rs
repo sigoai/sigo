@@ -20,7 +20,7 @@ use sigo_rpc::{
 };
 use sigo_types::error::codes;
 
-use crate::adapter::{AdapterPaths, TerminalFacts, adapter};
+use crate::adapter::{AdapterPaths, TerminalFacts};
 use crate::chats::Chats;
 use crate::images::valid_terminal_image;
 use crate::ports::{NativeCallerInput, NativeCallerPane, TerminalPort};
@@ -183,11 +183,11 @@ where
         request: ChatServiceWatchRequest,
         responses: ResponseSink<ChatServiceWatchResponse>,
     ) -> Result<(), Trailer> {
-        let mut shown = self.lease(&terminal(request.terminal)?).shown;
+        let mut view = self.view(&terminal(request.terminal)?, request.rows);
         let session_id = caller.session_id();
         let mut client = Follower::new(request.rows.min(MOST_ROWS));
         loop {
-            let now = shown.borrow_and_update().clone();
+            let now = view.shown.borrow_and_update().clone();
             // shortcut: a device whose access changes is told with the next change; watch the grants once they can be
             // changed while a device is connected.
             if let Some(now) = now
@@ -202,7 +202,7 @@ where
             }
             tokio::select! {
                 () = caller.rpc_context().cancelled() => return Ok(()),
-                changed = shown.changed() => if changed.is_err() {
+                changed = view.shown.changed() => if changed.is_err() {
                     return Ok(());
                 },
             }
@@ -250,16 +250,8 @@ where
         _caller: A::WorkbenchCtx,
         request: ChatServiceReadCommandsRequest,
     ) -> Result<ChatServiceReadCommandsResponse, Trailer> {
-        let facts = self.host.port.facts(&terminal(request.terminal)?).await;
-        let paths = self.host.paths.clone();
-        let commands = tokio::task::spawn_blocking(move || {
-            let facts = facts.filter(|facts| !facts.remote_machine)?;
-            let adapter = adapter(facts.app.as_deref()?)?;
-            Some((adapter.commands)(&facts, &paths))
-        });
-        Ok(ChatServiceReadCommandsResponse {
-            commands: commands.await.ok().flatten().unwrap_or_default(),
-        })
+        let terminal = terminal(request.terminal)?;
+        Ok(self.host.read_commands(&terminal).await)
     }
 
     async fn read_choices(

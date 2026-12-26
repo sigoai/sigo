@@ -4,7 +4,7 @@ component: apps/web/src/ui/bot-avatar.tsx#BotAvatar
 
 # BotAvatar
 
-Deterministic halftone circle avatar identifying a Bot across the sidebar, conversation header capsule, creation dialog, and Bot home panel. Follows Decisions [0051](../../../../docs/design/decisions/0051-bot-home-and-sidebar.md) and [0052](../../../../docs/design/decisions/0052-bot-create.md): purely geometric halftone dots rendered in a single semantic `--fg-bot-*` accent color, with no cartoon or emoji icons.
+Deterministic halftone circle avatar identifying a Bot across the sidebar, the title row of the Bot page and the creation dialog. Follows Decisions [0051](../../../../docs/design/decisions/0051-bot-home-and-sidebar.md) and [0052](../../../../docs/design/decisions/0052-bot-create.md): purely geometric halftone dots rendered in a single semantic `--fg-bot-*` accent color, with no cartoon or emoji icons.
 
 ## Structure
 
@@ -14,7 +14,7 @@ Deterministic halftone circle avatar identifying a Bot across the sidebar, conve
 ## Variants
 
 - `tone`: `1` (violet `fg-bot-1`), `2` (teal `fg-bot-2`), `3` (rose `fg-bot-3`), `4` (olive `fg-bot-4`), `5` (slate `fg-bot-5`).
-- `size`: `xs` (16px, Inbox rows), `sm` (22px, sidebar rows and header capsule), `md` (48px, New Bot dialog), `lg` (64px, Bot home panel).
+- `size`: `xs` (16px, Inbox rows; 18px in the title row of the Bot page), `sm` (22px, sidebar rows), `md` (48px, New Bot dialog), `lg` (64px).
 
 ## States
 

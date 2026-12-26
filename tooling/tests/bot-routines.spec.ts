@@ -90,8 +90,8 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       ).toHaveCount(0);
 
       // 5. Open Bot Home -> Bot Settings -> Triggers and automations.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
-      await page.getByRole("button", { name: "Bot settings" }).click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
+      await page.getByRole("tab", { name: "Settings" }).click();
 
       const section = page.locator('[data-slot="bot-triggers-and-automations"]');
       await expect(section).toBeVisible();
@@ -148,10 +148,11 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await expect(conditionRow).toBeVisible();
       await expect(conditionRow).toContainText("Branch drift watch");
 
-      // 8. Toggle per-Bot routine notification mute switch.
-      const muteSwitch = section.locator('[data-slot="routine-bot-mute-switch"]');
-      await muteSwitch.click();
-      await expect(muteSwitch).toHaveAttribute("aria-checked", "true");
+      // 8. Turn off the notifications about what this Bot starts by itself.
+      const notifySwitch = section.locator('[data-slot="routine-bot-notify-switch"]');
+      await expect(notifySwitch).toHaveAttribute("aria-checked", "true");
+      await notifySwitch.click();
+      await expect(notifySwitch).toHaveAttribute("aria-checked", "false");
 
       // 9. Delete the Condition routine from its More menu; deleting always confirms first.
       await conditionRow.locator('[data-slot="routine-more-button"]').click();

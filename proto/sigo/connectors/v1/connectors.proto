@@ -70,6 +70,12 @@ message McpFrozenTool {
   optional string live_description = 9;
   optional string live_input_schema_json = 10;
   optional string live_schema_hash = 11;
+  // What the server now says the tool may do. Set with the other live fields on a drifted tool.
+  optional string live_effect = 12;
+  // Why the tool is drifted: "added" (no review has covered it), "changed" or "removed". Absent
+  // without drift, from older versions, and when a stored drift does not say; then treat it as
+  // not reviewed.
+  optional string drift_kind = 13;
 }
 
 message McpFrozenManifest {
@@ -82,15 +88,22 @@ message McpFrozenManifest {
   int64 last_checked_at = 7 [jstype = JS_NUMBER];
   bool has_drift = 8;
   repeated McpFrozenTool tools = 9;
+  // Hash of the manifest that approving the drift would freeze: the one the live fields of `tools`
+  // describe. ApproveMcpDrift needs it. Absent without drift, and when the drift was recorded by a
+  // version that did not compare effects; RefreshMcpServer then sets it.
+  optional string live_manifest_hash = 10;
 }
 
 message McpToolDriftItem {
   string tool_name = 1;
+  // added, removed, description_changed, schema_changed or effect_changed.
   string kind = 2;
   optional string frozen_description = 3;
   optional string live_description = 4;
   optional string frozen_schema_hash = 5;
   optional string live_schema_hash = 6;
+  optional string frozen_effect = 7;
+  optional string live_effect = 8;
 }
 
 message McpManifestDiff {
@@ -276,6 +289,8 @@ message RefreshMcpServerResponse {
 
 message ApproveMcpDriftRequest {
   string connection_id = 1;
+  // Required: McpFrozenManifest.live_manifest_hash of the drift that the owner reviewed. The Host
+  // daemon refuses a request without it, which is what clients before SIGO-1266 send.
   optional string expected_manifest_hash = 2;
   optional string approved_by = 3;
 }

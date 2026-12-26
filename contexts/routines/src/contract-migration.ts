@@ -20,7 +20,6 @@ export interface WebhookRouteMigrationRecord {
   readonly urlOrigin: string;
   readonly hmacHeader?: string | undefined;
   readonly hmacAlgorithm: "sha256";
-  readonly hmacSecret?: string | undefined;
 }
 export const webhookRouteMigrationRecordSchema: z.ZodType<WebhookRouteMigrationRecord> = z.object({
   routeId: z.string().regex(uuidPattern),
@@ -28,7 +27,6 @@ export const webhookRouteMigrationRecordSchema: z.ZodType<WebhookRouteMigrationR
   urlOrigin: z.string().url().max(256),
   hmacHeader: z.string().trim().min(1).max(120).optional(),
   hmacAlgorithm: z.literal("sha256"),
-  hmacSecret: z.string().min(1).max(512).optional(),
 });
 
 export interface RoutineMigrationEntry {

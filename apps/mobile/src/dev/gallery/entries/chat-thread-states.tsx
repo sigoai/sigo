@@ -1,5 +1,5 @@
 // Gallery: the Chat view in the states of the IOSChat and IPadPortrait boards.
-import type { ChatSnapshot } from "@sigo/conversations/client";
+import type { ChatCommandList, ChatSnapshot, ChatTerminal } from "@sigo/conversations/client";
 import { useState, type ComponentProps } from "react";
 import { useWindowDimensions, View } from "react-native";
 
@@ -10,6 +10,7 @@ import {
   useChatAnswer,
   WorkingText,
 } from "../../../ui/index.ts";
+import { COMMAND_LISTS } from "../chat-commands.ts";
 import {
   asking,
   CHAT_BLOCK_ROWS,
@@ -54,6 +55,20 @@ function ChatDemo({
   );
 }
 
+/** A terminal whose agent lists these; a tap that runs one does nothing. */
+function lists(list: ChatCommandList | undefined): ChatTerminal {
+  const chat: Pick<ChatTerminal, "readCommands" | "send"> = {
+    readCommands: list ? async () => list : never,
+    send: async () => undefined,
+  };
+  return chat as ChatTerminal;
+}
+const CLAUDE = { snapshot: chatSnapshot(), chat: lists(COMMAND_LISTS.claude) };
+const CODEX = {
+  snapshot: chatSnapshot({ agent: "codex", agentName: "Codex" }),
+  chat: lists(COMMAND_LISTS.codex),
+};
+
 const LOADING = { connection: "waiting", state: undefined } as const;
 
 const states: Readonly<Record<string, ComponentProps<typeof ChatDemo>>> = {
@@ -85,6 +100,17 @@ const states: Readonly<Record<string, ComponentProps<typeof ChatDemo>>> = {
       problem: "",
     },
   },
+  commands: { ...CLAUDE, draft: "/" },
+  commandsFilter: { ...CLAUDE, draft: "/de" },
+  commandsLoading: { ...CLAUDE, chat: lists(undefined), draft: "/" },
+  commandsNone: { ...CLAUDE, draft: "/dpl" },
+  commandsFailed: {
+    ...CLAUDE,
+    chat: lists({ status: "failed", reason: "Claude Code did not answer in time." }),
+    draft: "/",
+  },
+  codexCommands: { ...CODEX, draft: "/" },
+  codexSkills: { ...CODEX, draft: "Look at the menu and $de" },
   loading: { snapshot: chatSnapshot({}, LOADING) },
   notStarted: { snapshot: chatSnapshot({ rows: [], status: STATUSES.notStarted }) },
   unavailable: { snapshot: chatSnapshot({ rows: [], status: STATUSES.whole }) },

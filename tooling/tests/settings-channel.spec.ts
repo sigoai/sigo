@@ -59,15 +59,15 @@ async function exerciseSettings(options: {
   const { page, stateDirectory, botId, mcpUrl } = options;
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
   await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`).click();
-  await page.locator('[data-slot="bot-header-capsule"]').click();
-  await page.getByRole("button", { name: "Bot settings" }).click();
+  await page.locator('[data-slot="bot-home-toggle"]').click();
+  await page.getByRole("tab", { name: "Settings" }).click();
 
-  const advanced = page.getByRole("region", { name: "Advanced" });
-  await advanced.locator('[data-slot="mcp-add-toggle"]').click();
-  await advanced.locator('[data-slot="mcp-url-input"]').fill(mcpUrl);
-  await advanced.locator('[data-slot="mcp-inspect-button"]').click();
-  await advanced.locator('[data-slot="mcp-save-button"]').click();
-  await expect(advanced.locator('[data-slot="mcp-connection-row"]')).toBeVisible();
+  const servers = page.locator('[data-slot="remote-mcp-servers"]');
+  await servers.locator('[data-slot="mcp-add-toggle"]').click();
+  await servers.locator('[data-slot="mcp-url-input"]').fill(mcpUrl);
+  await servers.locator('[data-slot="mcp-inspect-button"]').click();
+  await servers.locator('[data-slot="mcp-save-button"]').click();
+  await expect(servers.locator('[data-slot="mcp-connection-row"]')).toBeVisible();
 
   const routines = page.locator('[data-slot="bot-triggers-and-automations"]');
   await routines.locator('[data-slot="routine-add-button"]').click();

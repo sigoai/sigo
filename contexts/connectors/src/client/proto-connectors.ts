@@ -209,9 +209,7 @@ export async function approveMcpDrift(
     ConnectorsService.method.approveMcpDrift,
     {
       connectionId: input.connectionId,
-      ...(input.expectedManifestHash !== undefined && {
-        expectedManifestHash: input.expectedManifestHash,
-      }),
+      expectedManifestHash: input.expectedManifestHash,
     },
     signal && { signal },
   );

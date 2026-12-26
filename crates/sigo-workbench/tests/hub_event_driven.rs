@@ -86,8 +86,16 @@ fn temp_root(label: &str) -> PathBuf {
     dir
 }
 
+fn claude_terminal(app: Option<&str>) -> serde_json::Value {
+    serde_json::json!({
+        "address": "t1", "labels": {}, "argv": ["claude"], "cwd": "/tmp", "title": "Claude Code",
+        "state": "live", "created_ms": 1, "screen": "exact", "cols": 80, "rows": 24,
+        "status": app.map(|app| serde_json::json!({ "app": app, "state": "idle" })),
+    })
+}
+
 /// A core with one machine that is in the next of `machine_states` each time the list is read, or
-/// with no machine. It sends one heartbeat.
+/// with no machine. It sends one heartbeat, then its Claude Code in `t1` says which agent it is.
 fn mock_core(
     socket: PathBuf,
     machine_states: &'static [&'static str],
@@ -116,7 +124,7 @@ fn mock_core(
                             "core": { "id": "core-healthy", "name": "healthy" },
                             "framed": false,
                             "features": [],
-                            "methods": ["hello", "terminal.list", "machine.list", "events.subscribe"]
+                            "methods": ["hello", "terminal.list", "terminal.get", "machine.list", "events.subscribe"]
                         }),
                         "terminal.list" => {
                             serde_json::json!({ "terminals": [], "hidden_finished": 0, "machines": [] })
@@ -135,7 +143,10 @@ fn mock_core(
                                 .collect();
                             serde_json::json!({ "machines": machines })
                         }
-                        "events.subscribe" => serde_json::json!({ "seq": 1, "terminals": [] }),
+                        "terminal.get" => claude_terminal(Some("claude-code")),
+                        "events.subscribe" => {
+                            serde_json::json!({ "seq": 1, "terminals": [claude_terminal(None)] })
+                        }
                         _ => serde_json::json!({}),
                     };
                     let reply = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result });
@@ -148,7 +159,16 @@ fn mock_core(
                     }
                     if method == "events.subscribe" {
                         let beat = r#"{"jsonrpc":"2.0","method":"heartbeat","params":{}}"#;
-                        let _ = writer.write_all(format!("{beat}\n").as_bytes()).await;
+                        let status = serde_json::json!({
+                            "jsonrpc": "2.0", "method": "event",
+                            "params": {
+                                "seq": 2, "terminal": "t1", "type": "status",
+                                "data": { "status": { "app": "claude-code", "state": "idle" } },
+                            },
+                        });
+                        let _ = writer
+                            .write_all(format!("{beat}\n{status}\n").as_bytes())
+                            .await;
                     }
                 }
             });
@@ -285,13 +305,13 @@ async fn supervisor_with_healthy_watcher_has_no_periodic_wakeups() {
     let _ = std::fs::remove_dir_all(&watched);
 }
 
-#[tokio::test]
-async fn a_machine_that_goes_away_is_noticed_without_an_event() {
-    let state_dir = temp_root("hub-machine-state");
-    let watched = PathBuf::from(format!("/tmp/sigo-hub-machine-{}", Uuid::new_v4().simple()));
+/// Waits until what a new subscriber of a hub on `mock_core` hears contains `expected`.
+async fn hears(machine_states: &'static [&'static str], expected: &str) {
+    let state_dir = temp_root("hub-hears-state");
+    let watched = PathBuf::from(format!("/tmp/sigo-hub-hears-{}", Uuid::new_v4().simple()));
     std::fs::create_dir_all(&watched).unwrap();
     let socket = watched.join("core.sock");
-    let server = mock_core(socket.clone(), &["connected", "unreachable"]);
+    let server = mock_core(socket.clone(), machine_states);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     while !socket.exists() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -308,19 +328,33 @@ async fn a_machine_that_goes_away_is_noticed_without_an_event() {
     });
     let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
 
-    let (_, _, _, mut updates) = hub
+    let (snapshot, _, _, mut updates) = hub
         .subscribe_with_resume(&streams, "env-test", None)
         .await
         .expect("snapshot");
+    let mut heard = format!("{snapshot:?}");
     tokio::time::timeout(Duration::from_secs(3), async {
-        while !format!("{:?}", updates.recv().await.unwrap()).contains("\"unreachable\"") {}
+        while !heard.contains(expected) {
+            heard = format!("{:?}", updates.recv().await.unwrap());
+        }
     })
     .await
-    .expect("the heartbeat shows that the machine went away");
+    .unwrap_or_else(|_| panic!("never heard {expected}; the last update was {heard}"));
 
     hub.stop().await;
     streams.close_all().await;
     server.abort();
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&watched);
+}
+
+#[tokio::test]
+async fn a_machine_that_goes_away_is_noticed_without_an_event() {
+    hears(&["connected", "unreachable"], "\"unreachable\"").await;
+}
+
+/// Claude Code sets its title before it says which agent it is. Chat is offered for an agent only.
+#[tokio::test]
+async fn an_agent_that_names_itself_after_its_title_is_listed_as_an_agent() {
+    hears(&[], "agent: true").await;
 }

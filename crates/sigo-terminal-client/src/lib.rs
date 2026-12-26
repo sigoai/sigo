@@ -10,6 +10,7 @@ mod numeric;
 mod pane;
 pub mod paste;
 pub mod presence;
+mod recovery;
 pub mod resume;
 pub mod scrollback;
 pub mod search;
@@ -38,9 +39,9 @@ pub use sigo_records::records::{
 };
 pub use sigo_terminal_input::{KeyRoute, LineEdit, TextRoute, route_key, route_text};
 pub use sigo_terminal_machine::{
-    DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_IDLE_MS, HANDOFF_TTL_MS, HandoffAction,
-    HandoffEntry, HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner,
-    TakeOutcome, TakePolicy, ViewerPresence,
+    ControlPhase, DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_IDLE_MS, HANDOFF_TTL_MS,
+    HandoffAction, HandoffEntry, HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget,
+    ObservingBanner, TakeOutcome, ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,

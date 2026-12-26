@@ -22,6 +22,7 @@ import {
   cloudUsageQueryOptions,
   useProvisionCloudEnvironment as useSharedProvisionCloudEnvironment,
 } from "@sigo/cloud-environments/headless";
+import { DaemonRpcError } from "@sigo/daemon-protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useBrowserAccountSession } from "../account/account-session.ts";
@@ -165,8 +166,8 @@ export async function executeBotMigration(input: {
     const offlineSnap = await openSealedSnapshot({
       live: () => !access.signal.aborted,
       loadKey: () => loadSnapshotKey(access),
-      fetchEnvelope: () =>
-        fetchBotMigrationSnapshot(cloudOptions, input.sourceEnvironmentId, input.botId),
+      fetchEnvelope: (key) =>
+        fetchBotMigrationSnapshot(cloudOptions, input.sourceEnvironmentId, input.botId, key),
       aad: (envelope) =>
         botMigrationSnapshotAad(input.sourceEnvironmentId, input.botId, envelope.snapshotSeq),
       schema: { parse: (value: unknown) => value },
@@ -214,6 +215,15 @@ export async function executeBotMigration(input: {
     ciphertext: stagedCiphertext,
     contentHash: stagedContentHash,
     keyBase64Url: exportedKeyBase64Url,
+  }).catch((error: unknown) => {
+    // The bundle was made by a current computer, so a refusal means that the destination is older.
+    // It changed nothing, and the Bot is still where it was.
+    if (error instanceof DaemonRpcError && error.domainCode === "invalid_bundle") {
+      throw new Error("Update Sigo on the destination computer, then move this Bot again.", {
+        cause: error,
+      });
+    }
+    throw error;
   });
 
   let repointedWebhookCount = 0;

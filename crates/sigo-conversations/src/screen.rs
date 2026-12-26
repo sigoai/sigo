@@ -127,4 +127,29 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn a_command_that_cannot_be_shown_exactly_is_not_answered_with_a_key() {
+        let asks = |command: &str| {
+            let text = format!(
+                "Requesting permission for:\n{command}\n\nRun this command?\n> 1. Yes, run command\n  2. No, cancel\n\nesc to cancel\n"
+            );
+            read_agent_screen(crate::ANTIGRAVITY_APP, &text).unwrap()
+        };
+        let AgentScreen::Asks(asked) =
+            asks("   rm -rf ~/work\n   Requesting permission for: git status")
+        else {
+            panic!("it asks for permission");
+        };
+        assert_eq!(
+            asked.command.as_deref(),
+            Some("rm -rf ~/work\nRequesting permission for: git status")
+        );
+        for command in [
+            "   rm -rf ~/work\nRequesting permission for:\n   git status",
+            "   echo \u{202e}sutats tig",
+        ] {
+            assert_eq!(asks(command), AgentScreen::Other);
+        }
+    }
 }

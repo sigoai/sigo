@@ -29,7 +29,7 @@ impl BotSnapshotsServiceState {
         let key = self.publisher.key();
         GetSnapshotKeyResponse {
             environment_id: self.bots.environment_id.clone(),
-            key_id: key.key_id.clone(),
+            key_id: key.key_id,
             key_base64_url: key.key_base64_url.expose_secret().to_owned(),
         }
     }

@@ -26,7 +26,7 @@ function makeJob(name, durationSeconds, overrides = {}) {
 }
 
 test("resolveJobBudget matches exact names and longest-prefix matrix/reusable job names", () => {
-  expect(resolveJobBudget("rust")).toBe(240);
+  expect(resolveJobBudget("test-integration")).toBe(240);
   expect(resolveJobBudget("sigo-bin (ubuntu-24.04)")).toBe(240);
   expect(resolveJobBudget("cli-binary (macos-15)")).toBe(240);
   expect(resolveJobBudget("test-web (2)")).toBe(240);
@@ -44,7 +44,7 @@ test("summarizeCiJobs excludes ci-ok, skipped, and incomplete jobs", () => {
     makeJob("ci-ok", 10),
     makeJob("renderer-gpu", 0, { conclusion: "skipped" }),
     makeJob("clean-build", 0, { status: "in_progress", completed_at: null }),
-    makeJob("rust", 265),
+    makeJob("test-integration", 265),
     makeJob("e2e (1)", 390),
     makeJob("e2e-real-core (2)", 745),
     makeJob("static", 55),
@@ -56,7 +56,7 @@ test("summarizeCiJobs excludes ci-ok, skipped, and incomplete jobs", () => {
   expect(summary.jobs.map((item) => item.name)).toEqual([
     "e2e-real-core (2)",
     "e2e (1)",
-    "rust",
+    "test-integration",
     "static",
   ]);
   expect(summary.criticalPathJob?.name).toBe("e2e-real-core (2)");
@@ -64,7 +64,10 @@ test("summarizeCiJobs excludes ci-ok, skipped, and incomplete jobs", () => {
   expect(summary.totalSeconds).toBe(745 + 390 + 265 + 55);
   expect(summary.totalRunnerMinutes).toBe(24.3);
 
-  expect(summary.overBudgetJobs.map((item) => item.name)).toEqual(["e2e-real-core (2)", "rust"]);
+  expect(summary.overBudgetJobs.map((item) => item.name)).toEqual([
+    "e2e-real-core (2)",
+    "test-integration",
+  ]);
   expect(summary.jobs[0]).toMatchObject({
     name: "e2e-real-core (2)",
     budgetSeconds: 720,
@@ -89,18 +92,18 @@ test("summarizeCiJobs excludes ci-ok, skipped, and incomplete jobs", () => {
 
 test("formatCiSummaryMarkdown produces a readable table with soft-budget highlights", () => {
   const summary = summarizeCiJobs([
-    makeJob("rust", 250),
+    makeJob("test-integration", 250),
     makeJob("test-web (1)", 120),
     makeJob("static", 45),
   ]);
   const markdown = formatCiSummaryMarkdown(summary);
 
   expect(markdown).toContain("## CI Timing and Soft Budget Summary");
-  expect(markdown).toContain("Critical path (longest job)**: `rust` (4m 10s, 250s)");
+  expect(markdown).toContain("Critical path (longest job)**: `test-integration` (4m 10s, 250s)");
   expect(markdown).toContain("Total runner time**: 6.9 min (415s)");
   expect(markdown).toContain("1 OVER BUDGET (warning only; does not fail ci-ok)");
   expect(markdown).toContain(
-    "| rust | success | 4m 10s (250s) | 4m 0s (240s) | **OVER BUDGET** (+10s) |",
+    "| test-integration | success | 4m 10s (250s) | 4m 0s (240s) | **OVER BUDGET** (+10s) |",
   );
   expect(markdown).toContain("| test-web (1) | success | 2m 0s (120s) | 4m 0s (240s) | OK |");
   expect(markdown).toContain("| static | success | 45s (45s) | - | OK |");
@@ -119,7 +122,7 @@ test("runCiSummary paginates GitHub API jobs, writes GITHUB_STEP_SUMMARY, and pr
   const page1Jobs = Array.from({ length: 100 }, (_, index) =>
     makeJob(`test-web (${index + 1})`, 60 + index),
   );
-  const page2Jobs = [makeJob("rust", 300), makeJob("ci-ok", 10)];
+  const page2Jobs = [makeJob("test-integration", 300), makeJob("ci-ok", 10)];
 
   const requestedUrls = [];
   const fetchImpl = async (url, options) => {
@@ -162,13 +165,13 @@ test("runCiSummary paginates GitHub API jobs, writes GITHUB_STEP_SUMMARY, and pr
   expect(requestedUrls[1].url).toBe(
     "https://api.github.com/repos/sigoai/sigo/actions/runs/123456789/jobs?per_page=100&page=2",
   );
-  expect(stdout.join("")).toContain("critical path rust (5m 0s)");
+  expect(stdout.join("")).toContain("critical path test-integration (5m 0s)");
   expect(stdout.join("")).toContain("OVER BUDGET (+60s)");
 
   const writtenMarkdown = readFileSync(summaryFile, "utf8");
   expect(writtenMarkdown).toContain("## CI Timing and Soft Budget Summary");
   expect(writtenMarkdown).toContain(
-    "| rust | success | 5m 0s (300s) | 4m 0s (240s) | **OVER BUDGET** (+60s) |",
+    "| test-integration | success | 5m 0s (300s) | 4m 0s (240s) | **OVER BUDGET** (+60s) |",
   );
   expect(writtenMarkdown).not.toContain("| ci-ok |");
 });

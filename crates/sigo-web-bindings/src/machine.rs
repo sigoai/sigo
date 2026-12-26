@@ -2,14 +2,14 @@
 
 use js_sys::{Object, Reflect, Uint8Array};
 use sigo_terminal_machine as engine;
-use sigo_terminal_machine::{CellSize, DefaultColors, GridSize, TakePolicy, TerminalEvent};
+use sigo_terminal_machine::{CellSize, DefaultColors, GridSize, TerminalEvent};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
 /** A record to send upstream. `epoch`, `seq` and `takeId` come only from the machine. */
 export type TerminalAction =
-  | { readonly kind: "mount"; readonly visible: boolean }
+  | { readonly kind: "mount"; readonly cols: number; readonly rows: number; readonly visible: boolean }
   | { readonly kind: "visibility"; readonly visible: boolean }
   | { readonly kind: "take"; readonly takeId: number; readonly cols: number; readonly rows: number; readonly resume: boolean }
   | { readonly kind: "resize"; readonly epoch: number; readonly seq: number; readonly cols: number; readonly rows: number }
@@ -81,7 +81,14 @@ fn bytes(kind: &str, epoch: u32, seq: u32, data: &[u8]) -> JsValue {
 fn action(action: engine::TerminalAction) -> JsValue {
     use engine::TerminalAction as Action;
     match action {
-        Action::SendMount { visible } => object("mount", &[("visible", visible.into())]),
+        Action::SendMount { grid, visible } => object(
+            "mount",
+            &[
+                ("cols", grid.cols.into()),
+                ("rows", grid.rows.into()),
+                ("visible", visible.into()),
+            ],
+        ),
         Action::SendVisibility { visible } => object("visibility", &[("visible", visible.into())]),
         Action::SendTake {
             take_id,
@@ -150,20 +157,28 @@ impl TerminalMachine {
         Self::default()
     }
 
-    /// The user opened the pane. With `autoTake` it takes control once mounted and measured;
-    /// without it the pane stays Observing. Report the size with `resized`, before or after.
+    /// The pane was opened and measured: its grid, and the cell size in device pixels (0 when
+    /// unknown). With `autoTake` it takes control once mounted; without it the pane stays Observing.
     #[wasm_bindgen(unchecked_return_type = "TerminalAction[]")]
     pub fn mount(
         &mut self,
+        cols: u16,
+        rows: u16,
+        #[wasm_bindgen(js_name = cellWidth)] width: u16,
+        #[wasm_bindgen(js_name = cellHeight)] height: u16,
         visible: bool,
         #[wasm_bindgen(js_name = autoTake)] auto_take: bool,
     ) -> Vec<JsValue> {
-        self.run(TerminalEvent::MountRequested {
-            grid: None,
-            cell: None,
+        let mut actions = self.run(TerminalEvent::MountRequested {
+            grid: GridSize::new(cols, rows),
+            // The machine ignores a zero cell size.
+            cell: Some(CellSize { width, height }),
             visible,
-            take: TakePolicy::from_auto_take(auto_take),
-        })
+        });
+        if auto_take {
+            actions.extend(self.run(TerminalEvent::TakeRequested));
+        }
+        actions
     }
 
     /// A new records stream replaced the old one. Resumes control only if this pane held it.

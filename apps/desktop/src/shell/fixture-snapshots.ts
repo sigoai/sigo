@@ -61,6 +61,7 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
           {
             paneId: "p1",
             terminalId: "t1",
+            mountKey: 1,
             title: "claude",
             cols: 120,
             rows: 36,
@@ -269,6 +270,7 @@ export function makeFixtureSidebarInbox({
 }: Partial<Pick<SidebarInboxSliceVm, "entries" | "approvals">> = {}): SidebarInboxSliceVm {
   return {
     connected: true,
+    problem: null,
     inboxCollapsed: false,
     // As the native projection counts: an agent that asks in two ways is one.
     needsYouCount: new Set([
@@ -301,6 +303,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     activeTitle: "Workspaces",
     mountedTabs: 1,
     openTabs: [],
+    rightPanel: { kind: "none" },
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",

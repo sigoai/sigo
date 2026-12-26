@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use thiserror::Error;
 
+use crate::ledger::MigrationDrift;
+
 /// Errors surfaced by `sigo-store` operations.
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -25,6 +27,9 @@ pub enum StoreError {
         detail: String,
     },
 
+    #[error(transparent)]
+    MigrationDrift(#[from] Box<MigrationDrift>),
+
     #[error("store writer thread has closed")]
     WriterClosed,
 
@@ -42,6 +47,14 @@ impl StoreError {
                     rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
                 )
         )
+    }
+
+    /// The drift, when the applied migrations do not match the ones of this build.
+    pub fn migration_drift(&self) -> Option<&MigrationDrift> {
+        match self {
+            Self::MigrationDrift(drift) => Some(drift),
+            _ => None,
+        }
     }
 
     pub fn is_corrupt(&self) -> bool {
@@ -65,6 +78,7 @@ impl IntoDomainError for StoreError {
             (ErrorKind::Unavailable, codes::STORE_BUSY)
         } else {
             match &self {
+                Self::MigrationDrift(drift) => return (**drift).clone().into_domain_error(),
                 Self::Io(_) | Self::Sqlite(_) | Self::Corrupt { .. } => {
                     (ErrorKind::Internal, codes::INTERNAL_ERROR)
                 }

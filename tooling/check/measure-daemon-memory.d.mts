@@ -52,6 +52,7 @@ export interface RustDaemonMemoryReport {
     readonly peakPrimaryMiB: number;
     readonly peakRssMiB: number;
     readonly perTerminalKiB: number;
+    readonly roundsPerTerminalKiB: readonly number[];
   };
   readonly evaluation: RustMemoryBudgetEvaluation;
 }
@@ -63,7 +64,21 @@ export interface RunRustDaemonMemoryBenchmarkOptions {
   readonly floodTerminalCount?: number;
   readonly floodRateBytesPerSec?: number;
   readonly sustainedDurationMs?: number;
+  /** Fresh-daemon rounds whose median is gated; must be odd. */
+  readonly sustainedRounds?: number;
 }
+
+export interface SustainedRound {
+  readonly loadedPrimaryMiB: number;
+  readonly loadedRssMiB: number;
+  readonly peakPrimaryMiB: number;
+  readonly peakRssMiB: number;
+  readonly perTerminalKiB: number;
+}
+
+export declare function summarizeSustainedRounds(
+  rounds: readonly SustainedRound[],
+): SustainedRound & { readonly roundsPerTerminalKiB: readonly number[] };
 
 export declare function evaluateRustMemoryBudgets(
   measurement: {

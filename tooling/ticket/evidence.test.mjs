@@ -210,6 +210,11 @@ test("evidenceTemplate populates Verification Plan and Unverified entries from h
     check: null,
     quickCheck: true,
   });
+  assert.match(
+    rendered,
+    /^- Quality gate: `pnpm check` passed; the full suite is left to scheduled CI$/m,
+  );
+  assert.doesNotMatch(rendered, /check:full/);
   assert.match(rendered, /- Verification Plan:/);
   assert.match(
     rendered,

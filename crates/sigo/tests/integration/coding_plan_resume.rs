@@ -79,10 +79,16 @@ fn sigkill_pid(pid: u32) {
     let _ = signal_process(pid, Signal::Kill);
 }
 
-async fn wait_for_runtime_exit(parent_pid: u32, dead_pid: u32) {
+/// Waits until the Host daemon has collected the exit of its Runtime. A killed process loses its command line first,
+/// while its socket is still open, so [`runtime_child_pids`] cannot tell that it is gone.
+async fn wait_for_runtime_exit(dead_pid: u32) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
-        if !runtime_child_pids(parent_pid).contains(&dead_pid) {
+        let listed = Command::new("ps")
+            .args(["-o", "pid=", "-p", &dead_pid.to_string()])
+            .output()
+            .expect("ps should run");
+        if listed.stdout.trim_ascii().is_empty() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -507,7 +513,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         );
         let dead_pid = pids_before[0];
         sigkill_pid(dead_pid);
-        wait_for_runtime_exit(daemon.pid, dead_pid).await;
+        wait_for_runtime_exit(dead_pid).await;
 
         // Turn 2 wakes a brand-new `sigo --internal-runtime` process and resumes the session!
         let client2 = connect_client(&state_dir).await;

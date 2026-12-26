@@ -14,7 +14,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 
-import { useNow } from "../inbox/inbox-screen.tsx";
+import { useNow } from "../inbox/use-now.ts";
 import type { MobileExplainerTarget } from "../mobile-launch.ts";
 import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
 import { backItem, type PageHeaderItem } from "../page-header/page-header.ts";

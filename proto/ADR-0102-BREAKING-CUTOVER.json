@@ -1,6 +1,0 @@
-{
-  "adr": "0102",
-  "ticket": "ADR-0102",
-  "reason": "One Chat state computed by the Host: ConversationsService/Channel, WorktreeService/GetAgentLimits and ReplyInboxRequest.question are removed, and ChatService replaces them. Apps and Host daemons of older versions cannot open Chat with newer ones.",
-  "removeIn": "the first change after it is on main"
-}

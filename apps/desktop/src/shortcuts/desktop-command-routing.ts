@@ -1,6 +1,8 @@
-import { SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "@sigo/commands";
+import { rightPanelCommandTitle, SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "@sigo/commands";
 import { DESKTOP_COMMAND_IDS, TERMINAL_EDIT_SHORTCUTS, type DesktopCommandId } from "@sigo/keymap";
 import type { LayoutShellSnapshot } from "sigo-native";
+
+import type { RightPanelInFront } from "./right-panel.ts";
 
 /**
  * Desktop title for the dialog-opening `new-terminal` Command. The trailing ellipsis follows the
@@ -23,6 +25,15 @@ const FOCUS_DIRECTIONS = {
   "focus-pane-down": "down",
 } as const;
 
+/** What the words and the availability of the Commands depend on. */
+export interface DesktopCommandContext {
+  readonly layout: LayoutShellSnapshot | undefined;
+  readonly sidebarCollapsed: boolean;
+  readonly rightPanel: RightPanelInFront;
+  /** The focused terminal has a ready Explainer. */
+  readonly explainerReady?: boolean;
+}
+
 /** Whether `action` has something to act on now. A Command this cannot tell about counts as available. */
 function hasTarget(action: DesktopCommandId, layout: LayoutShellSnapshot): boolean {
   const tabs = layout.tabs.length;
@@ -34,7 +45,6 @@ function hasTarget(action: DesktopCommandId, layout: LayoutShellSnapshot): boole
       return layout.connected;
     case "new-tab":
     case "new-terminal":
-    case "toggle-files":
       return layout.activeSpaceId.length > 0;
     case "split-right":
     case "split-down":
@@ -87,20 +97,22 @@ function hasTarget(action: DesktopCommandId, layout: LayoutShellSnapshot): boole
   }
 }
 
-/**
- * Why `action` cannot run now, in the words of the Command catalog, or `null` when it can.
- * `explainerReady` says that the focused terminal has a ready Explainer.
- */
+function canRun(
+  action: DesktopCommandId,
+  { layout, rightPanel, explainerReady }: DesktopCommandContext,
+): boolean {
+  if (action === "open-ready-explainer") return explainerReady === true;
+  if (action === "toggle-right-panel") return rightPanel.surface !== "none";
+  if (action === "toggle-files") return rightPanel.surface === "files";
+  return !layout || hasTarget(action, layout);
+}
+
+/** Why `action` cannot run now, in the words of the Command catalog, or `null` when it can. */
 export function desktopCommandUnavailableReason(
   action: DesktopCommandId,
-  layout: LayoutShellSnapshot | undefined,
-  explainerReady = false,
+  context: DesktopCommandContext,
 ): string | null {
-  if (action === "open-ready-explainer") {
-    return explainerReady ? null : SHORTCUT_COMMAND_COPY[action][2];
-  }
-  if (!layout || hasTarget(action, layout)) return null;
-  return SHORTCUT_COMMAND_COPY[action][2];
+  return canRun(action, context) ? null : SHORTCUT_COMMAND_COPY[action][2];
 }
 
 /** How a terminal-creation Desktop Command is executed against native controllers. */
@@ -127,8 +139,14 @@ export function routeTerminalCreationCommand(
 }
 
 /** Desktop presentation title for a Command in the native menu and Command palette. */
-export function desktopCommandTitle(action: DesktopCommandId, sidebarCollapsed: boolean): string {
+export function desktopCommandTitle(
+  action: DesktopCommandId,
+  { sidebarCollapsed, rightPanel }: DesktopCommandContext,
+): string {
   if (action === "toggle-sidebar") return sidebarCommandTitle(sidebarCollapsed);
+  if (action === "toggle-right-panel") {
+    return rightPanelCommandTitle(rightPanel.surface, rightPanel.open);
+  }
   if (action === "new-terminal") return NEW_TERMINAL_DIALOG_COMMAND_TITLE;
   return SHORTCUT_COMMAND_COPY[action][0];
 }

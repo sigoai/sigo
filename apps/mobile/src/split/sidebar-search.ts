@@ -1,6 +1,6 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 
-import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import type { OpenedSpaceTarget } from "../account/space-target.ts";
 import type { IndexedSpace } from "../account/spaces-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { folderName, isOffline } from "../inbox/inbox-view.ts";

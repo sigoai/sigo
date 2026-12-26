@@ -6,8 +6,7 @@ import { SkillList, skillToggleRef } from "./bot-skill-rows.tsx";
 import { useBotSkills } from "./skills-api.ts";
 
 /**
- * Skills section of Bot home's Materials tab: lists the Bot's skills by source, turns them on and
- * off with their Switch, and opens a skill or Import skill as a sub-view of the card.
+ * Skills in Materials: turns them on and off, and opens one, or Add a skill, as a page over it.
  */
 export function BotSkillsSection({
   environmentId,
@@ -30,7 +29,7 @@ export function BotSkillsSection({
       { skillRef: skillToggleRef(skill), enabled },
       {
         onError() {
-          toast.error(`Could not turn /${skill.slug} ${enabled ? "on" : "off"}.`);
+          toast.error(`Could not turn ${skill.name} ${enabled ? "on" : "off"}.`);
         },
       },
     );

@@ -170,13 +170,14 @@ pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
 pub const METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.PeerEnvironmentTargetService/TerminalRecords";
 
-/// Dedicated raw mux stream path for revision 9 binary terminal records (`InteractiveTerminal`, uncompressed).
+/// Dedicated raw mux stream path for revision 10 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Records";
 
 /// Supported Environment protocol versions for this build.
 /// - 1: terminal records up to revision 8.
 /// - 2: terminal records revision 9, which older peers cannot decode (ADR-0095).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[2];
+/// - 3: terminal records revision 10, where every mount states its client's grid.
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[3];
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
@@ -322,16 +323,19 @@ mod tests {
     }
 
     #[test]
-    fn terminal_records_revision_8_peers_are_told_to_update() {
-        // Releases up to Desktop 0.1.29 speak Environment protocol 1 with terminal records 8.
-        assert_eq!(
-            negotiate_hello(&[1], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
-            Err(codes::UPDATE_CLIENT)
-        );
-        assert_eq!(
-            negotiate_hello(SUPPORTED_PROTOCOL_VERSIONS, &[], &[1], &[]),
-            Err(codes::UPDATE_DAEMON)
-        );
+    fn peers_on_an_older_terminal_records_revision_are_told_to_update() {
+        // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
+        // (terminal records 9).
+        for older in [1, 2] {
+            assert_eq!(
+                negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
+                Err(codes::UPDATE_CLIENT)
+            );
+            assert_eq!(
+                negotiate_hello(SUPPORTED_PROTOCOL_VERSIONS, &[], &[older], &[]),
+                Err(codes::UPDATE_DAEMON)
+            );
+        }
     }
 
     #[test]

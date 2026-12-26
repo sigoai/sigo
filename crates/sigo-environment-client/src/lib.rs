@@ -10,6 +10,7 @@ pub mod bots;
 pub mod carrier;
 mod client;
 pub mod core_mgmt;
+mod error;
 pub mod files;
 pub mod inbox_handoff;
 mod live_preview;
@@ -22,15 +23,15 @@ mod types;
 pub mod worktree;
 
 pub use bots::{
-    BotAvatarInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo, BotsListInfo, BotsStreamEvent,
-    BotsStreamPort,
+    BotAvatarInfo, BotInboxChangeInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo,
+    BotsStreamEvent, BotsStreamPort,
 };
 pub use carrier::{
     CARRIER_SERVICE_TABLE, CarrierAllowedCall, CarrierDenial, CarrierEvent, CarrierEventSink,
     CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy, CarrierServicePolicy,
     MAX_CARRIER_STREAMS, classify_open_header, classify_service, parse_rpc_service_name,
 };
-pub use client::EnvironmentClient;
+pub use client::{EnvironmentClient, jitter_seed};
 pub use core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,
@@ -40,6 +41,7 @@ pub use core_mgmt::{
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
     ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
 };
+pub use error::{CallError, ChannelError, EnvironmentClientError};
 pub use files::{
     FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
     FilesDiffBodyInfo, FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo,
@@ -80,6 +82,7 @@ pub use sigo_environment_machine::{
     LoginItemPolicy, ServingDaemon, decide_convergence,
 };
 pub use sigo_host_core::SocketEndpoint;
+pub use sigo_types::error::ErrorKind;
 pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };
@@ -92,10 +95,10 @@ pub use types::{
     CarrierStreamPriority, CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,
     CatalogTerminalInfo, CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
     DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
-    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
-    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget,
-    RevokedDeviceInfo, TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+    EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
+    EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget, RevokedDeviceInfo,
+    TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

@@ -8,6 +8,7 @@ use super::{
     compute_intent_hash, compute_tool_args_hash, execute_builtin_tool,
     render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
+use crate::approval_text::ApprovalText;
 
 impl TurnEngine {
     pub(super) async fn execute_registered_tool(
@@ -291,7 +292,7 @@ impl TurnEngine {
         if !memory.trim().is_empty() {
             sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
         }
-        if let Some(ref m) = mirror {
+        if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
             sys_sections.push(format!(
                 "<compaction>\n{}\n</compaction>",
                 render_compaction_mirror_section(m)
@@ -541,15 +542,10 @@ impl TurnEngine {
             tool: call.tool_name.clone(),
             reason: reason.into(),
         };
-        let turn_tainted = store
-            .get_turn(turn_id)
+        let tainted = store
+            .load_bot_durable_state(bot_id)
             .map_err(not_run)?
-            .is_some_and(|turn| turn.tainted);
-        let mirror_tainted = store
-            .get_compaction_mirror(bot_id)
-            .map_err(not_run)?
-            .is_some_and(|mirror| mirror.tainted);
-        let tainted = turn_tainted || mirror_tainted;
+            .is_none_or(|state| state.context_tainted());
         let args_json = canonical_json(&call.args);
         let args_hash = compute_tool_args_hash(bot_id, &call.tool_name, &call.args);
 
@@ -582,6 +578,19 @@ impl TurnEngine {
         let executed = match outcome {
             ConnectorOutcome::Finished(executed) => executed,
             ConnectorOutcome::NeedsApproval(response) => {
+                let text =
+                    ApprovalText::for_call(&call.tool_name, Some(&call.connection_id), &call.args);
+                let text = match text {
+                    Ok(text) => text,
+                    Err(too_long) => {
+                        return self.commit_refused_call(
+                            bot_id,
+                            turn_id,
+                            call,
+                            &too_long.to_string(),
+                        );
+                    }
+                };
                 let signal_key = format!("gate:{turn_id}:{}", call.call_id);
                 // The policy's own hash is the same for every request of one action. A card approves
                 // a single call, so two turns asking for the same action need a card each.
@@ -593,16 +602,16 @@ impl TurnEngine {
                     "tool": call.tool_name,
                     "args": call.args,
                 }));
-                let card_payload = serde_json::json!({
+                let mut card_payload = serde_json::json!({
                     "title": format!("Approve {}", call.tool_name),
                     "ruleId": response.code,
                     "ruleLabel": "Connector action requires human approval",
-                    "actionCommand": format!("{} {args_json}", call.tool_name),
                     "detail": response.message,
                     "signalKey": signal_key,
                     "toolName": call.tool_name,
                     "connectionId": call.connection_id,
                 });
+                text.add_to(&mut card_payload);
                 let parked = store
                     .park_turn_for_decision(ParkTurnDecisionInput {
                         bot_id: bot_id.to_owned(),
@@ -639,6 +648,37 @@ impl TurnEngine {
                 self.core.now_ms(),
             )
             .map_err(|reason| ToolRunError::ResultNotSaved {
+                tool: call.tool_name.clone(),
+                reason: reason.into(),
+            })?;
+        Ok(ToolCallFlow::Continue)
+    }
+
+    /// Closes the write-ahead record of a connector call that did not run, with the reason for the
+    /// model.
+    fn commit_refused_call(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        call: &ConnectorCall,
+        reason: &str,
+    ) -> Result<ToolCallFlow, ToolRunError> {
+        self.core
+            .turn_store
+            .record_tool_committed(
+                bot_id,
+                &call.call_id,
+                turn_id,
+                &call.tool_name,
+                &ToolExecutionResult {
+                    text: reason.to_owned(),
+                    is_error: true,
+                    details: None,
+                },
+                false,
+                self.core.now_ms(),
+            )
+            .map_err(|reason| ToolRunError::NotRun {
                 tool: call.tool_name.clone(),
                 reason: reason.into(),
             })?;
@@ -700,26 +740,27 @@ impl TurnEngine {
                 );
             }
         };
-        if response.ok {
-            if response.tainted {
-                // Saving the result latches the taint; this only adds where it came from.
-                let source = format!("connector:{connection_id}:{tool_name}");
-                let _ = self.core.turn_store.mark_turn_tainted(
-                    turn_id,
-                    Some(&source),
-                    self.core.now_ms(),
-                );
-            }
-            return finished(response.text, false, response.tainted);
-        }
         if response.outcome == "park_for_decision" && !approved {
             return ConnectorOutcome::NeedsApproval(response);
         }
-        finished(
-            format!("{}: {}", response.code, response.message),
-            true,
-            false,
-        )
+        if response.tainted {
+            // Saving the result latches the taint; this only adds where it came from.
+            let source = format!("connector:{connection_id}:{tool_name}");
+            let _ =
+                self.core
+                    .turn_store
+                    .mark_turn_tainted(turn_id, Some(&source), self.core.now_ms());
+        }
+        if response.ok {
+            return finished(response.text, false, response.tainted);
+        }
+        let mut text = format!("{}: {}", response.code, response.message);
+        if !response.text.is_empty() {
+            // What the remote service sent, already fenced by the connector.
+            text.push('\n');
+            text.push_str(&response.text);
+        }
+        finished(text, true, response.tainted)
     }
 
     /// Announces the Decision card a turn has just parked behind.
@@ -760,7 +801,7 @@ impl TurnEngine {
         self.emit_bots_updated();
     }
 
-    pub(super) fn build_turn_prompt(
+    pub(crate) fn build_turn_prompt(
         &self,
         bot_id: &str,
         turn_id: &str,
@@ -786,7 +827,7 @@ impl TurnEngine {
         if !memory.trim().is_empty() {
             sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
         }
-        if let Some(ref m) = mirror {
+        if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
             sys_sections.push(format!(
                 "<compaction>\n{}\n</compaction>",
                 render_compaction_mirror_section(m)

@@ -33,7 +33,8 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 - `fullScreen`: true / false
 - `sidebarCollapsed`: true / false
 - `tabCreateOpen`: true / false
-- `bots`: signedOut / empty / populated / localOffline / quotaExhausted
+- `bots`: signedOut / empty / populated / localOffline / quotaExhausted / unavailable / needsFix
+- `inboxUnavailable`: true / false
 - `machines`: none / online / offline / empty
 - `computerUpdate`: none / computer / app
 - `workspaces`: off / solo / shared
@@ -61,7 +62,8 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `requestMode`      | `ChatRequestCard`                                                         | Owned by Chat                                                                 |
 | `tabCreateOpen`    | `TabStrip` (`tab-strip-menus.ts`)                                         | Native macOS menu of the `+` of the tabs                                      |
 | `scratchRunning`   | `TabStrip` / `ScratchSheet`                                               | From `SigoScratch`                                                            |
-| `bots`             | `DeskSidebar` (`buildBotRows`)                                            | From `SigoProjection.sidebarBots()`                                           |
+| `bots`             | `SidebarBotsGroup`, `SidebarUnavailable`, `buildBotRows`                  | From `SigoProjection.sidebarBots()`                                           |
+| `inboxUnavailable` | `SidebarUnavailable`                                                      | From `SigoProjection.sidebarInbox().problem`                                  |
 | `machines`         | `DeskSidebar` (`buildPlaceRows`)                                          | One row for each Remote machine, with its Spaces under it                     |
 | `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`            |
 | `workspaces`       | `SidebarAccountRow`                                                       | Workspaces button beside the account                                          |

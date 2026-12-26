@@ -207,6 +207,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             launch::current();
             host_service_port::refuse_installed_state();
         }
+        runtime::init_logging(&sigo_environment_client::default_local_state_dir());
         let runtime = ShellRuntime::new()?;
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
@@ -2404,11 +2405,9 @@ impl SigoChat {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
-    /// JSON of the `ChatCommand`s for the `/` and `$` lists.
+    /// JSON of the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
     pub async fn read_commands(view_id: String) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move { chat.read_commands().await })
-            .await?
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+        chat_call(&view_id, |chat| async move { chat.read_commands().await }).await
     }
 
     /// JSON of the `ChatServiceReadChoicesResponse` for one setting.
@@ -2754,6 +2753,12 @@ impl SigoWebSurface {
         Ok(())
     }
 
+    /// Shows or hides the right panel of the page in front. Does nothing when it has none.
+    pub fn toggle_right_panel() -> Result<(), ShellError> {
+        root()?.web_surface.toggle_right_panel();
+        Ok(())
+    }
+
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
     #[expect(
         clippy::needless_pass_by_value,
@@ -3081,6 +3086,18 @@ impl SigoProjection {
             }));
         }
         sig
+    }
+
+    /// `Try again` of `Bots unavailable`.
+    pub fn retry_bots() -> Result<(), ShellError> {
+        root()?.projection.retry_bots();
+        Ok(())
+    }
+
+    /// `Try again` of `Inbox unavailable`.
+    pub fn retry_inbox() -> Result<(), ShellError> {
+        root()?.projection.retry_inbox();
+        Ok(())
     }
 
     /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.

@@ -32,7 +32,8 @@ export interface BotChatComposerInput {
   readonly draft: string;
   readonly onDraftChange: (text: string) => void;
   readonly botName: string | undefined;
-  readonly readOnly: boolean;
+  /** A draft can be written before the chat is connected; it is not sent by itself. */
+  readonly editable: boolean;
   readonly canSend: boolean;
   readonly showStop: boolean;
   readonly stopping: boolean;
@@ -52,6 +53,8 @@ export interface BotChatComposerEnvironment {
   readonly onViewPlans: (() => void) | undefined;
   readonly onMoveBackToLocal: (() => void) | undefined;
   readonly localOffline: boolean;
+  /** The computer is online, and this phone shows the saved chat until it is connected. */
+  readonly connecting: boolean;
   readonly queuedEvents: number;
   readonly environmentName: string;
   readonly onMoveToCloud: (() => void) | undefined;
@@ -124,6 +127,15 @@ export function BotChatComposer({
         </View>
       ) : (
         <>
+          {environment.connecting && (
+            <Text
+              testID="bot-chat-connecting"
+              accessibilityLiveRegion="polite"
+              className="px-2 text-label text-fg-muted"
+            >
+              {`Connecting to ${environment.environmentName}…`}
+            </Text>
+          )}
           {environment.localOffline && (
             <View testID="bot-chat-offline-strip" className="gap-2">
               <Callout tone="warning">
@@ -213,7 +225,7 @@ export function BotChatComposer({
                   }}
                   placeholder={input.botName ? `Message ${input.botName}` : "Message Bot"}
                   placeholderTextColor={colors.fgSubtle}
-                  editable={!input.readOnly}
+                  editable={input.editable}
                   multiline
                   className="max-h-[120px] min-h-[44px] flex-1 px-4 py-2.5 text-title text-fg"
                 />

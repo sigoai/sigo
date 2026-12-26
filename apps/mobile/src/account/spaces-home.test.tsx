@@ -88,8 +88,15 @@ vi.mock("./computer-screen.tsx", () => ({
   refusalMessages: { device_revoked: "This phone was removed." },
 }));
 vi.mock("./no-computer-guide.tsx", () => ({ NoComputerGuide: "NoComputerGuide" }));
-vi.mock("./space-list.tsx", () => ({ SpaceListSectionContent: "SpaceListSectionContent" }));
-vi.mock("./spaces-computer-section-header.tsx", () => ({
+vi.mock("./computer-directory-note.tsx", () => ({
+  DirectoryNote: "DirectoryNote",
+  DirectoryShape: "DirectoryShape",
+}));
+vi.mock("./computer-tree-section.tsx", () => ({ ComputerTreeSection: "ComputerTreeSection" }));
+vi.mock("./use-new-space.ts", () => ({
+  useNewSpace: () => ({ creating: false, create: vi.fn() }),
+}));
+vi.mock("./computer-section-header.tsx", () => ({
   ComputerSectionHeader: "ComputerSectionHeader",
 }));
 vi.mock("./spaces-scroll.tsx", () => ({ SpacesScrollView: "SpacesScrollView" }));
@@ -126,13 +133,15 @@ beforeEach(() => {
   mocks.access = { kind: "waiting", waiting: { code: "123456", expiresAt: 60_000 } };
 });
 
-it("shows that Retry is reading the computer list again", () => {
+it("says that the list is old and that Try again reads it", () => {
   mocks.computers.failed = true;
   mocks.computers.checking = true;
   const { root, find } = mount();
-  expect(find("testID", "spaces-computers-failed")[0]?.props.action).toMatchObject({
-    label: "Retry",
-    loading: true,
+  expect(find("type", "DirectoryNote")[0]?.props).toMatchObject({
+    readAt: 1,
+    failed: true,
+    checking: true,
+    onRetry: mocks.computers.retry,
   });
   act(() => root.unmount());
 });

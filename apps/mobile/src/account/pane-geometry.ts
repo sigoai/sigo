@@ -14,13 +14,6 @@ import { terminalLabel, terminalPlaceOf } from "./space-views.ts";
 
 // Pure layout geometry and Inbox-status projection helpers shared by IOSSpaces mini-maps and IOSSpaceDetail live pane maps.
 
-const STATUS_PRIORITY: Record<Status, number> = {
-  attention: 3,
-  active: 2,
-  done: 1,
-  idle: 0,
-};
-
 export interface PaneStatusLookup {
   statusOf(environmentId: string, coreId: string, address: string): Status;
   entryOf(environmentId: string, coreId: string, address: string): InboxEntry | undefined;
@@ -49,45 +42,6 @@ export function buildPaneStatusLookup(inboxes: readonly ComputerInbox[]): PaneSt
 export function nodeWeight(node: LayoutNode): number {
   const weight = node.size?.weight;
   return typeof weight === "number" && Number.isFinite(weight) && weight > 0 ? weight : 1;
-}
-
-/** Highest-urgency status across all terminal panes in a tab tree (`attention > active > done > idle`). */
-export function tabUrgencyStatus(
-  root: LayoutNode,
-  environmentId: string,
-  coreId: string,
-  lookup: PaneStatusLookup,
-): Status {
-  let best: Status = "idle";
-  function visit(node: LayoutNode): void {
-    if (node.type === "row" || node.type === "column") {
-      for (const child of node.children ?? []) visit(child);
-      return;
-    }
-    if (isTerminalPane(node) && node.content?.terminal) {
-      const candidate = lookup.statusOf(environmentId, coreId, node.content.terminal);
-      if (STATUS_PRIORITY[candidate] > STATUS_PRIORITY[best]) best = candidate;
-    }
-  }
-  visit(root);
-  return best;
-}
-
-/** Count visible leaf panes in a tab tree (terminal panes, file panes, and preserved non-empty blocks). */
-export function countLayoutPanes(root: LayoutNode): number {
-  if (root.type === "row" || root.type === "column") {
-    return (root.children ?? []).reduce((sum, child) => sum + countLayoutPanes(child), 0);
-  }
-  if (isTerminalPane(root) || isFilePane(root)) return 1;
-  if (
-    root.type === "block" &&
-    root.content !== null &&
-    root.content !== undefined &&
-    Object.keys(root.content).length > 0
-  ) {
-    return 1;
-  }
-  return 0;
 }
 
 /** Compact duration label matching IOSSpaceDetail (`4m`, `2h`, `3d`); returns empty string under 1 minute. */
@@ -197,34 +151,4 @@ export function describeLayoutPane(
     live: false,
     footer: "Preserved in shared layout",
   };
-}
-
-export interface SplitAnchor {
-  readonly paneId: string;
-  readonly terminal: string | null;
-  readonly direction: "right" | "down";
-}
-
-/**
- * Pick an anchor pane and split direction when adding `+ Terminal` to the current tab:
- * splits the last pane vertically (`down`) when already side-by-side or horizontally (`right`) for a single pane.
- */
-export function nextSplitTarget(root: LayoutNode): SplitAnchor | undefined {
-  let lastBlock: LayoutNode | undefined;
-  let lastTerminal: string | null = null;
-  function visit(node: LayoutNode): void {
-    if (node.type === "row" || node.type === "column") {
-      for (const child of node.children ?? []) visit(child);
-      return;
-    }
-    if (node.type === "block") {
-      lastBlock = node;
-      if (node.content?.terminal) lastTerminal = node.content.terminal;
-    }
-  }
-  visit(root);
-  if (!lastBlock) return undefined;
-  // Single pane splits side-by-side on desktop (`right`); existing row splits append downward (`down`) in the right column.
-  const direction: "right" | "down" = root.type === "row" ? "down" : "right";
-  return { paneId: lastBlock.id, terminal: lastTerminal, direction };
 }

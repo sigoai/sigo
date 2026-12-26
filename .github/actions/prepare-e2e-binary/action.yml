@@ -90,7 +90,7 @@ runs:
         rustup target add x86_64-unknown-linux-musl
     - name: Install cargo-bloat
       if: inputs.check-size-budget == 'true' && (steps.restore.outputs.hit != 'true' || inputs.require-bloat == 'true')
-      uses: taiki-e/install-action@v2
+      uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
       with:
         tool: cargo-bloat
     - name: Set up sccache and Cargo registry cache

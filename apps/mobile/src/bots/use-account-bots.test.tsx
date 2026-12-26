@@ -17,6 +17,7 @@ const nova = (environmentId: string) => ({
 });
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => "11111111-1111-4111-8111-111111111111" }));
+vi.mock("../account/account-api.ts", () => ({}));
 vi.mock("./cloud-snapshots.ts", () => ({
   mobileCloudOptions: async () => ({
     serviceOrigin: "https://bots.example.test",
@@ -34,14 +35,23 @@ vi.mock("./mobile-bot-target.ts", () => ({
 }));
 
 const service = new URL("https://bots.example.test");
-const computers = [{ id: "studio", name: "Studio", online: true }];
+const computers = [
+  { id: "studio", name: "Studio", online: true },
+  { id: "travel", name: "Travel", online: false },
+];
 const retryComputers = vi.fn();
 let snapshot: AccountBotsSnapshot | undefined;
 
-function Probe({ failed }: { readonly failed: boolean }) {
+function Probe({
+  failed,
+  listed,
+}: {
+  readonly failed: boolean;
+  readonly listed: typeof computers;
+}) {
   const bots = useAccountBots(
     service,
-    { computers: failed ? undefined : computers, failed, retry: retryComputers },
+    { computers: failed ? undefined : listed, failed, retry: retryComputers },
     true,
   );
   useEffect(() => {
@@ -50,12 +60,12 @@ function Probe({ failed }: { readonly failed: boolean }) {
   return null;
 }
 
-function renderProbe(failed = false) {
+function renderProbe(failed = false, listed = computers.slice(0, 1)) {
   const root = createRoot();
   act(() =>
     root.render(
       <QueryClientProvider client={createTestQueryClient()}>
-        <Probe failed={failed} />
+        <Probe failed={failed} listed={listed} />
       </QueryClientProvider>,
     ),
   );
@@ -82,6 +92,27 @@ it.each([
   const unmount = renderProbe();
   await settle(() => expect(snapshot?.entries.map(({ bot }) => bot.name)).toEqual(["Nova"]));
   expect(snapshot?.status).toBe("ready");
+  unmount();
+});
+
+it("takes the name and state of a computer from the account, not from the saved Bots or the open connection", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>(() => undefined)),
+  );
+  readPresence.mockImplementation(async (environmentId: string) => ({
+    ...nova(environmentId),
+    plaintext: { environmentId, environmentName: "This computer", bots: [NOVA] },
+  }));
+  // Neither computer is the one in use, so both show their saved Bots.
+  const unmount = renderProbe(false, computers);
+  await settle(() => expect(snapshot?.entries).toHaveLength(2));
+  expect(
+    snapshot?.entries.map(({ environmentName, online }) => ({ environmentName, online })),
+  ).toEqual([
+    { environmentName: "Studio", online: true },
+    { environmentName: "Travel", online: false },
+  ]);
   unmount();
 });
 

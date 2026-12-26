@@ -1,5 +1,9 @@
 // Bot DecisionCard footer: inline compose box and the per-kind action buttons (Decision 0053).
-import type { BotDecisionCardView, ErrorDecisionPayload } from "@sigo/bots/contract";
+import type {
+  ApprovalReview,
+  BotDecisionCardView,
+  ErrorDecisionPayload,
+} from "@sigo/bots/contract";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
@@ -12,6 +16,7 @@ export type ComposeMode = "reply" | "decline" | "retry_direction" | "request_cha
 
 export function BotDecisionCardFooter({
   card,
+  review,
   turnError,
   disabled,
   hasTerminal,
@@ -23,9 +28,12 @@ export function BotDecisionCardFooter({
   onAnswer,
   onOpenTerminal,
   onOpenModelSettings,
+  onOpenBotSettings,
   testID,
 }: {
   readonly card: BotDecisionCardView;
+  /** Only on a guardrail card. */
+  readonly review: ApprovalReview | undefined;
   readonly turnError: ErrorDecisionPayload | undefined;
   readonly disabled: boolean;
   readonly hasTerminal: boolean;
@@ -37,6 +45,7 @@ export function BotDecisionCardFooter({
   readonly onAnswer: BotDecisionCardProps["onAnswer"];
   readonly onOpenTerminal: (() => void) | undefined;
   readonly onOpenModelSettings: (() => void) | undefined;
+  readonly onOpenBotSettings: (() => void) | undefined;
   readonly testID: string;
 }) {
   const colors = useThemeColors();
@@ -91,14 +100,19 @@ export function BotDecisionCardFooter({
 
       {/* Enlarged mobile action buttons (Decision 0053, IOSBotChat) */}
       <View className="gap-2 pt-1">
-        {card.kind === "guardrail" && (
+        {card.kind === "guardrail" && review && (
           <>
+            {!disabled && review.state !== "ready" && (
+              <Text testID={`${testID}-approve-reason`} className="text-label text-fg-muted">
+                {review.reason}
+              </Text>
+            )}
             <Button
               variant="primary"
               full
-              disabled={disabled}
+              disabled={disabled || review.state !== "ready"}
               testID={`${testID}-approve`}
-              onPress={() => void onAnswer?.({ decision: "approve" })}
+              onPress={() => void onAnswer?.({ decision: "approve", fullTextOpened: true })}
             >
               Approve
             </Button>
@@ -200,6 +214,18 @@ export function BotDecisionCardFooter({
               Cancel task
             </Button>
           </>
+        )}
+
+        {onOpenBotSettings && (
+          <Pressable
+            testID={`${testID}-open-bot-settings`}
+            accessibilityRole="button"
+            accessibilityLabel="Open Bot settings"
+            onPress={onOpenBotSettings}
+            style={styles.centerAction}
+          >
+            <Text className="text-body font-medium text-accent underline">Open Bot settings</Text>
+          </Pressable>
         )}
 
         {hasTerminal && (

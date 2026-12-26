@@ -14,8 +14,8 @@ import { planCi, plannedSigoBinPlatforms } from "./ci-scope.mjs";
 const requiredJobs = [
   "static",
   "types",
-  "rust",
-  "rust-macos",
+  "rust-lint",
+  "rust-test",
   "test",
   "test-discovery",
   "test-web",
@@ -94,6 +94,7 @@ test.each([
   assert.deepEqual(planCi({ event, labels, files }), {
     jobs: [
       ...requiredJobs,
+      "macos",
       "test-browser",
       "gallery-linux",
       "e2e",
@@ -155,20 +156,17 @@ test("an unknown diff is never treated as documentation only", () => {
 
 test("derives sigo-bin target platforms strictly from selected binary consumers", () => {
   assert.deepEqual(plannedSigoBinPlatforms(["static"]), []);
-  assert.deepEqual(plannedSigoBinPlatforms(["static", "types", "rust", "test-web"]), []);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "types", "rust-test", "test-web"]), []);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e"]), ["ubuntu-24.04"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "desktop"]), ["macos-15"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e-real-core"]), ["macos-15"]);
-  assert.deepEqual(plannedSigoBinPlatforms(["static", "cli-binary"]), [
-    "ubuntu-24.04",
-    "macos-15-intel",
-  ]);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "cli-binary"]), ["ubuntu-24.04"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e", "e2e-real-core", "desktop"]), [
     "ubuntu-24.04",
     "macos-15",
   ]);
   assert.deepEqual(
     plannedSigoBinPlatforms(["static", "cli-binary", "e2e", "e2e-real-core", "desktop"]),
-    ["ubuntu-24.04", "macos-15-intel", "macos-15"],
+    ["ubuntu-24.04", "macos-15"],
   );
 });

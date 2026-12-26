@@ -28,16 +28,18 @@ export function useComputerConnectionNotice(
   banner: ComputerConnectionBanner | undefined,
   projection: EnvironmentProjectionState | undefined,
   retryConnection: () => void,
+  /** The page is in front and connecting. Time in the background is not time spent trying: iOS suspends the app, then runs overdue timers on return. */
+  active: boolean,
   hidden = false,
 ) {
   const interrupted = banner?.scope === "transport" || banner?.scope === "local_core";
   const phase = useConnectionNotice(
-    interrupted,
+    interrupted && active,
     projection?.localCore.lastErrorCode === "identity_changed",
   );
   const connectionBanner = !interrupted
     ? banner
-    : hidden || phase === "grace"
+    : hidden || !active || phase === "grace"
       ? undefined
       : phase === "reconnecting"
         ? { ...banner, title: "Reconnecting…", detail: "", tone: "neutral" as const }

@@ -279,7 +279,7 @@ impl TerminalStreams {
         resume_scope: &str,
         cursor: Option<&TerminalResumeCursor>,
         screen_only: bool,
-        initial_grid: Option<TerminalGrid>,
+        grid: TerminalGrid,
     ) -> Result<(Arc<SharedTerminalStream>, u64, bool), UnmountReason> {
         if reference.environment_id != self.local_environment_id() {
             return Err(UnmountReason::TerminalUnavailable);
@@ -331,27 +331,7 @@ impl TerminalStreams {
             .await
             .ok_or(UnmountReason::CoreUnavailable)?;
 
-        let attach_grid = initial_grid.unwrap_or(TerminalGrid { cols: 80, rows: 24 });
-        let params = TerminalAttachParams {
-            caller: None,
-            cols: attach_grid.cols,
-            display: None,
-            history: Some(if screen_only { 0 } else { HISTORY_LINES }),
-            observe: Some(true),
-            resize_notifications: Some(true),
-            resumed: if session.supports_size_control() {
-                Some(true)
-            } else {
-                None
-            },
-            rows: attach_grid.rows,
-            terminal: routed_address.clone(),
-            size_control: if session.supports_size_control() {
-                Some(true)
-            } else {
-                None
-            },
-        };
+        let params = observing_attach(routed_address.clone(), grid, screen_only);
 
         let channel = session
             .attach_terminal(params, Some(Duration::from_secs(5)))
@@ -649,5 +629,45 @@ impl TerminalStreams {
             }
         });
         *stream.detach_timer.lock_unpoisoned() = Some(handle);
+    }
+}
+
+/// The core attach that feeds every viewer of a terminal. It only watches: size control stays off
+/// whatever the core supports, so a mount can never move the PTY (ADR-0095). `grid` is what the
+/// client measured.
+fn observing_attach(
+    terminal: String,
+    grid: TerminalGrid,
+    screen_only: bool,
+) -> TerminalAttachParams {
+    TerminalAttachParams {
+        caller: None,
+        cols: grid.cols,
+        display: None,
+        history: Some(if screen_only { 0 } else { HISTORY_LINES }),
+        observe: Some(true),
+        resize_notifications: Some(true),
+        resumed: None,
+        rows: grid.rows,
+        terminal,
+        size_control: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_observing_attach_never_controls_the_size() {
+        let measured = TerminalGrid {
+            cols: 132,
+            rows: 41,
+        };
+        let params = observing_attach(String::from("t1"), measured, false);
+        assert_eq!(params.observe, Some(true));
+        assert_eq!(params.size_control, None);
+        assert_eq!(params.resumed, None);
+        assert_eq!((params.cols, params.rows), (132, 41), "no placeholder size");
     }
 }

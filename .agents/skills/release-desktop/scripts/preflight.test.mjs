@@ -6,6 +6,7 @@ import { candidate, preflight } from "./preflight.mjs";
 
 const commit = "a".repeat(40);
 const ci = { id: 1, status: "completed", conclusion: "failure", html_url: "ci" };
+const macos = { id: 5, status: "completed", conclusion: "success", html_url: "macos" };
 const preview = { id: 2, status: "completed", conclusion: "success", html_url: "preview" };
 const shipped = { id: 3, status: "completed", conclusion: "success", html_url: "shipped" };
 const failed = { id: 4, status: "completed", conclusion: "failure", html_url: "failed" };
@@ -14,6 +15,7 @@ const failedJob = { name: "package-macos-arm64", conclusion: "failure" };
 function mockApi({
   tags = ["0.1.27"],
   ciRuns = [ci],
+  macosRuns = [macos],
   previews = [preview],
   releases = [
     {
@@ -40,6 +42,7 @@ function mockApi({
     if (endpoint.startsWith("actions/workflows/")) {
       assert.ok(endpoint.includes(`head_sha=${commit}`));
       if (endpoint.includes("ci.yml")) return [{ workflow_runs: ciRuns }];
+      if (endpoint.includes("macos.yml")) return [{ workflow_runs: macosRuns }];
       if (endpoint.includes("workflow_dispatch")) return [{ workflow_runs: previews }];
       return [{ workflow_runs: taggedRuns }];
     }
@@ -89,12 +92,16 @@ test("increments the highest reserved version after both channels were published
     tag: "desktop-v0.1.28",
     commit,
     ciUrl: "gate",
+    macosUrl: "macos",
     previewUrl: "preview",
   });
 });
 
-test("requires CI and a verified preview artifact for the same commit", () => {
+test("requires CI, macOS checks, and a verified preview artifact for the same commit", () => {
   assert.equal(candidate(commit, mockApi({ ciRuns: [] })).state, "waiting-for-ci");
+  assert.equal(candidate(commit, mockApi({ macosRuns: [] })).state, "waiting-for-macos");
+  const failedMacos = { ...macos, conclusion: "failure" };
+  assert.equal(candidate(commit, mockApi({ macosRuns: [failedMacos] })).state, "waiting-for-macos");
   assert.equal(candidate(commit, mockApi({ previews: [] })).state, "waiting-for-preview");
   assert.equal(candidate(commit, mockApi({ previewExpired: true })).state, "waiting-for-preview");
   assert.equal(candidate(commit, mockApi()).state, "ready");

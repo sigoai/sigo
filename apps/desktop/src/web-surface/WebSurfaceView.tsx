@@ -5,7 +5,7 @@ import { WebHostStatus } from "./WebHostStatus.tsx";
 
 const NativeWebView = nativeComponent<{
   readonly visible?: boolean;
-  readonly headerInset?: number;
+  readonly headerInset?: number | undefined;
   readonly inspectable?: boolean;
 }>("sigo.webview", {
   props: ["visible", "headerInset", "inspectable"],
@@ -14,7 +14,8 @@ const NativeWebView = nativeComponent<{
 export interface WebSurfaceViewProps {
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
   readonly active?: Accessor<boolean>;
-  readonly headerInset?: Accessor<number>;
+  /** Only a full page has one: its title row is at the top of the window. */
+  readonly headerInset?: Accessor<number | undefined>;
   readonly onRetry?: () => void;
 }
 
@@ -27,7 +28,7 @@ function retryLoad() {
  *
  * The native container mounts once per window. WebKit starts on first demand, then the
  * view stays mounted to preserve tabs, drafts, selection, and scroll across switches.
- * A full-page Web surface supplies its own top row.
+ * A full page draws its own cards, and the empty part of its title rows moves the window.
  */
 export function WebSurfaceView(props: WebSurfaceViewProps) {
   const isShown = computed(() => {
@@ -53,7 +54,7 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
           <WebHostStatus
             phase={phase}
             title={title}
-            headerInset={() => props.headerInset?.() ?? 0}
+            headerInset={() => props.headerInset?.()}
             onRetry={props.onRetry ?? retryLoad}
           />
         ) : null
@@ -61,7 +62,7 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
 
       <NativeWebView
         visible={isShown() || inDialog()}
-        headerInset={props.headerInset?.() ?? 0}
+        headerInset={props.headerInset?.()}
         class="flex-1"
       />
     </View>

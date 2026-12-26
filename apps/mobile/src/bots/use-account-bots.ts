@@ -14,14 +14,12 @@ import {
   type BotListStatus,
 } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
-import {
-  cloudUsageQueryOptions,
-  useProvisionCloudEnvironment,
-} from "@sigo/cloud-environments/headless";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useProvisionCloudEnvironment } from "@sigo/cloud-environments/headless";
+import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
+import { botComputerOnline, useMobileCloudUsage } from "./bot-computer.ts";
 import type { AccountBotEntry } from "./bot-preferences.ts";
 import { mobileCloudOptions } from "./cloud-snapshots.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
@@ -63,12 +61,7 @@ export function useAccountBots(
   const queryClient = useQueryClient();
   const origin = service.origin;
   const cloudClient = () => mobileCloudOptions(service);
-  const usage = useQuery(
-    cloudUsageQueryOptions(origin, active && computers !== undefined ? cloudClient : undefined, {
-      staleTime: 5_000,
-      refetchInterval: 10_000,
-    }),
-  );
+  const usage = useMobileCloudUsage(service, active && computers !== undefined);
   const provision = useProvisionCloudEnvironment(
     origin,
     cloudClient,
@@ -81,14 +74,13 @@ export function useAccountBots(
   const targets = (computers ?? []).map((computer) => {
     const cloud = cloudById.get(computer.id);
     const quotaExhausted = Boolean(cloud && cloudUsage?.exhausted);
+    const online = botComputerOnline(computer, cloudUsage);
     return Object.assign(mobileBotTarget(service, computer.id), {
       name: computer.name,
+      online,
       quotaExhausted,
-      avoidWake:
-        computer.id !== currentEnvironmentId ||
-        !computer.online ||
-        quotaExhausted ||
-        (cloud !== undefined && cloud.state !== "running"),
+      // Only the computer in use is connected; the others show their saved Bots.
+      avoidWake: computer.id !== currentEnvironmentId || !online,
     });
   });
   const {
@@ -102,8 +94,8 @@ export function useAccountBots(
     const catalog = catalogs[index]?.data;
     return (catalog?.bots ?? []).map((bot) => ({
       environmentId: target.environmentId,
-      environmentName: catalog?.computerName ?? target.name,
-      online: !target.avoidWake && catalog?.source === "live",
+      environmentName: target.name,
+      online: target.online,
       queuedEvents: catalog?.queuedCount ?? 0,
       quotaExhausted:
         target.quotaExhausted ||

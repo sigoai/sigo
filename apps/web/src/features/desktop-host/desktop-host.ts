@@ -21,6 +21,7 @@ import {
   type DesktopBridgePaletteSearchRequestEvent,
   type DesktopBridgePaletteSearchResponseInput,
   type DesktopBridgePreferences,
+  type DesktopBridgeReportRightPanelInput,
   type DesktopBridgeReportWebRouteInput,
   type DesktopBridgeShortcutsSyncEvent,
   type DesktopBridgeTheme,
@@ -98,6 +99,9 @@ export interface DesktopHost {
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
+  reportRightPanel(input: DesktopBridgeReportRightPanelInput): void;
+  /** The person asked for the panel beside the page of a tab. */
+  onToggleRightPanel(listener: (tabId: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
@@ -326,6 +330,12 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     },
     onCloseTab(listener) {
       return client.onCloseTab(listener);
+    },
+    reportRightPanel(input) {
+      client.reportRightPanel(input);
+    },
+    onToggleRightPanel(listener) {
+      return client.onToggleRightPanel(listener);
     },
     onSyncPreferences(listener) {
       return client.onSyncPreferences(listener);

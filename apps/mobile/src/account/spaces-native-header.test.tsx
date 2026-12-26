@@ -1,6 +1,5 @@
-// Spaces native pinned navigation bar (SIGO-660, design decision 0126): the Spaces tab declares a large-title bar
-// with a Settings gear and the system navigation bar search field instead of in-content headers; typing filters
-// terminals and computers in place, and cancelling restores the Spaces list.
+// Pinned native bar of the Spaces tab (design decisions 0126 and 0202): a large title, the actions of the tab and
+// the system search field; typing filters terminals and computers in place, and cancelling restores the list.
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { act, type ReactElement } from "react";
 import type { ScreenStackHeaderConfigProps } from "react-native-screens";
@@ -74,7 +73,6 @@ function SpacesList() {
 
 function page(
   extra: Partial<{
-    onSettings: () => void;
     onOpenTerminal: (reference: TerminalReference, title: string) => void;
     onOpenComputer: (computer: { id: string; name: string }) => void;
     back: { title: string; onPress: () => void };
@@ -83,7 +81,7 @@ function page(
   return (
     <SpacesPage
       inboxes={INBOXES}
-      onSettings={extra.onSettings ?? vi.fn()}
+      actions={[]}
       onOpenTerminal={extra.onOpenTerminal ?? vi.fn()}
       onOpenComputer={extra.onOpenComputer ?? vi.fn()}
       {...(extra.back !== undefined && { back: extra.back })}
@@ -125,9 +123,8 @@ function visible(renderer: ReturnType<typeof render>, testID: string) {
 }
 
 describe("Spaces native pinned navigation bar (iOS)", () => {
-  it("declares a large-title Spaces bar with a Settings gear and the system search field", () => {
-    const onSettings = vi.fn();
-    const renderer = render(page({ onSettings }));
+  it("declares a large-title Spaces bar with the system search field", () => {
+    const renderer = render(page());
     const header = stackItemHeader(renderer.container);
 
     expect(header.hidden).toBe(false);
@@ -135,15 +132,6 @@ describe("Spaces native pinned navigation bar (iOS)", () => {
     expect(header.largeTitle).toBe(true);
     expect(header.translucent).toBe(true);
     expect(header.backgroundColor).toBe("transparent");
-
-    const settings = barItem(header, "Settings");
-    expect(header.headerRightBarButtonItems).toEqual([settings]);
-    expect(settings).toMatchObject({
-      type: "button",
-      icon: { type: "sfSymbol", name: "gearshape" },
-    });
-    act(() => (settings?.type === "button" ? settings.onPress() : undefined));
-    expect(onSettings).toHaveBeenCalledTimes(1);
     expect(header.headerLeftBarButtonItems ?? []).toEqual([]);
 
     // The search field lives in the bar and collapses with the large title; no in-content search field.

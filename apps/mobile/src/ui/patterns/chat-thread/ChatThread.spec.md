@@ -20,7 +20,7 @@ It draws the state the Host daemon computed (ADR-0102): `ChatSnapshot` from `@si
 - Bottom card (`ChatBottom.tsx`): `surface-card`, at most 712 wide, 16 at the sides. Above the hairline stands one thing, the first of: text in the terminal that nobody sent, a connection problem, the question ([RequestCard](../request-card/RequestCard.spec.md)), the agent's own screen (`ChatPanelView.tsx`), an answer from another device for a minute, tasks and background work (`ChatWork.tsx`). Below it is the message field.
 - Message field (`ChatField.tsx`): one line between `+` and Send. A longer draft lifts to the card's full width, up to four lines, then scrolls. Send says how many answers are ticked. Stop takes its place while the agent works and there is nothing to send. What is typed for the agent's own screen never enters the draft, and a secret shows as dots.
 - The agent's own screen: its lines keep their columns and move sideways together, at most 14 lines high. Below are its keys with the agent's words, and the arrow keys as one control as wide as the card. When Sigo cannot read the conversation, the screen takes the place of the messages.
-- Above the card: files after `@` and commands after `/` (`ChatPicker.tsx`), `Open a pull request` and `Explain it to me` after a turn that changed files, the next terminal that waits or `Back to Home` after an answer, and the way back to the latest message.
+- Above the card: files after `@` (`ChatPicker.tsx`), the agent's commands and skills after `/` or `$` (`ChatCommandPicker.tsx`), `Open a pull request` and `Explain it to me` after a turn that changed files, the next terminal that waits or `Back to Home` after an answer, and the way back to the latest message.
 - `Model and limits` is a sheet of the screen's menu (`ChatSettingsSheet.tsx`): the agent's settings, their choices, and its limits.
 
 ## Variants
@@ -32,10 +32,11 @@ It draws the state the Host daemon computed (ADR-0102): `ChatSnapshot` from `@si
 ## States
 
 - `platform`: ios / android
-- `state`: question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText
+- `state`: question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText
 
 The Gallery draws them from [chat-states.ts](../../../dev/gallery/chat-states.ts), which has the messages as the computer sends them.
 
+- The board states from `commands` to `codexSkills` are the `/` and `$` menu of [decision 0204](../../../../../../docs/design/decisions/0204-chat-commands-and-skills-from-the-agent.md). When it opens, its groups and order, and what a tap does come from `@sigo/commands/agent`, the same as on the other clients; `useChatCommands` reads the list. It is at most 320 high, ends below the header where there is less room, and scrolls. A newer list takes the place of an open one with the rows in sight kept where they are; a list belongs to one terminal, agent and folder. Without a list for this terminal there is no menu.
 - A connection that comes back keeps the rows on the screen: no skeleton over rows that are there. The skeleton shows after 300 ms, `Still waiting for <computer>` after 8 seconds.
 - A message, an answer or a key that did not go in says why where it was done. The words return to the field. Nothing is sent again by itself.
 - A card that has just come up takes no tap for 600 ms.
@@ -58,7 +59,7 @@ Code also takes `chat` (the `ChatTerminal` that everything the person does goes 
 - `line-glass`: edge of the bottom card on iOS
 - `line-control`: a task that has not started
 - `fill-strong`: what the person said, ideas
-- `fill-regular`: Stop, keys of a panel, pictures, settings
+- `fill-regular`: Stop, keys of a panel, pictures, settings, `Try again` for the commands
 - `fill-primary`: Send, the first action
 - `fg-on-primary`: words and icons on `fill-primary`
 - `fill-faint`: code and output
@@ -81,6 +82,7 @@ Code also takes `chat` (the `ChatTerminal` that everything the person does goes 
 
 - A row that opens is a button with `expanded`. Its label is the whole line.
 - The working line reads without its time, so it is not announced every second.
+- A command or skill reads its name, where it comes from, and what it does. A group's name is a header, and the line in place of the list is a polite live region.
 - Problems are polite live regions. The skeleton is a progress bar named `Loading the conversation`.
 - Send says `Send 2 answers`. While a picture is on its way it says so.
 - The light in `WorkingText` stands still with reduced motion.

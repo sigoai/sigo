@@ -8,7 +8,8 @@ What the main stage shows while the Web surface host has no page to show.
 
 ## Structure
 
-- 52px title row with the requested page's title, aligned with the page's own top row.
+- One card, 8px from the edges of the stage, as the page itself draws; a peek is in a native card already.
+- 44px title row with the requested page's title, level with the window controls; it moves the window.
 - Loading: centered neutral skeleton blocks, 672px wide at most.
 - Failed: centered title, one sentence and at most one action.
 
@@ -25,11 +26,12 @@ What the main stage shows while the Web surface host has no page to show.
 | Board prop | Component prop | Notes                                                      |
 | ---------- | -------------- | ---------------------------------------------------------- |
 | `state`    | `phase`        | `WebHostPhase` published by `WebSurfaceController`         |
+| -          | `headerInset`  | From the page edge to the window controls; none in a peek  |
 | -          | `onRetry`      | `Reload` and `Try again`; calls `SigoWebSurface.retryLoad` |
 
 ## Tokens
 
-- `surface-ground`, `fill-regular`, `fg`, `fg-muted`, `radius-inner`, `text-body`, `text-body-lg`.
+- `surface-ground`, `surface-pane`, `line`, `fill-regular`, `fg`, `fg-muted`, `radius-card`, `radius-inner`, `text-body`, `text-body-lg`.
 
 ## Accessibility
 

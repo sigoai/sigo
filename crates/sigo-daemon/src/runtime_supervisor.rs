@@ -36,7 +36,8 @@ use sigo_rpc::{
     FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, RpcError, ServerResponseStream,
     StatusCode, Trailer, encode_open_header, encode_trailer_frame, in_rpc_span, new_trace_id,
 };
-use sigo_types::error::codes;
+use sigo_store::StoreError;
+use sigo_types::error::{DomainError, codes};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixStream;
@@ -49,7 +50,7 @@ use tokio_util::task::TaskTracker;
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
 use sigo_host_core::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, SupervisionRegistry,
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, EnvironmentStoreError, SupervisionRegistry,
     startup_retry_delay_ms_with_bounds,
 };
 
@@ -72,7 +73,7 @@ pub(crate) const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
 /// Environment override for the SIGTERM grace window in milliseconds (default 2000).
 pub(crate) const ENV_RUNTIME_SIGTERM_GRACE_MS: &str = "SIGO_RUNTIME_SIGTERM_GRACE_MS";
 
-const RUNTIME_MODULE_NAME: &str = "runtime_host";
+pub(crate) const RUNTIME_MODULE_NAME: &str = "runtime_host";
 const RUNTIME_BOOT_TIMEOUT: Duration = Duration::from_secs(10);
 const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS: u64 = 3_000;
@@ -161,21 +162,32 @@ pub(crate) fn has_webhook_endpoints(state_dir: &Path) -> bool {
         .is_some_and(|snapshot| snapshot.has_webhook_endpoints)
 }
 
-/// Structured error returned when the Runtime process cannot be started or reached.
-#[derive(Debug, Clone)]
-pub(crate) struct RuntimeUnavailable {
-    pub message: String,
-    pub retry_after_ms: Option<u64>,
+/// Why the Runtime process does not answer.
+#[derive(Debug, Clone, thiserror::Error)]
+pub(crate) enum RuntimeUnavailable {
+    /// It could not be started or reached. Another try can help.
+    #[error("{message}")]
+    Unavailable {
+        message: String,
+        retry_after_ms: Option<u64>,
+    },
+    /// Starting it would be unsafe.
+    #[error(transparent)]
+    Refused(DomainError),
 }
 
 impl RuntimeUnavailable {
     pub(crate) fn into_trailer(self) -> Trailer {
-        let mut trailer = Trailer::error(
-            StatusCode::Unavailable,
-            codes::RUNTIME_UNAVAILABLE,
-            self.message,
-        );
-        if let Some(retry_ms) = self.retry_after_ms {
+        let (message, retry_after_ms) = match self {
+            Self::Refused(refusal) => return refusal.into(),
+            Self::Unavailable {
+                message,
+                retry_after_ms,
+            } => (message, retry_after_ms),
+        };
+        let mut trailer =
+            Trailer::error(StatusCode::Unavailable, codes::RUNTIME_UNAVAILABLE, message);
+        if let Some(retry_ms) = retry_after_ms {
             let mut details = HashMap::new();
             details.insert("retry_after_ms".to_owned(), retry_ms.to_string());
             trailer = trailer.with_details(details);
@@ -273,6 +285,14 @@ impl RuntimeChild {
         }
     }
 
+    fn has_exited(&mut self) -> bool {
+        match self {
+            Self::Real(child) => matches!(child.try_wait(), Ok(Some(_))),
+            #[cfg(test)]
+            Self::Fake(child) => *child.killed.lock_unpoisoned(),
+        }
+    }
+
     fn signal(&mut self, pid: u32, signal: Signal) {
         match self {
             Self::Real(_) => {
@@ -359,10 +379,6 @@ impl ActiveRuntime {
 }
 
 enum Command {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the test-only `wake` entry point sends it")
-    )]
     Wake {
         source: RuntimeWakeSource,
         detail: Option<String>,
@@ -640,7 +656,7 @@ impl RuntimeSupervisorActor {
                             options,
                         )
                         .await
-                        .map_err(|err| RuntimeUnavailable {
+                        .map_err(|err| RuntimeUnavailable::Unavailable {
                             message: format!("Runtime wake failed: {err}"),
                             retry_after_ms: None,
                         });
@@ -669,7 +685,7 @@ impl RuntimeSupervisorActor {
                         .internal
                         .webhook_deliver(&WebhookDeliverRequest { delivery_json }, options)
                         .await
-                        .map_err(|err| RuntimeUnavailable {
+                        .map_err(|err| RuntimeUnavailable::Unavailable {
                             message: format!("Runtime webhook delivery failed: {err}"),
                             retry_after_ms: None,
                         });
@@ -695,7 +711,7 @@ impl RuntimeSupervisorActor {
                         .internal
                         .relay_sync(&RelaySyncRequest {}, options)
                         .await
-                        .map_err(|err| RuntimeUnavailable {
+                        .map_err(|err| RuntimeUnavailable::Unavailable {
                             message: format!("Runtime relay webhook sync failed: {err}"),
                             retry_after_ms: None,
                         });
@@ -1134,20 +1150,26 @@ impl RuntimeSupervisorActor {
         _source: RuntimeWakeSource,
     ) -> Result<ActiveHandle, RuntimeUnavailable> {
         if self.state.shutting_down {
-            return Err(RuntimeUnavailable {
+            return Err(RuntimeUnavailable::Unavailable {
                 message: "Host daemon is shutting down.".to_owned(),
                 retry_after_ms: None,
             });
         }
-        if let Some(runtime) = &self.state.active {
-            return Ok(runtime.handle());
+        if let Some(runtime) = &mut self.state.active {
+            if !runtime.child.has_exited() {
+                return Ok(runtime.handle());
+            }
+            // A request can arrive before the event loop hears of the exit. It goes to the next Runtime.
+            let (generation, pid) = (runtime.generation, runtime.pid);
+            let exit_code = runtime.child.wait_code().await;
+            self.handle_child_exit(generation, pid, exit_code);
         }
         let now = SystemClock.now().0;
         if let Some(not_before) = self.state.retry_not_before_ms
             && now < not_before
         {
             let remaining = not_before.abs_diff(now);
-            return Err(RuntimeUnavailable {
+            return Err(RuntimeUnavailable::Unavailable {
                 message: format!(
                     "Runtime is backing off after {} consecutive failure(s). Retry in {} ms.",
                     self.state.consecutive_failures, remaining
@@ -1160,6 +1182,14 @@ impl RuntimeSupervisorActor {
 
     #[cfg(unix)]
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
+        // The Runtime writes the Environment ID into its rows. While the store that holds the ID
+        // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
+        let snapshot = match read_environment_snapshot(&self.config.state_dir) {
+            Err(EnvironmentStoreError::Store(StoreError::MigrationDrift(drift))) => {
+                return Err(RuntimeUnavailable::Refused((*drift).into()));
+            }
+            outcome => outcome.ok().flatten(),
+        };
         let exe = match &self.config.executable {
             Some(path) => path.clone(),
             None => std::env::current_exe().map_err(|err| {
@@ -1181,9 +1211,7 @@ impl RuntimeSupervisorActor {
         })?;
         drop(child_std);
 
-        let environment_id = read_environment_snapshot(&self.config.state_dir)
-            .ok()
-            .flatten()
+        let environment_id = snapshot
             .map(|snapshot| snapshot.environment_id)
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| self.config.fallback_environment_id.clone());
@@ -1387,7 +1415,7 @@ impl RuntimeSupervisorActor {
             message.clone(),
             "sigo daemon logs",
         );
-        RuntimeUnavailable {
+        RuntimeUnavailable::Unavailable {
             message,
             retry_after_ms: (delay_ms > 0).then_some(delay_ms),
         }
@@ -1695,14 +1723,14 @@ impl RuntimeSupervisor {
     }
 
     fn stopped_error() -> RuntimeUnavailable {
-        RuntimeUnavailable {
+        RuntimeUnavailable::Unavailable {
             message: "Runtime supervisor is stopped.".to_owned(),
             retry_after_ms: None,
         }
     }
 
-    /// Test-only wake entry point; production wakes go through the typed operations below.
-    #[cfg(test)]
+    /// Wakes the Runtime for `source`. The snapshot key rotation uses it directly; other wakes go
+    /// through the typed operations below.
     pub(crate) async fn wake(
         &self,
         source: RuntimeWakeSource,
@@ -1905,7 +1933,7 @@ mod tests {
             .wake(RuntimeWakeSource::Request, None)
             .await
             .unwrap_err();
-        assert_eq!(err1.retry_after_ms, None);
+        assert_eq!(retry_after_ms(&err1), None);
         let degraded = supervision.snapshot();
         assert_eq!(degraded.len(), 1);
         assert_eq!(degraded[0].module, "runtime_host");
@@ -1918,16 +1946,23 @@ mod tests {
             .wake(RuntimeWakeSource::Request, None)
             .await
             .unwrap_err();
-        assert_eq!(err2.retry_after_ms, Some(500));
+        assert_eq!(retry_after_ms(&err2), Some(500));
 
         let err3 = sup
             .wake(RuntimeWakeSource::Request, None)
             .await
             .unwrap_err();
-        assert!(err3.retry_after_ms.is_some());
+        assert!(retry_after_ms(&err3).is_some());
 
         sup.shutdown().await;
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn retry_after_ms(error: &RuntimeUnavailable) -> Option<u64> {
+        match error {
+            RuntimeUnavailable::Unavailable { retry_after_ms, .. } => *retry_after_ms,
+            RuntimeUnavailable::Refused(refusal) => panic!("refused: {refusal}"),
+        }
     }
 
     fn test_actor(dir: &Path) -> RuntimeSupervisorActor {
@@ -1991,6 +2026,25 @@ mod tests {
         assert_eq!(elapsed, Duration::from_millis(240));
         let recorded = signals_ref.lock_unpoisoned().clone();
         assert_eq!(recorded, vec![Signal::Terminate, Signal::Kill]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_request_that_arrives_before_the_exit_is_handled_starts_another_runtime() {
+        let dir = temp_state_dir("sigo-rt-exit-race");
+        let mut actor = test_actor(&dir);
+        actor.config.executable = Some(dir.join("next-runtime"));
+        let mut fake = FakeChild::new(None, true);
+        fake.signal(Signal::Kill);
+        actor.state.active = Some(fake_active_runtime(RuntimeChild::Fake(fake), 4245));
+
+        let started = actor.ensure_active(RuntimeWakeSource::Request).await;
+
+        let message = started
+            .err()
+            .expect("the exited Runtime is not used")
+            .to_string();
+        assert!(message.contains("next-runtime"), "{message}");
         let _ = fs::remove_dir_all(&dir);
     }
 

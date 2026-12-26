@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use url::Url;
 
-use crate::git_support::{GitRunOutcome, build_hardened_readonly_git_args, run_local_git_full};
+use crate::git_support::{GitReadScope, GitRunOutcome, run_scoped_readonly_git};
 use crate::sha256_hex;
 
 use super::{SourceError, is_oid};
@@ -36,24 +36,14 @@ impl<'a> Git<'a> {
         if remaining.is_zero() {
             return Err(SourceError::Unavailable);
         }
-        let hardened =
-            build_hardened_readonly_git_args(args).map_err(|_| SourceError::Unavailable)?;
-        let mut args = vec![
-            "--no-pager",
-            "-c",
-            "core.attributesFile=/dev/null",
-            "-c",
-            "core.bigFileThreshold=524288",
-        ];
-        args.extend(hardened.iter().map(String::as_str));
-        match run_local_git_full(
-            &args,
+        match run_scoped_readonly_git(
+            GitReadScope::CommittedData,
+            args,
             self.root,
             None,
             max_bytes,
             remaining,
             self.cancel,
-            true,
         )
         .await
         {

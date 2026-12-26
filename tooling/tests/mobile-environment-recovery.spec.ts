@@ -182,7 +182,14 @@ async function openRelayTerminalToFirstFrame(
   expect(status).toBe(200);
   const records = channel!;
   const mountId = 1;
-  records.send({ kind: "mount", mountId, clientInstance, visible: true, reference });
+  records.send({
+    kind: "mount",
+    mountId,
+    clientInstance,
+    visible: true,
+    reference,
+    grid: { cols: 80, rows: 24 },
+  });
   const latestControl = () =>
     records.records.findLast(
       (record): record is ControlRecord => record.kind === "control" && record.mountId === mountId,

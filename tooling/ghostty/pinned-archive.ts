@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -22,11 +23,33 @@ export function ghosttyCacheRoot(): string {
   return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "sigo");
 }
 
+const RETRY_DELAYS_MS = [2_000, 10_000, 30_000];
+
+/** Runs a step that downloads again after a pause, so that a short outage does not fail the build. */
+export async function retry<T>(
+  action: string,
+  run: () => T | Promise<T>,
+  delays: readonly number[] = RETRY_DELAYS_MS,
+): Promise<T> {
+  for (const delay of delays) {
+    try {
+      return await run();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error(`Could not ${action}; retrying in ${delay / 1000} s. ${reason}`);
+      await sleep(delay);
+    }
+  }
+  return run();
+}
+
 async function download(url: string, expected: string, name: string): Promise<Buffer> {
   console.error(`Downloading ${name} from ${url}`);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Could not download ${name}: HTTP ${response.status}.`);
-  const archive = Buffer.from(await response.arrayBuffer());
+  const archive = await retry(`download ${name}`, async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status} from ${url}`);
+    return Buffer.from(await response.arrayBuffer());
+  });
   const actual = sha256(archive);
   if (actual !== expected) {
     throw new Error(

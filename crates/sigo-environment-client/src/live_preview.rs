@@ -11,14 +11,11 @@ use sigo_protocol::bots::v1::{
 use sigo_types::secret::SecretString;
 
 use crate::EnvironmentClient;
-use crate::types::EnvironmentClientError;
+use crate::error::{CallError, EnvironmentClientError};
 
 const OPEN_PATH: &str = "/sigo.bots.v1.LivePreviewService/OpenLivePreview";
 const RENEW_PATH: &str = "/sigo.bots.v1.LivePreviewService/RenewLivePreview";
 const END_PATH: &str = "/sigo.bots.v1.LivePreviewService/EndLivePreview";
-
-/// `StatusCode::Unimplemented` of a computer whose Sigo does not know the call.
-const UNKNOWN_CALL: &str = "rpc_status_12";
 
 /// The terminal that delivered a proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,9 +79,7 @@ impl EnvironmentClient {
         .encode_to_vec();
         match self.unary_rpc_bytes(RENEW_PATH, request, true).await {
             Ok(bytes) => decode_renewal(&bytes),
-            Err(EnvironmentClientError::Domain { code, .. }) if code == UNKNOWN_CALL => {
-                Ok(LivePreviewRenewal::Unsupported)
-            }
+            Err(error) if error.is_unknown_call() => Ok(LivePreviewRenewal::Unsupported),
             Err(error) => Err(error),
         }
     }
@@ -96,7 +91,7 @@ impl EnvironmentClient {
         }
         .encode_to_vec();
         match self.unary_rpc_bytes(END_PATH, request, true).await {
-            Err(EnvironmentClientError::Domain { code, .. }) if code == UNKNOWN_CALL => Ok(()),
+            Err(error) if error.is_unknown_call() => Ok(()),
             answer => answer.map(drop),
         }
     }
@@ -104,7 +99,9 @@ impl EnvironmentClient {
 
 fn decode_offer(bytes: &[u8]) -> Result<LivePreviewOffer, EnvironmentClientError> {
     let answer = OpenLivePreviewResponse::decode(bytes).map_err(|error| {
-        EnvironmentClientError::Transport(format!("invalid OpenLivePreviewResponse: {error}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid OpenLivePreviewResponse: {error}"
+        )))
     })?;
     if !answer.ok {
         return Ok(if answer.reason == "asleep" {
@@ -127,7 +124,9 @@ fn decode_offer(bytes: &[u8]) -> Result<LivePreviewOffer, EnvironmentClientError
 
 fn decode_renewal(bytes: &[u8]) -> Result<LivePreviewRenewal, EnvironmentClientError> {
     let answer = RenewLivePreviewResponse::decode(bytes).map_err(|error| {
-        EnvironmentClientError::Transport(format!("invalid RenewLivePreviewResponse: {error}"))
+        EnvironmentClientError::Call(CallError::invalid_response(format!(
+            "invalid RenewLivePreviewResponse: {error}"
+        )))
     })?;
     Ok(if answer.renewed {
         LivePreviewRenewal::Renewed

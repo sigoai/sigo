@@ -3,20 +3,14 @@ import { formatGrantLevelLabel, projectBotConnectedServices } from "@sigo/connec
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 
-import {
-  BrandMark,
-  cn,
-  INSET_GROUP_CLASS,
-  INSET_GROUP_DIVIDER_CLASS,
-  Switch,
-  toast,
-} from "../../ui/index.ts";
+import { BrandMark, cn, Switch, toast } from "../../ui/index.ts";
 import { leaveApp, pageOrigin } from "../account/page-location.ts";
 import {
   BOT_SETTINGS_FIELD_LABEL_CLASS,
-  BOT_SETTINGS_FIX_ACTION_CLASS,
+  BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
   BOT_SETTINGS_ROW_CLASS,
+  BOT_SETTINGS_ROW_DETAILS_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
   BotSettingsRowText,
 } from "../bots/bot-settings-section.tsx";
@@ -174,8 +168,8 @@ export function ConnectedFirstParty({
   }
 
   return (
-    <div className={INSET_GROUP_CLASS}>
-      {rows.map((row, index) => {
+    <div className="flex flex-col">
+      {rows.map((row) => {
         const name = row.manifest.name;
         const isOpen = connectingId === row.manifest.id;
         const activeConn = row.connection;
@@ -191,7 +185,6 @@ export function ConnectedFirstParty({
             key={row.manifest.id}
             data-slot="settings-connector-row"
             data-connector-id={row.manifest.id}
-            className={cn(index > 0 && INSET_GROUP_DIVIDER_CLASS)}
           >
             {active ? (
               <button
@@ -202,17 +195,10 @@ export function ConnectedFirstParty({
                 className={BOT_SETTINGS_ROW_BUTTON_CLASS}
               >
                 {mark}
-                <BotSettingsRowText
-                  title={name}
-                  sub={
-                    <>
-                      <span aria-hidden="true" className={cn(STATUS_DOT, "bg-status-done")} />
-                      <span className="truncate">
-                        {activeConn.externalAccountLabel} · {formatGrantLevelLabel(grantLevel)}
-                      </span>
-                    </>
-                  }
-                />
+                <BotSettingsRowText title={name} />
+                <span className="max-w-3/5 min-w-0 flex-none truncate text-body text-fg-subtle">
+                  {activeConn.externalAccountLabel} · {formatGrantLevelLabel(grantLevel)}
+                </span>
                 <ChevronRight
                   aria-hidden="true"
                   className={cn(
@@ -235,9 +221,7 @@ export function ConnectedFirstParty({
                         />
                         <span className="truncate">{activeConn.externalAccountLabel}</span>
                       </>
-                    ) : (
-                      "Not connected"
-                    )
+                    ) : undefined
                   }
                 />
                 <button
@@ -245,11 +229,7 @@ export function ConnectedFirstParty({
                   data-slot="settings-connector-connect"
                   aria-expanded={isOpen}
                   onClick={toggleConnecting}
-                  className={
-                    activeConn?.status === "reauth_required"
-                      ? BOT_SETTINGS_FIX_ACTION_CLASS
-                      : BOT_SETTINGS_TEXT_ACTION_CLASS
-                  }
+                  className={BOT_SETTINGS_PILL_ACTION_CLASS}
                 >
                   {activeConn?.status === "reauth_required" ? "Re-authorize" : "Connect"}
                 </button>
@@ -257,7 +237,10 @@ export function ConnectedFirstParty({
             )}
 
             {detailsOpen && (
-              <div data-slot="settings-connector-details" className="flex flex-col gap-2 px-3 pb-3">
+              <div
+                data-slot="settings-connector-details"
+                className={BOT_SETTINGS_ROW_DETAILS_CLASS}
+              >
                 <GrantSelector
                   level={grantLevel}
                   ownWriteAuto={ownWriteAuto}

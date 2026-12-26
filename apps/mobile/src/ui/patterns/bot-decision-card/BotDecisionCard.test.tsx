@@ -78,6 +78,35 @@ function byTestId(root: ReturnType<typeof createRoot>, id: string) {
 }
 
 describe("BotDecisionCard (mobile)", () => {
+  it("says in plain words that text from outside caused it, and leads to Bot settings", () => {
+    const onOpenBotSettings = vi.fn();
+    const root = createRoot({ textComponentTypes: ["Text"] });
+    const card = guardrailCard({
+      payload: {
+        title: "Approve MEMORY.md update",
+        ruleId: "tainted_write",
+        ruleLabel: "Untrusted content taint guard",
+        actionCommand: "Prefers tabs",
+      },
+    });
+    act(() =>
+      root.render(
+        <BotDecisionCard card={card} botName="Iris" onOpenBotSettings={onOpenBotSettings} />,
+      ),
+    );
+    const text = root.container
+      .queryAll((node) => node.type === "Text")
+      .map((node) => String(node.props.children))
+      .join(" ");
+    expect(text).toContain("Iris received text from outside");
+    expect(text).not.toMatch(/taint|untrusted/i);
+    const link = root.container.queryAll(
+      (node) => node.props.accessibilityLabel === "Open Bot settings",
+    )[0];
+    act(() => link?.props.onPress());
+    expect(onOpenBotSettings).toHaveBeenCalledOnce();
+  });
+
   it("renders open guardrail with Approve / Decline / Open terminal and submits explicit approval", () => {
     const onAnswer = vi.fn();
     const onOpenTerminal = vi.fn();
@@ -95,11 +124,36 @@ describe("BotDecisionCard (mobile)", () => {
 
     const approve = byTestId(root, "bot-decision-card-card-guardrail-approve");
     act(() => approve.props.onPress());
-    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve" });
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve", fullTextOpened: true });
 
     const terminal = byTestId(root, "bot-decision-card-card-guardrail-open-terminal");
     act(() => terminal.props.onPress());
     expect(onOpenTerminal).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+  });
+
+  it("lets a long action be approved only after its full text was shown", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    const base = guardrailCard();
+    const card = {
+      ...base,
+      payload: {
+        ...base.payload,
+        actionCommand: "Cut here.",
+        fullTextRequired: true,
+        fields: [{ label: "Command", value: `echo ${"a".repeat(800)}; rm -rf ~/work` }],
+      },
+    } as BotDecisionCardView;
+    act(() => root.render(<BotDecisionCard card={card} onAnswer={onAnswer} />));
+
+    const id = "bot-decision-card-card-guardrail";
+    expect(byTestId(root, `${id}-approve`).props.disabled).toBe(true);
+    expect(byTestId(root, `${id}-approve-reason`)).toBeTruthy();
+
+    act(() => byTestId(root, `${id}-show-full-text`).props.onPress());
+    act(() => byTestId(root, `${id}-approve`).props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve", fullTextOpened: true });
     act(() => root.unmount());
   });
 

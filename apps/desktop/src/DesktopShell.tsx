@@ -35,7 +35,11 @@ import {
 } from "./shell/index.ts";
 import { spaceRefKey } from "./shell/space-ref.ts";
 import { terminalInFront } from "./shell/terminal-ref.ts";
-import { registerComponentCommand } from "./shortcuts/index.ts";
+import {
+  registerComponentCommand,
+  rightPanelInFront,
+  useRightPanelCommands,
+} from "./shortcuts/index.ts";
 import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import { stageKind, stageRoute } from "./web-surface/index.ts";
@@ -192,13 +196,13 @@ export function DesktopShell(props: DesktopShellProps) {
     chromeActions.setFilesRailOpen(next, spaceId);
   };
 
-  // Files is the only right rail surface, so both commands toggle it.
-  const handleToggleRightRail = () => {
+  const rightPanel = computed(() =>
+    rightPanelInFront(props.webSurface?.(), props.layout?.(), chrome().filesRailOpen),
+  );
+  const handleToggleFiles = () => {
     if (railArea()) setRightRailOpenState(!chrome().filesRailOpen);
-    return true;
   };
-  cleanup(registerComponentCommand("toggle-files", handleToggleRightRail));
-  cleanup(registerComponentCommand("toggle-right-panel", handleToggleRightRail));
+  useRightPanelCommands(rightPanel, handleToggleFiles);
 
   const handleOpenSearch = () => {
     void SigoShortcuts.openPalette("all", props.windowChrome?.().activePaneId ?? "").catch(() => {
@@ -223,7 +227,7 @@ export function DesktopShell(props: DesktopShellProps) {
     rightRailMode,
     activeStageMode,
     onToggleSidebar: handleToggleSidebar,
-    onToggleRightRail: handleToggleRightRail,
+    onToggleRightRail: handleToggleFiles,
     onOpenSettings: openSettings,
     onOpenSearch: handleOpenSearch,
   };
@@ -356,7 +360,7 @@ export function DesktopShell(props: DesktopShellProps) {
             slots={resolvedMainStageSlots}
             webPeekActive={webPeekActive}
             hiddenWorkbenchRailWidth={() => (railArea() ? 0 : narrowLayout().rightRailInlineWidth)}
-            leftInset={() => (sidebarMode() === "inline" ? 0 : CARD_GAP)}
+            besideSidebar={() => sidebarMode() === "inline"}
             tabs={tabsShown}
             leadInset={leadInset}
             onePane={() => narrowLayout().onePane}
@@ -431,6 +435,7 @@ export function DesktopShell(props: DesktopShellProps) {
         computers={props.computers}
         updaterSnapshot={props.updaterSnapshot}
         sidebarCollapsed={() => sidebarMode() !== "inline"}
+        rightPanel={rightPanel}
         rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
         coreLost={dimWorkbench}
         newTerminalOpen={newTerminalOpen}

@@ -72,6 +72,8 @@ test.describe("native NSH desktop terminal default colors @desktop-native", () =
     await expect
       .poll(async () => (await client.snapshot()).panes.length, { timeout: 20_000 })
       .toBe(1);
+    // Opening a pane only observes (ADR-0095), and core hears colors from the holder alone.
+    await client.dispatchIntent({ type: "takeControl", paneId: "pane-0" });
 
     const lastBackground = async () =>
       (await client.paneGridText("pane-0")).text.match(/color-bg=rgb:[\da-f/]+/g)?.at(-1);

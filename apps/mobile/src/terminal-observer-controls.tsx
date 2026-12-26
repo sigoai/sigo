@@ -58,9 +58,9 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
         {status === "unavailable"
-          ? "Draft kept here. This terminal is no longer available—return to Spaces to reopen it and check the screen. The draft will not be replayed automatically."
+          ? "Draft kept here. This terminal is no longer available—return to Computers to reopen it and check the screen. The draft will not be replayed automatically."
           : identityMismatch
-            ? "Draft kept here. This remote machine's identity changed—return to Spaces to check the target before continuing. The draft will not be replayed automatically."
+            ? "Draft kept here. This remote machine's identity changed—return to Computers to check the target before continuing. The draft will not be replayed automatically."
             : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
       </Text>
     </View>

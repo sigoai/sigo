@@ -15,6 +15,8 @@ const LOOK = {
     field: 50,
     fieldInset: 0,
     circle: 36,
+    /** `Try again` beside the line of the commands. */
+    commandRetry: "h-[44px]",
   },
   android: {
     strong: "font-medium",
@@ -26,6 +28,7 @@ const LOOK = {
     field: 56,
     fieldInset: 4,
     circle: 40,
+    commandRetry: "h-[48px]",
   },
 } as const;
 

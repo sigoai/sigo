@@ -18,6 +18,8 @@ import {
   cloudUsageSummarySchema,
   migrationStagePath,
   migrationStageResponseSchema,
+  SNAPSHOT_READ_TOKEN_HEADER,
+  snapshotReadToken,
   webhookRouteRepointPath,
   type BotMigrationSnapshotResponse,
   type BotPresenceSnapshotResponse,
@@ -33,6 +35,28 @@ export interface CloudClientOptions {
   serviceOrigin: string;
   bearerToken: string;
   fetch?: typeof globalThis.fetch;
+}
+
+/**
+ * Requests one sealed snapshot as a device that holds the snapshot key `keyBase64Url`. Returns `null`
+ * when there is none, and when the Service does not accept the key: this device then has to connect
+ * to the Computer, which hands the current key to Trusted devices only.
+ */
+async function requestSnapshot(
+  options: CloudClientOptions,
+  path: string,
+  environmentId: string,
+  keyBase64Url: string | undefined,
+): Promise<Response | null> {
+  const response = await resolveFetch(options.fetch)(new URL(path, options.serviceOrigin), {
+    headers: {
+      Authorization: `Bearer ${options.bearerToken}`,
+      ...(keyBase64Url && {
+        [SNAPSHOT_READ_TOKEN_HEADER]: await snapshotReadToken(keyBase64Url, environmentId),
+      }),
+    },
+  });
+  return response.status === 404 || response.status === 403 ? null : response;
 }
 
 function resolveFetch(custom?: typeof globalThis.fetch): typeof globalThis.fetch {
@@ -156,14 +180,15 @@ export async function wakeCloudEnvironment(
 export async function fetchBotPresenceSnapshot(
   options: CloudClientOptions,
   environmentId: string,
+  keyBase64Url?: string,
 ): Promise<BotPresenceSnapshotResponse | null> {
-  const response = await resolveFetch(options.fetch)(
-    new URL(botPresenceSnapshotPath(environmentId), options.serviceOrigin),
-    {
-      headers: { Authorization: `Bearer ${options.bearerToken}` },
-    },
+  const response = await requestSnapshot(
+    options,
+    botPresenceSnapshotPath(environmentId),
+    environmentId,
+    keyBase64Url,
   );
-  if (response.status === 404) return null;
+  if (!response) return null;
   if (!response.ok) {
     throw new Error(`Failed to fetch Bot presence snapshot (${response.status}).`);
   }
@@ -175,14 +200,15 @@ export async function fetchBotReadSnapshot(
   options: CloudClientOptions,
   environmentId: string,
   botId: string,
+  keyBase64Url?: string,
 ): Promise<BotReadSnapshotResponse | null> {
-  const response = await resolveFetch(options.fetch)(
-    new URL(botReadSnapshotPath(environmentId, botId), options.serviceOrigin),
-    {
-      headers: { Authorization: `Bearer ${options.bearerToken}` },
-    },
+  const response = await requestSnapshot(
+    options,
+    botReadSnapshotPath(environmentId, botId),
+    environmentId,
+    keyBase64Url,
   );
-  if (response.status === 404) return null;
+  if (!response) return null;
   if (!response.ok) {
     throw new Error(`Failed to fetch Bot read snapshot (${response.status}).`);
   }
@@ -213,14 +239,15 @@ export async function fetchBotReadArchivePage(
   environmentId: string,
   botId: string,
   pageId: string,
+  keyBase64Url?: string,
 ): Promise<BotReadArchivePageResponse | null> {
-  const response = await resolveFetch(options.fetch)(
-    new URL(botReadArchivePagePath(environmentId, botId, pageId), options.serviceOrigin),
-    {
-      headers: { Authorization: `Bearer ${options.bearerToken}` },
-    },
+  const response = await requestSnapshot(
+    options,
+    botReadArchivePagePath(environmentId, botId, pageId),
+    environmentId,
+    keyBase64Url,
   );
-  if (response.status === 404) return null;
+  if (!response) return null;
   if (!response.ok) {
     throw new Error(`Failed to fetch Bot archive page (${response.status}).`);
   }
@@ -232,14 +259,15 @@ export async function fetchBotMigrationSnapshot(
   options: CloudClientOptions,
   environmentId: string,
   botId: string,
+  keyBase64Url?: string,
 ): Promise<BotMigrationSnapshotResponse | null> {
-  const response = await resolveFetch(options.fetch)(
-    new URL(botMigrationSnapshotPath(environmentId, botId), options.serviceOrigin),
-    {
-      headers: { Authorization: `Bearer ${options.bearerToken}` },
-    },
+  const response = await requestSnapshot(
+    options,
+    botMigrationSnapshotPath(environmentId, botId),
+    environmentId,
+    keyBase64Url,
   );
-  if (response.status === 404) return null;
+  if (!response) return null;
   if (!response.ok) {
     throw new Error(`Failed to fetch Bot migration snapshot (${response.status}).`);
   }

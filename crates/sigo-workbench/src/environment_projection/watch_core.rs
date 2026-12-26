@@ -383,12 +383,15 @@ impl EnvironmentProjectionHub {
         if terminal.is_empty() {
             return None;
         }
+        // An agent says which one it is in its status, which can come after its title. The Inbox
+        // reads the terminal on each status anyway and takes the one read here instead.
         let target_is_interesting = match &event_type {
             CoreEventType::Removed
             | CoreEventType::Created
             | CoreEventType::Finished
             | CoreEventType::Restarted
             | CoreEventType::Keep
+            | CoreEventType::Status
             | CoreEventType::Title
             | CoreEventType::Labels
             | CoreEventType::Lost => true,

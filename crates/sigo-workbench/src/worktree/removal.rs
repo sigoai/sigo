@@ -1,17 +1,20 @@
 //! `WorktreeService/RemoveWorktree`: deletes the folder of the linked worktree a Space works in.
 //! Git decides what a linked worktree is; the main checkout and unknown folders always stay.
 
+use sigo_host_core::git_support::run_worktree_git;
+
 use super::{
-    GIT_ADD_TIMEOUT, GIT_READ_TIMEOUT, Path, RemoveWorktreeRequest, RemoveWorktreeResponse,
-    StatusCode, Trailer, Value, WorktreeManager, WorktreeRemovalRefusal, canonicalize_path, codes,
-    collect_space_terminals, git_location, git_worktree_list, read_git_catalog, read_layout_doc,
-    repository_filter_overrides, run_hardened_git, space_places, validate_id, validate_path,
+    GIT_ADD_TIMEOUT, GitOutput, Path, RemoveWorktreeRequest, RemoveWorktreeResponse, StatusCode,
+    Trailer, Value, WorktreeManager, WorktreeRemovalRefusal, canonicalize_path, codes,
+    collect_space_terminals, git_location, git_worktree_list, read_git, read_git_catalog,
+    read_layout_doc, space_places, validate_id, validate_path,
 };
 
 /// What removing the checkout of one Space means, before anything changes.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct WorktreeRemoval {
     pub(super) main: String,
+    pub(super) common_dir: String,
     pub(super) path: String,
     pub(super) branch: String,
     pub(super) changed_files: u32,
@@ -83,29 +86,25 @@ pub(super) async fn plan_worktree_removal(
         branch: entry.branch.clone().unwrap_or_default(),
         refusal,
         main: catalog.main,
+        common_dir: source.common_dir,
     })
 }
 
 async fn changed_files(checkout: &str) -> Result<u32, Trailer> {
-    let mut args = repository_filter_overrides(checkout)
-        .await
-        .ok_or_else(unreadable)?;
-    args.extend(
-        [
+    let out = read_git(
+        &[
             "status",
             "--porcelain",
             "-z",
             "--untracked-files=all",
             "--no-renames",
-        ]
-        .map(str::to_owned),
-    );
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let out = run_hardened_git(&args, checkout, GIT_READ_TIMEOUT)
-        .await
-        .ok()
-        .filter(|out| out.ok)
-        .ok_or_else(unreadable)?;
+        ],
+        checkout,
+    )
+    .await
+    .ok()
+    .filter(|out| out.ok)
+    .ok_or_else(unreadable)?;
     let count = out.stdout.split('\0').filter(|line| !line.is_empty());
     Ok(u32::try_from(count.count()).unwrap_or(u32::MAX))
 }
@@ -116,16 +115,19 @@ pub(super) async fn delete_worktree(
     removal: &WorktreeRemoval,
     discard_changes: bool,
 ) -> Result<(), Trailer> {
-    let mut args = repository_filter_overrides(&removal.path)
-        .await
-        .ok_or_else(unreadable)?;
-    args.extend(["worktree", "remove"].map(str::to_owned));
-    if discard_changes {
-        args.push("--force".to_owned());
-    }
-    args.extend(["--".to_owned(), removal.path.clone()]);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let Ok(out) = run_hardened_git(&args, &removal.main, GIT_ADD_TIMEOUT).await else {
+    let args = if discard_changes {
+        ["remove", "--force", "--", &removal.path].to_vec()
+    } else {
+        ["remove", "--", &removal.path].to_vec()
+    };
+    let outcome = run_worktree_git(
+        &args,
+        Path::new(&removal.main),
+        Some(&removal.common_dir),
+        GIT_ADD_TIMEOUT,
+    )
+    .await;
+    let Ok(out) = GitOutput::of(outcome) else {
         return Err(Trailer::error(
             StatusCode::Unavailable,
             codes::OUTCOME_UNKNOWN,
@@ -145,14 +147,10 @@ pub(super) async fn delete_worktree(
     }) {
         return Ok(());
     }
-    let said = out.stderr.lines().next().unwrap_or_default();
-    let said = said
-        .trim_start_matches("fatal: ")
-        .trim_start_matches("error: ");
     Err(Trailer::error(
         StatusCode::FailedPrecondition,
         codes::FAILED,
-        format!("Git did not remove it: {said}"),
+        format!("Git did not remove it: {}", out.said()),
     ))
 }
 

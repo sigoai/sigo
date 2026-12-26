@@ -37,9 +37,10 @@ use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use self::guardrails::{
-    RunAsked, RunInterruptionDecision, answer_to_run, evaluate_run_interruption,
+    RunInterruptionDecision, RunRequest, add_release, answer_to_run, evaluate_run_interruption,
     is_valid_autonomy_level, normalize_guardrails,
 };
+pub(crate) use self::guardrails::{RunPermission, answer_of_reply};
 use self::store::{
     BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef, CreateTaskInput,
     InsertDelegatedInput, InsertRunInput, RunPatch, TaskPatch, TaskStore,

@@ -13,6 +13,7 @@ import {
   encodeNativeToWeb,
   encodeWebToNative,
   PaletteSearchItemKind,
+  RightPanelState,
   SensitiveActionErrorCode,
   ThemePreference,
   type NativeToWebInit,
@@ -301,6 +302,38 @@ const FIXTURES: VectorFixture = {
         route: "/?workspaces=ws-1&tab=projects",
         title: "Projects",
         peek: false,
+      },
+    },
+    {
+      name: "report_right_panel_none",
+      init: {
+        requestId: "",
+        payload: {
+          case: "reportRightPanel",
+          value: { tabId: "web-tab-1", state: RightPanelState.NONE },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "reportRightPanel",
+        tabId: "web-tab-1",
+        state: 1,
+      },
+    },
+    {
+      name: "report_right_panel_bot_home_open",
+      init: {
+        requestId: "",
+        payload: {
+          case: "reportRightPanel",
+          value: { tabId: "bot:env-1:bot-7", state: RightPanelState.BOT_HOME_OPEN },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "reportRightPanel",
+        tabId: "bot:env-1:bot-7",
+        state: 3,
       },
     },
     {
@@ -662,6 +695,18 @@ const FIXTURES: VectorFixture = {
         payloadCase: "webFocusState",
         pageFocused: false,
         generation: 8,
+      },
+    },
+    {
+      name: "toggle_right_panel",
+      init: {
+        requestId: "",
+        payload: { case: "toggleRightPanel", value: { tabId: "bot:env-1:bot-7" } },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "toggleRightPanel",
+        tabId: "bot:env-1:bot-7",
       },
     },
     ...CARRIER_VECTOR_FIXTURES.nativeToWeb,

@@ -125,6 +125,7 @@ const shellSnap = signal<ShellSnapshot>({
     {
       paneId: "p1",
       terminalId: "t1",
+      mountKey: 1,
       title: "claude",
       cols: 120,
       rows: 36,
@@ -220,6 +221,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
 
 const sidebarInbox = signal<SidebarInboxSliceVm>({
   connected: phase === "connected",
+  problem: null,
   inboxCollapsed: false,
   needsYouCount: 0,
   hasFallback: false,

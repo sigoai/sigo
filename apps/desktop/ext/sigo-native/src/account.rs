@@ -921,6 +921,19 @@ impl AccountController {
         Ok(())
     }
 
+    /// Whether this app holds an interactive session, which alone can end the other ones.
+    pub(crate) fn can_sign_out_other_sessions(&self) -> bool {
+        let snapshot = self.snapshot();
+        snapshot.phase == "signedIn" && snapshot.credential_source == "interactiveSession"
+    }
+
+    /// Signs the account out everywhere except in this app.
+    pub(crate) async fn sign_out_other_sessions(&self) -> Result<(), ShellError> {
+        let result = self.client.sign_out_other_sessions().await;
+        let _ = self.publish_now(&self.client.view_model());
+        result.map_err(map_account_error)
+    }
+
     /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`).
     pub async fn fetch_cloud_usage(
         &self,

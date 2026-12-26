@@ -12,7 +12,7 @@ import {
 } from "@sigo/model-access/contract";
 import { useEffect, useState } from "react";
 
-import { INSET_GROUP_CLASS, cn, toast } from "../../ui/index.ts";
+import { cn, toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { ModelValueMenuRow, ProviderRow, type BotModelProvider } from "./bot-model-rows.tsx";
 import { botModelValueRows, withEffort, withModel } from "./bot-model-values.ts";
@@ -97,39 +97,33 @@ export function BotModelSettingsSurface({
           : undefined
       }
     >
-      <div className={INSET_GROUP_CLASS}>
-        <ProviderRow
-          provider={provider}
-          codingPlans={codingPlans}
-          credentials={credentials}
-          computerLabel={computerLabel}
-          disabled={updating}
-          signingIn={signingIn}
-          onSelectCodingPlan={(item) => onSelectCodingPlan(item.codingPlan)}
-          onSelectCredential={onSelectCredential}
-          onSignIn={(item) => onSignInCodingPlan(item.codingPlan)}
-          onReplaceCredential={onReplaceCredential}
-          onOpenAddProvider={onOpenAddProvider}
-        />
-        <ModelValueMenuRow
-          title="Model"
-          slot="bot-model-picker"
-          row={rows.model}
-          disabled={updating}
-          onChange={(modelId) => brain && onChangeBrain(withModel(brain, modelId, choices))}
-        />
-        <ModelValueMenuRow
-          title="Thinking"
-          slot="bot-thinking-picker"
-          row={rows.thinking}
-          disabled={updating}
-          onChange={(effort) => brain && onChangeBrain(withEffort(brain, effort))}
-        />
-      </div>
-
-      <p data-slot="bot-model-footnote" className="m-0 px-1 text-label leading-4.25 text-fg-subtle">
-        Routines use the same model.
-      </p>
+      <ProviderRow
+        provider={provider}
+        codingPlans={codingPlans}
+        credentials={credentials}
+        computerLabel={computerLabel}
+        disabled={updating}
+        signingIn={signingIn}
+        onSelectCodingPlan={(item) => onSelectCodingPlan(item.codingPlan)}
+        onSelectCredential={onSelectCredential}
+        onSignIn={(item) => onSignInCodingPlan(item.codingPlan)}
+        onReplaceCredential={onReplaceCredential}
+        onOpenAddProvider={onOpenAddProvider}
+      />
+      <ModelValueMenuRow
+        title="Model"
+        slot="bot-model-picker"
+        row={rows.model}
+        disabled={updating}
+        onChange={(modelId) => brain && onChangeBrain(withModel(brain, modelId, choices))}
+      />
+      <ModelValueMenuRow
+        title="Thinking"
+        slot="bot-thinking-picker"
+        row={rows.thinking}
+        disabled={updating}
+        onChange={(effort) => brain && onChangeBrain(withEffort(brain, effort))}
+      />
     </BotSettingsSection>
   );
 }
@@ -180,11 +174,7 @@ export function BotModelSettingsSection({
       <BotSettingsSection label="Model">
         <div
           {...(overviewQuery.isError && { role: "alert" })}
-          className={cn(
-            INSET_GROUP_CLASS,
-            BOT_SETTINGS_ROW_CLASS,
-            "justify-between text-fg-subtle",
-          )}
+          className={cn(BOT_SETTINGS_ROW_CLASS, "justify-between text-fg-subtle")}
         >
           <span>
             {overviewQuery.isError ? "Could not load the Bot model." : "Loading the Bot model…"}

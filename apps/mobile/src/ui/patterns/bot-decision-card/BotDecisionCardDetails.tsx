@@ -1,6 +1,8 @@
 // Bot DecisionCard details: turn-error output and the per-kind card body.
 import {
   isTurnErrorCard,
+  type ApprovalCause,
+  type ApprovalReview,
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type ErrorDecisionPayload,
@@ -13,6 +15,7 @@ import { Pressable, Text, View } from "react-native";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Checkbox } from "../../primitives/checkbox/Checkbox.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { ApprovalText } from "./ApprovalText.tsx";
 import { botDecisionCardStyles as styles } from "./BotDecisionCard.styles.ts";
 import { DeliveryEvidence } from "./BotDecisionCardDelivery.tsx";
 import { useQuestionSteps } from "./useQuestionSteps.ts";
@@ -70,6 +73,9 @@ function TurnErrorBody({
 
 export function DecisionCardBody({
   card,
+  review,
+  cause,
+  onShowFullText,
   isStale,
   disabled,
   previewBusy,
@@ -84,6 +90,11 @@ export function DecisionCardBody({
   testID,
 }: {
   readonly card: BotDecisionCardView;
+  /** Only on a guardrail card. */
+  readonly review: ApprovalReview | undefined;
+  /** Only on a guardrail card. */
+  readonly cause: ApprovalCause | undefined;
+  readonly onShowFullText: () => void;
   readonly isStale: boolean;
   readonly disabled: boolean;
   readonly previewBusy: boolean;
@@ -140,22 +151,19 @@ export function DecisionCardBody({
             }`}
           >
             <Text className="text-label text-fg-muted">Trigger rule</Text>
-            <Text className="text-body font-semibold text-fg">{card.payload.ruleLabel}</Text>
+            <Text className="text-body font-semibold text-fg">{cause?.label}</Text>
           </View>
           <View className="gap-1.5">
-            <Text className="text-label text-fg-subtle">Pending action</Text>
-            <View className="rounded-xl bg-surface-terminal px-3 py-2.5">
-              <Text
-                selectable
-                className={`font-mono text-label ${
-                  isStale ? "text-fg-terminal-dim" : "text-fg-terminal"
-                }`}
-              >
-                {card.payload.actionCommand}
-              </Text>
-            </View>
-            {card.payload.detail !== undefined && (
-              <Text className="text-label text-fg-subtle">{card.payload.detail}</Text>
+            {review && (
+              <ApprovalText
+                review={review}
+                stale={isStale}
+                onShowFullText={onShowFullText}
+                testID={testID}
+              />
+            )}
+            {cause?.detail !== undefined && (
+              <Text className="text-label text-fg-subtle">{cause.detail}</Text>
             )}
           </View>
         </View>

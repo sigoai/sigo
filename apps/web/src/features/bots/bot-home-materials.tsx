@@ -3,22 +3,97 @@ import {
   formatDeliveryMaterialsSummary,
   type BotDeliveryProof,
   type BotDocument,
+  type BotDocumentKind,
   type BotSummary,
 } from "@sigo/bots/contract";
-import { GitPullRequest, Image, Lock } from "lucide-react";
-import type { ReactNode } from "react";
+import { Image, MonitorPlay } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
-import { cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { BOT_HOME_GROUP_ROW_CLASS } from "./bot-home-card.tsx";
 import { BotMaterialsSection, type SaveBotDocumentFn } from "./bot-materials-section.tsx";
-import { BotSettingsSection } from "./bot-settings-section.tsx";
+import {
+  BOT_SETTINGS_ROW_CLASS,
+  BotSettingsNote,
+  BotSettingsRowText,
+  BotSettingsSection,
+  ShowAllRow,
+} from "./bot-settings-section.tsx";
 
-/**
- * Materials tab of the Bot home panel (DeskBotMaterials `view=list`, decision 0142): Delivery
- * evidence, Rules and memory, and the Skills section passed in by the panel, 24px apart.
- */
+/** Results shown before "Show all". */
+const RECENT_RESULTS = 2;
+
+/** One finished task: its changes, and the preview and pictures that came with it. */
+function ResultRow({
+  proof,
+  now,
+  onOpenDiff,
+  onOpenMedia,
+  onOpenPreview,
+}: {
+  readonly proof: BotDeliveryProof;
+  readonly now: number;
+  readonly onOpenDiff: () => void;
+  readonly onOpenMedia: () => void;
+  readonly onOpenPreview: () => void;
+}) {
+  const previewTitle = proof.preview.title ?? `Live preview #${proof.taskNumber}`;
+  const mediaTitle = formatDeliveryMaterialsSummary(proof);
+  return (
+    <div
+      data-slot="bot-result-row"
+      data-proof-id={proof.id}
+      className={`${BOT_SETTINGS_ROW_CLASS} relative gap-1 transition-colors hover:bg-fill-hover has-[>[data-row-link]:focus-visible]:ring-2 has-[>[data-row-link]:focus-visible]:ring-line-focus has-[>[data-row-link]:focus-visible]:ring-inset`}
+    >
+      <button
+        type="button"
+        data-row-link=""
+        data-slot="bot-delivery-material-row"
+        data-material-kind="pr"
+        onClick={onOpenDiff}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-fg outline-none after:absolute after:inset-0"
+      >
+        <BotSettingsRowText
+          title={proof.title}
+          sub={`${proof.prLabel ?? `#${proof.taskNumber}`} · ${formatBotRelativeTime(proof.createdAt, now)}`}
+        />
+        <span className="flex-none text-label tabular-nums">
+          <span className="text-fg-diff-added">+{proof.additions}</span>{" "}
+          <span className="text-fg-diff-removed">−{proof.deletions}</span>
+        </span>
+      </button>
+      {proof.preview.state !== "unavailable" && (
+        <button
+          type="button"
+          data-slot="bot-delivery-material-row"
+          data-material-kind="preview"
+          aria-label={previewTitle}
+          title={previewTitle}
+          onClick={onOpenPreview}
+          className="right-rail-icon-btn relative"
+        >
+          <MonitorPlay aria-hidden="true" className="size-4" />
+        </button>
+      )}
+      {proof.media.length > 0 && (
+        <button
+          type="button"
+          data-slot="bot-delivery-material-row"
+          data-material-kind="media"
+          aria-label={mediaTitle}
+          title={mediaTitle}
+          onClick={onOpenMedia}
+          className="right-rail-icon-btn relative"
+        >
+          <Image aria-hidden="true" className="size-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Materials (DeskBotMaterials `view=list|listNew`): results, what the Bot knows, and its skills. */
 export function BotHomeMaterialsTab({
+  environmentId,
   bot,
   proofs,
   documents,
@@ -30,102 +105,53 @@ export function BotHomeMaterialsTab({
   onOpenProofMedia,
   onOpenProofPreview,
 }: {
+  readonly environmentId: string;
   readonly bot: BotSummary;
   readonly proofs: readonly BotDeliveryProof[];
   readonly documents: readonly BotDocument[];
   readonly savingDocument: boolean;
   readonly skillsSection: ReactNode;
-  readonly onOpenDocument: (doc: BotDocument) => void;
+  readonly onOpenDocument: (doc: BotDocumentKind) => void;
   readonly onSaveDocument: SaveBotDocumentFn;
   readonly onOpenProofDiff?: ((proof: BotDeliveryProof) => void) | undefined;
   readonly onOpenProofMedia?: ((proof: BotDeliveryProof) => void) | undefined;
   readonly onOpenProofPreview?: ((proof: BotDeliveryProof) => void) | undefined;
 }) {
   const now = useNow();
-  const deliveryMaterials = proofs.flatMap((proof) => {
-    const ago = formatBotRelativeTime(proof.createdAt, now);
-    const items: Array<{
-      readonly id: string;
-      readonly kind: "pr" | "preview" | "media";
-      readonly title: string;
-      readonly meta: string;
-      readonly proof: BotDeliveryProof;
-    }> = [];
-    items.push({
-      id: `${proof.id}:pr`,
-      kind: "pr",
-      title: proof.prLabel ? `${proof.prLabel} ${proof.title}` : proof.title,
-      meta: `#${proof.taskNumber} · ${ago}`,
-      proof,
-    });
-    if (proof.preview.state !== "unavailable") {
-      items.push({
-        id: `${proof.id}:preview`,
-        kind: "preview",
-        title: proof.preview.title ?? `Live preview #${proof.taskNumber}`,
-        meta: `#${proof.taskNumber} · ${proof.preview.environmentKind === "cloud" ? "cloud environment" : "local environment"}`,
-        proof,
-      });
-    }
-    if (proof.media.length > 0) {
-      items.push({
-        id: `${proof.id}:media`,
-        kind: "media",
-        title: formatDeliveryMaterialsSummary(proof),
-        meta: `#${proof.taskNumber} · ${ago}`,
-        proof,
-      });
-    }
-    return items;
-  });
+  const [allShown, setAllShown] = useState(false);
+  const results = allShown ? proofs : proofs.slice(0, RECENT_RESULTS);
 
   return (
-    <div className="flex flex-col gap-6">
-      {deliveryMaterials.length > 0 && (
-        <BotSettingsSection label="Delivery evidence" data-slot="bot-materials-delivery">
-          <div className={INSET_GROUP_CLASS}>
-            {deliveryMaterials.map((item, index) => (
-              <button
-                key={item.id}
-                type="button"
-                data-slot="bot-delivery-material-row"
-                data-material-kind={item.kind}
-                data-proof-id={item.proof.id}
-                onClick={() => {
-                  if (item.kind === "preview") onOpenProofPreview?.(item.proof);
-                  else if (item.kind === "media") onOpenProofMedia?.(item.proof);
-                  else onOpenProofDiff?.(item.proof);
-                }}
-                className={cn(
-                  BOT_HOME_GROUP_ROW_CLASS,
-                  "cursor-pointer border-0 bg-transparent",
-                  index > 0 && INSET_GROUP_DIVIDER_CLASS,
-                )}
-              >
-                <span className="grid w-4 flex-none place-items-center">
-                  {item.kind === "preview" ? (
-                    <Lock aria-hidden="true" className="size-3.75 text-accent" />
-                  ) : item.kind === "media" ? (
-                    <Image aria-hidden="true" className="size-3.75 text-fg-muted" />
-                  ) : (
-                    <GitPullRequest aria-hidden="true" className="size-3.75 text-status-done" />
-                  )}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-body text-fg">{item.title}</span>
-                  <span className="truncate text-label text-fg-muted">{item.meta}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </BotSettingsSection>
-      )}
+    <div className="flex flex-col gap-5.5">
+      <BotSettingsSection label="Results" data-slot="bot-materials-delivery">
+        {proofs.length === 0 && (
+          <BotSettingsNote>What {bot.name} finishes shows up here.</BotSettingsNote>
+        )}
+        {results.map((proof) => (
+          <ResultRow
+            key={proof.id}
+            proof={proof}
+            now={now}
+            onOpenDiff={() => onOpenProofDiff?.(proof)}
+            onOpenMedia={() => onOpenProofMedia?.(proof)}
+            onOpenPreview={() => onOpenProofPreview?.(proof)}
+          />
+        ))}
+        {results.length < proofs.length && (
+          <ShowAllRow
+            count={proofs.length}
+            slot="bot-results-show-all"
+            onShow={() => setAllShown(true)}
+          />
+        )}
+      </BotSettingsSection>
 
       <BotMaterialsSection
+        environmentId={environmentId}
+        botId={bot.id}
         botName={bot.name}
         memoryNoteCount={bot.memoryNoteCount}
         documents={documents}
-        now={now}
         savingDocument={savingDocument}
         onOpenDocument={onOpenDocument}
         onSaveDocument={onSaveDocument}

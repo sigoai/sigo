@@ -243,7 +243,8 @@ async function handleAuth(
         : Response.json(
             {
               code:
-                credential?.credentialClass === "account_jwt"
+                credential?.credentialClass === "account_jwt" ||
+                credential?.credentialClass === "personal_access_token_jwt"
                   ? ACCOUNT_JWT_FORBIDDEN_CODE
                   : credential?.credentialClass === "personal_access_token"
                     ? PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE

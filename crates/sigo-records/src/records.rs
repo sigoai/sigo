@@ -1,4 +1,4 @@
-//! Binary terminal records wire format (revision 9, ADR-0028).
+//! Binary terminal records wire format (revision 10, ADR-0028).
 //!
 //! Record wire layout: `[length: u32 LE][type: u8][fields...]`, where `length = 1 + fields.len()`.
 //! All integers are little-endian. Strings (`str16`) are `[byte_len: u16 LE][utf8...]`.
@@ -12,7 +12,7 @@ use thiserror::Error;
 /// Terminal record-set revision announced in downstream `hello`. Peers must match it exactly.
 /// Changing it also raises `SUPPORTED_PROTOCOL_VERSIONS` in `sigo-protocol`, so a mismatched peer
 /// stops at the Environment hello with its update action (ADR-0095).
-pub const TERMINAL_RECORDS_VERSION: u16 = 9;
+pub const TERMINAL_RECORDS_VERSION: u16 = 10;
 
 pub const MAX_TERMINAL_OUTPUT_CHUNK_BYTES: usize = 64 * 1024;
 pub const MAX_TERMINAL_INPUT_CHUNK_BYTES: usize = 64 * 1024;
@@ -382,8 +382,8 @@ impl std::fmt::Debug for ClientInstanceId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MountMode {
     Standard,
+    /// Continue from the cursor, or start a stream that can be resumed later.
     Resume(Option<TerminalResumeCursor>),
-    InitialGrid(TerminalGrid),
 }
 
 /// Upstream record sent from Client -> Host daemon (`0x01..=0x11`).
@@ -395,6 +395,9 @@ pub enum UpstreamRecord {
         visible: bool,
         screen_only: bool,
         reference: TerminalReference,
+        /// The grid that the client measured. It asks for no control: only a take or a resize
+        /// changes the PTY's size (ADR-0095).
+        grid: TerminalGrid,
         mode: MountMode,
     },
     Unmount {
@@ -739,7 +742,6 @@ pub fn encode_upstream_into(
         UpstreamRecord::Mount { mode, .. } => match mode {
             MountMode::Standard => 0x01,
             MountMode::Resume(_) => 0x0e,
-            MountMode::InitialGrid(_) => 0x10,
         },
         UpstreamRecord::Unmount { .. } => 0x02,
         UpstreamRecord::Visibility { .. } => 0x03,
@@ -780,10 +782,12 @@ pub fn encode_upstream_into(
                 visible,
                 screen_only,
                 reference,
+                grid,
                 mode,
             } => {
                 check_id(*mount_id, "mountId")?;
                 check_reference(reference)?;
+                check_grid(grid.cols, grid.rows)?;
                 w.u32(*mount_id);
                 for byte in client.0 {
                     w.u8(byte);
@@ -792,17 +796,14 @@ pub fn encode_upstream_into(
                 w.str(&reference.environment_id, MAX_STRING_BYTES)?;
                 w.str(&reference.core_id, MAX_STRING_BYTES)?;
                 w.str(&reference.address, MAX_STRING_BYTES)?;
+                w.u16(grid.cols);
+                w.u16(grid.rows);
                 match mode {
                     MountMode::Standard => {}
                     MountMode::Resume(None) => w.u8(0),
                     MountMode::Resume(Some(cursor)) => {
                         w.u8(1);
                         w.cursor(cursor)?;
-                    }
-                    MountMode::InitialGrid(grid) => {
-                        check_grid(grid.cols, grid.rows)?;
-                        w.u16(grid.cols);
-                        w.u16(grid.rows);
                     }
                 }
             }
@@ -1389,7 +1390,8 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
     let Some((&code, fields)) = payload.split_first() else {
         return Err(TerminalRecordError::truncated("type"));
     };
-    if !(0x01..=0x11).contains(&code) {
+    // 0x10 is retired.
+    if !matches!(code, 0x01..=0x0f | 0x11) {
         return Err(unknown_code(code));
     }
     let mut r = FieldReader::new(fields);
@@ -1400,7 +1402,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
     } else {
         let mount_id = r.id("mountId")?;
         match code {
-            0x01 | 0x0e | 0x10 => {
+            0x01 | 0x0e => {
                 let client = ClientInstanceId(r.array()?);
                 let flags = r.u8()?;
                 if flags > 3 {
@@ -1412,16 +1414,13 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                     address: r.str(MAX_STRING_BYTES)?,
                 };
                 check_reference(&reference)?;
-                let mode = match code {
-                    0x01 => MountMode::Standard,
-                    0x0e => {
-                        if r.flag("cursor")? {
-                            MountMode::Resume(Some(r.cursor()?))
-                        } else {
-                            MountMode::Resume(None)
-                        }
-                    }
-                    _ => MountMode::InitialGrid(r.grid()?),
+                let grid = r.grid()?;
+                let mode = if code == 0x01 {
+                    MountMode::Standard
+                } else if r.flag("cursor")? {
+                    MountMode::Resume(Some(r.cursor()?))
+                } else {
+                    MountMode::Resume(None)
                 };
                 UpstreamRecord::Mount {
                     mount_id,
@@ -1429,6 +1428,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                     visible: (flags & 1) == 1,
                     screen_only: (flags & 2) == 2,
                     reference,
+                    grid,
                     mode,
                 }
             }

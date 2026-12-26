@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:faefd2809ee647f7`
+- Source hash: `sha256:6cf2db865360be1f`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -23,13 +23,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=tasks | desktop | partial | 0 |
-| view=list | desktop | implemented | 1 |
-| view=rules / memory | desktop | implemented | 0 |
-| view=skill / skillOfficial / skillUntrusted | desktop | implemented | 1 |
-| view=import / importError | desktop | implemented | 1 |
-| view=settings / settingsFix | desktop | implemented | 0 |
-| view=tasksEmpty / listNew | desktop | not-started | 0 |
+| view=tasks / tasksEmpty | web | implemented | 1 |
+| view=list / listNew | web | implemented | 2 |
+| view=rules / memory | web | implemented | 2 |
+| view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
+| view=import / importError | web | implemented | 1 |
+| view=settings / settingsFix | web | implemented | 2 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -37,8 +36,12 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | --- | --- | --- |
 | view=tasks | dark | `DeskBotMaterials/view-tasks.dark.png` |
 | view=tasks | light | `DeskBotMaterials/view-tasks.light.png` |
+| view=tasksEmpty | dark | `DeskBotMaterials/view-tasksEmpty.dark.png` |
+| view=tasksEmpty | light | `DeskBotMaterials/view-tasksEmpty.light.png` |
 | view=list | dark | `DeskBotMaterials/view-list.dark.png` |
 | view=list | light | `DeskBotMaterials/view-list.light.png` |
+| view=listNew | dark | `DeskBotMaterials/view-listNew.dark.png` |
+| view=listNew | light | `DeskBotMaterials/view-listNew.light.png` |
 | view=rules | dark | `DeskBotMaterials/view-rules.dark.png` |
 | view=rules | light | `DeskBotMaterials/view-rules.light.png` |
 | view=memory | dark | `DeskBotMaterials/view-memory.dark.png` |
@@ -57,10 +60,6 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=settings | light | `DeskBotMaterials/view-settings.light.png` |
 | view=settingsFix | dark | `DeskBotMaterials/view-settingsFix.dark.png` |
 | view=settingsFix | light | `DeskBotMaterials/view-settingsFix.light.png` |
-| view=tasksEmpty | dark | `DeskBotMaterials/view-tasksEmpty.dark.png` |
-| view=tasksEmpty | light | `DeskBotMaterials/view-tasksEmpty.light.png` |
-| view=listNew | dark | `DeskBotMaterials/view-listNew.dark.png` |
-| view=listNew | light | `DeskBotMaterials/view-listNew.light.png` |
 
 ## Shared components
 
@@ -215,6 +214,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Decides by itself”
 - “Everyday questions”
 - “Always asks you first”
+- “This conversation”
+- “Iris remembers it”
+- “Start fresh…”
 - “Starts by itself”
 - “Check Sentry for new errors”
 - “Weekdays at 9:00”

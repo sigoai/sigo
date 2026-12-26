@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { accountApi } from "../account/account-api.ts";
 import { readBearer } from "../account/account-client.ts";
-import { useNow } from "../inbox/inbox-screen.tsx";
+import { useNow } from "../inbox/use-now.ts";
 import { clearMobileService, mobileAccess } from "../security/access-scopes.ts";
 import {
   deleteMobileOfflineSnapshot,

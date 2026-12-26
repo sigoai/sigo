@@ -73,6 +73,8 @@ class FakeTunnel implements RecordsTunnel {
   }
 }
 
+const grid = { cols: 52, rows: 30 };
+
 function environment(...tunnels: FakeTunnel[]) {
   const open = vi.fn(async () => {
     const next = tunnels.shift();
@@ -115,7 +117,7 @@ describe("openTerminalChannel", () => {
     const tunnel = new FakeTunnel();
     tunnel.push({ kind: "hello", version, maxRecordBytes: 65600 });
     await expect(
-      openTerminalChannel(environment(tunnel), reference, true, new AbortController().signal),
+      openTerminalChannel(environment(tunnel), reference, grid, true, new AbortController().signal),
     ).rejects.toMatchObject({ action });
     expect(tunnel.sent).toEqual([]);
     expect(tunnel.closed).toBe(true);
@@ -127,6 +129,7 @@ describe("openTerminalChannel", () => {
     const channel = await openTerminalChannel(
       environment(tunnel),
       reference,
+      grid,
       true,
       new AbortController().signal,
     );
@@ -137,6 +140,7 @@ describe("openTerminalChannel", () => {
         clientInstance: expect.stringMatching(/^[0-9a-f]{32}$/u),
         visible: true,
         reference,
+        grid,
         resume: {},
       },
     ]);
@@ -178,6 +182,7 @@ describe("openTerminalChannel", () => {
     const channel = await openTerminalChannel(
       environment(tunnel),
       reference,
+      grid,
       true,
       new AbortController().signal,
     );
@@ -237,6 +242,7 @@ describe("openTerminalChannel", () => {
     const channel = await openTerminalChannel(
       environment(tunnel),
       reference,
+      grid,
       true,
       new AbortController().signal,
     );
@@ -277,6 +283,7 @@ describe("openTerminalChannel", () => {
     const channel = await openTerminalChannel(
       environment(tunnel),
       reference,
+      grid,
       true,
       new AbortController().signal,
     );
@@ -310,6 +317,7 @@ describe("openTerminalChannel", () => {
     const channel = await openTerminalChannel(
       environment(tunnel),
       reference,
+      grid,
       false,
       new AbortController().signal,
     );
@@ -324,7 +332,7 @@ describe("openTerminalChannel", () => {
     const refused = new FakeTunnel(502);
     const connection = environment(refused, new FakeTunnel());
     await expect(
-      openTerminalChannel(connection, reference, true, new AbortController().signal),
+      openTerminalChannel(connection, reference, grid, true, new AbortController().signal),
     ).rejects.toEqual(new EnvironmentError(502));
     expect(refused.closed).toBe(true);
     expect(connection.openRecords).toHaveBeenCalledTimes(1);
@@ -337,6 +345,7 @@ describe("openTerminalChannel", () => {
     const channel = await openTerminalChannel(
       environment(tunnel),
       reference,
+      grid,
       true,
       new AbortController().signal,
     );
@@ -388,6 +397,7 @@ describe("openTerminalChannel", () => {
     const channel = await openTerminalChannel(
       environment(tunnel),
       reference,
+      grid,
       true,
       new AbortController().signal,
     );

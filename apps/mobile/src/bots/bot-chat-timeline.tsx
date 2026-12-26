@@ -46,6 +46,8 @@ export interface BotChatTimelineScroll {
 export interface BotChatTimelineView {
   readonly items: readonly BotTimelineItem[];
   readonly notice: string | null;
+  /** Says that the Bot forgot what is above, until the next message. */
+  readonly freshNotice: string | null;
   readonly bot: BotConversationActions["state"]["bot"];
   readonly now: number;
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -77,7 +79,7 @@ export function BotChatTimeline({
 }) {
   const colors = useThemeColors();
   const { list, timeline, scrollProps } = scroll;
-  const { items, notice, bot, now, cardsById, startersDisabled } = view;
+  const { items, notice, freshNotice, bot, now, cardsById, startersDisabled } = view;
   const {
     onSelectStarter,
     onOpenBotSettings,
@@ -96,7 +98,9 @@ export function BotChatTimeline({
       onNotice(
         res.reason === "expired"
           ? "This request has expired."
-          : "Already handled on another device.",
+          : res.reason === "invalid_answer"
+            ? (res.detail ?? "Could not submit decision. Please try again.")
+            : "Already handled on another device.",
       );
     } catch {
       onNotice(DECISION_NOT_SENT);
@@ -290,6 +294,7 @@ export function BotChatTimeline({
                   onReply={(text) => replyCard(card.id, text)}
                   {...(bot && { botName: bot.name })}
                   onOpenModelSettings={onOpenBotSettings}
+                  onOpenBotSettings={onOpenBotSettings}
                   {...(terminalRef && {
                     onOpenTerminal: () => onOpenTerminal(terminalRef, card.payload.title),
                   })}
@@ -338,6 +343,11 @@ export function BotChatTimeline({
             {notice}
           </Callout>
         </View>
+      )}
+      {freshNotice !== null && (
+        <Text testID="bot-chat-fresh-notice" className="px-4 pt-1.5 text-label text-fg-muted">
+          {freshNotice}
+        </Text>
       )}
       {!timeline.atLatest && (
         <View className="items-center">

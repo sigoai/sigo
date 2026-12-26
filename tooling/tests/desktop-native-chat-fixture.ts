@@ -33,8 +33,11 @@ def strip_ansi_and_ctrl(raw):
     return cleaned.strip()
 
 def draw_permission():
-    rows = [('\u276f ' if at == perm_at else '  ') + name for at, name in enumerate(['1. Yes', '2. No'])]
-    print('\x1b[2J\x1b[HDo you want to proceed?\n\n  cargo test\n\n' + '\n'.join(rows) + '\n\nEsc to cancel', flush=True)
+    # As Claude Code draws it: Chat shows a request only when the whole dialog is on the screen.
+    rule, dashes = '\u2500' * 24, '\u254c' * 24
+    rows = [(' \u276f ' if at == perm_at else '   ') + name for at, name in enumerate(['1. Yes', '2. No'])]
+    print('\x1b[2J\x1b[H' + rule + '\n Bash command\n Run the tests\n\n' + dashes + '\n cargo test\n' + dashes
+        + '\n\n Do you want to proceed?\n' + '\n'.join(rows) + '\n\n Esc to cancel', flush=True)
 
 report('idle')
 draw_prompt()

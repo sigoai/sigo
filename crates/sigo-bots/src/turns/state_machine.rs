@@ -1,13 +1,14 @@
 use super::{
     Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
-    CompactionMirrorRecord, ConnectorOutcome, DecisionCardView, MAX_TOOL_STEPS_PER_TURN,
-    McpToolExecutor, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
-    ProviderStreamEvent, RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn,
-    StoreError, ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError,
-    TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, canonical_json,
-    compaction_trigger_tokens, compute_cli_cursor_prefix_hash, compute_tool_args_hash,
-    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc, short_hex_12,
-    tool_effect_for_name, tools, wait_at_barrier,
+    CompactionMirrorRecord, ConnectorOutcome, DecisionCardView, FinishedCliSession,
+    MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
+    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, RETRY_OPERATION_PREFIX,
+    ResolvedBrainTarget, ResumedParkedTurn, StoreError, ToolCallFlow, ToolEffect,
+    ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError, TurnEngine,
+    TurnMcpToolExecutor, TurnRecord, UnixMs, Value, canonical_json, compaction_trigger_tokens,
+    compute_cli_cursor_prefix_hash, compute_tool_args_hash, estimate_tokens, invoke_brain_provider,
+    io, is_session_resume_failure, mpsc, short_hex_12, tool_effect_for_name, tools,
+    wait_at_barrier,
 };
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot, TurnStatus,
@@ -104,8 +105,13 @@ impl TurnEngine {
         let bid = bot.id.clone();
         let tid = turn_id.clone();
         let prompt = user_item.text.clone();
+        let original_turn_id = user_item.turn_id.clone();
         let inserted = tokio::task::spawn_blocking(move || {
-            ts.insert_retry_turn(&bid, &tid, &op_id, &prompt, false, now_ms)
+            // The retried message keeps its taint even after a clean context start.
+            let tainted = ts
+                .get_turn(&original_turn_id)?
+                .is_none_or(|original| original.tainted);
+            ts.insert_retry_turn(&bid, &tid, &op_id, &prompt, tainted, now_ms)
         })
         .await
         .ok()
@@ -728,9 +734,12 @@ impl TurnEngine {
                                     adapter, model_id, ..
                                 },
                                 Some(sid),
-                            ) if !sid.is_empty() => {
-                                Some((adapter.as_str(), model_id.as_str(), sid))
-                            }
+                            ) if !sid.is_empty() => Some(FinishedCliSession {
+                                adapter,
+                                model_id,
+                                cli_session_id: sid,
+                                compaction_epoch: epoch,
+                            }),
                             _ => None,
                         };
                         self.finish_done(

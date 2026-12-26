@@ -18,6 +18,7 @@ export function makeFixtureBotsSlice(
   if (botsMode === "signedOut") {
     return {
       signedIn: false,
+      problem: null,
       activeBots: [],
       pausedBots: [],
       hiddenBotIds: [],
@@ -201,6 +202,7 @@ export function makeFixtureBotsSlice(
 
   return {
     signedIn: true,
+    problem: null,
     activeBots,
     pausedBots: botsMode === "empty" ? [] : [pausedBot],
     hiddenBotIds: [],

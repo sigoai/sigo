@@ -235,6 +235,7 @@ export function ChatThread({
             ref={composer}
             chat={chat}
             agentName={agentName}
+            folder={folder}
             status={status}
             target={target}
             top={top}

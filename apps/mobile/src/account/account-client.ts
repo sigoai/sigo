@@ -13,15 +13,19 @@ import * as AppleAuthentication from "expo-apple-authentication";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 
-import { officialService } from "./service-choice.ts";
-import { sessionStoragePrefix } from "./service-storage.ts";
+import { isOfficial, officialService } from "./service-choice.ts";
+import {
+  issuerBoundStorage,
+  sessionStoragePrefix,
+  type SessionStorage,
+} from "./service-storage.ts";
 import { sessionBearer } from "./session-bearer.ts";
 
 // Mobile Account session (@better-auth/expo): sign-in starts in the app, the system browser handles third-party
 // authorization, and the Service returns the session Set-Cookie via the `sigo://` deep link; expoClient saves
 // the cookie in system secure storage. Other endpoints read the session token from it as a Bearer token.
 
-function createClient(service: URL, storage: Parameters<typeof storageAdapter>[0] = SecureStore) {
+function createClient(service: URL, storage: SessionStorage) {
   return createAuthClient({
     baseURL: new URL(ACCOUNT_AUTH_PATH, service).href,
     plugins: [
@@ -37,19 +41,27 @@ function createClient(service: URL, storage: Parameters<typeof storageAdapter>[0
   });
 }
 
-type Client = ReturnType<typeof createClient>;
-const clients = new Map<string, Client>();
+/** One Service's session: the client and the adapter share one storage object so their writes stay ordered. */
+function openSession(service: URL) {
+  const prefix = sessionStoragePrefix(service, officialService);
+  const storage = issuerBoundStorage(SecureStore, service, prefix);
+  return { client: createClient(service, storage), storage: storageAdapter(storage) };
+}
 
-function client(service: URL) {
-  let existing = clients.get(service.origin);
+const sessions = new Map<string, ReturnType<typeof openSession>>();
+
+function session(service: URL) {
+  let existing = sessions.get(service.origin);
   if (!existing) {
-    existing = createClient(service);
-    clients.set(service.origin, existing);
+    existing = openSession(service);
+    sessions.set(service.origin, existing);
   }
   return existing;
 }
 
-const accountStorage = storageAdapter(SecureStore);
+function client(service: URL) {
+  return session(service).client;
+}
 
 function sessionCookieKey(service: URL): string {
   return `${sessionStoragePrefix(service, officialService)}_cookie`;
@@ -57,7 +69,7 @@ function sessionCookieKey(service: URL): string {
 
 /** Recheck the active cookie inside a synchronous account switch. */
 export function readStoredBearer(service: URL): string | undefined {
-  return sessionBearer(getCookie(accountStorage.getItem(sessionCookieKey(service))));
+  return sessionBearer(getCookie(session(service).storage.getItem(sessionCookieKey(service))));
 }
 
 /** Locally stored session token, or undefined when signed out. */
@@ -68,8 +80,12 @@ export async function readBearer(service: URL): Promise<string | undefined> {
 /**
  * Opens the system browser to sign in; returns false if the user cancels or the provider declines.
  * After returning to `sigo://auth`, expoClient has already persisted the session.
+ *
+ * Official Service only: `sigo://auth?cookie=` does not say which Service issued the session, and the requested Service
+ * chooses the page the browser opens. Another Service could start the official sign-in there and receive that session.
  */
 export async function signIn(service: URL, provider: AccountProvider): Promise<boolean> {
+  if (!isOfficial(service)) throw new Error("Browser sign-in needs the official Service.");
   await client(service).signIn.social({ provider, callbackURL: "/auth" });
   return !!(await readBearer(service));
 }
@@ -130,6 +146,7 @@ export async function redeemAddDeviceLogin(service: URL, token: string) {
   if (error && error.status !== 401) throw new Error("Account Service unavailable.");
   const bearer = sessionBearer(await candidate.getCookie());
   const key = sessionCookieKey(service);
+  const accountStorage = session(service).storage;
   const cookie = storageAdapter(storage).getItem(key);
   if (!bearer || !cookie) return;
 

@@ -3,6 +3,8 @@
  *
  * Ownership: `SIGO-1105` (unified cross-computer Inbox section).
  */
+import type { FeatureProblemVm } from "./sidebar-bots.d.ts";
+
 export interface InboxAgentRequestSliceVm {
   readonly environmentId: string;
   readonly coreId: string;
@@ -126,6 +128,8 @@ export interface InboxHandoffSliceVm {
 
 export interface SidebarInboxSliceVm {
   readonly connected: boolean;
+  /** The last known entries stay in the list meanwhile. */
+  readonly problem: FeatureProblemVm | null;
   readonly inboxCollapsed: boolean;
   readonly needsYouCount: number;
   readonly hasFallback: boolean;

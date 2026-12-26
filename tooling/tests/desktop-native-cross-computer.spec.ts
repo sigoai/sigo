@@ -131,7 +131,6 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     const opened = await computers.openTerminal({
       environmentId: fixture.remoteEnvId,
       terminalId: fixture.betaAgent,
-      autoTake: false,
     });
     expect(opened.paneId.length).toBeGreaterThan(0);
 
@@ -207,7 +206,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     const localOpen = await computers.openTerminal({
       environmentId: selfEnvId,
       terminalId: fixture.alphaAgent,
-      autoTake: true,
+      takeControl: true,
     });
     expect(localOpen.environmentId).toBe(selfEnvId);
     const localBefore = await readProbe(localProbeSock);
@@ -217,7 +216,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     const remoteOpen = await computers.openTerminal({
       environmentId: fixture.remoteEnvId,
       terminalId: fixture.betaAgent,
-      autoTake: true,
+      takeControl: true,
       waitForFirstFrameMs: 10_000,
     });
     expect(remoteOpen.environmentId).toBe(fixture.remoteEnvId);
@@ -278,7 +277,6 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     const opened = await computers.openTerminal({
       environmentId: fixture.remoteEnvId,
       terminalId: fixture.betaAgent,
-      autoTake: false,
     });
     expect(opened.controlState).toBe("Observing");
     expect((await readProbe(remoteProbeSock)).keys).toBe(before.keys);
@@ -490,8 +488,21 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
         ?.status,
     ).toBe("refused");
 
-    // ...explicit Retry reconnects cleanly and brings "beta" back online.
+    // ...explicit Retry asks again. The revocation turned New-device approval on (SIGO-1265), so the owner approves it...
     await computers.retry(fixture.remoteEnvId);
+    await expect
+      .poll(
+        async () => {
+          const snap = await computers.snapshot();
+          return snap.computers.find((c) => c.environmentId === fixture!.remoteEnvId)?.status;
+        },
+        { timeout: 25_000 },
+      )
+      .toBe("pending_approval");
+    const approved = await runDevicesAsync(fixture.remoteEnv, "approve", id);
+    expect(approved.code, approved.output).toBe(0);
+
+    // ...and that brings "beta" back online.
     await expect
       .poll(
         async () => {
@@ -562,7 +573,6 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     const opened = await computers.openTerminal({
       environmentId: local!.environmentId,
       terminalId: fixture.alphaAgent,
-      autoTake: false,
     });
     await computers.sendKey(local!.environmentId, opened.paneId, "KeyB", "B");
     await expect
@@ -616,7 +626,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     const opened = await computers.openTerminal({
       environmentId: fixture.remoteEnvId,
       terminalId: fixture.betaAgent,
-      autoTake: true,
+      takeControl: true,
     });
 
     const image = multiChunkPng();

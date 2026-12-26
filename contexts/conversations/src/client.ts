@@ -15,6 +15,7 @@ export {
 export {
   ChatTerminal,
   type ChatAnswer,
+  type ChatCommandList,
   type ChatConnection,
   type ChatMessage,
   type ChatSent,

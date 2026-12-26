@@ -22,6 +22,7 @@ pub enum ViewerEvent {
 /// Configuration for `TerminalViewer::observe` / `TerminalViewer::open_active`.
 #[derive(Clone, Debug)]
 pub struct ViewerOptions {
+    /// The size an active viewer gives the PTY.
     pub initial_grid: Grid,
     pub history: Option<u64>,
     pub display: Option<Display>,
@@ -56,27 +57,29 @@ pub struct TerminalViewer {
 }
 
 impl TerminalViewer {
-    /// Open a passive observing stream. When core reports `!resize_notifications && !size_control`,
-    /// spawns a `terminal.get` size poller (exponential backoff from `poll_initial_interval` to
-    /// `poll_max_interval`, resetting on change) to emit synthetic `ViewerEvent::Resize` events.
+    /// Open a passive observing stream. It names no size and never controls it, whatever the core
+    /// supports, so it cannot move the PTY (ADR-0095); `options.initial_grid` is not used.
+    ///
+    /// When core reports `!resize_notifications && !size_control`, spawns a `terminal.get` size
+    /// poller (exponential backoff from `poll_initial_interval` to `poll_max_interval`, resetting
+    /// on change) to emit synthetic `ViewerEvent::Resize` events.
     pub async fn observe(
         session: &CoreSession,
         address: impl Into<String>,
         options: ViewerOptions,
     ) -> Result<Self, CoreError> {
         let address = address.into();
-        let size_control = session.supports_size_control();
         let params = TerminalAttachParams {
             caller: None,
-            cols: options.initial_grid.cols,
+            cols: 0,
             display: options.display,
             history: options.history,
             observe: Some(true),
             resize_notifications: Some(true),
-            resumed: if size_control { Some(true) } else { None },
-            rows: options.initial_grid.rows,
+            resumed: None,
+            rows: 0,
             terminal: address.clone(),
-            size_control: if size_control { Some(true) } else { None },
+            size_control: None,
         };
         let channel = session
             .attach_terminal(params, options.attach_timeout)

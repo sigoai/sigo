@@ -1,9 +1,8 @@
-import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
 import { publicLinkCommandSchema } from "@sigo/explainers/contract";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { isAllowedAccountSyncOrigin, readBearerToken } from "./account-sync-auth.ts";
+import { isAllowedAccountSyncOrigin } from "./account-sync-auth.ts";
 import { readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
@@ -33,7 +32,8 @@ export async function handlePublicLink(
     db,
     store,
     accountId,
-    authenticateAppSession,
+    interactive,
+    appSession,
   }: {
     id: string;
     origin: string | undefined;
@@ -41,14 +41,16 @@ export async function handlePublicLink(
     db: Database;
     store: DurableObjectStub<ExplainerStore>;
     accountId: string;
-    authenticateAppSession: () => Promise<string | undefined>;
+    /** False for a personal access token and for a JWT it minted. */
+    interactive: boolean;
+    /** True for an app session and for a JWT it minted; false for a CLI session in either form. */
+    appSession: boolean;
   },
 ): Promise<Response> {
   if (!origin || !z.uuid().safeParse(id).success) return fail(404, "NOT_FOUND");
   const requestOrigin = request.headers.get("Origin");
-  const bearer = readBearerToken(request);
   if (
-    (bearer !== undefined && isPersonalAccessTokenBearer(bearer)) ||
+    !interactive ||
     !requestOrigin ||
     requestOrigin === origin ||
     !isAllowedAccountSyncOrigin(webOrigin, requestOrigin)
@@ -77,7 +79,7 @@ export async function handlePublicLink(
     })
     .safeParse(raw);
   if (decline.success) {
-    if ((await authenticateAppSession()) !== accountId) return appSessionRequired();
+    if (!appSession) return appSessionRequired();
     const { requestId, version } = decline.data;
     const result = await store.declinePublicRequest({ id, requestId, version });
     if (!result.ok) return fail(409, result.code);
@@ -86,10 +88,7 @@ export async function handlePublicLink(
   const parsed = publicLinkCommandSchema.safeParse(raw);
   if (!parsed.success) return fail(400, "INVALID_REQUEST");
   const command = parsed.data;
-  if (
-    (command.action === "review" || command.action === "approve") &&
-    (await authenticateAppSession()) !== accountId
-  )
+  if ((command.action === "review" || command.action === "approve") && !appSession)
     return appSessionRequired();
   const author =
     command.action === "review" && command.author

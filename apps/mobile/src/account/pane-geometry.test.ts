@@ -1,17 +1,12 @@
-import type { LayoutNode } from "@sigo/layout/contract";
 import type { InboxEntry, TerminalDirectory } from "@sigo/terminals/contract";
 import { describe, expect, it } from "vitest";
 
-import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import {
   buildPaneStatusLookup,
   compactElapsed,
-  countLayoutPanes,
   describeLayoutPane,
-  nextSplitTarget,
   nodeWeight,
   paneFooterText,
-  tabUrgencyStatus,
 } from "./pane-geometry.ts";
 
 function inboxEntry(
@@ -39,44 +34,9 @@ function inboxEntry(
   };
 }
 
-const sampleTree: LayoutNode = {
-  id: "row-1",
-  type: "row",
-  children: [
-    { id: "p-1", type: "block", size: { weight: 1.4 }, content: { terminal: "t1" } },
-    {
-      id: "col-1",
-      type: "column",
-      size: { weight: 1 },
-      children: [
-        { id: "p-2", type: "block", content: { terminal: "t2" } },
-        { id: "p-3", type: "block", content: { terminal: "t3" } },
-      ],
-    },
-  ],
-};
-
 describe("pane-geometry", () => {
-  it("computes highest-urgency status across a split tree", () => {
-    const inboxes: ComputerInbox[] = [
-      {
-        computer: { id: "env-1", name: "MacBook Pro", online: true },
-        connected: true,
-        refused: undefined,
-        inbox: {
-          entries: [
-            inboxEntry("t2", "done"),
-            inboxEntry("t3", "active"),
-            inboxEntry("t1", "attention"),
-          ],
-          fallback: null,
-        },
-      },
-    ];
-    const lookup = buildPaneStatusLookup(inboxes);
-    expect(tabUrgencyStatus(sampleTree, "env-1", "core-1", lookup)).toBe("attention");
-    expect(countLayoutPanes(sampleTree)).toBe(3);
-    expect(nodeWeight(sampleTree.children![0]!)).toBe(1.4);
+  it("reads the weight of a split and falls back to 1", () => {
+    expect(nodeWeight({ id: "x", type: "block", size: { weight: 1.4 } })).toBe(1.4);
     expect(nodeWeight({ id: "x", type: "block" })).toBe(1);
   });
 
@@ -94,19 +54,6 @@ describe("pane-geometry", () => {
       "In progress · 6m",
     );
     expect(paneFooterText(undefined, false, now)).toBe("Exited");
-  });
-
-  it("picks right split for single pane and down split for existing row", () => {
-    expect(nextSplitTarget({ id: "solo", type: "block", content: { terminal: "t1" } })).toEqual({
-      paneId: "solo",
-      terminal: "t1",
-      direction: "right",
-    });
-    expect(nextSplitTarget(sampleTree)).toEqual({
-      paneId: "p-3",
-      terminal: "t3",
-      direction: "down",
-    });
   });
 
   it("projects each pane name independently and restores its terminal title when cleared", () => {

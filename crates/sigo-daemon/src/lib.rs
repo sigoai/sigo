@@ -30,6 +30,7 @@ mod rpc_server;
 mod runtime_bot_push;
 mod runtime_supervisor;
 mod session_prompts;
+mod snapshot_key_rotation;
 mod source_comparison_rpc;
 mod streams;
 #[cfg(test)]
@@ -46,6 +47,25 @@ mod relay_channel_tests;
 mod secret_redaction_tests;
 #[cfg(test)]
 mod structured_concurrency_tests;
+
+/// Schema plans of the databases that the Host daemon opens itself.
+pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
+    daemon::owned_stores().map(|store| store.plan).to_vec()
+}
+
+/// Every module that the Host daemon can report as degraded by itself. Clients have a name for each
+/// of them; `sigo`'s `module_names` test compares the lists.
+pub fn supervised_modules() -> Vec<&'static str> {
+    ["core", "relay", runtime_supervisor::RUNTIME_MODULE_NAME]
+        .into_iter()
+        .chain(daemon::owned_stores().map(|store| store.module))
+        .chain(
+            daemon::SUPERVISED_NON_CORE_STORES
+                .iter()
+                .map(|&(module, _)| module),
+        )
+        .collect()
+}
 
 pub use core_probe::CoreConfig;
 pub use daemon::{
@@ -65,8 +85,8 @@ mod tests {
     /// terminal records (ADR-0095). Raise both numbers together.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
-        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [2]);
-        assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 9);
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [3]);
+        assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 10);
     }
 
     use std::fs;

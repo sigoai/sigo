@@ -75,7 +75,7 @@ function sidebar(
         <SplitSidebar
           inboxes={INBOXES}
           inbox={createElement("ScrollView", { testID: "inbox-screen" })}
-          spaces={createElement("SpacesList")}
+          spacesNode={createElement("SpacesList")}
           spacesOpen={extra.spacesOpen ?? true}
           onSpacesOpen={vi.fn()}
           spacesBack={extra.spacesBack}

@@ -15,7 +15,9 @@ use sigo_service_client::cloud::{
     BotMigrationSnapshotUpload, BotPresenceSnapshotUpload, BotReadArchivePageUpload,
     BotReadSnapshotUpload,
 };
+use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::sync::MutexExt;
+use thiserror::Error;
 use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -23,9 +25,9 @@ use tokio_util::task::TaskTracker;
 use crate::bots_service::BotsServiceState;
 use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::snapshots::crypto::{
-    SnapshotCryptoError, SnapshotKeyMaterial, bot_archive_page_aad, bot_migration_snapshot_aad,
-    bot_presence_snapshot_aad, bot_read_snapshot_aad, encrypt_e2e_json,
-    load_or_create_snapshot_key, sha256_hex_str,
+    SnapshotCryptoError, SnapshotKeyMaterial, StoredSnapshotKey, bot_archive_page_aad,
+    bot_migration_snapshot_aad, bot_presence_snapshot_aad, bot_read_snapshot_aad, encrypt_e2e_json,
+    load_or_create_snapshot_key, sha256_hex_str, snapshot_read_token, write_snapshot_key,
 };
 use crate::snapshots::migration::build_migration_bundle;
 use crate::snapshots::migration_helpers::list_proofs_json_for_bot;
@@ -40,6 +42,23 @@ pub(crate) const ENV_SNAPSHOT_ARCHIVE_PAGE_SIZE: &str = "SIGO_BOT_SNAPSHOT_ARCHI
 pub(crate) const ENV_SNAPSHOT_DEBOUNCE_MS: &str = "SIGO_BOT_SNAPSHOT_DEBOUNCE_MS";
 
 const SNAPSHOT_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
+/// Wait before the snapshots of a new key are uploaded again after a failed attempt.
+const UNPUBLISHED_RETRY: Duration = Duration::from_secs(60);
+
+/// Narrow port over Access: tells when a device lost its trust, so a key it holds is replaced.
+pub trait RevocationEpochPort: Send + Sync + 'static {
+    /// Changes with every revocation, also one made while the Runtime was not running.
+    fn revocation_epoch(&self) -> Result<i64, DomainError>;
+}
+
+/// Why the current snapshot key could not be determined. Nothing is published then.
+#[derive(Debug, Error)]
+enum SnapshotKeyError {
+    #[error("read the revocation epoch: {0}")]
+    Epoch(DomainError),
+    #[error(transparent)]
+    Crypto(#[from] SnapshotCryptoError),
+}
 
 #[derive(Debug, Clone)]
 pub struct ArchiveChunk {
@@ -160,9 +179,28 @@ struct SequenceState {
     uploaded_archive_hashes: HashMap<String, String>,
 }
 
+/// What the Service accepted for one Bot. A busy Bot is left for the end of its turn.
+#[derive(Clone, Copy, Default)]
+struct BotPublished {
+    read: bool,
+    pages: bool,
+    migration: bool,
+}
+
+/// Outcome of uploading every Bot under one key.
+enum BotsPublished {
+    /// A device was revoked meanwhile; start again under the new key.
+    KeyReplaced,
+    Done {
+        count: u32,
+        complete: bool,
+    },
+}
+
 struct PublisherInner {
     state_dir: PathBuf,
-    key: SnapshotKeyMaterial,
+    key: Mutex<StoredSnapshotKey>,
+    revocations: Arc<dyn RevocationEpochPort>,
     config: SnapshotPublisherConfig,
     bots: Arc<BotsServiceState>,
     seqs: Mutex<SequenceState>,
@@ -181,12 +219,15 @@ impl BotSnapshotPublisher {
         state_dir: PathBuf,
         bots: Arc<BotsServiceState>,
         config: SnapshotPublisherConfig,
-    ) -> Result<Self, SnapshotCryptoError> {
-        let key = load_or_create_snapshot_key(&state_dir)?;
+        revocations: Arc<dyn RevocationEpochPort>,
+    ) -> Result<Self, DomainError> {
+        let key = load_or_create_snapshot_key(&state_dir, revocations.revocation_epoch()?)
+            .map_err(IntoDomainError::into_domain_error)?;
         Ok(Self {
             inner: Arc::new(PublisherInner {
                 state_dir,
-                key,
+                key: Mutex::new(key),
+                revocations,
                 config,
                 bots,
                 seqs: Mutex::new(SequenceState::default()),
@@ -196,8 +237,64 @@ impl BotSnapshotPublisher {
         })
     }
 
-    pub fn key(&self) -> &SnapshotKeyMaterial {
-        &self.inner.key
+    /// The key handed to Trusted devices. Only publishing replaces it.
+    pub fn key(&self) -> SnapshotKeyMaterial {
+        self.inner.key.lock_unpoisoned().material.clone()
+    }
+
+    /// Whether the Service may still hold snapshots under an earlier key.
+    fn is_unpublished(&self) -> bool {
+        !self.inner.key.lock_unpoisoned().published
+    }
+
+    /// Schedules a publish when a revocation made the key stale, or its snapshots are not all
+    /// uploaded yet.
+    pub fn schedule_publish_if_key_changed(&self) {
+        let epoch = self.inner.key.lock_unpoisoned().revocation_epoch;
+        let current = self.inner.revocations.revocation_epoch();
+        if self.is_unpublished() || current.is_ok_and(|current| current != epoch) {
+            self.schedule_publish();
+        }
+    }
+
+    /// Returns the key of the current revocation epoch, replacing the one a revoked device holds.
+    async fn current_key(&self) -> Result<SnapshotKeyMaterial, SnapshotKeyError> {
+        let publisher = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let inner = &publisher.inner;
+            let epoch = inner
+                .revocations
+                .revocation_epoch()
+                .map_err(SnapshotKeyError::Epoch)?;
+            let mut key = inner.key.lock_unpoisoned();
+            if key.revocation_epoch == epoch {
+                return Ok(key.material.clone());
+            }
+            *key = load_or_create_snapshot_key(&inner.state_dir, epoch)?;
+            let material = key.material.clone();
+            drop(key);
+            // Pages under the earlier key have to be uploaded again.
+            inner.seqs.lock_unpoisoned().uploaded_archive_hashes.clear();
+            // Connected devices fetch the key again when the Bot list changes.
+            inner.bots.core.emit_bots_updated();
+            Ok(material)
+        })
+        .await
+        .unwrap_or(Err(SnapshotKeyError::Crypto(
+            SnapshotCryptoError::Operation("Snapshot key task failed."),
+        )))
+    }
+
+    /// Records that the Service holds every snapshot under `key_id`.
+    fn mark_published(&self, key_id: &str) {
+        let mut key = self.inner.key.lock_unpoisoned();
+        if key.published || key.material.key_id != key_id {
+            return;
+        }
+        key.published = true;
+        if let Err(error) = write_snapshot_key(&self.inner.state_dir, &key) {
+            tracing::warn!(%error, "Could not record the published snapshot key");
+        }
     }
 
     pub fn schedule_publish(&self) {
@@ -233,11 +330,13 @@ impl BotSnapshotPublisher {
         let debounce = Duration::from_millis(self.inner.config.debounce_ms);
 
         tracker.spawn(async move {
+            publisher.schedule_publish_if_key_changed();
             loop {
                 let triggered = tokio::select! {
                     biased;
                     () = snapshot_publisher_token.cancelled() => false,
                     () = publisher.inner.schedule_notify.notified() => true,
+                    () = tokio::time::sleep(UNPUBLISHED_RETRY), if publisher.is_unpublished() => true,
                     evt = events_rx.recv() => match evt {
                         Ok(env) => matches!(
                             env.kind.as_str(),
@@ -278,57 +377,86 @@ impl BotSnapshotPublisher {
     /// for all Bots immediately.
     pub async fn publish_all_now(&self) -> PublishSnapshotsResponse {
         let _guard = self.inner.publish_lock.lock().await;
+        let unpublished = PublishSnapshotsResponse {
+            published: false,
+            has_presence_seq: false,
+            presence_seq: 0,
+            bots_published: 0,
+        };
+        // Also without an account link: the next one must not start with a key that was revoked.
+        if let Err(error) = self.current_key().await {
+            tracing::warn!(%error, "Bot snapshots were not published");
+            return unpublished;
+        }
         let state_dir = self.inner.state_dir.clone();
         let creds = tokio::task::spawn_blocking(move || read_linked_credentials(&state_dir))
             .await
             .ok()
             .flatten();
         let Some(creds) = creds else {
-            return PublishSnapshotsResponse {
-                published: false,
-                has_presence_seq: false,
-                presence_seq: 0,
-                bots_published: 0,
-            };
+            return unpublished;
         };
+        // A new key has to reach the Service before the Runtime goes idle.
+        let _lease = self
+            .is_unpublished()
+            .then(|| self.inner.bots.core.activity.acquire_lease());
         let Ok(client) =
             ServiceClient::with_timeout(creds.service_origin.clone(), SNAPSHOT_HTTP_TIMEOUT)
         else {
-            return PublishSnapshotsResponse {
-                published: false,
-                has_presence_seq: false,
-                presence_seq: 0,
-                bots_published: 0,
-            };
+            return unpublished;
         };
 
-        let presence_seq = self.publish_presence(&client, &creds).await;
-        let bots_list = self
-            .inner
-            .bots
-            .core
-            .bot_store
-            .list_bots()
-            .unwrap_or_default();
-        let mut bots_published = 0u32;
-        for bot in bots_list {
-            if self.publish_for_bot(&client, &creds, &bot.id).await {
-                bots_published += 1;
+        loop {
+            let Ok(key) = self.current_key().await else {
+                return unpublished;
+            };
+            // The presence upload also names who may read the other snapshots, so it goes first.
+            let Some(presence_seq) = self.publish_presence(&client, &creds, &key).await else {
+                return unpublished;
+            };
+            match self.publish_bots(&client, &creds, &key).await {
+                BotsPublished::KeyReplaced => {}
+                BotsPublished::Done { count, complete } => {
+                    if complete {
+                        self.mark_published(&key.key_id);
+                    }
+                    return PublishSnapshotsResponse {
+                        published: true,
+                        has_presence_seq: true,
+                        presence_seq,
+                        bots_published: count,
+                    };
+                }
             }
         }
+    }
 
-        PublishSnapshotsResponse {
-            published: presence_seq.is_some(),
-            has_presence_seq: presence_seq.is_some(),
-            presence_seq: presence_seq.unwrap_or(0),
-            bots_published,
+    async fn publish_bots(
+        &self,
+        client: &ServiceClient,
+        creds: &LinkedEnvironmentSigner,
+        key: &SnapshotKeyMaterial,
+    ) -> BotsPublished {
+        let bots = self.inner.bots.core.bot_store.list_bots();
+        let mut complete = bots.is_ok();
+        let mut count = 0u32;
+        for bot in bots.unwrap_or_default() {
+            // A revocation during this pass must not put newer content under the earlier key.
+            if !matches!(self.current_key().await, Ok(current) if current.key_id == key.key_id) {
+                return BotsPublished::KeyReplaced;
+            }
+            let published = self.publish_for_bot(client, creds, key, &bot.id).await;
+            count += u32::from(published.read);
+            complete &= published.read && published.pages && published.migration;
         }
+        BotsPublished::Done { count, complete }
     }
 
     async fn publish_presence(
         &self,
         client: &ServiceClient,
         creds: &LinkedEnvironmentSigner,
+        key: &SnapshotKeyMaterial,
     ) -> Option<i64> {
         let updated_at = self.inner.bots.core.now_ms();
         let seq = {
@@ -359,16 +487,14 @@ impl BotSnapshotPublisher {
             "bots": bots_json,
         });
         let aad = bot_presence_snapshot_aad(&env_id, seq);
-        let ciphertext = encrypt_e2e_json(
-            self.inner.key.key_base64_url.expose_secret(),
-            &aad,
-            &plaintext,
-        )
-        .ok()?;
+        let secret = key.key_base64_url.expose_secret();
+        let ciphertext = encrypt_e2e_json(secret, &aad, &plaintext).ok()?;
+        let read_token = snapshot_read_token(secret, &env_id).ok()?;
 
         let upload = BotPresenceSnapshotUpload {
             snapshot_seq: seq,
-            key_id: self.inner.key.key_id.clone(),
+            key_id: key.key_id.clone(),
+            read_token_hash: sha256_hex_str(read_token.expose_secret()),
             ciphertext,
             updated_at,
         };
@@ -383,19 +509,21 @@ impl BotSnapshotPublisher {
         &self,
         client: &ServiceClient,
         creds: &LinkedEnvironmentSigner,
+        key: &SnapshotKeyMaterial,
         bot_id: &str,
-    ) -> bool {
+    ) -> BotPublished {
+        let mut published = BotPublished::default();
         if self.inner.bots.turns.is_bot_busy(bot_id) {
-            return false;
+            return published;
         }
         let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id) else {
-            return false;
+            return published;
         };
         let Ok(items_proto) = self.inner.bots.core.bot_store.list_items(bot_id) else {
-            return false;
+            return published;
         };
         let Ok(docs_proto) = self.inner.bots.build_documents(&bot) else {
-            return false;
+            return published;
         };
         let tasks = self
             .inner
@@ -449,6 +577,7 @@ impl BotSnapshotPublisher {
             self.inner.config.archive_page_size,
         );
 
+        published.pages = true;
         let mut archive_pages = Vec::new();
         for chunk in split.archive_chunks {
             let cache_key = format!("{bot_id}:{}", chunk.page_id);
@@ -481,11 +610,10 @@ impl BotSnapshotPublisher {
                 "items": chunk.items,
             });
             let aad = bot_archive_page_aad(&env_id, bot_id, &chunk.page_id);
-            let Ok(page_ct) = encrypt_e2e_json(
-                self.inner.key.key_base64_url.expose_secret(),
-                &aad,
-                &archive_payload,
-            ) else {
+            let Ok(page_ct) =
+                encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &archive_payload)
+            else {
+                published.pages = false;
                 continue;
             };
             let page_hash = sha256_hex_str(&page_ct);
@@ -511,6 +639,8 @@ impl BotSnapshotPublisher {
                     item_count: chunk.items.len(),
                     content_hash: page_hash,
                 });
+            } else {
+                published.pages = false;
             }
         }
 
@@ -538,12 +668,10 @@ impl BotSnapshotPublisher {
             "proofs": proofs,
         });
         let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
-        let Ok(ciphertext) = encrypt_e2e_json(
-            self.inner.key.key_base64_url.expose_secret(),
-            &aad,
-            &snapshot_payload,
-        ) else {
-            return false;
+        let Ok(ciphertext) =
+            encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &snapshot_payload)
+        else {
+            return published;
         };
         let content_hash = sha256_hex_str(&ciphertext);
         let read_upload = BotReadSnapshotUpload {
@@ -552,7 +680,7 @@ impl BotSnapshotPublisher {
             ciphertext,
             updated_at,
         };
-        let read_ok = client
+        published.read = client
             .put_bot_read_snapshot(&creds.signer, &env_id, bot_id, &read_upload)
             .await
             .unwrap_or(false);
@@ -565,11 +693,9 @@ impl BotSnapshotPublisher {
                 .await
         {
             let mig_aad = bot_migration_snapshot_aad(&env_id, bot_id, next_seq);
-            if let Ok(mig_ct) = encrypt_e2e_json(
-                self.inner.key.key_base64_url.expose_secret(),
-                &mig_aad,
-                &mig_bundle,
-            ) {
+            if let Ok(mig_ct) =
+                encrypt_e2e_json(key.key_base64_url.expose_secret(), &mig_aad, &mig_bundle)
+            {
                 let mig_hash = sha256_hex_str(&mig_ct);
                 let mig_upload = BotMigrationSnapshotUpload {
                     snapshot_seq: next_seq,
@@ -577,13 +703,14 @@ impl BotSnapshotPublisher {
                     ciphertext: mig_ct,
                     updated_at,
                 };
-                let _ = client
+                published.migration = client
                     .put_bot_migration_snapshot(&creds.signer, &env_id, bot_id, &mig_upload)
-                    .await;
+                    .await
+                    .unwrap_or(false);
             }
         }
 
-        read_ok
+        published
     }
 }
 

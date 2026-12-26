@@ -237,6 +237,7 @@ mod tests {
             first_mount,
             UpstreamRecord::Mount {
                 mount_id: 1,
+                grid: TerminalGrid { cols: 80, rows: 24 },
                 mode: MountMode::Resume(None),
                 ..
             }
@@ -338,6 +339,7 @@ mod tests {
             resume_mount,
             UpstreamRecord::Mount {
                 mount_id: 1,
+                grid: TerminalGrid { cols: 80, rows: 24 },
                 mode: MountMode::Resume(Some(TerminalResumeCursor { ref id, offset })),
                 ..
             } if id == "daemon-a:t7" && offset == part1.len() as u64
@@ -459,6 +461,7 @@ mod tests {
                 TerminalStreamPriority::Interactive,
             )
             .unwrap();
+        pane.take_control();
         send_down(&down1, &DownstreamRecord::Mounted { mount_id: 1 });
         send_down(
             &down1,
@@ -486,11 +489,14 @@ mod tests {
                     ..
                 }
             )),
-            "the opened pane takes control at its measured grid: {first:?}"
+            "the focused pane takes control at its measured grid: {first:?}"
         );
-        assert_eq!(pane.view_model().control_state, "Controlled");
+        assert_eq!(
+            pane.view_model().control_state,
+            sigo_terminal_machine::ControlPhase::Controlled
+        );
         if hide_before_reconnect {
-            pane.set_upstream_visible(false);
+            pane.set_visible(false);
         }
 
         let (stream2, down2, mut up2) = fake_stream();
@@ -558,7 +564,7 @@ mod tests {
         );
         assert_eq!(
             session.pane("pane-0").unwrap().view_model().control_state,
-            "Controlled"
+            sigo_terminal_machine::ControlPhase::Controlled
         );
         session.shutdown().await;
     }
@@ -601,7 +607,10 @@ mod tests {
         );
         assert_eq!(drain_upstream(&mut up2).await, Vec::<UpstreamRecord>::new());
         let vm = session.pane("pane-0").unwrap().view_model();
-        assert_eq!(vm.control_state, "Observing");
+        assert_eq!(
+            vm.control_state,
+            sigo_terminal_machine::ControlPhase::Observing
+        );
         assert_eq!(vm.other_holder.as_deref(), Some("iPhone"));
         session.shutdown().await;
     }

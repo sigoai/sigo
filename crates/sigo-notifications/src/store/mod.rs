@@ -1,7 +1,6 @@
 //! Lazy SQLite store for `<state_dir>/notifications.sqlite` (registrations, deliveries,
 //! gateway registrations, gateway credentials, Live Activity keys, and daily done turns).
 //!
-//! 100% schema-compatible with `contexts/notifications/src/server.ts` and `InboxMarksStore`.
 //! Device revocation cleanup reacts to Access `DeviceRevoked` events (no cross-database SQL).
 //! Never creates `notifications.sqlite` until the first push registration write.
 
@@ -10,20 +9,20 @@ mod records;
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use sigo_store::{StoreError, rehearse_and_apply};
 use sigo_types::id::DeviceId;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
-use sigo_types::time::{Clock, UnixMs};
+use sigo_types::time::{Clock, SystemClock, UnixMs};
 
-use crate::config::{NOTIFICATIONS_DB_FILE, SQL_BUSY_TIMEOUT};
+use crate::config::{NOTIFICATIONS_DB_FILE, SQL_BUSY_TIMEOUT, schema_plan};
 use crate::crypto::{PushPlatform, request_key};
 use sigo_inbox::InboxRequest;
 
@@ -71,54 +70,46 @@ fn recipient_from_columns(
     })
 }
 
-fn ensure_schema(conn: &Connection, now_ms: u64) -> rusqlite::Result<()> {
+/// Brings the schema up to date through the migration ledger, or refuses a drifted one.
+///
+/// Releases before the ledger covered this file wrote no history. Their tables get the columns
+/// that those releases added in place, and the first migration then records them as the baseline.
+fn migrate(path: &Path, conn: &mut Connection, now_ms: u64) -> Result<(), StoreError> {
     conn.busy_timeout(SQL_BUSY_TIMEOUT)?;
-    conn.execute_batch(
-        "PRAGMA foreign_keys = ON;
-         CREATE TABLE IF NOT EXISTS registrations (
-           device TEXT PRIMARY KEY,
-           registration TEXT NOT NULL,
-           key TEXT NOT NULL,
-           token TEXT NOT NULL
-         );
-         CREATE TABLE IF NOT EXISTS deliveries (
-           id TEXT PRIMARY KEY,
-           device TEXT NOT NULL REFERENCES registrations(device) ON DELETE CASCADE,
-           request_key TEXT NOT NULL,
-           request TEXT NOT NULL,
-           state TEXT NOT NULL,
-           ticket TEXT,
-           receipt_due INTEGER,
-           sent_to TEXT NOT NULL,
-           sent_at INTEGER NOT NULL,
-           read_at INTEGER,
-           handled_at INTEGER,
-           UNIQUE (device, request_key)
-         );
-         CREATE TABLE IF NOT EXISTS gateway_registrations (
-           device TEXT PRIMARY KEY,
-           service TEXT NOT NULL,
-           token TEXT NOT NULL,
-           platform TEXT NOT NULL
-         );
-         CREATE TABLE IF NOT EXISTS live_activity_keys (
-           device TEXT PRIMARY KEY REFERENCES registrations(device) ON DELETE CASCADE,
-           installation TEXT NOT NULL,
-           key TEXT NOT NULL
-         );
-         CREATE TABLE IF NOT EXISTS done_turns (
-           day TEXT NOT NULL,
-           turn TEXT NOT NULL,
-           PRIMARY KEY (day, turn)
-         );
-         CREATE TABLE IF NOT EXISTS gateway_credentials (
-           credential TEXT PRIMARY KEY,
-           device TEXT NOT NULL,
-           gateway TEXT NOT NULL,
-           registration TEXT NOT NULL,
-           current INTEGER NOT NULL
-         );",
-    )?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    if has_table(conn, "registrations")? && !has_ledger(conn)? {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        add_columns_of_earlier_releases(&tx, now_ms)?;
+        tx.commit()?;
+    }
+    rehearse_and_apply(path, conn, schema_plan())?;
+    Ok(())
+}
+
+/// Migrates the copy of `notifications.sqlite` at `path` the way the first use of it does.
+pub fn rehearse_store(path: &Path) -> Result<(), StoreError> {
+    let now_ms = u64::try_from(SystemClock.now().0).unwrap_or(0);
+    migrate(path, &mut Connection::open(path)?, now_ms)
+}
+
+fn has_table(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",
+        params![table],
+        |row| row.get(0),
+    )
+}
+
+fn has_ledger(conn: &Connection) -> rusqlite::Result<bool> {
+    Ok(has_table(conn, "schema_migrations")?
+        && conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE namespace = ?1)",
+            params![schema_plan().namespace],
+            |row| row.get(0),
+        )?)
+}
+
+fn add_columns_of_earlier_releases(conn: &Connection, now_ms: u64) -> rusqlite::Result<()> {
     add_column_if_missing(
         conn,
         "registrations",
@@ -208,8 +199,8 @@ impl NotificationsStore {
             if !self.db_path.exists() {
                 return None;
             }
-            let conn = Connection::open(&self.db_path).ok()?;
-            ensure_schema(&conn, self.now_ms()).ok()?;
+            let mut conn = Connection::open(&self.db_path).ok()?;
+            migrate(&self.db_path, &mut conn, self.now_ms()).ok()?;
             *guard = Some(conn);
         }
         let conn = guard.as_ref()?;
@@ -222,9 +213,8 @@ impl NotificationsStore {
             #[cfg(unix)]
             let _ = fs::set_permissions(&self.state_dir, fs::Permissions::from_mode(0o700));
         }
-        let conn = Connection::open(&self.db_path)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
-        ensure_schema(&conn, self.now_ms())?;
+        let mut conn = Connection::open(&self.db_path)?;
+        migrate(&self.db_path, &mut conn, self.now_ms())?;
         Ok(conn)
     }
 

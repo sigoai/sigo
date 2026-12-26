@@ -6,7 +6,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useState, type ReactNode } from "react";
 import { StyleSheet, View, type ScrollViewProps } from "react-native";
 
-import type { OpenedSpaceTarget } from "../account/space-list.tsx";
+import type { OpenedSpaceTarget } from "../account/space-target.ts";
 import type { IndexedSpace } from "../account/spaces-home.tsx";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import type { PageHeaderSearch } from "../page-header/page-header.ts";

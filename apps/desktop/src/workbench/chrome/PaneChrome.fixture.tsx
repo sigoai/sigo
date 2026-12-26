@@ -180,6 +180,14 @@ mount(() => (
               }}
             />
             <Button
+              testID="btn-p1-vacant"
+              size="sm"
+              label="Nobody Controls"
+              onPress={() =>
+                sliceP1.set({ ...sliceP1(), controlState: "Observing", otherHolder: "" })
+              }
+            />
+            <Button
               testID="btn-p1-keyboard-status"
               size="sm"
               label="Advance Keyboard Status"
@@ -282,7 +290,7 @@ mount(() => (
               testID="btn-p1-replace-terminal"
               size="sm"
               label="Replace Terminal"
-              onPress={() => patchLivePane("p1", { terminalId: "t9" })}
+              onPress={() => patchLivePane("p1", { mountKey: 2 })}
             />
             <Button
               testID="btn-p1-solo"

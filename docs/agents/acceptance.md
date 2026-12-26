@@ -160,8 +160,9 @@ Per the root `package.json`:
   Omit `SIGO_TEST_HC` for fixture-only runs.
 
 - CI tiers and trunk release ([ADR-0041](../adr/0041-ci-tiers-and-trunk-promotion.md)):
-  - `tooling/check/ci-scope.mjs` plans the jobs. The required tier runs `static`, `types`, `rust`, `test`, `test-discovery`, `test-web`, `test-integration`, `sigo-bin`, `cli-binary`, and `mobile-bundle` on PRs and pushes to `main`; a docs-only diff runs only `static`. `sigo-bin` and `cli-binary` build on `ubuntu-24.04` and `macos-15-intel`; the full tier's `e2e-real-core` and `desktop` jobs add the Apple Silicon `macos-15` binary.
-  - Add the `ci:full` label to PRs that change the terminal protocol, Host daemon, Relay transport, Desktop, or design-system UI. The full tier adds `test-browser`, `gallery-linux`, fixture Web E2E (`e2e`, five shards), real-core E2E (`e2e-real-core`, seven shards on `macos-15`), and NSH Desktop E2E (`desktop`, `.github/workflows/desktop-e2e.yml`); it also runs nightly and on manual dispatch, and nightly adds `clean-build` and `design-conformance`. Shard counts live in `tooling/check/ci-shard-plan.mjs`. Run `pnpm check:full` locally when reproducing the full gate.
+  - `tooling/check/ci-scope.mjs` plans the jobs. The required tier runs `static`, `types`, `rust-lint`, `rust-test`, `test`, `test-discovery`, `test-web`, `test-integration`, `sigo-bin`, `cli-binary`, and `mobile-bundle` on PRs and pushes to `main`; a docs-only diff runs only `static`. `sigo-bin` builds on `ubuntu-24.04`; the full tier's `e2e-real-core` and `desktop` jobs add the Apple Silicon `macos-15` binary.
+  - Add the `ci:full` label to PRs that change the terminal protocol, Host daemon, Relay transport, Desktop, or design-system UI. The full tier adds `macos` (below), `test-browser`, `gallery-linux`, fixture Web E2E (`e2e`, five shards), real-core E2E (`e2e-real-core`, seven shards on `macos-15`), and NSH Desktop E2E (`desktop`, `.github/workflows/desktop-e2e.yml`); it also runs nightly and on manual dispatch, and nightly adds `clean-build` and `design-conformance`. Shard counts live in `tooling/check/ci-shard-plan.mjs`. Run `pnpm check:full` locally when reproducing the full gate.
+  - The required tier has no macOS checks. `.github/workflows/macos-checks.yml` runs clippy and nextest on the macOS-specific crates and verifies the macOS `sigo` binary and its launchd service. `macos.yml` runs it three times a day and reports failures in the `ci-macos` issue. A Desktop release needs a green `macos.yml` run for its exact commit; dispatch it on `main` when no scheduled run covers the commit.
   - Maintainers can push directly to `main` or squash-merge a PR with a Conventional Commit title. A code push to `main` releases to staging, then production, after `ci-ok` passes and while releases are enabled.
 
 Always report quality-gate results, real-core tests, and native device checks separately. Unit tests or protocol fixtures do not substitute for native UI, OS IME behavior, or real-core verification.
@@ -172,10 +173,10 @@ If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLO
 
 Name each property `prop_*` and each simulation `sim_*`; the deep CI step selects tests by that prefix. They must not start external processes, because they run in the default parallel `nextest` slots. Put a test that starts real processes in the `process-heavy` group of `.config/nextest.toml`.
 
-| Budget                                | Runs in                                                      | `Unit` cases | `Sim` cases | Interop iterations |
-| ------------------------------------- | ------------------------------------------------------------ | ------------ | ----------- | ------------------ |
-| `fast` (default)                      | Local checks, PRs, pushes to `main`                          | 64           | 32          | 24                 |
-| `deep` (`SIGO_PROPTEST_PROFILE=deep`) | Nightly, PRs labeled `ci:full`, manual dispatch (`rust` job) | 1024         | 256         | 128                |
+| Budget                                | Runs in                                                           | `Unit` cases | `Sim` cases | Interop iterations |
+| ------------------------------------- | ----------------------------------------------------------------- | ------------ | ----------- | ------------------ |
+| `fast` (default)                      | Local checks, PRs, pushes to `main`                               | 64           | 32          | 24                 |
+| `deep` (`SIGO_PROPTEST_PROFILE=deep`) | Nightly, PRs labeled `ci:full`, manual dispatch (`rust-test` job) | 1024         | 256         | 128                |
 
 Run the deep budget locally for one crate:
 

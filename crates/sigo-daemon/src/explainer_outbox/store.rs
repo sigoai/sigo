@@ -7,7 +7,7 @@ use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use uuid::Uuid;
 
 const MAX_OUTBOX_BYTES: i64 = 256 * 1024 * 1024;
-const PLAN: SchemaPlan = SchemaPlan {
+pub(crate) const SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "explainer-outbox",
     migrations: &[Migration {
         version: 1,
@@ -108,7 +108,7 @@ impl Outbox {
     pub(crate) fn open(state_dir: &Path) -> Result<Self, StoreError> {
         let store = SqliteStore::open(
             state_dir.join("explainer-outbox.sqlite"),
-            Some(&PLAN),
+            Some(&SCHEMA_PLAN),
             StoreConfig::default(),
         )?;
         store.write(|conn| {

@@ -71,7 +71,7 @@ export function PaneObservingBar(props: PaneObservingBarProps) {
         props.observing() ? (
           <PaneMessage
             testID={`terminal-pane-observing-${props.paneId}`}
-            title={`${props.otherHolder().trim() || "Another device"} is typing here`}
+            title={`${props.otherHolder().trim()} is typing here`}
             detail="The terminal keeps the size it has there until you continue here."
             buttons={
               <CapsuleButton

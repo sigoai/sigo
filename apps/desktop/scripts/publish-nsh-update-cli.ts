@@ -21,11 +21,12 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (command === "stage") {
     const version = argValue(rest, "--version");
     const archivePath = argValue(rest, "--archive");
+    const packagedArchiveSha256 = argValue(rest, "--archive-sha256");
     const outputDir = argValue(rest, "--out");
     const signingKey = process.env["SIGO_DESKTOP_UPDATE_SIGNING_KEY"]?.trim();
-    if (!version || !archivePath || !outputDir || !signingKey) {
+    if (!version || !archivePath || !packagedArchiveSha256 || !outputDir || !signingKey) {
       console.error(
-        "Usage: SIGO_DESKTOP_UPDATE_SIGNING_KEY=... node publish-nsh-update.ts stage --version <X.Y.Z> --archive <path> --out <dir>",
+        "Usage: SIGO_DESKTOP_UPDATE_SIGNING_KEY=... node publish-nsh-update.ts stage --version <X.Y.Z> --archive <path> --archive-sha256 <package job digest> --out <dir>",
       );
       return 2;
     }
@@ -34,6 +35,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     const staged = stageNshUpdateArtifacts({
       version,
       archivePath,
+      packagedArchiveSha256,
       outputDir,
       signingKeyPkcs8Base64: signingKey,
       ...(baseUrl ? { baseUrl } : {}),
@@ -46,6 +48,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (command === "publish") {
     const version = argValue(rest, "--version");
     const archivePath = argValue(rest, "--archive");
+    const packagedArchiveSha256 = argValue(rest, "--archive-sha256");
     const manifestPath = argValue(rest, "--manifest");
     const signaturePath = argValue(rest, "--signature");
     const publicKeyPin =
@@ -58,6 +61,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (
       !version ||
       !archivePath ||
+      !packagedArchiveSha256 ||
       !manifestPath ||
       !signaturePath ||
       !publicKeyPin ||
@@ -65,7 +69,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       !commit
     ) {
       console.error(
-        "Usage: node publish-nsh-update.ts publish --version <X.Y.Z> --archive <path> --manifest <path> --signature <path> --public-key <pin> --evidence <release-evidence.json> [--limits <release-limits.json>] --commit <40-char SHA> [--pause] [--dry-run]",
+        "Usage: node publish-nsh-update.ts publish --version <X.Y.Z> --archive <path> --archive-sha256 <package job digest> --manifest <path> --signature <path> --public-key <pin> --evidence <release-evidence.json> [--limits <release-limits.json>] --commit <40-char SHA> [--pause] [--dry-run]",
       );
       return 2;
     }
@@ -74,6 +78,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       transport,
       version,
       archivePath,
+      packagedArchiveSha256,
       manifestPath,
       signaturePath,
       publicKeyPin,

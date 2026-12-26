@@ -292,6 +292,7 @@ describe("unix socket carrier and local proto daemon client", () => {
             mountId: 1,
             clientInstance: randomBytes(16).toString("hex"),
             visible: true,
+            grid: { cols: 80, rows: 24 },
             reference: { environmentId: "local-test-env", coreId: "core-1", terminalId: "t7" },
           },
           { kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 },

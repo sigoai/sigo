@@ -94,6 +94,7 @@ fn bots_schema_plan_owns_its_bots_sqlite_tables() {
     assert!(names.contains(&"create_bot_durable_turn_tables"));
     assert!(names.contains(&"create_bot_tasks_runs_and_delegated_tables"));
     assert!(names.contains(&"create_bot_delivery_proofs_table"));
+    assert!(names.contains(&"latch_bot_context_taint"));
 }
 
 #[tokio::test]

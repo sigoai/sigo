@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-use crate::git_support::{GitRunOutcome, build_hardened_readonly_git_args, run_readonly_git_full};
+use crate::git_support::{GitRunOutcome, run_readonly_git_full};
 
 const GIT_TOPLEVEL_MAX_BYTES: usize = 64 * 1024;
 
@@ -56,11 +56,8 @@ pub async fn resolve_local_root_path(
         return Ok(None);
     }
 
-    let args = build_hardened_readonly_git_args(&["rev-parse", "--show-toplevel"])
-        .map_err(io::Error::other)?;
-    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match run_readonly_git_full(
-        &arg_refs,
+        &["rev-parse", "--show-toplevel"],
         &real_cwd,
         None,
         GIT_TOPLEVEL_MAX_BYTES,

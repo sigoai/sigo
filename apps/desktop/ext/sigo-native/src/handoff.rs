@@ -470,11 +470,11 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     use sigo_environment_client::{
-        BoxFuture, CoreHealth, CorePowerEvent, CreateTerminalSpec, DaemonDescriptorInfo,
-        DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClientError,
-        EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
-        LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, TerminalStreamPriority,
-        TransportTarget,
+        BoxFuture, CallError, ChannelError, CoreHealth, CorePowerEvent, CreateTerminalSpec,
+        DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+        EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
+        EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort,
+        TerminalStreamPriority, TransportTarget,
     };
     use sigo_types::time::SystemClock;
     use tokio::sync::mpsc;
@@ -511,9 +511,7 @@ pub(crate) mod tests {
     }
 
     fn unsupported<T>() -> Result<T, EnvironmentClientError> {
-        Err(EnvironmentClientError::Transport(String::from(
-            "not used by handoff",
-        )))
+        Err(CallError::unsupported("not used by handoff").into())
     }
 
     impl EnvironmentConnector for FakeDaemon {
@@ -521,8 +519,7 @@ pub(crate) mod tests {
             &'a self,
             _target: &'a TransportTarget,
             _timeout: Duration,
-        ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
-        {
+        ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, ChannelError>> {
             let connection: Box<dyn EnvironmentConnectionPort> = Box::new(self.clone());
             Box::pin(async move { Ok(connection) })
         }

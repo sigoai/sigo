@@ -170,7 +170,14 @@ export async function openPhoneMount(
   const { status, channel } = await openDeviceRecords(target, device, session);
   expect(status).toBe(200);
   const records = channel!;
-  records.send({ kind: "mount", mountId: 1, clientInstance, visible: true, reference });
+  records.send({
+    kind: "mount",
+    mountId: 1,
+    clientInstance,
+    visible: true,
+    reference,
+    grid: { cols: 80, rows: 24 },
+  });
   const state = {
     get control() {
       return records.records.findLast(

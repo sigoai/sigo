@@ -2,7 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 import { artifactTestFiles } from "./tooling/check/artifact-test-files.ts";
 
-// Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), terminals (terminal wire contract), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-engine (Ghostty parser wasm for the Web), terminal-vt (pure TS terminal flow/layout helpers), design-harness (design:check), dev (pnpm dev entry), tooling.
+// Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), terminals (terminal wire contract), agent-icons (agent lookup), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-engine (Ghostty parser wasm for the Web), terminal-vt (pure TS terminal flow/layout helpers), design-harness (design:check), dev (pnpm dev entry), tooling.
 export default defineConfig({
   test: {
     projects: [
@@ -29,6 +29,7 @@ export default defineConfig({
       "contexts/workspaces/vitest.config.ts",
       "contexts/tasks/vitest.config.ts",
       "contexts/documents/vitest.config.ts",
+      "packages/agent-icons/vitest.config.ts",
       "packages/brand/vitest.config.ts",
       "packages/code-view/vitest.config.ts",
       "packages/collab/vitest.config.ts",

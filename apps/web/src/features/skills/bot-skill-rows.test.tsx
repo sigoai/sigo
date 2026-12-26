@@ -43,28 +43,29 @@ function row(slug: string): HTMLElement {
 }
 
 describe("SkillList (DeskBotMaterials view=list)", () => {
-  test("groups skills by source under the Skills head with its count and Import", () => {
-    renderList();
+  test("lists what waits to be read first, then the skills by source", () => {
+    const { onImport } = renderList();
     const section = screen.getByRole("region", { name: "Skills" });
-    expect(within(section).getByRole("heading", { name: "Skills 5" })).toBeVisible();
-    expect(section.textContent).toContain("Commands Iris can run. Type / to use one.");
-    const captions = within(section)
-      .getAllByRole("heading", { level: 4 })
-      .map((heading) => heading.textContent);
-    expect(captions).toEqual(["Official", "Custom", "Untrusted", "Repository"]);
-    expect(within(section).getByRole("button", { name: "Import a skill" })).toHaveTextContent(
-      "Import",
+    const slugs = [...section.querySelectorAll('[data-slot="bot-skill-row"]')].map((element) =>
+      element.getAttribute("data-skill-slug"),
     );
+    expect(slugs).toEqual([
+      "team-lint",
+      "issue-to-pr",
+      "pr-acceptance",
+      "release-notes",
+      "repo-check",
+    ]);
+    within(section).getByRole("button", { name: "Add a skill" }).click();
+    expect(onImport).toHaveBeenCalledTimes(1);
   });
 
   test("the Switch sits beside the row link, never inside it, and toggles availability", async () => {
     const user = userEvent.setup();
     const { onToggle, onOpen } = renderList();
     const release = row("release-notes");
-    const link = within(release).getByRole("button", { name: /^\/release-notes / });
-    const toggle = within(release).getByRole("switch", {
-      name: "/release-notes available to Iris",
-    });
+    const link = within(release).getByRole("button");
+    const toggle = within(release).getByRole("switch", { name: /: Iris uses it$/ });
     expect(link.contains(toggle)).toBe(false);
     expect(link.querySelector("button, [role=switch], a, input")).toBeNull();
     expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -80,24 +81,20 @@ describe("SkillList (DeskBotMaterials view=list)", () => {
     expect(onOpen).toHaveBeenCalledWith("release-notes");
   });
 
-  test("an untrusted skill without your description shows Needs review instead of a Switch", () => {
+  test("an untrusted skill without your description says Review instead of a Switch", () => {
     renderList();
     const untrusted = row("team-lint");
     expect(within(untrusted).queryByRole("switch")).toBeNull();
-    expect(within(untrusted).getByText("Needs review")).toBeVisible();
-    expect(untrusted.textContent).toContain("Imported 2m ago");
+    expect(within(untrusted).getByText("Review")).toBeVisible();
+    expect(untrusted.textContent).toContain("Added 2m ago, not used yet");
   });
 
-  test("a disabled skill's name is muted, and Repository skills have no Switch", () => {
+  test("a skill can be off, and one from the repository has no Switch", () => {
     renderList();
-    expect(within(row("pr-acceptance")).getByText("/pr-acceptance")).toHaveClass("text-fg-muted");
-    expect(within(row("issue-to-pr")).getByText("/issue-to-pr")).toHaveClass("text-fg");
-    expect(
-      within(row("pr-acceptance")).getByRole("switch", {
-        name: "/pr-acceptance available to Iris",
-      }),
-    ).toHaveAttribute("aria-checked", "false");
+    expect(within(row("pr-acceptance")).getByRole("switch")).not.toBeChecked();
+    expect(within(row("issue-to-pr")).getByRole("switch")).toBeChecked();
     expect(within(row("repo-check")).queryByRole("switch")).toBeNull();
+    expect(within(row("repo-check")).getByText("From the repository")).toBeVisible();
   });
 
   test("the Switch of the skill being saved is disabled", () => {

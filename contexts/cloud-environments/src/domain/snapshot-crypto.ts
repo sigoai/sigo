@@ -66,6 +66,33 @@ export function botMigrationSnapshotAad(
   return `Sigo bot-migration-snapshot v1\0${environmentId}\0${botId}\0${snapshotSeq}`;
 }
 
+/**
+ * What a device presents to the Service to read snapshots of `environmentId`. Only a holder of the
+ * current key can derive it, and Trusted devices alone receive that key over the Secure channel, so
+ * it proves device trust without telling the Service the key. Matches `snapshot_read_token` in Rust.
+ */
+export async function snapshotReadToken(
+  keyBase64Url: string,
+  environmentId: string,
+): Promise<string> {
+  if (!SNAPSHOT_KEY_PATTERN.test(keyBase64Url)) {
+    throw new Error("Invalid 256-bit E2E key format.");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    decodeBase64Url(keyBase64Url),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const tag = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(`Sigo snapshot read v1\0${environmentId}`),
+  );
+  return encodeBase64Url(new Uint8Array(tag));
+}
+
 async function importAesKey(
   keyBase64Url: string,
   usage: "encrypt" | "decrypt",

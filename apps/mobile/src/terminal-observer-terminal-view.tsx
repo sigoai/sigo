@@ -32,7 +32,6 @@ export function TerminalObserverTerminalView({
     metrics: metricsRef,
     bounds: boundsRef,
     waiting: waitingRef,
-    setReady,
     measureGrid,
     fontGesture,
     previewFontSize,
@@ -144,7 +143,6 @@ export function TerminalObserverTerminalView({
                     metricsRef.current = nativeEvent;
                     waitingRef.current?.(nativeEvent);
                     measureGrid();
-                    setReady(true);
                   }}
                   onContentRows={({ nativeEvent }) => setContentRows(nativeEvent.rows)}
                   onTextSelection={({ nativeEvent }) => setScreenText(nativeEvent.text)}
@@ -241,7 +239,7 @@ export function TerminalObserverTerminalView({
             title="No terminal frame yet"
             message={
               status === "unavailable"
-                ? "This terminal link is no longer available and there is no previous frame to show. Return to Spaces to reopen it."
+                ? "This terminal link is no longer available and there is no previous frame to show. Return to Computers to reopen it."
                 : "Initial connection failed and there is no previous frame to show. Check the computer and network, then reconnect."
             }
           />

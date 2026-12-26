@@ -11,7 +11,7 @@ This document is the normative state-transition specification for the Rust Bot c
    - `parked_decision` turns persist entirely in SQLite and **do not** hold an active lease. The Runtime process may idle-exit cleanly while waiting hours or days for human approval, and `sigo-daemon` wakes it on demand when the user answers the Decision card or sends a new message.
    - `BotStore::has_pending_durable_work()` returns `true` for `status IN ('running', 'compacting')` and `false` for `parked_decision` or terminal turns.
 4. **Zero silent double-execution**: Side-effecting tool calls use a strict write-ahead journal (`bot_tool_idempotency`) committed to SQLite **before** invoking any external effect. Crash recovery never silently re-runs an interrupted `in_flight` side-effecting tool call.
-5. **Monotonic taint preservation**: Untrusted content taint is persisted in SQLite and never clears across Runtime crashes, restarts, parked Decision card approvals, or context compaction.
+5. **Taint belongs to the model context**: Untrusted content taint is persisted in SQLite and carries across turns, Runtime crashes, restarts, parked Decision card approvals, and context compaction. Only an explicit clean context start by the user ends it.
 
 ---
 
@@ -89,15 +89,15 @@ Partial unique index: `CREATE UNIQUE INDEX bot_decision_cards_pending_intent_idx
 
 Atomic compaction checkpoint per Bot. `bot_conversation_items` is **never** deleted or rewritten during compaction.
 
-| Column                  | Type                         | Constraints / Semantics                                                                 |
-| :---------------------- | :--------------------------- | :-------------------------------------------------------------------------------------- |
-| `bot_id`                | `TEXT PRIMARY KEY`           | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                 |
-| `compaction_epoch`      | `INTEGER NOT NULL`           | Strictly monotonic epoch starting at `1`.                                               |
-| `summary`               | `TEXT NOT NULL`              | Deterministic compaction summary including verified constraints and recap.              |
-| `constraints_json`      | `TEXT NOT NULL`              | JSON array of verbatim-verified `ConstraintLedgerEntry` rows.                           |
-| `compacted_through_seq` | `INTEGER NOT NULL`           | Highest `bot_conversation_items.seq` folded into `summary`.                             |
-| `tainted`               | `INTEGER NOT NULL DEFAULT 0` | Monotonic taint latch: `1` if any compacted turn or prior compaction epoch was tainted. |
-| `updated_at`            | `INTEGER NOT NULL`           | Epoch ms.                                                                               |
+| Column                  | Type                         | Constraints / Semantics                                                                    |
+| :---------------------- | :--------------------------- | :----------------------------------------------------------------------------------------- |
+| `bot_id`                | `TEXT PRIMARY KEY`           | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                    |
+| `compaction_epoch`      | `INTEGER NOT NULL`           | Strictly monotonic epoch starting at `1`.                                                  |
+| `summary`               | `TEXT NOT NULL`              | Deterministic compaction summary including verified constraints and recap.                 |
+| `constraints_json`      | `TEXT NOT NULL`              | JSON array of verbatim-verified `ConstraintLedgerEntry` rows.                              |
+| `compacted_through_seq` | `INTEGER NOT NULL`           | Highest `bot_conversation_items.seq` folded into `summary`.                                |
+| `tainted`               | `INTEGER NOT NULL DEFAULT 0` | Taint latch: `1` if the compacted context was tainted. Only `StartCleanContext` resets it. |
+| `updated_at`            | `INTEGER NOT NULL`           | Epoch ms.                                                                                  |
 
 ### 2.5 `bot_turn_messages` and `bot_cli_cursors`
 
@@ -138,6 +138,7 @@ Atomic compaction checkpoint per Bot. `bot_conversation_items` is **never** dele
 | `parked_decision`              | `DecisionExpired`         | `expires_at <= now`                                                                          | Single TX: update card `status='expired'`, recompute `needs_you_count`, mark `bot_tool_idempotency(status='committed', isError=true, expired)`, update `bot_turns(status='running')` to finish with expiry notice                                                                         | `running`         | Acquire     |
 | `running`                      | `CompactionRequired`      | Context budget exceeded or explicit compact                                                  | Update `bot_turns(status='compacting')`                                                                                                                                                                                                                                                   | `compacting`      | Kept        |
 | `compacting`                   | `CompactionCommit`        | Summary + verbatim constraints verified                                                      | Single TX: upsert `bot_compaction_mirror(epoch+1, summary, constraints, compacted_through_seq, tainted=prev\|turn_tainted)`, delete old `bot_cli_cursors`, update `bot_turns(status='running')`                                                                                           | `running`         | Kept        |
+| no active or parked turn       | `StartCleanContext`       | Every turn is terminal; otherwise `bot_turn_active`                                          | Single TX: upsert `bot_compaction_mirror(epoch+1, summary='', constraints=[], compacted_through_seq=last item, tainted=0)`, delete every `bot_cli_cursors` row                                                                                                                            | None              | None        |
 | `running`                      | `ModelCompleted`          | Reply text or final step finished                                                            | Single TX: append `activity_summary` (if activities/duration), append `assistant_message` (if non-empty), update `bot_turns(status='done', finished_at)`, update `bot_bots`, expire stale turn `Error` cards                                                                              | `done`            | Release     |
 | `running` \| `parked_decision` | `StopTurn`                | Turn matches `turn_id`                                                                       | Cancel subprocess/HTTP stream; if parked, supersede pending card; Single TX: append `activity_summary`, optional partial `assistant_message`, `system_notice(code='stopped')`, update `bot_turns(status='aborted', finished_at)`                                                          | `aborted`         | Release     |
 | `running` \| `compacting`      | `ModelOrProviderError`    | Non-benign error                                                                             | Single TX: update `bot_turns(status='failed', finished_at)`, open `Error` Decision card (unless `limit_reached`), recompute `needs_you_count`                                                                                                                                             | `failed`          | Release     |
@@ -188,14 +189,19 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
    </untrusted_content nonce="<32-hex>">
    ```
    Any case-insensitive `</untrusted_content` sequence in the payload is escaped to `&lt;/untrusted_content`, and any occurrence of the generated nonce is replaced with `[redacted-nonce]`.
-2. **Monotonic taint latch**:
+   A failed remote call is no exception: the connector returns the remote error text fenced and capped at 1,000 characters, next to a message in Sigo's own words.
+2. **Context taint**:
    - Creating a turn from untrusted input sets `bot_turns.tainted = 1`.
    - Steering an active turn with untrusted input latches `bot_turns.tainted = 1` in SQLite immediately.
-   - Receiving an untrusted tool output latches `bot_turns.tainted = 1` in SQLite before the next model step.
-   - If the Bot's latest `bot_compaction_mirror.tainted == 1`, the turn's effective taint context is also evaluated against `compaction_mirror.tainted` so taint from compacted untrusted context cannot silently escape via compaction.
+   - Receiving an untrusted tool output latches `bot_turns.tainted = 1` in SQLite before the next model step. A connector call that reached its remote service counts even when it failed.
+   - `BotDurableState::context_tainted` is the single definition of a tainted context: the checkpoint is tainted, or a tainted turn is still active or parked, or a tainted turn has a conversation item after `compacted_through_seq`. A resumed CLI session and a replayed history both hold that content, so a new, steered, or retried turn starts tainted when the context is.
+   - A CLI session cursor belongs to one `compaction_epoch`. A turn that finishes after a newer checkpoint does not save its cursor, so an old session never enters a clean context.
+   - `StartCleanBotContext` empties the context. The conversation items, `SOUL.md`, and `MEMORY.md` stay. It is refused while a turn is active or parked, because that turn still holds the old context.
+   - Migration 5 (`latch_bot_context_taint`) marks existing turns that called a connector, and checkpoints of Bots with a tainted turn, so upgraded conversations start gated.
 3. **Capability gate enforcement under taint**:
    - Rule 1 (`external_send`): Any tool with `effect_class = 'external_send'` ALWAYS parks behind a non-delegable `guardrail` Decision card unless this exact `(bot_id, tool_call_id)` was explicitly approved by a settled `guardrail` card.
    - Rule 2 (`tainted_own_write`): When `effective_tainted == true`, any tool with `effect_class = 'own_write'` (such as `bot_update_memory`) ALWAYS parks behind a non-delegable `guardrail` Decision card (`rule_id = 'tainted_write'`). It can NEVER silently mutate `MEMORY.md`, `SOUL.md`, or durable Bot configuration.
+   - Rule 3 (`model_command`): `bot_create_task` with a `command` ALWAYS parks, tainted or not, and the card shows the whole command.
    - Approving a single parked `guardrail` card authorizes ONLY that specific `tool_call_id`; `bot_turns.tainted` remains `1` (`true`) for all subsequent steps in the turn and after any restart or compaction.
 
 ---
@@ -205,7 +211,7 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 1. **Lossless history**: `bot_conversation_items` is append-only and never truncated or deleted by compaction.
 2. **Verbatim constraint verification**: Candidate constraints extracted from compacted messages (explicit `CONSTRAINT:`, `RULE:`, `GUARDRAIL:`, `MUST:`, `NEVER:` directives or model-proposed candidates) are accepted into `ConstraintLedger` **only** if `source_quote` appears verbatim in the compacted transcript text. Unverified candidates are discarded.
 3. **Atomic checkpoint commit**:
-   - The engine computes the new `summary`, merged verified `constraints`, `compacted_through_seq`, `next_epoch = prev_epoch + 1`, and `next_tainted = prev_tainted || compacted_turns_tainted`.
+   - The engine computes the new `summary`, merged verified `constraints`, `compacted_through_seq`, `next_epoch = prev_epoch + 1`, and `next_tainted = context_tainted`.
    - In a **single SQLite transaction**:
      1. `INSERT ... ON CONFLICT(bot_id) DO UPDATE` into `bot_compaction_mirror`.
      2. `DELETE FROM bot_cli_cursors WHERE bot_id = ? AND compaction_epoch < ?`.
@@ -220,15 +226,16 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 
 Whenever `sigo-runtime` boots and opens `bots.sqlite`, `reconcile_on_startup()` executes synchronously **before** accepting RPC traffic:
 
+1. Give each pending guardrail card without `fields` its whole text from `args_json` of its parked tool call, and increase its `version`, so an approval of the old text conflicts.
 1. Expire any `bot_decision_cards` where `status = 'pending' AND expires_at IS NOT NULL AND expires_at <= now_ms`.
    - For each expired card linked to a `parked_decision` turn, mark the linked `bot_tool_idempotency` row `committed` with an expiry error result and settle the turn `failed` (or resume error notice).
-2. Inspect all `bot_turns` where `status IN ('running', 'compacting')`:
+1. Inspect all `bot_turns` where `status IN ('running', 'compacting')`:
    - In a single SQLite transaction per turn:
      a. Transition every `bot_tool_idempotency` row for that `(bot_id, turn_id)` with `status = 'in_flight'` to `status = 'uncertain'`, collecting their `tool_name`s.
      b. Transition `bot_turns.status` to `'interrupted'` and set `finished_at = now_ms`.
      c. Open an `Error` Decision card (`cause = 'interrupted'`, `failureCode = 'interrupted'`, `retryItemId = user_message.id` for user turns). If `uncertain` tools were found, include the explicit warning naming those tools so the user knows an external action's outcome is unknown and was **not** retried automatically.
      d. Recompute `bot_bots.needs_you_count`.
-3. Inspect all `bot_turns` where `status = 'parked_decision'`:
+1. Inspect all `bot_turns` where `status = 'parked_decision'`:
    - Verify the linked `parked_card_id` is still `pending`.
    - **Do NOT interrupt** the turn; keep `bot_turns.status = 'parked_decision'`, `bot_turns.tainted` intact, `bot_tool_idempotency.status = 'parked'`, and `bot_decision_cards.status = 'pending'`.
    - Recompute `bot_bots.needs_you_count`.

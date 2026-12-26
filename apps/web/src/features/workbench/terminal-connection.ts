@@ -18,7 +18,7 @@ import {
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { StreamCloseReason } from "../environment/stream-channel-transports.ts";
 import type { TerminalFiles } from "../files/terminal-files.ts";
-import { EarlyInput } from "./early-input.ts";
+import { FirstMount, measures } from "./first-mount.ts";
 import { GridHold } from "./grid-hold.ts";
 import { holderName } from "./holder-name.ts";
 import { followImageDrop } from "./image-drop.ts";
@@ -69,8 +69,11 @@ export class TerminalConnection {
   #bindings: Bindings | undefined;
   #input: TerminalInput | undefined;
   #interaction: TerminalInteraction | undefined;
-  #opened = false;
-  readonly #early = new EarlyInput();
+  readonly #first = new FirstMount((machine, grid, typed) => {
+    // Observing, unless the person just created it: an open program keeps its size.
+    this.#send(machine.mount(...measures(grid), this.#visible(), this.#take));
+    this.#type(machine, typed);
+  });
   readonly #reconnect = new Reconnect((cause) =>
     this.#store.setState({ link: { kind: "reconnecting", cause } }),
   );
@@ -242,8 +245,9 @@ export class TerminalConnection {
     this.#command({ kind: "type", input: { kind: "paste", text } });
   }
 
-  #resized({ cols, rows, cellWidth, cellHeight }: TerminalGrid): void {
-    if (this.#machine) this.#send(this.#machine.resized(cols, rows, cellWidth, cellHeight));
+  #resized(grid: TerminalGrid): void {
+    if (!this.#first.sent) return this.#first.measured(grid);
+    if (this.#machine) this.#send(this.#machine.resized(...measures(grid)));
   }
 
   #command(command: TerminalWorkerCommand, transfer: Transferable[] = []): void {
@@ -320,11 +324,7 @@ export class TerminalConnection {
     switch (event.kind) {
       case "hello":
         if (!event.supported) return this.#stop("update-required");
-        // Observing, unless the person just created it: an open program keeps its size.
-        this.#send(this.#opened ? machine.remount() : machine.mount(this.#visible(), this.#take));
-        this.#opened = true;
-        this.#type(machine, this.#early.take());
-        return;
+        return this.#first.sent ? this.#send(machine.remount()) : this.#first.ready(machine);
       case "mounted":
         return this.#mounted(machine);
       case "control":
@@ -366,8 +366,8 @@ export class TerminalConnection {
     this.surface?.scrollToLatest();
     this.#interaction?.typed();
     this.#update({ inputCutOff: false, notSent: false });
-    if (this.#opened) this.#type(machine, bytes);
-    else this.#early.add(bytes);
+    if (this.#first.sent) this.#type(machine, bytes);
+    else this.#first.type(bytes);
   }
 
   #type(machine: TerminalMachine, bytes: Uint8Array): void {
@@ -438,7 +438,7 @@ export class TerminalConnection {
 
   #lost(reason: StreamCloseReason): void {
     // Text from before a failure must not reach the program by surprise later.
-    if (this.#early.take().byteLength > 0) this.#update({ notSent: true });
+    if (this.#first.streamLost()) this.#update({ notSent: true });
     if (reason === "update-required") return this.#stop("update-required");
     if (reason === "revoked") return this.#stop("refused");
     if (reason === "pending-approval") this.#reconnect.because("approval");

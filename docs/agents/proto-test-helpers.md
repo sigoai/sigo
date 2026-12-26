@@ -27,6 +27,8 @@ node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs \
   target/release/sigo --hc "$(command -v hc)"
 ```
 
+The sustained-output phase runs five rounds, each on a fresh daemon (`--sustained-rounds`, odd). The gate uses the median per-terminal cost, because a single round of one binary varies by more than 200 KiB, and the worst peak. The report lists every round.
+
 Playwright `@perf` spec:
 
 ```sh

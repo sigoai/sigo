@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:08d434cf85fd3c5a`
+- Source hash: `sha256:37d1f90296b61401`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -20,37 +20,44 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `state` | enum | guardrail / delivery / question / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
 | `panel` | enum | closed / tasks / materials / settings | "closed" |
 | `width` | enum | wide / narrow | "wide" |
+| `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, panel=closed / tasks, state=guardrail | desktop | partial | 1 |
-| platform=desktop, panel=materials, state=guardrail | desktop | partial | 1 |
-| platform=desktop, panel=closed, state=offline / outOfTime | desktop | implemented | 0 |
-| platform=desktop, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | desktop | implemented | 0 |
-| platform=desktop, panel=settings, state=guardrail / keyRejected | desktop | implemented | 0 |
-| platform=desktop, panel=closed, state=notLoaded / updateNeeded / deleted | desktop | implemented | 0 |
-| platform=web, panel=tasks, state=guardrail | web | implemented | 1 |
-| platform=web, panel=settings, state=keyRejected | web | implemented | 0 |
-| platform=web, panel=closed, state=notLoaded / updateNeeded / deleted | web | implemented | 0 |
+| platform=desktop, panel=closed / tasks / materials, state=guardrail, width=wide | desktop | partial | 0 |
+| platform=desktop, panel=tasks, state=guardrail, width=narrow | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=offline / outOfTime, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | desktop | partial | 0 |
+| platform=desktop, panel=settings, state=guardrail / keyRejected | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=notLoaded / updateNeeded / deleted | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=delivery / question / working / modelError / interrupted / loading / loadingLong, width=wide | desktop | not-started | 0 |
-| state=guardrail, panel=tasks, width=narrow, platform=desktop | desktop | not-started | 0 |
+| platform=web, panel=closed / tasks / materials, state=guardrail, width=wide | web | implemented | 0 |
+| platform=web, panel=tasks, state=guardrail, width=narrow | web | implemented | 0 |
+| platform=web, panel=closed, state=offline / outOfTime | web | implemented | 0 |
+| platform=web, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | web | implemented | 0 |
+| platform=web, panel=settings, state=guardrail / keyRejected | web | implemented | 0 |
+| platform=web, panel=closed, state=notLoaded / updateNeeded / deleted | web | implemented | 0 |
+| platform=desktop, fresh=confirm / deciding / outdated | desktop | implemented | 1 |
+| platform=desktop, fresh=starting / answering / offline / unconfirmed / done | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, state=guardrail, panel=closed | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-closed.dark.png` |
-| platform=desktop, state=guardrail, panel=closed | light | `DeskBotChat/platform-desktop__state-guardrail__panel-closed.light.png` |
-| platform=desktop, state=guardrail, panel=tasks | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks.dark.png` |
-| platform=desktop, state=guardrail, panel=tasks | light | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks.light.png` |
-| platform=desktop, state=guardrail, panel=materials | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-materials.dark.png` |
-| platform=desktop, state=guardrail, panel=materials | light | `DeskBotChat/platform-desktop__state-guardrail__panel-materials.light.png` |
-| platform=desktop, state=offline, panel=closed | dark | `DeskBotChat/platform-desktop__state-offline__panel-closed.dark.png` |
-| platform=desktop, state=offline, panel=closed | light | `DeskBotChat/platform-desktop__state-offline__panel-closed.light.png` |
-| platform=desktop, state=outOfTime, panel=closed | dark | `DeskBotChat/platform-desktop__state-outOfTime__panel-closed.dark.png` |
-| platform=desktop, state=outOfTime, panel=closed | light | `DeskBotChat/platform-desktop__state-outOfTime__panel-closed.light.png` |
+| platform=desktop, state=guardrail, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-closed__width-wide.dark.png` |
+| platform=desktop, state=guardrail, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-guardrail__panel-closed__width-wide.light.png` |
+| platform=desktop, state=guardrail, panel=tasks, width=wide | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-wide.dark.png` |
+| platform=desktop, state=guardrail, panel=tasks, width=wide | light | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-wide.light.png` |
+| platform=desktop, state=guardrail, panel=materials, width=wide | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide.dark.png` |
+| platform=desktop, state=guardrail, panel=materials, width=wide | light | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide.light.png` |
+| platform=desktop, state=guardrail, panel=tasks, width=narrow | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-narrow.dark.png` |
+| platform=desktop, state=guardrail, panel=tasks, width=narrow | light | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-narrow.light.png` |
+| platform=desktop, state=offline, panel=closed, fresh=none | dark | `DeskBotChat/platform-desktop__state-offline__panel-closed__fresh-none.dark.png` |
+| platform=desktop, state=offline, panel=closed, fresh=none | light | `DeskBotChat/platform-desktop__state-offline__panel-closed__fresh-none.light.png` |
+| platform=desktop, state=outOfTime, panel=closed, fresh=none | dark | `DeskBotChat/platform-desktop__state-outOfTime__panel-closed__fresh-none.dark.png` |
+| platform=desktop, state=outOfTime, panel=closed, fresh=none | light | `DeskBotChat/platform-desktop__state-outOfTime__panel-closed__fresh-none.light.png` |
 | platform=desktop, state=noModel, panel=closed | dark | `DeskBotChat/platform-desktop__state-noModel__panel-closed.dark.png` |
 | platform=desktop, state=noModel, panel=closed | light | `DeskBotChat/platform-desktop__state-noModel__panel-closed.light.png` |
 | platform=desktop, state=notInstalled, panel=closed | dark | `DeskBotChat/platform-desktop__state-notInstalled__panel-closed.dark.png` |
@@ -71,16 +78,6 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=updateNeeded, panel=closed | light | `DeskBotChat/platform-desktop__state-updateNeeded__panel-closed.light.png` |
 | platform=desktop, state=deleted, panel=closed | dark | `DeskBotChat/platform-desktop__state-deleted__panel-closed.dark.png` |
 | platform=desktop, state=deleted, panel=closed | light | `DeskBotChat/platform-desktop__state-deleted__panel-closed.light.png` |
-| platform=web, state=guardrail, panel=tasks | dark | `DeskBotChat/platform-web__state-guardrail__panel-tasks.dark.png` |
-| platform=web, state=guardrail, panel=tasks | light | `DeskBotChat/platform-web__state-guardrail__panel-tasks.light.png` |
-| platform=web, state=keyRejected, panel=settings | dark | `DeskBotChat/platform-web__state-keyRejected__panel-settings.dark.png` |
-| platform=web, state=keyRejected, panel=settings | light | `DeskBotChat/platform-web__state-keyRejected__panel-settings.light.png` |
-| platform=web, state=notLoaded, panel=closed | dark | `DeskBotChat/platform-web__state-notLoaded__panel-closed.dark.png` |
-| platform=web, state=notLoaded, panel=closed | light | `DeskBotChat/platform-web__state-notLoaded__panel-closed.light.png` |
-| platform=web, state=updateNeeded, panel=closed | dark | `DeskBotChat/platform-web__state-updateNeeded__panel-closed.dark.png` |
-| platform=web, state=updateNeeded, panel=closed | light | `DeskBotChat/platform-web__state-updateNeeded__panel-closed.light.png` |
-| platform=web, state=deleted, panel=closed | dark | `DeskBotChat/platform-web__state-deleted__panel-closed.dark.png` |
-| platform=web, state=deleted, panel=closed | light | `DeskBotChat/platform-web__state-deleted__panel-closed.light.png` |
 | platform=desktop, state=delivery, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-delivery__panel-closed__width-wide.dark.png` |
 | platform=desktop, state=delivery, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-delivery__panel-closed__width-wide.light.png` |
 | platform=desktop, state=question, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-question__panel-closed__width-wide.dark.png` |
@@ -95,8 +92,54 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=loading, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-loading__panel-closed__width-wide.light.png` |
 | platform=desktop, state=loadingLong, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-loadingLong__panel-closed__width-wide.dark.png` |
 | platform=desktop, state=loadingLong, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-loadingLong__panel-closed__width-wide.light.png` |
-| platform=desktop, state=guardrail, panel=tasks, width=narrow | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-narrow.dark.png` |
-| platform=desktop, state=guardrail, panel=tasks, width=narrow | light | `DeskBotChat/platform-desktop__state-guardrail__panel-tasks__width-narrow.light.png` |
+| platform=web, state=guardrail, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-guardrail__panel-closed__width-wide.dark.png` |
+| platform=web, state=guardrail, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-guardrail__panel-closed__width-wide.light.png` |
+| platform=web, state=guardrail, panel=tasks, width=wide | dark | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-wide.dark.png` |
+| platform=web, state=guardrail, panel=tasks, width=wide | light | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-wide.light.png` |
+| platform=web, state=guardrail, panel=materials, width=wide | dark | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide.dark.png` |
+| platform=web, state=guardrail, panel=materials, width=wide | light | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide.light.png` |
+| platform=web, state=guardrail, panel=tasks, width=narrow | dark | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-narrow.dark.png` |
+| platform=web, state=guardrail, panel=tasks, width=narrow | light | `DeskBotChat/platform-web__state-guardrail__panel-tasks__width-narrow.light.png` |
+| platform=web, state=offline, panel=closed | dark | `DeskBotChat/platform-web__state-offline__panel-closed.dark.png` |
+| platform=web, state=offline, panel=closed | light | `DeskBotChat/platform-web__state-offline__panel-closed.light.png` |
+| platform=web, state=outOfTime, panel=closed | dark | `DeskBotChat/platform-web__state-outOfTime__panel-closed.dark.png` |
+| platform=web, state=outOfTime, panel=closed | light | `DeskBotChat/platform-web__state-outOfTime__panel-closed.light.png` |
+| platform=web, state=noModel, panel=closed | dark | `DeskBotChat/platform-web__state-noModel__panel-closed.dark.png` |
+| platform=web, state=noModel, panel=closed | light | `DeskBotChat/platform-web__state-noModel__panel-closed.light.png` |
+| platform=web, state=notInstalled, panel=closed | dark | `DeskBotChat/platform-web__state-notInstalled__panel-closed.dark.png` |
+| platform=web, state=notInstalled, panel=closed | light | `DeskBotChat/platform-web__state-notInstalled__panel-closed.light.png` |
+| platform=web, state=signIn, panel=closed | dark | `DeskBotChat/platform-web__state-signIn__panel-closed.dark.png` |
+| platform=web, state=signIn, panel=closed | light | `DeskBotChat/platform-web__state-signIn__panel-closed.light.png` |
+| platform=web, state=limitReached, panel=closed | dark | `DeskBotChat/platform-web__state-limitReached__panel-closed.dark.png` |
+| platform=web, state=limitReached, panel=closed | light | `DeskBotChat/platform-web__state-limitReached__panel-closed.light.png` |
+| platform=web, state=keyRejected, panel=closed | dark | `DeskBotChat/platform-web__state-keyRejected__panel-closed.dark.png` |
+| platform=web, state=keyRejected, panel=closed | light | `DeskBotChat/platform-web__state-keyRejected__panel-closed.light.png` |
+| platform=web, state=guardrail, panel=settings | dark | `DeskBotChat/platform-web__state-guardrail__panel-settings.dark.png` |
+| platform=web, state=guardrail, panel=settings | light | `DeskBotChat/platform-web__state-guardrail__panel-settings.light.png` |
+| platform=web, state=keyRejected, panel=settings | dark | `DeskBotChat/platform-web__state-keyRejected__panel-settings.dark.png` |
+| platform=web, state=keyRejected, panel=settings | light | `DeskBotChat/platform-web__state-keyRejected__panel-settings.light.png` |
+| platform=web, state=notLoaded, panel=closed | dark | `DeskBotChat/platform-web__state-notLoaded__panel-closed.dark.png` |
+| platform=web, state=notLoaded, panel=closed | light | `DeskBotChat/platform-web__state-notLoaded__panel-closed.light.png` |
+| platform=web, state=updateNeeded, panel=closed | dark | `DeskBotChat/platform-web__state-updateNeeded__panel-closed.dark.png` |
+| platform=web, state=updateNeeded, panel=closed | light | `DeskBotChat/platform-web__state-updateNeeded__panel-closed.light.png` |
+| platform=web, state=deleted, panel=closed | dark | `DeskBotChat/platform-web__state-deleted__panel-closed.dark.png` |
+| platform=web, state=deleted, panel=closed | light | `DeskBotChat/platform-web__state-deleted__panel-closed.light.png` |
+| platform=desktop, fresh=confirm | dark | `DeskBotChat/platform-desktop__fresh-confirm.dark.png` |
+| platform=desktop, fresh=confirm | light | `DeskBotChat/platform-desktop__fresh-confirm.light.png` |
+| platform=desktop, fresh=deciding | dark | `DeskBotChat/platform-desktop__fresh-deciding.dark.png` |
+| platform=desktop, fresh=deciding | light | `DeskBotChat/platform-desktop__fresh-deciding.light.png` |
+| platform=desktop, fresh=outdated | dark | `DeskBotChat/platform-desktop__fresh-outdated.dark.png` |
+| platform=desktop, fresh=outdated | light | `DeskBotChat/platform-desktop__fresh-outdated.light.png` |
+| platform=desktop, fresh=starting | dark | `DeskBotChat/platform-desktop__fresh-starting.dark.png` |
+| platform=desktop, fresh=starting | light | `DeskBotChat/platform-desktop__fresh-starting.light.png` |
+| platform=desktop, fresh=answering | dark | `DeskBotChat/platform-desktop__fresh-answering.dark.png` |
+| platform=desktop, fresh=answering | light | `DeskBotChat/platform-desktop__fresh-answering.light.png` |
+| platform=desktop, fresh=offline | dark | `DeskBotChat/platform-desktop__fresh-offline.dark.png` |
+| platform=desktop, fresh=offline | light | `DeskBotChat/platform-desktop__fresh-offline.light.png` |
+| platform=desktop, fresh=unconfirmed | dark | `DeskBotChat/platform-desktop__fresh-unconfirmed.dark.png` |
+| platform=desktop, fresh=unconfirmed | light | `DeskBotChat/platform-desktop__fresh-unconfirmed.light.png` |
+| platform=desktop, fresh=done | dark | `DeskBotChat/platform-desktop__fresh-done.dark.png` |
+| platform=desktop, fresh=done | light | `DeskBotChat/platform-desktop__fresh-done.light.png` |
 
 ## Shared components
 
@@ -111,7 +154,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 
 ## Token
 
-`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-ground`, `--surface-pane`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -161,6 +204,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{veil}}`
 - if `{{home}}`
   - component **DeskBotMaterials**
+- if `{{ask}}`
+  - section role=“alertdialog” aria-label=“{{ask.title}}” aria-modal=“true”
+    - h2 “{{ask.title}}”
+    - p “{{ask.body}}”
+    - if `{{ask.notice}}`
+      - p role=“status” “{{ask.notice}}”
+    - button type=“button” “Cancel”
+    - button type=“button” “{{ask.action}}”
+- if `{{said}}`
+  - div role=“status” “{{said}}”
 
 ## Copy
 
@@ -169,6 +222,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “{{panelLabel}} ⌥⌘B”
 - “2m”
 - “Loading the conversation”
+- “Cancel”
 
 ### Script (default data and state-switched copy)
 
@@ -209,9 +263,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris was deleted”
 - “It was deleted on iPhone, together with this conversation. Its pull requests are still on GitHub.”
 - “Close”
+- “Iris is still answering. Wait until it is done, or stop it.”
+- “Iris is waiting for your decision. Approve or decline its request first.”
+- “The computer that runs Iris is not connected. Start fresh when it is back.”
+- “Update Sigo on the computer that runs Iris first, then try again.”
+- “The computer that runs Iris did not confirm it. Check the connection and try again.”
 - “Mac mini”
 - “Add an index to the orders table”
 - “Look at the coupon tests too”
 - “Add the index in the evening, not now”
 - “Hide Bot home”
 - “Show Bot home”
+- “Start fresh with Iris?”
+- “Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.”
+- “Starting…”
+- “Start fresh”
+- “Iris starts fresh with your next message.”

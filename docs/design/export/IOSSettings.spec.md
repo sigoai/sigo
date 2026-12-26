@@ -3,7 +3,7 @@
 # iOS · Settings (IOSSettings)
 
 - Source: [IOSSettings.dc.html](../IOSSettings.dc.html)
-- Source hash: `sha256:3dbcae322a9785b8`
+- Source hash: `sha256:b2da1eb596784417`
 - Page title: Phone · Settings
 - Group: iOS
 - Preview size: 390 × 844

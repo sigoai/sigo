@@ -2,23 +2,17 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 
-/**
- * Single-line field (decision 0142): the house `Input` at 30px on `fill-regular`, capsule-shaped,
- * with a 2px `line-focus` ring outside it on focus. Pass as `Input` `className` with `size="sm"`.
- */
+const FIELD_CLASS =
+  "rounded-row border-0 bg-fill-faint text-body text-fg ring-1 ring-line-well ring-inset focus-within:ring-2 focus-within:ring-line-focus";
+
+/** One line, 36px. Pass as `Input` `className`. */
 export function skillInputClass(invalid = false): string {
-  return cn(
-    "h-7.5 px-3 text-body focus-within:ring-2",
-    invalid ? "focus-within:ring-danger" : "focus-within:ring-line-focus",
-  );
+  return cn("h-9 px-3", FIELD_CLASS, invalid && "ring-danger");
 }
 
-/** Multi-line field (house `Textarea`, `radius-card`): sans 13/18, or mono 12/18 for SKILL.md bodies. */
-export function skillTextareaClass(mono = false): string {
-  return cn(
-    "min-h-12.5 resize-none px-3 focus-visible:ring-2 focus-visible:ring-line-focus aria-invalid:focus-visible:ring-danger",
-    mono ? "py-2.25 font-mono text-body-sm" : "py-1.5 text-body leading-4.5",
-  );
+/** More lines; it grows with its text. */
+export function skillTextareaClass(invalid = false): string {
+  return cn("min-h-9 resize-none px-3 py-2", FIELD_CLASS, invalid && "ring-danger");
 }
 
 /** Id of a field's helper or error line, for the control's `aria-describedby`. */
@@ -27,10 +21,9 @@ export function fieldMessageId(controlId: string): string {
 }
 
 /**
- * One field of a Bot home form (decision 0142): a visible label above (12/16, 500, `fg-muted`,
- * inset 4px), an optional quiet action on the label row, the control, then the helper (12/16
- * `fg-subtle`) or, when present, the error in `danger` in its place. Without `htmlFor` the label is
- * plain text over a read-only value.
+ * One field of a page over Materials (DeskBotMaterials `view=skill|import`): its name above, an
+ * optional quiet action beside the name, the control, then a note, or what is wrong in its place.
+ * Without `htmlFor` it names a value that is only read.
  */
 export function SkillFormField({
   label,
@@ -49,7 +42,7 @@ export function SkillFormField({
   readonly error?: ReactNode;
   readonly children: ReactNode;
 }) {
-  const labelClass = "px-1 text-label font-medium text-fg-muted";
+  const labelClass = "text-label font-medium text-fg-muted";
   const labelContent = (
     <>
       {label}
@@ -80,10 +73,7 @@ export function SkillFormField({
         <p
           id={htmlFor === undefined ? undefined : fieldMessageId(htmlFor)}
           role={error === undefined ? undefined : "alert"}
-          className={cn(
-            "m-0 px-1 text-label",
-            error === undefined ? "text-fg-subtle" : "text-danger",
-          )}
+          className={cn("m-0 text-label", error === undefined ? "text-fg-subtle" : "text-danger")}
         >
           {message}
         </p>

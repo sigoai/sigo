@@ -6,7 +6,7 @@ status: accepted (trunk promotion and release gating in force; job lists superse
 
 > Status 2026-12-20: decisions 1, 2, and 6 remain in force. The job lists in decisions 3 to 5 and the Unit Test Cache section describe the Electron and WASM renderer era. [ADR-0047](./0047-dependency-driven-ci.md) replaced the fixed job list and [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) replaced Electron. The current tiers are documented in [Quality Gates](../agents/acceptance.md#quality-gates) and planned by `tooling/check/ci-scope.mjs`. Differences from the text below:
 >
-> - The required tier also runs `test-discovery`, `sigo-bin`, and `cli-binary`; `sigo-bin` and `cli-binary` run on both `ubuntu-24.04` and `macos-15-intel` so required runs stay off the constrained Apple Silicon hosted pool; the required tier is not Ubuntu only.
+> - The required tier also runs `test-discovery`, `sigo-bin`, and `cli-binary`. It is Ubuntu only again since 2026-12-26 (see [Amendment](#amendment-2026-12-26-macos-checks-leave-the-required-tier)).
 > - The full tier runs five fixture Web E2E shards and seven `macos-15` real-core shards (`tooling/check/ci-shard-plan.mjs`). There is no `renderer-gpu` job and no xvfb Desktop E2E; Desktop E2E is `.github/workflows/desktop-e2e.yml` on Apple Silicon macOS.
 > - Desktop packaging (`.github/workflows/desktop-nsh-package.yml`) does not run Desktop E2E; it verifies the packaged bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`.
 > - The renderer and GPU suites, `SIGO_RENDERER_NO_GPU`, and `SIGO_TERMINAL_VT_PREBUILT` are gone with the WASM terminal renderer.
@@ -27,6 +27,17 @@ Moving the macOS jobs and Desktop E2E out of the required tier reduced release t
 4. **The full tier adds browser, Gallery, and E2E suites and bypasses Turbo task caches.** Nightly runs, manual dispatches, and PRs labeled `ci:full` add `test-browser` (real Chromium/WebKit terminal suites), `gallery-linux` (Linux Gallery screenshot and axe checks in the official Playwright image), three fixture Web E2E shards, Desktop E2E, `renderer-gpu`, and the macOS real-core shards to the required jobs. All planned jobs feed `ci-ok`. The plan requests Turbo `--force` for full checks to catch regressions hidden by incomplete task inputs. When a PR or push diff is unavailable, the planner selects the required tier with normal cache behavior. Agents add `ci:full` when a PR changes the terminal protocol, Companion, Relay transport, renderer, or design-system UI. A nightly failure opens or updates a single `ci-nightly` issue, and the next green nightly closes it. Nightly results are independent of release eligibility.
 5. **Desktop gates its own release.** Desktop packages are built only from `desktop-v*` tags. The packaging workflow runs Desktop E2E first and builds only when it passes.
 6. **No canary for now.** Production deploys at 100% after the staging smoke check. Gradual rollout waits until production has error monitoring and enough traffic to judge a step.
+
+## Amendment 2026-12-26: macOS checks leave the required tier
+
+A push to `main` took about 30 minutes to reach production. In [run 51806403633](https://github.com/sigoai/sigo/actions/runs/51806403633), the macOS Rust jobs waited 5 and 15 minutes for a hosted Intel runner and ended 10 minutes after the last Linux job. The release build then took another 5 minutes after `ci-ok`. A push to `main` deploys only the Web app and the Workers, so those macOS checks delayed releases that contain no macOS code.
+
+1. **macOS checks run on a schedule (P1).** `macos-checks.yml` holds the macOS Rust checks and the macOS `sigo` binary and launchd service check. `macos.yml` runs it three times a day, and the full tier (nightly, `ci:full`, manual dispatch) runs it too. A failed scheduled run opens or updates one `ci-macos` issue. It has its own label because a red nightly E2E suite would hide it in `ci-nightly`.
+2. **Desktop releases require them (P4).** The Desktop release preflight, which also runs in the tagged workflow, requires a green `macos.yml` run for the exact commit in addition to `ci-ok`.
+3. **The release build runs beside the checks (P1).** `ci.yml` starts `build-official-service.yml` with the other jobs. The build holds no credentials, and `release.yml` still authorizes and deploys only after `ci-ok`. Authorization accepts only an artifact of the current run attempt, so `release.yml` builds again when failed jobs are rerun.
+4. **Rust checks run in parallel (P1).** The `rust` job ran five clippy passes, the tests, and the documentation build in sequence for 11 minutes with a 99.85 percent sccache hit rate, so more caching could not shorten it. It is now `rust-test` and two `rust-lint` runners. All Rust jobs cache the Zig build of `libghostty-vt`, which sccache does not cover. The Linux jobs stay in the required tier although Desktop is macOS only: they are the complete Rust gate for the platform-independent crates, the Web terminal engine, and the Secure channel and Worker contracts.
+
+The cost is that a macOS-only regression can stay on `main` for some hours. `pnpm check` on a Mac runs the same Rust checks before that, and no Desktop release can contain an unchecked commit.
 
 ## Considered Options
 

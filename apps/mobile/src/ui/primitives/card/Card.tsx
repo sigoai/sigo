@@ -26,10 +26,14 @@ export type CardPadding = keyof typeof CARD_PADDING;
 
 const IOS_INSET_GROUPED_RADIUS = iosMetrics["grouped-radius"];
 
-/** Radius preset: named `RAD` preset, or `grouped` (settings group card, resolved per platform). */
-export type CardRadius = keyof typeof RAD | "grouped";
+/** A list of work: Spaces, agents (rule T5). */
+const LIST_RADIUS = { ios: 26, android: 24 } as const;
+
+/** Radius preset: named `RAD` preset, or one resolved per platform: `grouped` (settings group card), `list` (rows of work). */
+export type CardRadius = keyof typeof RAD | "grouped" | "list";
 
 function cardRadius(radius: CardRadius): number {
+  if (radius === "list") return LIST_RADIUS[Platform.OS === "ios" ? "ios" : "android"];
   if (radius !== "grouped") return RAD[radius];
   return Platform.OS === "ios" ? IOS_INSET_GROUPED_RADIUS : RAD.card;
 }

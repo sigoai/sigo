@@ -7,6 +7,13 @@ export interface WebTabVm {
   readonly route: string;
   readonly title: string;
   readonly active: boolean;
+  /** What the page last reported. The page owns the panel. */
+  readonly rightPanel: WebRightPanel;
+}
+
+/** What a Web page has at its right edge, for the one command that shows and hides it. */
+export interface WebRightPanel {
+  readonly kind: "none" | "botHomeClosed" | "botHomeOpen";
 }
 
 export interface WebHostFailure {
@@ -28,6 +35,8 @@ export interface WebSurfaceSnapshot {
   readonly activeTitle: string;
   readonly mountedTabs: number;
   readonly openTabs: readonly WebTabVm[];
+  /** The panel of the page in front; `none` when no page is. */
+  readonly rightPanel: WebRightPanel;
   readonly peekTabId: string;
   readonly peekRoute: string;
   readonly peekTitle: string;
@@ -59,6 +68,8 @@ export interface SigoWebSurfaceModule {
   retryLoad(): void;
   /** Zooms the Web content a page or Peek shows. */
   zoomPage(action: DesktopPageZoom): void;
+  /** Shows or hides the right panel of the page in front. Does nothing when it has none. */
+  toggleRightPanel(): void;
   openTab(tabId: string, route: string, title: string): Promise<WebSurfaceSnapshot>;
   selectTab(tabId: string): Promise<WebSurfaceSnapshot>;
   closeTab(tabId: string): Promise<WebSurfaceSnapshot>;

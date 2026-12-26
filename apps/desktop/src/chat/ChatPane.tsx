@@ -164,6 +164,7 @@ export function ChatPane(props: ChatPaneProps) {
       <ChatComposer
         chat={chat}
         computer={() => props.computer() || "the computer"}
+        place={() => `${props.terminal().terminalId} ${props.folder()}`}
         inFront={inFront}
         takesKeys={takesKeys}
         step={step}

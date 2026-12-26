@@ -85,10 +85,16 @@ fn sigkill_pid(pid: u32) {
     let _ = signal_process(pid, Signal::Kill);
 }
 
-async fn wait_for_runtime_exit(parent_pid: u32, dead_pid: u32) {
+/// Waits until the Host daemon has collected the exit of its Runtime. A killed process loses its command line first,
+/// while its socket is still open, so [`runtime_child_pids`] cannot tell that it is gone.
+async fn wait_for_runtime_exit(dead_pid: u32) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
-        if !runtime_child_pids(parent_pid).contains(&dead_pid) {
+        let listed = Command::new("ps")
+            .args(["-o", "pid=", "-p", &dead_pid.to_string()])
+            .output()
+            .expect("ps should run");
+        if listed.stdout.trim_ascii().is_empty() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -415,7 +421,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
 
         // Inject REAL SIGKILL right BEFORE tool execution!
         sigkill_pid(rt_pid);
-        wait_for_runtime_exit(daemon.pid, rt_pid).await;
+        wait_for_runtime_exit(rt_pid).await;
         client.close();
 
         // Wait past retry backoff and wake Runtime -> startup reconciliation marks tool `uncertain`
@@ -553,7 +559,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
 
         // Inject REAL SIGKILL right BEFORE committing tool result!
         sigkill_pid(rt_pid);
-        wait_for_runtime_exit(daemon.pid, rt_pid).await;
+        wait_for_runtime_exit(rt_pid).await;
         client.close();
 
         tokio::time::sleep(Duration::from_millis(120)).await;
@@ -693,7 +699,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let rt_pids = runtime_child_pids(daemon.pid);
     assert_eq!(rt_pids.len(), 1);
     sigkill_pid(rt_pids[0]);
-    wait_for_runtime_exit(daemon.pid, rt_pids[0]).await;
+    wait_for_runtime_exit(rt_pids[0]).await;
 
     tokio::time::sleep(Duration::from_millis(120)).await;
 
@@ -895,7 +901,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 
     // Inject REAL SIGKILL right in the middle of compaction!
     sigkill_pid(rt_pid);
-    wait_for_runtime_exit(daemon.pid, rt_pid).await;
+    wait_for_runtime_exit(rt_pid).await;
     let interrupted_res = compact_call.await.unwrap();
     assert!(
         interrupted_res.is_err(),
@@ -939,7 +945,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let rt_pids = runtime_child_pids(daemon.pid);
     assert_eq!(rt_pids.len(), 1);
     sigkill_pid(rt_pids[0]);
-    wait_for_runtime_exit(daemon.pid, rt_pids[0]).await;
+    wait_for_runtime_exit(rt_pids[0]).await;
     tokio::time::sleep(Duration::from_millis(120)).await;
 
     let client3 = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
@@ -1138,7 +1144,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let (turn_status, tool_status) = if let Some(stage) = kill_at {
         let runtime = wait_for_barrier_ready(&barrier_dir, stage).await;
         sigkill_pid(runtime);
-        wait_for_runtime_exit(daemon.pid, runtime).await;
+        wait_for_runtime_exit(runtime).await;
         release_barrier(&barrier_dir, stage);
         tokio::time::sleep(Duration::from_millis(120)).await;
         let recovered = poll_bot(&state_dir, &bot_id, |resp| {

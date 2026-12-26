@@ -90,33 +90,27 @@ impl InboxController {
         }
     }
 
-    /// Reads the local Access queue for the sidebar without retaining another copy.
+    /// Reads the local Access queue for the sidebar without retaining another copy. It reads on the
+    /// open connection to this Computer: the sidebar asks again and again, and must never dial.
     pub async fn read_device_approvals(&self) -> Result<Vec<InboxDeviceApproval>, ShellError> {
-        let state_dir = self.inner.workbench.state_dir();
-        let host = PairingHost::connect(&state_dir)
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        let timeout = Duration::from_secs(3);
-        let environment = host
-            .client
-            .local_computer_identity(timeout)
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        let devices = host
-            .client
-            .list_owner_devices(timeout)
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        if self.inner.workbench.state_dir() != state_dir {
+        let Some(env) = self.inner.workbench.local_environment() else {
+            return Ok(Vec::new());
+        };
+        let connection = env.snapshot();
+        if !connection.connected {
             return Ok(Vec::new());
         }
+        let devices = env
+            .list_devices()
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
         Ok(devices
             .approvals
             .into_iter()
             .map(|approval| InboxDeviceApproval {
-                environment_id: environment.id.clone(),
+                environment_id: connection.environment_id.clone(),
                 device_id: approval.device_id,
-                name: approval.name,
+                name: approval.name.unwrap_or_default(),
                 code: approval.code,
                 expires_at_ms: approval.expires_at_ms,
             })

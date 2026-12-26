@@ -32,7 +32,7 @@ export function QuickReply({
   onClose,
   onOpenTerminal,
   onMark,
-  onShowInSpaces,
+  onShowInComputers,
   inline = false,
 }: {
   service: URL;
@@ -44,7 +44,7 @@ export function QuickReply({
   onClose: () => void;
   onOpenTerminal: () => void;
   onMark: (action: InboxMarkAction) => void;
-  onShowInSpaces: () => void;
+  onShowInComputers: () => void;
   /** Render inline in the iPad right pane instead of using a Modal. */
   inline?: boolean;
 }) {
@@ -68,7 +68,7 @@ export function QuickReply({
   function choose(action: QuickReplyMenuAction) {
     if (action !== "space" && !connected()) return;
     onClose();
-    if (action === "space") onShowInSpaces();
+    if (action === "space") onShowInComputers();
     else onMark(action);
   }
 

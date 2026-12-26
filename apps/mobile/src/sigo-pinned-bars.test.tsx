@@ -156,9 +156,8 @@ vi.mock("./app-signals.ts", () => ({
   },
 }));
 
-vi.mock("./inbox/inbox-screen.tsx", () => ({
-  useNow: () => 1_000,
-}));
+vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
+vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 
 vi.mock("./inbox/quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
@@ -633,11 +632,10 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
   it("pins the Bot chat bar over the detail column without a back button", () => {
     const { renderer } = splitShell();
     act(() =>
-      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)(
-        { environmentId: "env-1", botId: "bot-7" },
-        "MacBook",
-        true,
-      ),
+      (accountHome(renderer).props.onOpenBot as (...args: unknown[]) => void)({
+        environmentId: "env-1",
+        botId: "bot-7",
+      }),
     );
     expect(detailItem(renderer, "bot").props.headerConfig).toMatchObject({
       hidden: false,

@@ -4,9 +4,10 @@
 //! re-read by its live root whenever the file may have changed.
 
 use sigo_environment_client::{
-    FilesFileKindInfo, FilesReadDiffResult, FilesReadFileResult, FilesReadPurpose, FilesRootInfo,
-    FilesRootKindInfo, FilesTarget, FilesTerminalResolveModeInfo, FilesTerminalSource,
-    FilesTerminalTarget, ResolveTerminalPathInfo,
+    CallError, ChannelError, ErrorKind, FilesFileKindInfo, FilesReadDiffResult,
+    FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesTarget,
+    FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
+    ResolveTerminalPathInfo,
 };
 
 use super::live::LiveRootId;
@@ -181,8 +182,11 @@ impl FilesProjection {
         let mut guard = self.lock_state();
         let mut slice = build_loading_file_slice("rail", path, guard.is_local);
         let Some((target, root)) = guard.target.clone().zip(guard.opened_root()) else {
-            let failed =
-                build_failed_file_slice("rail", path, &EnvironmentClientError::NotConnected);
+            let failed = build_failed_file_slice(
+                "rail",
+                path,
+                &EnvironmentClientError::Channel(ChannelError::NotConnected),
+            );
             self.replace_peek(&mut guard, None, failed, None);
             return;
         };
@@ -542,10 +546,11 @@ impl FilesProjection {
                         relative_path,
                         ..
                     } => Ok((root, relative_path)),
-                    _ => Err(EnvironmentClientError::Domain {
-                        code: codes::NOT_FOUND.to_owned(),
-                        message: String::new(),
-                    }),
+                    _ => Err(EnvironmentClientError::Call(CallError::domain(
+                        ErrorKind::NotFound,
+                        codes::NOT_FOUND.to_owned(),
+                        String::new(),
+                    ))),
                 }
             }
             FileRequest::Chat { target, path, .. } | FileRequest::Absolute { target, path } => {

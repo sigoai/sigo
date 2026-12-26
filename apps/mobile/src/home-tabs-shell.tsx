@@ -3,9 +3,8 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ComponentProps, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
-import type { OpenedSpaceTarget } from "./account/space-list.tsx";
+import type { OpenedSpaceTarget } from "./account/space-target.ts";
 import type { IndexedSpace } from "./account/spaces-home.tsx";
-import { SpacesPage } from "./account/spaces-page.tsx";
 import type { BackAction } from "./page-header/page-header.ts";
 import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { SplitSidebar } from "./split/split-sidebar.tsx";
@@ -49,7 +48,7 @@ export interface HomeTabsShellProps {
   readonly onTab: (tab: HomeTabKey) => void;
   readonly inbox: ReactNode;
   readonly botsTab: ReactNode;
-  readonly spaces: ReactNode;
+  readonly spacesNode: ReactNode;
   readonly spacesTabNode: ReactNode;
   readonly indexedSpaces: readonly IndexedSpace[] | undefined;
   readonly spacesOpen: boolean;
@@ -102,7 +101,7 @@ export function HomeTabsShell(props: HomeTabsShellProps) {
             inboxes={props.inboxes}
             indexedSpaces={props.indexedSpaces}
             inbox={props.inbox}
-            spaces={props.spaces}
+            spacesNode={props.spacesNode}
             spacesOpen={props.spacesOpen}
             onSpacesOpen={props.onSpacesOpen}
             spacesBack={props.spacesBack}
@@ -113,41 +112,6 @@ export function HomeTabsShell(props: HomeTabsShellProps) {
         )}
       </View>
     </>
-  );
-}
-
-/** Phone Spaces tab: the Spaces page with its settings entry and in-tab back action. */
-export function HomeSpacesTab({
-  inboxes,
-  indexedSpaces,
-  onSettings,
-  openSpace,
-  openTerminal,
-  onOpenComputer,
-  spacesBack,
-  spaces,
-}: {
-  readonly inboxes: ComponentProps<typeof SpacesPage>["inboxes"];
-  readonly indexedSpaces: ComponentProps<typeof SpacesPage>["indexedSpaces"];
-  readonly onSettings: () => void;
-  readonly openSpace: ComponentProps<typeof SpacesPage>["onOpenSpace"];
-  readonly openTerminal: ComponentProps<typeof SpacesPage>["onOpenTerminal"];
-  readonly onOpenComputer: ComponentProps<typeof SpacesPage>["onOpenComputer"];
-  readonly spacesBack: ComponentProps<typeof SpacesPage>["back"];
-  readonly spaces: ReactNode;
-}) {
-  return (
-    <SpacesPage
-      inboxes={inboxes}
-      indexedSpaces={indexedSpaces}
-      onSettings={onSettings}
-      onOpenSpace={openSpace}
-      onOpenTerminal={openTerminal}
-      onOpenComputer={onOpenComputer}
-      back={spacesBack}
-    >
-      {spaces}
-    </SpacesPage>
   );
 }
 

@@ -79,9 +79,7 @@ pub(crate) fn decide_compaction_commit(
         instructions,
     );
     let next_epoch = prev_mirror.map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1));
-    let prev_tainted = prev_mirror.is_some_and(|mirror| mirror.tainted);
-    let any_tainted = state.turns.iter().any(|turn| turn.tainted);
-    let tainted = prev_tainted || any_tainted;
+    let tainted = state.context_tainted();
     let record = CompactionMirrorState {
         bot_id: state.bot_id.clone(),
         compaction_epoch: next_epoch,
@@ -103,6 +101,32 @@ pub(crate) fn decide_compaction_commit(
         active_turn: active_update,
         delete_cursors_before_epoch: next_epoch,
         now,
+    }])
+}
+
+/// Empties the model context. Refused while a turn is active or parked, because that turn still
+/// holds the old context and would carry it past the new checkpoint.
+pub(crate) fn decide_start_clean_context(
+    state: &BotDurableState,
+    now: i64,
+) -> Result<Vec<TurnEffect>, TurnError> {
+    if let Some(turn) = state.turns.iter().find(|turn| !turn.status.is_terminal()) {
+        return Err(TurnError::TurnNotSettled {
+            turn_id: turn.id.clone(),
+        });
+    }
+    let prev_mirror = state.compaction_mirror.as_ref();
+    Ok(vec![TurnEffect::StartCleanContext {
+        record: CompactionMirrorState {
+            bot_id: state.bot_id.clone(),
+            compaction_epoch: prev_mirror
+                .map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1)),
+            summary: String::new(),
+            constraints: Vec::new(),
+            compacted_through_seq: next_item_seq(state).saturating_sub(1),
+            tainted: false,
+            updated_at: now,
+        },
     }])
 }
 

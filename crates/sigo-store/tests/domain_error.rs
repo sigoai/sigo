@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use rusqlite::ffi;
-use sigo_store::StoreError;
+use sigo_store::{LedgerMismatch, MigrationDrift, StoreError};
 use sigo_types::error::{DomainError, ErrorKind};
 
 fn sqlite_failure(code: i32) -> StoreError {
@@ -56,6 +56,19 @@ fn store_errors_project_to_domain_errors() {
             },
             ErrorKind::Internal,
             "store_migration_failed",
+        ),
+        (
+            StoreError::from(Box::new(MigrationDrift {
+                namespace: "tasks".to_owned(),
+                path: PathBuf::from("/state/store.sqlite"),
+                version: 2,
+                mismatch: LedgerMismatch::Checksum {
+                    expected: "aa".to_owned(),
+                    actual: "bb".to_owned(),
+                },
+            })),
+            ErrorKind::FailedPrecondition,
+            "store_migration_drift",
         ),
         (
             StoreError::WriterClosed,

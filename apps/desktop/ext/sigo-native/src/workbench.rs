@@ -15,15 +15,18 @@ use tokio_util::sync::CancellationToken;
 #[cfg(feature = "automation")]
 use serde_json::{Value, json};
 use sigo_environment_client::{
-    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientError, EnvironmentClientOptions, FilesTarget, HelloInfo, LayoutEditOutcome,
-    SocketEndpoint, TerminalStreamPriority, default_local_state_dir, resolve_local_socket_endpoint,
+    ChannelError, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+    EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, FilesTarget, HelloInfo,
+    LayoutEditOutcome, SocketEndpoint, TerminalStreamPriority, TransportTarget,
+    default_local_state_dir, resolve_local_socket_endpoint,
 };
 use sigo_terminal_client::{
     GridSize, HistoryBoundary, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget,
-    TakePolicy, TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 
+#[cfg(target_os = "macos")]
+use crate::appkit::pane::viewport::PaneViewport;
 use crate::bundled_runtime::BundledRuntime;
 use crate::numeric::saturating_u16;
 use crate::runtime::ShellRuntime;
@@ -61,6 +64,9 @@ pub struct PaneRenderMetrics {
     pub render_thread_spawn_count: AtomicU64,
     /// `None` until the first frame.
     cursor_line: watch::Sender<Option<CursorLine>>,
+    /// `None` until the render thread measured the surface.
+    #[cfg(target_os = "macos")]
+    viewport: Mutex<Option<PaneViewport>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -78,6 +84,20 @@ impl PaneRenderMetrics {
             *current = Some(line);
             changed
         });
+    }
+
+    pub(crate) fn record_viewport(&self, viewport: PaneViewport) {
+        *self
+            .viewport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(viewport);
+    }
+
+    pub(crate) fn viewport(&self) -> Option<PaneViewport> {
+        *self
+            .viewport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Records one render thread that exited.
@@ -114,11 +134,11 @@ struct MountPaneArgs {
     pane_id: String,
     requested_terminal: Option<String>,
     layout_core_id: Option<String>,
-    /// Measured grid, or `None` until the pane's render thread measures its viewport.
+    /// Measured grid, or `None` until the pane's render thread measures its viewport. The pane
+    /// mounts with the first one, and mounting is passive (ADR-0095).
     grid: Option<GridSize>,
     visible: bool,
     focused: bool,
-    auto_take: bool,
 }
 
 pub(crate) struct ActiveCatalog {
@@ -196,7 +216,9 @@ struct WorkbenchInner {
     pane_order: RwLock<Vec<String>>,
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
     bundled_runtime: BundledRuntime,
-    local_connect: tokio::sync::Mutex<()>,
+    /// Serializes connects to this computer. It holds a client whose workbench did not open: the next
+    /// try goes on with its channel, because a failed call ends no connection generation (ADR-0095).
+    local_connect: tokio::sync::Mutex<Option<EnvironmentClient>>,
     /// Whether the service store lets the workbench use the local Host daemon.
     local_online: AtomicBool,
     connect_cancel: Mutex<CancellationToken>,
@@ -250,7 +272,7 @@ impl WorkbenchManager {
                 pane_order: RwLock::new(Vec::new()),
                 render_metrics: RwLock::new(BTreeMap::new()),
                 bundled_runtime,
-                local_connect: tokio::sync::Mutex::new(()),
+                local_connect: tokio::sync::Mutex::new(None),
                 local_online: AtomicBool::new(false),
                 connect_cancel: Mutex::new(CancellationToken::new()),
                 environment_tx,
@@ -430,12 +452,12 @@ impl WorkbenchManager {
                 self.inner.streams_suspended.store(false, Ordering::Release);
                 return Ok(());
             }
-            let Some(env) = self.active_environment() else {
+            if self.active_environment().is_none() {
                 return Ok(());
-            };
+            }
             if let Some(session) = self.terminal_session() {
                 session
-                    .reconnect_on(&env)
+                    .recover()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 self.acquire_terminal_stream_lease();
@@ -463,7 +485,6 @@ impl WorkbenchManager {
                         grid: None,
                         visible: true,
                         focused: true,
-                        auto_take: true,
                     })
                     .await;
             }
@@ -666,7 +687,7 @@ impl WorkbenchManager {
     pub fn files_target(&self) -> Result<FilesTarget, EnvironmentClientError> {
         let handle = self
             .connected_core()
-            .ok_or(EnvironmentClientError::NotConnected)?;
+            .ok_or(EnvironmentClientError::Channel(ChannelError::NotConnected))?;
         FilesTarget::parse(&handle.environment_id, &handle.core_id)
     }
 
@@ -875,44 +896,50 @@ impl WorkbenchManager {
         pane_id.to_owned()
     }
 
-    /// Seamlessly reconnects the active [`TerminalSession`] onto the reconnected
-    /// [`EnvironmentClient`] without dropping any mounted [`TerminalPane`] or its VT history.
-    pub async fn reconnect_terminal_session(&self) -> Result<(), ShellError> {
-        if !self.inner.window_demand.is_open() || self.front_is_elsewhere() {
+    /// Returns when the terminal streams of this Computer work, with every mounted pane and its
+    /// history. The session follows its connection by itself (ADR-0093); this only waits for it,
+    /// and resumes streams that a closed window had suspended.
+    pub async fn recover_terminal_session(&self) -> Result<(), ShellError> {
+        let Some(session) = self.resume_own_session().await? else {
             return Ok(());
+        };
+        session
+            .recover()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
+    /// Mounts every pane of this Computer again on new streams: its core came back on the same
+    /// connection, or the user asked for a retry.
+    pub async fn remount_terminal_session(&self) -> Result<(), ShellError> {
+        let Some(session) = self.resume_own_session().await? else {
+            return Ok(());
+        };
+        session
+            .remount()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
+    /// Resumes the suspended streams of this Computer's session. Returns the session when a window
+    /// shows it and nothing had to resume: a resume mounts every pane on new streams.
+    async fn resume_own_session(&self) -> Result<Option<TerminalSession>, ShellError> {
+        if !self.inner.window_demand.is_open() || self.front_is_elsewhere() {
+            return Ok(None);
         }
         if self.inner.streams_suspended.load(Ordering::Acquire) {
-            return self.resume_window_work().await;
+            self.resume_window_work().await?;
+            return Ok(None);
         }
         let env = self.require_env()?;
-        self.reconnect_terminal_session_on(&env, true).await
-    }
-
-    pub(crate) async fn recover_terminal_session(
-        &self,
-        env: &EnvironmentClient,
-    ) -> Result<(), ShellError> {
-        self.reconnect_terminal_session_on(env, false).await
-    }
-
-    async fn reconnect_terminal_session_on(
-        &self,
-        env: &EnvironmentClient,
-        force: bool,
-    ) -> Result<(), ShellError> {
-        let session = self.front_session();
-        if let Some(session) = session
-            .filter(|session| session.env.same_client(env))
-            .map(|session| session.terminals)
-            .filter(|session| force || session.needs_reconnect())
-        {
-            session
-                .reconnect_on(env)
-                .await
-                .map_err(|err| ShellError::Workbench(err.to_string()))?;
-            let _ = self.sync_store_snapshot();
-        }
-        Ok(())
+        Ok(self
+            .front_session()
+            .filter(|session| session.env.same_client(&env))
+            .map(|session| session.terminals))
     }
 
     /// Releases window-only terminal stream state before closing or detaching client connections.
@@ -950,7 +977,10 @@ impl WorkbenchManager {
     pub async fn disconnect_local(&self) {
         self.allow_local_connection(false);
         self.cancel_pending_connect();
-        let _guard = self.inner.local_connect.lock().await;
+        let mut unopened = self.inner.local_connect.lock().await;
+        if let Some(env) = unopened.take() {
+            env.shutdown().await;
+        }
         let elsewhere = self.front_is_elsewhere();
         if !elsewhere {
             self.reset_terminal_stream_state();
@@ -1042,7 +1072,6 @@ impl WorkbenchManager {
                 rows,
                 visible,
                 focused,
-                auto_take,
             } => {
                 self.mount_pane_async(MountPaneArgs {
                     pane_id,
@@ -1051,7 +1080,6 @@ impl WorkbenchManager {
                     grid: cols.zip(rows).map(|(cols, rows)| GridSize::new(cols, rows)),
                     visible: visible.unwrap_or(true),
                     focused: focused.unwrap_or(true),
-                    auto_take: auto_take.unwrap_or(true),
                 })
                 .await?;
                 self.sync_store_snapshot()
@@ -1065,7 +1093,7 @@ impl WorkbenchManager {
                 self.sync_store_snapshot()
             }
             ShellIntent::SetPaneVisibility { pane_id, visible } => {
-                self.set_pane_visibility(&pane_id, visible)?;
+                self.require_pane(&pane_id)?.set_drawn(visible);
                 self.sync_store_snapshot()
             }
             ShellIntent::SendPaneInput { pane_id, text } => {
@@ -1267,9 +1295,9 @@ impl WorkbenchManager {
                 terminal_id: vm.terminal_id,
                 cols: vm.cols,
                 rows: vm.rows,
-                visible: vm.visible,
+                visible: vm.drawn,
                 focused: vm.focused,
-                control_state: vm.control_state.to_owned(),
+                control_state: vm.control_state.label().to_owned(),
                 last_take: crate::state::last_take_label(&pane),
                 render_count,
                 render_thread_alive,
@@ -1428,8 +1456,21 @@ impl WorkbenchManager {
         self.cancel_pending_connect();
         self.reset_terminal_stream_state();
         self.inner.interactions.shutdown();
+        // A connect that is under way installs its client under this lock, so it must end first.
+        let mut unopened = self.inner.local_connect.lock().await;
+        if let Some(env) = unopened.take() {
+            env.shutdown().await;
+        }
         self.shutdown_session().await;
         self.shutdown_environment().await;
+    }
+
+    /// Whether this computer answers although its workbench did not open.
+    pub(crate) async fn has_unopened_connection(&self) -> bool {
+        let unopened = self.inner.local_connect.lock().await;
+        unopened
+            .as_ref()
+            .is_some_and(|env| env.snapshot().connected)
     }
 
     async fn connect_local_async(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
@@ -1444,8 +1485,10 @@ impl WorkbenchManager {
             *slot = next.clone();
             next
         };
-        let _connecting = self.inner.local_connect.lock().await;
-        let result = self.connect_local_locked(override_dir, &cancel).await;
+        let mut unopened = self.inner.local_connect.lock().await;
+        let result = self
+            .connect_local_locked(override_dir, &cancel, &mut unopened)
+            .await;
         if result.is_err() {
             // Tell the watchers that no client is left.
             self.inner.environment_tx.send_replace(None);
@@ -1457,6 +1500,7 @@ impl WorkbenchManager {
         &self,
         override_dir: Option<PathBuf>,
         cancel: &CancellationToken,
+        unopened: &mut Option<EnvironmentClient>,
     ) -> Result<(), ShellError> {
         if !self.inner.local_online.load(Ordering::Acquire) {
             return Err(ShellError::Workbench(String::from("Computer offline")));
@@ -1499,7 +1543,9 @@ impl WorkbenchManager {
         }
         self.inner.environment_tx.send_replace(None);
 
-        let env = self.start_local_client(&state_dir, cancel).await?;
+        let env = self
+            .start_local_client(&state_dir, cancel, unopened.take())
+            .await?;
         if cancel.is_cancelled() || !self.inner.local_online.load(Ordering::Acquire) {
             env.shutdown().await;
             return Err(self.interrupted_connect_error(cancel));
@@ -1507,7 +1553,7 @@ impl WorkbenchManager {
         let catalog = match env.get_catalog().await {
             Ok(catalog) => catalog,
             Err(err) => {
-                env.shutdown().await;
+                *unopened = Some(env);
                 return Err(ShellError::Workbench(err.to_string()));
             }
         };
@@ -1579,7 +1625,7 @@ impl WorkbenchManager {
                             .environment
                             .write()
                             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-                        env.shutdown().await;
+                        *unopened = Some(env);
                         return Err(ShellError::Workbench(err.to_string()));
                     }
                 };
@@ -1611,7 +1657,6 @@ impl WorkbenchManager {
                                 grid: None,
                                 visible: true,
                                 focused: true,
-                                auto_take: true,
                             })
                             .await;
                     }
@@ -1674,11 +1719,23 @@ impl WorkbenchManager {
         &self,
         state_dir: &Path,
         cancel: &CancellationToken,
+        unopened: Option<EnvironmentClient>,
     ) -> Result<EnvironmentClient, ShellError> {
-        let env = EnvironmentClient::start_local(
-            state_dir.to_path_buf(),
-            EnvironmentClientOptions::default(),
-        );
+        let here = TransportTarget::Local {
+            state_dir: state_dir.to_path_buf(),
+        };
+        let env = match unopened {
+            Some(env) if *env.target() == here => env,
+            other => {
+                if let Some(env) = other {
+                    env.shutdown().await;
+                }
+                EnvironmentClient::start_local(
+                    state_dir.to_path_buf(),
+                    EnvironmentClientOptions::default(),
+                )
+            }
+        };
         let Err(err) = env
             .wait_connected_with_cancel(LOCAL_CONNECT_TIMEOUT, cancel.clone())
             .await
@@ -1692,32 +1749,25 @@ impl WorkbenchManager {
         })
     }
 
-    /// Mounts a terminal pane with explicit `auto_take` control (`false` for `Observing` Peek
-    /// mounts, `true` for interactive workbench panes).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "parameter struct waits for a second use"
-    )]
-    pub async fn mount_pane_with_options(
+    /// Mounts an overlay pane (Peek or Scratch) beside the layout panes, without unmounting or
+    /// resizing any of them (`DP-091`, `DP-112`). Its surface measures the grid.
+    pub async fn mount_overlay_pane(
         &self,
         pane_id: String,
-        requested_terminal: Option<String>,
-        cols: u16,
-        rows: u16,
+        terminal_id: String,
         visible: bool,
-        focused: bool,
-        auto_take: bool,
     ) -> Result<(), ShellError> {
         self.mount_pane_async(MountPaneArgs {
             pane_id,
-            requested_terminal,
+            requested_terminal: Some(terminal_id),
             layout_core_id: None,
-            grid: Some(GridSize::new(cols, rows)),
+            grid: None,
             visible,
-            focused,
-            auto_take,
+            focused: false,
         })
-        .await
+        .await?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
     }
 
     pub(crate) async fn mount_layout_pane(
@@ -1743,7 +1793,6 @@ impl WorkbenchManager {
             grid: None,
             visible,
             focused: false,
-            auto_take: true,
         })
         .await
     }
@@ -1756,7 +1805,6 @@ impl WorkbenchManager {
             grid,
             visible,
             focused,
-            auto_take,
         } = args;
         let env = self.front_environment()?;
         let session = self.ensure_session_for_env(&env).await?;
@@ -1787,7 +1835,6 @@ impl WorkbenchManager {
         config.is_remote_machine = is_remote_machine;
         config.visible = visible;
         config.focused = focused;
-        config.take = TakePolicy::from_auto_take(auto_take);
         config.font = persisted.font_settings();
 
         let lane = if focused {
@@ -1816,36 +1863,6 @@ impl WorkbenchManager {
         self.inner.store.snapshot()
     }
 
-    /// Mounts an isolated overlay terminal pane (such as the Scratch sheet) with `auto_take = true`
-    /// without touching, unmounting, or resizing any existing layout panes (`DP-091`, `DP-112`).
-    pub async fn mount_overlay_pane(
-        &self,
-        pane_id: String,
-        terminal_id: String,
-        cols: u16,
-        rows: u16,
-    ) -> Result<(), ShellError> {
-        self.mount_pane_with_options(pane_id, Some(terminal_id), cols, rows, true, true, true)
-            .await?;
-        let _ = self.sync_store_snapshot();
-        Ok(())
-    }
-
-    /// Mounts a Scratch overlay pane hidden (`visible = false`) until its generation commit succeeds,
-    /// so stale summons never flash the sheet (`SIGO-1189`).
-    pub async fn mount_scratch_pane_hidden(
-        &self,
-        pane_id: String,
-        terminal_id: String,
-        cols: u16,
-        rows: u16,
-    ) -> Result<(), ShellError> {
-        self.mount_pane_with_options(pane_id, Some(terminal_id), cols, rows, false, false, true)
-            .await?;
-        let _ = self.sync_store_snapshot();
-        Ok(())
-    }
-
     /// Toggles visibility of a single overlay pane without touching other panes (`DP-112`).
     pub fn set_pane_visibility_quiet(
         &self,
@@ -1872,7 +1889,16 @@ impl WorkbenchManager {
 
     /// Updates visibility of `pane_id` if currently mounted.
     pub fn set_pane_visibility_if_present(&self, pane_id: &str, visible: bool) {
-        let _ = self.set_pane_visibility(pane_id, visible);
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            pane.set_visible(visible);
+        }
+    }
+
+    /// Covers or uncovers the screen of a pane that the layout shows, for example with Chat.
+    pub fn set_pane_drawn(&self, pane_id: &str, drawn: bool) {
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            pane.set_drawn(drawn);
+        }
     }
 
     /// Explicitly takes write control of an `Observing` pane (`SIGO-1056`).
@@ -1882,6 +1908,14 @@ impl WorkbenchManager {
         };
         pane.take_control();
         self.sync_store_snapshot()
+    }
+
+    /// The user turned to this pane (opened, selected or focused it): it takes control. Restoring
+    /// focus or showing a pane without the user is passive and does not come here (ADR-0095).
+    pub fn attend_pane(&self, pane_id: &str) {
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            pane.request_take();
+        }
     }
 
     /// Releases every mounted terminal pane upon leaving the terminal view (`DP-075`), sending
@@ -2061,15 +2095,15 @@ impl WorkbenchManager {
                         .len();
                     let pane_id = format!("pane-{pane_idx}");
                     self.mount_pane_async(MountPaneArgs {
-                        pane_id,
+                        pane_id: pane_id.clone(),
                         requested_terminal: Some(newest.terminal_id.clone()),
                         layout_core_id: None,
                         grid: None,
                         visible: true,
                         focused: true,
-                        auto_take: true,
                     })
                     .await?;
+                    self.attend_pane(&pane_id);
                 }
                 Ok(())
             }
@@ -2135,12 +2169,9 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    fn set_pane_visibility(&self, pane_id: &str, visible: bool) -> Result<(), ShellError> {
-        let pane = self
-            .terminal_pane(pane_id)
-            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
-        pane.set_visible(visible);
-        Ok(())
+    fn require_pane(&self, pane_id: &str) -> Result<Arc<TerminalPane>, ShellError> {
+        self.terminal_pane(pane_id)
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))
     }
 
     fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
@@ -2173,7 +2204,7 @@ impl WorkbenchManager {
                     !shell.panes.iter().any(|published| {
                         &published.pane_id == id
                             && published.terminal_id == live.terminal_id
-                            && published.control_state == live.control_state
+                            && published.control_state == live.control_state.label()
                             && published.keyboard_access == live.keyboard_access
                             && published.input_gated == live.input_gated
                             && published.at_bottom == live.at_bottom
@@ -2213,12 +2244,13 @@ impl WorkbenchManager {
                     pane_summaries.push(PaneSummarySnapshot {
                         pane_id: vm.pane_id,
                         terminal_id: vm.terminal_id,
+                        mount_key: pane.mount_key(),
                         title: vm.title,
                         cols: vm.cols,
                         rows: vm.rows,
-                        visible: vm.visible,
+                        visible: vm.drawn,
                         focused: vm.focused,
-                        control_state: vm.control_state.to_owned(),
+                        control_state: vm.control_state.label().to_owned(),
                         input_gated: vm.input_gated,
                         other_holder: vm.other_holder.unwrap_or_default(),
                         viewers: vm
@@ -2335,6 +2367,53 @@ mod tests {
         let (core, _) = workbench.layout_target(computer, None).await.unwrap();
         assert_eq!(core.core_id, "core-1");
         assert!(!core.machine_target);
+    }
+
+    #[tokio::test]
+    async fn a_workbench_that_does_not_open_keeps_its_channel_for_the_next_try() {
+        // The fake Host answers the catalog and refuses terminal streams.
+        let host = crate::fake_host::FakeHost::connect("env-local").await;
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        workbench.allow_local_connection(true);
+        workbench.window_demand().set_open(true);
+        *workbench.inner.local_connect.lock().await = Some(host.client.clone());
+
+        for _ in 0..3 {
+            let opened = workbench
+                .dispatch_intent_async(ShellIntent::ConnectLocal {
+                    state_dir: Some(String::from("/nonexistent")),
+                })
+                .await;
+            assert!(opened.is_err());
+            assert!(workbench.active_environment().is_none());
+            assert!(workbench.has_unopened_connection().await);
+        }
+        assert_eq!(host.host.connects(), 1);
+        assert_eq!(host.client.snapshot().generation, 1);
+
+        workbench.disconnect_local().await;
+        assert!(!host.client.snapshot().connected);
+        assert!(!workbench.has_unopened_connection().await);
+    }
+
+    #[tokio::test]
+    async fn a_shutdown_ends_the_client_of_a_connect_that_was_under_way() {
+        let host = crate::fake_host::FakeHost::connect("env-local").await;
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        let connecting = workbench.inner.local_connect.lock().await;
+        let shutdown = workbench.shutdown_async();
+        tokio::pin!(shutdown);
+        tokio::select! {
+            biased;
+            () = &mut shutdown => panic!("the shutdown did not wait for the connect"),
+            () = tokio::task::yield_now() => {}
+        }
+        // The connect finishes: it installs its client under the lock.
+        *workbench.inner.environment.write().unwrap() = Some(host.client.clone());
+        drop(connecting);
+        shutdown.await;
+        assert!(!host.client.snapshot().connected);
+        assert!(workbench.active_environment().is_none());
     }
 
     #[tokio::test]

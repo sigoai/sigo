@@ -16,6 +16,7 @@ export {
 export {
   desktopCommandTitle,
   desktopCommandUnavailableReason,
+  type DesktopCommandContext,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
   type TerminalCreationRoute,
@@ -39,6 +40,8 @@ export {
   type DesktopMenuContext,
   type NshKeymapSpec,
 } from "./nsh-keymap.ts";
+export { NO_RIGHT_PANEL, rightPanelInFront, type RightPanelInFront } from "./right-panel.ts";
+export { useRightPanelCommands } from "./right-panel-commands.ts";
 export {
   evaluateShortcutDiagnostic,
   previewKeyboardBackupImport,

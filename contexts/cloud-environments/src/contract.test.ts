@@ -29,6 +29,7 @@ import {
   readWebhookRoutePath,
   sealWebhookPayload,
   sha256Hex,
+  snapshotReadToken,
   updateCloudPlanRequestSchema,
 } from "./contract.ts";
 
@@ -353,4 +354,12 @@ describe("daily cloud plan and usage contract (ADR-0046)", () => {
       false,
     );
   });
+});
+
+test("the snapshot read token matches the Rust host", async () => {
+  // Computed outside this repository; the same vector is in crates/sigo-bots/src/snapshots/crypto.rs.
+  assert.equal(
+    await snapshotReadToken("A".repeat(43), "env-1"),
+    "OSt16I6jOEuv9NheisnD_uCLpqOP9tMcniNM2L8zDlo",
+  );
 });

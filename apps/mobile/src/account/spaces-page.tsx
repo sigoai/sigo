@@ -1,34 +1,32 @@
-// Phone Spaces tab page (SIGO-660, design decision 0126, board IOSSpaces): hosts the Spaces screens under a pinned
-// native navigation bar with a large `Spaces` title, a trailing Settings gear, and the system navigation bar search
-// field that collapses with the title. Typing searches terminals and computers like the iPad sidebar
-// ("Jump to terminal or Space") and shows the results in place of the list; cancelling restores the list.
+// Phone Spaces tab (board IOSSpaces, decisions 0126 and 0202): a pinned native bar with a large title, a filter by
+// computer, `+` for a Space or another computer, and the system search field that collapses with the title. Typing shows the matching
+// Spaces, terminals and computers in place of the list; cancelling restores it. Settings is on the Inbox tab.
 //
-// The Spaces screens (`ComputersScreen`, `ComputerScreen` states, `SpaceList`, `SpaceDetail`, `DeviceConfirmScreen`)
-// scroll in `SpacesScrollView` (`spaces-scroll.tsx`), which picks up this page's scroll props so the system insets
-// drive large-title collapse and the Android top app bar elevates once scrolled.
+// The screens inside scroll in `SpacesScrollView` (`spaces-scroll.tsx`), which picks up this page's scroll props
+// so the system insets drive large-title collapse and the Android top app bar elevates once scrolled.
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import {
   backItem,
-  settingsHeaderItem,
   type BackAction,
   type PageHeader,
+  type PageHeaderItem,
 } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { JumpSearchLayout, useJumpSearch } from "../split/jump-search.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { HomeTabBottomInsetContext } from "../ui/patterns/home-tab-bar/homeTabContext.ts";
-import type { OpenedSpaceTarget } from "./space-list.tsx";
+import type { OpenedSpaceTarget } from "./space-target.ts";
 import type { IndexedSpace } from "./spaces-home.tsx";
 import { SpacesScrollContext } from "./spaces-scroll.tsx";
 
 export function SpacesPage({
   inboxes,
   indexedSpaces,
-  onSettings,
+  actions,
   onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
@@ -37,7 +35,8 @@ export function SpacesPage({
 }: {
   readonly inboxes: readonly ComputerInbox[];
   readonly indexedSpaces?: readonly IndexedSpace[] | undefined;
-  readonly onSettings: () => void;
+  /** The filter and `+`; none while the page is a step of its own, such as confirming a device. */
+  readonly actions: readonly PageHeaderItem[];
   readonly onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
@@ -55,7 +54,7 @@ export function SpacesPage({
     title: "Spaces",
     titleMode: "large",
     ...(back !== undefined && { left: [backItem(back, "spaces-back")] }),
-    right: [settingsHeaderItem(onSettings, "spaces-settings")],
+    right: actions,
     search: jump.search,
     scrolled,
   };

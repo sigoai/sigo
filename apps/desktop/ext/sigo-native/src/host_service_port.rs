@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions, HostActivity,
-    ServingDaemon,
+    ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
+    HostActivity, ServingDaemon,
 };
 use sigo_host_core::{
     ServiceError, ServiceState, ServiceStatus, StartupHealth, UpdateErrorCode, UpdateLine,
@@ -32,6 +32,8 @@ use crate::workbench::WorkbenchManager;
 const SERVE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a build that does not own the service waits at launch for the daemon of its tooling.
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the workbench may take to connect to a daemon that serves.
+const REJOIN_TIMEOUT: Duration = Duration::from_secs(5);
 const SERVE_POLL: Duration = Duration::from_millis(100);
 const ACTIVITY_RETRY: Duration = Duration::from_secs(1);
 
@@ -115,10 +117,10 @@ impl SystemHostService {
         .await;
         let client = match connected {
             Ok(client) => client,
-            Err(EnvironmentClientError::VersionMismatch {
+            Err(EnvironmentClientError::Channel(ChannelError::VersionMismatch {
                 update_desktop,
                 daemon_version,
-            }) => {
+            })) => {
                 return Some(Answer {
                     daemon: ServingDaemon {
                         version: daemon_version.and_then(|text| SemVer::parse(&text).ok()),
@@ -177,6 +179,21 @@ impl SystemHostService {
                 ServiceError::Blocked => UpdateFailure::Blocked,
                 error => failure(&error),
             })
+    }
+
+    /// Dials the replaced daemon now instead of after the pause of the client, and waits for it, so
+    /// that the end of a planned restart does not look like a lost connection.
+    async fn rejoin(&self) {
+        let Some(environment) = self.workbench.active_environment() else {
+            return;
+        };
+        if environment.snapshot().connected {
+            return;
+        }
+        environment.request_reconnect();
+        let mut connection = environment.subscribe();
+        let connected = connection.wait_for(|snapshot| snapshot.connected);
+        let _ = tokio::time::timeout(REJOIN_TIMEOUT, connected).await;
     }
 
     async fn run_updater(&self) -> Result<(), UpdateFailure> {
@@ -239,6 +256,27 @@ async fn run_updater(runtime: &VerifiedRuntime, state_dir: &Path) -> Result<(), 
             details: format!("The updater ended early ({status})."),
         },
     })
+}
+
+/// Returns when the daemon behind `environment` reports that it is idle. It follows the connection
+/// generations of the client and never dials (ADR-0093).
+async fn idle_on(environment: &EnvironmentClient) {
+    while let Ok(generation) = environment.next_generation(None).await {
+        if let Ok(mut activity) = environment.watch_activity().await {
+            while let Ok(Some(activity)) = activity.next().await {
+                if activity == HostActivity::Idle {
+                    return;
+                }
+            }
+        }
+        // The watch ended with its channel, or on one that stays.
+        tokio::select! {
+            _ = environment.next_generation(Some(generation)) => {}
+            () = tokio::time::sleep(ACTIVITY_RETRY) => {}
+        }
+    }
+    // No channel comes back to this client. Another client can take its place.
+    std::future::pending::<()>().await;
 }
 
 const fn permission_of(state: ServiceState) -> ServicePermission {
@@ -318,27 +356,26 @@ impl HostServicePort for SystemHostService {
     }
 
     fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
-        Box::pin(self.run_updater())
+        Box::pin(async {
+            let result = self.run_updater().await;
+            self.rejoin().await;
+            result
+        })
     }
 
     fn idle(&self) -> PortFuture<'_, ()> {
         Box::pin(async {
             let mut environments = self.workbench.subscribe_environment();
             loop {
-                let environment = environments.borrow_and_update().clone();
-                if let Some(environment) = environment
-                    && let Ok(mut activity) = environment.watch_activity().await
-                {
-                    while let Ok(Some(activity)) = activity.next().await {
-                        if activity == HostActivity::Idle {
-                            return;
-                        }
+                let Some(environment) = environments.borrow_and_update().clone() else {
+                    if environments.changed().await.is_err() {
+                        return std::future::pending().await;
                     }
-                }
-                // The connection ended. The client reconnects by itself.
+                    continue;
+                };
                 tokio::select! {
+                    () = idle_on(&environment) => return,
                     _ = environments.changed() => {}
-                    () = tokio::time::sleep(ACTIVITY_RETRY) => {}
                 }
             }
         })
@@ -359,6 +396,7 @@ impl HostServicePort for SystemHostService {
             if self.manages() {
                 self.service(restart_service).await?;
                 let _ = self.serving_within(SERVE_TIMEOUT).await;
+                self.rejoin().await;
             }
             Ok(())
         })

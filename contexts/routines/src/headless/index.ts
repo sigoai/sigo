@@ -5,8 +5,6 @@ import type {
   RoutineTriggerKind,
 } from "../contract.ts";
 
-export { ROUTINES_NAMESPACE, ROUTINES_TABLE_PREFIX } from "../contract.ts";
-
 export interface PartitionedRoutines {
   readonly schedules: readonly RoutineSummary[];
   readonly conditions: readonly RoutineSummary[];

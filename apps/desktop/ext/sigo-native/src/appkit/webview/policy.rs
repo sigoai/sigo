@@ -640,9 +640,43 @@ pub(crate) fn js_string_literal(s: &str) -> String {
     out
 }
 
+/// The part of a URL that may be logged: queries, fragments, credentials and opaque bodies
+/// (`data:`, `javascript:`) can hold tokens or page content.
+pub(crate) fn url_for_log(raw: &str) -> String {
+    let Ok(url) = Url::parse(raw) else {
+        return String::from("<invalid URL>");
+    };
+    match url.host_str() {
+        Some(host) => {
+            let port = url
+                .port()
+                .map(|port| format!(":{port}"))
+                .unwrap_or_default();
+            format!("{}://{host}{port}{}", url.scheme(), url.path())
+        }
+        None => format!("{}:", url.scheme()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logged_urls_name_the_place_without_its_secrets() {
+        for (raw, logged) in [
+            (
+                "https://user:pass@example.com:8443/callback?code=secret#state=secret",
+                "https://example.com:8443/callback",
+            ),
+            ("sigo-app://web/?workspaces=ws-1", "sigo-app://web/"),
+            ("data:text/html,secret", "data:"),
+            ("javascript:alert('secret')", "javascript:"),
+            ("not a url secret", "<invalid URL>"),
+        ] {
+            assert_eq!(url_for_log(raw), logged);
+        }
+    }
 
     #[test]
     fn only_a_link_the_user_followed_counts_as_clicked() {

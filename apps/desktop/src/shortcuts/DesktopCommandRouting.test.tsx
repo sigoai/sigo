@@ -3,10 +3,11 @@ import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot } from "sigo-native";
 
 import { buildRustCommandInputs } from "../palette/palette-model.ts";
-import { makeFixtureLayoutSnapshot } from "../shell/fixture-snapshots.ts";
+import { makeFixtureLayoutSnapshot, makeFixtureWebSurface } from "../shell/fixture-snapshots.ts";
 import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
   DESKTOP_SHORTCUT_IDS,
+  type DesktopCommandContext,
   desktopCommandTitle,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
@@ -21,11 +22,21 @@ import {
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 import { checkDesktopOverride } from "./override-check.ts";
+import { rightPanelInFront } from "./right-panel.ts";
 import {
   type DiagnosticPreviewContext,
   evaluateShortcutDiagnostic,
   previewKeyboardBackupImport,
 } from "./shortcut-diagnostics.ts";
+
+/** What the Commands see in a window that shows terminals. */
+function context(layout?: LayoutShellSnapshot): DesktopCommandContext {
+  return {
+    layout,
+    sidebarCollapsed: false,
+    rightPanel: rightPanelInFront(undefined, layout, false),
+  };
+}
 
 test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTab parity", () => {
   expect(routeTerminalCreationCommand("new-terminal", "sp-1")).toEqual({
@@ -41,10 +52,10 @@ test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTa
 });
 
 test("desktop command titles mark the dialog-opening new-terminal command", () => {
-  expect(desktopCommandTitle("new-terminal", false)).toBe(NEW_TERMINAL_DIALOG_COMMAND_TITLE);
-  expect(desktopCommandTitle("new-tab", false)).toBe("New tab");
-  expect(desktopCommandTitle("toggle-sidebar", true)).not.toBe(
-    desktopCommandTitle("toggle-sidebar", false),
+  expect(desktopCommandTitle("new-terminal", context())).toBe(NEW_TERMINAL_DIALOG_COMMAND_TITLE);
+  expect(desktopCommandTitle("new-tab", context())).toBe("New tab");
+  expect(desktopCommandTitle("toggle-sidebar", { ...context(), sidebarCollapsed: true })).not.toBe(
+    desktopCommandTitle("toggle-sidebar", context()),
   );
 });
 
@@ -52,9 +63,8 @@ test("native application menu and Command palette expose New terminal…", () =>
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
 
   const menuItems = buildDesktopMenuItems(effective, {
-    sidebarCollapsed: false,
+    ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   });
@@ -66,16 +76,15 @@ test("native application menu and Command palette expose New terminal…", () =>
   expect(menuItems.find((item) => item.id === "split-right")?.enabled).toBe(true);
 
   const disabledMenu = buildDesktopMenuItems(effective, {
-    sidebarCollapsed: false,
+    ...context(makeFixtureLayoutSnapshot("dark", false, false)),
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, false),
     activeSpaceId: "",
     menuGeneration: 2,
   });
   expect(disabledMenu.find((item) => item.id === "new-terminal")?.enabled).toBe(false);
   expect(disabledMenu.find((item) => item.id === "split-right")?.enabled).toBe(false);
 
-  const paletteCommands = buildRustCommandInputs(undefined, effective, false, false);
+  const paletteCommands = buildRustCommandInputs(context(), effective, false);
   const paletteNewTerminal = paletteCommands.find((cmd) => cmd.targetId === "new-terminal");
   expect(paletteNewTerminal?.title).toBe("New terminal…");
   expect(paletteNewTerminal?.kind).toBe("command");
@@ -84,9 +93,8 @@ test("native application menu and Command palette expose New terminal…", () =>
 test("native View menu Scratch item follows open state, availability, and hidden foreground activity", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const base = {
-    sidebarCollapsed: false,
+    ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   };
@@ -163,13 +171,12 @@ test("a saved key of a removed Command does not reset the other keys", () => {
 test("every Command has a menu item and a palette row", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const menu = buildDesktopMenuItems(effective, {
-    sidebarCollapsed: false,
+    ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   }).map(({ id }) => id);
-  const palette = buildRustCommandInputs(undefined, effective, false, false).map(
+  const palette = buildRustCommandInputs(context(), effective, false).map(
     ({ targetId }) => targetId,
   );
   expect(menu).toEqual([...DESKTOP_COMMAND_IDS]);
@@ -182,13 +189,12 @@ test("Commands that only the Web runs have no menu item, palette row or key sett
   const webOnly = new Set(["show-changes", "open-scratch-as-pane"]);
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const menu = buildDesktopMenuItems(effective, {
-    sidebarCollapsed: false,
+    ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   }).map(({ id }) => id);
-  const palette = buildRustCommandInputs(undefined, effective, false, false).map(
+  const palette = buildRustCommandInputs(context(), effective, false).map(
     ({ targetId }) => targetId,
   );
   const settings: readonly string[] = DESKTOP_SHORTCUT_IDS;
@@ -207,15 +213,14 @@ test("Open ready Explainer has its key and says why it is off without a ready Ex
   const layout = makeFixtureLayoutSnapshot("dark", false, true);
   const menuItem = (explainerReady: boolean) =>
     buildDesktopMenuItems(effective, {
-      sidebarCollapsed: false,
+      ...context(layout),
       paletteOpen: false,
-      layout,
       explainerReady,
       activeSpaceId: "sp-1",
       menuGeneration: 1,
     }).find(({ id }) => id === "open-ready-explainer");
   const paletteReason = (explainerReady: boolean) =>
-    buildRustCommandInputs(layout, effective, false, false, explainerReady).find(
+    buildRustCommandInputs({ ...context(layout), explainerReady }, effective, false).find(
       ({ targetId }) => targetId === "open-ready-explainer",
     )?.unavailableReason;
 
@@ -246,7 +251,7 @@ test("the palette says what an unavailable Command needs", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const reasons = (layout: LayoutShellSnapshot) =>
     new Map(
-      buildRustCommandInputs(layout, effective, false, false).map((command) => [
+      buildRustCommandInputs(context(layout), effective, false).map((command) => [
         command.targetId,
         command.unavailableReason,
       ]),
@@ -311,6 +316,68 @@ test("a component command runs in the component that owns the target", () => {
   disposeOther();
 });
 
+test("the right panel command names what is beside the page in front", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  // It works while a page has the keyboard, and the page is told not to act on the key itself.
+  const keys = buildNshKeymapSpecs(effective).filter(
+    ({ action }) => action === "toggle-right-panel",
+  );
+  expect(keys.map(({ keystroke, when }) => [keystroke, when])).toEqual([["alt+cmd+b", "always"]]);
+
+  const layout = makeFixtureLayoutSnapshot("dark", false, true);
+  const web = makeFixtureWebSurface("dark");
+  const page = (kind: "none" | "botHomeClosed" | "botHomeOpen", dialog = false) => ({
+    ...web,
+    presentation: { kind: "page" as const },
+    rightPanel: { kind },
+    dialog,
+  });
+  const items = (rightPanel: DesktopCommandContext["rightPanel"], shown = layout) => {
+    const now = { ...context(shown), rightPanel };
+    const menu = buildDesktopMenuItems(effective, {
+      ...now,
+      paletteOpen: false,
+      activeSpaceId: shown.activeSpaceId,
+      menuGeneration: 1,
+    });
+    const palette = buildRustCommandInputs(now, effective, false);
+    return (["toggle-right-panel", "toggle-files"] as const).map((action) => {
+      const item = menu.find(({ id }) => id === action);
+      const row = palette.find(({ targetId }) => targetId === action);
+      expect(row?.title).toBe(item?.title);
+      expect(row?.unavailableReason === null).toBe(item?.enabled);
+      return [item?.title, item?.enabled];
+    });
+  };
+
+  expect(items(rightPanelInFront(web, layout, false))).toEqual([
+    ["Show files", true],
+    ["Files", true],
+  ]);
+  expect(items(rightPanelInFront(web, layout, true))[0]).toEqual(["Hide files", true]);
+  expect(items(rightPanelInFront(page("botHomeClosed"), layout, true))).toEqual([
+    ["Show Bot home", true],
+    ["Files", false],
+  ]);
+  expect(items(rightPanelInFront(page("botHomeOpen"), layout, false))[0]).toEqual([
+    "Hide Bot home",
+    true,
+  ]);
+  // Workspaces and New Bot have no panel, and Files must not act behind them.
+  for (const behind of [page("none"), page("none", true)]) {
+    expect(items(rightPanelInFront(behind, layout, true))).toEqual([
+      ["Toggle right panel", false],
+      ["Files", false],
+    ]);
+  }
+  // Neither has a Space without terminals.
+  const empty = { ...layout, tabs: [], panes: [] };
+  expect(items(rightPanelInFront(web, empty, true), empty)[0]).toEqual([
+    "Toggle right panel",
+    false,
+  ]);
+});
+
 test("the default font chords zoom visible Web content", () => {
   const specs = buildNshKeymapSpecs(resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES));
   const zoomOf = (action: string) => [
@@ -328,9 +395,8 @@ test("the menu bar and the palette agree on which Commands can run", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const enabled = (layout: LayoutShellSnapshot, scratchFocused = false) =>
     buildDesktopMenuItems(effective, {
-      sidebarCollapsed: false,
+      ...context(layout),
       paletteOpen: false,
-      layout,
       scratchFocused,
       activeSpaceId: layout.activeSpaceId,
       menuGeneration: 1,
@@ -342,7 +408,7 @@ test("the menu bar and the palette agree on which Commands can run", () => {
   const none = makeFixtureLayoutSnapshot("dark", false, false);
   for (const layout of [single, none]) {
     expect(enabled(layout)).toEqual(
-      buildRustCommandInputs(layout, effective, false, false)
+      buildRustCommandInputs(context(layout), effective, false)
         .filter((command) => command.unavailableReason === null)
         .map((command) => command.targetId)
         .filter((id) => DESKTOP_COMMAND_IDS.some((action) => action === id)),

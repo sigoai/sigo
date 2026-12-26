@@ -317,6 +317,8 @@ test("a browser with a key and a copy, but no trust any more, shows no agents an
   await expect(inboxOf(page).getByText("delta")).toHaveCount(0);
   expect(access(attic).pending).toEqual([]);
   await page.context().close();
+  // The revocation turned New-device approval on (SIGO-1265). The next test opens a new browser without it.
+  expect((await runDevicesAsync(attic.env, "approval", "off")).code).toBe(0);
 });
 
 test("a computer that goes offline keeps its last agents and says why they do not open", async ({

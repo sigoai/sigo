@@ -17,8 +17,8 @@ use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BoxFuture as EnvBoxFuture, CreateTerminalSpec, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
+    BoxFuture as EnvBoxFuture, ChannelError, CreateTerminalSpec, EnvironmentCatalog,
+    EnvironmentClient, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo,
     RelayCredentialPort, RelayTarget, TerminalStreamPriority,
 };
@@ -31,8 +31,8 @@ use sigo_service_client::environments::{
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
-    GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TakePolicy, TerminalAddress,
-    TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    ControlPhase, GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult,
+    TerminalAddress, TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 use sigo_types::secret::SecretString;
 use tokio::sync::watch;
@@ -164,9 +164,10 @@ pub struct OpenComputerTerminalRequest {
     pub cols: Option<u16>,
     #[serde(default)]
     pub rows: Option<u16>,
-    /// `false` opens in `Observing` mode (`DP-033`); `true` immediately takes control.
+    /// The user turned to this terminal, so it takes control once it shows. Without it the pane
+    /// stays `Observing` (`DP-033`).
     #[serde(default)]
-    pub auto_take: bool,
+    pub take_control: bool,
     /// Optional timeout waiting for the remote terminal's first frame before atomic switch (`DP-036`).
     #[serde(default)]
     pub wait_for_first_frame_ms: Option<u64>,
@@ -240,14 +241,14 @@ impl RelayCredentialPort for AccountRelayCredentials {
     fn account_jwt(
         &self,
         force_refresh: bool,
-    ) -> EnvBoxFuture<'_, Result<SecretString, EnvironmentClientError>> {
+    ) -> EnvBoxFuture<'_, Result<SecretString, ChannelError>> {
         Box::pin(async move {
             self.account
                 .account_jwt_secret(force_refresh)
                 .await
                 .map_err(|err| match err {
-                    ShellError::Unauthenticated(_) => EnvironmentClientError::SignInRequired,
-                    other => EnvironmentClientError::Transport(other.to_string()),
+                    ShellError::Unauthenticated(_) => ChannelError::SignInRequired,
+                    other => ChannelError::Unreachable(other.to_string()),
                 })
         })
     }
@@ -256,7 +257,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
         &'a self,
         environment_id: &'a str,
         device_key: &'a DeviceKeyJwk,
-    ) -> EnvBoxFuture<'a, Result<SecretString, EnvironmentClientError>> {
+    ) -> EnvBoxFuture<'a, Result<SecretString, ChannelError>> {
         let env_id = environment_id.to_owned();
         let key = device_key.clone();
         Box::pin(async move {
@@ -264,27 +265,24 @@ impl RelayCredentialPort for AccountRelayCredentials {
                 .account
                 .session_bearer()
                 .await
-                .map_err(|_| EnvironmentClientError::SignInRequired)?;
+                .map_err(|_| ChannelError::SignInRequired)?;
             let service_origin = self.account.service_origin();
             let client = ServiceClient::new(service_origin)
-                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+                .map_err(|err| ChannelError::Unreachable(err.to_string()))?;
             client
                 .request_bootstrap_grant(bearer.expose_secret(), &env_id, &key)
                 .await
                 .map_err(|err| match err {
-                    ServiceError::Unauthorized => EnvironmentClientError::SignInRequired,
+                    ServiceError::Unauthorized => ChannelError::SignInRequired,
                     ServiceError::NotFound | ServiceError::PreconditionFailed => {
-                        EnvironmentClientError::Domain {
-                            code: "link_changed".to_owned(),
-                            message: err.to_string(),
-                        }
+                        ChannelError::LinkChanged(err.to_string())
                     }
-                    other => EnvironmentClientError::Transport(other.to_string()),
+                    other => ChannelError::Unreachable(other.to_string()),
                 })
         })
     }
 
-    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, EnvironmentClientError> {
+    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, ChannelError> {
         let key_name = self.identity_key_name();
         let mut guard = self
             .signer_cache
@@ -306,7 +304,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
         }
 
         let created = EnvironmentSigner::generate()
-            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+            .map_err(|err| ChannelError::Unreachable(err.to_string()))?;
         let encoded = URL_SAFE_NO_PAD.encode(created.pkcs8_der().expose_secret());
         let _ = self.account.keychain().set_secret(&key_name, &encoded);
         let arc = Arc::new(created);
@@ -573,6 +571,17 @@ fn find_space_name_for_terminal(catalog: &EnvironmentCatalog, terminal_id: &str)
         }
     }
     None
+}
+
+/// Waits until the pane's control state satisfies `reached`, or until `deadline`.
+async fn wait_for_control_state(
+    pane: &TerminalPane,
+    deadline: tokio::time::Instant,
+    reached: impl Fn(ControlPhase) -> bool,
+) {
+    let mut view = pane.subscribe_view_model();
+    let settled = view.wait_for(|model| reached(model.control_state));
+    let _ = tokio::time::timeout_at(deadline, settled).await;
 }
 
 fn relay_target(env_info: &AccountEnvironment, relay_origin: &ServiceOrigin) -> RelayTarget {
@@ -1804,7 +1813,6 @@ impl ComputersManager {
             );
             cfg.visible = false;
             cfg.focused = false;
-            cfg.take = TakePolicy::from_auto_take(req.auto_take);
             match session.mount_pane(cfg, TerminalStreamPriority::Interactive) {
                 Ok(mounted) => mounted,
                 Err(err) => {
@@ -1814,36 +1822,17 @@ impl ComputersManager {
             }
         };
 
-        // Atomic switch (`DP-036`): wait for `Mounted` (and initial screen/output if requested)
-        // while holding the prior active scene unchanged and gating input.
+        // Atomic switch (`DP-036`): wait for `Mounted` while holding the prior active scene
+        // unchanged and gating input. A pane without a measured grid mounts only once it shows.
         let wait_ms = req
             .wait_for_first_frame_ms
             .unwrap_or(DEFAULT_OPEN_FRAME_WAIT_MS);
-        if wait_ms > 0 {
-            let mut vm_rx = pane.subscribe_view_model();
-            let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
-            loop {
-                let vm = vm_rx.borrow().clone();
-                let mounted = vm.control_state != "Mounting" && vm.control_state != "Unmounted";
-                let target_ready = if req.auto_take {
-                    vm.control_state == "Controlled"
-                } else {
-                    mounted
-                };
-                if target_ready {
-                    break;
-                }
-                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                if remaining.is_zero() {
-                    break;
-                }
-                if tokio::time::timeout(remaining, vm_rx.changed())
-                    .await
-                    .is_err()
-                {
-                    break;
-                }
-            }
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
+        if !pane.awaits_first_mount() {
+            wait_for_control_state(&pane, deadline, |state| {
+                !matches!(state, ControlPhase::Mounting | ControlPhase::Unmounted)
+            })
+            .await;
         }
 
         // Commit atomic switch: hide prior pane (keeping its session mounted in background!) and
@@ -1899,6 +1888,14 @@ impl ComputersManager {
             }
         }
 
+        if req.take_control {
+            pane.request_take();
+            if !pane.awaits_first_mount() {
+                wait_for_control_state(&pane, deadline, |state| state == ControlPhase::Controlled)
+                    .await;
+            }
+        }
+
         let snapshot = self.publish_snapshot();
         let vm = pane.view_model();
         Ok(OpenComputerTerminalResult {
@@ -1906,7 +1903,7 @@ impl ComputersManager {
             core_id,
             terminal_id: resolved_terminal_id,
             pane_id,
-            control_state: vm.control_state.to_owned(),
+            control_state: vm.control_state.label().to_owned(),
             output_bytes: vm.output_bytes,
             snapshot,
         })
@@ -1970,6 +1967,7 @@ impl ComputersManager {
             {
                 next_pane.set_visible(true);
                 next_pane.set_focused(true);
+                next_pane.request_take();
             }
             state.history_index = next_idx;
             state.active_environment_id = target.environment_id;
@@ -2089,9 +2087,9 @@ impl ComputersManager {
             terminal_id: vm.terminal_id,
             cols: vm.cols,
             rows: vm.rows,
-            visible: vm.visible,
+            visible: vm.drawn,
             focused: vm.focused,
-            control_state: vm.control_state.to_owned(),
+            control_state: vm.control_state.label().to_owned(),
             last_take: crate::state::last_take_label(&pane),
             render_count: 0,
             render_thread_alive: false,

@@ -1,40 +1,59 @@
 import {
-  formatTaskWaitingTag,
+  formatBotRelativeTime,
   groupBotTasksForHome,
   type BotDecisionCardView,
   type BotTask,
 } from "@sigo/bots/contract";
-import { CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import { useState } from "react";
 
-import { StatusDot, cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "../../ui/index.ts";
+import { StatusDot } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
+import {
+  BOT_SETTINGS_PILL_ACTION_CLASS,
+  BOT_SETTINGS_ROW_BUTTON_CLASS,
+  BotSettingsRowText,
+  BotSettingsSection,
+  ShowAllRow,
+} from "./bot-settings-section.tsx";
+
+const NEEDS_YOU_FOR: Record<BotDecisionCardView["kind"], string> = {
+  delivery: "to review",
+  guardrail: "asks first",
+  question: "has a question",
+  error: "failed",
+  setting: "asks first",
+};
+
+const WAITS_FOR: Record<NonNullable<BotTask["waitingReason"]>, string> = {
+  ci: "waits for the checks",
+  review: "waits for a review",
+  local_release: "waits for this computer",
+  quota: "waits for cloud time",
+  other: "waits",
+};
+
+/** What there is to say about a task after its number. */
+function taskNote(task: BotTask, pending: BotDecisionCardView["kind"] | undefined, now: number) {
+  const since = formatBotRelativeTime(task.completedAt ?? task.updatedAt, now);
+  if (task.status === "needs_you") return pending ? `${NEEDS_YOU_FOR[pending]} · ${since}` : since;
+  if (task.status === "waiting")
+    return task.waitingReason ? WAITS_FOR[task.waitingReason] : "waits";
+  return task.status === "planned" ? undefined : since;
+}
 
 function TaskRow({
   task,
   pendingKind,
-  first,
+  now,
   onSelect,
 }: {
-  task: BotTask;
-  pendingKind?: BotDecisionCardView["kind"] | undefined;
-  first: boolean;
-  onSelect: (taskId: string) => void;
+  readonly task: BotTask;
+  readonly pendingKind?: BotDecisionCardView["kind"] | undefined;
+  readonly now: number;
+  readonly onSelect: (taskId: string) => void;
 }) {
-  const tag =
-    task.status === "waiting"
-      ? formatTaskWaitingTag(task.waitingReason)
-      : task.status === "needs_you"
-        ? pendingKind === "delivery"
-          ? "To review"
-          : pendingKind === "guardrail"
-            ? "Guardrail"
-            : pendingKind === "error"
-              ? "Failed"
-              : pendingKind === "question"
-                ? "Question"
-                : "Needs you"
-        : undefined;
-
+  const note = taskNote(task, pendingKind, now);
+  const needsYou = task.status === "needs_you";
   return (
     <button
       type="button"
@@ -42,106 +61,97 @@ function TaskRow({
       data-task-id={task.id}
       data-task-status={task.status}
       onClick={() => onSelect(task.id)}
-      className={cn(
-        "flex h-10 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-body text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-        !first && INSET_GROUP_DIVIDER_CLASS,
-      )}
+      className={BOT_SETTINGS_ROW_BUTTON_CLASS}
     >
-      <span className="grid size-3.5 flex-none place-items-center">
-        {task.status === "needs_you" ? (
-          <StatusDot status="attention" variant="dot" />
-        ) : task.status === "in_progress" || task.status === "waiting" ? (
-          <StatusDot status="active" variant="dot" />
-        ) : task.status === "done" ? (
-          <CheckCircle2 aria-hidden="true" className="size-3.5 text-status-done" />
-        ) : (
-          <Circle aria-hidden="true" className="size-3 text-fg-subtle" />
-        )}
-      </span>
-      <span className="flex-none font-mono text-caption text-fg-subtle">#{task.number}</span>
-      <span className="min-w-0 flex-1 truncate">{task.title}</span>
-      {tag && <span className="flex-none text-label text-fg-subtle">{tag}</span>}
+      <BotSettingsRowText
+        title={task.title}
+        sub={note ? `#${task.number} · ${note}` : `#${task.number}`}
+        strong={needsYou}
+      />
+      {needsYou && <StatusDot status="attention" variant="dot" className="size-1.75" />}
+      {(task.status === "in_progress" || task.status === "waiting") && (
+        <StatusDot status="active" spin />
+      )}
     </button>
   );
 }
 
-/**
- * Tasks tab of the Bot home panel: `Needs you`, `In progress`, `Planned`, and folded `Done N`.
- */
+/** Tasks (DeskBotMaterials `view=tasks|tasksEmpty`): what needs you, what goes on, what is planned and done. */
 export function BotHomeTasksTab({
+  botName,
   tasks,
   decisionCards,
   onSelectTask,
+  onWrite,
 }: {
+  readonly botName: string;
   readonly tasks: readonly BotTask[];
   readonly decisionCards: readonly BotDecisionCardView[];
   readonly onSelectTask: (taskId: string) => void;
+  /** Gives the keyboard to the message field. */
+  readonly onWrite: () => void;
 }) {
-  const [doneExpanded, setDoneExpanded] = useState(false);
+  const now = useNow();
+  const [allDone, setAllDone] = useState(false);
   const groups = groupBotTasksForHome(tasks);
+  const done = groups.done.toSorted(
+    (a, b) => (b.completedAt ?? b.updatedAt) - (a.completedAt ?? a.updatedAt),
+  );
   const pendingKindByTaskId = new Map<string, BotDecisionCardView["kind"]>();
   for (const card of decisionCards) {
     if (card.status === "pending" && card.taskId && !pendingKindByTaskId.has(card.taskId)) {
       pendingKindByTaskId.set(card.taskId, card.kind);
     }
   }
-  const taskSections = [
-    { id: "needs_you", label: "Needs you", items: groups.needsYou },
-    { id: "in_progress", label: "In progress", items: groups.inProgress },
-    { id: "planned", label: "Planned", items: groups.planned },
+  const sections = [
+    { label: "Needs you", items: groups.needsYou, more: 0 },
+    { label: "Working", items: groups.inProgress, more: 0 },
+    { label: "Planned", items: groups.planned, more: 0 },
+    {
+      label: "Done",
+      items: allDone ? done : done.slice(0, 1),
+      more: allDone || done.length < 2 ? 0 : done.length,
+    },
   ].filter((section) => section.items.length > 0);
+  if (sections.length === 0) {
+    return (
+      <div
+        data-slot="bot-home-tasks-empty"
+        className="flex flex-1 flex-col items-center justify-center px-6 pb-11 text-center"
+      >
+        <p className="m-0 text-body-xl leading-5.5 font-semibold text-fg">No tasks yet</p>
+        <p className="m-0 mt-1 mb-3.5 text-body text-fg-muted">
+          Tell {botName} what to do. Each thing it takes on shows up here.
+        </p>
+        <button type="button" onClick={onWrite} className={BOT_SETTINGS_PILL_ACTION_CLASS}>
+          Write to {botName}
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-4.5">
-      {taskSections.length === 0 && groups.done.length === 0 && (
-        <section aria-label="Tasks" className="flex flex-col gap-2">
-          <h3 className="m-0 px-1 text-body font-bold text-fg">Tasks</h3>
-          <div className={cn(INSET_GROUP_CLASS, "px-3.5 py-4 text-body text-fg-subtle")}>
-            No tasks yet. Send a message in the conversation to assign work.
-          </div>
-        </section>
-      )}
-      {taskSections.map((section) => (
-        <section key={section.id} aria-label={section.label} className="flex flex-col gap-1.5">
-          <h3 className="m-0 px-1 text-body font-bold text-fg">
-            {section.label}{" "}
-            <span className="font-normal text-fg-subtle">{section.items.length}</span>
-          </h3>
-          <div className={INSET_GROUP_CLASS}>
-            {section.items.map((task, idx) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                pendingKind={pendingKindByTaskId.get(task.id)}
-                first={idx === 0}
-                onSelect={onSelectTask}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
-      {groups.done.length > 0 && (
-        <div className={INSET_GROUP_CLASS}>
-          <button
-            type="button"
-            aria-expanded={doneExpanded}
-            data-slot="bot-home-done-toggle"
-            onClick={() => setDoneExpanded((open) => !open)}
-            className="flex h-10 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-body text-fg-muted transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-          >
-            <CheckCircle2 aria-hidden="true" className="size-3.5 flex-none text-status-done" />
-            <span className="flex-1">Done {groups.done.length}</span>
-            <ChevronRight
-              aria-hidden="true"
-              className={cn("size-3 transition-transform", doneExpanded && "rotate-90")}
+    <div className="flex flex-col gap-5.5">
+      {sections.map((section) => (
+        <BotSettingsSection key={section.label} label={section.label}>
+          {section.items.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              pendingKind={pendingKindByTaskId.get(task.id)}
+              now={now}
+              onSelect={onSelectTask}
             />
-          </button>
-          {doneExpanded &&
-            groups.done.map((task) => (
-              <TaskRow key={task.id} task={task} first={false} onSelect={onSelectTask} />
-            ))}
-        </div>
-      )}
+          ))}
+          {section.more > 0 && (
+            <ShowAllRow
+              count={section.more}
+              slot="bot-home-done-toggle"
+              onShow={() => setAllDone(true)}
+            />
+          )}
+        </BotSettingsSection>
+      ))}
     </div>
   );
 }

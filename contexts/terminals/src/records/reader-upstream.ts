@@ -13,8 +13,7 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
   const mountId = reader.id("mountId");
   switch (code) {
     case 0x01:
-    case 0x0e:
-    case 0x10: {
+    case 0x0e: {
       const clientInstance = reader.hex(16);
       const flags = reader.u8();
       if (flags > 3) outOfRange("mount flags");
@@ -30,9 +29,9 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
         clientInstance,
         visible: (flags & 1) === 1,
         reference: reference.data,
+        grid: reader.grid(),
         ...((flags & 2) === 2 && { screenOnly: true }),
         ...(code === 0x0e && { resume: reader.flag("cursor") ? { cursor: reader.cursor() } : {} }),
-        ...(code === 0x10 && { initialGrid: reader.grid() }),
       };
     }
     case 0x02:

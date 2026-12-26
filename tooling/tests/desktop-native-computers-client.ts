@@ -115,7 +115,7 @@ export class ComputersAutomationClient {
     paneId?: string;
     cols?: number;
     rows?: number;
-    autoTake?: boolean;
+    takeControl?: boolean;
     waitForFirstFrameMs?: number;
   }): Promise<OpenComputerTerminalResult> {
     return openComputerTerminalResultSchema.parse(

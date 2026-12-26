@@ -1,10 +1,12 @@
 ---
-status: accepted
+status: accepted (Bot home part superseded on 2026-12-25, see the revision)
 ---
 
 # Unified Contextual Right Rail in DeskShell
 
 Date: 2026-12-14. Decided by the agent on delegation from the owner under the brief "best user experience, no legacy constraints, zero technical debt, large changes are fine, best practice". Visual decisions are in [Design Decision 0133](../design/decisions/0133-unified-flat-right-rail-and-bot-home.md). Extends [ADR-0010](./0010-motion-system.md) (DeskShell dual-rail spring engine) and [ADR-0065](./0065-command-registry-and-command-palette.md) (command registry).
+
+> **Revised on 2026-12-25** ([Design Decision 0203](../design/decisions/0203-bot-page-owns-its-two-cards.md)). Bot home no longer uses the right-rail slot. `BotPage` owns its layout, open state, width, motion and focus, and works in any shell, so the portal host, both bridge contexts, the `bot-home` profile and the blocked report are gone (P2, P3). The slot is for `Files` only. On Desktop the page tells native its panel state (`ReportRightPanel`), and native sends the command (`ToggleRightPanel`) over `sigo.desktop_bridge.v1`, for the shortcut and the View menu. The storage keys `sigo:bot-home-rail-open` and `sigo:bot-home-rail-width` keep their names, values and ranges (P4); the stored width includes the 8px gap.
 
 Previously, `DeskShell` and `ShellMotionController` hardcoded the right track exclusively for `FilesRail` (CSS variables, DOM data attributes, width persistence, and shortcut wiring all carried `files`-specific names), while `BotChatView` conditionally mounted `BotHomePanel` as an un-animated sibling card inside the main area. That caused instant layout snaps with no animation, a shifting toggle button that fled 340px when clicked, dual overlapping right panels when switching from a Space with `Files` open to a Bot, a stuck `Files` rail on `Workspaces` with no close button, and horizontal crushing on narrow viewports. We unify all right-hand contextual surfaces under one generalized `DeskShell` **Right rail**.
 

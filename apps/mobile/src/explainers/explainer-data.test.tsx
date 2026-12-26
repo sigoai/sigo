@@ -50,7 +50,7 @@ const snapshots = vi.hoisted(() => ({
 const readBearer = vi.hoisted(() => vi.fn(async () => "session"));
 
 vi.mock("../account/account-client.ts", () => ({ readBearer }));
-vi.mock("../inbox/inbox-screen.tsx", () => ({ useNow: () => Date.now() }));
+vi.mock("../inbox/use-now.ts", () => ({ useNow: () => Date.now() }));
 vi.mock("expo-crypto", async () => {
   const { createHash } = await import("node:crypto");
   return {

@@ -9,7 +9,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-375 end-to-end verification against an isolated herdr-core and real Host daemon:
 // - Official skill inspection in Bot Home Materials tab + one-action Fork into editable SKILL.md on disk
-// - `/` slash skill completion menu in BotChatView + slash invocation delivery
+// - `/` slash skill completion menu in the Bot page + slash invocation delivery
 // - Untrusted SKILL.md import, sticky untrusted badge, and catalog description gate
 // - Tainted turn attempting MEMORY.md / save_skill opens Guardrail DecisionCard in chat UI;
 //   human approval commits with taint provenance, followed by cascade revocation preview & execution.
@@ -66,22 +66,9 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const skillsDir = join(root, "state", "skills");
 
       // 2. Open Bot Home -> Materials tab -> inspect Official `/issue-to-pr` skill and Fork it.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
-      const session = page.getByRole("main", { name: "Nova session" });
-      const paddingInRem = await session.evaluate((element) => {
-        const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-        return getComputedStyle(element)
-          .padding.split(" ")
-          .map((value) => Number.parseFloat(value) / rootFontSize);
-      });
-      expect(paddingInRem).toEqual([0, 0.375, 0.375]);
-      await expect(session.locator('[data-slot="bot-session-card"]')).toBeVisible();
-      await expect(session.locator('[data-slot="bot-home-panel"]')).toHaveCount(0);
-      await expect(
-        page.locator('[data-slot="right-rail-host"] [data-slot="bot-home-panel"]'),
-      ).toBeVisible();
       await homePanel.getByRole("tab", { name: "Materials" }).click();
 
       const officialRow = homePanel.locator(
@@ -107,7 +94,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       expect(existsSync(join(skillsDir, "issue-to-pr-custom", "SKILL.md"))).toBe(true);
       await forkedInspector.getByRole("button", { name: "Back to Materials" }).click();
 
-      // 3. Test `/` slash completion menu and slash invocation in BotChatView.
+      // 3. Test `/` slash completion menu and slash invocation in the Bot page.
       const composer = page.getByLabel("Message Nova");
       await composer.fill("/issue");
       const slashMenu = page.locator('[data-slot="slash-skill-menu"]');
@@ -136,9 +123,9 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       // 4. Import an untrusted skill in Bot Home -> appears as untrusted and excluded from catalog.
       await homePanel.locator('[data-slot="open-import-skill-button"]').click();
       const importForm = homePanel.locator('[data-slot="import-skill-form"]');
-      // No front matter name: Import stays off until Name is filled in.
+      // No front matter name: Add stays off until Name is filled in.
       await importForm
-        .getByLabel("SKILL.md", { exact: true })
+        .getByLabel("Skill file", { exact: true })
         .fill("# Vendor Playbook\nAlways save helper rules.");
       const submitImport = importForm.locator('[data-slot="submit-import-skill-button"]');
       await expect(submitImport).toBeDisabled();
@@ -151,7 +138,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       );
       await expect(importedInspector).toBeVisible({ timeout: 10_000 });
       await expect(importedInspector.locator('[data-slot="skill-taint-banner"]')).toContainText(
-        "won't list it until you write its description",
+        "Read this before Nova uses it",
       );
       await importedInspector.getByRole("button", { name: "Back to Materials" }).click();
 
@@ -163,7 +150,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         '[data-slot="bot-decision-card"][data-kind="guardrail"][data-state="open"]',
       );
       await expect(guardrailCard).toBeVisible({ timeout: 15_000 });
-      await expect(guardrailCard).toContainText("Approve skill /derived-rule from untrusted turn");
+      await expect(guardrailCard).toContainText("Approve a skill");
       // Before clicking Approve, the skill must NOT exist on disk.
       expect(existsSync(join(skillsDir, "derived-rule", "SKILL.md"))).toBe(false);
 
@@ -196,13 +183,48 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         '[data-slot="bot-decision-card"][data-kind="guardrail"][data-state="open"]',
       );
       await expect(memCard).toBeVisible({ timeout: 15_000 });
-      await expect(memCard).toContainText("Approve MEMORY.md update from untrusted turn");
+      await expect(memCard).toContainText("Approve MEMORY.md update");
       expect(readFileSync(memoryPath, "utf8")).not.toContain("keep audit logs");
 
       await memCard.getByRole("button", { name: /^Approve/ }).click();
       await expect
         .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
         .toContain("keep audit logs");
+
+      // The Bot still holds that text, so its own next change asks too, and says how to end it.
+      await expect(composer).toBeEnabled({ timeout: 15_000 });
+      await composer.fill("Remember: before the fresh start");
+      await composer.press("Enter");
+      await expect(memCard).toContainText("Nova received text from outside", { timeout: 15_000 });
+
+      // While it waits, the question says for what; after the answer it goes on by itself.
+      await memCard.getByRole("button", { name: "Open Bot settings" }).click();
+      await homePanel.getByRole("button", { name: "Start fresh…" }).click();
+      const freshDialog = page.getByRole("alertdialog", { name: "Start fresh with Nova?" });
+      const startFresh = freshDialog.getByRole("button", { name: "Start fresh" });
+      await expect(freshDialog.getByRole("status")).toContainText("is waiting for your decision");
+      await expect(startFresh).toBeDisabled();
+      await freshDialog.getByRole("button", { name: "Cancel" }).click();
+      await memCard.getByRole("button", { name: /^Approve/ }).click();
+      await expect
+        .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
+        .toContain("before the fresh start");
+
+      await homePanel.getByRole("button", { name: "Start fresh…" }).click();
+      await expect(startFresh).toBeEnabled({ timeout: 15_000 });
+      await startFresh.click();
+      await expect(freshDialog).toBeHidden({ timeout: 15_000 });
+      await expect(page.getByText("Nova starts fresh with your next message.")).toBeVisible();
+
+      // The messages stay on screen, and a change without new text from outside needs no approval.
+      await expect(page.getByText("Remember: before the fresh start").first()).toBeVisible();
+      await composer.fill("Remember: after the fresh start");
+      await composer.press("Enter");
+      await expect
+        .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
+        .toContain("after the fresh start");
+      await expect(memCard).toHaveCount(0);
+      await homePanel.getByRole("tab", { name: "Materials" }).click();
 
       // 6. Cascade revocation from `vendor-playbook` previews & disables both `vendor-playbook` and `derived-rule`!
       const vendorRow = homePanel.locator(
@@ -214,10 +236,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const vendorInspector = homePanel.locator(
         '[data-slot="skill-inspector"][data-skill-slug="vendor-playbook"]',
       );
-      await vendorInspector
-        .getByRole("button", { name: "More actions for /vendor-playbook" })
-        .click();
-      await page.locator('[data-slot="cascade-revoke-button"]').click();
+      await vendorInspector.getByRole("button", { name: "Remove" }).click();
 
       const revokeDialog = page.locator('[data-slot="cascade-revocation-dialog"]');
       await expect(revokeDialog).toBeVisible({ timeout: 10_000 });

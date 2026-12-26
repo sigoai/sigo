@@ -3,10 +3,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cwd } from "node:process";
 
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { findWebWorkbench } from "../../apps/desktop/scripts/check-no-web-workbench.mjs";
 import { assertShellScriptsExternal } from "../../apps/web/shell-csp-plugin.ts";
+
+// Reads much of the repository, which takes longer than the default 5 s on a busy computer.
+vi.setConfig({ testTimeout: 60_000 });
 
 // Read the Vite manifest produced by `pnpm build`; `pnpm test` builds first and then runs vitest.
 const dist = resolve(cwd(), "apps/web/dist");

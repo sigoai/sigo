@@ -38,7 +38,11 @@ export interface DeskShellMainStageSlots {
   /** Resident Web surface (`sigo.webview`). Hidden, never unmounted. */
   readonly webSurface?: (props: {
     readonly active: Accessor<boolean>;
-    readonly headerInset: Accessor<number>;
+    /**
+     * From the edge of a full page, which draws its own cards, to the end of the window controls.
+     * None in a peek, which is in a native card below its own header.
+     */
+    readonly headerInset: Accessor<number | undefined>;
   }) => JSX.Element;
 }
 

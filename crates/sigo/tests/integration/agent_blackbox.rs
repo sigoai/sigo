@@ -883,17 +883,21 @@ async fn newer_core_unknown_enums_and_fields_pass_cli_agent_and_terminal_attach(
         .expect("spawn cli-attach-pty.py");
 
     let mut stdin = attach_child.stdin.take().unwrap();
-    // Wait briefly for initial banner, send input, then stop cleanly.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut shown = tokio::process::ChildStdout::from_std(attach_child.stdout.take().unwrap())
+        .expect("read attach output");
+    let mut attach_stdout = Vec::new();
+    // Each step waits for what the one before it shows; the asserts below say what is missing.
+    read_until_shown(&mut shown, &mut attach_stdout, "NEWER_CORE_READY").await;
     writeln!(stdin, "input 70696e67").unwrap(); // hex("ping")
     stdin.flush().unwrap();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    read_until_shown(&mut shown, &mut attach_stdout, "ECHO:ping").await;
     writeln!(stdin, "stop").unwrap();
     stdin.flush().unwrap();
     drop(stdin);
+    shown.read_to_end(&mut attach_stdout).await.unwrap();
 
     let output = attach_child.wait_with_output().expect("wait attach");
-    let attach_stdout = String::from_utf8_lossy(&output.stdout);
+    let attach_stdout = String::from_utf8_lossy(&attach_stdout);
     let attach_stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         attach_stdout.contains("NEWER_CORE_READY"),
@@ -907,6 +911,22 @@ async fn newer_core_unknown_enums_and_fields_pass_cli_agent_and_terminal_attach(
     daemon.stop();
     server_handle.abort();
     let _ = fs::remove_dir_all(&root);
+}
+
+/// Reads into `shown` until it has `text`, the output ends, or 20 seconds have passed.
+async fn read_until_shown(
+    output: &mut tokio::process::ChildStdout,
+    shown: &mut Vec<u8>,
+    text: &str,
+) {
+    let _ = tokio::time::timeout(Duration::from_secs(20), async {
+        while !String::from_utf8_lossy(shown).contains(text) {
+            if output.read_buf(shown).await.unwrap() == 0 {
+                break;
+            }
+        }
+    })
+    .await;
 }
 
 const REAL_HC_AGENT_PROBE: &str = r"

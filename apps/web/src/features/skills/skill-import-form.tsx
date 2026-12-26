@@ -4,13 +4,13 @@ import {
   parseSkillMarkdown,
   SKILL_SLUG_PATTERN,
 } from "@sigo/skills/contract";
-import { ShieldAlert } from "lucide-react";
-import { useId, useRef, useState, type ChangeEvent } from "react";
+import { useId, useRef, type ChangeEvent, type DragEvent } from "react";
 
 import { Button, Input, Textarea, toast } from "../../ui/index.ts";
+import { createBotDrafts, useStoredBotDraft, writeBotDraft } from "../bots/bot-drafts.ts";
 import {
-  BOT_HOME_BAR_ACTION_CLASS,
   BOT_HOME_BAR_TITLE_CLASS,
+  BOT_HOME_FORM_ACTIONS_CLASS,
   BotHomeCardBar,
   BotHomeCardBody,
 } from "../bots/bot-home-card.tsx";
@@ -29,9 +29,13 @@ export interface SkillImportDraft {
   readonly source: string;
 }
 
+const EMPTY_IMPORT: SkillImportDraft = { markdown: "", name: null, source: "" };
+/** The skill that is being added to a Bot. */
+const drafts = createBotDrafts<SkillImportDraft>();
+
 /**
  * The command an import creates and what blocks it (decision 0142): the Name comes from the front
- * matter until you type one; errors sit on Name (no name, invalid, an Official skill's name, or a
+ * matter until you type one; errors sit on Name (no name, invalid, an name of a skill from Sigo, or a
  * name you already have).
  */
 export function resolveSkillImport(
@@ -44,12 +48,12 @@ export function resolveSkillImport(
   const error =
     slug === ""
       ? hasMarkdown && frontName === undefined
-        ? "This SKILL.md has no name. Enter one to import it."
+        ? "The file has no name. Write one here."
         : undefined
       : !SKILL_SLUG_PATTERN.test(slug)
         ? "Use lowercase letters, numbers and hyphens."
         : isOfficialSkillSlug(slug)
-          ? `An Official skill is named /${slug}. Choose another name.`
+          ? `Sigo has a skill named /${slug}. Choose another name.`
           : existingSlugs.includes(slug)
             ? `You already have /${slug}. Choose another name.`
             : undefined;
@@ -57,14 +61,12 @@ export function resolveSkillImport(
 }
 
 /**
- * Import skill, a sub-view of Bot home's card (DeskBotMaterials `view=import|importError`): the card
- * bar holds Back and Import (disabled until SKILL.md has text and Name is valid); then a notice that
- * imported skills start untrusted, and the SKILL.md, Name and Source fields.
+ * Add a skill, a page over Materials (DeskBotMaterials `view=import|importError`): the file, the name
+ * that calls it and where it came from. The Bot does not use it before you have read it.
  */
 export function SkillImportForm({
   draft,
   existingSlugs,
-  botName,
   pending,
   onMarkdownChange,
   onNameChange,
@@ -74,7 +76,6 @@ export function SkillImportForm({
 }: {
   readonly draft: SkillImportDraft;
   readonly existingSlugs: readonly string[];
-  readonly botName: string;
   readonly pending: boolean;
   readonly onMarkdownChange: (markdown: string) => void;
   readonly onNameChange: (name: string) => void;
@@ -93,43 +94,24 @@ export function SkillImportForm({
     if (file) onMarkdownChange(await file.text());
   }
 
+  async function handleDrop(event: DragEvent) {
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    event.preventDefault();
+    onMarkdownChange(await file.text());
+  }
+
   return (
     <div data-slot="import-skill-form" className="flex min-h-0 flex-1 flex-col">
-      <BotHomeCardBar
-        backLabel="Back to Materials"
-        onBack={onBack}
-        dirty={dirty}
-        discardSubject="this import"
-      >
-        <h2 className={BOT_HOME_BAR_TITLE_CLASS}>Import skill</h2>
-        <Button
-          type="button"
-          size="small"
-          variant="primary"
-          disabled={!ready || pending}
-          data-slot="submit-import-skill-button"
-          onClick={() => onSubmit(slug)}
-          className={BOT_HOME_BAR_ACTION_CLASS}
-        >
-          {pending ? "Importing…" : "Import"}
-        </Button>
+      <BotHomeCardBar onBack={onBack} discard={dirty ? "this skill" : undefined}>
+        <h2 className={BOT_HOME_BAR_TITLE_CLASS}>Add a skill</h2>
       </BotHomeCardBar>
 
-      <BotHomeCardBody className="gap-4 pt-0">
-        <p role="note" className="m-0 flex items-start gap-2 px-1 pt-0.5 text-label text-fg-muted">
-          <ShieldAlert
-            aria-hidden="true"
-            className="mt-px size-3.5 flex-none text-status-attention"
-          />
-          <span>
-            Imported skills start untrusted. {botName} won&apos;t list one until you review it and
-            write its description.
-          </span>
-        </p>
+      <BotHomeCardBody className="gap-4.5 pt-1 pr-2 pl-4">
         <SkillFormField
-          label="SKILL.md"
+          label="Skill file"
           htmlFor={`${ids}-markdown`}
-          helper="Its front matter fills in the name below."
+          helper="Paste it, or drop the file here."
           action={
             <>
               <button
@@ -156,13 +138,14 @@ export function SkillImportForm({
             aria-describedby={fieldMessageId(`${ids}-markdown`)}
             value={draft.markdown}
             onChange={(event) => onMarkdownChange(event.target.value)}
-            className={`${skillTextareaClass(true)} min-h-32`}
+            onDrop={(event) => void handleDrop(event)}
+            className={`${skillTextareaClass()} min-h-32`}
           />
         </SkillFormField>
         <SkillFormField
           label="Name"
           htmlFor={`${ids}-name`}
-          helper={`Type /${slug || "skill-name"} in the conversation to use it.`}
+          helper={slug ? `Type /${slug} in the conversation to use it.` : undefined}
           error={error}
         >
           <Input
@@ -171,13 +154,12 @@ export function SkillImportForm({
             destructive={error !== undefined}
             aria-invalid={error !== undefined}
             aria-describedby={fieldMessageId(`${ids}-name`)}
-            leftIcon={<span className="text-fg-subtle">/</span>}
-            placeholder="skill-name"
+            placeholder="For example team-lint"
             value={slug}
             onChange={(event) =>
               onNameChange(event.target.value.toLowerCase().replaceAll(/[^a-z0-9-]+/g, "-"))
             }
-            className={`${skillInputClass(error !== undefined)} gap-px font-mono text-body-sm`}
+            className={skillInputClass(error !== undefined)}
           />
         </SkillFormField>
         <SkillFormField
@@ -196,60 +178,76 @@ export function SkillImportForm({
             className={skillInputClass()}
           />
         </SkillFormField>
+        <div className={BOT_HOME_FORM_ACTIONS_CLASS}>
+          <Button type="button" variant="ghost" onClick={onBack}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            disabled={!ready || pending}
+            data-slot="submit-import-skill-button"
+            onClick={() => onSubmit(slug)}
+          >
+            {pending ? "Adding…" : "Add"}
+          </Button>
+        </div>
       </BotHomeCardBody>
     </div>
   );
 }
 
-/** Import skill sub-view wired to the skills API; the new skill's detail opens after importing. */
+/** Add a skill, wired to the skills API; the new skill opens after it was added. */
 export function SkillImportView({
   environmentId,
   botId,
-  botName,
   onBack,
   onImported,
 }: {
   readonly environmentId: string;
   readonly botId: string;
-  readonly botName: string;
   readonly onBack: () => void;
   readonly onImported: (slug: string) => void;
 }) {
   const { skills, importSkill } = useBotSkills(environmentId, botId);
-  const [markdown, setMarkdown] = useState("");
-  const [name, setName] = useState<string | null>(null);
-  const [source, setSource] = useState("");
+  const bot = { environmentId, botId };
+  const draft = useStoredBotDraft(drafts, bot, "import") ?? EMPTY_IMPORT;
+  const store = (next: SkillImportDraft | undefined) => writeBotDraft(drafts, bot, "import", next);
+  const change = (part: Partial<SkillImportDraft>) => store({ ...draft, ...part });
 
   function handleSubmit(slug: string) {
-    importSkill.mutate(
-      {
-        slug,
-        skillMarkdown: markdown.trim(),
-        ...(source.trim() && { sourceLabel: source.trim() }),
-      },
-      {
-        onSuccess(res) {
-          toast.success(`Imported /${res.skill.slug}`);
-          onImported(res.skill.slug);
+    void importSkill
+      .mutateAsync(
+        {
+          slug,
+          skillMarkdown: draft.markdown.trim(),
+          ...(draft.source.trim() && { sourceLabel: draft.source.trim() }),
         },
-        onError() {
-          toast.error("Could not import this SKILL.md.");
+        // Only while this page is still in front.
+        { onSuccess: (res) => onImported(res.skill.slug) },
+      )
+      .then(
+        (res) => {
+          store(undefined);
+          toast.success(`Added /${res.skill.slug}`);
         },
-      },
-    );
+        () => toast.error("Could not add this skill. Check the file and try again."),
+      );
   }
 
   return (
     <SkillImportForm
-      draft={{ markdown, name, source }}
+      draft={draft}
       existingSlugs={skills.map((skill) => skill.slug)}
-      botName={botName}
       pending={importSkill.isPending}
-      onMarkdownChange={setMarkdown}
-      onNameChange={setName}
-      onSourceChange={setSource}
+      onMarkdownChange={(markdown) => change({ markdown })}
+      onNameChange={(name) => change({ name })}
+      onSourceChange={(source) => change({ source })}
       onSubmit={handleSubmit}
-      onBack={onBack}
+      onBack={() => {
+        store(undefined);
+        onBack();
+      }}
     />
   );
 }

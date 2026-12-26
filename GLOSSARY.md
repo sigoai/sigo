@@ -85,6 +85,10 @@ _Avoid_: Companion, sigod, background service, agent (in this sense)
 A computer that is online and serving its terminals while one of its features, such as Bots or Files, is unavailable. UI copy names the feature (`Bots unavailable`) with the action that restores it.
 _Avoid_: Degraded (in UI copy), partially offline, broken
 
+**Migration drift**:
+A local store whose migration ledger differs from the migrations in this build: a migration has another name or other SQL, is missing, or is unknown. The features of that namespace are unavailable until the owner acts, and the Host daemon keeps serving terminals. Versions newer than the build knows are not drift; a rolled-back update leaves them.
+_Avoid_: Corrupt store, schema mismatch
+
 **Sigo CLI**:
 The standalone Rust `sigo` command, an account-wide client for people and coding agents that reaches the account's Computers and Workspaces and installs and manages the local Host daemon ([ADR-0063](./docs/adr/0063-sigo-cli.md), [ADR-0072](./docs/adr/0072-rust-host-daemon-and-sigo-cli.md)). `hc` remains the single-core terminal primitive.
 _Avoid_: Companion CLI, sigo client
@@ -160,7 +164,7 @@ _Avoid_: Background terminal (also used for terminals in hidden tabs), parked te
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
 
 **Right rail**:
-The single contextual side panel slot on the right edge of the desktop and web workbench shell, mirroring the left navigation sidebar on `surface-ground`. It hosts one surface per active view (`Files` on a **Space**, **Bot home** on a **Bot conversation**, or none on views without a right panel) with a persistent top-right toggle anchor and spring-driven open, collapse, resize, and overlay transitions ([ADR-0071](./docs/adr/0071-unified-contextual-right-rail.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The single contextual side panel slot on the right edge of the desktop and web workbench shell, mirroring the left navigation sidebar on `surface-ground`. It hosts `Files` on a **Space**, and nothing on other views, with a persistent top-right toggle anchor and spring-driven open, collapse, resize, and overlay transitions ([ADR-0071](./docs/adr/0071-unified-contextual-right-rail.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Right drawer, side card, secondary sidebar, inspector panel (in UI copy)
 
 **Scratch terminal**:
@@ -181,18 +185,18 @@ Reading a terminal's output without taking input ownership or resizing the runni
 _Avoid_: Read-only, read-only mode
 
 **Take control**:
-The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. A size-control core can apply the measured Peek grid to an unsized terminal before its first screen. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again. Reconnecting is passive too: a device that held control when its Secure channel dropped gets it back on return, without resizing, only if no other device took control meanwhile ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they never take control, not even of a terminal that nobody controls. Terminal Peek opens in Observing mode. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again. Reconnecting is passive too: a device that held control when its Secure channel dropped gets it back on return, without resizing, only if no other device took control meanwhile ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 
 **Control grace**:
 The short window after a holder's Secure channel drops in which its control waits for that same running client to return, keeping the program's size and input path untouched. The holder gets control back on return only if the terminal is still the same program and no other device took control meanwhile; another device taking control ends the window at once, and so does the holder closing the terminal pane itself. A daemon restart is the same situation: control that was held before the restart waits the same way for its holder ([ADR-0095](./docs/adr/0095-control-survives-channel-reconnect.md)).
 _Avoid_: Detach grace (that keeps output, not control), lease grace
 
 **Message box**:
-A card above the key bar of the mobile terminal, opened and closed by the person, for writing a prompt before it is sent: text is edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
+A card above the key bar of the mobile terminal, opened and closed by the person, for writing a prompt before it is sent: text is edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0200](./docs/design/decisions/0200-terminal-input-like-herdr.md)).
 _Avoid_: Reply bar, compose box, input field (for this surface)
 
 **Direct typing**:
-The default way of typing into a terminal: every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor ([Design Decision 0195](./docs/design/decisions/0195-terminal-input-like-herdr.md)).
+The default way of typing into a terminal: every key goes to the terminal as it is pressed, with IME composition drawn at the terminal cursor ([Design Decision 0200](./docs/design/decisions/0200-terminal-input-like-herdr.md)).
 _Avoid_: Raw mode, live input, keystroke mode
 
 **Key bar**:
@@ -231,6 +235,14 @@ _Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted
 **Agent setting**:
 A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A choice made in the **Chat view** sticks to that conversation ([decision 0109](./docs/design/decisions/0109-chat-agent-settings-and-commands.md)).
 _Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
+
+**Agent skill**:
+A skill that a coding agent owns and loads by itself. Sigo only reads the agent's own list and shows it in the `/` and `$` menus of the **Chat view** ([ADR-0099](./docs/adr/0099-agent-command-lists-from-short-lived-processes.md), [decision 0204](./docs/design/decisions/0204-chat-commands-and-skills-from-the-agent.md)); it never creates, edits, installs or turns one off. Each entry of that list has a source: `project` (the terminal's folder), `personal` (the user's home), `plugin` (a plugin of the agent), `system` (shipped with the agent), or `builtin` for an **Agent command** the agent has built in. Distinct from a **Skill**, which belongs to a Sigo bot and carries version provenance and taint. UI copy says `Skill`.
+_Avoid_: Skill (in code and docs, where a bot's **Skill** could be meant), plugin (a plugin is where an agent skill can come from, not another word for it)
+
+**Agent command**:
+A slash command of a coding agent, built in or written by the user, that the agent lists next to its **Agent skills** and runs when it is sent as a message. All of them work in the **Chat view** ([ADR-0102](./docs/adr/0102-one-chat-state-computed-by-the-host.md)). Distinct from a **Command**, which is Sigo's own. UI copy says `Command`.
+_Avoid_: Command (in code and docs, where Sigo's own **Command** could be meant), slash command (in UI copy)
 
 ### Files
 
@@ -310,7 +322,7 @@ _Avoid_: Continue watching
 ### Commands & navigation
 
 **Command**:
-A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)).
+A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)). Distinct from an **Agent command**, which a coding agent owns.
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
 **Command palette**:
@@ -572,7 +584,7 @@ The single, continuous conversation between a bot and its owner where requests, 
 _Avoid_: Thread, bot session, chat room
 
 **Bot home**:
-The **Right rail** view for a **Bot conversation**, hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
@@ -638,7 +650,7 @@ An answer a bot provides on the user's behalf when a run blocks on a question wi
 _Avoid_: Proxy answer
 
 **Skill**:
-A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own.
+A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own. Distinct from an **Agent skill**, which a coding agent owns and Sigo only lists.
 _Avoid_: Plugin, playbook, recipe, prompt template
 
 **Official skill**:

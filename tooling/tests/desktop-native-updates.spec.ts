@@ -513,9 +513,10 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     const dataDir = join(root, "app-data");
     const app = await launchWithReadyUpdate(dataDir);
 
-    expect(await app.client.applicationMenuItem(["Sigo", "Restart to Update (v0.2.0)..."])).toBe(
-      true,
-    );
+    // The menu follows the updater state on the next render.
+    await expect
+      .poll(() => app.client.applicationMenuItem(["Sigo", "Restart to Update (v0.2.0)..."]))
+      .toBe(true);
     // The window is open and in use, so the update waits past two looks at the idle time.
     await new Promise((resolveWait) => setTimeout(resolveWait, 11_000));
     expect(recordedInstalls(dataDir)).toEqual([]);

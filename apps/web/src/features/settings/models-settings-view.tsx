@@ -166,7 +166,10 @@ function ComputerSection({
             aria-haspopup="dialog"
             data-slot="models-computer-add"
             onClick={() => onOpenAddProvider(computer.environmentId)}
-            className={cn(BOT_SETTINGS_TEXT_ACTION_CLASS, "gap-1")}
+            className={cn(
+              BOT_SETTINGS_TEXT_ACTION_CLASS,
+              "-mr-1.5 gap-1 rounded-inner px-1.5 font-medium",
+            )}
           >
             <Plus aria-hidden="true" className="size-3" />
             Add provider

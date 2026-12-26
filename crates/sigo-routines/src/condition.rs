@@ -1,14 +1,16 @@
 //! Deterministic Condition hysteresis state machine and local read-only Git repository probe
 //! matching `@sigo/routines` (`condition.ts` and `routines-repository-conditions.ts`).
 
-use std::process::Stdio;
+use std::path::Path;
 use std::time::Duration;
 
+use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
 use sigo_protocol::routines::v1::{ConditionStateSnapshot, ConditionTrigger};
-use tokio::process::Command;
+use tokio::sync::watch;
 
 /// Default timeout for read-only local Git condition probes (5 seconds).
 pub(crate) const REPOSITORY_CONDITION_TIMEOUT: Duration = Duration::from_secs(5);
+const GIT_MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 /// Deterministic probe reading returned by a repository or connector condition reader.
 #[derive(Debug, Clone)]
@@ -401,49 +403,28 @@ enum GitRunResult {
 }
 
 async fn run_readonly_git(args: &[&str], repo_path: &str, timeout: Duration) -> GitRunResult {
-    let mut cmd = Command::new("git");
-    cmd.args([
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "protocol.ext.allow=never",
-    ])
-    .args(args)
-    .current_dir(repo_path)
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .env("GIT_CONFIG_NOSYSTEM", "1")
-    .env("GIT_OPTIONAL_LOCKS", "0")
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .kill_on_drop(true);
-
-    let Ok(child) = cmd.spawn() else {
-        return GitRunResult::Failed {
-            reason: "spawn_failed",
-            stderr: String::new(),
-        };
-    };
-
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Ok(Ok(out)) if out.status.success() => {
-            GitRunResult::Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let outcome = run_readonly_git_full(
+        args,
+        Path::new(repo_path),
+        None,
+        GIT_MAX_OUTPUT_BYTES,
+        timeout,
+        &mut cancel,
+    )
+    .await;
+    let (reason, stderr) = match outcome {
+        GitRunOutcome::Success { stdout, .. } => {
+            return GitRunResult::Ok(String::from_utf8_lossy(&stdout).into_owned());
         }
-        Ok(Ok(out)) => GitRunResult::Failed {
-            reason: "failed",
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-        },
-        Ok(Err(_)) => GitRunResult::Failed {
-            reason: "io_error",
-            stderr: String::new(),
-        },
-        Err(_) => GitRunResult::Failed {
-            reason: "timeout",
-            stderr: String::new(),
-        },
-    }
+        GitRunOutcome::Failed { stderr, .. } => {
+            ("failed", String::from_utf8_lossy(&stderr).into_owned())
+        }
+        GitRunOutcome::SpawnFailed => ("spawn_failed", String::new()),
+        GitRunOutcome::Timeout => ("timeout", String::new()),
+        GitRunOutcome::MaxBufferExceeded | GitRunOutcome::Cancelled => ("io_error", String::new()),
+    };
+    GitRunResult::Failed { reason, stderr }
 }
 
 fn is_no_upstream_git_error(stderr: &str) -> bool {
@@ -687,5 +668,51 @@ mod tests {
         assert!(branch.fingerprint.is_some());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Counting changed files never runs a command that the repository config names (SIGO-1260).
+    #[tokio::test]
+    async fn dirty_files_probe_does_not_run_repository_commands() {
+        let base = std::env::temp_dir().join(format!("sigo-cond-hostile-{}", Uuid::new_v4()));
+        let repo = base.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        let run_git = |args: &[&str]| {
+            let status = StdCommand::new("git")
+                .args(["-c", "user.name=Sigo Test", "-c", "user.email=test@sigo.sh"])
+                .args(args)
+                .current_dir(&repo)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-q"]);
+        fs::write(repo.join("app.txt"), "one\n").unwrap();
+        fs::write(repo.join(".gitattributes"), "*.txt filter=trap\n").unwrap();
+        run_git(&["add", "."]);
+        run_git(&["commit", "-q", "-m", "init"]);
+        let marker = |name: &str| base.join(format!("ran-{name}"));
+        for (key, name, then) in [
+            ("filter.trap.clean", "clean", "cat"),
+            ("core.fsmonitor", "fsmonitor", "false"),
+            ("diff.external", "external", "true"),
+        ] {
+            let command = format!("touch '{}'; {then}", marker(name).display());
+            run_git(&["config", key, &command]);
+        }
+        // Same size, so Git has to compare the content and would run the clean filter.
+        fs::write(repo.join("app.txt"), "two\n").unwrap();
+
+        let reading = read_local_repository_condition(
+            repo.to_str().unwrap(),
+            "dirty_files",
+            REPOSITORY_CONDITION_TIMEOUT,
+            10,
+        )
+        .await;
+        assert_eq!(reading.value, Some(1.0));
+        let mut ran = ["clean", "fsmonitor", "external"].to_vec();
+        ran.retain(|name| marker(name).exists());
+        assert!(ran.is_empty(), "commands ran: {ran:?}");
+        fs::remove_dir_all(&base).unwrap();
     }
 }

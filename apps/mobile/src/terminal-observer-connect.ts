@@ -89,7 +89,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
       signal,
       firstFrameReceived: false,
     };
-    initializeConnectionGrid(connection);
+    const mountGrid = initializeConnectionGrid(connection);
     viewerRef.current = connection;
     const appState = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
@@ -129,6 +129,8 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
     }
 
     async function connect() {
+      // `ready` waits for the first measured grid, so there is one.
+      if (!mountGrid) return;
       setStatus(attemptId === 1 ? "connecting" : "reconnecting");
       setConnectionProbe(false);
       setControl(undefined);
@@ -142,6 +144,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
         const channel = await openTerminalChannel(
           environment,
           currentReference(),
+          mountGrid,
           opened,
           signal,
           cursor,

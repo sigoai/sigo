@@ -4,15 +4,17 @@
 //! Adapts `sigo-shell-client`'s `PartialEq` slices into `JsObject` view models published via
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::{EnvironmentClientError, InboxStreamEvent, InboxStreamPort};
+use sigo_environment_client::InboxStreamEvent;
 use sigo_shell_client::{
-    BotTaskTarget, BoxFuture, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, InboxTarget,
-    PaneRuntimeInput, ShellInboxStreamPort, SliceReceiver, TerminalTarget, WorkbenchProjection,
+    BotTaskTarget, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, FeatureProblem, InboxTarget,
+    PaneRuntimeInput, SliceReceiver, TerminalTarget, WorkbenchProjection,
 };
+use tokio::sync::Notify;
 
 use crate::account::AccountController;
 use crate::computer_watch::{ComputerWatch, connected};
@@ -556,6 +558,7 @@ pub struct InboxHandoffSliceVm {
 #[serde(rename_all = "camelCase")]
 pub struct SidebarInboxSliceVm {
     pub connected: bool,
+    pub problem: Option<String>,
     pub inbox_collapsed: bool,
     pub needs_you_count: u32,
     pub has_fallback: bool,
@@ -566,10 +569,15 @@ pub struct SidebarInboxSliceVm {
     pub handoff: Option<InboxHandoffSliceVm>,
 }
 
+fn problem_vm(problem: Option<FeatureProblem>) -> Option<String> {
+    problem.map(|problem| problem.as_str().to_owned())
+}
+
 impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
     fn from(s: sigo_shell_client::SidebarInboxSlice) -> Self {
         Self {
             connected: s.connected,
+            problem: problem_vm(s.problem),
             inbox_collapsed: s.inbox_collapsed,
             needs_you_count: s.needs_you_count,
             has_fallback: s.has_fallback,
@@ -833,6 +841,7 @@ pub struct SidebarWorkspaceItemSliceVm {
 )]
 pub struct SidebarBotsSliceVm {
     pub signed_in: bool,
+    pub problem: Option<String>,
     pub active_bots: Vec<SidebarBotItemSliceVm>,
     pub paused_bots: Vec<SidebarBotItemSliceVm>,
     pub hidden_bot_ids: Vec<String>,
@@ -865,6 +874,7 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
         };
         Self {
             signed_in: s.signed_in,
+            problem: problem_vm(s.problem),
             active_bots: s.active_bots.into_iter().map(map_bot).collect(),
             paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
             hidden_bot_ids: s.hidden_bot_ids,
@@ -1041,26 +1051,17 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
     }
 }
 
-// ---- Stream port adapters from `sigo-environment-client` to `sigo-shell-client` ----
-
-struct InboxStreamAdapter(Box<dyn InboxStreamPort>);
-
-impl ShellInboxStreamPort for InboxStreamAdapter {
-    fn next_event(
-        &mut self,
-    ) -> BoxFuture<'_, Result<Option<InboxStreamEvent>, EnvironmentClientError>> {
-        self.0.next_event()
-    }
-
-    fn close(&mut self) {
-        self.0.close();
-    }
-}
-
 fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Ends the pause between two tries of one feature of this Computer.
+#[derive(Debug, Default)]
+struct FeatureRetries {
+    bots: Notify,
+    inbox: Notify,
 }
 
 /// Thin composition-root controller bridging existing `sigo-native` runtime handles into
@@ -1068,6 +1069,7 @@ fn now_unix_ms() -> u64 {
 #[derive(Clone)]
 pub struct ShellProjectionController {
     projection: WorkbenchProjection,
+    retries: Arc<FeatureRetries>,
     store: ShellStore,
     account: AccountController,
     workbench: WorkbenchManager,
@@ -1086,6 +1088,7 @@ impl ShellProjectionController {
     ) -> Self {
         Self {
             projection: WorkbenchProjection::new(),
+            retries: Arc::default(),
             store,
             account,
             workbench,
@@ -1105,6 +1108,16 @@ impl ShellProjectionController {
                 terminal_id: target.terminal_id.clone(),
             },
         );
+    }
+
+    /// Reads the Bots of this Computer now instead of after the pause between two tries.
+    pub(crate) fn retry_bots(&self) {
+        self.retries.bots.notify_one();
+    }
+
+    /// Follows the agents of this Computer again now instead of after the pause.
+    pub(crate) fn retry_inbox(&self) {
+        self.retries.inbox.notify_one();
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
@@ -1448,129 +1461,46 @@ impl ShellProjectionController {
         });
     }
 
-    /// Inbox and Bots of this Computer, whichever target is in front.
+    /// Inbox and Bots of this Computer, whichever target is in front. Each has a watcher of its
+    /// own, so one that fails does not hold up the other (ADR-0095).
     fn spawn_local_streams_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
+        let retries = Arc::clone(&self.retries);
         let demand = self.workbench.window_demand();
         let shutdown = runtime.shutdown_token();
         let mut local_rx = self.workbench.subscribe_environment();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.core-streams");
 
         runtime.spawn_tracked(async move {
-            'outer: loop {
-                if !window_gate.enter().await {
-                    break 'outer;
-                }
+            while window_gate.enter().await {
                 let local = local_rx.borrow_and_update().clone();
-                if let Some(env) = local {
-                    let inbox_proj = projection.clone();
-                    let inbox_env = env.clone();
-                    let bots_proj = projection.clone();
-                    let bots_env = env.clone();
-                    let stream_cancel = shutdown.child_token();
-
-                    let inbox_cancel = stream_cancel.clone();
-                    let inbox_fut = async move |inbox_env_id: String| {
-                        if let Ok(port) = inbox_env.stream_inbox(None).await {
-                            let mut adapter = InboxStreamAdapter(port);
-                            let _ = inbox_proj
-                                .ingest_inbox_stream(&inbox_env_id, &mut adapter, inbox_cancel)
-                                .await;
+                let follow = async {
+                    let Some(env) = local else {
+                        return std::future::pending().await;
+                    };
+                    // Only a connected local client knows its Environment ID, so watchers that
+                    // start again after a loss wait for it.
+                    let inbox = async {
+                        loop {
+                            let id = connected(&env).await;
+                            projection.watch_inbox(&id, &env, &retries.inbox).await;
+                            tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
                         }
                     };
-
-                    let bots_cancel = stream_cancel.clone();
-                    let bots_fut = async move |bots_env_id: String| {
-                        // Initial read-only Bots & Bot Inbox fetch runs immediately on startup
-                        // without depending on `sigo.webview`.
-                        if let Ok(list) = bots_env.list_bots().await {
-                            bots_proj.set_computer_bots(&bots_env_id, list.bots);
-                        }
-                        if let Ok(inbox) = bots_env.get_bot_inbox().await {
-                            bots_proj.set_computer_bot_inbox(&bots_env_id, inbox.entries);
-                        }
-                        if let Ok(mut stream) = bots_env.stream_bots(None).await {
-                            loop {
-                                tokio::select! {
-                                    () = bots_cancel.cancelled() => {
-                                        stream.cancel();
-                                        break;
-                                    }
-                                    ev = stream.recv() => {
-                                        match ev {
-                                            Ok(Some(event)) => {
-                                                if event.kind != "heartbeat" {
-                                                    if let Ok(list) = bots_env.list_bots().await {
-                                                        bots_proj.set_computer_bots(&bots_env_id, list.bots);
-                                                    }
-                                                    if let Ok(inbox) = bots_env.get_bot_inbox().await {
-                                                        bots_proj.set_computer_bot_inbox(&bots_env_id, inbox.entries);
-                                                    }
-                                                }
-                                            }
-                                            Ok(None) | Err(_) => break,
-                                        }
-                                    }
-                                }
-                            }
+                    let bots = async {
+                        loop {
+                            let id = connected(&env).await;
+                            projection.watch_bots(&id, &env, &retries.bots).await;
+                            tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
                         }
                     };
-
-                    tokio::select! {
-                        () = shutdown.cancelled() => {
-                            stream_cancel.cancel();
-                            break 'outer;
-                        }
-                        closed = window_gate.closed() => {
-                            stream_cancel.cancel();
-                            if !closed {
-                                break 'outer;
-                            }
-                            continue 'outer;
-                        }
-                        res = local_rx.changed() => {
-                            stream_cancel.cancel();
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                            continue 'outer;
-                        }
-                        () = async {
-                            // Only a connected local client knows its Environment ID, so streams
-                            // that open again after a loss wait for it.
-                            let env_id = connected(&env).await;
-                            tokio::join!(inbox_fut(env_id.clone()), bots_fut(env_id));
-                        } => {}
-                    }
-
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        closed = window_gate.closed() => {
-                            if !closed {
-                                break 'outer;
-                            }
-                        }
-                        res = local_rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                        () = tokio::time::sleep(STREAM_RETRY_BACKOFF) => {}
-                    }
-                } else {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        closed = window_gate.closed() => {
-                            if !closed {
-                                break 'outer;
-                            }
-                        }
-                        res = local_rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
+                    tokio::join!(inbox, bots);
+                };
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    closed = window_gate.closed() => if !closed { break },
+                    changed = local_rx.changed() => if changed.is_err() { break },
+                    () = follow => {}
                 }
             }
         });

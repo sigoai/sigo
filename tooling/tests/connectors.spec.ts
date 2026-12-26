@@ -10,7 +10,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 // SIGO-376 Playwright E2E covering:
 // - First-run onboarding `Connect services` SettingsCard after Bot creation (GitHub/Linear)
 // - Authorizing a first-party Connection inline via SettingsCard, verifying Connected state, and settling card via Done
-// - Bot settings `Connected services`: per-Bot access controls (`No access` / `Read` / `Read and write` + `Auto-approve own writes`)
+// - Settings `Connected`: per-Bot access controls (`No access` / `Read` / `Read and write` + `Auto-approve own writes`)
 // - Owner-added remote MCP server: Inspect tools -> Approve and freeze (`McpFrozenManifest`) ->
 //   silent upstream schema drift -> Check for changes shows drift banner & disables drifted tool -> Approve updated manifest
 // - Conversational `SettingsCard` ("Connect GitHub") on a second Bot reusing the shared environment Connection
@@ -156,11 +156,11 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
         page.locator('[data-slot="bot-decision-card"][data-kind="setting"][data-state="resolved"]'),
       ).toBeVisible({ timeout: 10_000 });
 
-      // 3. Open Bot settings -> Connected services -> verify GitHub grant & add remote MCP server.
-      await page.locator('[data-slot="bot-header-capsule"]').click();
+      // 3. Open Settings -> Connected -> verify GitHub grant & add remote MCP server.
+      await page.locator('[data-slot="bot-home-toggle"]').click();
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await expect(homePanel).toBeVisible();
-      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.getByRole("tab", { name: "Settings" }).click();
 
       const connectedServices = homePanel.locator('[data-slot="bot-connected-services"]');
       await expect(connectedServices).toBeVisible();
@@ -178,18 +178,18 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
         settingsGithubRow.locator('[data-slot="connector-grant-option"][data-grant-level="read"]'),
       ).toHaveAttribute("aria-checked", "true");
 
-      // Owner-added remote MCP server (Advanced group): inspect -> freeze -> drift -> re-approve.
-      const advanced = homePanel.getByRole("region", { name: "Advanced" });
-      await advanced.locator('[data-slot="mcp-add-toggle"]').click();
-      await advanced.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
-      await advanced.locator('[data-slot="mcp-inspect-button"]').click();
+      // Owner-added remote MCP server: inspect -> freeze -> drift -> re-approve.
+      const servers = homePanel.locator('[data-slot="remote-mcp-servers"]');
+      await servers.locator('[data-slot="mcp-add-toggle"]').click();
+      await servers.locator('[data-slot="mcp-url-input"]').fill(mcpStub.url);
+      await servers.locator('[data-slot="mcp-inspect-button"]').click();
 
-      const preview = advanced.locator('[data-slot="mcp-inspect-preview"]');
+      const preview = servers.locator('[data-slot="mcp-inspect-preview"]');
       await expect(preview).toBeVisible({ timeout: 10_000 });
       await expect(preview.locator('[data-slot="mcp-preview-tool"]')).toContainText("search_docs");
       await preview.locator('[data-slot="mcp-save-button"]').click();
 
-      const mcpRow = advanced.locator('[data-slot="mcp-connection-row"]');
+      const mcpRow = servers.locator('[data-slot="mcp-connection-row"]');
       await expect(mcpRow).toBeVisible({ timeout: 10_000 });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "false");
 

@@ -26,6 +26,10 @@ export const transitions = {
   emphasized: { duration: motionDuration.moderate, ease: motionEasing.emphasized },
   /** Interruptible motion (layoutId indicator, toggle switch). */
   spring: { type: "spring", ...motionSpring.snappy },
+  /** A panel beside the page opens; it can be turned around at any moment. */
+  railEnter: { type: "spring", ...motionSpring.railEnter },
+  /** The same panel closes, faster than it opened. */
+  railExit: { type: "spring", ...motionSpring.railExit },
 } as const satisfies Record<string, Transition>;
 
 export const defaultTransition: Transition = transitions.standard;

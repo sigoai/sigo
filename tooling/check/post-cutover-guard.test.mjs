@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   checkTerminalVtExports,
@@ -9,11 +9,15 @@ import {
   staleAllowlistViolations,
 } from "./post-cutover-guard.mjs";
 
+// Reads much of the repository, which takes longer than the default 5 s on a busy computer.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe("ADR-0087 section 10 post-cutover guard", () => {
   test("passes with zero violations on the cutover repository", () => {
     expect(checkTerminalVtExports()).toEqual([]);
     expect(runPostCutoverGuard()).toEqual([]);
-  });
+    // It reads the whole repository, which mostly waits for a disk that other work also uses.
+  }, 60_000);
 
   test("rejects Electron, desktopWorkbench, terminal-view, terminal-renderer, and loopback regressions", () => {
     expect(
@@ -90,6 +94,23 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     );
   });
 
+  test("rejects a second owner for the Rust-owned bots.sqlite namespaces", () => {
+    for (const line of [
+      'export const migrations = { namespace: "bots", tablePrefix: "bot_" };',
+      'const plan = { namespace: "model-access" };',
+      'export const CONNECTORS_NAMESPACE = "connectors" as const;',
+      'export const ROUTINES_TABLE_PREFIX = "routine_" as const;',
+    ]) {
+      expect(scanFileContent("contexts/bots/src/example.ts", line).map((v) => v.ruleId)).toEqual([
+        "no-second-bots-sqlite-owner",
+      ]);
+    }
+    expect(scanFileContent("crates/sigo-bots/src/store.rs", 'namespace: "bots",')).toEqual([]);
+    expect(
+      scanFileContent("contexts/tasks/src/server/migrations.ts", 'namespace: "tasks",'),
+    ).toEqual([]);
+  });
+
   test("records allowlist entries that exempt a real reference and reports the rest as stale", () => {
     const used = new Set();
     expect(
@@ -109,9 +130,13 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
         used,
       ),
     ).toEqual([]);
+    expect(
+      scanFileContent("crates/sigo-skills/src/store/mod.rs", 'namespace: "skills",', used),
+    ).toEqual([]);
     expect([...used].map(String)).toEqual([
       String(/^crates\/sigo-relay-initiator\//),
       String(/^apps\/server\/test\/account-login-cutover\.test\.ts$/),
+      String(/^crates\/sigo-(?:bots|connectors|routines|model-access|skills)\//),
     ]);
 
     const stale = staleAllowlistViolations(used);

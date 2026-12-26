@@ -15,8 +15,8 @@ import { relayConnectionFor } from "../environment/relay.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
+import { SpaceList } from "./computer-tree-section.tsx";
 import { SpaceDetail } from "./space-detail.tsx";
-import { SpaceList } from "./space-list.tsx";
 import { findOpenedSpace } from "./space-views.ts";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
@@ -209,6 +209,7 @@ function ComputerSpaces({
     banner,
     projection,
     retryConnection,
+    active,
     terminalShowsConnection,
   );
   const layoutsActive = active && !interrupted;

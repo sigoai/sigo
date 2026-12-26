@@ -113,7 +113,7 @@ test("requires sigo-bin platform proofs matching selected binary consumers", () 
   expect(macDesktop.status).toBe(0);
 
   const missingMacProof = replay({
-    selected: ["static", "sigo-bin", "cli-binary"],
+    selected: ["static", "sigo-bin", "cli-binary", "desktop"],
     recorded: [],
     extraProofs: [["sigo-bin", "ubuntu-24.04"]],
     updates: {
@@ -121,10 +121,11 @@ test("requires sigo-bin platform proofs matching selected binary consumers", () 
       "test-web": { result: "skipped" },
       "sigo-bin": { result: "success" },
       "cli-binary": { result: "success" },
+      desktop: { result: "success" },
     },
   });
   expect(missingMacProof.status).toBe(1);
-  expect(missingMacProof.stderr).toContain("sigo-bin/macos-15-intel: missing success proof");
+  expect(missingMacProof.stderr).toContain("sigo-bin/macos-15: missing success proof");
 
   const omittedSigoBin = replay({
     selected: ["static", "desktop"],

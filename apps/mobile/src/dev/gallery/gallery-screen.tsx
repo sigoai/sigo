@@ -10,11 +10,13 @@ import { appearancePreferenceStore } from "../../storage/preferences-storage.ts"
 import { IconButton, PillTabs, Segmented } from "../../ui/index.ts";
 import { chatEntries } from "./entries/chat.tsx";
 import { botFeatureEntries } from "./entries/feature-bots.tsx";
+import { computersFeatureEntries } from "./entries/feature-computers.tsx";
 import { infraEntries } from "./entries/infra.tsx";
 import { patternFeedbackEntries } from "./entries/patterns-feedback.tsx";
 import { patternNavigationEntries } from "./entries/patterns-navigation.tsx";
 import { primitiveControlEntries } from "./entries/primitives-controls.tsx";
 import { primitiveDisplayEntries } from "./entries/primitives-display.tsx";
+import { primitiveMarkEntries } from "./entries/primitives-marks.tsx";
 import type { GalleryEntry, GalleryGroup, GalleryState } from "./gallery-types.ts";
 
 /** Marker used for production bundle verification: `scripts/check-bundle.mjs` asserts it is absent from release bundles. */
@@ -22,11 +24,19 @@ export const GALLERY_SCREEN_TEST_ID = "sigo-dev-gallery-screen";
 
 export const GALLERY_GROUPS: readonly GalleryGroup[] = [
   { key: "controls", label: "Primitives · Controls", entries: primitiveControlEntries },
-  { key: "display", label: "Primitives · Display", entries: primitiveDisplayEntries },
+  {
+    key: "display",
+    label: "Primitives · Display",
+    entries: [...primitiveDisplayEntries, ...primitiveMarkEntries],
+  },
   { key: "navigation", label: "Patterns · Navigation", entries: patternNavigationEntries },
   { key: "feedback", label: "Patterns · Feedback", entries: patternFeedbackEntries },
   { key: "chat", label: "Chat", entries: chatEntries },
-  { key: "bots", label: "Bots · Models", entries: botFeatureEntries },
+  {
+    key: "bots",
+    label: "Bots · Models",
+    entries: [...botFeatureEntries, ...computersFeatureEntries],
+  },
   { key: "infra", label: "Infra", entries: infraEntries },
 ];
 

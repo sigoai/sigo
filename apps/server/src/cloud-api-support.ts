@@ -1,7 +1,9 @@
 import {
   MAX_PRESENCE_SNAPSHOT_BYTES,
   MAX_READ_SNAPSHOT_BYTES,
+  SNAPSHOT_READ_TOKEN_HEADER,
 } from "@sigo/cloud-environments/contract";
+import { getBotPresenceSnapshot, mayReadSnapshots } from "@sigo/cloud-environments/server";
 import { environmentLinks } from "@sigo/relay/schema";
 import {
   findEnvironmentLink,
@@ -128,4 +130,30 @@ export async function timingSafeSecretMatch(provided: string, expected: string):
     diff |= (bytesA[i] ?? 0) ^ (bytesB[i] ?? 0);
   }
   return diff === 0;
+}
+
+/**
+ * Refuses to serve a sealed Bot snapshot to a caller that does not prove device trust. Returns
+ * `undefined` when the caller may read it.
+ */
+export async function refuseUntrustedDevice(
+  request: Request,
+  db: CloudApiDeps["db"],
+  accountId: string,
+  environmentId: string,
+  headers: Record<string, string>,
+): Promise<Response | undefined> {
+  const presence = await getBotPresenceSnapshot(db, accountId, environmentId);
+  if (await mayReadSnapshots(presence, request.headers.get(SNAPSHOT_READ_TOKEN_HEADER))) {
+    return undefined;
+  }
+  return jsonResponse(
+    {
+      error: "device_trust_required",
+      message:
+        "This device does not hold the current key of the Computer. Connect to the Computer, then try again.",
+    },
+    403,
+    headers,
+  );
 }

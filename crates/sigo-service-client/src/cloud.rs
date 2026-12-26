@@ -155,6 +155,8 @@ pub struct CloudUsageSummary {
 pub struct BotPresenceSnapshotUpload {
     pub snapshot_seq: i64,
     pub key_id: String,
+    /// SHA-256 of the token that a device presents to read snapshots of this Environment.
+    pub read_token_hash: String,
     pub ciphertext: String,
     pub updated_at: i64,
 }

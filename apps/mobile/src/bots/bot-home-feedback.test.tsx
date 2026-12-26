@@ -26,7 +26,10 @@ vi.mock("../ui/index.ts", () => ({
   SkeletonBlocks: "SkeletonBlocks",
   WorkingText: "WorkingText",
   StatusDot: "StatusDot",
+  Sheet: "Sheet",
+  SheetHeader: "SheetHeader",
   Toggle: "Toggle",
+  useSheet: () => ({ present: vi.fn(), cancel: vi.fn() }),
 }));
 
 import { ActivitySummaryBlock } from "./bot-chat-activity.tsx";
@@ -69,6 +72,14 @@ describe("Bot home says when a change did not land", () => {
         <BotHomeSettings
           bot={bot}
           modelSettings={null}
+          freshStart={{
+            pending: false,
+            problem: null,
+            waiting: false,
+            reset: vi.fn(),
+            start: vi.fn(),
+          }}
+          onFreshStarted={vi.fn()}
           onUpdateAutonomy={offline}
           onToggleGuardrail={offline}
           onTogglePause={onTogglePause}

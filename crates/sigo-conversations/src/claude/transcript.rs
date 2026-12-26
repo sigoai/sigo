@@ -1259,7 +1259,7 @@ pub(crate) fn claude_permission_entry(
         return Some(PermissionEntry {
             id,
             question: cut_ellipsis(question, 1024),
-            command: Some(cut_ellipsis(command, 4096)),
+            command: Some(command.to_owned()),
             at: at_ms,
             ..Default::default()
         });

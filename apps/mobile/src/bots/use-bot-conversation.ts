@@ -2,16 +2,20 @@ import type { answerDecisionCard, BotConversationStore } from "@sigo/bots/client
 import type {
   BotDecisionAnswer,
   BotDocumentKind,
+  BotSummary,
   GetProofDiffResponse,
   OpenLivePreviewResponse,
   UpdateBotPolicyRequest,
   UpdateBotRequest,
 } from "@sigo/bots/contract";
 import {
+  freshStartOf,
   useBotConversationSubscription,
   useBotMutations,
+  useListedBot,
   type BotConversationFailure,
   type BotConversationViewState,
+  type FreshStart,
 } from "@sigo/bots/headless";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef } from "react";
@@ -21,6 +25,8 @@ import { mobileBotTarget } from "./mobile-bot-target.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
+  /** The Bot as the list shows it, for the page before the conversation is there. */
+  readonly listedBot?: BotSummary | undefined;
   readonly liveConversation: BotConversationStore;
   readonly loading: boolean;
   readonly failure: BotConversationFailure | null;
@@ -47,6 +53,7 @@ export interface BotConversationActions {
   readonly updateBotAction: (action: UpdateBotRequest["action"], name?: string) => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  readonly freshStart: FreshStart;
   readonly removeBot: () => Promise<void>;
   readonly openPreview: (proofId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
   readonly fetchDiff: (proofId: string, filePath?: string) => Promise<GetProofDiffResponse>;
@@ -70,7 +77,9 @@ export function useBotConversation({
     active,
     avoidWake,
     includeLiveReplyParts: false,
+    snapshotWhileConnecting: true,
   });
+  const listedBot = useListedBot(target.environmentKey, botId);
   const mutations = useBotMutations(target, botId, conversation.conversation, randomUUID);
   const snapshot = conversation.read?.source === "snapshot" ? conversation.read : undefined;
   const readOnlySource = avoidWake || snapshot ? "snapshot" : "live";
@@ -89,6 +98,7 @@ export function useBotConversation({
 
   return {
     state: conversation.view,
+    listedBot,
     liveConversation: conversation.conversation,
     loading: conversation.isLoading,
     failure: conversation.failure,
@@ -138,6 +148,7 @@ export function useBotConversation({
     async saveDocument(kind, content) {
       await mutations.saveDocument.mutateAsync({ kind, content });
     },
+    freshStart: freshStartOf(mutations.startFresh, conversation.view, readOnlySource === "live"),
     async removeBot() {
       await mutations.deleteBot.mutateAsync();
     },

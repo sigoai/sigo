@@ -25,6 +25,8 @@ import {
 } from "./dev-environment.ts";
 import { DevHostDaemon, ensureProtoGenerated } from "./host-daemon-supervisor.ts";
 import { registerInstance, updateInstance, type DevInstance } from "./instances.ts";
+import { renderMigrationDrift } from "./migration-drift.ts";
+import { installedStateDirectories, resetState, StateResetRefused } from "./state-reset.ts";
 import { startViteDev } from "./vite-dev.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
@@ -130,6 +132,26 @@ async function connectCore(choice: CoreChoice, home: DevHome): Promise<Connected
   }
 }
 
+/** Deletes the chosen state before anything starts; returns false when that was refused. */
+function resetInstanceState(namespaces: readonly string[], profile: "default" | "login"): boolean {
+  try {
+    const deleted = resetState({
+      root: repositoryRoot,
+      profile,
+      namespaces,
+      protectedDirectories: installedStateDirectories(),
+    });
+    for (const path of deleted) console.log(`[dev] Deleted ${path}`);
+    if (deleted.length === 0)
+      console.log("[dev] This instance has no such state; nothing deleted.");
+    return true;
+  } catch (error: unknown) {
+    if (!(error instanceof StateResetRefused)) throw error;
+    console.error(`ERROR Nothing was deleted. ${error.message}`);
+    return false;
+  }
+}
+
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) {
@@ -158,6 +180,8 @@ async function main(): Promise<number> {
     );
     return 2;
   }
+  const profile = parsed.login === "pat" ? "login" : "default";
+  if (parsed.resetState && !resetInstanceState(parsed.resetState, profile)) return 1;
   const branch = currentBranch();
   if (parsed.desktop) buildDesktop();
   else ensureProtoGenerated();
@@ -187,11 +211,8 @@ async function main(): Promise<number> {
     const stateDirectory = signedOut
       ? mkdtempSync(join(tmpdir(), "sigo-dev-"))
       : isolated
-        ? createDevInstanceStateDirectory(
-            repositoryRoot,
-            parsed.login === "pat" ? "login" : "default",
-          )
-        : devStateDirectory(repositoryRoot, parsed.login === "pat" ? "login" : "default");
+        ? createDevInstanceStateDirectory(repositoryRoot, profile)
+        : devStateDirectory(repositoryRoot, profile);
     if (ephemeralState)
       cleanups.push(() => rmSync(stateDirectory, { recursive: true, force: true }));
     else mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
@@ -199,6 +220,9 @@ async function main(): Promise<number> {
     const vitePort = await freePort(5173);
     let instanceRecord: DevInstance | undefined;
     let registered = false;
+    // Drift found during startup waits for the instance summary, which would scroll it away.
+    let summaryPrinted = false;
+    let waitingDrift: string | undefined;
     const hostDaemon = new DevHostDaemon(
       {
         stateDirectory,
@@ -218,6 +242,15 @@ async function main(): Promise<number> {
               console.error(`[dev] could not update instance diagnostics: ${String(error)}`);
             }
           }
+        },
+        onMigrationDrift: (drifts) => {
+          const text = renderMigrationDrift(drifts, {
+            stateDirectory,
+            temporary: ephemeralState,
+            argv: args,
+          });
+          if (summaryPrinted) console.error(text);
+          else waitingDrift = text;
         },
       },
     );
@@ -291,6 +324,8 @@ Sigo dev instance ${instance} (${instanceId}, branch ${branch}, owner pid ${proc
 
 Edits under apps/web hot-reload; edits under crates/ or proto/ restart Host daemon automatically. Press Ctrl+C to stop this instance.
 `);
+    summaryPrinted = true;
+    if (waitingDrift) console.error(waitingDrift);
     if (parsed.open) openInBrowser(page);
     return await new Promise<number>(() => undefined);
   } catch (error: unknown) {

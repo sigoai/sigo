@@ -3,6 +3,11 @@ description: >-
   pnpm, Node, dependencies, the pinned Rust toolchain, and Zig for libghostty-vt. Run after checkout.
   Export the runner and compiler identities for Turbo task hashing.
 inputs:
+  cache:
+    description: >-
+      Restore and save Actions caches. Any run on main or on the same tag can write them, so jobs
+      that sign, publish or build a release set "false" (tooling/check/ci-workflow.test.mjs).
+    default: "true"
   rust:
     description: Install the Rust toolchain and components pinned in rust-toolchain.toml.
     default: "true"
@@ -27,20 +32,22 @@ runs:
       run: |
         apt-get update
         apt-get install -y --no-install-recommends build-essential xz-utils
-    - uses: pnpm/action-setup@v4
-    - uses: actions/setup-node@v4
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version-file: .nvmrc
-        cache: pnpm
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
     - run: pnpm install --frozen-lockfile
       shell: bash
     - if: inputs.terminal-vt == 'true'
       uses: ./.github/actions/setup-terminal-vt
+      with:
+        cache: ${{ inputs.cache }}
     - if: inputs.rust == 'true'
       uses: ./.github/actions/setup-rust
     # Playwright browser downloads, keyed by the lockfile that pins Playwright.
-    - if: inputs.playwright-cache == 'true'
-      uses: actions/cache@v4
+    - if: inputs.cache == 'true' && inputs.playwright-cache == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
         key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}

@@ -3,7 +3,8 @@
 //! Implements `docs/bot-durable-turn-state-machine.md`:
 //! - Write-ahead SQLite WAL tool idempotency (`in_flight` -> `committed` / `uncertain`)
 //! - Parked human Decision cards with CAS settlement and zero-lease idle exit
-//! - Monotonic untrusted-content taint latching across crashes, approvals, and compaction
+//! - Untrusted-content taint of the model context, carried across turns, crashes, approvals, and
+//!   compaction until the user starts a clean context
 //! - Atomic context compaction checkpoints with verbatim `ConstraintLedger` verification
 //! - Real-time multi-subscriber `StreamBots` fan-out (`part_started`, `part_delta`, `part_completed`,
 //!   `conversation_item`, `decision_card_updated`, `model_readiness_updated`, `turn_finished`).
@@ -32,7 +33,8 @@ use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotConversationItem, BotDocument,
     BotSummary, CompactBotContextRequest, CompactBotContextResponse, MarkBotReadRequest,
     MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
-    SendBotMessageRequest, SendBotMessageResponse, StopBotTurnRequest, StopBotTurnResponse,
+    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
+    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse,
 };
 use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
@@ -88,7 +90,7 @@ enum BrainTargetError {
 
 /// Failure while reading or compacting the context a turn sends to its model.
 #[derive(Debug, Error)]
-enum TurnContextError {
+pub(crate) enum TurnContextError {
     #[error(transparent)]
     Document(#[from] io::Error),
     #[error(transparent)]
@@ -121,6 +123,14 @@ enum ToolRunError {
         tool: String,
         reason: TurnContextError,
     },
+}
+
+/// The Coding plan session a finished turn leaves behind, and the context it was built from.
+struct FinishedCliSession<'a> {
+    adapter: &'a str,
+    model_id: &'a str,
+    cli_session_id: String,
+    compaction_epoch: u32,
 }
 
 /// What the turn does after a tool call.

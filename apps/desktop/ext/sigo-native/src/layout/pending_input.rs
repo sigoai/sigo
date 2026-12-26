@@ -81,6 +81,8 @@ pub(super) struct PendingInput {
 struct SplitInput {
     destination: Destination,
     text: String,
+    /// The terminal of this split was asked to take control.
+    attended: bool,
 }
 
 #[derive(Default)]
@@ -176,6 +178,8 @@ impl PendingInput {
             return;
         }
         split.text.push_str(text);
+        // Typing is attention of its own, also after an earlier request was refused or lost.
+        split.attended = false;
         if split.text.len() > MAX_PENDING_TEXT_BYTES {
             let text = std::mem::take(&mut split.text);
             self.recover(text);
@@ -201,7 +205,13 @@ impl PendingInput {
             _ => {}
         }
         match pane.submit_pending_text(&split.text, secure) {
-            PendingTextSubmission::NotReady => {}
+            // The user made this split, so its terminal takes control even when they already turned
+            // to another pane; the text waits for that.
+            PendingTextSubmission::NotReady => {
+                if !std::mem::replace(&mut split.attended, true) {
+                    pane.request_take();
+                }
+            }
             PendingTextSubmission::Submitted => {
                 split.text.clear();
                 split.destination = Destination::Ready(pane.address().clone());

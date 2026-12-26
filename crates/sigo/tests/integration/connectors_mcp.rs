@@ -619,7 +619,8 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
         .await
         .unwrap();
     assert!(refreshed.diff.unwrap().has_drift);
-    assert!(refreshed.manifest.unwrap().has_drift);
+    let drifted = refreshed.manifest.unwrap();
+    assert!(drifted.has_drift);
 
     let approved: ApproveMcpDriftResponse = client
         .rpc()
@@ -627,7 +628,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
             connectors_service::methods::APPROVE_MCP_DRIFT,
             &ApproveMcpDriftRequest {
                 connection_id: mcp_conn_id.clone(),
-                expected_manifest_hash: None,
+                expected_manifest_hash: drifted.live_manifest_hash,
                 approved_by: Some("owner".to_owned()),
             },
             RpcCallOptions::default(),

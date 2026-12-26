@@ -1,11 +1,3 @@
-import { useId } from "react";
-import type * as React from "react";
-
-import {
-  resolveAgentIcon,
-  type AgentIconEntry,
-  type AgentIconShape,
-} from "./agent-icons/catalog.ts";
 import {
   ANTIGRAVITY_BLOBS,
   ANTIGRAVITY_MASK,
@@ -15,7 +7,13 @@ import {
   KIRO_EYES,
   KIRO_MASK,
   KIRO_TILE,
-} from "./agent-icons/special.ts";
+  resolveAgentIcon,
+  type AgentIconEntry,
+  type AgentIconShape,
+} from "@sigo/agent-icons";
+import { useId } from "react";
+import type * as React from "react";
+
 import { cn } from "./lib/utils.ts";
 
 export interface AgentMarkProps extends Omit<React.ComponentProps<"span">, "children"> {

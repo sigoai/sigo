@@ -1,5 +1,7 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -139,4 +141,31 @@ test("a computer whose Bots this browser cannot open does not count as one witho
   renderAt("/", [computer(VPS, "Attic", false)]);
   expect(await screen.findByText("Open a computer to see its Bots")).toBeVisible();
   expect(screen.queryByText("No Bots yet")).toBeNull();
+});
+
+test("Bots that their computer cannot serve say so alone, also before the cloud usage answers", async () => {
+  answer({
+    ...CONNECTING,
+    "/v1/cloud/usage": unanswered,
+    [`/v1/environments/${MAC}/bot-presence`]: () =>
+      Response.json({ error: "snapshot_not_found" }, { status: 404 }),
+  });
+  const refuse = () => {
+    throw new DaemonRpcError(
+      StatusCode.FAILED_PRECONDITION,
+      DOMAIN_CODES.STORE_MIGRATION_DRIFT,
+      "bots has migration drift",
+    );
+  };
+  const { client } = resolveEnvironmentSession({
+    service: new URL(SERVICE),
+    environmentId: MAC,
+  })!;
+  vi.spyOn(client, "rpc", "get").mockReturnValue(createFakeRpcClient(refuse, refuse));
+  renderAt(`/computers/${MAC}`, [computer(MAC, "Studio")]);
+
+  const bots = within((await sidebar()).querySelector<HTMLElement>('[data-slot="sidebar-bots"]')!);
+  expect(await bots.findByText("Bots unavailable")).toBeVisible();
+  expect(bots.getByText("Run sigo doctor on Studio to fix it.")).toBeVisible();
+  expect(bots.queryByText("Could not load your Bots")).toBeNull();
 });

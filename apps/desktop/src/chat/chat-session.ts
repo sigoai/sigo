@@ -4,7 +4,7 @@ import { type ChatRowVm, SigoChat, type TerminalTargetVm } from "sigo-native";
 import type {
   ChatAnswer,
   ChatChoices,
-  ChatCommand,
+  ChatCommands,
   ChatDetail,
   ChatPhase,
   ChatRefusal,
@@ -21,7 +21,7 @@ export interface ChatSession {
   readonly retry: () => void;
   readonly loadOlder: () => Promise<void>;
   readonly readDetail: (id: string) => Promise<ChatDetail | null>;
-  readonly readCommands: () => Promise<readonly ChatCommand[]>;
+  readonly readCommands: () => Promise<ChatCommands>;
   readonly readChoices: (setting: string) => Promise<ChatChoices>;
   /** Each action resolves with why it did not go in, or null. None is tried again by itself. */
   readonly send: (

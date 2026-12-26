@@ -112,7 +112,7 @@ export function useInboxActions({
       request: entry.request,
       computerName: computer?.name ?? "",
       onMark: (action) => mark(entry, action),
-      onShowInSpaces: () =>
+      onShowInComputers: () =>
         showInSpaces({ id: entry.reference.environmentId, name: computer?.name ?? "" }),
     });
   }

@@ -89,6 +89,7 @@ export function makeFixtureLivePane(overrides: Partial<PaneSummarySnapshot>): Pa
   return {
     paneId: "p1",
     terminalId: "t1",
+    mountKey: 1,
     title: "SIGO-1118 refactor",
     cols: 100,
     rows: 28,

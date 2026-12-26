@@ -1,0 +1,107 @@
+Workspace skills · Workspace config
+  design: Sigo test fixture skill design. Replies with a fixed marker line.
+  design-review: Sigo test fixture skill design-review. Replies with a fixed marker line.
+
+Global skills · From ~/.gemini/antigravity-cli/skills
+  personal-skill-007: Personal skill (redacted).
+
+/home/user/.agents/skills · From ~/.agents
+  personal-skill-004: Personal skill (redacted).
+  personal-skill-008: Personal skill (redacted).
+  personal-skill-009: Personal skill (redacted).
+  personal-skill-010: Personal skill (redacted).
+  personal-skill-014: Personal skill (redacted).
+  personal-skill-015: Personal skill (redacted).
+  personal-skill-019: Personal skill (redacted).
+  personal-skill-020: Personal skill (redacted).
+  personal-skill-021: Personal skill (redacted).
+  personal-skill-022: Personal skill (redacted).
+  personal-skill-023: Personal skill (redacted).
+  personal-skill-024: Personal skill (redacted).
+  personal-skill-025: Personal skill (redacted).
+  personal-skill-026: Personal skill (redacted).
+  personal-skill-027: Personal skill (redacted).
+  personal-skill-028: Personal skill (redacted).
+  personal-skill-029: Personal skill (redacted).
+  personal-skill-030: Personal skill (redacted).
+  personal-skill-031: Personal skill (redacted).
+  personal-skill-032: Personal skill (redacted).
+  personal-skill-033: Personal skill (redacted).
+  personal-skill-034: Personal skill (redacted).
+  personal-skill-035: Personal skill (redacted).
+  personal-skill-036: Personal skill (redacted).
+  personal-skill-037: Personal skill (redacted).
+  personal-skill-038: Personal skill (redacted).
+  personal-skill-039: Personal skill (redacted).
+  personal-skill-040: Personal skill (redacted).
+  personal-skill-041: Personal skill (redacted).
+  personal-skill-042: Personal skill (redacted).
+  personal-skill-043: Personal skill (redacted).
+  personal-skill-044: Personal skill (redacted).
+  personal-skill-045: Personal skill (redacted).
+  personal-skill-046: Personal skill (redacted).
+  personal-skill-047: Personal skill (redacted).
+  personal-skill-049: Personal skill (redacted).
+  personal-skill-050: Personal skill (redacted).
+  personal-skill-051: Personal skill (redacted).
+  personal-skill-052: Personal skill (redacted).
+  personal-skill-053: Personal skill (redacted).
+  personal-skill-054: Personal skill (redacted).
+  personal-skill-055: Personal skill (redacted).
+  personal-skill-056: Personal skill (redacted).
+  personal-skill-057: Personal skill (redacted).
+  personal-skill-058: Personal skill (redacted).
+  personal-skill-059: Personal skill (redacted).
+  personal-skill-060: Personal skill (redacted).
+  personal-skill-061: Personal skill (redacted).
+  personal-skill-062: Personal skill (redacted).
+  personal-skill-063: Personal skill (redacted).
+  personal-skill-072: Personal skill (redacted).
+  personal-skill-075: Personal skill (redacted).
+  personal-skill-077: Personal skill (redacted).
+
+/home/user/.gemini/antigravity-cli/builtin/skills · Built-in
+  agy-customizations: Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, a... · built-in
+  antigravity-guide: Guide and live docs workflow for Google Antigravity (AGY, `agy` CLI, App, IDE, extensions, Python SDK). Activate for questions on Antigravity features, models, sign... · built-in
+  schedule automation: Interactive guide to design, create, verify, and troubleshoot scheduled background automations. Use this skill when the user wants to create an automated or recur... · built-in
+  document_deliverables: Produces and verifies spreadsheets (.xlsx), documents (.docx), slide decks (.pptx), and PDFs (.pdf). Use when creating, editing, or filling .xlsx, .docx, .pptx,... · built-in
+  migrate-agent-settings: Migrates the user's MCP servers, skills, slash commands, subagents, and instruction files from other coding agents (Claude Code, Codex, Cursor, Gemini CLI) int... · built-in
+  migrate-workflows: Automatically migrate legacy workflows to modern skills across global and workspace configurations. Scans for existing workflows, creates target SKILL.md files, and... · built-in
+  run-workflow: How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `pha... · built-in
+  hub swarm: (Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when th... · built-in
+
+/home/user/.gemini/config/skills · From ~/.gemini/config
+  personal-skill-001: Personal skill (redacted).
+  personal-skill-002: Personal skill (redacted).
+  personal-skill-003: Personal skill (redacted).
+  personal-skill-005: Personal skill (redacted).
+  personal-skill-006: Personal skill (redacted).
+  personal-skill-088: Personal skill (redacted).
+  personal-skill-011: Personal skill (redacted).
+  personal-skill-012: Personal skill (redacted).
+  personal-skill-013: Personal skill (redacted).
+  personal-skill-016: Personal skill (redacted).
+  personal-skill-017: Personal skill (redacted).
+  personal-skill-018: Personal skill (redacted).
+  personal-skill-048: Personal skill (redacted).
+  personal-skill-064: Personal skill (redacted).
+  personal-skill-065: Personal skill (redacted).
+  personal-skill-066: Personal skill (redacted).
+  personal-skill-067: Personal skill (redacted).
+  personal-skill-068: Personal skill (redacted).
+  personal-skill-069: Personal skill (redacted).
+  personal-skill-070: Personal skill (redacted).
+  personal-skill-071: Personal skill (redacted).
+  personal-skill-073: Personal skill (redacted).
+  personal-skill-074: Personal skill (redacted).
+  personal-skill-076: Personal skill (redacted).
+  personal-skill-078: Personal skill (redacted).
+  personal-skill-079: Personal skill (redacted).
+  personal-skill-080: Personal skill (redacted).
+  personal-skill-081: Personal skill (redacted).
+  personal-skill-082: Personal skill (redacted).
+  personal-skill-083: Personal skill (redacted).
+  personal-skill-084: Personal skill (redacted).
+  personal-skill-085: Personal skill (redacted).
+  personal-skill-086: Personal skill (redacted).
+  personal-skill-087: Personal skill (redacted).

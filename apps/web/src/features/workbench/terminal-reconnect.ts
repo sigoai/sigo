@@ -1,4 +1,4 @@
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { EnvironmentUpdateRequired, withJitter } from "@sigo/environment/client";
 
 import {
   WebApprovalPending,
@@ -57,7 +57,7 @@ export class Reconnect {
     }
     this.#next = next;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#run(), this.#delay);
+    this.#timer = setTimeout(() => this.#run(), withJitter(this.#delay));
     this.#lostAt ??= performance.now();
     const inGrace = performance.now() - this.#lostAt < GRACE_MS;
     this.#delay = Math.min(this.#delay * 2, inGrace ? LONGEST_IN_GRACE_MS : RETRY_MS.longest);

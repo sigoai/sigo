@@ -15,6 +15,7 @@
 //   (ADR-0057, logic in test-double-rule.mjs).
 // - terminology: block names retired by the Workspace / Space / Document rename (ADR-0056; logic and allowlists in
 //   terminology-rule.mjs).
+// - no-function-style: NativeWind drops a function `style` (logic in no-function-style-rule.mjs).
 // - sqlite-reader: production SQLite reads go through openSqliteReader (ADR-0068, logic in sqlite-reader-rule.mjs).
 import { relative, sep } from "node:path";
 
@@ -22,6 +23,7 @@ import { boundaryRule } from "./boundaries.mjs";
 import { deriveFromSchemaRule } from "./derive-from-schema-rule.mjs";
 import { designDecisionRules } from "./design-decision-rules.mjs";
 import { motionRule } from "./motion-rule.mjs";
+import { noFunctionStyleRule } from "./no-function-style-rule.mjs";
 import { noPseudoHttpShimRule } from "./no-pseudo-http-shim-rule.mjs";
 import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
@@ -257,6 +259,7 @@ export default {
     "ui-copy": uiCopyRule,
     "derive-from-schema": deriveFromSchemaRule,
     "no-test-doubles": noTestDoublesRule,
+    "no-function-style": noFunctionStyleRule,
     "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,

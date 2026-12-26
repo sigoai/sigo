@@ -1,0 +1,98 @@
+{
+  "hidden": [
+    {
+      "first": 0,
+      "last": 8
+    },
+    {
+      "first": 11,
+      "last": 31
+    },
+    {
+      "first": 127,
+      "last": 159
+    },
+    {
+      "first": 173,
+      "last": 173
+    },
+    {
+      "first": 847,
+      "last": 847
+    },
+    {
+      "first": 1564,
+      "last": 1564
+    },
+    {
+      "first": 4447,
+      "last": 4448
+    },
+    {
+      "first": 6158,
+      "last": 6158
+    },
+    {
+      "first": 8203,
+      "last": 8203
+    },
+    {
+      "first": 8206,
+      "last": 8207
+    },
+    {
+      "first": 8232,
+      "last": 8238
+    },
+    {
+      "first": 8288,
+      "last": 8292
+    },
+    {
+      "first": 8294,
+      "last": 8297
+    },
+    {
+      "first": 12644,
+      "last": 12644
+    },
+    {
+      "first": 65279,
+      "last": 65279
+    },
+    {
+      "first": 65440,
+      "last": 65440
+    },
+    {
+      "first": 917504,
+      "last": 917631
+    }
+  ],
+  "examples": [
+    {
+      "text": "echo \u202esutats\u001b[8m\r",
+      "shown": "echo \\u{202e}sutats\\u{1b}[8m\\u{d}"
+    },
+    {
+      "text": "https://exa\u200dmple.com/\u200bx",
+      "shown": "https://exa\\u{200d}mple.com/\\u{200b}x"
+    },
+    {
+      "text": "\u200dls",
+      "shown": "\\u{200d}ls"
+    },
+    {
+      "text": "a\n\tb",
+      "shown": "a\n\tb"
+    },
+    {
+      "text": "\u90e8\u7f72\u3000\uff01",
+      "shown": "\u90e8\u7f72\u3000\uff01"
+    },
+    {
+      "text": "\ud83d\udc68\u200d\ud83d\udcbb",
+      "shown": "\ud83d\udc68\u200d\ud83d\udcbb"
+    }
+  ]
+}

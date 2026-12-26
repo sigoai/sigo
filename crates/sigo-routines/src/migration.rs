@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use rusqlite::{Connection, params};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_protocol::routines::v1::{
     ConditionSource, ConditionTrigger, RoutineTrigger, ScheduleTrigger, WebhookTrigger,
@@ -28,27 +28,10 @@ pub struct WebhookRouteMigrationRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hmac_header: Option<String>,
     pub hmac_algorithm: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_exposed_secret"
-    )]
+    /// Only a bundle of an earlier version carries the secret. It is read and never written, because
+    /// every Trusted device can open the bundle.
+    #[serde(default, skip_serializing)]
     pub hmac_secret: Option<SecretString>,
-}
-
-/// Writes the HMAC secret into the migration bundle, which leaves this process only encrypted.
-#[expect(
-    clippy::ref_option,
-    reason = "serde `serialize_with` passes the field as `&Option<SecretString>`"
-)]
-fn serialize_exposed_secret<S: Serializer>(
-    secret: &Option<SecretString>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    secret
-        .as_ref()
-        .map(SecretString::expose_secret)
-        .serialize(serializer)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +46,18 @@ pub struct RoutineMigrationEntry {
     pub cooldown_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webhook_route: Option<WebhookRouteMigrationRecord>,
+}
+
+impl RoutineMigrationEntry {
+    /// Whether deliveries are signed with a secret that the bundle does not carry. They are rejected
+    /// until the user enters it again.
+    pub fn needs_webhook_secret(&self) -> bool {
+        self.trigger.get("hasHmacSecret").and_then(Value::as_bool) == Some(true)
+            && self
+                .webhook_route
+                .as_ref()
+                .is_some_and(|route| route.hmac_secret.is_none())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

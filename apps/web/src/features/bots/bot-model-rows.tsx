@@ -24,7 +24,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  INSET_GROUP_DIVIDER_CLASS,
   cn,
 } from "../../ui/index.ts";
 import { ProviderMarkTile } from "./add-provider/index.ts";
@@ -58,16 +57,17 @@ function ReadinessLine({
     <span
       data-slot="model-readiness"
       data-state={state}
-      className="flex min-w-0 items-center gap-1.25"
+      className="flex min-w-0 items-start gap-1.25"
     >
       <span
         aria-hidden="true"
         className={cn(
-          "box-border size-1.75 flex-none rounded-capsule",
+          "mt-1.25 box-border size-1.75 flex-none rounded-capsule",
           READINESS_DOT_CLASSES[tone],
         )}
       />
-      <span className="truncate">{text}</span>
+      {/* It says what is wrong, so it goes on in a second line instead of being cut. */}
+      <span className="min-w-0">{text}</span>
     </span>
   );
 }
@@ -233,7 +233,7 @@ export function ProviderRow({
 
   return (
     <div data-slot="bot-model-provider-row" className={BOT_SETTINGS_ROW_CLASS}>
-      <BotSettingsRowText title="Provider" sub={<ReadinessLine {...line} />} />
+      <BotSettingsRowText title="Answers with" sub={<ReadinessLine {...line} />} />
       {provider && (
         <ProviderFix
           provider={provider}
@@ -246,7 +246,7 @@ export function ProviderRow({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label={`Provider: ${name}`}
+            aria-label={`Answers with: ${name}`}
             data-slot="bot-model-provider"
             disabled={disabled}
             className={BOT_SETTINGS_VALUE_MENU_CLASS}
@@ -315,7 +315,7 @@ export function ModelValueMenuRow({
   readonly onChange: (value: string) => void;
 }) {
   return (
-    <div className={cn(BOT_SETTINGS_ROW_CLASS, INSET_GROUP_DIVIDER_CLASS)}>
+    <div className={BOT_SETTINGS_ROW_CLASS}>
       <BotSettingsRowText title={title} sub={row.sub} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

@@ -53,6 +53,7 @@ import {
   createRoutine,
   ingestSealedWebhook,
   listRoutines,
+  updateRoutine,
 } from "../../contexts/routines/src/client.ts";
 import { startLocalService } from "./account-fixture.ts";
 import {
@@ -220,7 +221,11 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       }
 
       // Trusted client reads presence + read snapshot + R2 cold-archive pages with ZERO container wake.
-      const presenceEnv = await fetchBotPresenceSnapshot(cloudOptions, cloudComp.environmentId);
+      const presenceEnv = await fetchBotPresenceSnapshot(
+        cloudOptions,
+        cloudComp.environmentId,
+        snapKey.keyBase64Url,
+      );
       expect(presenceEnv).not.toBeNull();
       expect(presenceEnv!.cloudState).toBe("hibernated");
       expect(presenceEnv!.quotaExhausted).toBe(true);
@@ -234,7 +239,19 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       );
       expect(presencePlain.bots.some((b) => b.id === cloudBotId && b.name === "Iris")).toBe(true);
 
-      const readEnv = await fetchBotReadSnapshot(cloudOptions, cloudComp.environmentId, cloudBotId);
+      // An account session without the snapshot key gets the counts and no ciphertext.
+      const untrusted = await fetchBotPresenceSnapshot(cloudOptions, cloudComp.environmentId);
+      expect(untrusted?.ciphertext).toBe("");
+      expect(
+        await fetchBotReadSnapshot(cloudOptions, cloudComp.environmentId, cloudBotId),
+      ).toBeNull();
+
+      const readEnv = await fetchBotReadSnapshot(
+        cloudOptions,
+        cloudComp.environmentId,
+        cloudBotId,
+        snapKey.keyBase64Url,
+      );
       expect(readEnv).not.toBeNull();
       const readPlain = botReadSnapshotPlaintextSchema.parse(
         await decryptE2eJson({
@@ -254,6 +271,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
           cloudComp.environmentId,
           cloudBotId,
           pageRef.pageId,
+          snapKey.keyBase64Url,
         );
         expect(archiveEnv).not.toBeNull();
         const archivePlain = botReadArchivePagePlaintextSchema.parse(
@@ -485,15 +503,28 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
         },
       });
       expect(sealedEnvelope.ciphertext).not.toContain("PAY-404");
-      const ingested = await ingestSealedWebhook(cloudComp.rpc, {
-        delivery: {
-          deliveryId: randomUUID(),
-          routeId: repointTarget.routeId,
-          botId: localBotId,
-          receivedAt,
-          box: sealedEnvelope,
+      const deliver = () =>
+        ingestSealedWebhook(cloudComp!.rpc, {
+          delivery: {
+            deliveryId: randomUUID(),
+            routeId: repointTarget.routeId,
+            botId: localBotId,
+            receivedAt,
+            box: sealedEnvelope,
+          },
+        });
+      // The secret stays behind on a move, so deliveries fail closed until it is entered again.
+      expect((await deliver()).outcome).not.toBe("processed");
+      const moved = destRoutines.routines.find((r) => r.name === "Sentry Webhook")!;
+      await updateRoutine(cloudComp.rpc, {
+        routineId: moved.id,
+        trigger: {
+          kind: "webhook",
+          hmacHeader: "x-sigo-signature",
+          hmacSecret: webhookHmacSecret,
         },
       });
+      const ingested = await deliver();
       expect(ingested.ack).toBe(true);
       expect(ingested.outcome).toBe("processed");
       expect(typeof openWebhookPayload).toBe("function");

@@ -162,7 +162,6 @@ pub(crate) async fn handle_attach_stream(
     };
 
     let Ok(remote_stream) = ready.peer.open_target_terminal_records_stream() else {
-        pool.evict(ready.scope, Arc::clone(&ready.peer)).await;
         send_attach_reply(
             &client_stream,
             PeerEnvironmentOutcome::Error,
