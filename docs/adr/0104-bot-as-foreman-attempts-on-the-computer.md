@@ -65,7 +65,8 @@ The Bot may choose an option the agent showed or type a reply to a question. Whe
 - At start, and after core reconnects, each unfinished Attempt goes through the same code as a live event: find the terminal, look, carry out what is pending. A missing terminal makes the Attempt lost. An unreachable core is retried and shown, never skipped.
 - A Bot terminal ends with its program: core does not keep it as an empty shell. An agent that exits, is killed or goes with its core loses its Attempt, unless it is handing in its report. An agent that only stops keeps it.
 - The effect that wakes a Bot stays stored until the turn is over. A restart in the middle gives it another turn, which is told that it may have done a part already.
-- A crash at every step is covered by a simulation test like `sim_turn_crash.rs`.
+- The Host daemon starts the Runtime again after a crash while work is unfinished, without a request: at once the first time, then after the growing pauses of [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md).
+- A crash at every step is covered by a simulation test (`sim_attempt_crash.rs`), like `sim_turn_crash.rs` for turns.
 
 ### Limits
 

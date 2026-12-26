@@ -10,7 +10,8 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_rpc::RpcCallOptions;
 
-use crate::foreman_daemon::{ATTEMPT, SIGO, TASK, connect, create_bot, say, task};
+use crate::bot_durable_turns_sigkill::{runtime_child_pids, sigkill_pid};
+use crate::foreman_daemon::{ATTEMPT, SIGO, TASK, connect, create_bot, dispatch, say, task};
 use crate::test_bench::{Reply, Step, isolated};
 
 /// The agent reports while Sigo is away. Then Sigo is stopped, and killed, while the Bot checks the result.
@@ -108,6 +109,44 @@ fn the_owner_gets_the_result_although_sigo_ended_three_times() {
             assert!(read.decision_cards_json.is_empty(), "{read:?}");
             assert_eq!(read.bot.unwrap().needs_you_count, 1);
             local.close();
+            daemon.stop();
+        },
+    );
+}
+
+/// Only the Runtime dies. The agent stops without a report before there is a new one, so no news of it ever comes.
+#[test]
+fn an_agent_that_stopped_while_no_runtime_ran_is_seen() {
+    isolated(
+        an_agent_that_stopped_while_no_runtime_ran_is_seen,
+        async |bench| {
+            let daemon = bench.start_daemon(Path::new(SIGO));
+            let local = connect(&bench.state_dir()).await;
+            let (agent, _) = dispatch(
+                &bench,
+                &local,
+                [
+                    Step::Quiet,
+                    Step::Stop,
+                    Step::report_done("Fixed it"),
+                    Step::Stop,
+                ],
+            )
+            .await;
+            agent.event("quiet").await;
+            // Nobody looks at Sigo, so nobody but its own work starts it again.
+            local.close();
+            let reported =
+                bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+            let runtimes = runtime_child_pids(daemon.pid());
+            assert_eq!(runtimes.len(), 1);
+            sigkill_pid(runtimes[0]);
+            agent.wake();
+            let ran = agent.event("ran").await;
+            assert_eq!(ran["code"], 0, "{ran}");
+            reported.event("prompted").await;
+            assert_ne!(runtime_child_pids(daemon.pid()), runtimes);
+            assert_eq!(bench.terminals().len(), 1);
             daemon.stop();
         },
     );
