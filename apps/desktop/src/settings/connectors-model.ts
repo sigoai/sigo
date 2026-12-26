@@ -3,6 +3,7 @@ import { isJsonRecord, parseJsonRecord } from "../platform/json-record.ts";
 // What native Settings says about Connectors (Decision 0209). Rust lists the rows
 // (`crates/sigo-environment-client/src/connectors.rs`); the words and the dates are here.
 
+// oxlint-disable-next-line sigo/derive-from-schema -- Desktop TSX imports no context package (coding-standards, Desktop on NSH); native Rust hands over this JSON
 export type ConnectionLevel = "read" | "write";
 /** `offline`: the computer cannot be reached, which wins over what it said last. */
 export type ConnectionState = "connected" | "expired" | "unreviewed" | "changed" | "offline";
