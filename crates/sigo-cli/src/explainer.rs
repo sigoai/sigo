@@ -17,7 +17,7 @@ use sigo_protocol::explainers::v1::{
 use sigo_rpc::RpcCallOptions;
 use sigo_rpc::RpcError;
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::explainers::{
+use sigo_service_client::{
     ExplainerPublication, ExplainerPublishWarning, ExplainerRepository, MAX_EXPLAINER_HTML_BYTES,
 };
 use url::Url;

@@ -11,11 +11,11 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
-use sigo_service_client::documents::{
+use sigo_service_client::WorkspaceRole;
+use sigo_service_client::{
     ConflictChoice, DocumentBlockConflict, DocumentConflictDecision, DocumentEditErrorCode,
     SaveDocumentEditInput, SaveDocumentEditResult,
 };
-use sigo_service_client::workspaces::WorkspaceRole;
 use sigo_service_client::{ServiceClient, ServiceError};
 use sigo_workspace_replica::{
     CREATE_DOCUMENT_MUTATION, CacheInfo, ReplicaMutation, WorkspaceDocument,

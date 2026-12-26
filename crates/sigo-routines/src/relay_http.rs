@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_service_client::runtime_relay::{RuntimeRelay, RuntimeRelayClient};
-use sigo_service_client::webhooks::{RegisterWebhookRouteRequest, SealedWebhookDeliveryJson};
+use sigo_service_client::{RegisterWebhookRouteRequest, SealedWebhookDeliveryJson};
+use sigo_service_client::{RuntimeRelay, RuntimeRelayClient};
 use sigo_types::id::{BotId, EnvironmentId, WebhookDeliveryId, WebhookRouteId};
 
 use crate::crypto::build_webhook_hooks_origin;
@@ -95,7 +95,7 @@ impl RelayWebhookHttpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sigo_service_client::runtime_relay::{RelayIdentity, RelayOperation};
+    use sigo_service_client::{RelayIdentity, RelayOperation};
     use sigo_service_client::{ServiceError, ServiceResult};
     use sigo_types::{BoxFuture, secret::SecretString};
 

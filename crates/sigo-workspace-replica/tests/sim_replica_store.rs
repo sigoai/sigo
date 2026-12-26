@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_types::id::AccountId;
 use sigo_types::test_support::PropTier;
 use sigo_types::time::{Clock, FakeClock, UnixMs};

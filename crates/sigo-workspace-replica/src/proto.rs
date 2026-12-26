@@ -9,7 +9,7 @@ use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
     TaskCommentEntry, TaskEntry, TaskProjectContextEntry, TaskStatusEntry, WorkspaceEntry,
 };
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_types::id::IdError;
 
 // ---- Protobuf conversions ----

@@ -6,9 +6,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use sigo_inbox::{InboxEntry, InboxGroup, compare_inbox_entries};
 use sigo_platform::digest::sha256_hex;
-use sigo_service_client::push::{
-    GatewayHttpReply, HttpMethod, push_credential_path, push_gateway_path,
-};
+use sigo_service_client::{GatewayHttpReply, HttpMethod, push_credential_path, push_gateway_path};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 use url::Url;

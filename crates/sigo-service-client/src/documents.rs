@@ -65,7 +65,7 @@ pub enum SaveDocumentEditResult {
     },
 }
 
-pub fn document_edit_path(workspace_id: &WorkspaceId, document_id: &DocumentId) -> String {
+pub(crate) fn document_edit_path(workspace_id: &WorkspaceId, document_id: &DocumentId) -> String {
     format!("/v1/workspaces/{workspace_id}/rooms/document-body%3A{document_id}/document")
 }
 

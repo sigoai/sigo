@@ -18,7 +18,7 @@ use sigo_layout_client::{
     RepositoryCheckoutInfo, SpaceModel, SpaceRepositoryInfo, SplitNode, TabModel, ThemeMode,
     VersionedLayoutDocument, WindowChromeMetrics,
 };
-use sigo_service_client::environments::AccountEnvironment;
+use sigo_service_client::AccountEnvironment;
 use sigo_shell_client::{
     BotAvatarSlice, BotTaskTarget, ComputerMetadataInput, ComputerOfflineState,
     FRAME_COALESCE_INTERVAL_MS, INBOX_GROUP_ORDER, InboxEntrySlice, InboxTarget,

@@ -14,13 +14,13 @@ use crate::origin::ServiceOrigin;
 
 pub const SERVICE_METADATA_PATH: &str = "/.well-known/sigo";
 pub const SERVICE_METADATA_VERSION: u32 = 2;
-pub const ACCOUNT_AUTH_PATH: &str = "/api/auth";
-pub const ADD_DEVICE_LOGIN_PATH: &str = "/add-device-login";
-pub const DEVICE_CLIENT_ID: &str = "sigo-cli";
-pub const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
-pub const STALE_SESSION_CODE: &str = "SESSION_EXPIRED";
-pub const APPLE_REVOKE_FAILED_CODE: &str = "APPLE_REVOKE_FAILED";
-pub const OWNED_WORKSPACES_REQUIRE_ACTION_CODE: &str = "OWNED_WORKSPACES_REQUIRE_ACTION";
+pub(crate) const ACCOUNT_AUTH_PATH: &str = "/api/auth";
+pub(crate) const ADD_DEVICE_LOGIN_PATH: &str = "/add-device-login";
+pub(crate) const DEVICE_CLIENT_ID: &str = "sigo-cli";
+pub(crate) const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+pub(crate) const STALE_SESSION_CODE: &str = "SESSION_EXPIRED";
+pub(crate) const APPLE_REVOKE_FAILED_CODE: &str = "APPLE_REVOKE_FAILED";
+pub(crate) const OWNED_WORKSPACES_REQUIRE_ACTION_CODE: &str = "OWNED_WORKSPACES_REQUIRE_ACTION";
 
 /// RFC 8628 §3.2 device authorization code returned by `POST /api/auth/device/code`.
 #[derive(Debug, Clone, Deserialize)]

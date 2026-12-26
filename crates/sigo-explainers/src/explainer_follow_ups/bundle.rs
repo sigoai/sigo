@@ -1,5 +1,5 @@
 use super::ledger::{self, Attempt, Provenance};
-use sigo_service_client::explainer_delivery::FollowUpJob;
+use sigo_service_client::FollowUpJob;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

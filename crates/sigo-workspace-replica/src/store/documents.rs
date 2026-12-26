@@ -1,5 +1,5 @@
 use rusqlite::{OptionalExtension, params};
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::WorkspaceRole;
 use sigo_store::StoreError;
 use sigo_types::id::DocumentId;
 use sigo_types::id::WorkspaceId;

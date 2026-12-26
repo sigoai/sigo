@@ -11,7 +11,7 @@ pub use sigo_environment_store::{
     normalize_environment_name as normalize_computer_name,
 };
 use sigo_environment_store::{EndedLink, EnvironmentStore};
-use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
+use sigo_service_client::{ChannelKeyCertificate, EnvironmentSigner};
 
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
 use sigo_workspace_replica::{WorkspaceReplicaScope, forget_stopped_workspace_replica};

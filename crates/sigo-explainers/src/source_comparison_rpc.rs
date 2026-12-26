@@ -17,7 +17,7 @@ use sigo_protocol::files::v1::{
     SourceComparisonOrigin, SourceComparisonService,
 };
 use sigo_rpc::Trailer;
-use sigo_service_client::explainer_delivery::FollowUpResponder;
+use sigo_service_client::FollowUpResponder;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};

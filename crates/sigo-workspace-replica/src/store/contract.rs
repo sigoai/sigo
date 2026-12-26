@@ -1,5 +1,5 @@
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use sigo_service_client::workspaces::WORKSPACE_SYNC_CONTRACT_VERSION;
+use sigo_service_client::WORKSPACE_SYNC_CONTRACT_VERSION;
 use sigo_store::StoreError;
 use sigo_types::error::codes;
 

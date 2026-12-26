@@ -8,7 +8,7 @@ use sigo_protocol::environment::v1::{
     ReportCorePowerRequest, ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
-use sigo_service_client::{ServiceOrigin, environment_origin::ReportedEnvironmentOrigin};
+use sigo_service_client::{ReportedEnvironmentOrigin, ServiceOrigin};
 use sigo_types::error::{DomainError, codes};
 use sigo_types::id::AccountId;
 

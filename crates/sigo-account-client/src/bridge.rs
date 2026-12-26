@@ -14,9 +14,9 @@ use sigo_protocol::desktop_bridge::v1::{
     owner_access_action_response, sensitive_account_action_request,
     sensitive_account_action_response, web_to_native,
 };
+use sigo_service_client::DeleteUserOutcome;
+use sigo_service_client::EnvironmentLinkOutcome;
 use sigo_service_client::ServiceError;
-use sigo_service_client::account::DeleteUserOutcome;
-use sigo_service_client::environments::EnvironmentLinkOutcome;
 use sigo_types::id::{IdError, OperationId, SignInRequestId};
 
 use crate::bridge_types::{

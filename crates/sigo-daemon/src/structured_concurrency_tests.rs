@@ -27,8 +27,8 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_records::records::{ChannelEndReason, DownstreamRecord, RecordDecoder};
 use sigo_rpc::{OpenHeader, RpcCallOptions, RpcClient, encode_open_header};
-use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::RELAY_V2_MAX_FRAME;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 

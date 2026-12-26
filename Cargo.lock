@@ -4019,8 +4019,10 @@ dependencies = [
 name = "sigo-terminal-client"
 version = "0.1.0"
 dependencies = [
+ "prost",
  "sigo-environment-client",
  "sigo-logging",
+ "sigo-protocol",
  "sigo-records",
  "sigo-terminal-input",
  "sigo-terminal-machine",

@@ -12,7 +12,7 @@ use std::time::Duration;
 use sigo_access::SessionCaller;
 use sigo_environment_store::EnvironmentStore;
 use sigo_explainer_capture::{CaptureError, capture_public};
-use sigo_service_client::explainers::ExplainerPublication;
+use sigo_service_client::ExplainerPublication;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
 use sigo_types::id::{AccountId, CoreId, ExplainerId, TerminalId};
@@ -581,9 +581,9 @@ mod tests {
                 title: "Retry policy".into(),
                 html: "<p>Three attempts</p>".into(),
                 source_note: "Fixture.".into(),
-                origin: Some(sigo_service_client::explainers::ExplainerOrigin {
+                origin: Some(sigo_service_client::ExplainerOrigin {
                     terminal: terminal.map(|(core, address)| {
-                        sigo_service_client::explainers::ExplainerTerminal {
+                        sigo_service_client::ExplainerTerminal {
                             core_id: core.parse().unwrap(),
                             address: address.parse().unwrap(),
                         }
@@ -675,8 +675,8 @@ mod tests {
             title: title.into(),
             html: "<p>Page</p>".into(),
             source_note: "Fixture.".into(),
-            origin: Some(sigo_service_client::explainers::ExplainerOrigin {
-                terminal: Some(sigo_service_client::explainers::ExplainerTerminal {
+            origin: Some(sigo_service_client::ExplainerOrigin {
+                terminal: Some(sigo_service_client::ExplainerTerminal {
                     core_id: "core-1".parse().unwrap(),
                     address: "term-7".parse().unwrap(),
                 }),

@@ -13,13 +13,9 @@ use sigo_environment_store::{
     EnvironmentStore, EnvironmentStoreError, OriginHost, default_environment_name_on,
     resolve_environment_origin_on,
 };
-use sigo_service_client::account::DeviceTokenPoll;
-use sigo_service_client::environment_origin::{
-    ReportedEnvironmentOrigin, environment_link_message,
-};
-use sigo_service_client::environments::{
-    EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
-};
+use sigo_service_client::DeviceTokenPoll;
+use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason};
+use sigo_service_client::{ReportedEnvironmentOrigin, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::id::{AccountId, EnvironmentId};
 

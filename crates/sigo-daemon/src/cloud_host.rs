@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigo_service_client::cloud::{CloudHeartbeatRequest, CloudHibernateRequest};
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::{CloudHeartbeatRequest, CloudHibernateRequest};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;

@@ -2,7 +2,7 @@ use crate::mutations::OutboxEntry;
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use crate::types::{CREATE_DOCUMENT_MUTATION, WorkspaceDocumentListItem};
 use serde_json::Value;
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::WorkspaceRole;
 use sigo_types::id::{AccountId, DocumentId, ProjectId};
 use std::collections::HashMap;
 
