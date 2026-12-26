@@ -4290,8 +4290,16 @@ dependencies = [
 name = "sigo-web-surface-client"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "serde",
  "serde_json",
+ "sigo-account-client",
+ "sigo-environment-client",
+ "sigo-platform",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "url",
 ]
 
 [[package]]

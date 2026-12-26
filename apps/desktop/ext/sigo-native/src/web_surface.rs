@@ -28,7 +28,7 @@ use sigo_account_client::{
 use tokio::sync::watch;
 
 use crate::account::AccountController;
-use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
+use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot, DesktopCarrierPort};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::live_preview::controller::{LivePreviewController, PreviewRequest};
@@ -431,7 +431,13 @@ impl WebSurfaceController {
         };
         let (snapshot_tx, _) = watch::channel(initial.clone());
         layout.apply_persisted_theme(initial_layout_theme);
-        let carrier = CarrierBridge::new(computers, account.clone(), Arc::new(deliver_b64));
+        let carrier = CarrierBridge::new(
+            Arc::new(DesktopCarrierPort {
+                computers,
+                account: account.clone(),
+            }),
+            Arc::new(deliver_b64),
+        );
 
         Self {
             inner: Arc::new(Mutex::new(WebSurfaceInner {

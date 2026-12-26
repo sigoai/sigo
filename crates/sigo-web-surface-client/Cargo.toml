@@ -1,6 +1,6 @@
 [package]
 name = "sigo-web-surface-client"
-description = "Web surface lifecycle and page zoom."
+description = "Desktop Web surface host, tabs, appearance and bridge routing."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,5 +10,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sigo-account-client = { workspace = true }
+sigo-environment-client = { workspace = true }
+sigo-platform = { workspace = true, features = ["worker"] }
+sigo-types = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+url = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
