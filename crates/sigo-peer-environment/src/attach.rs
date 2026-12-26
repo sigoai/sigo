@@ -4,11 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use prost::Message;
 use sigo_channel::session::MuxStream;
-use sigo_protocol::environment::v1::{
-    PeerEnvironmentOutcome, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
-};
 use sigo_records::records::{
     DownstreamRecord, RecordDecoder, TakeResult, UpstreamRecord, encode_upstream,
 };
@@ -19,13 +15,14 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::oneshot;
 
 use crate::config::Config;
-use crate::peer::PrepareOutcome;
+use crate::peer::{PrepareFailure, PrepareOutcome};
 use crate::pool::PeerEnvironmentPool;
 use crate::ports::{
     ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort,
     ApprovalResponse, PeerIdentityPort,
 };
 use crate::prepare::is_valid_target;
+use crate::rpc::{decode_attach, ready_reply, send_attach_reply};
 
 use sigo_records::ATTACH_NOTICE_SENTINEL;
 
@@ -50,29 +47,6 @@ impl Drop for DeferredApprovalDropGuard {
             let _ = tx.send(false);
         }
     }
-}
-
-async fn send_attach_reply(
-    stream: &MuxStream,
-    outcome: PeerEnvironmentOutcome,
-    writable: bool,
-    verification_code: String,
-    pending_expires_at_ms: i64,
-    error_code: String,
-) {
-    let _ = stream
-        .send(
-            RemoteTerminalAttachReply {
-                outcome: outcome as i32,
-                writable,
-                verification_code,
-                pending_expires_at_ms,
-                error_code,
-            }
-            .encode_to_vec(),
-        )
-        .await;
-    stream.close();
 }
 
 #[expect(
@@ -105,59 +79,27 @@ pub(crate) async fn handle_attach_stream(
             }
         }
     };
-    let Ok(init) = RemoteTerminalAttachInit::decode(init_bytes.as_slice()) else {
+    let Ok(init) = decode_attach(&init_bytes) else {
         client_stream.reset();
         return;
     };
-    let Some(target) = init.target else {
+    let Some((target, target_label)) = init else {
         send_attach_reply(
             &client_stream,
-            PeerEnvironmentOutcome::Error,
-            false,
-            String::new(),
-            0,
-            "failed".to_owned(),
+            PrepareOutcome::Error(PrepareFailure::Failed),
         )
         .await;
         return;
     };
-    let target_label = format!(
-        "{} / {} / {}",
-        init.environment_id, init.core_id, init.terminal_id
-    );
-
     let ready = if is_valid_target(&target) {
-        pool.prepare(target.clone(), handshake_timeout).await
+        pool.prepare(target, handshake_timeout).await
     } else {
-        PrepareOutcome::Error("failed")
+        PrepareOutcome::Error(PrepareFailure::Failed)
     };
     let ready = match ready {
         PrepareOutcome::Ready(r) => r,
-        PrepareOutcome::Pending {
-            code,
-            expires_at_ms,
-        } => {
-            send_attach_reply(
-                &client_stream,
-                PeerEnvironmentOutcome::Pending,
-                false,
-                code,
-                expires_at_ms,
-                String::new(),
-            )
-            .await;
-            return;
-        }
-        PrepareOutcome::Error(code) => {
-            send_attach_reply(
-                &client_stream,
-                PeerEnvironmentOutcome::Error,
-                false,
-                String::new(),
-                0,
-                code.to_owned(),
-            )
-            .await;
+        other => {
+            send_attach_reply(&client_stream, other).await;
             return;
         }
     };
@@ -165,11 +107,7 @@ pub(crate) async fn handle_attach_stream(
     let Ok(remote_stream) = ready.peer.open_target_terminal_records_stream() else {
         send_attach_reply(
             &client_stream,
-            PeerEnvironmentOutcome::Error,
-            false,
-            String::new(),
-            0,
-            "computer_offline".to_owned(),
+            PrepareOutcome::Error(PrepareFailure::Offline),
         )
         .await;
         return;
@@ -177,14 +115,7 @@ pub(crate) async fn handle_attach_stream(
 
     let _ = identity;
     let writable = config.allow_remote_writes && ready.status.allow_remote_writes;
-    let reply = RemoteTerminalAttachReply {
-        outcome: PeerEnvironmentOutcome::Ready as i32,
-        writable,
-        verification_code: String::new(),
-        pending_expires_at_ms: 0,
-        error_code: String::new(),
-    };
-    if client_stream.send(reply.encode_to_vec()).await.is_err() {
+    if client_stream.send(ready_reply(writable)).await.is_err() {
         remote_stream.reset();
         return;
     }
