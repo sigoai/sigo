@@ -647,7 +647,7 @@ impl EnvironmentStore {
                 let channel_key = EnvironmentSigner::generate()?;
                 let cert = ChannelKeyCertificate::sign(
                     &identity,
-                    environment_id.as_str(),
+                    &environment_id,
                     channel_key.public_key_b64u(),
                     now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
                 )?;

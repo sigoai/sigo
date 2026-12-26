@@ -527,8 +527,8 @@ impl AccessManager {
         let origin = ServiceOrigin::parse(&link.service).map_err(|_| ())?;
         let client = ServiceClient::with_timeout(origin, LINK_CHECK_TIMEOUT).map_err(|_| ())?;
         let req = EnvironmentLinkStatusRequest {
-            environment_id: environment_id.to_string(),
-            account_id: link.account_id.to_string(),
+            environment_id: environment_id.clone(),
+            account_id: link.account_id.clone(),
             include_active: Some(true),
             public_key: None,
         };
