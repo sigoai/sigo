@@ -9,7 +9,7 @@ use sigo_records::records::ControlHolder;
 use sigo_rpc::{ResponseSink, RpcContext, Trailer};
 use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use sigo_types::BoxFuture;
-use sigo_types::id::DeviceId;
+use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::peer::PeerCredentials;
 use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
@@ -53,9 +53,9 @@ impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
                 .ok()
                 .flatten()?;
             Some(sigo_peer_environment::LinkedEnvironment {
-                environment_id: snapshot.environment_id.parse().ok()?,
+                environment_id: snapshot.environment_id,
                 service_origin: snapshot.service_origin,
-                account_id: snapshot.account_id.parse().ok()?,
+                account_id: snapshot.account_id,
                 linked_at: UnixMs(snapshot.linked_at),
                 unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
                 identity_pkcs8: snapshot.identity_pkcs8,
@@ -67,7 +67,7 @@ impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
         Box::pin(async move { self.state.access.environment_public_key_b64u().await })
     }
 
-    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+    fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
         Box::pin(self.state.streams.local_environment_id())
     }
 }
@@ -81,7 +81,7 @@ pub(crate) struct DaemonApprovalGatePort {
 impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
     fn admit(
         &self,
-        caller_identity: Arc<dyn std::any::Any + Send + Sync>,
+        peer: PeerCredentials,
         facts: sigo_peer_environment::ApprovalFacts,
         immediate: Box<
             dyn FnOnce() -> BoxFuture<'static, sigo_peer_environment::ApprovalResponse>
@@ -100,10 +100,6 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
             sigo_peer_environment::ApprovalAdmissionError,
         >,
     > {
-        let peer = caller_identity.downcast::<PeerCredentials>().map_or_else(
-            |_| PeerCredentials::non_owner(),
-            |peer| peer.as_ref().clone(),
-        );
         let approvals = self.approvals.clone();
         Box::pin(async move {
             let result = approvals
@@ -196,7 +192,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
 
     fn reply_agent(
         &self,
-        device_id: String,
+        device_id: DeviceId,
         request: sigo_protocol::terminals::v1::ReplyAgentRequest,
     ) -> BoxFuture<'static, sigo_protocol::terminals::v1::ReplyAgentResponse> {
         let state = Arc::clone(&self.state);
@@ -217,7 +213,6 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
             let replied = state.agents.reply_agent(request).await;
             if replied.status == "sent"
                 && let Some(answered) = inbox_request.as_ref()
-                && let Ok(device_id) = DeviceId::try_from(device_id.clone())
             {
                 state.notifications.record_replied(&device_id, answered);
             }
@@ -252,12 +247,12 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     fn target_terminal_records(
         &self,
         stream: Arc<MuxStream>,
-        device_id: Option<String>,
+        device_id: Option<DeviceId>,
         ctx: RpcContext,
     ) -> BoxFuture<'static, ()> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
-            let device = if let Some(id) = device_id.and_then(|raw| raw.parse::<DeviceId>().ok()) {
+            let device = if let Some(id) = device_id {
                 let enrollment = state
                     .access
                     .device_enrollment(&id)

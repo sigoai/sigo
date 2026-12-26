@@ -1,6 +1,5 @@
 //! Local `AttachTerminal` raw stream handshake and bidirectional records tunnel.
 
-use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -15,6 +14,7 @@ use sigo_records::records::{
 };
 use sigo_rpc::RpcContext;
 use sigo_types::error::codes;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::sync::MutexExt;
 use tokio::sync::oneshot;
 
@@ -86,7 +86,7 @@ pub(crate) async fn handle_attach_stream(
     identity: Arc<dyn PeerIdentityPort>,
     approval: Arc<dyn ApprovalGatePort>,
     client_stream: Arc<MuxStream>,
-    caller_identity: Arc<dyn Any + Send + Sync>,
+    caller_identity: PeerCredentials,
     ctx: RpcContext,
     handshake_timeout: Duration,
 ) {
@@ -202,7 +202,7 @@ pub(crate) async fn handle_attach_stream(
     let up_closed = Arc::clone(&closed);
     let up_pending_take = Arc::clone(&pending_take);
     let up_approval = Arc::clone(&approval);
-    let up_caller = Arc::clone(&caller_identity);
+    let up_caller = caller_identity;
     let reject_tasks = config.tasks.clone();
     let up_task = tasks.spawn(async move {
         let mut decoder = RecordDecoder::upstream();
@@ -254,7 +254,7 @@ pub(crate) async fn handle_attach_stream(
 
                         let admit_res = up_approval
                             .admit(
-                                Arc::clone(&up_caller),
+                                up_caller.clone(),
                                 facts,
                                 Box::new(move || {
                                     Box::pin(async move {
