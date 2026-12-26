@@ -386,7 +386,7 @@ impl InboxController {
                 .await
                 .map_err(|error| ShellError::from_environment(&computer.name, error))?;
         }
-        self.inner.projection.remove_inbox_entry(target);
+        self.inner.projection.workbench().remove_inbox_entry(target);
         let front = layout.snapshot();
         if front.peek.open
             && front.peek.terminal_id.as_ref() == Some(&target.terminal_id)

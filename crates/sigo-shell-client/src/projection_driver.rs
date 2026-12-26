@@ -3,10 +3,10 @@
 use crate::computers::{ComputerStatus, ComputersSnapshot, connected};
 use crate::{
     ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, PaneRuntimeInput, SidebarChrome,
-    SidebarWorkspaceItemSlice, TerminalTarget, WorkbenchProjection,
+    SidebarWorkspaceItemSlice, WorkbenchProjection,
 };
 use sigo_environment_client::{
-    ConnectedCoreHandle, EnvironmentClient, InboxStreamEvent, WindowDemand, WindowWorkGate,
+    ConnectedCoreHandle, EnvironmentClient, WindowDemand, WindowWorkGate,
 };
 use sigo_layout_client::LayoutSceneView;
 use sigo_types::{BoxFuture, id::PaneId};
@@ -79,18 +79,6 @@ impl ProjectionDriver {
 
     pub fn retry_inbox(&self) {
         self.retries.inbox.notify_one();
-    }
-
-    pub fn remove_inbox_entry(&self, target: &TerminalTarget) {
-        self.projection.apply_inbox_event(
-            &target.environment_id,
-            InboxStreamEvent::Removed {
-                cursor: None,
-                environment_id: target.environment_id.clone(),
-                core_id: target.core_id.clone(),
-                terminal_id: target.terminal_id.clone(),
-            },
-        );
     }
 
     pub async fn follow_sidebar(

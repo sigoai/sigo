@@ -610,11 +610,6 @@ impl ShellProjectionController {
         }
     }
 
-    /// Drops an ended program from the list before its computer reports that it is gone.
-    pub(crate) fn remove_inbox_entry(&self, target: &TerminalTarget) {
-        self.driver.remove_inbox_entry(target);
-    }
-
     /// Reads the Bots of this Computer now instead of after the pause between two tries.
     pub(crate) fn retry_bots(&self) {
         self.driver.retry_bots();
