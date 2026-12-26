@@ -1,6 +1,7 @@
 // Checks that people can still sign in to every connector of the catalog (ADR-0107).
 //
-// It sends GET requests without credentials, names no user or project, and never registers a client.
+// It sends no credentials, names no user or project, and never registers a client. Everything is a GET
+// but one: the address that gives out codes is asked with an empty POST, which names no client.
 // `.github/workflows/connector-probe.yml` runs it every week; it is not part of any quality gate.
 //
 // Usage: node tooling/check/connector-probe.mjs
@@ -31,11 +32,12 @@ const quoted = (value) => (JSON.stringify(value) ?? "nothing").slice(0, 200);
 /** An answer worth another try, because it says nothing about the sign-in itself. */
 const isTemporary = (status) => status === 429 || status >= 500;
 
-async function get(step, url, accept, retryDelayMs) {
+async function ask(step, url, accept, retryDelayMs, method = "GET") {
   for (let attempt = 1; ; attempt += 1) {
     let problem;
     try {
       const response = await fetch(url, {
+        method,
         headers: { ...HEADERS, accept },
         // The Host daemon must reach the address itself, so a redirect is a change to report.
         redirect: "manual",
@@ -63,7 +65,7 @@ function unexpectedStatus(step, url, response, expected) {
 }
 
 async function getMetadata(step, url, retryDelayMs) {
-  const response = await get(step, url, "application/json", retryDelayMs);
+  const response = await ask(step, url, "application/json", retryDelayMs);
   if (response.status !== 200) throw unexpectedStatus(step, url, response, 200);
   let metadata;
   try {
@@ -94,7 +96,10 @@ function coversServer(resource, serverUrl) {
   return resource.origin === server.origin && (path === parent || path.startsWith(`${parent}/`));
 }
 
-async function probeOAuth(serverUrl, challenge, retryDelayMs) {
+const SERVER_STEP = "authorization server metadata";
+
+/** The metadata of the authorization server that the `401` of the server leads to. */
+async function readAuthorizationServer(serverUrl, challenge, retryDelayMs) {
   const resourceStep = "protected resource metadata";
   const named = /\bresource_metadata\s*=\s*(?:"([^"]*)"|([^\s,]+))/i.exec(challenge ?? "");
   if (!named) {
@@ -119,21 +124,24 @@ async function probeOAuth(serverUrl, challenge, retryDelayMs) {
     );
   }
 
-  const serverStep = "authorization server metadata";
   const issuerText = resource.authorization_servers?.[0];
-  const issuer = serviceUrl(serverStep, "authorization_servers", issuerText, serverUrl);
+  const issuer = serviceUrl(SERVER_STEP, "authorization_servers", issuerText, serverUrl);
   // RFC 8414 section 3.1: the well-known part goes between the host and the path of the issuer.
   const issuerPath = issuer.pathname.replace(/\/$/, "");
   const url = `${issuer.origin}/.well-known/oauth-authorization-server${issuerPath}`;
-  const metadata = await getMetadata(serverStep, url, retryDelayMs);
+  const metadata = await getMetadata(SERVER_STEP, url, retryDelayMs);
   if (metadata.issuer !== issuerText) {
     throw new StepFailure(
-      serverStep,
+      SERVER_STEP,
       `issuer is ${quoted(metadata.issuer)}, not ${quoted(issuerText)}`,
     );
   }
+  return metadata;
+}
+
+function checkOAuth(serverUrl, metadata) {
   for (const field of ["authorization_endpoint", "token_endpoint"]) {
-    serviceUrl(serverStep, field, metadata[field], serverUrl);
+    serviceUrl(SERVER_STEP, field, metadata[field], serverUrl);
   }
 
   const methods = metadata.code_challenge_methods_supported;
@@ -159,16 +167,43 @@ async function probeOAuth(serverUrl, challenge, retryDelayMs) {
   serviceUrl(registrationStep, "registration_endpoint", metadata.registration_endpoint, serverUrl);
 }
 
-async function probeEntry({ serverUrl, signIn }, retryDelayMs) {
+/**
+ * Whether codes are still given out where the catalog says. An OAuth endpoint refuses a request that
+ * names no client with a JSON `error`; an address that moved answers with a page.
+ */
+async function probeDeviceSignIn({ codeUrl, tokenUrl }, metadata, retryDelayMs) {
+  for (const [field, url] of [
+    ["device_authorization_endpoint", codeUrl],
+    ["token_endpoint", tokenUrl],
+  ]) {
+    if (metadata[field] !== url) {
+      throw new StepFailure(SERVER_STEP, `${field} is ${quoted(metadata[field])}, not ${url}`);
+    }
+  }
+  const step = "device code address";
+  const response = await ask(step, codeUrl, "application/json", retryDelayMs, "POST");
+  const answer = await response.json().catch(() => null);
+  if (typeof answer?.error !== "string") {
+    throw new StepFailure(
+      step,
+      `${codeUrl} answered ${response.status} without an OAuth error to a request without a client`,
+    );
+  }
+}
+
+async function probeEntry({ serverUrl, signIn, deviceSignIn }, retryDelayMs) {
   const usesOAuth = signIn.includes("oauth");
-  const step = usesOAuth ? "server answers 401 and names its metadata" : "server answers 401";
-  const response = await get(step, serverUrl, "application/json, text/event-stream", retryDelayMs);
+  const namesMetadata = usesOAuth || deviceSignIn !== undefined;
+  const step = namesMetadata ? "server answers 401 and names its metadata" : "server answers 401";
+  const response = await ask(step, serverUrl, "application/json, text/event-stream", retryDelayMs);
   await response.body?.cancel();
   if (response.status !== 401) throw unexpectedStatus(step, serverUrl, response, 401);
   // A pasted token needs no metadata, so the entry ends here.
-  if (usesOAuth) {
-    await probeOAuth(serverUrl, response.headers.get("www-authenticate"), retryDelayMs);
-  }
+  if (!namesMetadata) return;
+  const challenge = response.headers.get("www-authenticate");
+  const metadata = await readAuthorizationServer(serverUrl, challenge, retryDelayMs);
+  if (usesOAuth) checkOAuth(serverUrl, metadata);
+  if (deviceSignIn) await probeDeviceSignIn(deviceSignIn, metadata, retryDelayMs);
 }
 
 /** The first step that fails for each entry, or `null` where everything still works. */
