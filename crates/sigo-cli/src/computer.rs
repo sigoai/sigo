@@ -1328,6 +1328,7 @@ async fn register_environment_link(
         service.as_str(),
         &account.id,
     )
+    .await
     .map_err(|_| {
         CliError::new(
             ErrorCode::Failed,

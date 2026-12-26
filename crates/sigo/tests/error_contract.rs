@@ -409,14 +409,17 @@ impl Fixture {
         self
     }
 
-    fn linked(self) -> Self {
-        sigo_cli::local_state::load_or_create_environment_id(&self.state).unwrap();
+    async fn linked(self) -> Self {
+        sigo_cli::local_state::load_or_create_environment_id(&self.state)
+            .await
+            .unwrap();
         sigo_cli::local_state::save_local_account_link(
             &self.state,
             &self.origin,
             ACCOUNT,
             Some("Pay"),
         )
+        .await
         .unwrap();
         self
     }
@@ -846,7 +849,8 @@ async fn unreachable_daemon() {
             .held()
             .service(working_routes())
             .await
-            .linked();
+            .linked()
+            .await;
         let socket = sigo_host_core::resolve_socket_endpoint(&fixture.state)
             .unwrap()
             .path;
@@ -893,6 +897,7 @@ async fn remote_computer_failures() {
             .service(working_routes())
             .await
             .linked()
+            .await
             .daemon(Daemon::failing(trailer));
         actual += &on_worker(move || {
             [
@@ -937,6 +942,7 @@ async fn remote_computer_failures() {
             .service(working_routes())
             .await
             .linked()
+            .await
             .daemon(
                 Daemon::default()
                     .ok(
@@ -1194,7 +1200,8 @@ async fn refused_sync_contract_version_asks_for_an_update() {
         .await
         .held()
         .daemon(Daemon::failing(trailer))
-        .linked();
+        .linked()
+        .await;
     let reported =
         on_worker(move || fixture.run("daemon", &["workspace", "list", "--json"], "")).await;
     assert_eq!(reported, format!("daemon | 1 | {error} | \n"));

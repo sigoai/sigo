@@ -884,7 +884,7 @@ mod tests {
         // The recovery command of a damaged store names the state directory.
         fs::write(state_dir.join("bots.sqlite"), b"not a database").unwrap();
         let supervision = SupervisionRegistry::new();
-        crate::daemon::supervise_non_core_stores(&state_dir, &supervision);
+        crate::daemon::supervise_non_core_stores(&state_dir, &supervision).await;
         let access = access_mgr.clone();
         let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),

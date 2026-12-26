@@ -531,7 +531,7 @@ fn record_revision(
     scope: &str,
     publish_id: &str,
     id: &str,
-    version: u64,
+    version: u32,
 ) -> io::Result<()> {
     let data: Option<String> = db.query_row(
         "SELECT data FROM follow_up_attempts WHERE scope = ? AND json_extract(data, '$.claim.attempt') = ?",
@@ -780,8 +780,8 @@ mod tests {
                 thumbnail: None,
                 warning: None,
             };
-            record_revision(&db, scope, &nonce, &receipt).unwrap();
-            record_revision(&db, scope, &nonce, &receipt).unwrap();
+            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
+            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
             assert_eq!(revisions(&db, scope).unwrap(), vec![(attempt.claim, 2)]);
             revision_reported(&db, scope, &nonce).unwrap();
             assert_eq!(
@@ -791,8 +791,9 @@ mod tests {
         }
         fs::remove_dir_all(state).unwrap();
     }
-    #[test]
-    fn exit_without_an_answer_cleans_bundle_before_service_ack_and_only_new_revision_can_retry() {
+    #[tokio::test]
+    async fn exit_without_an_answer_cleans_bundle_before_service_ack_and_only_new_revision_can_retry()
+     {
         let state =
             std::env::temp_dir().join(format!("sigo-follow-up-exit-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&state).unwrap();
@@ -837,6 +838,7 @@ mod tests {
             &attempt,
             sigo_service_client::explainer_delivery::FollowUpFailure::AgentExited,
         )
+        .await
         .unwrap();
         assert!(!bundle.exists());
 

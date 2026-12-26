@@ -464,7 +464,7 @@ mod tests {
                         Ok(read) => request.extend_from_slice(&chunk[..read]),
                     }
                 }
-                let status = statuses.next().await.copied().unwrap_or("503 Unavailable");
+                let status = statuses.next().copied().unwrap_or("503 Unavailable");
                 let body = if status.starts_with("201") {
                     r#"{"id":"0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10","version":2,"thumbnail":1}"#
                 } else {
