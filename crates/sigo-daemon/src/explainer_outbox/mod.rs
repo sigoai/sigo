@@ -66,7 +66,7 @@ struct Inner {
 }
 
 impl ExplainerOutbox {
-    pub(crate) fn start(
+    pub(crate) async fn start(
         state_dir: &Path,
         credential: Option<ReplicaCredentialReader>,
         shutdown: watch::Receiver<bool>,
@@ -75,7 +75,7 @@ impl ExplainerOutbox {
     ) -> Result<Self, StoreError> {
         let outbox = Self(Arc::new(Inner {
             state_dir: state_dir.to_owned(),
-            store: Outbox::open(state_dir)?,
+            store: Outbox::open(state_dir).await?,
             credential,
             announce,
             wake: Notify::new(),
@@ -93,22 +93,22 @@ impl ExplainerOutbox {
     pub(crate) async fn shutdown(&self) {
         self.0.tasks.close();
         let _ = tokio::time::timeout(Duration::from_secs(2), self.0.tasks.wait()).await;
-        self.0.store.close();
+        self.0.store.close().await;
     }
 
-    pub(crate) fn scope(&self) -> Option<Scope> {
-        linked_scope(&self.0.state_dir)
+    pub(crate) async fn scope(&self) -> Option<Scope> {
+        linked_scope(&self.0.state_dir).await
     }
 
-    fn pending(&self, scope: &Scope) -> Result<Option<Pending>, StoreError> {
-        self.0.store.pending(scope)
+    async fn pending(&self, scope: &Scope) -> Result<Option<Pending>, StoreError> {
+        self.0.store.pending(scope).await
     }
 
-    fn decide(&self, scope: &Scope, id: &str, approve: bool) -> Result<bool, StoreError> {
-        if self.scope().as_ref() != Some(scope) {
+    async fn decide(&self, scope: &Scope, id: &str, approve: bool) -> Result<bool, StoreError> {
+        if self.scope().await.as_ref() != Some(scope) {
             return Ok(false);
         }
-        let changed = self.0.store.decide(scope, id, approve)?;
+        let changed = self.0.store.decide(scope, id, approve).await?;
         self.0.wake.notify_one();
         Ok(changed)
     }
@@ -120,7 +120,7 @@ impl ExplainerOutbox {
         bound_publish_id: Option<String>,
     ) -> Result<(String, PublicationStatus), QueueError> {
         let id = bound_publish_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-        let saved = self.0.store.submit(scope, &id, &input)?;
+        let saved = self.0.store.submit(scope, &id, &input).await?;
         if saved == SubmitOutcome::Full {
             return Err(QueueError::Full);
         }
@@ -148,7 +148,7 @@ impl ExplainerOutbox {
         let Ok(_guard) = self.0.sending.try_lock() else {
             return Ok(waiting);
         };
-        if self.scope().as_ref() != Some(scope) {
+        if self.scope().await.as_ref() != Some(scope) {
             return Ok(waiting);
         }
         let entry = Entry {
@@ -160,14 +160,15 @@ impl ExplainerOutbox {
             Ok(Some(entry)) => entry,
             Ok(None) => return Ok(waiting),
             Err(error) => {
-                self.0.store.remove(scope, id)?;
+                self.0.store.remove(scope, id).await?;
                 return Err(error);
             }
         };
         if self
             .0
             .store
-            .next(scope, SystemClock.now().0)?
+            .next(scope, SystemClock.now().0)
+            .await?
             .is_some_and(|head| head.id == id)
         {
             return self.deliver(scope, entry).await;
@@ -182,7 +183,7 @@ impl ExplainerOutbox {
         while !*shutdown.borrow() {
             #[cfg(test)]
             self.0.wakeups.fetch_add(1, AtomicOrdering::Relaxed);
-            let scope = self.scope();
+            let scope = self.scope().await;
             let mut next_due_ms = None;
             if let Some(scope) = scope {
                 loop {
@@ -195,7 +196,7 @@ impl ExplainerOutbox {
                     }
                     break;
                 }
-                next_due_ms = self.0.store.next_due_ms(&scope).ok().flatten();
+                next_due_ms = self.0.store.next_due_ms(&scope).await.ok().flatten();
             }
             let wait = wait_duration(next_due_ms, SystemClock.now().0);
             let wait_future = async {
@@ -218,7 +219,7 @@ impl ExplainerOutbox {
 
     async fn drain_one(&self, scope: &Scope) -> Result<bool, QueueError> {
         let _guard = self.0.sending.lock().await;
-        let Some(entry) = self.0.store.next(scope, SystemClock.now().0)? else {
+        let Some(entry) = self.0.store.next(scope, SystemClock.now().0).await? else {
             return Ok(false);
         };
         let id = entry.id.clone();
@@ -227,7 +228,7 @@ impl ExplainerOutbox {
             Ok(None) => return Ok(false),
             Err(_) => {
                 // Keep an unpublishable explicit intent on this Computer for diagnosis.
-                self.0.store.fail(scope, &id)?;
+                self.0.store.fail(scope, &id).await?;
                 return Ok(true);
             }
         };
@@ -244,21 +245,17 @@ impl ExplainerOutbox {
         mut entry: Entry,
     ) -> Result<Option<Entry>, QueueError> {
         if entry.stage == Stage::Raw {
-            let handle = tokio::runtime::Handle::current();
             let html = entry.input.html;
-            let result =
-                tokio::task::spawn_blocking(move || handle.block_on(capture_public(&html)))
-                    .await
-                    .map_err(|_| QueueError::Rejected)?;
+            let result = capture_public(&html).await;
             match result {
                 Ok(html) => {
-                    if !self.0.store.seal(scope, &entry.id, &html)? {
+                    if !self.0.store.seal(scope, &entry.id, &html).await? {
                         return Ok(None);
                     }
                     entry.input.html = html;
                 }
                 Err(CaptureError::Offline { .. }) => {
-                    self.defer(scope, &entry.id)?;
+                    self.defer(scope, &entry.id).await?;
                     return Ok(None);
                 }
                 Err(error) => return Err(error.into()),
@@ -272,17 +269,21 @@ impl ExplainerOutbox {
             .0
             .credential
             .as_ref()
-            .and_then(|reader| reader(&scope.service))
-            .filter(|credential| credential.account_id == scope.account);
+            .map(|reader| reader(&scope.service));
+        let credential = match credential {
+            Some(read) => read.await,
+            None => None,
+        }
+        .filter(|credential| credential.account_id == scope.account);
         let origin = ServiceOrigin::parse(&scope.service).ok();
         let client = origin
             .and_then(|origin| ServiceClient::with_timeout(origin, Duration::from_secs(35)).ok());
         let (Some(credential), Some(client)) = (credential, client) else {
-            self.defer(scope, &entry.id)?;
+            self.defer(scope, &entry.id).await?;
             return Ok(PublicationStatus::Queued);
         };
-        if self.scope().as_ref() != Some(scope) {
-            self.defer(scope, &entry.id)?;
+        if self.scope().await.as_ref() != Some(scope) {
+            self.defer(scope, &entry.id).await?;
             return Ok(PublicationStatus::Queued);
         }
         let input = entry.input.as_request(&entry.id);
@@ -299,12 +300,13 @@ impl ExplainerOutbox {
                     &receipt,
                     entry.input.pane_created_at,
                 )
+                .await
                 .is_err()
                 {
-                    self.defer(scope, &entry.id)?;
+                    self.defer(scope, &entry.id).await?;
                     return Ok(PublicationStatus::Queued);
                 }
-                self.0.store.complete(scope, &entry.id, &receipt)?;
+                self.0.store.complete(scope, &entry.id, &receipt).await?;
                 // Only after the entry has left the queue, so a retry cannot announce it twice.
                 if let Some(ready) = ready_event(&entry.input, &receipt, SystemClock.now().0) {
                     (self.0.announce)(ready);
@@ -314,35 +316,37 @@ impl ExplainerOutbox {
             Err(ServiceError::Status {
                 code: Some(code), ..
             }) if code == "STORAGE_LIMIT_REACHED" => {
-                self.defer(scope, &entry.id)?;
+                self.defer(scope, &entry.id).await?;
                 Ok(PublicationStatus::Queued)
             }
             Err(ServiceError::Status { status, .. })
                 if (400..500).contains(&status) && !matches!(status, 403 | 408 | 429) =>
             {
-                self.0.store.fail(scope, &entry.id)?;
+                self.0.store.fail(scope, &entry.id).await?;
                 Err(QueueError::Rejected)
             }
             Err(ServiceError::NotFound) => {
-                self.0.store.fail(scope, &entry.id)?;
+                self.0.store.fail(scope, &entry.id).await?;
                 Err(QueueError::Rejected)
             }
             Err(_) => {
-                self.defer(scope, &entry.id)?;
+                self.defer(scope, &entry.id).await?;
                 Ok(PublicationStatus::Queued)
             }
         }
     }
 
-    fn defer(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+    async fn defer(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
         self.0
             .store
             .defer(scope, id, SystemClock.now().0.saturating_add(RETRY_MS))
+            .await
     }
 }
 
-fn linked_scope(state_dir: &Path) -> Option<Scope> {
+async fn linked_scope(state_dir: &Path) -> Option<Scope> {
     read_environment_snapshot(state_dir)
+        .await
         .ok()
         .flatten()
         .filter(|link| link.ended.is_none())
@@ -355,11 +359,12 @@ fn linked_scope(state_dir: &Path) -> Option<Scope> {
 
 /// Whether `caller` may see what the linked Account publishes. A Relay session that began under
 /// another Account may not, even while it stays open.
-pub(crate) fn sees_publications(state_dir: &Path, caller: &SessionCaller) -> bool {
-    caller.relay_context().is_none_or(|relay| {
-        let scope = relay.session_attachment::<Scope>();
-        scope.is_some() && scope == linked_scope(state_dir)
-    })
+pub(crate) async fn sees_publications(state_dir: &Path, caller: &SessionCaller) -> bool {
+    let Some(relay) = caller.relay_context() else {
+        return true;
+    };
+    let scope = relay.session_attachment::<Scope>();
+    scope.is_some() && scope == linked_scope(state_dir).await
 }
 
 /// The ready event of a delivered publication, or `None` when no terminal published it.
@@ -419,8 +424,9 @@ mod tests {
         sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
         let (_link_tx, link_rx) = watch::channel(0u64);
-        let outbox =
-            ExplainerOutbox::start(&dir, None, stop_rx, link_rx, Arc::new(|_| {})).unwrap();
+        let outbox = ExplainerOutbox::start(&dir, None, stop_rx, link_rx, Arc::new(|_| {}))
+            .await
+            .unwrap();
         // Let the runner perform its single startup pass and park.
         tokio::time::sleep(Duration::from_millis(1)).await;
         let startup_wakeups = outbox.0.wakeups.load(AtomicOrdering::Relaxed);
@@ -458,7 +464,7 @@ mod tests {
                         Ok(read) => request.extend_from_slice(&chunk[..read]),
                     }
                 }
-                let status = statuses.next().copied().unwrap_or("503 Unavailable");
+                let status = statuses.next().await.copied().unwrap_or("503 Unavailable");
                 let body = if status.starts_with("201") {
                     r#"{"id":"0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10","version":2,"thumbnail":1}"#
                 } else {
@@ -488,15 +494,18 @@ mod tests {
             let dir = temp_dir("sigo-outbox-ready");
             sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
             let environment = sigo_host_core::EnvironmentStore::new(&dir);
-            environment.load_or_create_environment_id().unwrap();
+            environment.load_or_create_environment_id().await.unwrap();
             environment
                 .save_account_link_at(&origin, "account-1", 1, None, None)
+                .await
                 .unwrap();
             let credential: ReplicaCredentialReader = Arc::new(|_| {
-                Some(sigo_workspace_replica::StoredReplicaCredential {
-                    receipt_id: "receipt".into(),
-                    bearer: "token".to_owned().into(),
-                    account_id: "account-1".into(),
+                Box::pin(async {
+                    Some(sigo_workspace_replica::StoredReplicaCredential {
+                        receipt_id: "receipt".into(),
+                        bearer: "token".to_owned().into(),
+                        account_id: "account-1".into(),
+                    })
                 })
             });
             let ready = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -510,6 +519,7 @@ mod tests {
                 link_rx,
                 Arc::new(move |event| announced.lock().unwrap().push(event)),
             )
+            .await
             .unwrap();
             Self {
                 dir,
@@ -521,7 +531,7 @@ mod tests {
         }
 
         async fn publish(&self, terminal: Option<(&str, &str)>) -> PublicationStatus {
-            let scope = self.outbox.scope().unwrap();
+            let scope = self.outbox.scope().await.unwrap();
             let input = Publication {
                 title: "Retry policy".into(),
                 html: "<p>Three attempts</p>".into(),
@@ -540,10 +550,10 @@ mod tests {
             self.outbox.submit(&scope, input, None).await.unwrap().1
         }
 
-        fn consent(&self) {
-            let scope = self.outbox.scope().unwrap();
-            let request = self.outbox.pending(&scope).unwrap().unwrap();
-            assert!(self.outbox.decide(&scope, &request.id, true).unwrap());
+        async fn consent(&self) {
+            let scope = self.outbox.scope().await.unwrap();
+            let request = self.outbox.pending(&scope).await.unwrap().unwrap();
+            assert!(self.outbox.decide(&scope, &request.id, true).await.unwrap());
         }
 
         fn ready(&self) -> Vec<EnvironmentExplainerReady> {
@@ -566,7 +576,7 @@ mod tests {
         ));
         assert!(fixture.ready().is_empty(), "nothing reached Sigo yet");
 
-        fixture.consent();
+        fixture.consent().await;
         tokio::time::timeout(Duration::from_secs(20), async {
             while fixture.ready().is_empty() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -597,8 +607,8 @@ mod tests {
     async fn queued_rejected_and_terminal_less_publications_are_not_announced() {
         let fixture = Fixture::new(&["201 Created", "400 Bad Request", "503 Unavailable"]).await;
         let _ = fixture.publish(None).await;
-        fixture.consent();
-        let scope = fixture.outbox.scope().unwrap();
+        fixture.consent().await;
+        let scope = fixture.outbox.scope().await.unwrap();
         // The first publication, from no terminal, reaches Sigo.
         tokio::time::timeout(Duration::from_secs(20), async {
             while fixture
@@ -606,6 +616,7 @@ mod tests {
                 .0
                 .store
                 .next_due_ms(&scope)
+                .await
                 .unwrap()
                 .is_some()
             {
@@ -640,6 +651,7 @@ mod tests {
                 .0
                 .store
                 .next_due_ms(&scope)
+                .await
                 .unwrap()
                 .is_some()
             {

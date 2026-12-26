@@ -150,6 +150,19 @@ pub enum StreamedPullHeader {
     },
 }
 
+/// Owns the response bytes until the replica writer can deserialize each row
+/// directly into staging. No SQLite work runs inside the HTTP future.
+pub struct StreamedPull(bytes::Bytes);
+
+impl StreamedPull {
+    pub fn parse(
+        self,
+        on_snapshot_item: impl FnMut(&str, Value) -> Result<(), SnapshotItemError>,
+    ) -> ServiceResult<StreamedPullHeader> {
+        parse_streamed_pull_envelope(&self.0, on_snapshot_item)
+    }
+}
+
 /// Why a snapshot consumer stopped the stream.
 #[derive(Debug, Error)]
 #[error("{0}")]
@@ -788,16 +801,12 @@ impl ServiceClient {
     /// Calls `POST /v1/workspaces/:id/sync/rpc/pull` and streams snapshot collection items directly
     /// into `on_snapshot_item` while deserializing, avoiding buffering thousands of `serde_json::Value`
     /// DOM objects simultaneously in memory.
-    pub async fn pull_workspace_streaming<F>(
+    pub async fn pull_workspace_streaming(
         &self,
         bearer: &str,
         workspace_id: &str,
         since_seq: i64,
-        on_snapshot_item: F,
-    ) -> ServiceResult<StreamedPullHeader>
-    where
-        F: FnMut(&str, Value) -> Result<(), SnapshotItemError>,
-    {
+    ) -> ServiceResult<StreamedPull> {
         let response = self
             .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
             .await?;
@@ -827,7 +836,7 @@ impl ServiceClient {
             });
         }
         let body = response.bytes().await?;
-        parse_streamed_pull_envelope(&body, on_snapshot_item)
+        Ok(StreamedPull(body))
     }
 
     /// Calls `POST /v1/workspaces/:id/sync/rpc/mutate` using the oRPC JSON envelope.

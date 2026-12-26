@@ -53,6 +53,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         validate(&request)?;
         let scope = outbox
             .scope()
+            .await
             .filter(|scope| {
                 request.service_origin.is_empty() || scope.service == request.service_origin
             })
@@ -78,7 +79,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         } else {
             None
         };
-        if outbox.scope().as_ref() != Some(&scope) {
+        if outbox.scope().await.as_ref() != Some(&scope) {
             return Err(link_required());
         }
         let (publish_id, result) = outbox
@@ -118,8 +119,8 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
     ) -> Result<GetPublicationConsentResponse, Trailer> {
         require_human_origin(&self.state, caller.caller()).await?;
         let outbox = outbox(&self.state)?;
-        let pending = match human_scope(&outbox, caller.caller())? {
-            Some(scope) => outbox.pending(&scope).map_err(|_| unavailable())?,
+        let pending = match human_scope(&outbox, caller.caller()).await? {
+            Some(scope) => outbox.pending(&scope).await.map_err(|_| unavailable())?,
             None => None,
         }
         .map(|entry| PublicationConsent {
@@ -147,9 +148,12 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
             return Err(invalid());
         }
         let outbox = outbox(&self.state)?;
-        let scope = human_scope(&outbox, caller.caller())?.ok_or_else(link_required)?;
+        let scope = human_scope(&outbox, caller.caller())
+            .await?
+            .ok_or_else(link_required)?;
         if !outbox
             .decide(&scope, &request.id, approve)
+            .await
             .map_err(|_| unavailable())?
         {
             return Err(Trailer::error(
@@ -302,8 +306,11 @@ async fn source_repository(
     }))
 }
 
-fn human_scope(outbox: &ExplainerOutbox, caller: &SessionCaller) -> Result<Option<Scope>, Trailer> {
-    let current = outbox.scope();
+async fn human_scope(
+    outbox: &ExplainerOutbox,
+    caller: &SessionCaller,
+) -> Result<Option<Scope>, Trailer> {
+    let current = outbox.scope().await;
     if let Some(relay) = caller.relay_context() {
         let relay_scope = relay.session_attachment::<Scope>();
         if relay_scope.is_none() || current != relay_scope {

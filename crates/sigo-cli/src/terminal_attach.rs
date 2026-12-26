@@ -269,7 +269,7 @@ async fn prepare_attach_target(
         .and_then(|parts| parts.computer);
 
     // Determine whether the selector targets a remote Computer (matching workbench-catalog.ts).
-    let local_id = read_environment_id_if_exists(state_dir);
+    let local_id = read_environment_id_if_exists(state_dir).await;
     let remote_selection = if let Some(ref comp) = computer_part {
         let matches_local = local_id
             .as_deref()

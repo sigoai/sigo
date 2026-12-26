@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_store::{SqliteStore, StoreConfig, StoreError, open_query_only_existing};
+use sigo_store::{SqliteStore, StoreConfig, StoreError, store::read_existing_async};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::schema::REPLICA_SCHEMA_PLAN;
@@ -24,38 +24,44 @@ pub(crate) use backend::StoreBackend;
 
 /// Checks whether `workspace-replica.sqlite` already exists and has pending outbox services
 /// without creating the database or spawning a writer thread.
-pub fn pending_services_if_exists(state_dir: &Path) -> Vec<String> {
+pub async fn pending_services_if_exists(state_dir: &Path) -> Vec<String> {
     let db_path = state_dir.join(REPLICA_DATABASE_FILE);
-    if !db_path.exists() {
-        return Vec::new();
-    }
-    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_secs(2)) else {
-        return Vec::new();
-    };
-    let has_table: bool = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'replica_outbox'",
-            [],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
-    if !has_table {
-        return Vec::new();
-    }
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT DISTINCT scope.service
+    read_existing_async(
+        db_path.clone(),
+        Duration::from_secs(2),
+        move |conn| -> Result<Vec<String>, StoreError> {
+            sigo_store::verify_migration_ledger(&db_path, conn, &REPLICA_SCHEMA_PLAN)?;
+            let has_table: bool = conn
+                .query_row(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'replica_outbox'",
+                    [],
+                    |_| Ok(true),
+                )
+                .unwrap_or(false);
+            if !has_table {
+                return Ok(Vec::new());
+            }
+            let Ok(mut stmt) = conn.prepare(
+                "SELECT DISTINCT scope.service
          FROM replica_scopes AS scope
          WHERE EXISTS (
            SELECT 1
            FROM replica_outbox AS item
            WHERE item.scope_id = scope.id AND item.finished_at IS NULL
          )",
-    ) else {
-        return Vec::new();
-    };
-    stmt.query_map([], |row| row.get::<_, String>(0))
-        .map(|rows| rows.flatten().collect())
-        .unwrap_or_default()
+            ) else {
+                return Ok(Vec::new());
+            };
+            Ok(stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map(|rows| rows.flatten().collect())
+                .unwrap_or_default())
+        },
+    )
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
 }
 
 /// Thread-safe handle to `workspace-replica.sqlite` backed by `sigo_store::SqliteStore` (or an
@@ -77,19 +83,25 @@ impl WorkspaceReplicaStore {
         }
     }
 
-    pub fn open(state_dir: &Path) -> Result<Self, StoreError> {
-        Self::open_with_clock(state_dir, Arc::new(SystemClock))
+    pub async fn open(state_dir: &Path) -> Result<Self, StoreError> {
+        Self::open_with_clock(state_dir, Arc::new(SystemClock)).await
     }
 
-    pub fn open_with_clock(state_dir: &Path, clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
+    pub async fn open_with_clock(
+        state_dir: &Path,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, StoreError> {
         let db_path = state_dir.join(REPLICA_DATABASE_FILE);
-        let store = SqliteStore::open(&db_path, Some(&REPLICA_SCHEMA_PLAN), Self::config())?;
+        let store =
+            SqliteStore::open_async(db_path, Some(&REPLICA_SCHEMA_PLAN), Self::config()).await?;
         let now_ms = clock.now().0;
-        store.write(move |conn| {
-            conn.execute_batch("PRAGMA secure_delete = ON;")?;
-            contract::rebuild_for_contract(conn, now_ms)?;
-            Ok(())
-        })?;
+        store
+            .write_async(move |conn| {
+                conn.execute_batch("PRAGMA secure_delete = ON;")?;
+                contract::rebuild_for_contract(conn, now_ms)?;
+                Ok(())
+            })
+            .await?;
         Ok(Self {
             backend: StoreBackend::File(store),
             clock,
@@ -106,54 +118,57 @@ impl WorkspaceReplicaStore {
         self.clock.now().0
     }
 
-    pub fn close(&self) {
-        self.backend.close();
+    pub async fn close(&self) {
+        self.backend.close().await;
     }
 
-    pub fn pending_services(&self) -> Result<Vec<String>, StoreError> {
-        self.backend.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT DISTINCT scope.service
+    pub async fn pending_services(&self) -> Result<Vec<String>, StoreError> {
+        self.backend
+            .read(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT DISTINCT scope.service
                  FROM replica_scopes AS scope
                  WHERE EXISTS (
                    SELECT 1
                    FROM replica_outbox AS item
                    WHERE item.scope_id = scope.id AND item.finished_at IS NULL
                  )",
-            )?;
-            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            Ok(out)
-        })
+                )?;
+                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row?);
+                }
+                Ok(out)
+            })
+            .await
     }
 
-    pub fn receipt_revoked(&self, scope: &WorkspaceReplicaScope) -> Result<bool, StoreError> {
+    pub async fn receipt_revoked(&self, scope: &WorkspaceReplicaScope) -> Result<bool, StoreError> {
         let Some(ref receipt_id) = scope.receipt_id else {
             return Ok(false);
         };
         let scope_id = scope.scope_key();
         let receipt_id = receipt_id.clone();
         self.backend
-            .read(|conn| outbox::is_receipt_revoked(conn, &scope_id, Some(&receipt_id)))
+            .read(move |conn| outbox::is_receipt_revoked(conn, &scope_id, Some(&receipt_id)))
+            .await
     }
 }
 
 /// Forgets a replica scope directly when the Host daemon is stopped (preserving revocation fence
 /// and secure-delete + WAL truncation so purged titles never remain on disk).
-pub fn forget_stopped_workspace_replica(
+pub async fn forget_stopped_workspace_replica(
     state_dir: &Path,
     scope: &WorkspaceReplicaScope,
 ) -> Result<(), StoreError> {
     let db_path = state_dir.join(REPLICA_DATABASE_FILE);
-    if !db_path.exists() {
+    if !tokio::fs::try_exists(db_path).await.unwrap_or(false) {
         return Ok(());
     }
-    let store = WorkspaceReplicaStore::open(state_dir)?;
-    let result = store.forget(scope);
-    store.close();
+    let store = WorkspaceReplicaStore::open(state_dir).await?;
+    let result = store.forget(scope).await;
+    store.close().await;
     result
 }
 

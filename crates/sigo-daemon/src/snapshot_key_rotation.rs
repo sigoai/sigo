@@ -69,7 +69,7 @@ mod tests {
         config.executable = Some(executable);
         let access = daemon_access(state_dir);
         let device = DeviceId::try_from(device.to_string().repeat(64)).unwrap();
-        trust_device(state_dir, &access, &device);
+        trust_device(state_dir, &access, &device).await;
         let (stop, shutdown) = watch::channel(false);
         let rotation = tokio::spawn(run(
             access.clone(),

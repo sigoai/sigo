@@ -603,7 +603,7 @@ async fn ends_a_program_and_reconnects_and_forgets_a_machine_on_real_cores() {
     else {
         panic!("failed to start daemon")
     };
-    let environment_id = daemon.streams.local_environment_id();
+    let environment_id = daemon.streams.local_environment_id().await;
     let (session, rpc) = connect_rpc(&daemon.socket_path).await;
     let opts = RpcCallOptions {
         deadline_ms: 40_000,

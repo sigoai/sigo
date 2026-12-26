@@ -16,7 +16,6 @@ use crate::daemon::format_holder_detail;
 use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::{
     LocalAccountLink, cli_state_dir, format_iso_utc_ms, mark_local_account_link_ended,
-    read_environment_id_if_exists, read_local_account_link,
 };
 use crate::output::{CliError, OutputWriter};
 
@@ -163,46 +162,57 @@ fn map_local_client_error(err: LocalClientError) -> CliError {
 }
 
 fn check_live_link(state_dir: &std::path::Path) -> Result<LinkState, CliError> {
-    let Some(link) = read_local_account_link(state_dir) else {
+    let Some(link) = sigo_host_core::EnvironmentStore::new(state_dir)
+        .read_account_link_offline()
+        .ok()
+        .flatten()
+    else {
         return Ok(LinkState::NotLinked);
     };
     if link.ended.is_some() {
         return Ok(LinkState::Ended(link));
     }
-    let Some(environment_id) = read_environment_id_if_exists(state_dir) else {
+    let Some(environment_id) = sigo_host_core::EnvironmentStore::new(state_dir)
+        .read_environment_id_offline()
+        .ok()
+        .flatten()
+    else {
         return Ok(LinkState::Linked(link));
     };
     let Ok(origin) = ServiceOrigin::parse(&link.service) else {
         return Ok(LinkState::Unknown(link));
     };
-    let status = crate::run_async(async {
-        let client = ServiceClient::new(origin).ok()?;
-        client
-            .environment_link_status(&EnvironmentLinkStatusRequest {
-                environment_id,
-                account_id: link.account_id.clone(),
-                include_active: Some(true),
-                public_key: None,
-            })
-            .await
-            .ok()
-    })?;
-    Ok(match status {
-        Some(res) if res.linked => LinkState::Linked(link),
-        Some(res) => {
-            let reason = if res.superseded {
-                LinkEnd::Superseded
-            } else {
-                LinkEnd::Unlinked
-            };
-            let ended = EndedLink::now(reason);
-            let _ = mark_local_account_link_ended(state_dir, &link, ended);
-            LinkState::Ended(LocalAccountLink {
-                ended: Some(ended),
-                ..link
-            })
+    crate::run_async(async {
+        let status = async {
+            let client = ServiceClient::new(origin).ok()?;
+            client
+                .environment_link_status(&EnvironmentLinkStatusRequest {
+                    environment_id,
+                    account_id: link.account_id.clone(),
+                    include_active: Some(true),
+                    public_key: None,
+                })
+                .await
+                .ok()
         }
-        None => LinkState::Unknown(link),
+        .await;
+        match status {
+            Some(res) if res.linked => LinkState::Linked(link),
+            Some(res) => {
+                let reason = if res.superseded {
+                    LinkEnd::Superseded
+                } else {
+                    LinkEnd::Unlinked
+                };
+                let ended = EndedLink::now(reason);
+                let _ = mark_local_account_link_ended(state_dir, &link, ended).await;
+                LinkState::Ended(LocalAccountLink {
+                    ended: Some(ended),
+                    ..link
+                })
+            }
+            None => LinkState::Unknown(link),
+        }
     })
 }
 
@@ -370,7 +380,10 @@ fn write_local_status(link_state: LinkState, output: &mut OutputWriter<'_>) -> E
 pub fn run_overview(output: &mut OutputWriter<'_>) {
     let state_dir = cli_state_dir();
     let holder = read_instance_holder(&state_dir, false).ok().flatten();
-    let local_link = read_local_account_link(&state_dir);
+    let local_link = sigo_host_core::EnvironmentStore::new(&state_dir)
+        .read_account_link_offline()
+        .ok()
+        .flatten();
     let (link_kind, service, account_line, link_time) = match local_link.as_ref() {
         None => ("not_linked", None, NOT_LINKED_TEXT.to_owned(), None),
         Some(link) if link.ended.is_some() => (

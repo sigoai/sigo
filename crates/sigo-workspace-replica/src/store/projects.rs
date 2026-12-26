@@ -32,7 +32,7 @@ use crate::types::{
 };
 
 impl WorkspaceReplicaStore {
-    pub fn read_project_list(
+    pub async fn read_project_list(
         &self,
         scope: &WorkspaceReplicaScope,
         workspace_id: &str,
@@ -41,35 +41,44 @@ impl WorkspaceReplicaStore {
         let receipt_id = scope.receipt_id.clone();
         let account_id = scope.account_id.as_str().to_owned();
         let workspace_id = workspace_id.to_owned();
-        self.backend.read(|conn| {
-            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
-                return Ok(Err(ReadContentError::WorkspaceUnavailable));
-            }
-            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
-                return Ok(Err(ReadContentError::WorkspaceUnavailable));
-            };
-            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
-            else {
-                return Ok(Err(ReadContentError::SyncPending));
-            };
-            let cache = CacheInfo {
-                synced_at: UnixMs(synced_at),
-                age_ms: (self.now_ms() - synced_at).max(0),
-            };
-            let mut projects: Vec<WorkspaceProject> =
-                read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?
-                    .into_iter()
-                    .filter(|p| p.deleted_at.is_none())
-                    .collect();
-            sort_workspace_projects(&mut projects);
-            Ok(Ok(ProjectListSnapshot {
-                workspace,
-                projects,
-                cache,
-            }))
-        })
+        let now_ms = self.now_ms();
+        self.backend
+            .read(move |conn| {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                    return Ok(Err(ReadContentError::WorkspaceUnavailable));
+                }
+                let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                    return Ok(Err(ReadContentError::WorkspaceUnavailable));
+                };
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                else {
+                    return Ok(Err(ReadContentError::SyncPending));
+                };
+                let cache = CacheInfo {
+                    synced_at: UnixMs(synced_at),
+                    age_ms: (now_ms - synced_at).max(0),
+                };
+                let mut projects: Vec<WorkspaceProject> = read_projected_project_rows(
+                    conn,
+                    &scope_id,
+                    &account_id,
+                    &workspace,
+                    seq,
+                    None,
+                )?
+                .into_iter()
+                .filter(|p| p.deleted_at.is_none())
+                .collect();
+                sort_workspace_projects(&mut projects);
+                Ok(Ok(ProjectListSnapshot {
+                    workspace,
+                    projects,
+                    cache,
+                }))
+            })
+            .await
     }
-    pub fn read_project_view(
+    pub async fn read_project_view(
         &self,
         scope: &WorkspaceReplicaScope,
         workspace_id: &str,
@@ -80,63 +89,74 @@ impl WorkspaceReplicaStore {
         let account_id = scope.account_id.as_str().to_owned();
         let workspace_id = workspace_id.to_owned();
         let reference = reference.to_owned();
-        self.backend.read(|conn| {
-            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
-                return Ok(Err(ReadContentError::WorkspaceUnavailable));
-            }
-            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
-                return Ok(Err(ReadContentError::WorkspaceUnavailable));
-            };
-            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
-            else {
-                return Ok(Err(ReadContentError::SyncPending));
-            };
-            let cache = CacheInfo {
-                synced_at: UnixMs(synced_at),
-                age_ms: (self.now_ms() - synced_at).max(0),
-            };
-            let projects =
-                read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?;
-            let matches = matching_workspace_projects(&projects, &reference);
-            let [project] = matches.as_slice() else {
-                return Ok(Err(ReadContentError::ProjectNotFound));
-            };
-            let project = (*project).clone();
-
-            let overlay = if workspace.role == WorkspaceRole::Guest {
-                Vec::new()
-            } else {
-                read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
-            };
-            let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
-            let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
-            let projected_tasks = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
-            let effective_tasks = if projected_tasks.iter().any(|t| t.parent_task_id.is_some()) {
-                let by_id: HashMap<String, TaskRow> = projected_tasks
-                    .iter()
-                    .map(|t| (t.id.clone(), t.clone()))
-                    .collect();
-                let mut rows = Vec::with_capacity(projected_tasks.len());
-                for mut task in projected_tasks {
-                    if task.parent_task_id.is_some() {
-                        task.project_id =
-                            effective_task_project_id(&task, |id| by_id.get(id).cloned());
-                    }
-                    rows.push(task);
+        let now_ms = self.now_ms();
+        self.backend
+            .read(move |conn| {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                    return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
-                rows
-            } else {
-                projected_tasks
-            };
-            let progress = task_project_progress(&project.id, &effective_tasks, &statuses);
+                let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                    return Ok(Err(ReadContentError::WorkspaceUnavailable));
+                };
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                else {
+                    return Ok(Err(ReadContentError::SyncPending));
+                };
+                let cache = CacheInfo {
+                    synced_at: UnixMs(synced_at),
+                    age_ms: (now_ms - synced_at).max(0),
+                };
+                let projects = read_projected_project_rows(
+                    conn,
+                    &scope_id,
+                    &account_id,
+                    &workspace,
+                    seq,
+                    None,
+                )?;
+                let matches = matching_workspace_projects(&projects, &reference);
+                let [project] = matches.as_slice() else {
+                    return Ok(Err(ReadContentError::ProjectNotFound));
+                };
+                let project = (*project).clone();
 
-            Ok(Ok(ProjectViewSnapshot {
-                workspace,
-                project,
-                progress,
-                cache,
-            }))
-        })
+                let overlay = if workspace.role == WorkspaceRole::Guest {
+                    Vec::new()
+                } else {
+                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                };
+                let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+                let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
+                let projected_tasks =
+                    optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
+                let effective_tasks = if projected_tasks.iter().any(|t| t.parent_task_id.is_some())
+                {
+                    let by_id: HashMap<String, TaskRow> = projected_tasks
+                        .iter()
+                        .map(|t| (t.id.clone(), t.clone()))
+                        .collect();
+                    let mut rows = Vec::with_capacity(projected_tasks.len());
+                    for mut task in projected_tasks {
+                        if task.parent_task_id.is_some() {
+                            task.project_id =
+                                effective_task_project_id(&task, |id| by_id.get(id).cloned());
+                        }
+                        rows.push(task);
+                    }
+                    rows
+                } else {
+                    projected_tasks
+                };
+                let progress = task_project_progress(&project.id, &effective_tasks, &statuses);
+
+                Ok(Ok(ProjectViewSnapshot {
+                    workspace,
+                    project,
+                    progress,
+                    cache,
+                }))
+            })
+            .await
     }
 }
 

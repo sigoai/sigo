@@ -80,7 +80,44 @@ pub struct AccountCredentialStore<K: KeychainBackend = SystemKeychain> {
     backend: K,
 }
 
+/// Keychain access may wait for user consent. Keep it and the private-file
+/// fallback under the same cross-process lock on a credential-owned thread.
+struct CredentialJob(Option<std::thread::JoinHandle<()>>);
+
+impl Drop for CredentialJob {
+    fn drop(&mut self) {
+        if let Some(worker) = self.0.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 impl AccountCredentialStore<SystemKeychain> {
+    pub(crate) async fn run<T: Send + 'static>(
+        state_dir: &Path,
+        service_origin: &str,
+        operation: impl FnOnce(&Self) -> Result<T, KeychainError> + Send + 'static,
+    ) -> Result<T, KeychainError> {
+        let state_dir = state_dir.to_owned();
+        let service_origin = service_origin.to_owned();
+        let (reply, result) = tokio::sync::oneshot::channel();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "credential owner joins its Keychain or Secret Service operation on drop"
+        )]
+        let worker = std::thread::Builder::new()
+            .name("sigo-account-credential".into())
+            .spawn(move || {
+                let store = Self::open(&state_dir, &service_origin);
+                let _ = reply.send(operation(&store));
+            })
+            .map_err(|err| KeychainError::Other(err.to_string()))?;
+        let _job = CredentialJob(Some(worker));
+        result
+            .await
+            .map_err(|_| KeychainError::Other("Credential worker stopped.".to_owned()))?
+    }
+
     pub fn open(state_dir: &Path, service_origin: &str) -> Self {
         Self::with_backend(
             state_dir,

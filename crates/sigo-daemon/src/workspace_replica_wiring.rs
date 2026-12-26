@@ -17,15 +17,18 @@ struct EnvironmentAccountLinkPort {
 }
 
 impl ActiveAccountLinkPort for EnvironmentAccountLinkPort {
-    fn active_account_link(&self) -> Option<ActiveAccountLink> {
-        let link = EnvironmentStore::new(&self.state_dir)
-            .read_active_account_link()
-            .ok()
-            .flatten()?;
-        let account_id = AccountId::try_from(link.account_id).ok()?;
-        Some(ActiveAccountLink {
-            service: link.service,
-            account_id,
+    fn active_account_link(&self) -> sigo_types::BoxFuture<'_, Option<ActiveAccountLink>> {
+        Box::pin(async move {
+            let link = EnvironmentStore::new(&self.state_dir)
+                .read_active_account_link()
+                .await
+                .ok()
+                .flatten()?;
+            let account_id = AccountId::try_from(link.account_id).ok()?;
+            Some(ActiveAccountLink {
+                service: link.service,
+                account_id,
+            })
         })
     }
 }

@@ -298,9 +298,9 @@ fn write_catalog_completion_cache(
 
 pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCatalog, CliError> {
     let resolved = resolve_account(state_dir, false).await?;
-    let link = check_local_account(state_dir, &resolved.service, &resolved.account.id)?;
+    let link = check_local_account(state_dir, &resolved.service, &resolved.account.id).await?;
     let local_id = if link.is_some() {
-        read_environment_id_if_exists(state_dir)
+        read_environment_id_if_exists(state_dir).await
     } else {
         None
     };
@@ -1305,20 +1305,24 @@ async fn register_environment_link(
     stored_scope: Option<CompletionScope>,
     replaces: Option<String>,
 ) -> Result<LinkAttempt, CliError> {
-    let environment_id = load_or_create_environment_id(state_dir).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not initialize local computer identity.",
-            "sigo computer link",
-        )
-    })?;
-    let identity = load_or_create_relay_identity(state_dir).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not initialize local computer identity.",
-            "sigo computer link",
-        )
-    })?;
+    let environment_id = load_or_create_environment_id(state_dir)
+        .await
+        .map_err(|_| {
+            CliError::new(
+                ErrorCode::Failed,
+                "Could not initialize local computer identity.",
+                "sigo computer link",
+            )
+        })?;
+    let identity = load_or_create_relay_identity(state_dir)
+        .await
+        .map_err(|_| {
+            CliError::new(
+                ErrorCode::Failed,
+                "Could not initialize local computer identity.",
+                "sigo computer link",
+            )
+        })?;
     let origin = resolve_environment_origin(
         &EnvironmentStore::new(state_dir),
         service.as_str(),
@@ -1341,7 +1345,7 @@ async fn register_environment_link(
         )
     })?;
 
-    let _lock = acquire_account_link_lock(state_dir).map_err(|_| {
+    let _lock = acquire_account_link_lock(state_dir).await.map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
             "Another account link operation is still running. Try again.",
@@ -1349,7 +1353,7 @@ async fn register_environment_link(
         )
     })?;
 
-    if let Some(current) = read_active_account_link(state_dir)
+    if let Some(current) = read_active_account_link(state_dir).await
         && (current.service != service.as_str() || current.account_id != account.id)
     {
         return Err(CliError::new(
@@ -1363,6 +1367,7 @@ async fn register_environment_link(
     }
 
     let cert = load_or_create_channel_key_certificate(state_dir, &environment_id, &identity)
+        .await
         .map_err(|_| {
             CliError::new(
                 ErrorCode::Failed,
@@ -1410,13 +1415,14 @@ async fn register_environment_link(
                 account.name.as_str()
             };
             save_local_account_link(state_dir, service.as_str(), &account.id, Some(display_name))
+                .await
                 .map_err(|_| {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "Could not save local account link.",
-                    "sigo status",
-                )
-            })?;
+                    CliError::new(
+                        ErrorCode::Failed,
+                        "Could not save local account link.",
+                        "sigo status",
+                    )
+                })?;
 
             // Best-effort refresh of offline completion cache if signed in with a stored credential.
             if let Some(scope) = stored_scope
@@ -1511,7 +1517,7 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
     }
 
     let state_dir = cli_state_dir();
-    let link = read_local_account_link(&state_dir);
+    let link = read_local_account_link(&state_dir).await;
     let Some(link) = link.filter(|l| l.ended.is_none()) else {
         output.result(
             &UnlinkRecord {
@@ -1531,13 +1537,15 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
             "sigo status",
         )
     })?;
-    let environment_id = load_or_create_environment_id(&state_dir).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not confirm this computer's account link.",
-            "sigo status",
-        )
-    })?;
+    let environment_id = load_or_create_environment_id(&state_dir)
+        .await
+        .map_err(|_| {
+            CliError::new(
+                ErrorCode::Failed,
+                "Could not confirm this computer's account link.",
+                "sigo status",
+            )
+        })?;
 
     let client = ServiceClient::new(service.clone()).map_err(|_| {
         CliError::new(
@@ -1563,14 +1571,14 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
         })?;
 
     if !status.linked {
-        let _lock = acquire_account_link_lock(&state_dir).map_err(|_| {
+        let _lock = acquire_account_link_lock(&state_dir).await.map_err(|_| {
             CliError::new(
                 ErrorCode::Failed,
                 "Could not confirm this computer's account link.",
                 "sigo status",
             )
         })?;
-        let current = read_local_account_link(&state_dir);
+        let current = read_local_account_link(&state_dir).await;
         let matches = current.as_ref().is_some_and(|c| {
             c.service == link.service
                 && c.account_id == link.account_id
@@ -1583,7 +1591,8 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
                 "sigo unlink",
             ));
         }
-        let _ = mark_local_account_link_ended(&state_dir, &link, EndedLink::now(LinkEnd::Unlinked));
+        let _ = mark_local_account_link_ended(&state_dir, &link, EndedLink::now(LinkEnd::Unlinked))
+            .await;
         notify_daemon_refresh_link_best_effort(&state_dir).await;
         output.result(
             &UnlinkRecord {
@@ -1631,14 +1640,14 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
             if session.user.id != link.account_id {
                 return Ok(LocalUnlinkStep::WrongAccount);
             }
-            let _lock = acquire_account_link_lock(&state_dir).map_err(|_| {
+            let _lock = acquire_account_link_lock(&state_dir).await.map_err(|_| {
                 CliError::new(
                     ErrorCode::Failed,
                     "Could not confirm this computer's account link.",
                     "sigo status",
                 )
             })?;
-            let current = read_local_account_link(&state_dir);
+            let current = read_local_account_link(&state_dir).await;
             let Some(current) =
                 current.filter(|c| c.service == link.service && c.account_id == link.account_id)
             else {
@@ -1653,7 +1662,8 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
                         &state_dir,
                         &current,
                         EndedLink::now(LinkEnd::Unlinked),
-                    );
+                    )
+                    .await;
                     Ok(LocalUnlinkStep::Unlinked)
                 }
                 Err(ServiceError::PreconditionFailed) => Ok(LocalUnlinkStep::LinkChanged),

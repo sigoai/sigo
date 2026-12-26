@@ -88,7 +88,6 @@ pub(crate) struct CachedToken {
 }
 
 pub(crate) struct ManagerState {
-    store: Option<WorkspaceReplicaStore>,
     scopes: HashMap<String, ActiveScope>,
     /// Keyed by the SHA-256 digest of `[service, token]`.
     tokens: HashMap<String, CachedToken>,
@@ -115,6 +114,7 @@ pub(crate) struct ManagerInner {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: watch::Receiver<bool>,
     state: Mutex<ManagerState>,
+    store: tokio::sync::Mutex<Option<WorkspaceReplicaStore>>,
 }
 
 impl WorkspaceReplicaManager {
@@ -142,8 +142,8 @@ impl WorkspaceReplicaManager {
                 service_deadline,
                 shutdown_tx,
                 shutdown_rx,
+                store: tokio::sync::Mutex::new(None),
                 state: Mutex::new(ManagerState {
-                    store: None,
                     scopes: HashMap::new(),
                     tokens: HashMap::new(),
                     generations: HashMap::new(),
@@ -156,17 +156,13 @@ impl WorkspaceReplicaManager {
     /// Starts outbox senders at daemon boot ONLY if `workspace-replica.sqlite` already exists
     /// and contains pending outbox mutations; otherwise stays completely idle with zero DB handles.
     pub fn resume_pending_outboxes_at_boot(&self) {
-        let services = pending_services_if_exists(&self.inner.state_dir);
-        if services.is_empty() {
-            return;
-        }
         let Some(port) = self.inner.credential_port.clone() else {
             return;
         };
         let manager = self.clone();
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
-            for service in services {
+            for service in pending_services_if_exists(&manager.inner.state_dir).await {
                 if *manager.inner.shutdown_rx.borrow() {
                     return;
                 }
@@ -174,14 +170,7 @@ impl WorkspaceReplicaManager {
                     continue;
                 };
                 let origin_str = origin.as_str().to_owned();
-                let port_clone = Arc::clone(&port);
-                let saved = manager
-                    .inner
-                    .tasks
-                    .spawn_blocking(move || port_clone.read(&origin_str))
-                    .await
-                    .ok()
-                    .flatten();
+                let saved = port.read(&origin_str).await;
                 if let Some(saved) = saved
                     && !*manager.inner.shutdown_rx.borrow()
                 {
@@ -196,8 +185,8 @@ impl WorkspaceReplicaManager {
                         },
                         bearer: saved.bearer,
                     };
-                    if let Ok(store) = manager.ensure_store() {
-                        manager.ensure_outbox(&store, &cred);
+                    if let Ok(store) = manager.ensure_store().await {
+                        manager.ensure_outbox(&store, &cred).await;
                     }
                 }
             }
@@ -207,7 +196,7 @@ impl WorkspaceReplicaManager {
     /// Stops all active live subscriptions, outbox senders, and closes `workspace-replica.sqlite`.
     pub async fn shutdown(&self) {
         let _ = self.inner.shutdown_tx.send(true);
-        let store = {
+        {
             let mut guard = self.inner.state.lock_unpoisoned();
             for (_, mut scope) in guard.scopes.drain() {
                 if let Some(mut live) = scope.live.take() {
@@ -218,24 +207,28 @@ impl WorkspaceReplicaManager {
                 }
             }
             guard.tokens.clear();
-            guard.store.take()
-        };
+        }
         self.inner.tasks.close();
         self.inner.tasks.wait().await;
+        let store = self.inner.store.lock().await.take();
         if let Some(store) = store {
-            store.close();
+            store.close().await;
         }
     }
 
-    fn ensure_store(&self) -> Result<WorkspaceReplicaStore, ReplicaError> {
-        let mut guard = self.inner.state.lock_unpoisoned();
-        if let Some(ref store) = guard.store {
+    async fn ensure_store(&self) -> Result<WorkspaceReplicaStore, ReplicaError> {
+        let mut guard = self.inner.store.lock().await;
+        if *self.inner.shutdown_rx.borrow() {
+            return Err(ReplicaError::failed("Workspace replica is shutting down."));
+        }
+        if let Some(ref store) = *guard {
             return Ok(store.clone());
         }
         let store = WorkspaceReplicaStore::open_with_clock(
             &self.inner.state_dir,
             Arc::clone(&self.inner.clock),
         )
+        .await
         .map_err(|err| match err.migration_drift() {
             Some(drift) => ReplicaError::new(
                 ErrorKind::FailedPrecondition,
@@ -244,7 +237,7 @@ impl WorkspaceReplicaManager {
             ),
             None => ReplicaError::failed(format!("Workspace replica store error: {err}")),
         })?;
-        guard.store = Some(store.clone());
+        *guard = Some(store.clone());
         Ok(store)
     }
 
@@ -278,8 +271,8 @@ impl WorkspaceReplicaManager {
         guard.generations.get(scope_key).copied().unwrap_or(0)
     }
 
-    fn link_matches(&self, scope: &WorkspaceReplicaScope) -> bool {
-        let Some(link) = self.inner.account_link_port.active_account_link() else {
+    async fn link_matches(&self, scope: &WorkspaceReplicaScope) -> bool {
+        let Some(link) = self.inner.account_link_port.active_account_link().await else {
             return true;
         };
         link.service == scope.service && link.account_id == scope.account_id
@@ -298,14 +291,7 @@ impl WorkspaceReplicaManager {
             let Some(port) = self.inner.credential_port.clone() else {
                 return Err(ReplicaError::sign_in_required());
             };
-            let service_for_read = service.clone();
-            let saved = self
-                .inner
-                .tasks
-                .spawn_blocking(move || port.read(&service_for_read))
-                .await
-                .ok()
-                .flatten();
+            let saved = port.read(&service).await;
             let Some(saved) = saved else {
                 return Err(ReplicaError::sign_in_required());
             };
@@ -360,7 +346,7 @@ impl WorkspaceReplicaManager {
             account_id,
             receipt_id: None,
         };
-        if self.link_matches(&scope) {
+        if self.link_matches(&scope).await {
             let mut guard = self.inner.state.lock_unpoisoned();
             guard.tokens.insert(
                 token_key,
@@ -419,7 +405,7 @@ impl WorkspaceReplicaManager {
         }
     }
 
-    fn forget_scope(&self, store: &WorkspaceReplicaStore, scope: &WorkspaceReplicaScope) {
+    async fn forget_scope(&self, store: &WorkspaceReplicaStore, scope: &WorkspaceReplicaScope) {
         let key = scope.scope_key();
         {
             let mut guard = self.inner.state.lock_unpoisoned();
@@ -435,7 +421,7 @@ impl WorkspaceReplicaManager {
             }
             guard.tokens.retain(|_, v| v.scope_key != key);
         }
-        let _ = store.forget(scope);
+        let _ = store.forget(scope).await;
     }
 }
 

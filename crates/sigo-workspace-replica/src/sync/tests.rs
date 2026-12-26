@@ -120,7 +120,7 @@ fn credential(service: String) -> ReplicaCredential {
 }
 
 /// A replica that already synced one valid Task at sequence 1.
-fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
+async fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
     let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
     let store = WorkspaceReplicaStore::open_in_memory(clock).unwrap();
     let workspace = Workspace {
@@ -136,7 +136,7 @@ fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
         created_at: 1,
         updated_at: 1,
     };
-    assert!(store.save_catalog(scope, vec![workspace]).unwrap());
+    assert!(store.save_catalog(scope, vec![workspace]).await.unwrap());
     let task = parse_replica_entity(TASKS_COLLECTION, valid_row(TASKS_COLLECTION))
         .unwrap()
         .unwrap();
@@ -146,6 +146,7 @@ fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
     };
     store
         .apply_snapshot(scope, WORKSPACE_ID, 1, vec![task], metadata)
+        .await
         .unwrap();
     store
 }
@@ -206,11 +207,14 @@ async fn an_unreadable_pull_fails_and_keeps_the_last_valid_rows() {
     for body in [snapshot, delta] {
         let (origin, server) = serve_http_once("200 OK", body.to_string()).await;
         let credential = credential(origin);
-        let store = seeded_store(&credential.scope);
+        let store = seeded_store(&credential.scope).await;
         assert_eq!(pull(&store, &credential).await, PullOutcome::InvalidRow);
         server.await.unwrap();
         assert_eq!(
-            store.checkpoint(&credential.scope, WORKSPACE_ID).unwrap(),
+            store
+                .checkpoint(&credential.scope, WORKSPACE_ID)
+                .await
+                .unwrap(),
             Some(1),
             "the cursor stays before the unreadable row"
         );
@@ -265,7 +269,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
     for (frame, required_version) in [(Some(refusal), Some(9)), (None, None)] {
         let (origin, attempts) = refuse_websockets(frame).await;
         let credential = credential(origin);
-        let store = seeded_store(&credential.scope);
+        let store = seeded_store(&credential.scope).await;
         let (_cancel, cancelled) = watch::channel(false);
         let ended = tokio::time::timeout(
             Duration::from_secs(5),
@@ -276,7 +280,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
                 cancelled,
                 || {},
                 || panic!("never caught up"),
-                || panic!("access was not revoked"),
+                async || panic!("access was not revoked"),
             ),
         )
         .await
@@ -284,7 +288,10 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
         assert_eq!(ended, Err(SyncContractMismatch { required_version }));
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
         assert_eq!(
-            store.checkpoint(&credential.scope, WORKSPACE_ID).unwrap(),
+            store
+                .checkpoint(&credential.scope, WORKSPACE_ID)
+                .await
+                .unwrap(),
             Some(1),
             "the replica stays readable"
         );
@@ -300,7 +307,7 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
 
     let (origin, server) = serve_http_once("426 Upgrade Required", refusal.clone()).await;
     let pulling = credential(origin);
-    let store = seeded_store(&pulling.scope);
+    let store = seeded_store(&pulling.scope).await;
     assert_eq!(
         pull(&store, &pulling).await,
         PullOutcome::ContractMismatch(mismatch)
@@ -312,7 +319,7 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
 
     let (origin, server) = serve_http_once("426 Upgrade Required", refusal).await;
     let sending = credential(origin);
-    let store = seeded_store(&sending.scope);
+    let store = seeded_store(&sending.scope).await;
     let mutation = ReplicaMutation {
         mutation_id: uuid::Uuid::new_v4().to_string(),
         mutation_type: "tasks.update".to_owned(),
@@ -320,6 +327,7 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
     };
     store
         .enqueue(&sending.scope, WORKSPACE_ID, mutation.clone())
+        .await
         .unwrap();
     let (_cancel, cancelled) = watch::channel(false);
     let drained = run_workspace_outbox(
@@ -327,32 +335,39 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
         sending.clone(),
         cancelled,
         Arc::new(Notify::new()),
-        || true,
+        async || true,
     )
     .await;
     server.await.unwrap();
     assert_eq!(drained, Err(mismatch));
-    let kept = store.next_mutation(&sending.scope).unwrap().unwrap();
+    let kept = store.next_mutation(&sending.scope).await.unwrap().unwrap();
     assert_eq!(kept.mutation, mutation);
 }
 
 struct LinkedAccount(String);
 
 impl ReplicaCredentialPort for LinkedAccount {
-    fn read(&self, service: &str) -> Option<StoredReplicaCredential> {
-        (service == self.0).then(|| StoredReplicaCredential {
-            bearer: SecretString::new("fixture-bearer".to_owned()),
-            account_id: "acct-1".to_owned(),
-            receipt_id: "receipt-1".to_owned(),
+    fn read<'a>(
+        &'a self,
+        service: &'a str,
+    ) -> sigo_types::BoxFuture<'a, Option<StoredReplicaCredential>> {
+        Box::pin(async move {
+            (service == self.0).then(|| StoredReplicaCredential {
+                bearer: SecretString::new("fixture-bearer".to_owned()),
+                account_id: "acct-1".to_owned(),
+                receipt_id: "receipt-1".to_owned(),
+            })
         })
     }
 }
 
 impl ActiveAccountLinkPort for LinkedAccount {
-    fn active_account_link(&self) -> Option<ActiveAccountLink> {
-        Some(ActiveAccountLink {
-            service: self.0.clone(),
-            account_id: AccountId::try_from("acct-1".to_owned()).unwrap(),
+    fn active_account_link(&self) -> sigo_types::BoxFuture<'_, Option<ActiveAccountLink>> {
+        Box::pin(async {
+            Some(ActiveAccountLink {
+                service: self.0.clone(),
+                account_id: AccountId::try_from("acct-1".to_owned()).unwrap(),
+            })
         })
     }
 }
@@ -451,8 +466,11 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     assert_eq!(error.code, "sync_contract_mismatch");
     manager.shutdown().await;
 
-    let store = WorkspaceReplicaStore::open(&dir).unwrap();
-    assert_eq!(store.pending_services().unwrap(), Vec::<String>::new());
-    store.close();
+    let store = WorkspaceReplicaStore::open(&dir).await.unwrap();
+    assert_eq!(
+        store.pending_services().await.unwrap(),
+        Vec::<String>::new()
+    );
+    store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
