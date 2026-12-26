@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use prost::Message as _;
 use sigo_channel::carrier::memory_carrier_pair;
@@ -45,7 +46,6 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::DaemonAuthorizer;
-use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_responder::{LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel};
 use crate::rpc_router::DaemonRouter;
@@ -56,83 +56,28 @@ use sigo_host_state::ensure_private_socket_dir;
 use sigo_relay_host::load_or_rotate_channel_keys;
 use sigo_types::id::{DeviceId, EnvironmentId};
 
-fn make_rpc_wiring(
+fn test_router(
     state_dir: &std::path::Path,
     env_id: &EnvironmentId,
-) -> Arc<crate::rpc_router::DaemonWiring> {
-    use sigo_host_state::SupervisionRegistry;
-
-    let core_config = sigo_environment::CoreConfig {
-        source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-        sockets: vec![],
-    };
-    let streams = crate::streams::TerminalStreamManager::new(state_dir.to_path_buf(), core_config);
-    let access = daemon_access(state_dir);
-    let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-        env_id.to_owned(),
-        "This computer".to_owned(),
+    allow_remote_writes: bool,
+    outbox: Option<sigo_explainers::ExplainerOutbox>,
+) -> DaemonRouter {
+    let streams = crate::streams::TerminalStreamManager::new(
+        state_dir.to_path_buf(),
+        sigo_environment::CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            sockets: vec![],
+        },
+    );
+    crate::test_support::test_router(
         state_dir,
+        env_id,
         &streams,
-        SupervisionRegistry::new(),
-        sigo_inbox::DEFAULT_SNOOZE_MS,
-        access.clone(),
-        watch::channel(false).1,
-        tokio_util::task::TaskTracker::new(),
-    );
-    let agents = inbox_stack.agents;
-    let inbox = inbox_stack.inbox;
-    let notifications = inbox_stack.notifications;
-    let operation_approvals = inbox_stack.operation_approvals;
-    let wb_config = crate::workbench_wiring::workbench_config(
-        state_dir,
-        &streams,
-        &agents,
-        tokio_util::task::TaskTracker::new(),
-        false,
-    );
-    let (layout, terminal_directory, worktree) =
-        crate::workbench_wiring::build_managers(wb_config, &streams);
-    let files = crate::files_wiring::new_files_manager(
-        &streams,
-        &agents,
-        env_id.clone(),
-        tokio_util::task::TaskTracker::new(),
-    );
-    Arc::new(crate::rpc_router::DaemonWiring {
-        state_dir: state_dir.to_path_buf(),
-        app_version: "0.1.0".to_owned(),
-        host: "cli".to_owned(),
-        pid: 1,
-        started_at_ms: 1000,
-        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-        features: vec!["access".to_owned()],
-        workbench_origin: "http://127.0.0.1:1".to_owned(),
-        relay_state: sigo_relay_host::RelayState::new(),
-        supervision: SupervisionRegistry::new(),
-        access,
-        files,
-        streams,
-        agents,
-        inbox,
-        operation_approvals,
-        notifications,
-        layout,
-        terminal_directory,
-        worktree,
-        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
-        runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
-            sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                state_dir.to_path_buf(),
-                env_id.to_owned(),
-            ),
-            SupervisionRegistry::new(),
-        ),
-        restart_tx: None,
-        allow_remote_writes: false,
-        remote_updater: None,
-        claude_home: sigo_conversations::resolve_claude_home(),
-        explainer_outbox: None,
-    })
+        sigo_host_state::SupervisionRegistry::new(),
+        &["access"],
+        allow_remote_writes,
+        outbox,
+    )
 }
 
 const POLICIES: [&str; 7] = [
@@ -352,8 +297,7 @@ impl Daemon {
         let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-auth-{}", Uuid::new_v4()));
         ensure_private_socket_dir(&state_dir).unwrap();
         let environment_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
-        let mut state = make_rpc_wiring(&state_dir, &environment_id);
-        Arc::get_mut(&mut state).unwrap().allow_remote_writes = allow_remote_writes;
+        let router = test_router(&state_dir, &environment_id, allow_remote_writes, None);
         let passed = Capabilities::default();
         let live_streams = Arc::new(AtomicUsize::new(0));
         let probe = Probe {
@@ -361,7 +305,7 @@ impl Daemon {
             live_streams: Arc::clone(&live_streams),
         };
         Self {
-            router: DaemonRouter::new_with(&state, probe),
+            router: router.with_service(probe),
             passed,
             live_streams,
             state_dir,
@@ -950,12 +894,9 @@ async fn runtime_internal_service_is_never_mounted_and_unconditionally_rejected_
     let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-internal-{}", Uuid::new_v4()));
     ensure_private_socket_dir(&state_dir).unwrap();
     let environment_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
-    let state = make_rpc_wiring(&state_dir, &environment_id);
+    let router = test_router(&state_dir, &environment_id, false, None);
     let mounted = Daemon {
-        router: DaemonRouter::new_with(
-            &state,
-            RuntimeInternalServiceServer::new(StubRuntimeInternal),
-        ),
+        router: router.with_service(RuntimeInternalServiceServer::new(StubRuntimeInternal)),
         passed: Capabilities::default(),
         live_streams: Arc::new(AtomicUsize::new(0)),
         state_dir,
@@ -1518,9 +1459,9 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
         .await
         .unwrap();
 
-    let (stop_tx, stop_rx) = watch::channel(false);
+    let stop_tx = CancellationToken::new();
+    let stop_rx = stop_tx.clone();
     let (_link_tx, link_rx) = watch::channel(0u64);
-    let mut state = make_rpc_wiring(&state_dir, &env_id);
     let outbox = sigo_explainers::ExplainerOutbox::start(
         env_store.clone(),
         None,
@@ -1530,25 +1471,23 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     )
     .await
     .unwrap();
-    Arc::get_mut(&mut state).unwrap().explainer_outbox = Some(outbox);
-    Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
-    let router = DaemonRouter::new(&state);
-
+    let router = Arc::new(test_router(&state_dir, &env_id, true, Some(outbox)));
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
     let keys = load_or_rotate_channel_keys(&EnvironmentStore::new(&state_dir), &env_id, &identity)
         .await
         .unwrap();
     let device = AwsLcDeviceSigner::generate().unwrap();
     let device_id = sigo_access::identify_channel_device(&device.public_key()).unwrap();
-    crate::test_support::trust_device(&state_dir, &state.access, &device_id).await;
+    crate::test_support::trust_device(&state_dir, &router.host().access, &device_id).await;
 
     let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+    let (disconnect, disconnected) = watch::channel(false);
     let server_task = tokio::spawn(accept_relay_channel(
         server_carrier,
         Arc::clone(&router),
         env_id.clone(),
         identity,
-        stop_rx,
+        disconnected,
     ));
     let mut config = InitiatorConfig::new(
         EnvironmentKey {
@@ -1601,7 +1540,8 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
             if status == StatusCode::PermissionDenied as i32 && domain_code == "permission_denied"
     ));
 
-    let _ = stop_tx.send(true);
+    stop_tx.cancel();
+    let _ = disconnect.send(true);
     client_session.close("done");
     let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     let _ = std::fs::remove_dir_all(&root);

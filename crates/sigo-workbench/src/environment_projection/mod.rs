@@ -14,6 +14,7 @@ use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::session::CoreSession;
@@ -273,7 +274,7 @@ struct EnvironmentProjectionHubInner {
     state: StdMutex<ProjectionHubState>,
     tx: broadcast::Sender<EnvironmentEvent>,
     watch_guard: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    shutdown_tx: watch::Sender<bool>,
+    shutdown: CancellationToken,
     watcher_exited: Notify,
     feed: broadcast::Sender<SharedCoreFeedEvent>,
     terminal_listeners: StdMutex<Vec<TerminalListener>>,

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_inbox::{
@@ -205,8 +206,9 @@ fn sample_pane() -> CallerPane {
 fn approvals_for(
     context: AgentContext,
     scope: tokio::sync::watch::Receiver<String>,
-) -> (OperationApprovals, tokio::sync::watch::Sender<bool>) {
-    let (tx, rx) = tokio::sync::watch::channel(false);
+) -> (OperationApprovals, CancellationToken) {
+    let tx = CancellationToken::new();
+    let rx = tx.clone();
     let config = Config::new("env-1".parse().unwrap(), "/tmp", TaskTracker::new());
     let approvals = OperationApprovals::with_timings(
         config,

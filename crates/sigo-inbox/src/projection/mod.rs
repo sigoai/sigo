@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::types::{MachineState, MachineView, Terminal as CoreTerminal};
 use sigo_types::sync::{MutexExt, RwLockExt};
@@ -98,7 +99,7 @@ struct AgentProjectionInner {
     in_flight_replies: Mutex<HashSet<String>>,
     handlers: StdMutex<HashMap<String, u64>>,
     feed_started: AtomicBool,
-    feed_shutdown: StdMutex<Option<watch::Receiver<bool>>>,
+    feed_shutdown: StdMutex<Option<CancellationToken>>,
 }
 
 impl AgentProjectionManager {
@@ -212,22 +213,22 @@ impl AgentProjectionManager {
     /// startup. The `herdr-core` event subscription is NOT opened here; it starts on first
     /// demand via [`Self::ensure_started`] so an unlinked/no-client Host daemon stays dormant
     /// with zero core-heartbeat wakeups.
-    pub fn spawn(&self, shutdown: watch::Receiver<bool>) {
+    pub fn spawn(&self, shutdown: CancellationToken) {
         *self.inner.feed_shutdown.lock_unpoisoned() = Some(shutdown.clone());
         let mgr = self.clone();
-        let mut shutdown_cache = shutdown;
+        let shutdown_cache = shutdown;
         self.inner.config.tasks.spawn(async move {
             loop {
                 tokio::select! {
                     () = mgr.inner.cache_dirty.notified() => {}
-                    _ = shutdown_cache.wait_for(|&v| v) => break,
+                    () = shutdown_cache.cancelled() => break,
                 }
                 // Coalesce bursts of core events before writing atomically; cancel cleanly
                 // on shutdown (matching `apps/host-daemon/src/cli-agent-cache.ts`) so the
                 // offline overview retains the last live observation timestamp.
                 tokio::select! {
                     () = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
-                    _ = shutdown_cache.wait_for(|&v| v) => break,
+                    () = shutdown_cache.cancelled() => break,
                 }
                 mgr.flush_local_agent_cache();
             }
@@ -455,7 +456,7 @@ mod lazy_feed_tests {
         fn subscribe_core_feed(
             &self,
             _environment_id: EnvironmentId,
-            _shutdown: watch::Receiver<bool>,
+            _shutdown: CancellationToken,
         ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>> {
             self.subscriptions.fetch_add(1, Ordering::SeqCst);
             let (_tx, rx) = mpsc::channel(64);
@@ -481,7 +482,8 @@ mod lazy_feed_tests {
         let config = Config::new("env-test".parse().unwrap(), &dir, TaskTracker::new());
         let agents =
             AgentProjectionManager::new(config.clone(), Arc::<CountingCorePort>::clone(&port));
-        let (stop_tx, stop_rx) = watch::channel(false);
+        let stop_tx = CancellationToken::new();
+        let stop_rx = stop_tx.clone();
         agents.spawn(stop_rx);
         tokio::task::yield_now().await;
         assert_eq!(
@@ -504,7 +506,7 @@ mod lazy_feed_tests {
             "ensure_started must start the shared feed at most once"
         );
 
-        let _ = stop_tx.send(true);
+        stop_tx.cancel();
         config.tasks.close();
         let _ = tokio::time::timeout(Duration::from_secs(1), config.tasks.wait()).await;
         let _ = std::fs::remove_dir_all(&dir);

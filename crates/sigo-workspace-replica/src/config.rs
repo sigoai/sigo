@@ -8,6 +8,7 @@ use sigo_types::BoxFuture;
 use sigo_types::id::{AccountId, ReceiptId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 const DEFAULT_IDLE_TIMEOUT_MS: u64 = 15_000;
@@ -54,6 +55,7 @@ impl ActiveAccountLinkPort for NoActiveAccountLink {
 pub struct Config {
     pub state_dir: PathBuf,
     pub tasks: TaskTracker,
+    pub shutdown: CancellationToken,
     pub clock: Arc<dyn Clock>,
     pub credential_port: Option<Arc<dyn ReplicaCredentialPort>>,
     pub account_link_port: Arc<dyn ActiveAccountLinkPort>,
@@ -67,6 +69,7 @@ impl Config {
         Self {
             state_dir,
             tasks,
+            shutdown: CancellationToken::new(),
             clock: Arc::new(SystemClock),
             credential_port: None,
             account_link_port: Arc::new(NoActiveAccountLink),

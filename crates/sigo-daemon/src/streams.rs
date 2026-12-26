@@ -6,6 +6,7 @@ use sigo_types::id::{CoreId, DaemonId, EnvironmentId, TerminalId};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use sigo_channel::session::MuxStream;
 #[cfg(unix)]
@@ -22,7 +23,6 @@ use sigo_terminal_streams::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
-use tokio::sync::watch;
 
 use sigo_environment::AccountLinker;
 use sigo_environment::CoreConfig;
@@ -42,11 +42,18 @@ pub struct TerminalStreamManager {
 
 impl TerminalStreamManager {
     pub fn new(state_dir: PathBuf, core_config: CoreConfig) -> Self {
-        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let core_manager =
             CoreManager::new(state_dir.clone(), &core_config, SupervisionRegistry::new());
-        let account_linker = AccountLinker::new(state_dir.clone(), RelayState::new(), shutdown_rx);
-        Self::with_services(state_dir, core_config, core_manager, account_linker)
+        let account_linker =
+            AccountLinker::new(state_dir.clone(), RelayState::new(), shutdown_rx.clone());
+        Self::with_services(
+            state_dir,
+            core_config,
+            core_manager,
+            account_linker,
+            &shutdown_rx,
+        )
     }
 
     pub fn with_services(
@@ -54,10 +61,12 @@ impl TerminalStreamManager {
         _core_config: CoreConfig,
         core_manager: CoreManager,
         account_linker: AccountLinker,
+        parent: &CancellationToken,
     ) -> Self {
         let environment_projection = EnvironmentProjectionHub::new(
             Arc::new(core_manager.clone()),
             Arc::new(account_linker.clone()),
+            parent,
         );
         let host: Arc<dyn CoreHostPort> = Arc::new(sigo_environment::CoreHost {
             core_manager: core_manager.clone(),

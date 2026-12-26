@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 
 use sigo_environment_store::{
     EnvironmentStore, EnvironmentStoreError, OriginHost, default_environment_name_on,
@@ -20,7 +21,6 @@ use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::id::{AccountId, EnvironmentId};
 
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 #[cfg(test)]
 #[cfg(test)]
@@ -147,13 +147,13 @@ pub enum AccountLinkError {
 struct RoundState {
     round_id: u64,
     login: Option<AccountLinkLogin>,
-    cancel_tx: Option<watch::Sender<bool>>,
+    cancel_tx: Option<CancellationToken>,
 }
 
 struct AccountLinkerInner {
     state_dir: PathBuf,
     relay_state: RelayState,
-    shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
     round: tokio::sync::Mutex<RoundState>,
     tasks: TaskTracker,
     origin_host: fn() -> Result<OriginHost, EnvironmentStoreError>,
@@ -167,11 +167,7 @@ pub struct AccountLinker {
 }
 
 impl AccountLinker {
-    pub fn new(
-        state_dir: PathBuf,
-        relay_state: RelayState,
-        shutdown: watch::Receiver<bool>,
-    ) -> Self {
+    pub fn new(state_dir: PathBuf, relay_state: RelayState, shutdown: CancellationToken) -> Self {
         Self::on_host(state_dir, relay_state, shutdown, OriginHost::current)
     }
 
@@ -179,7 +175,7 @@ impl AccountLinker {
     pub fn on_host(
         state_dir: PathBuf,
         relay_state: RelayState,
-        shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
         origin_host: fn() -> Result<OriginHost, EnvironmentStoreError>,
     ) -> Self {
         Self {
@@ -229,14 +225,15 @@ impl AccountLinker {
         LinkStatus { linked, login }
     }
 
-    async fn begin_round(&self, service: &str) -> (u64, watch::Receiver<bool>) {
+    async fn begin_round(&self, service: &str) -> (u64, CancellationToken) {
         let mut guard = self.inner.round.lock().await;
         if let Some(prev) = guard.cancel_tx.take() {
-            let _ = prev.send(true);
+            prev.cancel();
         }
         guard.round_id = guard.round_id.saturating_add(1);
         let round_id = guard.round_id;
-        let (tx, rx) = watch::channel(false);
+        let tx = self.inner.shutdown.child_token();
+        let rx = tx.clone();
         guard.cancel_tx = Some(tx);
         guard.login = Some(login_in_state(service, "pending"));
         (round_id, rx)
@@ -289,7 +286,7 @@ impl AccountLinker {
         }
 
         // Device-code flow (Local workbench): obtain user_code first, then poll in background.
-        let (round_id, mut cancel_rx) = self.begin_round(&service_str).await;
+        let (round_id, cancel_rx) = self.begin_round(&service_str).await;
         let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
             self.set_login_if_current(round_id, login_in_state(&service_str, "failed"))
                 .await;
@@ -323,7 +320,6 @@ impl AccountLinker {
         .await;
 
         let linker = self.clone();
-        let mut shutdown_rx = self.inner.shutdown.clone();
         let device_code = code.device_code;
         let replaces = replaces.map(str::to_owned);
         let initial_interval = code.interval.max(1);
@@ -339,10 +335,9 @@ impl AccountLinker {
                 }
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_secs(interval_secs)) => {}
-                    _ = cancel_rx.wait_for(|&c| c) => return,
-                    _ = shutdown_rx.wait_for(|&s| s) => return,
+                    () = cancel_rx.cancelled() => return,
                 }
-                if *cancel_rx.borrow() || *shutdown_rx.borrow() {
+                if cancel_rx.is_cancelled() {
                     return;
                 }
                 match client.poll_device_token(device_code.expose_secret()).await {
@@ -379,7 +374,7 @@ impl AccountLinker {
                                 cancel_rx.clone(),
                             )
                             .await;
-                        if !*cancel_rx.borrow() && !*shutdown_rx.borrow() {
+                        if !cancel_rx.is_cancelled() {
                             let is_linked = matches!(result, RegistrationResult::Linked);
                             linker
                                 .set_login_if_current(
@@ -413,9 +408,9 @@ impl AccountLinker {
         origin: &ServiceOrigin,
         bearer: &str,
         replaces: Option<&str>,
-        cancel_rx: watch::Receiver<bool>,
+        cancel_rx: CancellationToken,
     ) -> RegistrationResult {
-        if *cancel_rx.borrow() || *self.inner.shutdown.borrow() {
+        if cancel_rx.is_cancelled() {
             return RegistrationResult::Failed;
         }
         let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
@@ -662,7 +657,7 @@ mod tests {
         fs::write(root.join("feat-1293/.git"), "gitdir: elsewhere").unwrap();
         let (service, requests, server) =
             spawn_recording_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
-        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let linker = AccountLinker::on_host(state_dir, RelayState::new(), shutdown_rx, || {
             Ok(OriginHost {
                 computer_name: "MacBook Pro".to_owned(),
@@ -708,7 +703,7 @@ mod tests {
         let id = snapshot.environment_id.clone();
 
         let relay_state = RelayState::new();
-        let stop = tokio_util::sync::CancellationToken::new();
+        let stop = CancellationToken::new();
         let follower = tokio::spawn(sigo_relay_host::follow_listed_name(
             EnvironmentStore::new(&dir),
             snapshot,
@@ -717,7 +712,7 @@ mod tests {
             relay_state.link_generation(),
             stop.clone(),
         ));
-        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let linker = AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx);
         let wait = async |ready: &dyn Fn() -> bool| {
             tokio::time::timeout(Duration::from_secs(5), async {
@@ -777,7 +772,7 @@ mod tests {
             snapshot,
             Arc::new(signer),
             ServiceClient::with_timeout(service, LINK_TIMEOUT).unwrap(),
-            tokio_util::sync::CancellationToken::new(),
+            CancellationToken::new(),
         )
         .await;
         server.abort();
@@ -808,7 +803,7 @@ mod tests {
 
         let (link_service, link_requests, server) =
             spawn_recording_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
-        let (_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
         let linked = linker
             .link(&link_service, Some("session"), None)
@@ -847,7 +842,7 @@ mod tests {
         let (origin, server) =
             spawn_mock_service("200 OK", r#"{"environmentId":"ignored-by-local"}"#).await;
         let relay_state = RelayState::new();
-        let (_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let linker = AccountLinker::new(dir.clone(), relay_state, shutdown_rx);
 
         let local = linker.local_environment().await;
@@ -893,7 +888,7 @@ mod tests {
         let dir = temp_dir("sigo-acct-quota");
         let (origin, server) =
             spawn_mock_service("409 Conflict", r#"{"error":"quota_reached","quota":3}"#).await;
-        let (_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
 
         assert!(linker.link("not a url", Some("tok"), None).await.is_err());
@@ -917,7 +912,7 @@ mod tests {
     async fn device_code_link_returns_user_code_and_completes_in_background() {
         let dir = temp_dir("sigo-acct-devcode");
         let (origin, server) = spawn_mock_service("200 OK", r#"{"environmentId":"env-1"}"#).await;
-        let (_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let linker = AccountLinker::new(dir.clone(), RelayState::new(), shutdown_rx);
 
         let started = linker.link(&origin, None, None).await.unwrap();

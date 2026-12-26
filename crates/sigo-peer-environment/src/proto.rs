@@ -6,9 +6,8 @@ use sigo_types::id::IdError;
 
 use crate::model::{
     AgentEntry, AgentEvent, AgentEventKind, AgentReply, AgentRequest, AgentState, AgentStopped,
-    CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal, EnvironmentCatalog,
     ExecProgram, InboxGroup, InputSent, ProgramOutput, RemoteResult, RemoteStatus, ReplyAgent,
-    ReplyInput, SendInput, StopAgent, Target, TerminalReference, WaitAgent,
+    ReplyInput, SendInput, StopAgent, Target, WaitAgent,
 };
 
 impl TryFrom<env::PeerEnvironmentTarget> for Target {
@@ -24,28 +23,6 @@ impl TryFrom<env::PeerEnvironmentTarget> for Target {
     }
 }
 
-impl TryFrom<terminal::TerminalRef> for TerminalReference {
-    type Error = IdError;
-
-    fn try_from(value: terminal::TerminalRef) -> Result<Self, IdError> {
-        Ok(Self {
-            environment_id: value.environment_id.parse()?,
-            core_id: value.core_id.parse()?,
-            terminal_id: value.terminal_id.parse()?,
-        })
-    }
-}
-
-impl From<TerminalReference> for terminal::TerminalRef {
-    fn from(value: TerminalReference) -> Self {
-        Self {
-            environment_id: value.environment_id.into_inner(),
-            core_id: value.core_id.into_inner(),
-            terminal_id: value.terminal_id.into_inner(),
-        }
-    }
-}
-
 impl From<env::GetRemoteStatusResponse> for RemoteStatus {
     fn from(value: env::GetRemoteStatusResponse) -> Self {
         Self {
@@ -57,65 +34,6 @@ impl From<env::GetRemoteStatusResponse> for RemoteStatus {
     }
 }
 
-impl From<EnvironmentCatalog> for terminal::EnvironmentCatalog {
-    fn from(value: EnvironmentCatalog) -> Self {
-        Self {
-            environment_id: value.environment_id.into_inner(),
-            name: value.name,
-            targets: value.targets.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-impl From<CatalogTarget> for terminal::CatalogTarget {
-    fn from(value: CatalogTarget) -> Self {
-        Self {
-            id: value.id.into_inner(),
-            name: value.name,
-            socket_path: value.socket_path,
-            status: value.status,
-            spaces: value.spaces.into_iter().map(Into::into).collect(),
-            terminals: value.terminals.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-impl From<CatalogSpace> for terminal::CatalogSpace {
-    fn from(value: CatalogSpace) -> Self {
-        Self {
-            id: value.id.into_inner(),
-            name: value.name,
-            checkout_directory: value.checkout_directory,
-            tabs: value.tabs.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-impl From<CatalogTab> for terminal::CatalogTab {
-    fn from(value: CatalogTab) -> Self {
-        Self {
-            id: value.id.into_inner(),
-            name: value.name,
-            panes: value.panes.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-impl From<CatalogPane> for terminal::CatalogPane {
-    fn from(value: CatalogPane) -> Self {
-        Self {
-            id: value.id.into_inner(),
-            name: value.name,
-            terminal_id: value.terminal_id.into_inner(),
-        }
-    }
-}
-impl From<CatalogTerminal> for terminal::CatalogTerminal {
-    fn from(value: CatalogTerminal) -> Self {
-        Self {
-            terminal_id: value.terminal_id.into_inner(),
-            name: value.name,
-            title: value.title,
-            state: value.state,
-        }
-    }
-}
 impl From<i32> for AgentState {
     fn from(value: i32) -> Self {
         match terminal::AgentState::try_from(value) {

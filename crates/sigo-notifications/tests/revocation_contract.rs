@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -19,7 +20,6 @@ use sigo_notifications::{
 use sigo_types::error::{DomainError, codes};
 use sigo_types::id::DeviceId;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 use url::Url;
 use uuid::Uuid;
@@ -150,7 +150,8 @@ async fn device_revoked_event_deletes_registration_immediately_while_running() {
         Arc::new(FakeTerminal::new()),
         Arc::new(FakeLink::new()),
     );
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_tx = CancellationToken::new();
+    let shutdown_rx = shutdown_tx.clone();
     let notif_task = manager.spawn_loop(shutdown_rx);
 
     manager
@@ -165,7 +166,7 @@ async fn device_revoked_event_deletes_registration_immediately_while_running() {
     .await;
     assert_eq!(live_activity_key_count(&state_dir, &device), 0);
 
-    let _ = shutdown_tx.send(true);
+    shutdown_tx.cancel();
     let _ = notif_task.await;
     inbox.close();
     let _ = fs::remove_dir_all(&root);
@@ -213,7 +214,8 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
         Arc::new(FakeTerminal::new()),
         Arc::new(FakeLink::new()),
     );
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_tx = CancellationToken::new();
+    let shutdown_rx = shutdown_tx.clone();
     let notif_task = manager2.spawn_loop(shutdown_rx);
 
     wait_for(Duration::from_secs(5), || {
@@ -222,7 +224,7 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
     .await;
     assert_eq!(live_activity_key_count(&state_dir, &device), 0);
 
-    let _ = shutdown_tx.send(true);
+    shutdown_tx.cancel();
     let _ = notif_task.await;
     inbox2.close();
     let _ = fs::remove_dir_all(&root);

@@ -2,9 +2,10 @@
 //! and uploads the Bot snapshots again under the new one.
 
 use std::path::PathBuf;
+use tokio_util::sync::CancellationToken;
 
 use sigo_access::{AccessEvent, AccessManager};
-use tokio::sync::{broadcast, watch};
+use tokio::sync::broadcast;
 
 use crate::has_configured_work;
 use crate::{RuntimeSupervisor, RuntimeWakeSource};
@@ -15,13 +16,13 @@ pub async fn rotate_snapshot_keys(
     access: AccessManager,
     runtime: RuntimeSupervisor,
     state_dir: PathBuf,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
 ) {
     let mut events = access.subscribe_events();
     loop {
         let event = tokio::select! {
             biased;
-            _ = shutdown.wait_for(|stop| *stop) => return,
+            () = shutdown.cancelled() => return,
             event = events.recv() => event,
         };
         match event {

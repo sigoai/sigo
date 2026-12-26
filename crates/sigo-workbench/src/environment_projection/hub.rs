@@ -10,15 +10,16 @@ use super::{
     watch,
 };
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use tokio_util::sync::CancellationToken;
 
 impl EnvironmentProjectionHub {
     pub fn new(
         core_state: Arc<dyn CoreStatePort>,
         environment_scope: Arc<dyn EnvironmentScopePort>,
+        parent: &CancellationToken,
     ) -> Self {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (ready_tx, ready_rx) = watch::channel(false);
-        let (shutdown_tx, _) = watch::channel(false);
         Self {
             inner: Arc::new(EnvironmentProjectionHubInner {
                 core_state,
@@ -40,7 +41,7 @@ impl EnvironmentProjectionHub {
                 }),
                 tx,
                 watch_guard: Mutex::new(None),
-                shutdown_tx,
+                shutdown: parent.child_token(),
                 watcher_exited: Notify::new(),
                 feed: broadcast::channel(BROADCAST_CAPACITY).0,
                 terminal_listeners: StdMutex::new(Vec::new()),
@@ -141,7 +142,6 @@ impl EnvironmentProjectionHub {
         &self,
         streams: &TerminalStreams,
         environment_id: EnvironmentId,
-        mut shutdown: watch::Receiver<bool>,
     ) -> SharedCoreFeed {
         let mut feed = SharedCoreFeed {
             hub: self.clone(),
@@ -150,12 +150,6 @@ impl EnvironmentProjectionHub {
             pending: VecDeque::new(),
         };
         feed.load_snapshots(SharedFeedOrigin::Initial);
-        // Forward caller shutdown into the hub's supervisor shutdown channel.
-        let shutdown_tx = self.inner.shutdown_tx.clone();
-        self.inner.tasks.spawn(async move {
-            let _ = shutdown.wait_for(|&v| v).await;
-            shutdown_tx.send_replace(true);
-        });
         self.ensure_started(streams, environment_id).await;
         feed
     }
@@ -546,7 +540,7 @@ impl EnvironmentProjectionHub {
 
     /// Stops any active shared watcher task (called during daemon shutdown).
     pub async fn stop(&self) {
-        self.inner.shutdown_tx.send_replace(true);
+        self.inner.shutdown.cancel();
         self.inner.tasks.close();
         if let Some(handle) = self.inner.watch_guard.lock().await.take() {
             handle.abort();
@@ -568,12 +562,12 @@ impl EnvironmentProjectionHub {
         {
             return;
         }
-        if *self.inner.shutdown_tx.borrow() {
+        if self.inner.shutdown.is_cancelled() {
             return;
         }
         let hub = self.clone();
         let mgr = streams.clone();
-        let shutdown_rx = self.inner.shutdown_tx.subscribe();
+        let shutdown_rx = self.inner.shutdown.clone();
         *guard = Some(self.inner.tasks.spawn(async move {
             hub.run_supervisor(mgr, environment_id, shutdown_rx).await;
         }));
@@ -583,14 +577,14 @@ impl EnvironmentProjectionHub {
         &self,
         streams: TerminalStreams,
         environment_id: EnvironmentId,
-        mut shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
     ) {
         let mut selection_rx = self.inner.core_state.subscribe_selection_changes();
         let mut core_events = streams.subscribe_events();
         let mut active_watchers: HashMap<CoreId, tokio::task::JoinHandle<()>> = HashMap::new();
 
         loop {
-            if *shutdown.borrow() {
+            if shutdown.is_cancelled() {
                 break;
             }
             let cores = streams.live_core_sessions().await;
@@ -703,7 +697,7 @@ impl EnvironmentProjectionHub {
             let retry_allowed = !has_active_watchers && source_watch.is_none();
             let retry = tokio::time::sleep(Duration::from_millis(reconnect_base_ms));
             tokio::select! {
-                _ = shutdown.wait_for(|&v| v) => break,
+                () = shutdown.cancelled() => break,
                 () = self.inner.watcher_exited.notified() => {}
                 _ = core_events.recv() => {}
                 () = async {
@@ -909,7 +903,11 @@ mod feed_tests {
 
     #[tokio::test]
     async fn lagged_feed_removes_disappeared_cores_before_resuming_live_events() {
-        let hub = EnvironmentProjectionHub::new(Arc::new(IdleHost), Arc::new(IdleHost));
+        let hub = EnvironmentProjectionHub::new(
+            Arc::new(IdleHost),
+            Arc::new(IdleHost),
+            &CancellationToken::new(),
+        );
         let gone: CoreId = "gone".parse().unwrap();
         let mut feed = SharedCoreFeed {
             hub: hub.clone(),
@@ -922,7 +920,7 @@ mod feed_tests {
                 core_id: "stale".parse().unwrap(),
             });
         }
-        let event = tokio::time::timeout(std::time::Duration::from_secs(1), feed.recv())
+        let event = tokio::time::timeout(Duration::from_secs(1), feed.recv())
             .await
             .unwrap();
         assert!(matches!(event, Some(SharedCoreFeedEvent::Removed { core_id }) if core_id == gone));

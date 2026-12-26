@@ -1,6 +1,6 @@
 //! Device revocation through the Host's real Access and Runtime services.
 use sigo_runtime_supervisor::{RuntimeSupervisor, rotate_snapshot_keys};
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -29,7 +29,8 @@ async fn revocation_starts_runtime(state_dir: &Path, device: char, wait: Duratio
     let access = daemon_access(state_dir);
     let device = DeviceId::try_from(device.to_string().repeat(64)).unwrap();
     trust_device(state_dir, &access, &device).await;
-    let (stop, shutdown) = watch::channel(false);
+    let stop = CancellationToken::new();
+    let shutdown = stop.clone();
     let rotation = tokio::spawn(rotate_snapshot_keys(
         access.clone(),
         RuntimeSupervisor::new(config, SupervisionRegistry::new()),
@@ -45,7 +46,7 @@ async fn revocation_starts_runtime(state_dir: &Path, device: char, wait: Duratio
     })
     .await
     .is_ok();
-    stop.send(true).unwrap();
+    stop.cancel();
     rotation.abort();
     seen
 }
