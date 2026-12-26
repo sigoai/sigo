@@ -193,14 +193,14 @@ jobs:
 
   # Fail closed unless a fixed quiet Apple Silicon reference runner is configured. Hosted GitHub
   # runners are not acceptable for ADR-0093 signed-candidate evidence.
-  # Version 0.1.31 alone skips the gate (one-time waiver in ADR-0093, lib/release-waiver.ts).
+  # Version 0.1.32 alone skips the gate (one-time waiver in ADR-0093, lib/release-waiver.ts).
   idle-recovery-runner:
     needs: [release-tag, package-macos-arm64]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           needs.release-tag.result == 'success' &&
           needs.package-macos-arm64.result == 'success' &&
-          needs.release-tag.outputs.version != '0.1.31' }}
+          needs.release-tag.outputs.version != '0.1.32' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -448,7 +448,7 @@ jobs:
           needs.package-macos-arm64.result == 'success' &&
           needs.upgrade-gate.result == 'success' &&
           (needs.idle-recovery-gate.result == 'success' ||
-           (needs.release-tag.outputs.version == '0.1.31' &&
+           (needs.release-tag.outputs.version == '0.1.32' &&
             needs.idle-recovery-gate.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: desktop-release
@@ -483,7 +483,7 @@ jobs:
           $ARCHIVE_SHA256  nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz
           $MANIFEST_SHA256  nsh-artifacts/release-manifest.json
           EOF
-      - if: needs.release-tag.outputs.version != '0.1.31'
+      - if: needs.release-tag.outputs.version != '0.1.32'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-nsh-idle-recovery-evidence
