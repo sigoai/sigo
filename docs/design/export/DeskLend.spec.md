@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=rowMenu / titleMenu / confirm / neverAsks / cannot / justLent / lent / judging / needsYou / lentMenu / takenBack / offline / candidates / draft | desktop | not-started | 0 |
-| platform=web, state=rowMenu / titleMenu / confirm / neverAsks / cannot / justLent / lent / judging / needsYou / lentMenu / takenBack / offline / candidates / draft | web | not-started | 0 |
+| platform=desktop, state=rowMenu / titleMenu / confirm / neverAsks / cannot / justLent / lent / judging / needsYou / lentMenu / takenBack / offline / candidates / draft | desktop | partial | 0 |
+| platform=web, state=rowMenu / titleMenu / confirm / neverAsks / cannot / justLent / lent / judging / needsYou / lentMenu / takenBack / offline / candidates / draft | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskLend` into `docs/design/export/DeskLend/`, 2×, not committed):
 

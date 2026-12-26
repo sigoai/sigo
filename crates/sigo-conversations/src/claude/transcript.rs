@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::{Map, Value};
+use sigo_protocol::bots::v1::AgentPermissionMode;
 
 use crate::constants::truncate_chars;
 use crate::log::Line;
@@ -43,6 +44,24 @@ const IGNORED_CLAUDE_TYPES: &[&str] = &[
     "tools-used",
     "summary",
 ];
+
+/// How much Claude Code does without asking, from a prompt or from the line it writes when that is
+/// changed.
+pub(crate) fn claude_permission_mode(line: &str) -> Option<AgentPermissionMode> {
+    if !line.contains("\"permissionMode\"") {
+        return None;
+    }
+    let line: Value = serde_json::from_str(line).ok()?;
+    if !matches!(line.get("type")?.as_str()?, "user" | "permission-mode") {
+        return None;
+    }
+    Some(match line.get("permissionMode")?.as_str()? {
+        "bypassPermissions" => AgentPermissionMode::DoesNotAsk,
+        "acceptEdits" | "auto" | "dontAsk" => AgentPermissionMode::MayActWithoutAsking,
+        "default" | "manual" | "plan" => AgentPermissionMode::Asks,
+        _ => AgentPermissionMode::Unknown,
+    })
+}
 
 const CLAUDE_PLAN_TOOLS: &[&str] = &[
     "TodoWrite",

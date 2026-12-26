@@ -159,7 +159,6 @@ export function useBotConversationSubscription(
           // than the change, and invalidating alone would keep its answer.
           const localTasks = {
             queryKey: botQueryKeys.localTasks(client.environmentKey, botId),
-            exact: true,
           };
           void queryClient
             .cancelQueries(localTasks)

@@ -28,6 +28,7 @@ function menu(context: Partial<PaneMenuContext>, actions: Partial<PaneMenuAction
       tucked: [],
       canShowChanges: true,
       changes: null,
+      loan: null,
       ...context,
     },
     {
@@ -145,4 +146,15 @@ test("every row that does something has an icon", () => {
   });
   expect(find(rows, "more")?.submenu?.length).toBe(6);
   expect(plain(rows)).toEqual([]);
+});
+
+test("lending comes after More and before Close, only for an agent", () => {
+  const ids = (loan: DesktopMenuEntry) =>
+    menu({ loan }).flatMap((entry) => (entry && "id" in entry ? [entry.id] : []));
+  expect(ids({ id: "agent-lend", label: "Lend to a Bot…" }).slice(-3)).toEqual([
+    "more",
+    "agent-lend",
+    "close-pane",
+  ]);
+  expect(ids(null).slice(-2)).toEqual(["more", "close-pane"]);
 });

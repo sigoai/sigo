@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package sigo.runtime.v1;
 
+import "sigo/bots/v1/bots.proto";
 import "sigo/chat/v1/chat.proto";
 import "sigo/rpc/v1/rpc.proto";
 
@@ -26,15 +27,22 @@ service AttemptTerminalService {
   rpc AnswerAttempt(AnswerAttemptRequest) returns (AnswerAttemptResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  // What the terminal of a running agent is, for a person who wants to lend it.
+  rpc ExamineTerminal(ExamineTerminalRequest) returns (ExamineTerminalResponse);
+  // The agents on this computer and its Remote machines, without the terminals of Bots.
+  rpc ListAgentTerminals(ListAgentTerminalsRequest) returns (ListAgentTerminalsResponse);
 }
 
-// The terminal a Bot started for an Attempt. Attempts that go on in the same terminal name the
-// first one.
+// The terminal a Bot started for an Attempt, or one a person lent. Attempts that go on in the same
+// terminal name the first one.
 message AttemptTerminal {
   string bot_id = 1;
   // Shown as the one who answered.
   string bot_name = 2;
   string attempt_id = 3;
+  // Set for a Lent terminal, which has no label of a Bot. The Runtime alone knows the loan, and
+  // names the terminal only while it lasts.
+  sigo.bots.v1.LentTerminalRef lent = 4;
 }
 
 message WatchAttemptRequest {
@@ -123,4 +131,30 @@ message AnswerAttemptRequest {
 message AnswerAttemptResponse {
   // Unset when the agent has the answer.
   sigo.chat.v1.ChatRefusal refusal = 1;
+}
+
+message ExamineTerminalRequest {
+  sigo.bots.v1.LentTerminalRef terminal = 1;
+}
+
+message ExamineTerminalResponse {
+  // Unset when nothing about the terminal itself speaks against a loan. Never one of the reasons
+  // that only the Runtime knows: no Bot here, and already lent.
+  optional sigo.bots.v1.CannotLendReason reason = 1;
+  string title = 2;
+  string agent_name = 3;
+  string directory = 4;
+  string machine_name = 5;
+  sigo.bots.v1.AgentPermissionMode permission_mode = 6;
+}
+
+message ListAgentTerminalsRequest {}
+
+message ListAgentTerminalsResponse {
+  repeated AgentTerminal terminals = 1;
+}
+
+message AgentTerminal {
+  sigo.bots.v1.LentTerminalRef terminal = 1;
+  ExamineTerminalResponse facts = 2;
 }

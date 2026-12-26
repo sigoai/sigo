@@ -293,6 +293,42 @@ test("the + of Spaces says why no Space can be made", () => {
   expect(rows(createPlaceMenu({ ...other, ...off }, actions))[0]).toBe("New Space (offline) (off)");
 });
 
+test("an agent is lent and taken back from its menu", () => {
+  const { calls, actions } = recordingActions();
+  const options = { onRename: NOTHING, onDelete: NOTHING };
+  const menuOf = (over: Parameters<typeof makeFixtureInboxEntry>[0]) => {
+    const entry = makeFixtureInboxEntry(over);
+    return {
+      entry,
+      menu: agentMenu({ target: entry.target, entry, placed: true }, actions, options),
+    };
+  };
+  const loan = {
+    botId: "pr",
+    botName: "PR acceptance",
+    avatar: { seed: 4111, tone: 1 },
+    answering: false,
+  };
+
+  const own = menuOf({});
+  expect(rows(own.menu).slice(-4)).toEqual([
+    "Mute (push only)",
+    "Lend to a Bot…",
+    "---",
+    "Delete…",
+  ]);
+  pick(own.menu, "Lend to a Bot…");
+  const lent = menuOf({ loan });
+  pick(lent.menu, "Take back");
+  expect(calls).toEqual([
+    ["lend", own.entry],
+    ["takeBack", lent.entry],
+  ]);
+
+  expect(rows(menuOf({ computerOffline: true }).menu)).toContain("Lend to a Bot (offline) (off)");
+  expect(rows(menuOf({ agent: "" }).menu).join()).not.toContain("Lend");
+});
+
 test("an agent is deleted from its menu, what a Bot works on is not", () => {
   const { calls, actions } = recordingActions();
   const options = { onRename: NOTHING, onDelete: NOTHING };

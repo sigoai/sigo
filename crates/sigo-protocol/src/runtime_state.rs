@@ -10,7 +10,7 @@ use prost::Message as _;
 
 use crate::runtime::v1::{
     RuntimeBotList, RuntimeBotPushAlertList, RuntimeConnectorDegradationList, RuntimeRoutineList,
-    RuntimeStateSnapshot, WatchRuntimeStateResponse,
+    RuntimeStateSnapshot, RuntimeTerminalLoanList, WatchRuntimeStateResponse,
 };
 
 /// File name of the compact Runtime state snapshot inside `<state_dir>`.
@@ -113,6 +113,7 @@ fn snapshot_is_empty(snapshot: &RuntimeStateSnapshot) -> bool {
         && snapshot.routines.is_empty()
         && snapshot.push_alerts.is_empty()
         && snapshot.degraded_connectors.is_empty()
+        && snapshot.loans.is_empty()
         && snapshot
             .live_activity
             .as_ref()
@@ -162,6 +163,9 @@ pub fn diff_runtime_state(
                 items: next.degraded_connectors.clone(),
             }),
             bot_turn_running: Some(next.bot_turn_running),
+            loans: Some(RuntimeTerminalLoanList {
+                items: next.loans.clone(),
+            }),
         };
     };
     let mut update = WatchRuntimeStateResponse {
@@ -203,6 +207,11 @@ pub fn diff_runtime_state(
     if previous.bot_turn_running != next.bot_turn_running {
         update.bot_turn_running = Some(next.bot_turn_running);
     }
+    if previous.loans != next.loans {
+        update.loans = Some(RuntimeTerminalLoanList {
+            items: next.loans.clone(),
+        });
+    }
     update
 }
 
@@ -239,6 +248,9 @@ pub fn apply_runtime_state_update(
     }
     if let Some(value) = update.bot_turn_running {
         next.bot_turn_running = value;
+    }
+    if let Some(list) = &update.loans {
+        next.loans.clone_from(&list.items);
     }
     next
 }

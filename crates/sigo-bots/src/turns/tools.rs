@@ -190,11 +190,19 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         "bot_read_materials"
         | "bot_read_result"
         | "bot_read_tasks"
+        | "bot_read_terminals"
         | "read_skill"
         | "list_routines"
         | "connectors_open_settings_card" => Some(ToolEffect::Read),
-        "bot_create_task" | "bot_dispatch_task" | "bot_present_result" | "bot_restart_task"
-        | "bot_send_back" | "bot_stop_task" | "bot_answer_request" => Some(ToolEffect::Foreman),
+        "bot_create_task"
+        | "bot_dispatch_task"
+        | "bot_present_result"
+        | "bot_restart_task"
+        | "bot_send_back"
+        | "bot_stop_task"
+        | "bot_answer_request"
+        | "bot_write_task"
+        | "bot_propose_terminals" => Some(ToolEffect::Foreman),
         "bot_update_memory"
         | "save_skill"
         | "propose_routine_create"

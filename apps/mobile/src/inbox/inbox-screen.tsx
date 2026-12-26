@@ -26,9 +26,11 @@ import {
   Inset,
   SkeletonList,
   useHomeTabBottomInset,
+  useSheetWith,
 } from "../ui/index.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
+import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
 import { BotInboxSections } from "./inbox-bot-rows.tsx";
 import { Degraded } from "./inbox-degraded.tsx";
 import { inboxFilterStore, selectInboxFilter as setFilter } from "./inbox-filter-store.ts";
@@ -150,6 +152,7 @@ export function InboxScreen({
   const chosen = useStore(inboxFilterStore, (current) => current);
   const [markFailed, setMarkFailed] = useState(false);
   const now = useNow();
+  const menu = useSheetWith<InboxEntry, EntryMenuChoice>();
   const { verification, replying, setReplying } = useInboxVerificationState({
     service,
     inboxes,
@@ -167,14 +170,10 @@ export function InboxScreen({
         ? inboxes[0]?.computer.id
         : undefined;
   const { handoff } = view;
-  const filteredBotTasks =
-    filter.kind === "computer"
-      ? botTasks.filter((entry) => entry.environmentId === filter.id)
-      : botTasks;
-  const filteredLocalTasks =
-    filter.kind === "computer"
-      ? localTasks.filter(({ task }) => task.environmentId === filter.id)
-      : localTasks;
+  const isShown = (environmentId: string) =>
+    filter.kind !== "computer" || environmentId === filter.id;
+  const filteredBotTasks = botTasks.filter(({ environmentId }) => isShown(environmentId));
+  const filteredLocalTasks = localTasks.filter(({ task }) => isShown(task.environmentId));
   const botAttentionCount = filteredBotTasks.filter(
     (entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined,
   ).length;
@@ -182,9 +181,7 @@ export function InboxScreen({
   const visibleWorkspaceNotifications =
     filter.kind === "all" ? workspaceNotifications : EMPTY_WORKSPACE_NOTIFICATIONS;
   const approvals = inboxes.flatMap(({ computer, inbox, connected }) =>
-    connected && (filter.kind !== "computer" || computer.id === filter.id)
-      ? (inbox?.approvals ?? [])
-      : [],
+    connected && isShown(computer.id) ? (inbox?.approvals ?? []) : [],
   );
   const totalAttentionCount =
     view.attention +
@@ -224,7 +221,10 @@ export function InboxScreen({
     onOpenTerminal: openDirect,
     onMark: mark,
     onQuickReply: quickReply,
+    onMenu: (entry) => void menu.present(entry),
   };
+  const showEntryInSpaces = ({ reference: { environmentId } }: InboxEntry) =>
+    showInSpaces({ id: environmentId, name: view.computers.get(environmentId)?.name ?? "" });
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
   const { computersFailed, waiting, showEmpty, accountName, onConfirmDevice, showNoComputerGuide } =
     inboxVisibility({
@@ -415,14 +415,15 @@ export function InboxScreen({
             openTerminal(replying.entry.reference, replying.entry.title, placeOf(replying.entry));
           }}
           onMark={(action) => mark(replying.entry, action)}
-          onShowInComputers={() =>
-            showInSpaces({
-              id: replying.entry.reference.environmentId,
-              name: replyComputer?.name ?? "",
-            })
-          }
+          onShowInComputers={() => showEntryInSpaces(replying.entry)}
         />
       )}
+      <EntryMenu
+        controller={menu.controller}
+        entry={menu.subject}
+        onMark={mark}
+        onShowInComputers={showEntryInSpaces}
+      />
     </>
   );
   if (sidebar) return content;

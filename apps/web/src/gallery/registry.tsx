@@ -11,6 +11,7 @@ import { chatEntries } from "./entries/chat.tsx";
 import { computerServiceEntries } from "./entries/computer-service.tsx";
 import { formEntries } from "./entries/forms.tsx";
 import { layoutEntries } from "./entries/layout.tsx";
+import { lendingEntries } from "./entries/lending.tsx";
 import { limitNoticeEntries } from "./entries/limit-notice.tsx";
 import { modelNeededCardEntries } from "./entries/model-needed-card.tsx";
 import { modelsPageEntries } from "./entries/models-page.tsx";
@@ -36,6 +37,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...computerServiceEntries,
   ...formEntries,
   ...layoutEntries,
+  ...lendingEntries,
   ...limitNoticeEntries,
   ...modelNeededCardEntries,
   ...modelsPageEntries,

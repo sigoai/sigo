@@ -217,6 +217,7 @@ vi.mock("./bot-model-section.tsx", async () => {
   };
 });
 const mockLiveConversation = createBotConversationStore("iris");
+vi.mock("./bot-lend-cards.tsx", () => ({ BotLendCards: () => null }));
 vi.mock("./use-bot-conversation.ts", () => ({
   useBotConversation: () => ({ ...mockConvState.current, liveConversation: mockLiveConversation }),
 }));

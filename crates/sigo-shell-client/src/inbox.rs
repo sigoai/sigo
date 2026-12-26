@@ -19,7 +19,7 @@ use sigo_environment_client::{
 
 use crate::slices::{
     BotAvatarSlice, BotTaskTarget, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
-    InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice,
+    InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxLoanSlice,
     InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget, LocalTaskTarget,
     OperationApprovalSlice, SidebarInboxSlice, TerminalTarget,
 };
@@ -335,6 +335,7 @@ fn prepare_bot_task(source: &ComputerInboxSource<'_>, task: &BotInboxEntryInfo) 
             turn: 0,
             request: None,
             permission: None,
+            loan: None,
         },
     }
 }
@@ -391,6 +392,7 @@ fn prepare_local_task(
             title: task.title.clone(),
             agent: String::new(),
             kind: String::new(),
+            loan: None,
             message: Some(local_task_message(task.waits_for).to_owned()),
             progress: None,
             cwd: String::new(),
@@ -541,6 +543,15 @@ pub fn project_unified_inbox(
                 turn: detail.turn,
                 request: detail.request.as_ref().map(map_request),
                 permission: detail.permission.as_ref().map(map_permission),
+                loan: detail.loan.as_ref().map(|loan| InboxLoanSlice {
+                    bot_id: loan.bot_id.clone(),
+                    bot_name: loan.bot_name.clone(),
+                    avatar: BotAvatarSlice {
+                        seed: loan.avatar.seed,
+                        tone: loan.avatar.tone.clamp(1, 5),
+                    },
+                    answering: loan.answering,
+                }),
             };
             all_prepared.push(PreparedEntry {
                 parent,

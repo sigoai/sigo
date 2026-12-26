@@ -64,6 +64,7 @@ vi.mock("./inbox-handoff.tsx", () => ({
   HandoffCard: "HandoffCard",
 }));
 
+vi.mock("./entry-menu.tsx", () => ({ EntryMenu: () => null }));
 vi.mock("./quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
 }));
@@ -73,6 +74,7 @@ vi.mock("../ui/index.ts", async () => {
   const { unreadLabel, UnreadTitle } =
     await import("../ui/primitives/unread-title/UnreadTitle.tsx");
   return {
+    useSheetWith: () => ({ controller: {}, subject: null, present: vi.fn() }),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Button", props, children),
     Callout: "Callout",

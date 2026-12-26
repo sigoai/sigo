@@ -11,6 +11,7 @@ import {
 import {
   makeFixtureApproval,
   makeFixtureLayoutSnapshot,
+  makeFixtureLentEntry,
   makeFixtureShellSnapshot,
   makeFixtureSidebarInbox,
 } from "../../shell/fixture-snapshots.ts";
@@ -158,6 +159,14 @@ mount(() => (
               size="sm"
               label="P1 Exited"
               onPress={() => sliceP1.set({ ...sliceP1(), exited: true, exitCode: 137 })}
+            />
+            <Button
+              testID="btn-p1-lent"
+              size="sm"
+              label="P1 Lent"
+              onPress={() =>
+                inboxP1.set(makeFixtureSidebarInbox({ entries: [makeFixtureLentEntry(sliceP1())] }))
+              }
             />
             <Button
               testID="btn-p1-offline"

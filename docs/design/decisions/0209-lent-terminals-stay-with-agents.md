@@ -23,6 +23,7 @@ A person can lend a terminal that already runs an agent to a Bot ([ADR-0104](../
 - **A Bot asked in words proposes terminals and lends none.** Its card lists them, each with its own `Lend`, under the same sentence. One press lends.
 - **The drafted Task is a card without a filled button.** It waits for nobody, so it does not count as `Needs you`. It says when the agent gets it, and why not yet when the person has text in the field of the terminal. `Edit` opens fields in the card.
 - **An agent that stops in a Lent terminal sends no `Done` push.** The Bot checks first and brings the result as a Review: the same card, in the same three places, as for any other work of the Bot ([0208](./0208-one-review-card-and-the-failed-question.md)). The row under `Needs you` is then that of the Bot. After `Accept` it never offers `Discard changes…`, because the files belong to the person.
+- **The Review says whose changes it shows.** Sigo counts them from the moment of `Lend` and cannot tell who made an edit. A muted line under the changes says so, on every client: `Counted from when you lent the terminal. Your own edits since then may be among them.` It stands only where files changed. The Bot reads the same when it checks the result.
 
 ## Rationale
 

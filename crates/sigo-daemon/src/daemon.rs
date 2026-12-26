@@ -649,9 +649,13 @@ pub async fn start_daemon_speaking(
     notifications.set_bot_push_source(Arc::new(RuntimeStateBotPushSource::new(runtime.clone())));
     {
         let notifications_for_bots = notifications.clone();
+        let (agents_for_loans, supervisor) = (agents.clone(), runtime.clone());
         runtime.set_on_bots_changed(Arc::new(move || {
+            // First, so that a request that its Bot passes on is there when the push looks for it.
+            agents_for_loans.set_held_terminals(crate::inbox_wiring::held_terminals(&supervisor));
             notifications_for_bots.notify_bots_changed();
         }));
+        agents.set_held_terminals(crate::inbox_wiring::held_terminals(&runtime));
     }
     let cloud_host = CloudHostReporter::from_env(options.state_dir.clone(), runtime.clone());
 

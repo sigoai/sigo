@@ -114,6 +114,23 @@ service BotsService {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
   }
+  // Whether this terminal can be lent to a Bot now, and what the person should know first.
+  rpc CheckLendable(CheckLendableRequest) returns (CheckLendableResponse);
+  // Lends the terminal of a running agent to a Bot (ADR-0104). A Bot can only propose one.
+  rpc LendTerminal(LendTerminalRequest) returns (LendTerminalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Ends the loan. The agent goes on, and the Bot types nothing more there.
+  rpc TakeBackTerminal(TakeBackTerminalRequest) returns (TakeBackTerminalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // The person wants none of the terminals that a Bot proposed.
+  rpc DismissLendProposal(DismissLendProposalRequest) returns (DismissLendProposalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
   // The agent working an Attempt says that it is done or gave up. The token in the request is the
   // only proof of which Attempt it works, and it is accepted once.
   rpc ReportAttempt(ReportAttemptRequest) returns (ReportAttemptResponse) {
@@ -987,7 +1004,167 @@ message LocalTask {
   // The core that the unfinished Attempt needs cannot be reached, so what its agent does is not
   // known. Sigo keeps trying. Not stored: it says something about now.
   bool core_unreachable = 30;
+  // 15 to 19 are for the queue and waiting for a limit (SIGO-1327).
+  // The last terminal a person lent for this Task, also after it was taken back.
+  optional LentWork lent = 20;
 }
+
+enum RequirementsGiving {
+  REQUIREMENTS_GIVING_UNSPECIFIED = 0;
+  // The Bot reads the conversation and writes the Task. `title` and `description` are not its yet.
+  REQUIREMENTS_GIVING_DRAFTING = 1;
+  // The agent works or asks. It gets the Task when it next waits for a message.
+  REQUIREMENTS_GIVING_WAITS_FOR_AGENT = 2;
+  // The message field of the terminal holds text of a person, which Sigo never replaces.
+  REQUIREMENTS_GIVING_WAITS_FOR_FIELD = 3;
+  REQUIREMENTS_GIVING_GIVEN = 4;
+}
+
+message LentWork {
+  LentTerminalRef terminal = 1;
+  // The title of the terminal when it was lent.
+  string terminal_title = 2;
+  // False once the terminal was taken back or returned with the end of the Task.
+  bool in_use = 3;
+  int64 lent_at = 4 [jstype = JS_NUMBER];
+  // The device the person lent it on. Empty when it did not say.
+  string lent_on = 5;
+  // Whether the agent has this version of the Task.
+  RequirementsGiving giving = 6;
+  // When it last got a version.
+  optional int64 given_at = 7 [jstype = JS_NUMBER];
+}
+
+// How much an agent does without asking, from the newest turn in its own conversation.
+enum AgentPermissionMode {
+  AGENT_PERMISSION_MODE_UNSPECIFIED = 0;
+  AGENT_PERMISSION_MODE_ASKS = 1;
+  AGENT_PERMISSION_MODE_MAY_ACT_WITHOUT_ASKING = 2;
+  AGENT_PERMISSION_MODE_DOES_NOT_ASK = 3;
+  // Sigo cannot tell. Show it as one that may act without asking.
+  AGENT_PERMISSION_MODE_UNKNOWN = 4;
+}
+
+enum CannotLendReason {
+  CANNOT_LEND_REASON_UNSPECIFIED = 0;
+  // The agent has not been told anything yet.
+  CANNOT_LEND_REASON_NO_CONVERSATION = 1;
+  // Sigo cannot tell which conversation is open, or cannot read it.
+  CANNOT_LEND_REASON_CONVERSATION_UNKNOWN = 2;
+  CANNOT_LEND_REASON_AGENT_TOO_NEW = 3;
+  CANNOT_LEND_REASON_REMOTE_MACHINE = 4;
+  CANNOT_LEND_REASON_NO_BOT_HERE = 5;
+  CANNOT_LEND_REASON_ALREADY_LENT = 6;
+  CANNOT_LEND_REASON_STARTED_BY_BOT = 7;
+  // The terminal ended, or no agent runs in it.
+  CANNOT_LEND_REASON_NO_AGENT = 8;
+}
+
+message CheckLendableRequest {
+  LentTerminalRef terminal = 1;
+}
+
+message LendingBot {
+  string bot_id = 1;
+  string name = 2;
+  BotAvatar avatar = 3;
+  // Without it everything the agent asks still goes to the person.
+  bool model_ready = 4;
+}
+
+message TerminalLoan {
+  LentTerminalRef terminal = 1;
+  string bot_id = 2;
+  string bot_name = 3;
+  string task_id = 4;
+  int64 since = 5 [jstype = JS_NUMBER];
+  string lent_on = 6;
+}
+
+message CheckLendableResponse {
+  // Unset when it can be lent.
+  optional CannotLendReason reason = 1;
+  // "Claude Code". Empty when no agent is known.
+  string agent_name = 2;
+  // The Remote machine it is on.
+  string machine_name = 3;
+  AgentPermissionMode permission_mode = 4;
+  // The Bots on this computer that can take it. The one used last is first.
+  repeated LendingBot bots = 5;
+  // Set with `CANNOT_LEND_REASON_ALREADY_LENT`.
+  TerminalLoan loan = 6;
+}
+
+message LendTerminalRequest {
+  LentTerminalRef terminal = 1;
+  string bot_id = 2;
+  // The open Task to go on with, as after `Take back`. Without one the Bot writes a new Task.
+  optional string task_id = 3;
+  // Settles this proposal with the terminal.
+  optional string proposal_id = 4;
+  // Shown as where it was lent.
+  string device_label = 5;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 6;
+}
+
+message LendTerminalResponse {
+  LocalTask task = 1;
+}
+
+message TakeBackTerminalRequest {
+  LentTerminalRef terminal = 1;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 2;
+}
+
+message TakeBackTerminalResponse {
+  // Unset when the terminal was not lent any more.
+  LocalTask task = 1;
+}
+
+message LendCandidate {
+  LentTerminalRef terminal = 1;
+  string title = 2;
+  string agent_name = 3;
+  string directory = 4;
+  AgentPermissionMode permission_mode = 5;
+}
+
+// An agent the Bot looked at that is on a Remote machine.
+message RemoteCandidate {
+  string title = 1;
+  string machine_name = 2;
+}
+
+enum LendProposalState {
+  LEND_PROPOSAL_STATE_UNSPECIFIED = 0;
+  LEND_PROPOSAL_STATE_OPEN = 1;
+  LEND_PROPOSAL_STATE_LENT = 2;
+  LEND_PROPOSAL_STATE_DISMISSED = 3;
+  // The Bot proposed again.
+  LEND_PROPOSAL_STATE_REPLACED = 4;
+}
+
+// Terminals that a Bot was asked to look after. Only the person can lend one.
+message LendProposal {
+  string id = 1;
+  string bot_id = 2;
+  LendProposalState state = 3;
+  // Empty when none can be lent.
+  repeated LendCandidate candidates = 4;
+  repeated RemoteCandidate remote = 5;
+  // Set when `state` is lent.
+  string task_id = 6;
+  int64 created_at = 7 [jstype = JS_NUMBER];
+}
+
+message DismissLendProposalRequest {
+  string bot_id = 1;
+  string proposal_id = 2;
+}
+
+message DismissLendProposalResponse {}
 
 message ListLocalTasksRequest {
   string bot_id = 1;
@@ -995,6 +1172,8 @@ message ListLocalTasksRequest {
 
 message ListLocalTasksResponse {
   repeated LocalTask tasks = 1;
+  // The open proposals of the Bot and those that led to a Task, oldest first.
+  repeated LendProposal lend_proposals = 2;
 }
 
 message EditLocalTaskRequest {

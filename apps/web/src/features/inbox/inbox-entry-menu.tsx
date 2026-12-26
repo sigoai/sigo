@@ -26,6 +26,8 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import { LendIcon } from "../lending/lend-icon.tsx";
+import { useLoanAction } from "../lending/lending-context.ts";
 
 // Menu of an agent's row (DeskShell board, `rowMenu`). The computer keeps the marks, so every
 // trusted device shows the same ones.
@@ -52,7 +54,7 @@ const CONTEXT: MenuParts = {
 };
 
 function EntryItems({
-  entry: { mark, group },
+  entry,
   onMark,
   parts: { Item, Separator, Note },
 }: {
@@ -60,6 +62,8 @@ function EntryItems({
   onMark: MarkEntry;
   parts: MenuParts;
 }) {
+  const { mark, group } = entry;
+  const loan = useLoanAction(entry);
   const snoozed = mark.snoozedUntil !== null;
   return (
     <>
@@ -89,6 +93,12 @@ function EntryItems({
         {mark.muted ? "Unmute" : "Mute"}
         {!mark.muted && <Note>Push only</Note>}
       </Item>
+      {loan && (
+        <Item onSelect={loan.run}>
+          <LendIcon />
+          {loan.label}
+        </Item>
+      )}
     </>
   );
 }

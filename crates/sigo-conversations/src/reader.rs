@@ -81,7 +81,7 @@ impl Reader {
             }
             Found::Unreadable(why) => {
                 self.close();
-                return Err(why);
+                return Err(why.text());
             }
         };
         match &mut self.open {

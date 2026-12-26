@@ -7,11 +7,13 @@ import { botAnsweringGalleryEntry } from "./feature-bots-answering.tsx";
 import { botModelSectionGalleryEntry } from "./feature-bots-bot-model.tsx";
 import { botFreshStartGalleryEntry } from "./feature-bots-fresh-start.tsx";
 import { modelsScreenGalleryEntry } from "./feature-bots-models.tsx";
+import { lendingGalleryEntries } from "./lending.tsx";
 
 export const botFeatureEntries: readonly GalleryEntry[] = [
   addProviderGalleryEntry,
   modelsScreenGalleryEntry,
   botModelSectionGalleryEntry,
   botFreshStartGalleryEntry,
+  ...lendingGalleryEntries,
   botAnsweringGalleryEntry,
 ];

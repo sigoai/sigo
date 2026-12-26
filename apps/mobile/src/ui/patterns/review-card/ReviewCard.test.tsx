@@ -53,6 +53,14 @@ const OFFLINE = {
   readAgo: "4 minutes",
 } as const;
 
+const FILES = {
+  kind: "files",
+  fileCount: 1,
+  added: 2,
+  removed: 1,
+  paths: ["src/pay.tsx"],
+} as const;
+
 function review(state: ReviewStateView = IDLE): ReviewView {
   return {
     taskTitle: "Fix Safari pay click",
@@ -60,7 +68,7 @@ function review(state: ReviewStateView = IDLE): ReviewView {
     waiting: "18m",
     agentSummary: "Safari held the click back.",
     checklist: [{ id: "a", text: "VoiceOver reads the price", verdict: "not_verified" }],
-    changes: { kind: "files", fileCount: 1, added: 2, removed: 1, paths: ["src/pay.tsx"] },
+    changes: FILES,
     pictures: [],
     review: state,
   };
@@ -115,6 +123,20 @@ it("accepts a Review, and asks for changes with trimmed words", () => {
     kind: "request_changes",
     feedback: "Show the total.",
   });
+});
+
+it("says whose changes they may be", () => {
+  const note = "Your own edits since then may be among them.";
+  const { container } = render(
+    <ReviewCard
+      review={{ ...review(), changes: { ...FILES, note } }}
+      botName="Iris"
+      place={{ kind: "chat" }}
+      onAnswer={vi.fn()}
+      onOpenChanges={vi.fn()}
+    />,
+  );
+  expect(textOf(container)).toContain(note);
 });
 
 it("cannot be answered while the computer is offline, and Home still leads to the chat", () => {

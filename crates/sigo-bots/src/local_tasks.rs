@@ -36,6 +36,7 @@ use crate::attempt_machine::{
 use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
 use crate::bots_service::invalid_request;
 use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Finding, ItemCheck};
+use crate::lending::show_loan;
 
 pub(crate) const MAX_FEEDBACK_CHARS: usize = 20_000;
 const MAX_REPORT_SUMMARY_CHARS: usize = 8_000;
@@ -73,16 +74,17 @@ impl LocalTaskWork {
     ) -> Result<ListLocalTasksResponse, Trailer> {
         let bot = BotId::try_from(request.bot_id)
             .map_err(|_| invalid_request("Choose the Bot whose Tasks to list."))?;
-        let tasks = self
-            .attempts
+        self.attempts
             .snapshot(|conn| {
-                Attempts::tasks_of(conn, &bot)?
-                    .iter()
-                    .map(|task| self.show(conn, task))
-                    .collect::<Result<_, _>>()
+                Ok(ListLocalTasksResponse {
+                    tasks: Attempts::tasks_of(conn, &bot)?
+                        .iter()
+                        .map(|task| self.show(conn, task))
+                        .collect::<Result<_, _>>()?,
+                    lend_proposals: Self::proposals_in(conn, &bot)?,
+                })
             })
-            .map_err(trailer)?;
-        Ok(ListLocalTasksResponse { tasks })
+            .map_err(trailer)
     }
 
     /// The open Local Tasks of every Bot.
@@ -114,6 +116,7 @@ impl LocalTaskWork {
                 work.tasks
                     .edit(tx, &task, edited, &title, &description, now_ms)
                     .map_err(of_task)?;
+                Attempts::words_changed(tx, &task, now_ms)?;
                 work.show(tx, &task)
             })
             .map_err(trailer)
@@ -290,7 +293,7 @@ impl LocalTaskWork {
     pub(crate) fn show(&self, conn: &Connection, id: &TaskId) -> Result<LocalTask, AttemptsError> {
         let task = self.tasks.read(conn, id).map_err(of_task)?;
         let (work, records) = self.attempts.read_in(conn, id)?;
-        let requirements = task.requirements;
+        let requirements = &task.requirements;
         Ok(LocalTask {
             id: id.to_string(),
             bot_id: Attempts::bot_of(conn, id)?.to_string(),
@@ -372,6 +375,8 @@ impl LocalTaskWork {
             core_unreachable: work
                 .unfinished_attempt()
                 .is_some_and(|it| self.attempts.waits_for_core(&it.id)),
+            lent: Attempts::loan_for(conn, id)?
+                .map(|loan| show_loan(loan, task.requirements.version, work.outcome)),
             // The owner may have removed it since.
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())

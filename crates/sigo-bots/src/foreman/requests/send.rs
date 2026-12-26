@@ -14,10 +14,11 @@ use sigo_protocol::runtime::v1::AttemptTerminal;
 use super::intake::is_same_request;
 use super::record::{Asked, Record, Records};
 use crate::attempt_machine::{
-    AgentReply, AttemptEffect, AttemptId, AttemptTerminal as WorksIn, GuardrailDecision, Judge,
-    RequestClass, RequestId, SystemEvent,
+    AgentReply, AttemptEffect, AttemptId, GuardrailDecision, Judge, RequestClass, RequestId,
+    SystemEvent,
 };
 use crate::attempts::{AttemptExecutor, AttemptsError, EffectOutcome, PendingEffect};
+use crate::foreman::terminals::reach;
 use crate::foreman::{AttemptTerminalsPort, TerminalCallError};
 use crate::local_tasks::LocalTaskWork;
 use crate::store::BotStore;
@@ -115,7 +116,6 @@ impl AnswerSender {
             }
             _ => return Ok(EffectOutcome::NotYet),
         };
-        // Lending is SIGO-1326: until then no Request comes from a Lent terminal.
         let Some((terminal, Some(record))) = self.find(effect, attempt, request).await? else {
             return Ok(EffectOutcome::NotYet);
         };
@@ -150,7 +150,7 @@ impl AnswerSender {
         Ok(EffectOutcome::Saw(event))
     }
 
-    /// The Bot terminal of `attempt` and what is stored about `request`.
+    /// The terminal of `attempt` and what is stored about `request`.
     async fn find(
         &self,
         effect: &PendingEffect,
@@ -166,15 +166,14 @@ impl AnswerSender {
                 .map_or_else(String::new, |it| it.name);
             work.attempts.snapshot(|conn| {
                 let (state, _) = work.attempts.read_in(conn, &task)?;
-                let Some(WorksIn::Bot(terminal)) = state.attempt(&attempt).map(|it| &it.terminal)
+                // One that was taken back is not the Bot's to type in any more.
+                let Some(attempt) = state
+                    .attempt(&attempt)
+                    .filter(|it| state.holds(&it.terminal))
                 else {
                     return Ok(None);
                 };
-                let terminal = AttemptTerminal {
-                    bot_id: bot.to_string(),
-                    bot_name,
-                    attempt_id: terminal.label().as_str().to_owned(),
-                };
+                let terminal = reach(&bot, &bot_name, &attempt.terminal);
                 let record = Records { conn, task: &task }.find(&request)?;
                 Ok(Some((terminal, record)))
             })

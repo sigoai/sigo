@@ -168,6 +168,10 @@ impl World {
 }
 
 fn kind(effect: &Effect) -> String {
+    // It has the Bot write a Task instead of looking at one.
+    if matches!(effect, Effect::WakeBot(sigo_bots::BotWake::Lent(_))) {
+        return "HaveDrafted".to_owned();
+    }
     let name = format!("{effect:?}");
     name.split([' ', '(']).next().unwrap_or_default().to_owned()
 }
@@ -245,7 +249,8 @@ impl Model {
             | Effect::Nudge { attempt }
             | Effect::Continue { attempt, .. }
             | Effect::AllowReport { attempt, .. }
-            | Effect::SendCorrection { attempt, .. } => ended(attempt),
+            | Effect::SendCorrection { attempt, .. }
+            | Effect::WakeBot(sigo_bots::BotWake::Lent(attempt)) => ended(attempt),
             Effect::SendReply { request, .. } | Effect::SendGuardrailDecision { request, .. } => {
                 status(request).unwrap().status != RequestStatus::Sending
             }
@@ -382,6 +387,7 @@ impl Sim {
                 attempt: new(),
                 terminal: terminal(),
                 lendable: Ok(()),
+                needs_draft: detail.is_multiple_of(2),
             }),
             Op::Asked => Input::System(System::Asked {
                 attempt: last,
@@ -653,7 +659,23 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         (Delivered, 0),
         (Present, 0),
         (Accept, 0),
+    ];
+    // In a terminal of the owner, which is lost once and then taken back.
+    let lent = [
+        (Lend, 1),
+        (Asked, 3),
+        (Answer, 0),
+        (Correct, 0),
+        (Asked, 1),
+        (OwnerAnswers, 0),
+        (Quiet, 0),
+        (Limit, 9),
+        (LimitReset, 0),
+        (Delivered, 0),
+        (SendBack, 0),
+        (Lost, 0),
         (Lend, 0),
+        (Quiet, 0),
         (TakeBack, 0),
         (Cancel, 0),
     ];
@@ -662,7 +684,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
     // The first terminal is still to be stopped then.
     let restarted = [(Dispatch, 0), (GaveUp, 0), (Restart, 0), (Cancel, 0)];
     let mut hit = BTreeSet::new();
-    for steps in [&whole[..], &canceled, &restarted] {
+    for steps in [&whole[..], &lent, &canceled, &restarted] {
         for at in 0..steps.len() {
             for crash in [Boundary::Before, Boundary::After] {
                 for during_crash in [false, true] {
@@ -690,6 +712,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         "StopTerminal",
         "ReturnTerminal",
         "WakeBot",
+        "HaveDrafted",
         "AskOwner",
     ];
     for kind in kinds {

@@ -452,6 +452,13 @@ test("an accepted result on no branch says in which folder it is, also after a r
   expect(writeText).toHaveBeenCalledWith("/Users/ada/.sigo-host/worktrees/login");
 });
 
+test("the changes of work in a Lent terminal may be the owner's own", async () => {
+  const evidence = { changes: captured, checks: [] };
+  const lentTerminal = { coreId: "core", terminalId: "term" };
+  showCards({ ...task, attempts: [{ ...attempt, evidence, lentTerminal }] });
+  expect(await review()).toHaveTextContent("Your own edits since then may be among them.");
+});
+
 test("the terminal of the work can be opened while it exists", async () => {
   const lentTerminal = { coreId: "core", terminalId: "term" };
   const computer = showCards({ ...task, attempts: [{ ...attempt, lentTerminal }] });

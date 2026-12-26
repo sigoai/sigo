@@ -9,11 +9,11 @@ use sigo_protocol::runtime::v1::AttemptTerminal;
 use sigo_tasks::TaskRequirements;
 use sigo_types::report_command::ReportCommand;
 use thiserror::Error;
-use uuid::Uuid;
 
+use super::lender::{look, send};
 use super::requests::{Records, may_have_arrived};
-use super::terminals::{AttemptTerminalsPort, TerminalCallError};
-use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal as WorksIn};
+use super::terminals::{AttemptTerminalsPort, TerminalCallError, reach};
+use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
     AttemptExecutor, Attempts, AttemptsError, CONTINUE_OPENING, EffectOutcome, FEEDBACK_OPENING,
     NUDGE_OPENING, PendingEffect, continue_text, correction_text, feedback_text, nudge_text,
@@ -21,7 +21,10 @@ use crate::attempts::{
 use crate::store::BotStore;
 
 /// Carries out [`AttemptEffect::SendFeedback`], [`AttemptEffect::SendCorrection`],
-/// [`AttemptEffect::Continue`] and [`AttemptEffect::Nudge`] in Bot terminals, and hands every other effect to `next`.
+/// [`AttemptEffect::Continue`] and [`AttemptEffect::Nudge`], and hands every other effect to `next`.
+///
+/// A Lent terminal is the owner's: nothing is typed over unsent words, and only a correction is typed
+/// while its agent works.
 pub(crate) struct Messenger {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
@@ -34,15 +37,15 @@ pub(crate) struct Messenger {
 
 /// Why the agent does not have the message yet.
 #[derive(Debug, Error)]
-enum NotSent {
+pub(super) enum NotSent {
     #[error(transparent)]
     Terminal(#[from] TerminalCallError),
     #[error(transparent)]
     Store(#[from] AttemptsError),
     #[error("{} is not valid UTF-8", .0.display())]
     NotUtf8(PathBuf),
-    #[error("the owner lent this terminal")]
-    Lent,
+    #[error("the owner took this terminal back")]
+    TakenBack,
 }
 
 /// Where the agent is, and what it has to be told.
@@ -87,7 +90,8 @@ impl AttemptExecutor for Messenger {
         };
         Box::pin(async move {
             match self.tell(effect, attempt, &**terminals).await {
-                Ok(()) => EffectOutcome::Done,
+                Ok(true) => EffectOutcome::Done,
+                Ok(false) => EffectOutcome::NotYet,
                 Err(why) => {
                     tracing::info!(task = %effect.task, effect = effect.id, %why, "An agent has to be told later");
                     EffectOutcome::NotYet
@@ -98,7 +102,16 @@ impl AttemptExecutor for Messenger {
 
     fn takes(&self, effect: &PendingEffect) -> bool {
         match told(&effect.effect) {
-            Some(_) => self.terminals.is_some(),
+            // The watcher stores what a lent agent does, which has this asked again.
+            Some(attempt) => {
+                self.terminals.is_some()
+                    && self
+                        .attempts
+                        .lent_agent(&effect.task, attempt)
+                        .is_ok_and(|agent| {
+                            agent.is_none_or(|agent| agent.lets_type(while_working(effect)))
+                        })
+            }
             None => self.next.takes(effect),
         }
     }
@@ -114,16 +127,29 @@ const fn told(effect: &AttemptEffect) -> Option<&AttemptId> {
     }
 }
 
+/// The agent goes the wrong way meanwhile. Everything else is for an agent that has nothing to do.
+const fn while_working(effect: &PendingEffect) -> bool {
+    matches!(effect.effect, AttemptEffect::SendCorrection { .. })
+}
+
 impl Messenger {
     /// Sends the message once. The new report command in it tells whether the agent has it, so a
-    /// crash or a lost answer leads to a look and not to a second message.
+    /// crash or a lost answer leads to a look and not to a second message. Says whether it is done.
     async fn tell(
         &self,
         effect: &PendingEffect,
         attempt: &AttemptId,
         terminals: &dyn AttemptTerminalsPort,
-    ) -> Result<(), NotSent> {
+    ) -> Result<bool, NotSent> {
         let letter = self.letter(effect, attempt).await?;
+        // What was stored may be old by now.
+        if letter.terminal.lent.is_some()
+            && !look(&self.attempts, terminals, &effect.task, &letter.terminal)
+                .await?
+                .lets_type(while_working(effect))
+        {
+            return Ok(false);
+        }
         let record = terminals
             .record(letter.terminal.clone(), letter.since_ms)
             .await?;
@@ -132,7 +158,9 @@ impl Messenger {
             Words::Nudge => NUDGE_OPENING,
             Words::Continue => CONTINUE_OPENING,
             Words::Correction(text) => {
-                return correct(terminals, letter.terminal, text, &record.messages).await;
+                return self
+                    .correct(effect, terminals, letter.terminal, text, &record.messages)
+                    .await;
             }
         };
         let (attempts, id) = (self.attempts.clone(), attempt.clone());
@@ -145,7 +173,7 @@ impl Messenger {
         .await
         .map_err(AttemptsError::from)??;
         let Some(token) = token else {
-            return Ok(());
+            return Ok(true);
         };
         let report = ReportCommand {
             program: utf8(&self.sigo_program)?,
@@ -153,8 +181,47 @@ impl Messenger {
             token: token.as_str().to_owned(),
         };
         let text = letter.words.with(&report);
-        let send_id = Uuid::new_v4().to_string();
-        Ok(terminals.send(letter.terminal, send_id, text).await?)
+        send(
+            &self.attempts,
+            terminals,
+            &effect.task,
+            letter.terminal,
+            text,
+        )
+        .await
+    }
+
+    /// Sends a correction once. The agent works meanwhile, so its conversation may show the message
+    /// late: one that may have arrived is not sent again, and the owner sees the terminal.
+    async fn correct(
+        &self,
+        effect: &PendingEffect,
+        terminals: &dyn AttemptTerminalsPort,
+        terminal: AttemptTerminal,
+        text: &str,
+        messages: &[String],
+    ) -> Result<bool, NotSent> {
+        if messages
+            .iter()
+            .any(|said| said.split_whitespace().eq(text.split_whitespace()))
+        {
+            return Ok(true);
+        }
+        match send(
+            &self.attempts,
+            terminals,
+            &effect.task,
+            terminal,
+            text.to_owned(),
+        )
+        .await
+        {
+            Err(NotSent::Terminal(why)) if may_have_arrived(&why) => {
+                tracing::warn!(%why, "A correction was sent and not confirmed");
+                Ok(true)
+            }
+            sent => sent,
+        }
     }
 
     async fn letter(&self, effect: &PendingEffect, attempt: &AttemptId) -> Result<Letter, NotSent> {
@@ -167,9 +234,9 @@ impl Messenger {
             let (state, record) = known
                 .find(|(state, _)| state.id == attempt)
                 .ok_or(AttemptsError::NotFound)?;
-            let WorksIn::Bot(terminal) = &state.terminal else {
-                return Err(NotSent::Lent);
-            };
+            if !work.holds(&state.terminal) {
+                return Err(NotSent::TakenBack);
+            }
             let mut since_ms = record.created_at_ms;
             let words = match what {
                 AttemptEffect::SendCorrection { request, text, .. } => {
@@ -215,11 +282,7 @@ impl Messenger {
                 .map_err(AttemptsError::from)?
                 .map_or_else(String::new, |bot| bot.name);
             Ok(Letter {
-                terminal: AttemptTerminal {
-                    bot_id: bot.to_string(),
-                    bot_name: name,
-                    attempt_id: terminal.label().as_str().to_owned(),
-                },
+                terminal: reach(&bot, &name, &state.terminal),
                 since_ms,
                 words,
             })
@@ -229,31 +292,7 @@ impl Messenger {
     }
 }
 
-/// Sends a correction once. The agent works meanwhile, so its conversation may show the message late:
-/// one that may have arrived is not sent again, and the owner sees the terminal.
-async fn correct(
-    terminals: &dyn AttemptTerminalsPort,
-    terminal: AttemptTerminal,
-    text: &str,
-    messages: &[String],
-) -> Result<(), NotSent> {
-    if messages
-        .iter()
-        .any(|said| said.split_whitespace().eq(text.split_whitespace()))
-    {
-        return Ok(());
-    }
-    let send_id = Uuid::new_v4().to_string();
-    match terminals.send(terminal, send_id, text.to_owned()).await {
-        Err(why) if may_have_arrived(&why) => {
-            tracing::warn!(%why, "A correction was sent and not confirmed");
-            Ok(())
-        }
-        sent => Ok(sent?),
-    }
-}
-
-fn utf8(path: &Path) -> Result<String, NotSent> {
+pub(super) fn utf8(path: &Path) -> Result<String, NotSent> {
     path.to_str()
         .map(ToOwned::to_owned)
         .ok_or_else(|| NotSent::NotUtf8(path.to_owned()))

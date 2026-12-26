@@ -5,15 +5,18 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use sigo_protocol::bots::v1::LentTerminalRef;
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{ChatQuestionAnswer, ChatRefusal, ChatStatus};
-use sigo_protocol::runtime::v1::{AttemptRecord, AttemptTerminal};
+use sigo_protocol::runtime::v1::{
+    AgentTerminal, AttemptRecord, AttemptTerminal, ExamineTerminalResponse,
+};
 use sigo_types::id::BotId;
 use thiserror::Error;
 use tokio::sync::mpsc;
 
 use super::state::fence;
-use crate::attempt_machine::{AttemptTerminal as WorksIn, TaskOutcome};
+use crate::attempt_machine::{AttemptTerminal as WorksIn, LentTerminal, TaskOutcome};
 use crate::attempts::Attempts;
 use crate::local_tasks::LocalTaskWork;
 
@@ -26,8 +29,9 @@ pub type TerminalCallFuture<'a, T> =
 /// Why a call about the terminal of an Attempt did not work.
 #[derive(Debug, Error)]
 pub enum TerminalCallError {
-    /// No live terminal of the Attempt can be reached. Not a proof that it ended: its core may be
-    /// away for a moment.
+    /// No live terminal of the Attempt can be reached. For a Bot terminal that is no proof that it
+    /// ended, since its core may be away for a moment. A Lent terminal is known by its address, so
+    /// it has ended.
     #[error("The terminal of the Attempt cannot be reached.")]
     Gone,
     /// Nothing was done.
@@ -72,6 +76,32 @@ pub trait AttemptTerminalsPort: Send + Sync + 'static {
         request_id: String,
         answers: Vec<ChatQuestionAnswer>,
     ) -> TerminalCallFuture<'_, ()>;
+    /// What is known of a terminal that a person may want to lend.
+    fn examine(&self, terminal: LentTerminalRef)
+    -> TerminalCallFuture<'_, ExamineTerminalResponse>;
+    /// The terminals with an agent that no Bot started, also those on Remote machines.
+    fn agents(&self) -> TerminalCallFuture<'_, Vec<AgentTerminal>>;
+}
+
+/// How the Host daemon knows the terminal of an Attempt.
+pub(crate) fn reach(bot: &BotId, bot_name: &str, terminal: &WorksIn) -> AttemptTerminal {
+    let (label, lent) = match terminal {
+        WorksIn::Bot(terminal) => (terminal.label().as_str().to_owned(), None),
+        WorksIn::Lent(terminal) => (String::new(), Some(lent_ref(terminal))),
+    };
+    AttemptTerminal {
+        bot_id: bot.to_string(),
+        bot_name: bot_name.to_owned(),
+        attempt_id: label,
+        lent,
+    }
+}
+
+pub(crate) fn lent_ref(terminal: &LentTerminal) -> LentTerminalRef {
+    LentTerminalRef {
+        core_id: terminal.0.core_id.to_string(),
+        terminal_id: terminal.0.terminal_id.to_string(),
+    }
 }
 
 /// One line for every agent that works for `bot` now, as untrusted text. `None` without any.
@@ -85,12 +115,8 @@ pub(crate) async fn describe_agents(
     let running = tokio::task::spawn_blocking(move || running_attempts(&work, &id)).await;
     let mut text = String::new();
     let look = async {
-        for (attempt, label) in running.ok()?.unwrap_or_default() {
-            let terminal = AttemptTerminal {
-                bot_id: bot.to_string(),
-                bot_name: bot_name.to_owned(),
-                attempt_id: label,
-            };
+        for (attempt, terminal) in running.ok()?.unwrap_or_default() {
+            let terminal = reach(bot, bot_name, &terminal);
             let doing = match terminals.look(terminal).await {
                 Ok(status) => describe(&status),
                 Err(error) => error.to_string(),
@@ -106,11 +132,11 @@ pub(crate) async fn describe_agents(
     })
 }
 
-/// The running Attempts in terminals of the Bot, each with the Attempt its terminal is labeled with.
+/// The running Attempts of the Bot, each with its terminal.
 fn running_attempts(
     work: &LocalTaskWork,
     bot: &BotId,
-) -> Result<Vec<(String, String)>, crate::attempts::AttemptsError> {
+) -> Result<Vec<(String, WorksIn)>, crate::attempts::AttemptsError> {
     work.attempts.snapshot(|conn| {
         let mut running = Vec::new();
         for task in Attempts::tasks_of(conn, bot)? {
@@ -120,12 +146,8 @@ fn running_attempts(
             }
             if let Some(attempt) = state.unfinished_attempt()
                 && attempt.has_agent()
-                && let WorksIn::Bot(terminal) = &attempt.terminal
             {
-                running.push((
-                    attempt.id.as_str().to_owned(),
-                    terminal.label().as_str().to_owned(),
-                ));
+                running.push((attempt.id.as_str().to_owned(), attempt.terminal.clone()));
             }
         }
         Ok(running)

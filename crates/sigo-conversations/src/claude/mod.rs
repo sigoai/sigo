@@ -9,10 +9,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use self::transcript::{claude_permission_entry, parse_claude_line, read_permission_report};
+use self::transcript::{
+    claude_permission_entry, claude_permission_mode, parse_claude_line, read_permission_report,
+};
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
-    PermissionReport, Setting, Settings, SubagentFile, TerminalFacts, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
+    Settings, SubagentFile, TerminalFacts, Unreadable, VersionRange,
 };
 use crate::constants::truncate_chars;
 use crate::hooks::{claude_limits_path, claude_permission_path, claude_status_path};
@@ -58,6 +60,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: None,
+    permission_mode: claude_permission_mode,
     asks_silently: false,
 };
 
@@ -66,14 +69,14 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
     let session = match read_session_file(&paths.claude_home, terminal.pid) {
         Ok(Some(session)) => session,
         Ok(None) => return Found::NotStarted,
-        Err(why) => return Found::Unreadable(why),
+        Err(why) => return Found::Unreadable(Unreadable::Because(why)),
     };
     if session
         .version
         .as_deref()
         .is_some_and(|version| !ADAPTER.versions.contains(version))
     {
-        return Found::Unreadable(NEWER_THAN_KNOWN);
+        return Found::Unreadable(Unreadable::NewerThanKnown);
     }
     let Some(path) = find_transcript(&paths.claude_home, &session.id) else {
         return Found::NotStarted;

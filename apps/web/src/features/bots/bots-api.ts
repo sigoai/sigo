@@ -60,6 +60,9 @@ export function useBotsSidebarHidden() {
   };
 }
 
+/** A stuck link must not leave a click without an answer. */
+const mutationSignal = (timeout: number) => AbortSignal.timeout(timeout);
+
 function webBotTarget(
   workbench: EnvironmentSession,
   desktopHost: DesktopHost | undefined,
@@ -70,6 +73,7 @@ function webBotTarget(
     environmentId,
     environmentKey: environmentKey(client.target),
     rpc: client.rpc,
+    mutationSignal,
     snapshots: {
       readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, desktopHost),
       readConversation: (botId) =>
@@ -355,6 +359,7 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
   const snapshot = subscription.read?.source === "snapshot" ? subscription.read : undefined;
   const offline = avoidWake || snapshot !== undefined;
   return {
+    target,
     ...subscription,
     ...mutations,
     /** How far its Local Tasks can be read and answered now. */
@@ -405,7 +410,8 @@ export function useBotLocalTasks(
     const core = topology.projection?.directory.cores.find((item) => item.coreId === coreId);
     return Boolean(core?.terminals.some((terminal) => terminal.terminalId === terminalId));
   }
-  return { ...tasks, target, hasTerminal };
+  const place = { environmentId, computer: computerName, live };
+  return { ...tasks, target, place, hasTerminal };
 }
 
 export type BotLocalTasks = ReturnType<typeof useBotLocalTasks>;

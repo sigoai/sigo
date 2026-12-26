@@ -10,9 +10,9 @@ use sigo_inbox::{
     AgentContext, AgentProjectionManager, AgentScreenPort, ApprovalAuthority, ApprovalOriginPort,
     ApprovalScopePort, CallerClassifierPort, CallerIdentityPort, CallerOrigin, CallerPeer, Config,
     CoreFeedEvent, CoreFeedOrigin, CoreSessionRef, DesktopHandoffTracker, HandlerHolder,
-    InboxAccessPort, InboxMarksStore, InboxNotificationsPort, InboxPermissionOption,
-    InboxPermissionPrompt, InboxScreen, InboxService, OperationApprovals, PortFuture,
-    TerminalCorePort,
+    HeldTerminal, InboxAccessPort, InboxLoan, InboxMarksStore, InboxNotificationsPort,
+    InboxPermissionOption, InboxPermissionPrompt, InboxScreen, InboxService, OperationApprovals,
+    PortFuture, TerminalCorePort,
 };
 use sigo_types::id::DeviceId;
 use sigo_types::time::SystemClock;
@@ -21,6 +21,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
+use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
 use sigo_host_core::SupervisionRegistry;
@@ -37,6 +38,32 @@ pub(crate) fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
             PeerOrigin::UnixSocket => CallerOrigin::UnixSocket,
         },
     }
+}
+
+/// The Lent terminals as `Agents` shows them. Without a running Runtime no Bot answers, so every
+/// request is the person's.
+pub(crate) fn held_terminals(runtime: &RuntimeSupervisor) -> Vec<HeldTerminal> {
+    let alive = runtime.active_pid().is_some();
+    let loans = runtime.runtime_state().map(|state| state.loans);
+    loans
+        .unwrap_or_default()
+        .into_iter()
+        .map(|loan| HeldTerminal {
+            core_id: loan.core_id,
+            address: loan.terminal_id,
+            loan: InboxLoan {
+                bot_id: loan.bot_id,
+                bot_name: loan.bot_name,
+                avatar_seed: loan.avatar_seed,
+                avatar_tone: loan.avatar_tone,
+                task_id: loan.task_id,
+                since: loan.since,
+                answering: false,
+            },
+            bot_answers: alive && loan.bot_answers,
+            asks_person: loan.asks_person,
+        })
+        .collect()
 }
 
 /// Host daemon narrow terminal-core port over `TerminalStreamManager`.

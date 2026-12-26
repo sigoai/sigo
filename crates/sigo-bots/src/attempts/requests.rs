@@ -6,19 +6,19 @@ use sigo_types::report_command::ReportCommand;
 
 use super::report::hash;
 use super::{Attempts, AttemptsError, pending_effects};
-use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal, BotTerminal, RequestId};
+use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal, RequestId};
 
-/// A running Attempt in a terminal of its Bot.
+/// A running Attempt, in a Bot terminal or a Lent one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunningAttempt {
     pub bot: BotId,
     pub task: TaskId,
     pub attempt: AttemptId,
-    pub terminal: BotTerminal,
+    pub terminal: AttemptTerminal,
 }
 
 impl Attempts {
-    pub(crate) fn running_in_bot_terminals(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
+    pub(crate) fn running(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
         let rows: Vec<(String, String, String, String)> = self.sqlite().read(|conn| {
             let mut statement = conn.prepare_cached(
                 "SELECT work.bot_id, attempt.task_id, attempt.id, attempt.terminal
@@ -39,9 +39,6 @@ impl Attempts {
             };
             let terminal: AttemptTerminal = serde_json::from_str(&terminal)
                 .map_err(|error| unreadable(format!("terminal: {error}")))?;
-            let AttemptTerminal::Bot(terminal) = terminal else {
-                continue;
-            };
             running.push(RunningAttempt {
                 bot: BotId::try_from(bot).map_err(|error| unreadable(error.to_string()))?,
                 attempt: AttemptId::new(attempt),

@@ -100,6 +100,7 @@ fn arb_entry() -> impl Strategy<Value = InboxEntry> {
                     request: None,
                     mark: InboxMark::default(),
                     permission: None,
+                    loan: None,
                 }
             },
         )

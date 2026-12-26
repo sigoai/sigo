@@ -107,6 +107,17 @@ export interface InboxEntrySliceVm {
   readonly turn: number;
   readonly request: InboxAgentRequestSliceVm | null;
   readonly permission: InboxPermissionPromptSliceVm | null;
+  /** Set on the row of a Lent terminal only. */
+  readonly loan: InboxLoanSliceVm | null;
+}
+
+/** The Bot that looks after a Lent terminal (ADR-0104). */
+export interface InboxLoanSliceVm {
+  readonly botId: string;
+  readonly botName: string;
+  readonly avatar: BotAvatarSliceVm;
+  /** The agent asked something and the Bot answers it. */
+  readonly answering: boolean;
 }
 
 export interface InboxFallbackSliceVm {

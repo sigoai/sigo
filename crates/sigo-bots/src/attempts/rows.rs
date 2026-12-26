@@ -456,6 +456,13 @@ impl Rows<'_> {
                      ON CONFLICT (task_id, terminal) DO UPDATE SET hold = excluded.hold",
                     params![task, json(terminal)?, word(hold)?],
                 )?;
+                if *hold == TerminalHold::LetGo {
+                    self.conn.execute(
+                        "UPDATE bot_terminal_loans SET ended_at = COALESCE(ended_at, ?3)
+                         WHERE task_id = ?1 AND terminal = ?2",
+                        params![task, json(terminal)?, now_ms],
+                    )?;
+                }
             }
         }
         for (index, request) in after.requests.iter().enumerate() {
@@ -615,6 +622,6 @@ pub(super) fn json(value: &impl Serialize) -> Result<String, AttemptsError> {
 }
 
 /// The bare name of an enum value without payload.
-fn word(value: &impl Serialize) -> Result<String, AttemptsError> {
+pub(super) fn word(value: &impl Serialize) -> Result<String, AttemptsError> {
     Ok(json(value)?.trim_matches('"').to_owned())
 }

@@ -1,5 +1,6 @@
 import { type AgentAvailabilityVm, SigoLayout, SigoScratch } from "sigo-native";
 
+import { type LendActions, nativeLendActions } from "../../lending/index.ts";
 import { nativeSidebarActions, type SidebarActions } from "../../sidebar/sidebar-actions.ts";
 import type { AgentPresetId } from "./tab-strip-model.ts";
 
@@ -15,7 +16,7 @@ export type TabIntent =
   | { readonly type: "openWorktreePicker"; readonly mode: "new" | "open" };
 
 /** What the strip does, through the native controllers. Tests and fixtures give their own. */
-export interface TabStripActions {
+export interface TabStripActions extends LendActions {
   readonly dispatch: (intent: TabIntent) => Promise<unknown>;
   readonly toggleScratch: () => Promise<unknown>;
   readonly agentAvailability: () => Promise<AgentAvailabilityVm>;
@@ -23,6 +24,7 @@ export interface TabStripActions {
 }
 
 export const nativeTabStripActions: TabStripActions = {
+  ...nativeLendActions,
   dispatch: (intent) => SigoLayout.dispatch(JSON.stringify(intent)),
   toggleScratch: () => SigoScratch.toggle(),
   agentAvailability: () => SigoLayout.agentAvailability(),

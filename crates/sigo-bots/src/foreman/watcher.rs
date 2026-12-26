@@ -6,21 +6,25 @@
 //! is woken for an agent that shows no progress or works very long. Nothing here stops an agent.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::chat::v1::ChatStatus;
 use sigo_protocol::chat::v1::chat_status::Phase;
-use sigo_protocol::runtime::v1::AttemptTerminal;
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::lender::agent_is;
 use super::requests::{RequestIntake, Sight};
-use super::terminals::AttemptTerminalsPort;
-use crate::attempt_machine::{AttemptId, AttemptInput, AttemptStatus, EventId, SystemEvent};
-use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
+use super::terminals::{AttemptTerminalsPort, TerminalCallError, reach};
+use crate::attempt_machine::{
+    AttemptId, AttemptInput, AttemptStatus, AttemptTerminal as WorksIn, EventId, SystemEvent,
+};
+use crate::attempts::{AgentIs, Attempts, AttemptsError, RunningAttempt};
+use crate::evidence::snapshot;
 
 /// How long Sigo waits before it or the Bot looks after an agent.
 #[derive(Debug, Clone, Copy)]
@@ -48,6 +52,8 @@ impl Default for Patience {
     }
 }
 
+/// A large repository takes a while. Work without a snapshot can still be done and reported.
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(60);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
 
@@ -56,6 +62,7 @@ pub(crate) struct TerminalWatcher {
     pub(crate) terminals: Arc<dyn AttemptTerminalsPort>,
     pub(crate) patience: Patience,
     pub(crate) requests: RequestIntake,
+    pub(crate) state_dir: PathBuf,
 }
 
 impl TerminalWatcher {
@@ -76,7 +83,7 @@ impl TerminalWatcher {
         loop {
             news.borrow_and_update();
             let attempts = self.attempts.clone();
-            let running = tokio::task::spawn_blocking(move || attempts.running_in_bot_terminals());
+            let running = tokio::task::spawn_blocking(move || attempts.running());
             match running.await {
                 Ok(Ok(running)) => {
                     watched.retain(|attempt, watch| {
@@ -104,21 +111,78 @@ impl TerminalWatcher {
 
     /// Runs until the Attempt ends, which aborts it.
     async fn watch(self: Arc<Self>, it: RunningAttempt) {
+        tokio::join!(self.record_start(&it), self.keep_watching(&it));
+    }
+
+    async fn keep_watching(&self, it: &RunningAttempt) {
         let mut delay = FIRST_RETRY;
         loop {
-            let terminal = AttemptTerminal {
-                bot_id: it.bot.to_string(),
-                bot_name: String::new(),
-                attempt_id: it.terminal.label().as_str().to_owned(),
-            };
-            if let Ok(statuses) = self.terminals.watch(terminal).await
-                && self.follow(&it, statuses).await
-            {
-                delay = FIRST_RETRY;
+            let terminal = reach(&it.bot, "", &it.terminal);
+            match self.terminals.watch(terminal).await {
+                Ok(statuses) => {
+                    if self.follow(it, statuses).await {
+                        delay = FIRST_RETRY;
+                    }
+                }
+                // Its address names it for good, so it does not come back.
+                Err(TerminalCallError::Gone) if is_lent(it) => self.lost(it).await,
+                Err(_) => {}
             }
             // The terminal, its core or the Host daemon is away.
             sleep(delay).await;
             delay = (delay * 2).min(LAST_RETRY);
+        }
+    }
+
+    /// Records what is in the directory of a Lent terminal, so that the Review shows the changes since.
+    /// The launcher does this for a Bot terminal.
+    async fn record_start(&self, it: &RunningAttempt) {
+        if !is_lent(it) {
+            return;
+        }
+        let (attempts, task, attempt) =
+            (self.attempts.clone(), it.task.clone(), it.attempt.clone());
+        let missing =
+            tokio::task::spawn_blocking(move || attempts.missing_lent_baseline(&task, &attempt));
+        let Ok(Ok(Some((directory, attempt)))) = missing.await else {
+            return;
+        };
+        let name = format!("attempts/{}/start", attempt.as_str());
+        let baseline = snapshot(&self.state_dir, &directory, &name, SNAPSHOT_TIMEOUT).await;
+        let attempts = self.attempts.clone();
+        let stored =
+            tokio::task::spawn_blocking(move || attempts.store_lent_baseline(&attempt, baseline));
+        if let Ok(Err(error)) = stored.await {
+            tracing::warn!(%error, "The start of a lent Attempt was not recorded");
+        }
+    }
+
+    /// Ends an Attempt whose Lent terminal ended.
+    async fn lost(&self, it: &RunningAttempt) {
+        let (attempts, task, attempt) =
+            (self.attempts.clone(), it.task.clone(), it.attempt.clone());
+        let event = EventId::new(format!("gone:{}", attempt.as_str()));
+        let lost = AttemptInput::System(SystemEvent::TerminalLost { attempt });
+        match tokio::task::spawn_blocking(move || attempts.apply(&task, event, lost)).await {
+            Ok(Ok(_) | Err(AttemptsError::Refused(_))) => {}
+            Ok(Err(error)) => tracing::error!(%error, "A lost terminal could not be noted"),
+            Err(error) => tracing::error!(%error, "A lost terminal could not be noted"),
+        }
+    }
+
+    /// Stores whether a lent agent can take its Task now. What waits for that is tried again then.
+    async fn note_agent(&self, it: &RunningAttempt, agent: AgentIs) -> bool {
+        let (attempts, task) = (self.attempts.clone(), it.task.clone());
+        match tokio::task::spawn_blocking(move || attempts.note_agent(&task, agent)).await {
+            Ok(Ok(())) => true,
+            Ok(Err(error)) => {
+                tracing::error!(%error, "What a lent agent does could not be noted");
+                false
+            }
+            Err(error) => {
+                tracing::error!(%error, "What a lent agent does could not be noted");
+                false
+            }
         }
     }
 
@@ -134,6 +198,8 @@ impl TerminalWatcher {
         let mut seen: Option<ChatStatus> = None;
         let mut quiet_at: Option<Instant> = None;
         let mut still_at: Option<Instant> = None;
+        let mut noted: Option<AgentIs> = None;
+        let mut clock_runs = false;
         let mut clock = interval(look_every);
         clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
@@ -142,6 +208,10 @@ impl TerminalWatcher {
                 status = statuses.recv() => {
                     let Some(status) = status else { return seen.is_some() };
                     sight.see(&status);
+                    let agent = agent_is(&status);
+                    if is_lent(it) && noted != Some(agent) && self.note_agent(it, agent).await {
+                        noted = Some(agent);
+                    }
                     // One that never took up its first message has nothing to do either.
                     let idle = matches!(status.phase, Some(Phase::Idle(_) | Phase::NotStarted(_)));
                     quiet_at = idle.then(|| Instant::now() + quiet_after);
@@ -155,23 +225,29 @@ impl TerminalWatcher {
                     if began {
                         self.note(it, went_on).await;
                     }
+                    clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
                 () = until(sight.due()) => {
                     self.requests.settle(it, &mut sight).await;
                 }
                 () = until(quiet_at) => {
                     let resets_at = seen.as_ref().and_then(own_limit_resets_at);
+                    let can_type = !is_lent(it)
+                        || seen.as_ref().is_some_and(|seen| agent_is(seen) == AgentIs::Waits);
                     let again = self
-                        .note(it, move |attempts, it| went_quiet(attempts, it, resets_at))
+                        .note(it, move |attempts, it| {
+                            went_quiet(attempts, it, resets_at, can_type)
+                        })
                         .await;
                     quiet_at = again.then(|| Instant::now() + quiet_after);
+                    clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
                 () = until(still_at) => {
                     let again = self.note(it, stood_still).await;
                     still_at = again.then(|| Instant::now() + still_after);
                 }
                 // The first status tells whether the agent went on by itself meanwhile.
-                _ = clock.tick(), if seen.is_some() => {
+                _ = clock.tick(), if clock_runs => {
                     let for_a_person = seen
                         .as_ref()
                         .is_some_and(|seen| matches!(seen.phase, Some(Phase::Asking(_) | Phase::Panel(_))));
@@ -183,9 +259,16 @@ impl TerminalWatcher {
                     if told {
                         quiet_at = Some(Instant::now() + quiet_after);
                     }
+                    clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
             }
         }
+    }
+
+    /// Whether time alone can change something. A lent agent may rest for days, so nothing runs for it
+    /// then.
+    async fn needs_clock(&self, it: &RunningAttempt, seen: Option<&ChatStatus>) -> bool {
+        !is_lent(it) || seen.is_some_and(works) || self.note(it, waits_for_limit).await
     }
 
     /// Runs `what`, which says whether to come back. An error comes back too, unless the Attempt went
@@ -217,6 +300,10 @@ async fn until(at: Option<Instant>) {
         Some(at) => sleep_until(at).await,
         None => std::future::pending().await,
     }
+}
+
+fn is_lent(it: &RunningAttempt) -> bool {
+    matches!(it.terminal, WorksIn::Lent(_))
 }
 
 const fn works(status: &ChatStatus) -> bool {
@@ -269,14 +356,16 @@ fn went_quiet(
     attempts: &Attempts,
     it: &RunningAttempt,
     resets_at: Option<i64>,
+    can_type: bool,
 ) -> Result<bool, AttemptsError> {
     let (work, waits) = attempts.snapshot(|conn| {
         let (work, _) = attempts.read_in(conn, &it.task)?;
         Ok((work, Attempts::has_words_for(conn, &it.task, &it.attempt)?))
     })?;
-    // The agent has nothing to do because Sigo has not typed it yet.
+    // The agent has nothing to do because Sigo has not typed it yet. Unsent words of the owner can
+    // stay for hours. When they go the status changes, so no timer runs until then.
     if waits {
-        return Ok(true);
+        return Ok(can_type);
     }
     let (attempt, name) = (it.attempt.clone(), it.attempt.as_str());
     let now_ms = attempts.now_ms();
@@ -303,13 +392,16 @@ fn went_quiet(
     Ok(!asked)
 }
 
+fn waits_for_limit(attempts: &Attempts, it: &RunningAttempt) -> Result<bool, AttemptsError> {
+    let (work, _) = attempts.read(&it.task)?;
+    Ok(work
+        .attempt(&it.attempt)
+        .is_some_and(|it| matches!(it.status, AttemptStatus::WaitingForLimit { .. })))
+}
+
 /// The agent works again. When it waited for its limit, a person had it go on.
 fn went_on(attempts: &Attempts, it: &RunningAttempt) -> Result<bool, AttemptsError> {
-    let (work, _) = attempts.read(&it.task)?;
-    let waited = work
-        .attempt(&it.attempt)
-        .is_some_and(|it| matches!(it.status, AttemptStatus::WaitingForLimit { .. }));
-    if waited {
+    if waits_for_limit(attempts, it)? {
         let id = format!("went-on:{}:{}", it.attempt.as_str(), attempts.now_ms());
         let attempt = it.attempt.clone();
         system(attempts, it, id, SystemEvent::WentOn { attempt })?;

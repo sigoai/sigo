@@ -80,6 +80,7 @@ vi.mock("./computer-unreachable.tsx", () => ({
   ComputerUnreachable: "ComputerUnreachable",
 }));
 
+vi.mock("./entry-menu.tsx", () => ({ EntryMenu: () => null }));
 vi.mock("./quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
 }));
@@ -88,6 +89,7 @@ vi.mock("../ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { useCopy } = await import("../ui/infra/use-copy/useCopy.ts");
   return {
+    useSheetWith: () => ({ controller: {}, subject: null, present: vi.fn() }),
     Button: "Button",
     Callout: "Callout",
     EmptyState: "EmptyState",
