@@ -5,10 +5,6 @@
 ticket = "SIGO-1246"
 "src/session.rs" = 1
 
-[unbounded.sigo-environment-client]
-ticket = "SIGO-1248"
-"src/carrier.rs" = 1
-
 [unbounded.sigo-native]
 ticket = "SIGO-1257"
 "src/appkit/pane/submitter.rs" = 1
@@ -16,7 +12,3 @@ ticket = "SIGO-1257"
 "src/daemon_supervisor.rs" = 1
 "src/live_preview/controller.rs" = 1
 "src/presence.rs" = 1
-
-[unbounded.sigo-terminal-client]
-ticket = "SIGO-1248"
-"src/session.rs" = 2
