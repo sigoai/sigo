@@ -183,10 +183,10 @@ impl ConnectorsPort for ConnectorsAdapter {
         self.state.bot_tools(bot_id)
     }
 
-    fn execute_tool<'a>(
-        &'a self,
+    fn execute_tool(
+        &self,
         request: ExecuteConnectorToolRequest,
-    ) -> BoxFuture<'a, Result<ExecuteConnectorToolResponse, Trailer>> {
+    ) -> BoxFuture<'_, Result<ExecuteConnectorToolResponse, Trailer>> {
         Box::pin(async move { self.state.execute_tool(request).await })
     }
 }

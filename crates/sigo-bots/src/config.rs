@@ -72,10 +72,10 @@ pub trait SkillsPort: Send + Sync + 'static {
 /// Narrow port for Connector tool discovery and execution on the Bot brain path.
 pub trait ConnectorsPort: Send + Sync + 'static {
     fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError>;
-    fn execute_tool<'a>(
-        &'a self,
+    fn execute_tool(
+        &self,
         request: ExecuteConnectorToolRequest,
-    ) -> BoxFuture<'a, Result<ExecuteConnectorToolResponse, Trailer>>;
+    ) -> BoxFuture<'_, Result<ExecuteConnectorToolResponse, Trailer>>;
 }
 
 /// Callback invoked by Routine proposal tools to open a Settings Decision card.
