@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { cn, Skeleton, useCopied } from "../../../ui/index.ts";
 import { copyText } from "../../../ui/lib/clipboard.ts";
+import { openBeside } from "../../account/page-location.ts";
 import {
   SMALL_BUTTON,
   SMALL_BUTTON_TONE,
@@ -62,7 +63,7 @@ export function DeviceCodeStep({
       return done;
     });
   const open = (code: DeviceCode) => {
-    window.open(code.verificationUrl, "_blank", "noopener,noreferrer");
+    openBeside(code.verificationUrl);
     setOpened(code.userCode);
   };
 
@@ -91,7 +92,7 @@ export function DeviceCodeStep({
     case "choosing": {
       const account = phase.connection.externalAccountLabel;
       const choose = () => {
-        window.open(accessUrl, "_blank", "noopener,noreferrer");
+        if (accessUrl) openBeside(accessUrl);
         setChoosing(true);
       };
       return (

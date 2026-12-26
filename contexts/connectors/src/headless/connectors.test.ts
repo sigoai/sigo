@@ -2,13 +2,7 @@ import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol"
 import { expect, test } from "vitest";
 
 import type { ConnectionGrant, ConnectionView, ListConnectorsResponse } from "../contract.ts";
-import {
-  CONNECTOR_CATALOG,
-  connectorErrorText,
-  formatConnectionStatus,
-  grantLevelsOf,
-  projectBotConnectors,
-} from "./index.ts";
+import { CONNECTOR_CATALOG, connectorErrorText, grantLevelsOf, listBotServices } from "./index.ts";
 
 const BOT = "bot_1";
 
@@ -44,12 +38,7 @@ const listed = (patch: Partial<ListConnectorsResponse>): ListConnectorsResponse 
 });
 
 const summary = (data: ListConnectorsResponse, only?: readonly string[]) =>
-  projectBotConnectors(data, BOT, only).services.map((row) => [
-    row.name,
-    row.connection?.id,
-    row.grant?.level,
-    row.connectedForBot,
-  ]);
+  listBotServices(data, BOT, only).map(({ name, row }) => [name, row?.connection.id, row?.level]);
 
 test("lists every connection, and the services that have none", () => {
   expect(
@@ -60,9 +49,9 @@ test("lists every connection, and the services that have none", () => {
       }),
     ),
   ).toEqual([
-    ["GitHub", "conn_a", "read", true],
-    ["GitHub", "conn_b", undefined, false],
-    ["Linear", undefined, undefined, false],
+    ["GitHub", "conn_a", "read"],
+    ["GitHub", "conn_b", "off"],
+    ["Linear", undefined, undefined],
   ]);
 });
 
@@ -71,31 +60,23 @@ test("a sign-in to a service that the catalog does not list yet is still shown",
     connections: [connection("conn_s", "sentry", { status: "reauth_required" })],
     grants: [grant("conn_s", "read")],
   });
-  const [row] = projectBotConnectors(data, BOT, ["sentry"]).services;
-  expect(row).toMatchObject({ name: "sentry (@alice)", connection: { id: "conn_s" } });
-  expect(row?.entry).toBeUndefined();
+  const [service] = listBotServices(data, BOT, ["sentry"]);
+  expect(service).toMatchObject({ name: "sentry (@alice)", row: { connection: { id: "conn_s" } } });
+  expect(service?.entry).toBeUndefined();
 });
 
-test("a server that the owner added is listed on its own", () => {
+test("a server that the owner added is no service", () => {
   const added = connection("conn_m", "mcp", {
     kind: "owner_added",
     serverUrl: "https://docs.example/mcp",
   });
-  const { services, ownerAdded } = projectBotConnectors(listed({ connections: [added] }), BOT);
-  expect(services.map((row) => row.connection)).toEqual([undefined, undefined]);
-  expect(ownerAdded).toEqual([{ connection: added, grant: undefined, driftedCount: 0 }]);
+  const services = listBotServices(listed({ connections: [added] }), BOT);
+  expect(services.map(({ row }) => row)).toEqual([undefined, undefined]);
 });
 
 test("a server that the owner added is on or off", () => {
   expect(grantLevelsOf("owner_added")).toEqual(["off", "write"]);
   expect(grantLevelsOf("catalog")).toEqual(["off", "read", "write"]);
-});
-
-test("names the state of a connection", () => {
-  expect(formatConnectionStatus("active")).toBe("Connected");
-  expect(formatConnectionStatus("unreviewed")).toBe("Not reviewed");
-  expect(formatConnectionStatus("changed")).toBe("Changed");
-  expect(formatConnectionStatus("reauth_required")).toBe("Sign-in expired");
 });
 
 test("shows the daemon's own words only when they name the next step", () => {

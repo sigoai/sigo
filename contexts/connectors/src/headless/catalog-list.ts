@@ -76,6 +76,42 @@ export function listCatalog(
   return { unused, services, kinds: kinds.length > 1 ? kinds : [] };
 }
 
+/** A service with one connection of the computer, or with none. */
+export interface BotServiceRow {
+  readonly connectorId: string;
+  readonly name: string;
+  /** Absent for a sign-in to a service that this version of Sigo does not list. */
+  readonly entry: ConnectorCatalogEntry | undefined;
+  readonly row: BotConnectionRow | undefined;
+}
+
+/** Every service with its connections and what this Bot may do. `onlyIds` keeps those services. */
+export function listBotServices(
+  data: ListConnectorsResponse,
+  botId: string,
+  onlyIds?: readonly string[],
+): readonly BotServiceRow[] {
+  const signIns = listBotConnections(data, botId).filter(
+    ({ connection }) => connection.kind === "catalog",
+  );
+  const services = data.catalog.flatMap((entry): BotServiceRow[] => {
+    const rows = signIns.filter((row) => row.entry === entry);
+    const shown = rows.length > 0 ? rows : [undefined];
+    return shown.map((row) => ({ connectorId: entry.id, name: entry.name, entry, row }));
+  });
+  const unlisted = signIns
+    .filter((row) => row.entry === undefined)
+    .map((row): BotServiceRow => ({
+      connectorId: row.connection.connectorId,
+      name: row.name,
+      entry: undefined,
+      row,
+    }));
+  return [...services, ...unlisted].filter(
+    ({ connectorId }) => onlyIds === undefined || onlyIds.includes(connectorId),
+  );
+}
+
 /** Shortens the list to one kind and to the services whose name has the typed text. */
 export function filterCatalog(
   list: CatalogList,

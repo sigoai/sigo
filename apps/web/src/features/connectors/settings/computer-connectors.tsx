@@ -10,14 +10,13 @@ import { useRef, useState } from "react";
 import { useBotConnectors } from "../connectors-api.ts";
 import { ConnectorDialog } from "../dialog/connector-dialog.tsx";
 import { useConnectorDialog } from "../dialog/use-connector-dialog.ts";
+import { useFreshRow } from "../use-fresh-row.ts";
 import { ComputerGroup, type ComputerReading } from "./computer-group.tsx";
 import type { ConnectorBot } from "./connectors-page-view.tsx";
 import { DisconnectDialog } from "./disconnect-dialog.tsx";
 
 /** A sign-in that the owner still has to end at the service. */
 export type Leftover = ReturnType<typeof disconnectLeftover> & { readonly service: string };
-
-const FRESH_MS = 2_000;
 
 /** The connections of one computer with everything that can be done to them. */
 export function ComputerConnectors({
@@ -49,7 +48,7 @@ export function ComputerConnectors({
   );
   const [asking, setAsking] = useState<ConnectionRow>();
   const [trouble, setTrouble] = useState<{ connectionId: string; text: string }>();
-  const [fresh, setFresh] = useState<string>();
+  const [fresh, light] = useFreshRow();
   const group = useRef<HTMLDivElement>(null);
   const { data } = api;
   const dialog = useConnectorDialog({
@@ -57,8 +56,7 @@ export function ComputerConnectors({
     bot: undefined,
     computerName: name,
     onMade: ({ connection }) => {
-      setFresh(connection.id);
-      setTimeout(() => setFresh((now) => (now === connection.id ? undefined : now)), FRESH_MS);
+      light(connection.id);
       const entry = data?.catalog.find(({ id }) => id === connection.connectorId);
       onSaid(`${entry?.name ?? connection.displayName} is connected.`);
     },
