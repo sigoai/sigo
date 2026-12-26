@@ -26,7 +26,7 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / setting
+- `kind`: question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
 - `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `focused`: true / false

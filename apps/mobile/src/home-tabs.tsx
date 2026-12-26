@@ -204,7 +204,10 @@ export function HomeTabs({
       !mutedBotKeys.has(`${item.environmentId}:${item.botId}`),
   ).length;
   const attention =
-    accountInboxView(inboxes, { kind: "all" }).attention + botAttention + workspaceItems.length;
+    accountInboxView(inboxes, { kind: "all" }).attention +
+    botAttention +
+    accountBots.localTasks.length +
+    workspaceItems.length;
   /** Settings sheet is open (presented over the mounted tabs). */
   const [settings, setSettings] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
@@ -304,6 +307,7 @@ export function HomeTabs({
       showInSpaces={showInSpaces}
       onSettings={() => setSettings(true)}
       botTasks={accountBots.inboxTasks}
+      localTasks={accountBots.localTasks}
       mutedBotKeys={mutedBotKeys}
       onOpenBot={openBot}
       onViewBotCard={setInspectingCard}
@@ -385,7 +389,8 @@ export function HomeTabs({
       <HomeOverlays
         service={service}
         accountBots={accountBots}
-        attention={attention}
+        // One by one has no Local Tasks: their cards are first on Home.
+        attention={attention - accountBots.localTasks.length}
         now={now}
         openTerminal={openTerminal}
         answerBotTaskCard={answerBotTaskCard}

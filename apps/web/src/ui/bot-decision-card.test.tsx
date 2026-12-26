@@ -442,7 +442,7 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
     );
 
     expect(
-      screen.getByRole("region", { name: "Error Codex stopped before answering" }),
+      screen.getByRole("region", { name: "Failed Codex stopped before answering" }),
     ).toBeTruthy();
     expect(screen.getByText("Last output from codex")).toBeTruthy();
     expect(screen.getByText(/error: stream disconnected/)).toBeTruthy();

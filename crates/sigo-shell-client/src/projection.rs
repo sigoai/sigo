@@ -8,10 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use sigo_environment_client::{
-    BotInboxChangeInfo, BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind,
+    BotInboxChangeInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo, DirectoryFreshnessKind,
     EnvironmentDirectoryInfo, EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind,
-    InboxSnapshotInfo, InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
-    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
+    InboxSnapshotInfo, InboxStreamEvent, LocalTaskInboxEntryInfo, OperationApprovalStateKind,
+    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
+    ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
@@ -30,10 +31,10 @@ use crate::inbox::{
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
-    ComputerGroupSlice, Density, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
-    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
-    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    ComputerGroupSlice, Density, LocalTaskTarget, PaletteBotItem, PaletteComputerItem,
+    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
+    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     TerminalTarget, ThemePreference, WindowChromeSlice,
 };
@@ -252,6 +253,8 @@ struct ComputerRecord {
     inbox_entries: BTreeMap<(String, String), InboxEntryDetail>,
     bots: Vec<BotSummaryInfo>,
     bot_inbox: Vec<BotInboxEntryInfo>,
+    /// Local Tasks that wait for their owner.
+    local_tasks: Vec<LocalTaskInboxEntryInfo>,
     /// Features that fail while the Computer is online.
     problems: BTreeMap<Feature, FeatureProblem>,
 }
@@ -269,6 +272,7 @@ impl ComputerRecord {
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
             bot_inbox: Vec::new(),
+            local_tasks: Vec::new(),
             problems: BTreeMap::new(),
         }
     }
@@ -719,12 +723,13 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Replaces the read-only Bot Inbox entries for a Computer (sourced from `GetBotInbox`).
-    pub fn set_computer_bot_inbox(&self, environment_id: &str, entries: Vec<BotInboxEntryInfo>) {
+    /// Replaces the Bot Inbox of a Computer (sourced from `GetBotInbox`).
+    pub fn set_computer_bot_inbox(&self, environment_id: &str, inbox: BotInboxInfo) {
         {
             let mut state = self.lock_state();
             let record = ensure_computer_record(&mut state, environment_id, environment_id);
-            record.bot_inbox = entries;
+            record.bot_inbox = inbox.entries;
+            record.local_tasks = inbox.local_tasks;
         }
         self.recompute_all();
     }
@@ -734,6 +739,9 @@ impl WorkbenchProjection {
         {
             let mut state = self.lock_state();
             let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            if let Some(local_tasks) = change.local_tasks {
+                record.local_tasks = local_tasks;
+            }
             if change.reset {
                 record.bot_inbox = change.entries;
             } else {
@@ -1462,6 +1470,12 @@ impl WorkbenchProjection {
                     } else {
                         &[]
                     },
+                    local_tasks: if state.signed_in {
+                        &record.local_tasks
+                    } else {
+                        &[]
+                    },
+                    bots: &record.bots,
                     space_names_by_terminal: space_names,
                 })
             })
@@ -2226,6 +2240,17 @@ pub fn bot_route(bot_id: &str, environment_id: &str) -> String {
     format!("/?{query}")
 }
 
+/// The card of a Local Task, which the page draws over the window.
+#[must_use]
+pub fn local_task_route(target: &LocalTaskTarget) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("bot", &target.bot_id)
+        .append_pair("env", &target.environment_id)
+        .append_pair("task", &target.task_id)
+        .finish();
+    format!("/?{query}")
+}
+
 /// The problem of a feature of this computer, the only one whose problems the sidebar shows.
 fn own_problem(state: &ProjectionState, feature: Feature) -> Option<FeatureProblem> {
     let own = state
@@ -2410,19 +2435,22 @@ mod bots_projection_tests {
         proj.set_computer_bots("env-local", vec![iris, paused, quota]);
         proj.set_computer_bot_inbox(
             "env-local",
-            vec![BotInboxEntryInfo {
-                kind: "bot_task".into(),
-                environment_id: "env-local".into(),
-                bot_id: "bot-1".into(),
-                bot_name: "Iris".into(),
-                task_id: "task-43".into(),
-                task_number: 43,
-                title: "Guardrail awaiting approval".into(),
-                status: "waiting_for_you".into(),
-                inbox_group: "needs_you".into(),
-                unread: true,
+            BotInboxInfo {
+                entries: vec![BotInboxEntryInfo {
+                    kind: "bot_task".into(),
+                    environment_id: "env-local".into(),
+                    bot_id: "bot-1".into(),
+                    bot_name: "Iris".into(),
+                    task_id: "task-43".into(),
+                    task_number: 43,
+                    title: "Guardrail awaiting approval".into(),
+                    status: "waiting_for_you".into(),
+                    inbox_group: "needs_you".into(),
+                    unread: true,
+                    ..Default::default()
+                }],
                 ..Default::default()
-            }],
+            },
         );
         proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
             workspace_id: "ws-1".into(),

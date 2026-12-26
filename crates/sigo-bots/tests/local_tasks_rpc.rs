@@ -12,8 +12,9 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, BotAvatar, BotsServiceClient, CancelLocalTaskRequest, CreateBotRequest,
     DeleteBotRequest, DeliveryReviewState as Review, DiscardKeptWorktreeRequest,
-    EditLocalTaskRequest, ListLocalTasksRequest, LocalTask, LocalTaskState as State,
-    RequestDeliveryChangesRequest, TaskAttemptState, open_task_decision::Decision,
+    EditLocalTaskRequest, ListLocalTasksRequest, LocalTask, LocalTaskInboxEntry,
+    LocalTaskState as State, LocalTaskWait, RequestDeliveryChangesRequest, StreamBotsRequest,
+    TaskAttemptState, open_task_decision::Decision,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
@@ -368,4 +369,47 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
         .apply(&lent, EventId::new("lend"), lend)
         .unwrap();
     assert_eq!(code(discard(&lent, "b1").await), "invalid_request");
+}
+
+#[tokio::test]
+async fn the_inbox_follows_what_waits_for_the_owner() {
+    let bench = Bench::new().await;
+    let mut stream = bench
+        .client
+        .stream_bots(
+            &StreamBotsRequest {
+                include_inbox: true,
+                ..StreamBotsRequest::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let mut next = async || {
+        loop {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(5), stream.recv())
+                .await
+                .expect("the Inbox changed")
+                .unwrap()
+                .unwrap();
+            if let Some(inbox) = frame.inbox.and_then(|inbox| inbox.local_tasks) {
+                return inbox.entries;
+            }
+        }
+    };
+    let known = next().await;
+    assert_eq!(
+        known,
+        [LocalTaskInboxEntry {
+            task_id: task().to_string(),
+            bot_id: bench.bot.to_string(),
+            title: "Fix the login page".to_owned(),
+            waits_for: LocalTaskWait::Review.into(),
+            since: known[0].since,
+        }]
+    );
+    assert!(known[0].since > 0);
+
+    bench.accept(1, "click").await.unwrap();
+    assert_eq!(next().await, []);
 }

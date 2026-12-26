@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{
-    BotTaskTarget, InboxTarget, TerminalTarget, WorkbenchProjection, bot_route, shown_agent_state,
+    BotTaskTarget, InboxTarget, LocalTaskTarget, TerminalTarget, WorkbenchProjection, bot_route,
+    local_task_route, shown_agent_state,
 };
 use tokio::sync::watch;
 
@@ -207,7 +208,8 @@ impl InboxController {
         self.inner.projection.workbench().sidebar_inbox()
     }
 
-    /// Opens what an Inbox item is about: a terminal's pane (or Terminal Peek), or the Bot's page.
+    /// Opens what an Inbox item is about: a terminal's pane (or Terminal Peek), the Bot's page, or
+    /// the card of a Local Task over the window.
     pub async fn open_target_async(
         &self,
         target: &InboxTarget,
@@ -221,11 +223,11 @@ impl InboxController {
                 Ok(result)
             }
             InboxTarget::BotTask(task) => Ok(self.open_bot_task_async(task).await),
+            InboxTarget::LocalTask(task) => Ok(self.open_local_task_async(task).await),
         }
     }
 
-    /// Shows the Bot in the main area.
-    pub(crate) async fn open_bot_async(&self, environment_id: &str, bot_id: &str) {
+    async fn close_peek_async(&self) {
         if self.inner.layout.snapshot().peek.open {
             let _ = self
                 .inner
@@ -233,6 +235,26 @@ impl InboxController {
                 .dispatch_intent_async(LayoutShellIntent::ClosePeek)
                 .await;
         }
+    }
+
+    /// Shows the card of a Local Task over what is on the screen.
+    async fn open_local_task_async(&self, target: &LocalTaskTarget) -> InboxJumpResultVm {
+        self.close_peek_async().await;
+        let projection = self.inner.projection.workbench();
+        let _ = self.inner.web_surface.open_tab(
+            Some(format!("task:{}", target.task_id)),
+            &local_task_route(target),
+            projection.bot_name(&target.environment_id, &target.bot_id),
+        );
+        InboxJumpResultVm {
+            target: Some(InboxTarget::LocalTask(target.clone()).into()),
+            ..InboxJumpResultVm::default()
+        }
+    }
+
+    /// Shows the Bot in the main area.
+    pub(crate) async fn open_bot_async(&self, environment_id: &str, bot_id: &str) {
+        self.close_peek_async().await;
         let projection = self.inner.projection.workbench();
         let _ = self.inner.web_surface.open_tab(
             Some(format!("bot:{bot_id}")),
@@ -561,6 +583,7 @@ mod tests {
         parent: Option<&str>,
     ) -> InboxEntryDetail {
         InboxEntryDetail {
+            loan: None,
             environment_id: String::from("env-1"),
             core_id: String::from("core-1"),
             terminal_id: id.to_owned(),
@@ -758,14 +781,17 @@ mod tests {
         });
         state.set_computer_bot_inbox(
             "env",
-            vec![sigo_environment_client::BotInboxEntryInfo {
-                bot_id: String::from("iris"),
-                task_id: String::from("task"),
-                status: String::from("done"),
-                inbox_group: String::from("done"),
-                unread: true,
+            sigo_environment_client::BotInboxInfo {
+                entries: vec![sigo_environment_client::BotInboxEntryInfo {
+                    bot_id: String::from("iris"),
+                    task_id: String::from("task"),
+                    status: String::from("done"),
+                    inbox_group: String::from("done"),
+                    unread: true,
+                    ..Default::default()
+                }],
                 ..Default::default()
-            }],
+            },
         );
         let target = BotTaskTarget {
             environment_id: String::from("env"),
@@ -790,6 +816,22 @@ mod tests {
         let web = inbox.inner.web_surface.snapshot();
         assert_eq!(web.presentation, WebSurfacePresentation::Page);
         assert_eq!(web.active_route, "/?bot=iris&env=env");
+    }
+
+    #[test]
+    fn a_local_task_opens_as_a_card_over_the_window() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let (inbox, _) = offline_inbox(&runtime);
+        let item = InboxTarget::LocalTask(LocalTaskTarget {
+            environment_id: String::from("env"),
+            bot_id: String::from("iris"),
+            task_id: String::from("t1"),
+        });
+        let opened = runtime.handle().block_on(inbox.open_target_async(&item));
+        assert_eq!(opened.expect("opened").target, Some(item.into()));
+        let web = inbox.inner.web_surface.snapshot();
+        assert_eq!(web.active_route, "/?bot=iris&env=env&task=t1");
+        assert!(web.dialog);
     }
 
     #[test]

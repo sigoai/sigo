@@ -1,0 +1,197 @@
+import {
+  DIFF_ABOUT,
+  fileCountLabel,
+  fileName,
+  folderName,
+  noLinesText,
+  type ReviewDiffView,
+  type ReviewFileView,
+} from "@sigo/bots/contract";
+import { buildDiffLineRows } from "@sigo/code-view";
+import { useState, type ReactNode } from "react";
+
+import { CodeRows, codeRowsHeight } from "./code/code-line-viewer.tsx";
+import { ChangeCounts, useDiffRows } from "./code/file-diff-view.tsx";
+import {
+  CardBones,
+  CardClose,
+  CardMissing,
+  CardProblem,
+  CardSmallButton,
+  DecisionCardSurface,
+} from "./decision-card-parts.tsx";
+
+// Exact pixels, because the place of the lines under them is computed; a rem of the Web app is not 16px.
+const HEAD = 64;
+const NOTE = 40;
+const CUT = 34;
+
+type WaitingFile = Extract<ReviewFileView, { readonly reading: boolean }>;
+
+function canShow(file: ReviewFileView): file is WaitingFile {
+  return "reading" in file;
+}
+
+/** Where each file starts in the list; its lines are drawn only near the view, so it must be known before. */
+function fileTops(files: readonly ReviewFileView[]) {
+  let top = 0;
+  return files.map((file) => {
+    const start = top;
+    top +=
+      HEAD +
+      (file.kind === "lines"
+        ? codeRowsHeight(buildDiffLineRows({ hunks: file.hunks })) + (file.cutLines > 0 ? CUT : 0)
+        : NOTE);
+    return { file, top: start };
+  });
+}
+
+/** Everything that a revision changed, as one diff that Sigo took itself. The host puts it over the page. */
+export function ReviewChanges({
+  revision,
+  diff,
+  onClose,
+  onRetry,
+  onShowFile,
+}: {
+  readonly revision: number;
+  readonly diff: ReviewDiffView;
+  readonly onClose: () => void;
+  readonly onRetry: () => void;
+  /** Reads the lines of a file that waits for it. */
+  readonly onShowFile: (path: string) => void;
+}) {
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const name = `Changes in r${revision}`;
+  return (
+    <DecisionCardSurface
+      aria-label={name}
+      data-slot="review-changes"
+      tabIndex={-1}
+      className="max-h-full min-h-0"
+    >
+      <header
+        data-slot="review-changes-header"
+        className="flex flex-none items-center gap-3 text-body-lg leading-5.25"
+      >
+        <h3 className="m-0 text-title leading-6.5 font-semibold">{name}</h3>
+        {diff.state === "ready" && (
+          <span className="tabular-nums">
+            {fileCountLabel(diff.fileCount)}{" "}
+            <span className="text-fg-diff-added">+{diff.added}</span>{" "}
+            <span className="text-fg-diff-removed">
+              {"\u2212"}
+              {diff.removed}
+            </span>
+          </span>
+        )}
+        <span className="flex-1" />
+        <CardClose onClose={onClose} />
+      </header>
+      <p className="m-0 mt-1 mb-0.5 flex-none text-fg-muted">{DIFF_ABOUT}</p>
+      {diff.state === "ready" && diff.missing && <CardMissing lines={diff.missing} />}
+      {diff.state === "loading" && (
+        <div className="pt-1.5 pb-1">
+          <CardBones
+            label="Loading the changes"
+            bones={[
+              "mt-2.5 h-3.5 w-[34%]",
+              "mt-2.5 h-3 w-[72%]",
+              "mt-2.5 h-3 w-[58%]",
+              "mt-2.5 h-3 w-[64%]",
+              "mt-6.5 h-3.5 w-[30%]",
+              "mt-2.5 h-3 w-[80%]",
+              "mt-2.5 h-3 w-[46%]",
+            ]}
+          />
+        </div>
+      )}
+      {diff.state === "failed" && (
+        <>
+          <CardProblem>The changes could not be read. {diff.reason}</CardProblem>
+          <CardSmallButton className="mt-3" onClick={onRetry}>
+            Try again
+          </CardSmallButton>
+        </>
+      )}
+      {diff.state === "ready" && (
+        <div
+          ref={setScroller}
+          role="region"
+          aria-label="What changed"
+          // A focusable region scrolls with the keyboard.
+          tabIndex={0}
+          className="-mx-5.5 min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
+        >
+          {fileTops(diff.files).map(({ file, top }) => (
+            <section key={file.path} aria-label={file.path} className="w-max min-w-full">
+              <FileHead file={file} />
+              {file.kind === "lines" ? (
+                <FileLines file={file} top={top + HEAD} scroller={scroller} />
+              ) : (
+                <FileNote>
+                  {noLinesText(file)}
+                  {canShow(file) && (
+                    <CardSmallButton disabled={file.reading} onClick={() => onShowFile(file.path)}>
+                      {file.reading
+                        ? "Reading\u2026"
+                        : file.kind === "failed"
+                          ? "Try again"
+                          : "Show it"}
+                    </CardSmallButton>
+                  )}
+                </FileNote>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
+    </DecisionCardSurface>
+  );
+}
+
+function FileHead({ file }: { readonly file: ReviewFileView }) {
+  const counted = file.kind === "lines" || canShow(file);
+  return (
+    <div className="pt-[12px]">
+      <div className="h-[52px] border-t border-line-hair">
+        <div className="sticky left-0 flex h-full w-fit items-center gap-2.5 px-5">
+          <h4 className="m-0 text-body-lg font-semibold">{fileName(file.path)}</h4>
+          {counted && <ChangeCounts added={file.added} removed={file.removed} />}
+          <span className="text-label text-fg-subtle">{folderName(file.path)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FileNote({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="sticky left-0 flex h-[40px] w-fit items-start gap-3 px-5 leading-7 text-fg-muted">
+      {children}
+    </div>
+  );
+}
+
+function FileLines({
+  file,
+  top,
+  scroller,
+}: {
+  readonly file: Extract<ReviewFileView, { kind: "lines" }>;
+  readonly top: number;
+  readonly scroller: HTMLElement | null;
+}) {
+  // A revision may hold secrets, so its text is not kept in the cache of the highlighter.
+  const rows = useDiffRows(file.path, file.hunks, true);
+  return (
+    <>
+      <CodeRows rows={rows} scroller={scroller} top={top} />
+      {file.cutLines > 0 && (
+        <p className="sticky left-0 m-0 h-[34px] w-fit pl-17.5 text-label leading-[34px] text-fg-subtle">
+          {file.cutLines} more changed {file.cutLines === 1 ? "line" : "lines"}
+        </p>
+      )}
+    </>
+  );
+}

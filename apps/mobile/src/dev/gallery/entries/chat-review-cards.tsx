@@ -1,0 +1,317 @@
+// The cards of decision 0208: a Review, its diff, the changes left after Accept, and a failed Question (boards
+// ReviewCard and BotDecisionCard `cause`).
+import type {
+  FailedQuestionView,
+  FailureCauseView,
+  ReviewDiffView,
+  ReviewStateView,
+  ReviewView,
+} from "@sigo/bots/contract";
+import { View } from "react-native";
+
+import {
+  FailedQuestionCard,
+  LeftoverChangesCard,
+  ReviewCard,
+  ReviewCardLoading,
+  ReviewChanges,
+  type DecisionCardPlace,
+} from "../../../ui/index.ts";
+import { noop } from "../fixtures.ts";
+import type { GalleryEntry } from "../gallery-types.ts";
+
+const CHAT: DecisionCardPlace = { kind: "chat", onOpenTerminal: noop };
+const HOME: DecisionCardPlace = {
+  kind: "home",
+  bot: { name: "Iris", avatar: { seed: 1, tone: 1 } },
+  computer: { kind: "cloud" },
+  onOpenChat: noop,
+  onLater: noop,
+};
+const NO_REPLY = "The Cloud computer did not reply.";
+const OFFLINE = {
+  state: "offline",
+  computer: { kind: "cloud" },
+  readAgo: "4 minutes",
+} as const;
+
+const MET: ReviewView["checklist"] = [
+  {
+    id: "safari",
+    text: "The pay window opens within 300 ms in Safari 17",
+    verdict: "met",
+    basis: "pnpm test pay-safari: 14 passed",
+  },
+  {
+    id: "others",
+    text: "Chrome and Firefox behave as before",
+    verdict: "met",
+    basis: "pnpm test:e2e checkout: 38 passed",
+  },
+];
+const UNVERIFIED: ReviewView["checklist"] = [
+  { id: "voice", text: "VoiceOver reads the button label and the price", verdict: "not_verified" },
+  ...MET,
+];
+const NOT_MET: ReviewView["checklist"] = [
+  {
+    id: "german",
+    text: "The label fits in German on a narrow phone",
+    verdict: "not_met",
+    basis: "pnpm test pay-label: 1 of 6 failed",
+  },
+  ...UNVERIFIED,
+];
+
+const REVIEW: ReviewView = {
+  taskTitle: "Fix Safari pay click",
+  revision: 1,
+  waiting: "18m",
+  agentSummary:
+    "Safari held the click back. The button now reacts to the press itself, and to the keyboard.",
+  checklist: UNVERIFIED,
+  changes: {
+    kind: "files",
+    fileCount: 6,
+    added: 142,
+    removed: 38,
+    paths: [
+      "apps/checkout/src/pay-button.tsx",
+      "apps/checkout/src/use-pay-click.ts",
+      "apps/checkout/tests/pay-safari.spec.ts",
+    ],
+  },
+  pictures: [],
+  review: { state: "open", delivery: { state: "idle" } },
+};
+
+function review(label: string, part: Partial<ReviewView> = {}, place = CHAT) {
+  return {
+    label,
+    render: () => (
+      <ReviewCard
+        review={{ ...REVIEW, ...part }}
+        botName="Iris"
+        place={place}
+        onAnswer={noop}
+        onOpenChanges={noop}
+        onOpenPicture={noop}
+        onOpenPreview={noop}
+        onShowNewer={noop}
+      />
+    ),
+  };
+}
+
+const ANSWERS: readonly (readonly [string, ReviewStateView])[] = [
+  ["sending", { state: "open", delivery: { state: "sending", answer: "accept" } }],
+  ["notSent", { state: "open", delivery: { state: "not_sent", reason: NO_REPLY } }],
+  ["offline", OFFLINE],
+  ["superseded", { state: "superseded", by: 2, onScreen: true, when: "now" }],
+  ["resolved", { state: "accepted", when: "2m" }],
+  ["changesRequested", { state: "changes_requested", when: "2m" }],
+  ["resolvedElsewhere", { state: "accepted", when: "2m", elsewhere: true }],
+  ["supersededLine", { state: "superseded", by: 2, onScreen: false, when: "2m" }],
+];
+
+const DIFF: ReviewDiffView = {
+  state: "ready",
+  added: 142,
+  removed: 38,
+  fileCount: 3,
+  files: [
+    {
+      path: "apps/checkout/src/pay-button.tsx",
+      kind: "lines",
+      added: 31,
+      removed: 12,
+      cutLines: 40,
+      hunks: [
+        {
+          header: "@@ -1,2 +1,3 @@",
+          oldStart: 1,
+          oldLines: 2,
+          newStart: 1,
+          newLines: 3,
+          lines: [
+            {
+              kind: "context",
+              oldLine: 1,
+              newLine: 1,
+              text: "export function PayButton({ total }) {",
+            },
+            {
+              kind: "remove",
+              oldLine: 2,
+              newLine: null,
+              text: "  return <button onClick={pay}>Pay</button>;",
+            },
+            { kind: "add", oldLine: null, newLine: 2, text: "  const press = usePayClick(pay);" },
+            {
+              kind: "add",
+              oldLine: null,
+              newLine: 3,
+              text: "  return <button {...press}>Pay {total}</button>;",
+            },
+          ],
+        },
+      ],
+    },
+    { path: "pnpm-lock.yaml", kind: "long", added: 6, removed: 26, reading: false },
+    { path: "apps/checkout/src/pay-icon.png", kind: "picture" },
+  ],
+};
+
+const CAUSES = {
+  worktree: {
+    kind: "worktree",
+    taskTitle: "Fix Safari pay click",
+    tries: 2,
+    said: "fatal: could not create leading directories of 'worktrees/fix-safari-pay': No space left on device",
+  },
+  gaveUp: {
+    kind: "gave_up",
+    taskTitle: "Upgrade Vite to 7.2",
+    tries: 2,
+    said: "vite-plugin-pwa 0.19 does not work with Vite 7. I tried its beta and an override.",
+  },
+  lost: { kind: "lost", taskTitle: "Remove the old payment code", tries: 2 },
+  model: {
+    kind: "model",
+    model: "DeepSeek",
+    canRetry: true,
+    said: "503 Service unavailable: the server is overloaded",
+  },
+  interrupted: {
+    kind: "interrupted",
+    computer: { kind: "cloud" },
+    canRetry: true,
+    message: "Checkout totals round wrong for JPY. Take a look.",
+  },
+} as const satisfies Record<string, FailureCauseView>;
+
+function failed(
+  cause: keyof typeof CAUSES,
+  state: string,
+  view: FailedQuestionView["state"] = { state: "open", delivery: { state: "idle" } },
+  place = CHAT,
+) {
+  return {
+    label: `platform=ios, kind=question, cause=${cause}, state=${state}`,
+    render: () => (
+      <FailedQuestionCard
+        question={{ cause: CAUSES[cause], waiting: "4m", state: view }}
+        botName="Iris"
+        place={place}
+        onAnswer={noop}
+      />
+    ),
+  };
+}
+
+export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
+  {
+    component: "ReviewCard",
+    states: [
+      review("platform=ios, place=chat, state=open, checks=unverified"),
+      review("platform=ios, place=home, state=open", {}, HOME),
+      review("platform=ios, place=chat, state=open, checks=met", { checklist: MET }),
+      review("platform=ios, place=chat, state=open, checks=notMet", { checklist: NOT_MET }),
+      review("platform=ios, place=chat, state=open, checks=many", {
+        checklist: [
+          ...NOT_MET,
+          ...Array.from({ length: 24 }, (_, index) => ({
+            id: `met-${index}`,
+            text: `Case ${index + 1} of the price list behaves as before`,
+            verdict: "met" as const,
+            basis: "pnpm test pay-label: passed",
+          })),
+        ],
+      }),
+      review("platform=ios, place=chat, state=open, checks=none", { checklist: [] }),
+      review("platform=ios, place=chat, state=open, repository=false", {
+        changes: { kind: "no_repository" },
+      }),
+      review("platform=ios, place=chat, state=open, pictures=true", {
+        pictures: [
+          { id: "safari", kind: "picture", label: "Safari" },
+          { id: "chrome", kind: "picture", label: "Chrome" },
+          { id: "recording", kind: "recording", label: "0:42" },
+        ],
+      }),
+      ...ANSWERS.map(([state, view]) =>
+        review(`platform=ios, place=chat, state=${state}`, { review: view }),
+      ),
+      review("platform=ios, place=chat, state=resolvedInFolder", {
+        review: { state: "accepted", when: "2m" },
+        resultFolder: "/Users/ada/.sigo-host/worktrees/shop-pay-click",
+      }),
+      review("platform=ios, place=home, state=offline", { review: OFFLINE }, HOME),
+    ],
+  },
+  {
+    component: "ReviewCardLoading",
+    states: [{ label: "platform=ios, state=loading", render: () => <ReviewCardLoading /> }],
+  },
+  {
+    component: "ReviewChanges",
+    states: (
+      [
+        ["changes", DIFF],
+        ["changesLoading", { state: "loading" }],
+        ["changesFailed", { state: "failed", reason: NO_REPLY }],
+      ] as const
+    ).map(([state, diff]) => ({
+      label: `platform=ios, state=${state}`,
+      render: () => (
+        // The list needs a height of its own in the scrolling Gallery.
+        <View className={state === "changes" ? "h-[560px]" : ""}>
+          <ReviewChanges revision={1} diff={diff} onRetry={noop} onShowFile={noop} />
+        </View>
+      ),
+    })),
+  },
+  {
+    component: "LeftoverChangesCard",
+    states: [
+      {
+        label: "platform=ios, state=leftover",
+        render: () => (
+          <LeftoverChangesCard
+            place={{ kind: "chat" }}
+            leftover={{
+              revision: 1,
+              directory: "/Users/you/.sigo/worktrees/checkout/fix-safari-pay",
+              fileCount: 2,
+              missing: [],
+              canDiscard: true,
+              files: [
+                { path: "apps/checkout/src/pay-button.tsx", lines: { added: 11, removed: 3 } },
+                { path: "apps/checkout/src/pay-copy.ts", lines: { added: 7, removed: 0 } },
+              ],
+              state: { state: "open", delivery: { state: "idle" } },
+            }}
+            onAnswer={noop}
+          />
+        ),
+      },
+    ],
+  },
+  {
+    component: "FailedQuestionCard",
+    states: [
+      failed("worktree", "open"),
+      failed("gaveUp", "open"),
+      failed("lost", "open"),
+      failed("model", "open"),
+      failed("interrupted", "open"),
+      failed("gaveUp", "offline", OFFLINE),
+      failed("gaveUp", "notSent", {
+        state: "open",
+        delivery: { state: "not_sent", reason: NO_REPLY },
+      }),
+      failed("gaveUp", "resolved", { state: "answered", answer: "tell", when: "2m" }),
+      failed("lost", "home", { state: "open", delivery: { state: "idle" } }, HOME),
+    ],
+  },
+];

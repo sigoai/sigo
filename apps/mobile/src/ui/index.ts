@@ -183,6 +183,23 @@ export {
   type LendTaskCardProps,
 } from "./patterns/bot-lend-card/BotLendCard.tsx";
 export { LendSheet, type LendSheetProps } from "./patterns/lend-sheet/LendSheet.tsx";
+export type { DecisionCardPlace } from "./patterns/review-card/cardParts.tsx";
+export {
+  AgentRequestCard,
+  type AgentRequestCardProps,
+} from "./patterns/review-card/AgentRequestCard.tsx";
+export { DelegatedAnswers } from "./patterns/review-card/DelegatedAnswers.tsx";
+export {
+  FailedQuestionCard,
+  type FailedQuestionCardProps,
+} from "./patterns/review-card/FailedQuestionCard.tsx";
+export { LeftoverChangesCard } from "./patterns/review-card/LeftoverChangesCard.tsx";
+export {
+  ReviewCard,
+  ReviewCardLoading,
+  type ReviewCardProps,
+} from "./patterns/review-card/ReviewCard.tsx";
+export { ReviewChanges } from "./patterns/review-card/ReviewChanges.tsx";
 export { DateDivider } from "./patterns/chat/DateDivider.tsx";
 export { dateDividerLabel } from "./patterns/chat/dateDividerLabel.ts";
 export { CHAT_MENU_ACTIONS, hasMenuActions } from "./patterns/chat/chatActions.ts";

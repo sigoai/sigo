@@ -79,7 +79,7 @@ Before anything else, ask: **could a tired person press the wrong thing here, an
 
 `Review` as a button opens the Bot chat with that guardrail in view and the focus on it. `Panel` is the agent's own screen in the chat (A4).
 
-`Not here` is about what a Bot itself asks. An agent in a terminal lent to a Bot is the person's own: what the Bot does not answer there, also a guardrail, needs the person in that terminal (A24). The Review of that work is the Bot's, like any other (A20).
+`Not here` is about what a Bot itself asks. An agent in a terminal lent to a Bot is the person's own: what the Bot does not answer there, also a guardrail, needs the person in that terminal (A24). The Review of that work is the Bot's, like any other (A20). An agent that the Bot itself started asks in the Bot chat, like the Bot; when its options are not readable, its card leads to its terminal ([0208](../decisions/0208-one-review-card-and-the-failed-question.md)).
 
 ## Words
 

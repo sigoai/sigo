@@ -64,6 +64,7 @@ export interface BotChatTimelineActions {
   readonly onOpenPreview: (proofId: string, wake: boolean) => void;
   readonly onOpenFileDiff: (proofId: string, filePath?: string) => void;
   readonly onOpenMedia: (title: string, media: readonly BotProofMedia[], mediaId?: string) => void;
+  readonly onShowLocalTask: (fromEnd: number) => void;
 }
 
 export function BotChatTimeline({
@@ -93,6 +94,7 @@ export function BotChatTimeline({
     onOpenPreview,
     onOpenFileDiff,
     onOpenMedia,
+    onShowLocalTask,
   } = actions;
 
   async function answerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {
@@ -184,7 +186,10 @@ export function BotChatTimeline({
               <BotLocalTaskCards
                 botName={bot.name}
                 tasks={conversation.localTasks}
-                onNotice={onNotice}
+                onOpenTerminal={({ coreId, terminalId }, title) =>
+                  onOpenTerminal({ environmentId: bot.environmentId, coreId, terminalId }, title)
+                }
+                onShowCard={onShowLocalTask}
               />
             </>
           ) : null

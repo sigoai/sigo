@@ -9,6 +9,7 @@ const { shareMock, setStringAsyncMock } = vi.hoisted(() => ({
   setStringAsyncMock: vi.fn(),
 }));
 
+vi.mock("./inbox-local-tasks.tsx", () => ({ InboxLocalTasks: "InboxLocalTasks" }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Pressable: "Pressable",

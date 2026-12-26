@@ -43,16 +43,16 @@ pub use ports::{
 };
 pub use projection::{
     ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
-    parse_last_seen_at_ms,
+    local_task_route, parse_last_seen_at_ms,
 };
 pub use slices::{
     BotAvatarSlice, BotTaskTarget, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
     InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
     InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
-    InboxTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
-    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
-    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
+    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
+    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     TerminalTarget, ThemePreference, WindowChromeSlice,
 };

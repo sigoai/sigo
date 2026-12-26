@@ -13,10 +13,12 @@ export {
   answerTaskFailure,
   answerAgentRequest,
   cancelLocalTask,
+  discardKeptWorktree,
   correctAgentAnswer,
   decideAgentGuardrail,
   editLocalTask,
   listLocalTasks,
+  openFollowUpTask,
   readDeliveryChange,
   requestDeliveryChanges,
 } from "./client/local-tasks-rpc.ts";

@@ -18,6 +18,7 @@ export {
   useEnvironmentBot,
   useListedBot,
   type AccountBotQueries,
+  type AccountLocalTask,
   type BotListStatus,
 } from "./use-account-bots.ts";
 export {
@@ -46,17 +47,18 @@ export {
   type FreshStartProblem,
   type FreshStartWait,
 } from "./fresh-start.ts";
-export { useAgentRequestAnswers, type AgentRequestAnswers } from "./use-agent-request-answers.ts";
 export {
-  delegatedAnswers,
-  localTaskDecisions,
   localTasksQueryOptions,
-  useLocalTaskDecisions,
-  type DecideLocalTask,
-  type DelegatedAnswer,
-  type LocalTaskDecision,
-  type LocalTaskDecisions,
-} from "./use-local-task-decisions.ts";
+  useLocalTaskCards,
+  useReviewDiff,
+  type LocalTaskCards,
+  type LocalTaskReach,
+  type ReviewDiff,
+} from "./use-local-task-cards.ts";
+export type { LocalTaskAnswer, LocalTaskCard, ReviewChangesRef } from "./local-task-cards.ts";
+export { useRequestSteps, type RequestSteps } from "./use-request-steps.ts";
+export type { DecideLocalTask } from "./local-task-answers.ts";
+export { useOneLocalTask, type OneLocalTask } from "./use-one-local-task.ts";
 export {
   lendProposalsQueryOptions,
   useLendCards,

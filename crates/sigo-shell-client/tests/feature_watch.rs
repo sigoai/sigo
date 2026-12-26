@@ -311,6 +311,7 @@ async fn the_stream_alone_keeps_the_bot_inbox_current() {
             reset: true,
             entries: vec![entry("one", "attention"), entry("two", "active")],
             removed_task_ids: Vec::new(),
+            local_tasks: None,
         })),
         BotsStreamEvent {
             kind: "task_updated".into(),
@@ -319,6 +320,7 @@ async fn the_stream_alone_keeps_the_bot_inbox_current() {
                 reset: false,
                 entries: vec![entry("three", "attention")],
                 removed_task_ids: vec!["one".into()],
+                local_tasks: None,
             }),
         },
         BotsStreamEvent {

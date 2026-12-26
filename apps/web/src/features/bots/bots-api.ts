@@ -1,4 +1,4 @@
-import type { BotDecisionAnswer, CreateBotRequest } from "@sigo/bots/contract";
+import type { BotDecisionAnswer, CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
 import {
   botActions,
   botMutationPolicy,
@@ -7,9 +7,10 @@ import {
   useAccountBotQueries,
   useBotConversationSubscription,
   useBotMutations,
-  useLocalTaskDecisions,
+  useLocalTaskCards,
   type BotActionTarget,
   type BotsProblem,
+  type LocalTaskReach,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
 import { createPersistedStore } from "@sigo/state";
@@ -17,6 +18,7 @@ import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { useNow } from "../../ui/lib/clock.tsx";
 import {
   fetchDecryptedArchivePage,
   fetchDecryptedBotPresence,
@@ -157,7 +159,10 @@ export function useAccountBotsFrom(
       avoidWake,
     });
   });
-  const { catalogs, entries, problems, retry, retryComputer } = useAccountBotQueries(targets, live);
+  const { catalogs, entries, localTasks, problems, retry, retryComputer } = useAccountBotQueries(
+    targets,
+    live,
+  );
   const unavailable: UnavailableBots[] = [];
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
@@ -191,6 +196,7 @@ export function useAccountBotsFrom(
   return {
     bots,
     entries,
+    localTasks,
     presenceByEnv,
     unavailable,
     // `unavailable` already speaks for the computers that it names.
@@ -315,7 +321,18 @@ export function useCreateBotMutation(environmentId: string) {
   });
 }
 
-export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
+/** The computer of a Bot as far as the account knows it, and whether to leave it asleep. */
+export function useBotComputer(environmentId: string) {
+  const usage = useCloudUsage().data;
+  const cloudEnv = usage?.environments.find((env) => env.environmentId === environmentId);
+  const avoidWake = useBotAvoidWake(
+    environmentId,
+    cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(usage?.exhausted)),
+  );
+  return { cloudEnv, avoidWake };
+}
+
+function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const client = computerClient(workbench, environmentId);
   const topology = useEnvironmentTopology(client, workbench.host, !cloudAvoidWake);
@@ -340,16 +357,61 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
   });
   const mutations = useBotMutations(target, botId, subscription.conversation, newOperationId);
   const snapshot = subscription.read?.source === "snapshot" ? subscription.read : undefined;
-  const live = !avoidWake && subscription.read?.source === "live";
-  const localTasks = useLocalTaskDecisions(target, botId, live, newOperationId);
+  const offline = avoidWake || snapshot !== undefined;
   return {
     target,
     ...subscription,
     ...mutations,
-    localTasks,
+    /** How far its Local Tasks can be read and answered now. */
+    tasksReach: { live: !offline && subscription.read?.source === "live", offline },
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,
     offlineQueuedCount: snapshot?.presence?.queuedCount ?? 0,
   };
 }
+
+/** The Local Tasks of a Bot whose computer is followed, which also tells of every change to them. */
+export function useBotLocalTasks(
+  environmentId: string,
+  botId: string,
+  {
+    live,
+    offline,
+    computerName,
+    isCloud,
+  }: Pick<LocalTaskReach, "live" | "offline"> & {
+    readonly computerName: string;
+    readonly isCloud: boolean;
+  },
+) {
+  const workbench = useEnvironmentContext();
+  const desktopHost = useDesktopHost();
+  const now = useNow();
+  const target = webBotTarget(workbench, desktopHost, environmentId);
+  const tasks = useLocalTaskCards(
+    target,
+    botId,
+    {
+      live,
+      offline,
+      computer: isCloud ? { kind: "cloud" } : { kind: "own", name: computerName },
+      now,
+    },
+    newOperationId,
+  );
+  const topology = useEnvironmentTopology(
+    computerClient(workbench, environmentId),
+    workbench.host,
+    !offline,
+  );
+  /** Whether the terminal still exists: only then is there something to open. */
+  function hasTerminal({ coreId, terminalId }: CoreTerminalRef): boolean {
+    const core = topology.projection?.directory.cores.find((item) => item.coreId === coreId);
+    return Boolean(core?.terminals.some((terminal) => terminal.terminalId === terminalId));
+  }
+  const place = { environmentId, computer: computerName, live };
+  return { ...tasks, target, place, hasTerminal };
+}
+
+export type BotLocalTasks = ReturnType<typeof useBotLocalTasks>;

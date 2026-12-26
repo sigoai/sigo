@@ -75,7 +75,7 @@ The Bot may choose an option the agent showed or type a reply to a question. Whe
 
 ### What Sigo says about safety
 
-Sigo guarantees that the Bot itself runs no command and writes no file, answers no guardrail, grants no standing permission, and stops no Lent terminal, and that every answer is listed. It does not guarantee what an agent does with permissions it already has: the agent runs as the owner with the owner's accounts, and a guardrail sees only what the agent asks. Lending and Bot settings say this in one sentence: "Ada answers this agent for you. The agent keeps your access; Sigo does not sandbox it." Sigo never starts an agent in a mode that skips permission requests.
+Sigo guarantees that the Bot itself runs no command and writes no file, answers no guardrail, grants no standing permission, and stops no Lent terminal, and that every answer is listed. It does not guarantee what an agent does with permissions it already has: the agent runs as the owner with the owner's accounts, and a guardrail sees only what the agent asks. Bot settings say this in one sentence: "Ada answers your agents for you. The agent keeps your access; Sigo does not sandbox it." The dialog that lends one terminal says "this agent" instead. Sigo never starts an agent in a mode that skips permission requests.
 
 ## Settled by prototype (2026-12-26)
 

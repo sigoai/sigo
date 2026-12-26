@@ -15,6 +15,10 @@ pub mod access {
 }
 
 pub mod bots {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.bots.v1.rs"));
     }

@@ -12,6 +12,7 @@ import { ScrollView } from "react-native";
 
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
+import type { WaitingLocalTask } from "../bots/use-account-bots.ts";
 import { DevRelayTiming } from "../environment/relay-timing.tsx";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
@@ -35,6 +36,7 @@ import { Degraded } from "./inbox-degraded.tsx";
 import { inboxFilterStore, selectInboxFilter as setFilter } from "./inbox-filter-store.ts";
 import { HandoffCard } from "./inbox-handoff.tsx";
 import { InboxFilterChips, inboxPageHeader } from "./inbox-header.tsx";
+import { InboxLocalTasks } from "./inbox-local-tasks.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
@@ -65,6 +67,7 @@ export interface InlineQuickReply {
   onShowInComputers: () => void;
 }
 
+const EMPTY_LOCAL_TASKS: readonly WaitingLocalTask[] = [];
 const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
 const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
@@ -90,6 +93,7 @@ export function InboxScreen({
   showInSpaces,
   onSettings,
   botTasks = EMPTY_BOT_TASKS,
+  localTasks = EMPTY_LOCAL_TASKS,
   mutedBotKeys,
   onOpenBot,
   onViewBotCard,
@@ -126,6 +130,8 @@ export function InboxScreen({
   onSettings: () => void;
   /** Bot tasks projected into Inbox across connected computers (SIGO-378). */
   botTasks?: readonly BotTaskInboxEntry[] | undefined;
+  /** Local Tasks that wait for their owner (SIGO-1328). */
+  localTasks?: readonly WaitingLocalTask[] | undefined;
   mutedBotKeys?: ReadonlySet<string> | undefined;
   onOpenBot?: ((ref: SelectedBotRef) => void) | undefined;
   onViewBotCard?: ((entry: BotTaskInboxEntry) => void) | undefined;
@@ -164,10 +170,10 @@ export function InboxScreen({
         ? inboxes[0]?.computer.id
         : undefined;
   const { handoff } = view;
-  const filteredBotTasks =
-    filter.kind === "computer"
-      ? botTasks.filter((entry) => entry.environmentId === filter.id)
-      : botTasks;
+  const isShown = (environmentId: string) =>
+    filter.kind !== "computer" || environmentId === filter.id;
+  const filteredBotTasks = botTasks.filter(({ environmentId }) => isShown(environmentId));
+  const filteredLocalTasks = localTasks.filter(({ task }) => isShown(task.environmentId));
   const botAttentionCount = filteredBotTasks.filter(
     (entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined,
   ).length;
@@ -175,9 +181,7 @@ export function InboxScreen({
   const visibleWorkspaceNotifications =
     filter.kind === "all" ? workspaceNotifications : EMPTY_WORKSPACE_NOTIFICATIONS;
   const approvals = inboxes.flatMap(({ computer, inbox, connected }) =>
-    connected && (filter.kind !== "computer" || computer.id === filter.id)
-      ? (inbox?.approvals ?? [])
-      : [],
+    connected && isShown(computer.id) ? (inbox?.approvals ?? []) : [],
   );
   const totalAttentionCount =
     view.attention +
@@ -187,6 +191,7 @@ export function InboxScreen({
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
     filteredBotTasks.length +
+    filteredLocalTasks.length +
     visibleWorkspaceItems.length +
     visibleWorkspaceNotifications.length +
     approvals.length;
@@ -261,6 +266,14 @@ export function InboxScreen({
             computerName={handoff.computer.name}
             disabled={verification.verifying}
             onOpen={() => openTerminal(handoff.handoff.reference, handoff.handoff.title)}
+          />
+        )}
+        {onOpenBot && (
+          <InboxLocalTasks
+            service={service}
+            waiting={filteredLocalTasks}
+            now={now}
+            onOpenBot={onOpenBot}
           />
         )}
         <Inset className="gap-3">

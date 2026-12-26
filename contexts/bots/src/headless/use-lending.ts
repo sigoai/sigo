@@ -29,7 +29,7 @@ import {
 import { BotReadOnlyError, botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
-import { localTasksQueryOptions } from "./use-local-task-decisions.ts";
+import { localTasksQueryOptions } from "./use-local-task-cards.ts";
 
 /** The computer that a terminal is on. */
 export type LendingTarget = Pick<BotActionTarget, "environmentKey" | "rpc" | "mutationSignal">;
@@ -153,7 +153,7 @@ export function useTakeBack(
       ),
     onSuccess: () => click.settle(),
     onSettled: (_reply, _error, { target }) =>
-      client.invalidateQueries({ queryKey: botQueryKeys.allLocalTasks(target.environmentKey) }),
+      client.invalidateQueries({ queryKey: botQueryKeys.localTasks(target.environmentKey) }),
   });
   return (target, terminal, { onDone, onError }) =>
     mutate({ target, terminal }, { onSuccess: () => onDone?.(), onError: () => onError?.() });

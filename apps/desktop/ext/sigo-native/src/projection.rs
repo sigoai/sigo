@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::InboxStreamEvent;
 use sigo_shell_client::{
     BotTaskTarget, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, FeatureProblem, InboxTarget,
-    PaneRuntimeInput, SliceReceiver, TerminalTarget, WorkbenchProjection,
+    LocalTaskTarget, PaneRuntimeInput, SliceReceiver, TerminalTarget, WorkbenchProjection,
 };
 use tokio::sync::Notify;
 
@@ -397,6 +397,11 @@ pub enum InboxTargetVm {
         bot_id: String,
         task_id: String,
     },
+    LocalTask {
+        environment_id: String,
+        bot_id: String,
+        task_id: String,
+    },
 }
 
 impl From<InboxTarget> for InboxTargetVm {
@@ -408,6 +413,11 @@ impl From<InboxTarget> for InboxTargetVm {
                 terminal_id: target.terminal_id,
             },
             InboxTarget::BotTask(target) => Self::BotTask {
+                environment_id: target.environment_id,
+                bot_id: target.bot_id,
+                task_id: target.task_id,
+            },
+            InboxTarget::LocalTask(target) => Self::LocalTask {
                 environment_id: target.environment_id,
                 bot_id: target.bot_id,
                 task_id: target.task_id,
@@ -433,6 +443,15 @@ impl From<InboxTargetVm> for InboxTarget {
                 bot_id,
                 task_id,
             } => Self::BotTask(BotTaskTarget {
+                environment_id,
+                bot_id,
+                task_id,
+            }),
+            InboxTargetVm::LocalTask {
+                environment_id,
+                bot_id,
+                task_id,
+            } => Self::LocalTask(LocalTaskTarget {
                 environment_id,
                 bot_id,
                 task_id,

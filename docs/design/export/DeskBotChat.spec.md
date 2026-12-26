@@ -30,14 +30,14 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=tasks, state=guardrail, width=narrow | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=offline / outOfTime, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | desktop | partial | 0 |
-| platform=desktop, panel=settings, state=guardrail / keyRejected | desktop | partial | 1 |
+| platform=desktop, panel=settings, state=guardrail / keyRejected | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=notLoaded / updateNeeded / deleted | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=question / working / modelError / interrupted / loading / loadingLong, width=wide | desktop | not-started | 0 |
 | platform=web, panel=closed / tasks / materials, state=guardrail, width=wide | web | implemented | 0 |
 | platform=web, panel=tasks, state=guardrail, width=narrow | web | implemented | 0 |
 | platform=web, panel=closed, state=offline / outOfTime | web | implemented | 0 |
 | platform=web, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | web | implemented | 0 |
-| platform=web, panel=settings, state=guardrail / keyRejected | web | partial | 1 |
+| platform=web, panel=settings, state=guardrail / keyRejected | web | partial | 0 |
 | platform=web, panel=closed, state=notLoaded / updateNeeded / deleted | web | implemented | 0 |
 | platform=desktop, fresh=confirm / deciding / outdated | desktop | implemented | 1 |
 | platform=desktop, fresh=starting / answering / offline / unconfirmed / done | desktop | partial | 0 |

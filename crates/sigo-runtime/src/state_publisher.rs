@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sigo_bots::{BotsServiceState, DecisionCardView, StreamEventEnvelope};
+use sigo_protocol::bots::v1::open_task_decision::Decision;
 use sigo_protocol::bots::v1::{LocalTask, LocalTaskState};
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotPushAlert, RuntimeBotPushOption, RuntimeConnectorDegradation,
@@ -199,6 +200,12 @@ impl RuntimeStatePublisher {
             .collect();
         let mut push_alerts =
             build_card_alerts(&self.inner.environment_id, &bots_map, &muted, &cards);
+        push_alerts.extend(build_task_alerts(
+            &self.inner.environment_id,
+            &bots_map,
+            &muted,
+            &tasks,
+        ));
         push_alerts.extend(build_routine_alerts(
             &self.inner.environment_id,
             &bots_map,
@@ -410,6 +417,108 @@ fn build_card_alerts(
     alerts
 }
 
+/// What a Local Task asks its owner, in an alert.
+struct TaskAsk {
+    category: &'static str,
+    /// Names the decision within its Task, so that the next one is another alert.
+    id: String,
+    subtitle: &'static str,
+    line: String,
+    since: i64,
+}
+
+fn task_ask(task: &LocalTask, decision: &Decision) -> Option<TaskAsk> {
+    let request = |id: &str| task.agent_requests.iter().find(|it| it.id == id);
+    match decision {
+        Decision::QuestionRequestId(id) => {
+            let request = request(id)?;
+            let question = request.questions.first().map(|it| it.text.clone());
+            Some(TaskAsk {
+                category: "question",
+                id: format!("request:{id}"),
+                subtitle: "question",
+                line: question
+                    .filter(|text| !text.is_empty())
+                    .unwrap_or_else(|| "The agent waits in its terminal.".to_owned()),
+                since: request.asked_at,
+            })
+        }
+        // What it would do can be long or secret, and is read in Sigo before anybody approves it.
+        Decision::GuardrailRequestId(id) => {
+            let request = request(id)?;
+            Some(TaskAsk {
+                category: "guardrail",
+                id: format!("request:{id}"),
+                subtitle: "Guardrail",
+                line: request
+                    .guardrail
+                    .clone()
+                    .unwrap_or_else(|| "Approval required.".to_owned()),
+                since: request.asked_at,
+            })
+        }
+        Decision::ReviewRevision(number) => {
+            let revision = task.revisions.iter().find(|it| it.number == *number)?;
+            Some(TaskAsk {
+                category: "delivery",
+                id: format!("r{number}"),
+                subtitle: "delivery",
+                line: "Ready for your review.".to_owned(),
+                since: revision.presented_at,
+            })
+        }
+        Decision::FailedAttemptId(id) => {
+            let attempt = task.attempts.iter().find(|it| it.id == *id)?;
+            Some(TaskAsk {
+                category: "error",
+                id: format!("failure:{id}"),
+                subtitle: "failed",
+                line: "How should it go on?".to_owned(),
+                since: attempt.ended_at.unwrap_or(attempt.created_at),
+            })
+        }
+    }
+}
+
+/// One alert for each open decision. It is withdrawn when the decision is gone from the snapshot. It has
+/// no options: an answer on the lock screen would go to a decision card, and these have none.
+fn build_task_alerts(
+    environment_id: &str,
+    bots: &HashMap<String, (String, String)>,
+    muted: &HashSet<String>,
+    tasks: &[LocalTask],
+) -> Vec<RuntimeBotPushAlert> {
+    let mut alerts = Vec::new();
+    for task in tasks {
+        let Some((bot_name, _)) = bots.get(&task.bot_id) else {
+            continue;
+        };
+        let decisions = task.open_decisions.iter();
+        for ask in decisions.filter_map(|open| task_ask(task, open.decision.as_ref()?)) {
+            let card_id = format!("task:{}:{}", task.id, ask.id);
+            alerts.push(RuntimeBotPushAlert {
+                key: format!("bot:{environment_id}:{}:{card_id}", task.bot_id),
+                category: ask.category.to_owned(),
+                environment_id: environment_id.to_owned(),
+                bot_id: task.bot_id.clone(),
+                bot_name: bot_name.clone(),
+                card_id,
+                card_version: 1,
+                task_id: Some(task.id.clone()),
+                task_number: None,
+                title: bot_name.clone(),
+                message: format!("{} · {}", task.title, ask.subtitle),
+                tail: vec![ask.line],
+                options: Vec::new(),
+                created_at: u64::try_from(ask.since).unwrap_or(0),
+                resolved: muted.contains(&task.bot_id),
+                expires_at_ms: None,
+            });
+        }
+    }
+    alerts
+}
+
 fn build_routine_alerts(
     environment_id: &str,
     bots: &HashMap<String, (String, String)>,
@@ -476,8 +585,9 @@ fn build_live_activity(
             running = running.saturating_add(1);
         } else if task.state() == LocalTaskState::NeedsYou {
             waiting = waiting.saturating_add(1);
-            let ended = task.attempts.iter().filter_map(|attempt| attempt.ended_at);
-            let ts = ended
+            let asks = task.open_decisions.iter();
+            let ts = asks
+                .filter_map(|open| Some(task_ask(task, open.decision.as_ref()?)?.since))
                 .max()
                 .and_then(|at| u64::try_from(at).ok())
                 .unwrap_or(0);
@@ -526,7 +636,10 @@ mod tests {
         AttemptExecutor, AttemptId, AttemptInput, BotCommand, BotsStore, Config, EffectOutcome,
         EventId, PendingEffect, WorkDirectory,
     };
-    use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest};
+    use sigo_protocol::bots::v1::{
+        AgentRequestQuestion, AgentRequestState, AttemptRequest, BotAvatar, CreateBotRequest,
+        OpenTaskDecision,
+    };
     use sigo_protocol::runtime_state::read_runtime_state;
     use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
     use sigo_types::id::{BotId, TaskId};
@@ -548,6 +661,85 @@ mod tests {
     fn demanded(state_dir: &std::path::Path) -> bool {
         let snapshot = read_runtime_state(state_dir).unwrap();
         snapshot.is_some_and(|it| it.demand.is_some_and(|demand| demand.wake_now))
+    }
+
+    #[test]
+    fn what_an_agent_asks_its_owner_is_one_alert_until_it_is_decided() {
+        let bots = HashMap::from([("iris".to_owned(), ("Iris".to_owned(), String::new()))]);
+        let request = |id: &str, state: AgentRequestState| AttemptRequest {
+            id: id.to_owned(),
+            state: state.into(),
+            command: "git push origin main".to_owned(),
+            questions: vec![AgentRequestQuestion {
+                text: "Which color?".to_owned(),
+                ..AgentRequestQuestion::default()
+            }],
+            asked_at: 7,
+            ..AttemptRequest::default()
+        };
+        let open = |decision| OpenTaskDecision {
+            decision: Some(decision),
+        };
+        let mut task = LocalTask {
+            id: "t1".to_owned(),
+            bot_id: "iris".to_owned(),
+            title: "Fix the login page".to_owned(),
+            state: LocalTaskState::NeedsYou.into(),
+            agent_requests: vec![
+                request("q1", AgentRequestState::WaitsForOwner),
+                AttemptRequest {
+                    guardrail: Some("Merge to main".to_owned()),
+                    ..request("p1", AgentRequestState::WaitsForOwner)
+                },
+                // The Bot is still at it, so nobody is asked.
+                request("b1", AgentRequestState::WithBot),
+            ],
+            open_decisions: vec![
+                open(Decision::QuestionRequestId("q1".to_owned())),
+                open(Decision::GuardrailRequestId("p1".to_owned())),
+            ],
+            ..LocalTask::default()
+        };
+        let alerts = |task: &LocalTask, muted: &HashSet<String>| {
+            build_task_alerts("env", &bots, muted, std::slice::from_ref(task))
+        };
+        let shown: Vec<_> = alerts(&task, &HashSet::new())
+            .into_iter()
+            .map(|it| {
+                (
+                    it.key,
+                    it.category,
+                    it.message,
+                    it.tail.concat(),
+                    it.resolved,
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (
+                    "bot:env:iris:task:t1:request:q1".to_owned(),
+                    "question".to_owned(),
+                    "Fix the login page · question".to_owned(),
+                    "Which color?".to_owned(),
+                    false,
+                ),
+                (
+                    "bot:env:iris:task:t1:request:p1".to_owned(),
+                    "guardrail".to_owned(),
+                    "Fix the login page · Guardrail".to_owned(),
+                    "Merge to main".to_owned(),
+                    false,
+                ),
+            ]
+        );
+        let muted = HashSet::from(["iris".to_owned()]);
+        assert!(alerts(&task, &muted).iter().all(|it| it.resolved));
+        let activity = build_live_activity(&bots, &HashSet::new(), &[task.clone()], &[]);
+        assert_eq!(activity.front_since, Some(7));
+        task.open_decisions.clear();
+        assert_eq!(alerts(&task, &HashSet::new()), []);
     }
 
     #[tokio::test]

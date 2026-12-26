@@ -665,6 +665,14 @@ fn inbox_candidate(entry: &PaletteInboxItem, terminals: &[PaletteTerminalItem]) 
             &target.bot_id,
             false,
         ),
+        // Its card explains an offline Computer as well.
+        InboxTarget::LocalTask(target) => (
+            format!("inbox:task:{}:{}", target.bot_id, target.task_id),
+            target.task_id.clone(),
+            "Bot",
+            &target.bot_id,
+            false,
+        ),
     };
     let indexed = entry.target.as_terminal().and_then(|target| {
         terminals.iter().find(|terminal| {
@@ -1122,8 +1130,11 @@ fn compute_hints(
                     }
                     "terminal" | "inbox" => {
                         left.push(String::from("↵ Open"));
-                        let is_bot_task = matches!(row.inbox_target, Some(InboxTarget::BotTask(_)));
-                        if !trimmed.is_empty() && !is_bot_task {
+                        let has_terminal = !matches!(
+                            row.inbox_target,
+                            Some(InboxTarget::BotTask(_) | InboxTarget::LocalTask(_))
+                        );
+                        if !trimmed.is_empty() && has_terminal {
                             left.push(String::from("⌘↵ Open in right pane"));
                         }
                         left.push(String::from("⌘K Actions"));

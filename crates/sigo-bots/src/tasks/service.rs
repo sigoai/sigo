@@ -7,7 +7,6 @@ use super::{
     is_valid_autonomy_level, is_valid_bot_id, is_valid_task_status, normalize_guardrails,
     store::project_bot_tasks_to_inbox, task_not_found,
 };
-use crate::stream_inbox::InboxEntries;
 use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
@@ -276,7 +275,7 @@ impl TaskCoordinator {
     }
 
     /// The Bot Inbox as task ID and JSON of each entry, in Inbox order.
-    pub(crate) fn inbox_entries(&self) -> Result<InboxEntries, Trailer> {
+    pub(crate) fn inbox_entries(&self) -> Result<Vec<(String, String)>, Trailer> {
         let bots = self.core.bot_store.list_bots().map_err(internal_err)?;
         let tasks = self.task_store.list_tasks(None).map_err(internal_err)?;
         let pending_cards = self
@@ -299,6 +298,7 @@ impl TaskCoordinator {
             environment_id: self.core.environment_id.clone(),
             revision: self.core.current_revision(),
             entries_json: entries.into_iter().map(|(_, json)| json).collect(),
+            local_tasks: None,
         })
     }
 }

@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:c31d6fa432ca61d2`
+- Source hash: `sha256:4c2a812be41f2484`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -318,7 +318,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code”
 - “Sign in to use your Claude plan”
 - “When an agent asks”
-- “Iris answers this agent for you. The agent keeps your access; Sigo does not sandbox it.”
+- “Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
 - “Answer for me”
 - “Iris answers what it can judge and brings you the rest.”
 - “Ask me everything”

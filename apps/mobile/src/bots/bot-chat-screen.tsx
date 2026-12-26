@@ -100,6 +100,8 @@ export function BotChatScreen({
     botId,
     active,
     avoidWake: !online || quotaExhaustedProp,
+    environmentName,
+    now,
   });
   const voice = useVoiceDictation({
     backend: voiceBackend,
@@ -343,6 +345,7 @@ export function BotChatScreen({
               onOpenPreview: (proofId, wake) => void proofs.openPreview(proofId, wake),
               onOpenFileDiff: (proofId, filePath) => void proofs.openFileDiff(proofId, filePath),
               onOpenMedia: proofs.openMedia,
+              onShowLocalTask: (fromEnd) => timeline.scrollToFooter(fromEnd, barInset),
             }}
             active={active}
             place={{ service, computer: environmentName, live: online }}

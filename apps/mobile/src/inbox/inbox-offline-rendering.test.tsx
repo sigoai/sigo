@@ -4,6 +4,7 @@ import { act, type ReactElement, type ReactNode } from "react";
 import { createRoot, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("./inbox-local-tasks.tsx", () => ({ InboxLocalTasks: "InboxLocalTasks" }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Pressable: "Pressable",

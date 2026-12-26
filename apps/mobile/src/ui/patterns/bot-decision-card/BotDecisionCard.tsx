@@ -89,7 +89,7 @@ function kindMetaOf(
       return { label: "To review", icon: "cube-outline", tone: "attention" };
     case "error":
       return {
-        label: isTurnErrorCard(card) ? "Error" : "Failed",
+        label: "Failed",
         icon: "warning-outline",
         tone: "danger",
       };

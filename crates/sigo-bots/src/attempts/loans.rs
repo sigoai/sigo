@@ -130,7 +130,7 @@ pub(crate) struct NewLoan {
 
 /// A loan as `Agents` shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeldLoan {
+pub(crate) struct HeldLoan {
     pub(crate) loan: Loan,
     /// An unfinished Attempt works there, so the Bot reads what the agent asks.
     pub(crate) bot_answers: bool,
@@ -238,14 +238,17 @@ impl Attempts {
                 loan.drafted
             ],
         )
-        .map_err(|error| match &error {
-            rusqlite::Error::SqliteFailure(failure, _)
-                if failure.code == ErrorCode::ConstraintViolation
-                    && failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
-            {
-                AttemptRefused::from(CannotLend::AlreadyLent).into()
+        .map_err(|error| -> AttemptsError {
+            match &error {
+                rusqlite::Error::SqliteFailure(failure, _)
+                    if failure.code == ErrorCode::ConstraintViolation
+                        && failure.extended_code.get()
+                            == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+                {
+                    AttemptRefused::from(CannotLend::AlreadyLent).into()
+                }
+                _ => error.into(),
             }
-            _ => error.into(),
         })?;
         Ok(())
     }

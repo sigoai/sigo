@@ -9,7 +9,7 @@ import type {
 } from "../contract/lending.ts";
 import type { LocalTask } from "../contract/local-tasks.ts";
 import { decodeLendable, decodeProposal } from "./lending-codec.ts";
-import { decodeLocalTask } from "./local-tasks-rpc.ts";
+import { decodeLocalTask } from "./local-task-codec.ts";
 
 /** Says whether a terminal can be lent, and to which Bots. It changes nothing. */
 export async function checkLendable(

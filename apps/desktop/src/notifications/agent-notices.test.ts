@@ -18,6 +18,12 @@ const botTask: InboxTargetVm = {
   botId: "iris",
   taskId: "task",
 };
+const localTask: InboxTargetVm = {
+  kind: "localTask",
+  environmentId: "env",
+  botId: "iris",
+  taskId: "local",
+};
 
 function entry(over: Partial<InboxEntrySliceVm>): InboxEntrySliceVm {
   return {
@@ -87,6 +93,14 @@ test("a notice id names its terminal, and an unknown id names none", () => {
   expect(noticeTarget("chat:42")).toBe(null);
   // Shape of an earlier version.
   expect(noticeTarget('["core","t1"]')).toBe(null);
+});
+
+test("tells of a Local Task that waits, and withdraws it once it is answered anywhere", () => {
+  const announced = new Map<string, string>();
+  const waits = entry({ target: localTask, agent: "", message: "Review" });
+  const shown = collectAgentNotices([waits], announced, BOTH, NOW).show;
+  expect(shown.map((notice) => noticeTarget(notice.id))).toEqual([localTask]);
+  expect(collectAgentNotices([], announced, BOTH, NOW).withdraw).toEqual([shown[0]?.id]);
 });
 
 test("withdraws a finished Bot task once reading it removes its row", () => {

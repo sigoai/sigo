@@ -25,22 +25,16 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
+| platform=ios, state=review / reviewOffline / reviewAnswered / failure, handoff=false | ios | partial | 1 |
+| platform=ios, state=needsYou / longOptions / guardrail / terminalOnly / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
 | platform=ios, handoff=true | ios | not-started | 0 |
-| platform=android, state=needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
+| platform=android, state=review / reviewOffline / reviewAnswered / failure, handoff=false | android | partial | 1 |
+| platform=android, state=needsYou / longOptions / guardrail / terminalOnly / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/PhoneHome/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=ios, state=needsYou, handoff=false | dark | `PhoneHome/platform-ios__state-needsYou__handoff-false.dark.png` |
-| platform=ios, state=needsYou, handoff=false | light | `PhoneHome/platform-ios__state-needsYou__handoff-false.light.png` |
-| platform=ios, state=longOptions, handoff=false | dark | `PhoneHome/platform-ios__state-longOptions__handoff-false.dark.png` |
-| platform=ios, state=longOptions, handoff=false | light | `PhoneHome/platform-ios__state-longOptions__handoff-false.light.png` |
-| platform=ios, state=guardrail, handoff=false | dark | `PhoneHome/platform-ios__state-guardrail__handoff-false.dark.png` |
-| platform=ios, state=guardrail, handoff=false | light | `PhoneHome/platform-ios__state-guardrail__handoff-false.light.png` |
-| platform=ios, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.dark.png` |
-| platform=ios, state=terminalOnly, handoff=false | light | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.light.png` |
 | platform=ios, state=review, handoff=false | dark | `PhoneHome/platform-ios__state-review__handoff-false.dark.png` |
 | platform=ios, state=review, handoff=false | light | `PhoneHome/platform-ios__state-review__handoff-false.light.png` |
 | platform=ios, state=reviewOffline, handoff=false | dark | `PhoneHome/platform-ios__state-reviewOffline__handoff-false.dark.png` |
@@ -49,6 +43,14 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=ios, state=reviewAnswered, handoff=false | light | `PhoneHome/platform-ios__state-reviewAnswered__handoff-false.light.png` |
 | platform=ios, state=failure, handoff=false | dark | `PhoneHome/platform-ios__state-failure__handoff-false.dark.png` |
 | platform=ios, state=failure, handoff=false | light | `PhoneHome/platform-ios__state-failure__handoff-false.light.png` |
+| platform=ios, state=needsYou, handoff=false | dark | `PhoneHome/platform-ios__state-needsYou__handoff-false.dark.png` |
+| platform=ios, state=needsYou, handoff=false | light | `PhoneHome/platform-ios__state-needsYou__handoff-false.light.png` |
+| platform=ios, state=longOptions, handoff=false | dark | `PhoneHome/platform-ios__state-longOptions__handoff-false.dark.png` |
+| platform=ios, state=longOptions, handoff=false | light | `PhoneHome/platform-ios__state-longOptions__handoff-false.light.png` |
+| platform=ios, state=guardrail, handoff=false | dark | `PhoneHome/platform-ios__state-guardrail__handoff-false.dark.png` |
+| platform=ios, state=guardrail, handoff=false | light | `PhoneHome/platform-ios__state-guardrail__handoff-false.light.png` |
+| platform=ios, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.dark.png` |
+| platform=ios, state=terminalOnly, handoff=false | light | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.light.png` |
 | platform=ios, state=answered, handoff=false | dark | `PhoneHome/platform-ios__state-answered__handoff-false.dark.png` |
 | platform=ios, state=answered, handoff=false | light | `PhoneHome/platform-ios__state-answered__handoff-false.light.png` |
 | platform=ios, state=answeredElsewhere, handoff=false | dark | `PhoneHome/platform-ios__state-answeredElsewhere__handoff-false.dark.png` |
@@ -75,14 +77,6 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=ios, state=long, handoff=false | light | `PhoneHome/platform-ios__state-long__handoff-false.light.png` |
 | platform=ios, handoff=true | dark | `PhoneHome/platform-ios__handoff-true.dark.png` |
 | platform=ios, handoff=true | light | `PhoneHome/platform-ios__handoff-true.light.png` |
-| platform=android, state=needsYou, handoff=false | dark | `PhoneHome/platform-android__state-needsYou__handoff-false.dark.png` |
-| platform=android, state=needsYou, handoff=false | light | `PhoneHome/platform-android__state-needsYou__handoff-false.light.png` |
-| platform=android, state=longOptions, handoff=false | dark | `PhoneHome/platform-android__state-longOptions__handoff-false.dark.png` |
-| platform=android, state=longOptions, handoff=false | light | `PhoneHome/platform-android__state-longOptions__handoff-false.light.png` |
-| platform=android, state=guardrail, handoff=false | dark | `PhoneHome/platform-android__state-guardrail__handoff-false.dark.png` |
-| platform=android, state=guardrail, handoff=false | light | `PhoneHome/platform-android__state-guardrail__handoff-false.light.png` |
-| platform=android, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-android__state-terminalOnly__handoff-false.dark.png` |
-| platform=android, state=terminalOnly, handoff=false | light | `PhoneHome/platform-android__state-terminalOnly__handoff-false.light.png` |
 | platform=android, state=review, handoff=false | dark | `PhoneHome/platform-android__state-review__handoff-false.dark.png` |
 | platform=android, state=review, handoff=false | light | `PhoneHome/platform-android__state-review__handoff-false.light.png` |
 | platform=android, state=reviewOffline, handoff=false | dark | `PhoneHome/platform-android__state-reviewOffline__handoff-false.dark.png` |
@@ -91,6 +85,14 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=android, state=reviewAnswered, handoff=false | light | `PhoneHome/platform-android__state-reviewAnswered__handoff-false.light.png` |
 | platform=android, state=failure, handoff=false | dark | `PhoneHome/platform-android__state-failure__handoff-false.dark.png` |
 | platform=android, state=failure, handoff=false | light | `PhoneHome/platform-android__state-failure__handoff-false.light.png` |
+| platform=android, state=needsYou, handoff=false | dark | `PhoneHome/platform-android__state-needsYou__handoff-false.dark.png` |
+| platform=android, state=needsYou, handoff=false | light | `PhoneHome/platform-android__state-needsYou__handoff-false.light.png` |
+| platform=android, state=longOptions, handoff=false | dark | `PhoneHome/platform-android__state-longOptions__handoff-false.dark.png` |
+| platform=android, state=longOptions, handoff=false | light | `PhoneHome/platform-android__state-longOptions__handoff-false.light.png` |
+| platform=android, state=guardrail, handoff=false | dark | `PhoneHome/platform-android__state-guardrail__handoff-false.dark.png` |
+| platform=android, state=guardrail, handoff=false | light | `PhoneHome/platform-android__state-guardrail__handoff-false.light.png` |
+| platform=android, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-android__state-terminalOnly__handoff-false.dark.png` |
+| platform=android, state=terminalOnly, handoff=false | light | `PhoneHome/platform-android__state-terminalOnly__handoff-false.light.png` |
 | platform=android, state=answered, handoff=false | dark | `PhoneHome/platform-android__state-answered__handoff-false.dark.png` |
 | platform=android, state=answered, handoff=false | light | `PhoneHome/platform-android__state-answered__handoff-false.light.png` |
 | platform=android, state=answeredElsewhere, handoff=false | dark | `PhoneHome/platform-android__state-answeredElsewhere__handoff-false.dark.png` |

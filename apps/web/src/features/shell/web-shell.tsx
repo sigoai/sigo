@@ -45,6 +45,7 @@ import { FilesRailContext, RightRailHostContext } from "./right-rail-context.ts"
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
 import { SearchButton, Sidebar, type PageInFront } from "./sidebar/sidebar.tsx";
 import { useSidebarBots } from "./sidebar/use-sidebar-bots.ts";
+import { useShellLocalTasks } from "./use-shell-local-tasks.tsx";
 
 // The browser workbench (ADR-0098): one frame around every page after sign-in. It stays mounted
 // while the page changes. Desktop hosts the same pages without it.
@@ -208,7 +209,12 @@ function ShellFrame({
   );
   const onSearch = () => paletteController.open();
   const workspaceItems = useAccountWorkspaceInbox(true).items.length;
-  const needsYou = workspaceItems + inbox.needsYou > 0;
+  const localTasks = useShellLocalTasks(
+    service,
+    bots.localTasks,
+    (id) => listed?.find((item) => item.id === id)?.name,
+  );
+  const needsYou = workspaceItems + inbox.needsYou + bots.localTasks.length > 0;
 
   return (
     <ShellInbox inbox={inbox} onNewBot={bots.onNewBotOn}>
@@ -248,6 +254,7 @@ function ShellFrame({
                   trusted={trusted}
                   inFront={inFront}
                   botsSection={bots.section}
+                  localTasks={localTasks.rows}
                   onSearch={() => {
                     drawer.choose();
                     onSearch();
@@ -300,6 +307,7 @@ function ShellFrame({
                 {...(bots.onNewBot && { onNewBot: bots.onNewBot })}
               />
               {bots.dialog}
+              {localTasks.dialog}
             </div>
           </FilesRailContext>
         </RightRailHostContext>
@@ -354,7 +362,7 @@ function useBotsOfAccount(
   const reach = useWebAccessState(() =>
     anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
   );
-  const { bots, presenceByEnv, unavailable, status, retry } = useSidebarBots(
+  const { bots, localTasks, presenceByEnv, unavailable, status, retry } = useSidebarBots(
     session ?? reach,
     opened,
     directory,
@@ -362,6 +370,7 @@ function useBotsOfAccount(
   const onNewBot = makerId ? () => setCreating({ on: undefined }) : undefined;
   return {
     list: bots,
+    localTasks,
     onNewBot,
     onNewBotOn: (on: string) => setCreating({ on }),
     section: hidden

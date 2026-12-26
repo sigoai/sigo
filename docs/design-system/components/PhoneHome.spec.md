@@ -22,7 +22,7 @@ Home on the phone and beside the iPad sidebar: how things are, the longest wait 
 - `state`: needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long
 - `handoff`: true / false
 
-The states are those of Desktop Home. `noConnection` is the phone itself without a network: it says how old the page is and takes no answers. `review` and `failure` mount the cards of the Bot conversation, [ReviewCard](./ReviewCard.spec.md) and [BotDecisionCard](./BotDecisionCard.spec.md), whole and answered here ([decision 0208](../../design/decisions/0208-one-review-card-and-the-failed-question.md)). A card whose computer is offline has the first place only when nothing else waits. `handoff` shows the terminal that was open on a computer a moment ago.
+The states are those of Desktop Home. `noConnection` is the phone itself without a network: it says how old the page is and takes no answers. `review` and `failure` mount the cards of the Bot conversation, [ReviewCard](../../../apps/mobile/src/ui/patterns/review-card/ReviewCard.spec.md) and [BotDecisionCard](./BotDecisionCard.spec.md), whole and answered here ([decision 0208](../../design/decisions/0208-one-review-card-and-the-failed-question.md)). A card whose computer is offline has the first place only when nothing else waits. `handoff` shows the terminal that was open on a computer a moment ago.
 
 ## Props mapping
 

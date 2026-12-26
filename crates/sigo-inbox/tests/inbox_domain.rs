@@ -249,7 +249,7 @@ fn a_request_in_a_lent_terminal_needs_the_person_only_when_the_bot_passes_it_on(
     for (bot_answers, asks_person) in [(true, true), (false, false)] {
         let passed_on = lent_entry("blocked", bot_answers, asks_person);
         assert_eq!(passed_on.state, Some(AgentState::Blocked));
-        assert_eq!(passed_on.group, InboxGroup::NeedsYou);
+        assert_eq!(passed_on.group, InboxGroup::Attention);
         let loan = passed_on.loan.unwrap();
         assert_eq!((loan.bot_name.as_str(), loan.answering), ("Iris", false));
     }

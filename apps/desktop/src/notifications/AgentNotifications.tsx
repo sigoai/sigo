@@ -6,7 +6,7 @@ import { type AgentNotice, collectAgentNotices, noticeTarget } from "./agent-not
 import { notificationSettings } from "./notification-settings.ts";
 
 async function isOnScreen({ target }: AgentNotice): Promise<boolean> {
-  if (target.kind === "botTask" || !Window.get("main")?.state()?.focused) return false;
+  if (target.kind !== "terminal" || !Window.get("main")?.state()?.focused) return false;
   const focus = await SigoInbox.handoffState();
   return focus.focusedCoreId === target.coreId && focus.focusedTerminalId === target.terminalId;
 }

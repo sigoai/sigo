@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button, SplitSidebar, type SplitSidebarSection } from "../../../ui/index.ts";
 import { SigoMark } from "../../account/brand-icons.tsx";
 import { rowKey } from "../../inbox/inbox-rows.tsx";
+import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
 import { AccountRow } from "./account-row.tsx";
 import { ComputerBranch, type PlaceInFront } from "./computer-branch.tsx";
 import { useInboxSection } from "./inbox-section.tsx";
@@ -39,6 +40,7 @@ export function Sidebar({
   trusted,
   inFront,
   botsSection,
+  localTasks,
   onSearch,
 }: {
   service: URL;
@@ -52,6 +54,7 @@ export function Sidebar({
   trusted: readonly string[];
   inFront: PageInFront;
   botsSection: SplitSidebarSection | undefined;
+  localTasks: ShellLocalTasks;
   onSearch: () => void;
 }) {
   const terminal = inFront.kind === "computer" ? inFront.terminal : undefined;
@@ -59,6 +62,7 @@ export function Sidebar({
     inFront.kind === "computer" && terminal
       ? rowKey({ environmentId: inFront.environmentId, ...terminal })
       : undefined,
+    localTasks,
   );
   return (
     <>
