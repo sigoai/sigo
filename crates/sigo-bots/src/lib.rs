@@ -53,7 +53,7 @@ pub use snapshots::publisher::{
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
 pub use store::{BotStore, BotsStore, InsertBotRecord, verify_bots_ledger};
 pub use tasks::store::{BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef};
-pub use tasks::{CreateTaskToolError, StartRunError, TaskCoordinator, TaskStoreHandle};
+pub use tasks::{CreateTaskToolError, StartRunError, TaskCoordinator, TaskError, TaskStoreHandle};
 pub use turn_machine::{
     BotDurableState, CardStatus, CliCursorState, ConstraintCandidate, DecisionCardState,
     ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnError,
@@ -62,7 +62,7 @@ pub use turn_machine::{
 };
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
-pub use turns::{StreamEventEnvelope, TurnEngine, TurnSupervisor};
+pub use turns::{StreamEventEnvelope, TurnEngine, TurnSnapshotError, TurnSupervisor};
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
 pub const fn schema_plan() -> sigo_store::SchemaPlan {

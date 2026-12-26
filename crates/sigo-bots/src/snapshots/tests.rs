@@ -450,7 +450,7 @@ async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSn
             debounce_ms: 10,
         },
         Arc::new(revocations.clone()),
-        computer.host.clone(),
+        Arc::<Host>::clone(&computer.host),
     )
     .await
     .unwrap()

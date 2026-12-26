@@ -20,7 +20,7 @@ use sigo_protocol::bots::v1::{
     UpdateBotResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
-use sigo_types::error::codes;
+use sigo_types::error::{IntoDomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::bots_service::BotsServiceState;
@@ -58,7 +58,7 @@ impl BotsRpc {
 }
 
 async fn read_inbox(state: &BotsServiceState) -> Result<InboxEntries, Trailer> {
-    state.tasks.inbox_entries().await
+    state.tasks.inbox_entries().await.map_err(Into::into)
 }
 
 /// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
@@ -67,7 +67,11 @@ async fn snapshot_frame(
     target_bot: Option<&BotId>,
     sent_inbox: Option<&mut SentInbox>,
 ) -> Result<StreamBotsResponse, Trailer> {
-    let snapshot = state.turns.build_snapshot_event(target_bot).await?;
+    let snapshot = state
+        .turns
+        .build_snapshot_event(target_bot)
+        .await
+        .map_err(IntoDomainError::into_domain_error)?;
     let inbox = match sent_inbox {
         Some(sent) => Some(sent.reset(read_inbox(state).await?).into()),
         None => None,
