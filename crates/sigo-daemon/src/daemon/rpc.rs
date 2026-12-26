@@ -8,11 +8,11 @@ pub(super) fn supported_protocol_versions() -> &'static [u32] {
 impl RunningDaemon {
     /// Probes `herdr-core` on demand.
     pub async fn probe_core(&self) -> CoreDiagnostics {
-        self.streams.core_manager().probe_diagnostics().await.into()
+        self.streams.core_manager().diagnostics().await
     }
 
     /// Current Relay health snapshot (host status).
     pub fn relay_health(&self) -> sigo_protocol::environment::v1::RelayHealthState {
-        crate::environment_service::relay_health(self.relay_state.get())
+        sigo_environment::relay_health(self.relay_state.get())
     }
 }

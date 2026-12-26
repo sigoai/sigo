@@ -1,62 +1,18 @@
 //! Host daemon wiring and narrow Port adapters for the Layer 3 `sigo-workbench` crate.
 
-use sigo_types::BoxFuture;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sigo_inbox::{AgentProjectionManager, DocInvalidatedEvent as InboxDocInvalidatedEvent};
-use sigo_terminal_streams::resolve_local_environment_id;
 use sigo_workbench::{
-    AgentChatHook, AgentLaunchHookPort, AgentProjectionPort, Config, CoreStatePort,
-    DocInvalidatedEvent, EnvironmentProjectionHub, EnvironmentScopePort, LocalEnvironment,
+    AgentChatHook, AgentLaunchHookPort, AgentProjectionPort, Config, DocInvalidatedEvent,
 };
-use tokio::sync::{broadcast, watch};
+use tokio::sync::broadcast;
 use tokio_util::task::TaskTracker;
 
-use crate::account_link::AccountLinker;
 use crate::conversations_port::REPORTS;
-use crate::core_manage::CoreManager;
 use crate::streams::TerminalStreamManager;
-
-/// CoreManager adapter for the workbench `CoreStatePort`.
-pub(crate) struct DaemonCoreState {
-    core_manager: CoreManager,
-}
-
-impl CoreStatePort for DaemonCoreState {
-    fn selection_generation(&self) -> u64 {
-        self.core_manager.selection_generation()
-    }
-
-    fn is_suspended(&self) -> bool {
-        self.core_manager.is_suspended()
-    }
-
-    fn subscribe_selection_changes(&self) -> watch::Receiver<u64> {
-        self.core_manager.subscribe_selection_changes()
-    }
-
-    fn source_roots(&self) -> Vec<PathBuf> {
-        self.core_manager.source_roots()
-    }
-}
-
-/// EnvironmentStore/account-link adapter for the workbench `EnvironmentScopePort`.
-pub(crate) struct DaemonEnvironmentScope {
-    state_dir: PathBuf,
-    account_linker: AccountLinker,
-}
-
-impl EnvironmentScopePort for DaemonEnvironmentScope {
-    fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
-        Box::pin(self.account_linker.local_environment())
-    }
-
-    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
-        Box::pin(resolve_local_environment_id(&self.state_dir))
-    }
-}
 
 /// AgentProjectionManager adapter for the workbench `AgentProjectionPort`.
 pub(crate) struct DaemonAgentProjectionPort {
@@ -138,34 +94,6 @@ impl AgentLaunchHookPort for DaemonAgentLaunchHooks {
     }
 }
 
-pub(crate) fn core_state(core_manager: &CoreManager) -> Arc<dyn CoreStatePort> {
-    Arc::new(DaemonCoreState {
-        core_manager: core_manager.clone(),
-    })
-}
-
-pub(crate) fn environment_scope(
-    state_dir: &Path,
-    account_linker: &AccountLinker,
-) -> Arc<dyn EnvironmentScopePort> {
-    Arc::new(DaemonEnvironmentScope {
-        state_dir: state_dir.to_path_buf(),
-        account_linker: account_linker.clone(),
-    })
-}
-
-/// Builds the shared Environment projection hub with CoreManager and AccountLinker adapters.
-pub(crate) fn new_environment_hub(
-    state_dir: &Path,
-    core_manager: &CoreManager,
-    account_linker: &AccountLinker,
-) -> EnvironmentProjectionHub {
-    EnvironmentProjectionHub::new(
-        core_state(core_manager),
-        environment_scope(state_dir, account_linker),
-    )
-}
-
 /// Builds the three Workbench managers over one shared configuration and stream handle.
 pub(crate) fn build_managers(
     config: Config,
@@ -195,8 +123,8 @@ pub(crate) fn workbench_config(
     tasks: TaskTracker,
     allow_remote_writes: bool,
 ) -> Config {
-    let core_state = core_state(streams.core_manager());
-    let environment_scope = environment_scope(state_dir, streams.account_linker());
+    let core_state = Arc::new(streams.core_manager().clone());
+    let environment_scope = Arc::new(streams.account_linker().clone());
     let agent_projection: Arc<dyn AgentProjectionPort> = Arc::new(DaemonAgentProjectionPort {
         agents: agents.clone(),
         tasks: tasks.clone(),

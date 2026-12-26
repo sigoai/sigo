@@ -39,7 +39,7 @@ use sigo_access::{AccessManager, DeviceSessionWatch};
 mod http;
 mod rpc;
 mod tunnel;
-pub use rpc::LivePreview;
+pub use rpc::{LivePreview, PreviewRuntime};
 pub use tunnel::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };

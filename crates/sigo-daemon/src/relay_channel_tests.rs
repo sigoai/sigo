@@ -10,8 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use crate::account_link::AccountLinker;
-use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
 use serde::Deserialize;
 use sigo_channel::crypto::AwsLcDeviceSigner;
@@ -19,6 +17,8 @@ use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions};
 use sigo_daemon_client::LocalDaemonClient;
+use sigo_environment::AccountLinker;
+use sigo_environment::CoreConfig;
 use sigo_environment_store::{EnvironmentStore, OriginHost};
 use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::environment_service;

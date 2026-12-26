@@ -14,7 +14,7 @@ use sigo_types::id::AccountId;
 
 use super::{CoreManagement, CoreState, PowerEvent, PowerState, SelectOutcome};
 use crate::account_link::AccountLinkError;
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
+use sigo_access::{DaemonAuthorizer, LocalOwnerCtx};
 
 impl From<CoreState> for GetCoreStateResponse {
     fn from(state: CoreState) -> Self {
@@ -95,13 +95,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         _caller: LocalOwnerCtx,
         _request: GetLocalEnvironmentRequest,
     ) -> Result<GetLocalEnvironmentResponse, Trailer> {
-        Ok(self
-            .state
-            .streams
-            .account_linker()
-            .local_environment()
-            .await
-            .into())
+        Ok(self.state.account_linker.local_environment().await.into())
     }
 
     async fn get_account_link_status(
@@ -109,7 +103,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         _caller: LocalOwnerCtx,
         _request: GetAccountLinkStatusRequest,
     ) -> Result<GetAccountLinkStatusResponse, Trailer> {
-        Ok(self.state.streams.account_linker().status().await)
+        Ok(self.state.account_linker.status().await)
     }
 
     async fn get_reported_environment_origin(
@@ -128,8 +122,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         let account_id: AccountId = request.account_id.parse().map_err(|_| invalid())?;
         let origin = self
             .state
-            .streams
-            .account_linker()
+            .account_linker
             .reported_environment_origin(&service, &account_id)
             .await
             .map_err(|_| {
@@ -155,8 +148,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         request: LinkAccountRequest,
     ) -> Result<LinkAccountResponse, Trailer> {
         self.state
-            .streams
-            .account_linker()
+            .account_linker
             .link(
                 &request.service,
                 request.bearer.as_deref(),
@@ -175,13 +167,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         _caller: LocalOwnerCtx,
         _request: GetCoreStateRequest,
     ) -> Result<GetCoreStateResponse, Trailer> {
-        Ok(self
-            .state
-            .streams
-            .core_manager()
-            .get_core_state()
-            .await
-            .into())
+        Ok(self.state.core_manager.get_core_state().await.into())
     }
 
     async fn select_core(
@@ -190,8 +176,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         request: SelectCoreRequest,
     ) -> Result<SelectCoreResponse, Trailer> {
         self.state
-            .streams
-            .core_manager()
+            .core_manager
             .select_core(&request.socket)
             .await
             .map(Into::into)
@@ -204,7 +189,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         _request: GetCoreLogRequest,
     ) -> impl Future<Output = Result<GetCoreLogResponse, Trailer>> + Send {
         std::future::ready(Ok(crate::core_log_rpc::wire_log(
-            self.state.streams.core_manager().log(),
+            self.state.core_manager.log(),
         )))
     }
 
@@ -231,13 +216,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
                 "Invalid power event timestamp.",
             ));
         }
-        Ok(self
-            .state
-            .streams
-            .core_manager()
-            .report_power(event)
-            .await
-            .into())
+        Ok(self.state.core_manager.report_power(event).await.into())
     }
 
     fn get_host_daemon_status(
@@ -251,5 +230,12 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             started_at_ms: self.state.started_at_ms,
             app_version: self.state.app_version.clone(),
         }))
+    }
+}
+
+impl super::CoreManager {
+    /// Returns the current Core diagnostics in the wire format used by the CLI and RPC.
+    pub async fn diagnostics(&self) -> sigo_protocol::environment::v1::CoreDiagnostics {
+        self.probe_diagnostics().await.into()
     }
 }

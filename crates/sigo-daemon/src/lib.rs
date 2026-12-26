@@ -1,17 +1,11 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
 mod access_ports;
-mod account_link;
 #[cfg(test)]
 mod cloud_host;
-mod computer;
 mod conversations_port;
-mod core_log_rpc;
-mod core_manage;
-mod core_probe;
 mod daemon;
 mod drain;
-mod environment_service;
 mod files_wiring;
 mod foreground;
 mod handoff;
@@ -25,12 +19,11 @@ mod relay_responder;
 mod rpc_auth;
 mod rpc_router;
 mod rpc_server;
-mod runtime_supervisor;
 mod session_prompts;
-mod snapshot_key_rotation;
+#[cfg(test)]
+mod snapshot_key_rotation_tests;
 mod streams;
 mod supervision;
-mod supervision_rpc;
 #[cfg(test)]
 mod test_support;
 mod workbench;
@@ -54,18 +47,25 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
 /// Every module that the Host daemon can report as degraded by itself. Clients have a name for each
 /// of them; `sigo`'s `module_names` test compares the lists.
 pub fn supervised_modules() -> Vec<&'static str> {
-    ["core", "relay", runtime_supervisor::RUNTIME_MODULE_NAME]
-        .into_iter()
-        .chain(daemon::owned_stores().map(|store| store.module))
-        .chain(
-            daemon::SUPERVISED_NON_CORE_STORES
-                .iter()
-                .map(|&(module, _)| module),
-        )
-        .collect()
+    [
+        "core",
+        "relay",
+        sigo_runtime_supervisor::RUNTIME_MODULE_NAME,
+    ]
+    .into_iter()
+    .chain(daemon::owned_stores().map(|store| store.module))
+    .chain(
+        daemon::SUPERVISED_NON_CORE_STORES
+            .iter()
+            .map(|&(module, _)| module),
+    )
+    .collect()
 }
 
-pub use core_probe::CoreConfig;
+pub use sigo_environment::CoreConfig;
+
+#[cfg(test)]
+mod core_management_tests;
 pub use daemon::{
     DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
     RestartError, RestartReceipt, RunningDaemon, start_daemon, start_daemon_speaking,
@@ -101,13 +101,13 @@ mod tests {
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
-    use crate::core_probe::CoreConfig;
     use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon, start_daemon_speaking};
     use crate::peer::PeerCredentials;
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_router::DaemonWiring;
     use sigo_daemon_client::{LocalClientError, LocalDaemonClient, LocalHost};
+    use sigo_environment::CoreConfig;
     use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
     use sigo_relay_host::RelayState;
 
@@ -461,8 +461,8 @@ mod tests {
             terminal_directory,
             worktree,
             workspace_replica: crate::new_workspace_replica_manager(&state, None),
-            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
+                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),
                     "env-test".parse().unwrap(),
                 ),

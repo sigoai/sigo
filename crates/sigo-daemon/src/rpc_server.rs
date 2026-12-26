@@ -13,32 +13,24 @@ use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_platform::fd::adopt_inherited_fd;
 
 use tokio::net::UnixListener;
-use tokio::sync::oneshot;
 #[cfg(test)]
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::daemon::RestartReceipt;
 use sigo_access::{AccessManager, SessionCaller};
+pub(crate) use sigo_environment::RestartRequest;
 
-use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::rpc_router::DaemonRouter;
-use crate::runtime_supervisor::RuntimeSupervisor;
 use sigo_host_state::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
 use sigo_inbox::InboxService;
 use sigo_relay_host::RelayState;
-
-/// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
-pub(crate) struct RestartRequest {
-    pub next_executable: Option<String>,
-    pub reply: oneshot::Sender<Result<RestartReceipt, RestartError>>,
-}
+use sigo_runtime_supervisor::RuntimeSupervisor;
 
 /// Narrow host-owned runtime context shared by the transport layers, supervisor, and
 /// Relay/loopback adapters. Domain services receive their own constructor-injected dependencies
