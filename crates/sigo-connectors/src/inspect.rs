@@ -3,7 +3,6 @@ use sigo_store::row_id;
 use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId};
 
 use std::path::Path;
-use std::time::Duration;
 
 use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, build_aad};
 
@@ -33,36 +32,7 @@ struct HealthRow {
     secret_tag: Option<String>,
 }
 
-pub(crate) fn inspect_connector_degradations(state_dir: &Path) -> Vec<ConnectorDegradation> {
-    let db_path = state_dir.join("bots.sqlite");
-    if !db_path.exists() {
-        return Vec::new();
-    }
-    let Ok(conn) =
-        sigo_store::open_query_only_existing(&db_path, -1024, Duration::from_millis(500))
-    else {
-        return Vec::new();
-    };
-    inspect(state_dir, &db_path, &conn)
-}
-
-pub(crate) async fn inspect_connector_degradations_async(
-    state_dir: &Path,
-) -> Vec<ConnectorDegradation> {
-    let state_dir = state_dir.to_owned();
-    let db_path = state_dir.join("bots.sqlite");
-    sigo_store::store::read_existing_async(
-        db_path.clone(),
-        Duration::from_millis(500),
-        move |conn| Ok::<_, sigo_store::StoreError>(inspect(&state_dir, &db_path, conn)),
-    )
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or_default()
-}
-
-fn inspect(
+pub(crate) fn inspect(
     state_dir: &Path,
     db_path: &Path,
     conn: &rusqlite::Connection,

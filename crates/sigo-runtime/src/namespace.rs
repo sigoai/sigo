@@ -151,6 +151,41 @@ pub(crate) fn drifted_capabilities(state_dir: &Path) -> Vec<DegradedCapability> 
         .collect()
 }
 
+/// Query the Connector namespace without creating a database or opening a writer.
+pub(crate) fn inspect_connectors(state_dir: &Path) -> Vec<sigo_connectors::ConnectorDegradation> {
+    let path = state_dir.join(BOTS_DB_FILE);
+    if !path.exists() {
+        return Vec::new();
+    }
+    let Ok(conn) = open_query_only_existing(&path, -1024, std::time::Duration::from_millis(500))
+    else {
+        return Vec::new();
+    };
+    sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(state_dir, &path, &conn)
+}
+
+pub(crate) async fn inspect_connectors_async(
+    state_dir: &Path,
+) -> Vec<sigo_connectors::ConnectorDegradation> {
+    let state_dir = state_dir.to_owned();
+    let path = state_dir.join(BOTS_DB_FILE);
+    sigo_store::store::read_existing_async(
+        path.clone(),
+        std::time::Duration::from_millis(500),
+        move |conn| {
+            Ok::<_, StoreError>(
+                sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(
+                    &state_dir, &path, conn,
+                ),
+            )
+        },
+    )
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
 /// The namespaces next to `bots`, which opens through its own store.
 fn capability_plans() -> [SchemaPlan; 4] {
     [

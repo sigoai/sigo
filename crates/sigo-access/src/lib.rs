@@ -47,3 +47,8 @@ pub use sigo_types::id::DeviceId;
 pub use sigo_types::time::UnixMs;
 pub use store::schema_plan;
 pub use watch::DeviceSessionWatch;
+
+/// Apply this store's migrations to the updater's isolated copy.
+pub fn rehearse_store(copy_dir: &std::path::Path) -> Result<(), sigo_store::StoreError> {
+    sigo_store::maintenance::Database::Access.rehearse(copy_dir, schema_plan())
+}

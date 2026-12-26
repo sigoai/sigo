@@ -16,7 +16,6 @@ sigo-logging.workspace = true
 sigo-host-state.workspace = true
 sigo-environment-store.workspace = true
 sigo-daemon-client.workspace = true
-rusqlite.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
@@ -54,6 +53,7 @@ libmimalloc-sys = { workspace = true, features = ["extended"] }
 mimalloc.workspace = true
 
 [dev-dependencies]
+rusqlite.workspace = true
 proptest.workspace = true
 sigo-terminal-streams.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }

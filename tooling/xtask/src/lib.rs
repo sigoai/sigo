@@ -85,6 +85,10 @@ rules! {
     ProtocolLeakage => Check::Source(rules::protocol::check),
     /// Channel reasons, typed IDs, blocking work and wire boundaries (ADR-0103 section 6).
     Boundaries => Check::Source(rules::boundaries::check),
+    /// Only owner crates can link SQLite storage (ADR-0103 section 2).
+    SqliteDependencies => Check::Metadata(rules::sqlite::dependencies),
+    /// SQLite opens belong to their store owner (ADR-0103 sections 2 and 8).
+    SqliteOwnership => Check::Source(rules::sqlite::check),
     /// Layer 3 crate roots do not export their `store` or `rpc` modules (ADR-0082).
     FacadeEncapsulation => Check::Source(rules::facade::check),
     /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).

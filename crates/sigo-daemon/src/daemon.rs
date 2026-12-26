@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock};
 use sigo_platform::fd::InheritableFd;
 use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 use sigo_protocol::environment::v1::{CoreDiagnostics, PrepareRestartResponse};
+use sigo_store::maintenance::Database;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, SchemaPlan};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::{Clock, SystemClock};
@@ -69,47 +70,55 @@ impl ReplicaCredentialPort for ReplicaCredentialProvider {
 ///
 /// A corrupt non-core store degrades ONLY its module (`DegradedCode::StoreDegraded`)
 /// and never terminates the Host daemon (ADR-0068, ADR-0072).
-pub(crate) const SUPERVISED_NON_CORE_STORES: &[(&str, &str)] = &[
-    ("bots_store", "bots.sqlite"),
-    ("daemon_store", "daemon-state.sqlite"),
-    ("workspace_replica", "workspace-replica.sqlite"),
+pub(crate) const SUPERVISED_NON_CORE_STORES: &[(&str, Database)] = &[
+    ("bots_store", Database::Bots),
+    ("daemon_store", Database::DaemonState),
+    ("workspace_replica", Database::WorkspaceReplica),
 ];
 
 /// A database that the Host daemon opens itself, and the module that is degraded without it.
 #[derive(Clone, Copy)]
 pub(crate) struct OwnedStore {
     pub module: &'static str,
-    file: &'static str,
+    database: Database,
     pub plan: SchemaPlan,
 }
 
 pub(crate) fn owned_stores() -> [OwnedStore; 6] {
-    let store = |module, file, plan| OwnedStore { module, file, plan };
+    let store = |module, database, plan| OwnedStore {
+        module,
+        database,
+        plan,
+    };
     [
-        store("access_store", "access.sqlite", *sigo_access::schema_plan()),
+        store(
+            "access_store",
+            Database::Access,
+            *sigo_access::schema_plan(),
+        ),
         store(
             "environment_store",
-            sigo_environment_store::ENVIRONMENT_DB_FILE,
+            Database::Environment,
             sigo_environment_store::ENVIRONMENT_SCHEMA_PLAN,
         ),
         store(
             "explainer_outbox",
-            "explainer-outbox.sqlite",
+            Database::ExplainerOutbox,
             crate::explainer_outbox::store::SCHEMA_PLAN,
         ),
         store(
             sigo_inbox::INBOX_MARKS_MODULE,
-            sigo_inbox::INBOX_DB_FILE,
+            Database::Inbox,
             sigo_inbox::schema_plan(),
         ),
         store(
             "notifications_store",
-            sigo_notifications::NOTIFICATIONS_DB_FILE,
+            Database::Notifications,
             *sigo_notifications::schema_plan(),
         ),
         store(
             "workspace_replica",
-            "workspace-replica.sqlite",
+            Database::WorkspaceReplica,
             *sigo_workspace_replica::schema_plan(),
         ),
     ]
@@ -875,7 +884,7 @@ async fn start_outbox(
 /// sidecars pass cleanly, while corrupt non-core stores degrade only their own module without
 /// terminating the daemon.
 pub(crate) async fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
-    let stores = owned_stores().map(|store| (store.module, store.file, store.plan));
+    let stores = owned_stores().map(|store| (store.module, store.database, store.plan));
     crate::supervision::verify_stores(
         supervision,
         DegradedCode::StoreDegraded,
@@ -894,7 +903,8 @@ mod tests {
     async fn migration_drift_is_reported_with_a_command_that_keeps_the_data() {
         let dir = std::env::temp_dir().join(format!("sigo-daemon-drift-{}", uuid::Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
-        for OwnedStore { file, plan, .. } in owned_stores() {
+        for OwnedStore { database, plan, .. } in owned_stores() {
+            let file = database.filename();
             let store = sigo_store::SqliteStore::open(
                 dir.join(file),
                 Some(&plan),

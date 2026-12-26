@@ -141,18 +141,13 @@ impl ConnectorsServiceState {
         crate::migration::import_bot_grants(conn, environment_id, bot_id, grants, now_ms)
     }
 
-    /// Inspects `<state_dir>/bots.sqlite` read-only for Connector credential degradations.
+    /// Inspect Connector credentials through a query-only connection supplied by the Runtime.
     pub fn inspect_connector_degradations(
         state_dir: &std::path::Path,
+        db_path: &std::path::Path,
+        conn: &rusqlite::Connection,
     ) -> Vec<crate::ConnectorDegradation> {
-        crate::inspect::inspect_connector_degradations(state_dir)
-    }
-
-    /// Reads connector health for the live Runtime state publisher.
-    pub async fn inspect_connector_degradations_async(
-        state_dir: &std::path::Path,
-    ) -> Vec<crate::ConnectorDegradation> {
-        crate::inspect::inspect_connector_degradations_async(state_dir).await
+        crate::inspect::inspect(state_dir, db_path, conn)
     }
 
     /// Returns the active first-party and approved remote MCP tools granted to `bot_id`.
