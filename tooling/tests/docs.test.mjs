@@ -4,9 +4,12 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { cwd } from "node:process";
 
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { VENDORED_DOC_DIRS, checkDocsReferences } from "../check/docs-references.mjs";
+
+// Reads much of the repository, which takes longer than the default 5 s on a busy computer.
+vi.setConfig({ testTimeout: 60_000 });
 
 const root = cwd();
 

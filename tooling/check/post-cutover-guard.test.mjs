@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   checkTerminalVtExports,
@@ -8,6 +8,9 @@ import {
   scanFileContent,
   staleAllowlistViolations,
 } from "./post-cutover-guard.mjs";
+
+// Reads much of the repository, which takes longer than the default 5 s on a busy computer.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe("ADR-0087 section 10 post-cutover guard", () => {
   test("passes with zero violations on the cutover repository", () => {

@@ -1042,6 +1042,10 @@ async fn older_rows_and_details_are_read_when_asked_for() {
     assert!(gone.is_none());
 }
 
+/// A limit for a reader that never ends. It first finishes the read in progress, which starts agent
+/// processes and takes several seconds on a busy computer.
+const READER_END: Duration = Duration::from_secs(60);
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_reader_ends_with_its_last_watcher() {
     let claude = Claude::new();
@@ -1050,7 +1054,7 @@ async fn the_reader_ends_with_its_last_watcher() {
     let View { lease, tasks, .. } = view;
     drop(lease);
     tasks.close();
-    tokio::time::timeout(Duration::from_secs(5), tasks.wait())
+    tokio::time::timeout(READER_END, tasks.wait())
         .await
         .expect("nobody watches, so nothing reads");
 }
@@ -1069,7 +1073,7 @@ async fn a_device_that_comes_back_finds_what_it_sent() {
     } = view;
     drop(lease);
     tasks.close();
-    tokio::time::timeout(Duration::from_secs(5), tasks.wait())
+    tokio::time::timeout(READER_END, tasks.wait())
         .await
         .expect("nobody watches, so nothing reads");
     claude.writes("u1", "user", r#""Add a retry""#);
@@ -1084,7 +1088,7 @@ async fn a_device_that_comes_back_finds_what_it_sent() {
         let row = view.until(|now| now.rows.first().cloned()).await;
         assert_eq!(you(&row), Some(("Add a retry", "s1")));
         drop(view);
-        tokio::time::timeout(Duration::from_secs(5), tasks.wait())
+        tokio::time::timeout(READER_END, tasks.wait())
             .await
             .expect("nobody watches, so nothing reads");
     }
