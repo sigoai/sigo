@@ -5,7 +5,7 @@ import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { botDrafts } from "../terminal-drafts.ts";
-import { localTasksOf } from "./testing.ts";
+import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
 vi.mock("react-native-reanimated", async () => {
@@ -324,7 +324,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sending: false,
       stopping: false,
       stopTurn: vi.fn(async () => undefined),
-      localTasks: localTasksOf([]),
+      localTasks: noLocalTasks(),
       answeringCardId: null,
       previewBusy: false,
       readOnlySource: "snapshot",
@@ -454,7 +454,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sending: false,
       stopping: false,
       stopTurn: vi.fn(async () => undefined),
-      localTasks: localTasksOf([]),
+      localTasks: noLocalTasks(),
       answeringCardId: null,
       previewBusy: false,
       readOnlySource: "live",

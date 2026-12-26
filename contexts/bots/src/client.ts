@@ -12,8 +12,10 @@ export {
   acceptDelivery,
   answerTaskFailure,
   cancelLocalTask,
+  discardKeptWorktree,
   editLocalTask,
   listLocalTasks,
+  openFollowUpTask,
   readDeliveryChange,
   requestDeliveryChanges,
 } from "./client/local-tasks-rpc.ts";

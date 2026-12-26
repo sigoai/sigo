@@ -20,7 +20,7 @@ it("offers two levels, and says on the page what Sigo does not do", () => {
   );
   const text = textOf(root.container);
   expect(text).toContain(
-    "Iris answers this agent for you. The agent keeps your access; Sigo does not sandbox it.",
+    "Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.",
   );
   expect(text).toContain("Sigo cannot make sure");
   const levels = root.container.queryAll((node) => node.props.accessibilityRole === "radio");

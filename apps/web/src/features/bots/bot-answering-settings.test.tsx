@@ -16,7 +16,7 @@ test("offers two levels, and says on the page what Sigo does not do", async () =
   );
   expect(
     screen.getByText(
-      "Iris answers this agent for you. The agent keeps your access; Sigo does not sandbox it.",
+      "Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.",
     ),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "What Sigo guarantees" }));

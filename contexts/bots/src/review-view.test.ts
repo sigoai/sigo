@@ -112,9 +112,9 @@ test("one line says how a review ended, and none while it is on the screen", () 
     result: "Superseded by r2",
     note: "2m",
   });
-  expect(line({ state: "accepted", when: "2m", device: "iPhone" })).toEqual({
+  expect(line({ state: "accepted", when: "2m", elsewhere: true })).toEqual({
     result: "Accepted r1",
-    note: "Answered on iPhone \u00b7 2m",
+    note: "Answered elsewhere \u00b7 2m",
   });
 });
 
@@ -172,10 +172,14 @@ describe("a failure", () => {
 test("what is left after Accept names the revision and the count", () => {
   const words = leftoverWords({
     revision: 1,
+    directory: "/tmp/w",
     files: [
-      { path: "a.ts", added: 11, removed: 3 },
-      { path: "b.ts", added: 7, removed: 0 },
+      { path: "a.ts", lines: { added: 11, removed: 3 } },
+      { path: "b.ts", lines: { added: 7, removed: 0 } },
     ],
+    fileCount: 2,
+    missing: [],
+    canDiscard: true,
     state: { state: "open", delivery: { state: "idle" } },
   });
   expect(words.title).toBe("2 files changed after r1");

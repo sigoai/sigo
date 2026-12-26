@@ -74,14 +74,17 @@ export function BotHomeDiscardDialog({
 }
 
 /**
- * The title row of a page over Materials: the way back, then the title and its actions. A page whose
+ * The title row of a page over a tab: the way back, then the title and its actions. A page whose
  * draft goes away with it asks first.
  */
 export function BotHomeCardBar({
+  to = "Materials",
   onBack,
   discard,
   children,
 }: {
+  /** The tab under the page. */
+  readonly to?: "Materials" | "Settings";
   readonly onBack: () => void;
   /** What unsaved text would be lost on the way back; undefined when nothing is. */
   readonly discard?: string | undefined;
@@ -92,8 +95,8 @@ export function BotHomeCardBar({
     <div data-slot="bot-home-card-bar" className="bot-home-bar">
       <button
         type="button"
-        aria-label="Back to Materials"
-        title="Back to Materials"
+        aria-label={`Back to ${to}`}
+        title={`Back to ${to}`}
         onClick={() => (discard === undefined ? onBack() : setConfirmOpen(true))}
         className="right-rail-icon-btn"
       >

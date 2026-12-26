@@ -1,4 +1,4 @@
-import type { BotDecisionAnswer, CreateBotRequest } from "@sigo/bots/contract";
+import type { BotDecisionAnswer, CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
 import {
   botActions,
   botMutationPolicy,
@@ -7,7 +7,7 @@ import {
   useAccountBotQueries,
   useBotConversationSubscription,
   useBotMutations,
-  useLocalTaskDecisions,
+  useLocalTaskCards,
   type BotActionTarget,
   type BotsProblem,
 } from "@sigo/bots/headless";
@@ -17,6 +17,7 @@ import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { useNow } from "../../ui/lib/clock.tsx";
 import {
   fetchDecryptedArchivePage,
   fetchDecryptedBotPresence,
@@ -311,7 +312,18 @@ export function useCreateBotMutation(environmentId: string) {
   });
 }
 
-export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
+/** The computer of a Bot as far as the account knows it, and whether to leave it asleep. */
+export function useBotComputer(environmentId: string) {
+  const usage = useCloudUsage().data;
+  const cloudEnv = usage?.environments.find((env) => env.environmentId === environmentId);
+  const avoidWake = useBotAvoidWake(
+    environmentId,
+    cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(usage?.exhausted)),
+  );
+  return { cloudEnv, avoidWake };
+}
+
+function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const client = computerClient(workbench, environmentId);
   const topology = useEnvironmentTopology(client, workbench.host, !cloudAvoidWake);
@@ -336,15 +348,57 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
   });
   const mutations = useBotMutations(target, botId, subscription.conversation, newOperationId);
   const snapshot = subscription.read?.source === "snapshot" ? subscription.read : undefined;
-  const live = !avoidWake && subscription.read?.source === "live";
-  const localTasks = useLocalTaskDecisions(target, botId, live, newOperationId);
   return {
     ...subscription,
     ...mutations,
-    localTasks,
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,
     offlineQueuedCount: snapshot?.presence?.queuedCount ?? 0,
   };
 }
+
+/** The Local Tasks of a Bot whose conversation is followed, which also tells of every change to them. */
+export function useBotLocalTasks(
+  environmentId: string,
+  botId: string,
+  {
+    read,
+    readOnlySource,
+    computerName,
+    isCloud,
+  }: Pick<ReturnType<typeof useBotConversation>, "read" | "readOnlySource"> & {
+    readonly computerName: string;
+    readonly isCloud: boolean;
+  },
+) {
+  const workbench = useEnvironmentContext();
+  const desktopHost = useDesktopHost();
+  const now = useNow();
+  const target = webBotTarget(workbench, desktopHost, environmentId);
+  const offline = readOnlySource === "snapshot";
+  const tasks = useLocalTaskCards(
+    target,
+    botId,
+    {
+      live: !offline && read?.source === "live",
+      offline,
+      computer: isCloud ? { kind: "cloud" } : { kind: "own", name: computerName },
+      now,
+    },
+    newOperationId,
+  );
+  const topology = useEnvironmentTopology(
+    computerClient(workbench, environmentId),
+    workbench.host,
+    !offline,
+  );
+  /** Whether the terminal still exists: only then is there something to open. */
+  function hasTerminal({ coreId, terminalId }: CoreTerminalRef): boolean {
+    const core = topology.projection?.directory.cores.find((item) => item.coreId === coreId);
+    return Boolean(core?.terminals.some((terminal) => terminal.terminalId === terminalId));
+  }
+  return { ...tasks, target, hasTerminal };
+}
+
+export type BotLocalTasks = ReturnType<typeof useBotLocalTasks>;

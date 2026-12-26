@@ -183,7 +183,11 @@ it("deletes the changes left after Accept only after a second press", () => {
     <LeftoverChangesCard
       leftover={{
         revision: 1,
-        files: [{ path: "src/pay.tsx", added: 1, removed: 0 }],
+        directory: "/tmp/w",
+        fileCount: 1,
+        missing: [],
+        canDiscard: true,
+        files: [{ path: "src/pay.tsx", lines: { added: 1, removed: 0 } }],
         state: { state: "open", delivery: { state: "idle" } },
       }}
       onAnswer={onAnswer}
@@ -205,6 +209,7 @@ it("shows the lines of the diff, reads a long file on request, and retries a fai
         state: "ready",
         added: 7,
         removed: 26,
+        fileCount: 2,
         files: [
           {
             path: "src/pay.tsx",

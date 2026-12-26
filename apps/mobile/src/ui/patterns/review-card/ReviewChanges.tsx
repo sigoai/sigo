@@ -3,7 +3,7 @@ import {
   fileCountLabel,
   fileName,
   folderName,
-  NO_LINES_NOTE,
+  noLinesText,
   type ReviewDiffLine,
   type ReviewDiffView,
   type ReviewFileView,
@@ -11,7 +11,13 @@ import {
 import { FlatList, Text, View } from "react-native";
 
 import { Skeleton } from "../../primitives/skeleton/Skeleton.tsx";
-import { CardProblem, CardSmallButton, LineCounts } from "./cardParts.tsx";
+import { CardMissing, CardProblem, CardSmallButton, LineCounts } from "./cardParts.tsx";
+
+type WaitingFile = Extract<ReviewFileView, { readonly reading: boolean }>;
+
+function canShow(file: ReviewFileView): file is WaitingFile {
+  return "reading" in file;
+}
 
 type DiffRow =
   | { readonly kind: "file"; readonly key: string; readonly file: ReviewFileView }
@@ -51,7 +57,7 @@ export function ReviewChanges({
   readonly revision: number;
   readonly diff: ReviewDiffView;
   readonly onRetry: () => void;
-  /** Reads the lines of a long file. */
+  /** Reads the lines of a file that waits for it. */
   readonly onShowFile: (path: string) => void;
 }) {
   const head = (
@@ -62,12 +68,13 @@ export function ReviewChanges({
         </Text>
         {diff.state === "ready" && (
           <View className="flex-row items-center gap-1.5">
-            <Text className="text-callout text-fg">{fileCountLabel(diff.files.length)}</Text>
+            <Text className="text-callout text-fg">{fileCountLabel(diff.fileCount)}</Text>
             <LineCounts added={diff.added} removed={diff.removed} />
           </View>
         )}
       </View>
       <Text className="text-body text-fg-muted">{DIFF_ABOUT}</Text>
+      {diff.state === "ready" && diff.missing && <CardMissing lines={diff.missing} />}
     </View>
   );
   if (diff.state === "ready")
@@ -151,17 +158,17 @@ function Row({
         >
           {fileName(file.path)}
         </Text>
-        {(file.kind === "lines" || file.kind === "long") && (
+        {(file.kind === "lines" || canShow(file)) && (
           <LineCounts added={file.added} removed={file.removed} />
         )}
       </View>
       {folder !== "" && <Text className="text-label text-fg-muted">{folder}</Text>}
       {file.kind !== "lines" && (
-        <Text className="mt-2 text-body text-fg-muted">{NO_LINES_NOTE[file.kind]}</Text>
+        <Text className="mt-2 text-body text-fg-muted">{noLinesText(file)}</Text>
       )}
-      {file.kind === "long" && (
+      {canShow(file) && (
         <CardSmallButton disabled={file.reading} onPress={() => onShowFile(file.path)}>
-          {file.reading ? "Reading\u2026" : "Show it"}
+          {file.reading ? "Reading\u2026" : file.kind === "failed" ? "Try again" : "Show it"}
         </CardSmallButton>
       )}
     </View>

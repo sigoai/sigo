@@ -3,7 +3,7 @@ import {
   fileCountLabel,
   fileName,
   folderName,
-  NO_LINES_NOTE,
+  noLinesText,
   type ReviewDiffView,
   type ReviewFileView,
 } from "@sigo/bots/contract";
@@ -15,6 +15,7 @@ import { ChangeCounts, useDiffRows } from "./code/file-diff-view.tsx";
 import {
   CardBones,
   CardClose,
+  CardMissing,
   CardProblem,
   CardSmallButton,
   DecisionCardSurface,
@@ -24,6 +25,12 @@ import {
 const HEAD = 64;
 const NOTE = 40;
 const CUT = 34;
+
+type WaitingFile = Extract<ReviewFileView, { readonly reading: boolean }>;
+
+function canShow(file: ReviewFileView): file is WaitingFile {
+  return "reading" in file;
+}
 
 /** Where each file starts in the list; its lines are drawn only near the view, so it must be known before. */
 function fileTops(files: readonly ReviewFileView[]) {
@@ -51,7 +58,7 @@ export function ReviewChanges({
   readonly diff: ReviewDiffView;
   readonly onClose: () => void;
   readonly onRetry: () => void;
-  /** Reads the lines of a long file. */
+  /** Reads the lines of a file that waits for it. */
   readonly onShowFile: (path: string) => void;
 }) {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -70,7 +77,7 @@ export function ReviewChanges({
         <h3 className="m-0 text-title leading-6.5 font-semibold">{name}</h3>
         {diff.state === "ready" && (
           <span className="tabular-nums">
-            {fileCountLabel(diff.files.length)}{" "}
+            {fileCountLabel(diff.fileCount)}{" "}
             <span className="text-fg-diff-added">+{diff.added}</span>{" "}
             <span className="text-fg-diff-removed">
               {"\u2212"}
@@ -82,6 +89,7 @@ export function ReviewChanges({
         <CardClose onClose={onClose} />
       </header>
       <p className="m-0 mt-1 mb-0.5 flex-none text-fg-muted">{DIFF_ABOUT}</p>
+      {diff.state === "ready" && diff.missing && <CardMissing lines={diff.missing} />}
       {diff.state === "loading" && (
         <div className="pt-1.5 pb-1">
           <CardBones
@@ -122,10 +130,14 @@ export function ReviewChanges({
                 <FileLines file={file} top={top + HEAD} scroller={scroller} />
               ) : (
                 <FileNote>
-                  {NO_LINES_NOTE[file.kind]}
-                  {file.kind === "long" && (
+                  {noLinesText(file)}
+                  {canShow(file) && (
                     <CardSmallButton disabled={file.reading} onClick={() => onShowFile(file.path)}>
-                      {file.reading ? "Reading\u2026" : "Show it"}
+                      {file.reading
+                        ? "Reading\u2026"
+                        : file.kind === "failed"
+                          ? "Try again"
+                          : "Show it"}
                     </CardSmallButton>
                   )}
                 </FileNote>
@@ -139,7 +151,7 @@ export function ReviewChanges({
 }
 
 function FileHead({ file }: { readonly file: ReviewFileView }) {
-  const counted = file.kind === "lines" || file.kind === "long";
+  const counted = file.kind === "lines" || canShow(file);
   return (
     <div className="pt-[12px]">
       <div className="h-[52px] border-t border-line-hair">

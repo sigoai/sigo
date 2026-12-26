@@ -47,10 +47,16 @@ export type ReviewChangesView =
       readonly removed: number;
       /** The first files; there may be fewer than `fileCount`. */
       readonly paths: readonly string[];
+      /** What Sigo saw change and did not record, a sentence each. */
+      readonly missing?: readonly string[];
     }
   | { readonly kind: "none" }
   | { readonly kind: "no_repository" }
-  | { readonly kind: "not_captured" };
+  | {
+      readonly kind: "not_captured";
+      /** Sentences. */
+      readonly why?: string;
+    };
 
 /** An answer on its way. Sigo never sends one again by itself (rule A14). */
 export type AnswerDelivery<Answer> =
@@ -66,8 +72,8 @@ export type AnswerDelivery<Answer> =
 export interface SettledView {
   /** How long ago, such as `2m`. */
   readonly when: string;
-  /** Set when it was answered on another device. */
-  readonly device?: string;
+  /** Another device answered it. Which one is not recorded. */
+  readonly elsewhere?: boolean;
 }
 
 /** What was read stays; nothing can be answered (rule A23). */
@@ -94,7 +100,7 @@ export type ReviewStateView =
     } & SettledView)
   | ({ readonly state: "accepted" | "changes_requested" } & SettledView)
   /** The Task was canceled before anyone answered. */
-  | ({ readonly state: "expired" } & SettledView);
+  | { readonly state: "expired" };
 
 export interface ReviewPictureView {
   readonly id: string;
@@ -117,6 +123,8 @@ export interface ReviewView {
   /** Empty when the agent left none; the card is complete without them. */
   readonly pictures: readonly ReviewPictureView[];
   readonly review: ReviewStateView;
+  /** The folder that holds exactly the accepted result, when no branch has it. */
+  readonly resultFolder?: string;
 }
 
 export const VERDICT_LABEL: Readonly<Record<ChecklistItemView["verdict"], string>> = {
@@ -220,13 +228,23 @@ export function changedFileNames({
   return names.length === 1 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
 }
 
-/** What stands in the place of the changes when there is no diff to open. */
-export const NO_DIFF: Readonly<Record<Exclude<ReviewChangesView["kind"], "files">, string>> = {
+const NO_DIFF: Readonly<Record<Exclude<ReviewChangesView["kind"], "files">, string>> = {
   none: "No files were changed",
   no_repository: "No repository: changes not captured",
   not_captured:
     "The changes could not be captured. Look at them in the terminal before you accept.",
 };
+
+/** What stands in the place of the changes when there is no diff to open. */
+export function noDiffText(changes: Exclude<ReviewChangesView, { kind: "files" }>): string {
+  return changes.kind === "not_captured" && changes.why
+    ? `${changes.why} ${NO_DIFF.not_captured}`
+    : NO_DIFF[changes.kind];
+}
+
+export function resultFolderText(folder: string): string {
+  return `The result is in ${folder}`;
+}
 
 /** The block of a card whose computer cannot be reached. `answer` is what waits, such as `accept it`. */
 export function offlineNotice(
@@ -245,8 +263,8 @@ export interface SettledLine {
   readonly note: string;
 }
 
-export function settledNote({ when, device }: SettledView): string {
-  return device ? `Answered on ${device} \u00b7 ${when}` : when;
+export function settledNote({ when, elsewhere }: SettledView): string {
+  return elsewhere ? `Answered elsewhere \u00b7 ${when}` : when;
 }
 
 /** Undefined while the card itself is shown. */
@@ -295,22 +313,34 @@ export type ReviewFileView = { readonly path: string } & (
       /** Changed lines left out at the end; 0 when all are here. */
       readonly cutLines: number;
     }
-  /** Its lines are read when the person asks for them. */
+  /**
+   * Its lines are read when the person asks for them: it is long, or many files come before it, or the
+   * last read failed.
+   */
   | {
-      readonly kind: "long";
+      readonly kind: "long" | "later" | "failed";
       readonly added: number;
       readonly removed: number;
       readonly reading: boolean;
     }
   | { readonly kind: "picture" }
   | { readonly kind: "binary" }
+  /** The computer gives no lines, for a reason in one sentence. */
+  | { readonly kind: "unread"; readonly reason: string }
 );
 
-export const NO_LINES_NOTE: Readonly<Record<Exclude<ReviewFileView["kind"], "lines">, string>> = {
+const NO_LINES: Readonly<Record<Exclude<ReviewFileView["kind"], "lines" | "unread">, string>> = {
   long: "This file is long.",
+  later: "This file is not shown yet.",
+  failed: "This file could not be read.",
   picture: "A picture. Its lines cannot be shown.",
   binary: "Not a text file. Its lines cannot be shown.",
 };
+
+/** What stands in the place of the lines of a file. */
+export function noLinesText(file: Exclude<ReviewFileView, { kind: "lines" }>): string {
+  return file.kind === "unread" ? file.reason : NO_LINES[file.kind];
+}
 
 export type ReviewDiffView =
   | { readonly state: "loading" }
@@ -320,7 +350,11 @@ export type ReviewDiffView =
       readonly state: "ready";
       readonly added: number;
       readonly removed: number;
+      /** How many files changed; there may be fewer in `files`. */
+      readonly fileCount: number;
       readonly files: readonly [ReviewFileView, ...ReviewFileView[]];
+      /** What the list leaves out, a sentence each. */
+      readonly missing?: readonly string[];
     };
 
 export const DIFF_ABOUT =
@@ -332,7 +366,15 @@ export const DIFF_ABOUT =
  */
 export interface LeftoverChangesView {
   readonly revision: number;
-  readonly files: readonly [LeftoverFileView, ...LeftoverFileView[]];
+  readonly directory: string;
+  /** Empty when Sigo cannot tell what differs. */
+  readonly files: readonly LeftoverFileView[];
+  /** There may be more than `files` lists. */
+  readonly fileCount: number;
+  /** What `files` leaves out, or why it is empty, a sentence each. */
+  readonly missing: readonly string[];
+  /** False when Sigo cannot see everything in the Worktree: then only the person can remove it. */
+  readonly canDiscard: boolean;
   readonly state:
     | {
         readonly state: "open";
@@ -343,26 +385,30 @@ export interface LeftoverChangesView {
 
 export interface LeftoverFileView {
   readonly path: string;
-  readonly added: number;
-  readonly removed: number;
+  /** Unset for a file that is not text. */
+  readonly lines?: { readonly added: number; readonly removed: number };
 }
 
 export type LeftoverAnswer = { readonly kind: "follow_up" } | { readonly kind: "discard" };
 
-export function leftoverWords({ revision, files }: LeftoverChangesView): {
+export function leftoverWords({ revision, fileCount }: LeftoverChangesView): {
   readonly title: string;
   readonly text: string;
   readonly discardTitle: string;
   readonly discardText: string;
 } {
-  const many = files.length !== 1;
-  const label = fileCountLabel(files.length);
+  const label = fileCountLabel(fileCount);
+  const known = fileCount > 0;
   return {
-    title: `${label} changed after r${revision}`,
-    text: many
-      ? `You accepted r${revision}, and these are not in it. They stay in the Worktree until you decide.`
-      : `You accepted r${revision}, and this is not in it. It stays in the Worktree until you decide.`,
-    discardTitle: `Discard the changes in ${label}?`,
-    discardText: "They cannot be brought back. What you accepted stays.",
+    title: known ? `${label} changed after r${revision}` : `The Worktree of r${revision} was kept`,
+    text: !known
+      ? `You accepted r${revision}. The Worktree stays until you decide.`
+      : fileCount !== 1
+        ? `You accepted r${revision}, and these are not in it. They stay in the Worktree until you decide.`
+        : `You accepted r${revision}, and this is not in it. It stays in the Worktree until you decide.`,
+    discardTitle: known ? `Discard the changes in ${label}?` : "Discard this Worktree?",
+    discardText: known
+      ? "They cannot be brought back. What you accepted stays."
+      : "It cannot be brought back. What you accepted stays.",
   };
 }

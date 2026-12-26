@@ -6,14 +6,18 @@ import {
   LeftOutReason as ProtoLeftOutReason,
   LocalTaskState as ProtoTaskState,
   NoPatchReason as ProtoNoPatchReason,
+  TaskAttemptFailure as ProtoAttemptFailure,
+  TaskAttemptOrigin as ProtoAttemptOrigin,
   TaskAttemptState as ProtoAttemptState,
   type DaemonRpcClient,
   type LocalTask as ProtoLocalTask,
   type CapturedChanges as ProtoCapturedChanges,
   type ChecklistCheck as ProtoChecklistCheck,
   type DeliveryEvidence as ProtoDeliveryEvidence,
+  type KeptWorktree as ProtoKeptWorktree,
   type OpenTaskDecision as ProtoOpenTaskDecision,
   type TaskAttempt as ProtoTaskAttempt,
+  type TaskDeliveryRevision as ProtoRevision,
 } from "@sigo/daemon-protocol";
 
 import type {
@@ -28,15 +32,21 @@ import type {
   DeliveryChanges,
   DeliveryEvidence,
   DeliveryReviewState,
+  DiscardKeptWorktreeRequest,
   EditLocalTaskRequest,
+  KeptWorktree,
   LocalTask,
   LeftOutPath,
   LocalTaskState,
+  OpenFollowUpTaskRequest,
   OpenTaskDecision,
   ReadDeliveryChangeRequest,
   RequestDeliveryChangesRequest,
   TaskAttempt,
+  TaskAttemptFailure,
+  TaskAttemptOrigin,
   TaskAttemptState,
+  TaskDeliveryRevision,
 } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
 
@@ -55,6 +65,21 @@ const ATTEMPT_STATES: ReadonlyMap<ProtoAttemptState, TaskAttemptState> = new Map
   [ProtoAttemptState.GAVE_UP, "gave_up"],
   [ProtoAttemptState.LOST, "lost"],
   [ProtoAttemptState.CANCELED, "canceled"],
+]);
+
+const ORIGINS: ReadonlyMap<ProtoAttemptOrigin, TaskAttemptOrigin> = new Map([
+  [ProtoAttemptOrigin.DISPATCHED, "dispatched"],
+  [ProtoAttemptOrigin.LENT, "lent"],
+  [ProtoAttemptOrigin.SENT_BACK, "sent_back"],
+  [ProtoAttemptOrigin.CHANGES_REQUESTED, "changes_requested"],
+  [ProtoAttemptOrigin.RESTARTED, "restarted"],
+]);
+
+const FAILURES: ReadonlyMap<ProtoAttemptFailure, TaskAttemptFailure> = new Map([
+  [ProtoAttemptFailure.NO_DIRECTORY, "no_directory"],
+  [ProtoAttemptFailure.NOT_STARTED, "not_started"],
+  [ProtoAttemptFailure.GAVE_UP, "gave_up"],
+  [ProtoAttemptFailure.TERMINAL_GONE, "terminal_gone"],
 ]);
 
 const REVIEW_STATES: ReadonlyMap<ProtoReviewState, DeliveryReviewState> = new Map([
@@ -160,11 +185,19 @@ function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {
   return {
     id: proto.id,
     state: known(ATTEMPT_STATES.get(proto.state)),
+    origin: known(ORIGINS.get(proto.origin)),
+    ...(proto.failure !== undefined && { failure: known(FAILURES.get(proto.failure)) }),
     ...(proto.endingNote && { endingNote: proto.endingNote }),
     ...(proto.lentTerminal && {
       lentTerminal: {
         coreId: proto.lentTerminal.coreId,
         terminalId: proto.lentTerminal.terminalId,
+      },
+    }),
+    ...(proto.botTerminal && {
+      botTerminal: {
+        coreId: proto.botTerminal.coreId,
+        terminalId: proto.botTerminal.terminalId,
       },
     }),
     requirementsVersion: proto.requirementsVersion,
@@ -190,6 +223,31 @@ function decodeDecision({ decision }: ProtoOpenTaskDecision): OpenTaskDecision {
   }
 }
 
+function decodeRevision(proto: ProtoRevision): TaskDeliveryRevision {
+  const review = known(REVIEW_STATES.get(proto.review));
+  // Without the newer one there is nothing to lead to.
+  if (review === "superseded") known(proto.supersededBy);
+  return {
+    number: proto.number,
+    attemptId: proto.attemptId,
+    review,
+    summary: proto.summary,
+    presentedAt: proto.presentedAt,
+    ...(proto.supersededBy !== undefined && { supersededBy: proto.supersededBy }),
+    ...(proto.answer && { answeredAt: proto.answer.answeredAt }),
+  };
+}
+
+function decodeKeptWorktree(proto: ProtoKeptWorktree): KeptWorktree {
+  return {
+    attemptId: proto.attemptId,
+    directory: proto.directory,
+    reason: proto.reason,
+    ...(proto.changes && { changes: decodeCaptured(proto.changes) }),
+    ...(proto.discardToken !== undefined && { discardToken: proto.discardToken }),
+  };
+}
+
 function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
   const proto = known(reply);
   return {
@@ -202,13 +260,9 @@ function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     state: known(TASK_STATES.get(proto.state)),
     ...(proto.acceptedRevision !== undefined && { acceptedRevision: proto.acceptedRevision }),
     attempts: proto.attempts.map(decodeAttempt),
-    revisions: proto.revisions.map((revision) => ({
-      number: revision.number,
-      attemptId: revision.attemptId,
-      review: known(REVIEW_STATES.get(revision.review)),
-      summary: revision.summary,
-    })),
+    revisions: proto.revisions.map(decodeRevision),
     openDecisions: proto.openDecisions.map(decodeDecision),
+    keptWorktrees: proto.keptWorktrees.map(decodeKeptWorktree),
   };
 }
 
@@ -283,6 +337,33 @@ export async function answerTaskFailure(
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
     BotsService.method.answerTaskFailure,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function openFollowUpTask(
+  rpc: DaemonRpcClient,
+  request: OpenFollowUpTaskRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.openFollowUpTask,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+/** Fails with `version_conflict` when something in the Worktree changed since the Task was read. */
+export async function discardKeptWorktree(
+  rpc: DaemonRpcClient,
+  request: DiscardKeptWorktreeRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.discardKeptWorktree,
     { ...request },
     signal && { signal },
   );

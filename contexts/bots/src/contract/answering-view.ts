@@ -1,7 +1,21 @@
 // Whom an agent's question goes to, and what Sigo guarantees about it (ADR-0104, design decision 0208). The words of
-// Bot settings on Web and mobile. The stored level still has three values until SIGO-1330; nothing here reads it.
+// Bot settings on Web and mobile.
+import type { BotAutonomyLevel } from "./task-schemas.ts";
 
 export type AnsweringLevel = "answer_for_me" | "ask_me_everything";
+
+// The stored level still has the three values of before until SIGO-1330. Both of the levels that let a Bot answer show as
+// one, and the one that is written is the more careful.
+const FROM_STORED: Readonly<Record<BotAutonomyLevel, AnsweringLevel>> = {
+  ask_everything: "ask_me_everything",
+  routine_questions: "answer_for_me",
+  all_except_guardrails: "answer_for_me",
+};
+
+export const answeringLevelOf = (stored: BotAutonomyLevel): AnsweringLevel => FROM_STORED[stored];
+
+export const autonomyLevelOf = (level: AnsweringLevel): BotAutonomyLevel =>
+  level === "answer_for_me" ? "routine_questions" : "ask_everything";
 
 export const ANSWERING_TITLE: string = "When an agent asks";
 
@@ -26,7 +40,7 @@ export function answeringLevels(
 export function answeringSentence(botName: string, level: AnsweringLevel): string {
   const who =
     level === "answer_for_me"
-      ? `${botName} answers this agent for you.`
+      ? `${botName} answers your agents for you.`
       : "Every question of an agent comes to you.";
   return `${who} The agent keeps your access; Sigo does not sandbox it.`;
 }

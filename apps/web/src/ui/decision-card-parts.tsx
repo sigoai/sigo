@@ -119,6 +119,19 @@ export function CardText({
   );
 }
 
+/** What a list above does not show. */
+export function CardMissing({ lines }: { readonly lines: readonly string[] }) {
+  return (
+    <ul aria-label="Not shown" className="m-0 mt-1 list-none p-0 text-fg-muted">
+      {lines.map((line) => (
+        <li key={line} className="wrap-anywhere">
+          {line}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Something about the whole card that stops the answer. It is announced. */
 export function CardBlock({
   title,

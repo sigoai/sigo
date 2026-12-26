@@ -5,8 +5,9 @@ import {
   computerLabel,
   fileCountLabel,
   NO_CHECKLIST,
-  NO_DIFF,
+  noDiffText,
   offlineNotice,
+  resultFolderText,
   reviewLine,
   unprovenMark,
   VERDICT_LABEL,
@@ -28,6 +29,7 @@ import {
   CardEffect,
   CardFooter,
   CardHeader,
+  CardMissing,
   CardNote,
   CardProblem,
   CardSmallButton,
@@ -210,6 +212,11 @@ export function ReviewCard({
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
       />
+      {review.resultFolder && (
+        <p className="m-0 px-2 wrap-anywhere text-fg-muted">
+          {resultFolderText(review.resultFolder)}
+        </p>
+      )}
       {expanded && card}
     </div>
   );
@@ -365,10 +372,12 @@ function Changes({
 }) {
   if (changes.kind !== "files")
     return (
-      <p className="m-0 mt-4 text-body-lg leading-5.25 text-fg-muted">{NO_DIFF[changes.kind]}</p>
+      <p className="m-0 mt-4 text-body-lg leading-5.25 wrap-anywhere text-fg-muted">
+        {noDiffText(changes)}
+      </p>
     );
   const names = offline ? "Shown when it is back" : changedFileNames(changes);
-  return (
+  const row = (
     <button
       type="button"
       disabled={offline}
@@ -392,5 +401,12 @@ function Changes({
       </span>
       <ChevronRight aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
     </button>
+  );
+  if (!changes.missing) return row;
+  return (
+    <>
+      {row}
+      <CardMissing lines={changes.missing} />
+    </>
   );
 }

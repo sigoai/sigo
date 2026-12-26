@@ -29,11 +29,6 @@ export {
   type SubmitDeliveryProofRequest,
 } from "./contract/delivery.ts";
 export {
-  basisText,
-  changesText,
-  changeText,
-  fileText,
-  findingText,
   missingChanges,
   type CapturedChanges,
   type ChangedFile,
@@ -51,13 +46,19 @@ export {
   type AcceptDeliveryRequest,
   type AnswerTaskFailureRequest,
   type CancelLocalTaskRequest,
+  type CoreTerminalRef,
   type DeliveryReviewState,
+  type DiscardKeptWorktreeRequest,
   type EditLocalTaskRequest,
+  type KeptWorktree,
   type LocalTask,
   type LocalTaskState,
+  type OpenFollowUpTaskRequest,
   type OpenTaskDecision,
   type RequestDeliveryChangesRequest,
   type TaskAttempt,
+  type TaskAttemptFailure,
+  type TaskAttemptOrigin,
   type TaskAttemptState,
   type TaskDeliveryRevision,
 } from "./contract/local-tasks.ts";
@@ -317,8 +318,10 @@ export {
 
 export {
   ANSWERING_TITLE,
+  answeringLevelOf,
   answeringLevels,
   answeringSentence,
+  autonomyLevelOf,
   GUARANTEES_TITLE,
   sigoGuarantees,
   type AnsweringLevel,
@@ -347,9 +350,10 @@ export {
   folderName,
   leftoverWords,
   NO_CHECKLIST,
-  NO_DIFF,
-  NO_LINES_NOTE,
+  noDiffText,
+  noLinesText,
   offlineNotice,
+  resultFolderText,
   reviewLine,
   settledNote,
   unprovenMark,
@@ -376,3 +380,18 @@ export {
   type SettledView,
   type TaskComputerView,
 } from "./contract/review-view.ts";
+export {
+  failedQuestionView,
+  followUpTask,
+  isOpenFailure,
+  leftoverView,
+  reviewView,
+  type CardOnScreen,
+  type LocalTaskViewContext,
+} from "./contract/local-task-views.ts";
+export {
+  eagerDiffPaths,
+  parsePatch,
+  reviewDiffView,
+  type FilePatch,
+} from "./contract/review-diff.ts";

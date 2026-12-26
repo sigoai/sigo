@@ -5,8 +5,9 @@ import {
   computerLabel,
   fileCountLabel,
   NO_CHECKLIST,
-  NO_DIFF,
+  noDiffText,
   offlineNotice,
+  resultFolderText,
   reviewLine,
   unprovenMark,
   VERDICT_LABEL,
@@ -29,6 +30,7 @@ import {
   CardEffect,
   CardHeader,
   CardLabel,
+  CardMissing,
   CardNote,
   CardProblem,
   CardSmallButton,
@@ -171,6 +173,9 @@ export function ReviewCard({
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
       />
+      {review.resultFolder !== undefined && (
+        <Text className="text-body text-fg-muted">{resultFolderText(review.resultFolder)}</Text>
+      )}
       {expanded && card}
     </View>
   );
@@ -315,9 +320,9 @@ function Changes({
 }) {
   const colors = useThemeColors();
   if (changes.kind !== "files")
-    return <Text className="mt-4 text-callout text-fg-muted">{NO_DIFF[changes.kind]}</Text>;
+    return <Text className="mt-4 text-callout text-fg-muted">{noDiffText(changes)}</Text>;
   const names = offline ? "Shown when it is back" : changedFileNames(changes);
-  return (
+  const row = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="View all changes"
@@ -339,5 +344,12 @@ function Changes({
       </View>
       <Icon accessible={false} name="chevron-forward" size={14} color={colors.fgSubtle} />
     </Pressable>
+  );
+  if (!changes.missing) return row;
+  return (
+    <>
+      {row}
+      <CardMissing lines={changes.missing} />
+    </>
   );
 }

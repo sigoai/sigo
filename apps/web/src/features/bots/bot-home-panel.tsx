@@ -1,4 +1,5 @@
 import {
+  GUARANTEES_TITLE,
   type BotAutonomyLevel,
   type BotDecisionCardView,
   type BotDeliveryProof,
@@ -32,8 +33,9 @@ import {
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { SkillDetailView } from "../skills/skill-detail-view.tsx";
 import { SkillImportView } from "../skills/skill-import-form.tsx";
+import { BotGuarantees } from "./bot-answering-settings.tsx";
 import { BotDocumentView } from "./bot-document-view.tsx";
-import { BotHomeCardBody } from "./bot-home-card.tsx";
+import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
 import { BotHomeMaterialsTab } from "./bot-home-materials.tsx";
 import { BotHomeTasksTab } from "./bot-home-tasks.tsx";
 import type { BotHomeTab, BotHomeView } from "./bot-home-view.ts";
@@ -242,6 +244,17 @@ export function BotHomePanel({
         onImported={openSkill}
       />
     );
+  } else if (view.tab === "settings" && view.page === "guarantees") {
+    content = (
+      <>
+        <BotHomeCardBar to="Settings" onBack={() => onViewChange({ tab: "settings" })}>
+          <h2 className={BOT_HOME_BAR_TITLE_CLASS}>{GUARANTEES_TITLE}</h2>
+        </BotHomeCardBar>
+        <BotHomeCardBody className="pl-0">
+          <BotGuarantees botName={bot.name} />
+        </BotHomeCardBody>
+      </>
+    );
   } else {
     content = (
       <>
@@ -319,6 +332,7 @@ export function BotHomePanel({
                 modelReadiness={modelReadiness}
                 updatingPolicy={updatingPolicy}
                 onUpdateAutonomy={onUpdateAutonomy}
+                onOpenGuarantees={() => onViewChange({ tab: "settings", page: "guarantees" })}
                 onOpenMigration={onOpenMigration}
                 onStartFresh={onStartFresh}
                 cloudUsage={cloudUsage}

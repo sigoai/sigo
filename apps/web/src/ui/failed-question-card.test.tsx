@@ -85,7 +85,11 @@ describe("LeftoverChangesCard", () => {
       <LeftoverChangesCard
         leftover={{
           revision: 1,
-          files: [{ path: "src/pay.tsx", added: 11, removed: 3 }],
+          directory: "/tmp/w",
+          fileCount: 1,
+          missing: [],
+          canDiscard: true,
+          files: [{ path: "src/pay.tsx", lines: { added: 11, removed: 3 } }],
           state: { state: "open", delivery: { state: "idle" } },
         }}
         onAnswer={onAnswer}
@@ -127,6 +131,7 @@ describe("ReviewChanges", () => {
           state: "ready",
           added: 6,
           removed: 26,
+          fileCount: 2,
           files: [
             { path: "pnpm-lock.yaml", kind: "long", added: 6, removed: 26, reading: false },
             { path: "src/pay-icon.png", kind: "picture" },

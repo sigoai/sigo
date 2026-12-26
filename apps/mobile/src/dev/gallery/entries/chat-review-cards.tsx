@@ -110,7 +110,7 @@ const ANSWERS: readonly (readonly [string, ReviewStateView])[] = [
   ["superseded", { state: "superseded", by: 2, onScreen: true, when: "now" }],
   ["resolved", { state: "accepted", when: "2m" }],
   ["changesRequested", { state: "changes_requested", when: "2m" }],
-  ["resolvedElsewhere", { state: "accepted", when: "2m", device: "MacBook" }],
+  ["resolvedElsewhere", { state: "accepted", when: "2m", elsewhere: true }],
   ["supersededLine", { state: "superseded", by: 2, onScreen: false, when: "2m" }],
 ];
 
@@ -118,6 +118,7 @@ const DIFF: ReviewDiffView = {
   state: "ready",
   added: 142,
   removed: 38,
+  fileCount: 3,
   files: [
     {
       path: "apps/checkout/src/pay-button.tsx",
@@ -275,9 +276,13 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
           <LeftoverChangesCard
             leftover={{
               revision: 1,
+              directory: "/Users/you/.sigo/worktrees/checkout/fix-safari-pay",
+              fileCount: 2,
+              missing: [],
+              canDiscard: true,
               files: [
-                { path: "apps/checkout/src/pay-button.tsx", added: 11, removed: 3 },
-                { path: "apps/checkout/src/pay-copy.ts", added: 7, removed: 0 },
+                { path: "apps/checkout/src/pay-button.tsx", lines: { added: 11, removed: 3 } },
+                { path: "apps/checkout/src/pay-copy.ts", lines: { added: 7, removed: 0 } },
               ],
               state: { state: "open", delivery: { state: "idle" } },
             }}

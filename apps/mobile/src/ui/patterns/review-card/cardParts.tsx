@@ -101,6 +101,19 @@ export function CardText({ children }: { readonly children: ReactNode }) {
   return <Text className="text-callout text-fg-muted">{children}</Text>;
 }
 
+/** What a list above does not show. */
+export function CardMissing({ lines }: { readonly lines: readonly string[] }) {
+  return (
+    <View className="mt-1">
+      {lines.map((line) => (
+        <Text key={line} className="text-body text-fg-muted">
+          {line}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
 /** Something about the whole card that stops the answer. It is announced. */
 export function CardBlock({
   title,

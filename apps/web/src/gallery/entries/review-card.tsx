@@ -154,7 +154,7 @@ function ReviewCardAnswersGallery() {
     ["superseded", SUPERSEDED],
     ["resolved", { state: "accepted", when: "2m" }],
     ["changesRequested", { state: "changes_requested", when: "2m" }],
-    ["resolvedElsewhere", { state: "accepted", when: "2m", device: "iPhone" }],
+    ["resolvedElsewhere", { state: "accepted", when: "2m", elsewhere: true }],
     ["supersededLine", { state: "superseded", by: 2, onScreen: false, when: "2m" }],
   ];
   return (
@@ -173,7 +173,7 @@ function ReviewCardAnswersGallery() {
         </GalleryState>
       ))}
       <GalleryState title="The Task was canceled">
-        <Review review={{ state: "expired", when: "2m" }} />
+        <Review review={{ state: "expired" }} />
       </GalleryState>
       {(
         [

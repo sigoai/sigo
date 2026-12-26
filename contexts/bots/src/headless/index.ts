@@ -47,10 +47,15 @@ export {
   type FreshStartWait,
 } from "./fresh-start.ts";
 export {
-  localTaskDecisions,
   localTasksQueryOptions,
-  useLocalTaskDecisions,
-  type LocalTaskDecision,
-  type LocalTaskDecisions,
-} from "./use-local-task-decisions.ts";
+  useLocalTaskCards,
+  useReviewDiff,
+  type LocalTaskAnswer,
+  type LocalTaskCard,
+  type LocalTaskCards,
+  type LocalTaskReach,
+  type ReviewChangesRef,
+  type ReviewDiff,
+} from "./use-local-task-cards.ts";
+export type { DecideLocalTask } from "./local-task-answers.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";

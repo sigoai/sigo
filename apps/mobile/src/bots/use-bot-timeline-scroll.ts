@@ -10,6 +10,8 @@ const FOLLOW_LATEST = {
 };
 const KEEP_READING_POSITION = { startRenderingFromBottom: true };
 const BOTTOM_TOLERANCE = 2;
+/** `pb-6` of the list. */
+const END_PADDING = 24;
 
 export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | null>) {
   const following = useRef(true);
@@ -72,6 +74,13 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | 
     void list.current?.scrollToIndex({ index, animated: true, viewOffset: -(barInset + 16) });
   }
 
+  /** To something in the footer, whose top is `fromEnd` above the end of the footer. */
+  function scrollToFooter(fromEnd: number, barInset: number) {
+    follow(false);
+    const offset = contentHeight.current - END_PADDING - fromEnd - barInset - 16;
+    list.current?.scrollToOffset({ offset: Math.max(0, offset), animated: true });
+  }
+
   return {
     atLatest,
     maintainVisibleContentPosition: atLatest ? FOLLOW_LATEST : KEEP_READING_POSITION,
@@ -80,6 +89,7 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | 
     onUserScrollEnd,
     onContentSizeChange,
     jumpToLatest,
+    scrollToFooter,
     scrollToItem,
   };
 }

@@ -11,6 +11,7 @@ import {
   CardBlock,
   CardButton,
   CardFooter,
+  CardMissing,
   CardProblem,
   CardText,
   DecisionCardSurface,
@@ -25,7 +26,7 @@ export function LeftoverChangesCard({
   readonly onAnswer: (answer: LeftoverAnswer) => void;
 }) {
   const [asking, setAsking] = useState(false);
-  const { files, revision, state } = leftover;
+  const { canDiscard, directory, files, missing, revision, state } = leftover;
   const words = leftoverWords(leftover);
   const delivery = state.state === "open" ? state.delivery : undefined;
   const ready = delivery !== undefined && delivery.state !== "sending";
@@ -39,23 +40,33 @@ export function LeftoverChangesCard({
         {asking ? words.discardTitle : words.title}
       </h3>
       <CardText>{asking ? words.discardText : words.text}</CardText>
-      <ul
-        aria-label={`Files that changed after r${revision}`}
-        className="m-0 mt-3 max-h-60 list-none overflow-auto p-0"
-      >
-        {files.map(({ path, added, removed }) => (
-          <li key={path} className="flex gap-3 py-0.75 tabular-nums">
-            <span className="min-w-0 flex-1 wrap-anywhere">{path}</span>
-            <span className="flex-none">
-              <span className="text-fg-diff-added">+{added}</span>{" "}
-              <span className="text-fg-diff-removed">
-                {"\u2212"}
-                {removed}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      {!canDiscard && (
+        <p className="m-0 mt-2 font-mono text-label wrap-anywhere text-fg-muted">{directory}</p>
+      )}
+      {files.length > 0 && (
+        <ul
+          aria-label={`Files that changed after r${revision}`}
+          className="m-0 mt-3 max-h-60 list-none overflow-auto p-0"
+        >
+          {files.map(({ path, lines }) => (
+            <li key={path} className="flex gap-3 py-0.75 tabular-nums">
+              <span className="min-w-0 flex-1 wrap-anywhere">{path}</span>
+              {lines ? (
+                <span className="flex-none">
+                  <span className="text-fg-diff-added">+{lines.added}</span>{" "}
+                  <span className="text-fg-diff-removed">
+                    {"\u2212"}
+                    {lines.removed}
+                  </span>
+                </span>
+              ) : (
+                <span className="flex-none text-fg-subtle">Not text</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {missing.length > 0 && <CardMissing lines={missing} />}
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "decide")} />}
       {delivery?.state === "not_sent" && <CardProblem>Not sent. {delivery.reason}</CardProblem>}
       <CardFooter>
@@ -82,9 +93,11 @@ export function LeftoverChangesCard({
               >
                 Open follow-up Task
               </CardButton>
-              <CardButton tone="second" disabled={!ready} onClick={() => setAsking(true)}>
-                Discard changes{"\u2026"}
-              </CardButton>
+              {canDiscard && (
+                <CardButton tone="second" disabled={!ready} onClick={() => setAsking(true)}>
+                  Discard changes{"\u2026"}
+                </CardButton>
+              )}
             </>
           )}
         </CardActions>

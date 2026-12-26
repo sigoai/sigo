@@ -88,10 +88,17 @@ describe("Bot home says when a change did not land", () => {
       ),
     );
 
-    await act(async () => byTestId(root, "bot-autonomy-ask_everything").props.onPress());
+    act(() => byTestId(root, "bot-home-answers-row").props.onPress());
+    const askMe = () =>
+      root.container.queryAll((node) =>
+        String(node.props.accessibilityLabel).startsWith("Ask me everything."),
+      )[0];
+    await act(async () => askMe()?.props.onPress());
     expect(byTestId(root, "bot-home-settings-error").props.children).toBe(
-      "Could not change the autonomy level. Check the connection to this Bot and try again.",
+      "Could not change whom an agent asks. Check the connection to this Bot and try again.",
     );
+    expect(askMe()?.props.accessibilityState.checked).toBe(false);
+    act(() => byTestId(root, "bot-home-answers-back").props.onPress());
     const toggle = root.container.queryAll((node) => node.type === "Toggle")[0];
     await act(async () => toggle?.props.onChange(false));
     expect(byTestId(root, "bot-home-settings-error").props.children).toContain("this guardrail");

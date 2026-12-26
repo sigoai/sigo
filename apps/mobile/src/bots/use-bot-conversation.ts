@@ -12,18 +12,17 @@ import {
   freshStartOf,
   useBotConversationSubscription,
   useBotMutations,
-  useLocalTaskDecisions,
   useListedBot,
   type BotConversationFailure,
   type BotConversationViewState,
   type FreshStart,
-  type LocalTaskDecisions,
 } from "@sigo/bots/headless";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
+import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
@@ -36,7 +35,7 @@ export interface BotConversationActions {
   readonly sending: boolean;
   readonly stopping: boolean;
   readonly answeringCardId: string | null;
-  readonly localTasks: LocalTaskDecisions;
+  readonly localTasks: BotLocalTasks;
   readonly previewBusy: boolean;
   readonly readOnlySource?: "live" | "snapshot" | undefined;
   readonly queuedEvents?: number | undefined;
@@ -68,12 +67,16 @@ export function useBotConversation({
   botId,
   active,
   avoidWake = false,
+  environmentName,
+  now,
 }: {
   readonly service: URL;
   readonly environmentId: string;
   readonly botId: string;
   readonly active: boolean;
   readonly avoidWake?: boolean | undefined;
+  readonly environmentName: string;
+  readonly now: number;
 }): BotConversationActions {
   const target = { ...mobileBotTarget(service, environmentId), avoidWake };
   const conversation = useBotConversationSubscription(target, botId, {
@@ -86,12 +89,18 @@ export function useBotConversation({
   const mutations = useBotMutations(target, botId, conversation.conversation, randomUUID);
   const snapshot = conversation.read?.source === "snapshot" ? conversation.read : undefined;
   const readOnlySource = avoidWake || snapshot ? "snapshot" : "live";
-  const localTasks = useLocalTaskDecisions(
-    target,
+  const localTasks = useBotLocalTasks({
+    service,
+    environmentId,
     botId,
-    active && !avoidWake && conversation.read?.source === "live",
-    randomUUID,
-  );
+    live: active && !avoidWake && conversation.read?.source === "live",
+    offline: readOnlySource === "snapshot",
+    computer:
+      conversation.view.bot?.runtime === "cloud"
+        ? { kind: "cloud" }
+        : { kind: "own", name: environmentName },
+    now,
+  });
   const latestSeq = conversation.view.bot?.lastMessageSeq ?? 0;
   const unread = Boolean(conversation.view.bot?.unread);
   const failed = conversation.failure !== null;

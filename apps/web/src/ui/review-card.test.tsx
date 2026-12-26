@@ -141,9 +141,9 @@ describe("ReviewCard", () => {
   });
 
   test("a settled review is one line that opens the card without its buttons", () => {
-    show({ review: { state: "accepted", when: "2m", device: "iPhone" } });
+    show({ review: { state: "accepted", when: "2m", elsewhere: true } });
     const line = button(/Accepted r1/);
-    expect(line.textContent).toContain("Answered on iPhone \u00b7 2m");
+    expect(line.textContent).toContain("Answered elsewhere \u00b7 2m");
     expect(screen.queryByText("What the agent says")).toBeNull();
     fireEvent.click(line);
     expect(screen.getByText("What the agent says")).toBeTruthy();

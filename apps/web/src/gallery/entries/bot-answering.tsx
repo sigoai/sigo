@@ -8,8 +8,7 @@ import { BotSettingsSection } from "../../features/bots/bot-settings-section.tsx
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskBotMaterials `settings`, `settingsLevel` and `settingsLimits` (decision 0208): only the parts that are new. The
-// page of settings still shows the three stored levels until SIGO-1328 is wired.
+// DeskBotMaterials `settings`, `settingsLevel` and `settingsLimits` (decision 0208): only the parts that are new.
 
 const noop = () => undefined;
 

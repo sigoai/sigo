@@ -28,7 +28,7 @@ import { BotPageLayout } from "./bot-page-layout.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botPlace } from "./bot-place.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
-import { useBotAvoidWake, useBotConversation } from "./bots-api.ts";
+import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useBotProofViewers } from "./use-bot-proof-viewers.ts";
@@ -73,13 +73,14 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const now = useNow();
 
-  const cloudEnv = cloudUsage.data?.environments.find((env) => env.environmentId === environmentId);
-  const avoidWake = useBotAvoidWake(
-    environmentId,
-    cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted)),
-  );
-
+  const { cloudEnv, avoidWake } = useBotComputer(environmentId);
   const controller = useBotConversation(environmentId, botId, avoidWake);
+  const computerName = controller.offlineComputerName || cloudEnv?.name || "This computer";
+  const localTasks = useBotLocalTasks(environmentId, botId, {
+    ...controller,
+    computerName,
+    isCloud: cloudEnv !== undefined,
+  });
   const {
     view,
     conversation,
@@ -87,7 +88,6 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
     failure,
     retry,
     readOnlySource,
-    offlineComputerName,
     offlineQueuedCount,
     hasEarlierMessages,
     loadingEarlier,
@@ -233,7 +233,6 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const isCloudHibernated =
     !isQuotaExhausted && cloudEnv !== undefined && cloudEnv.state === "hibernated";
   const isFirstMessage = isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
-  const computerName = offlineComputerName || cloudEnv?.name || "This computer";
   const place = botPlace({
     bot,
     computerName,
@@ -312,7 +311,13 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
         <BotChatTimeline
           timelineRef={timelineRef}
           items={items}
-          taskCards={<BotLocalTaskCards botName={bot.name} tasks={controller.localTasks} />}
+          taskCards={
+            <BotLocalTaskCards
+              botName={bot.name}
+              tasks={localTasks}
+              onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
+            />
+          }
           tasks={tasks}
           activeTurn={activeTurn}
           conversation={conversation}

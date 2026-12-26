@@ -151,20 +151,33 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
     expect(screen.getByRole("menuitem", { name: "Resume Bot" })).toBeTruthy();
   });
 
-  test("Decides by itself is a value menu that explains each choice", async () => {
+  test("whom an agent asks has two levels, whatever of the three old ones is stored", async () => {
     const user = userEvent.setup();
-    const { onUpdateAutonomy } = renderSettings();
+    const { onUpdateAutonomy } = renderSettings({
+      bot: { ...sampleBot, autonomyLevel: "all_except_guardrails" },
+    });
 
-    const trigger = screen.getByRole("button", { name: "Decides by itself: Everyday questions" });
-    await user.click(trigger);
-    expect(screen.getByText("Asks you only about choices for the product.")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("menuitemradio", { name: /^Everyday questions/ })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    await user.click(screen.getByRole("menuitemradio", { name: /^Nothing/ }));
+    const group = screen.getByRole("region", { name: "Working alone" });
+    expect(group.textContent).toContain(
+      "Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.",
+    );
+    await user.click(screen.getByRole("button", { name: "When an agent asks: Answer for me" }));
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(2);
+    await user.click(screen.getByRole("menuitemradio", { name: /^Ask me everything/ }));
     expect(onUpdateAutonomy).toHaveBeenCalledWith("ask_everything");
+  });
+
+  test("What Sigo guarantees is a page with a way back to Settings", async () => {
+    const user = userEvent.setup();
+    const { onViewChange } = renderSettings();
+    await user.click(screen.getByRole("button", { name: "What Sigo guarantees" }));
+    expect(onViewChange).toHaveBeenLastCalledWith({ tab: "settings", page: "guarantees" });
+
+    const page = renderSettings({ view: { tab: "settings", page: "guarantees" } });
+    expect(screen.getByRole("heading", { name: "What Sigo guarantees" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Sigo cannot make sure" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back to Settings" }));
+    expect(page.onViewChange).toHaveBeenLastCalledWith({ tab: "settings" });
   });
 
   test("Always asks you first counts the rules and shows them", async () => {

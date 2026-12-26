@@ -124,6 +124,7 @@ export const DIFF: ReviewDiffView = {
   state: "ready",
   added: 142,
   removed: 38,
+  fileCount: 6,
   files: [
     {
       path: "apps/checkout/src/pay-button.tsx",
@@ -202,9 +203,13 @@ export const DIFF: ReviewDiffView = {
 
 export const LEFTOVER: LeftoverChangesView = {
   revision: 1,
+  directory: "/Users/you/.sigo/worktrees/checkout/fix-safari-pay",
+  fileCount: 2,
+  missing: [],
+  canDiscard: true,
   files: [
-    { path: "apps/checkout/src/pay-button.tsx", added: 11, removed: 3 },
-    { path: "apps/checkout/src/pay-copy.ts", added: 7, removed: 0 },
+    { path: "apps/checkout/src/pay-button.tsx", lines: { added: 11, removed: 3 } },
+    { path: "apps/checkout/src/pay-copy.ts", lines: { added: 7, removed: 0 } },
   ],
   state: { state: "open", delivery: { state: "idle" } },
 };
@@ -257,7 +262,7 @@ export const FAILURE_STATES = {
   offline: { state: "offline", computer: { kind: "cloud" }, readAgo: "4 minutes" },
   notSent: { state: "open", delivery: { state: "not_sent", reason: NO_REPLY } },
   resolved: { state: "answered", answer: "restart", when: "2m" },
-  resolvedElsewhere: { state: "answered", answer: "restart", when: "2m", device: "iPhone" },
+  resolvedElsewhere: { state: "answered", answer: "restart", when: "2m", elsewhere: true },
   stale: { state: "no_longer_needed" },
 } as const satisfies Record<string, FailedQuestionView["state"]>;
 
