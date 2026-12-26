@@ -11,6 +11,7 @@ import {
   botGuardrailRuleSchema,
   botTaskCriterionSchema,
   botTaskInboxEntrySchema,
+  localTaskInboxEntrySchema,
   botTaskSchema,
   botTaskStatusSchema,
   deliveryDecisionAnswerSchema,
@@ -26,6 +27,7 @@ import {
   type BotTask,
   type BotTaskCriterion,
   type BotTaskInboxEntry,
+  type LocalTaskInboxEntry,
   type BotTaskStatus,
 } from "./tasks.ts";
 
@@ -221,10 +223,13 @@ export interface BotInboxResponse {
   readonly environmentId: string;
   readonly revision: number;
   readonly entries: readonly BotTaskInboxEntry[];
+  /** The longest wait first. */
+  readonly localTasks: readonly LocalTaskInboxEntry[];
 }
 
 export const botInboxResponseSchema: z.ZodType<BotInboxResponse> = z.object({
   environmentId: z.string().min(1).max(128),
   revision: z.number().int().nonnegative(),
   entries: z.array(botTaskInboxEntrySchema),
+  localTasks: z.array(localTaskInboxEntrySchema),
 });

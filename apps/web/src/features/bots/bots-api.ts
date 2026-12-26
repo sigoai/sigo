@@ -10,6 +10,7 @@ import {
   useLocalTaskCards,
   type BotActionTarget,
   type BotsProblem,
+  type LocalTaskReach,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
 import { createPersistedStore } from "@sigo/state";
@@ -154,7 +155,10 @@ export function useAccountBotsFrom(
       avoidWake,
     });
   });
-  const { catalogs, entries, problems, retry, retryComputer } = useAccountBotQueries(targets, live);
+  const { catalogs, entries, localTasks, problems, retry, retryComputer } = useAccountBotQueries(
+    targets,
+    live,
+  );
   const unavailable: UnavailableBots[] = [];
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
@@ -188,6 +192,7 @@ export function useAccountBotsFrom(
   return {
     bots,
     entries,
+    localTasks,
     presenceByEnv,
     unavailable,
     // `unavailable` already speaks for the computers that it names.
@@ -348,9 +353,12 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
   });
   const mutations = useBotMutations(target, botId, subscription.conversation, newOperationId);
   const snapshot = subscription.read?.source === "snapshot" ? subscription.read : undefined;
+  const offline = avoidWake || snapshot !== undefined;
   return {
     ...subscription,
     ...mutations,
+    /** How far its Local Tasks can be read and answered now. */
+    tasksReach: { live: !offline && subscription.read?.source === "live", offline },
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,
@@ -358,16 +366,16 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
   };
 }
 
-/** The Local Tasks of a Bot whose conversation is followed, which also tells of every change to them. */
+/** The Local Tasks of a Bot whose computer is followed, which also tells of every change to them. */
 export function useBotLocalTasks(
   environmentId: string,
   botId: string,
   {
-    read,
-    readOnlySource,
+    live,
+    offline,
     computerName,
     isCloud,
-  }: Pick<ReturnType<typeof useBotConversation>, "read" | "readOnlySource"> & {
+  }: Pick<LocalTaskReach, "live" | "offline"> & {
     readonly computerName: string;
     readonly isCloud: boolean;
   },
@@ -376,12 +384,11 @@ export function useBotLocalTasks(
   const desktopHost = useDesktopHost();
   const now = useNow();
   const target = webBotTarget(workbench, desktopHost, environmentId);
-  const offline = readOnlySource === "snapshot";
   const tasks = useLocalTaskCards(
     target,
     botId,
     {
-      live: !offline && read?.source === "live",
+      live,
       offline,
       computer: isCloud ? { kind: "cloud" } : { kind: "own", name: computerName },
       now,

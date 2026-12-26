@@ -77,7 +77,7 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const controller = useBotConversation(environmentId, botId, avoidWake);
   const computerName = controller.offlineComputerName || cloudEnv?.name || "This computer";
   const localTasks = useBotLocalTasks(environmentId, botId, {
-    ...controller,
+    ...controller.tasksReach,
     computerName,
     isCloud: cloudEnv !== undefined,
   });

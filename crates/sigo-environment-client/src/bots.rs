@@ -7,8 +7,8 @@
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
-    BotInboxChange, DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse, StreamBotsRequest,
-    StreamBotsResponse, UpdateBotTaskRequest,
+    BotInboxChange, DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse, LocalTaskInbox,
+    LocalTaskWait, StreamBotsRequest, StreamBotsResponse, UpdateBotTaskRequest,
 };
 use sigo_types::error::codes;
 
@@ -84,6 +84,26 @@ pub struct BotInboxEntryInfo {
     pub updated_at: i64,
 }
 
+/// What a Local Task asks its owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LocalTaskWaitKind {
+    Review,
+    Failure,
+    KeptWorktree,
+}
+
+/// A Local Task that waits for its owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalTaskInboxEntryInfo {
+    pub task_id: String,
+    pub bot_id: String,
+    pub title: String,
+    pub waits_for: LocalTaskWaitKind,
+    pub since: i64,
+}
+
 /// Response from `BotsService/GetBotInbox`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,6 +111,8 @@ pub struct BotInboxInfo {
     pub environment_id: String,
     pub revision: i64,
     pub entries: Vec<BotInboxEntryInfo>,
+    #[serde(default)]
+    pub local_tasks: Vec<LocalTaskInboxEntryInfo>,
 }
 
 /// What changed in the Bot Inbox since the previous event of one stream.
@@ -100,6 +122,8 @@ pub struct BotInboxChangeInfo {
     pub reset: bool,
     pub entries: Vec<BotInboxEntryInfo>,
     pub removed_task_ids: Vec<String>,
+    /// Every Local Task that waits, when that list changed.
+    pub local_tasks: Option<Vec<LocalTaskInboxEntryInfo>>,
 }
 
 /// One event yielded by `BotsService/StreamBots`. The events of conversations carry no data here:
@@ -191,7 +215,31 @@ fn decode_bot_inbox_change(
         reset: change.reset,
         entries: decode_bot_inbox_entries(&change.entries_json)?,
         removed_task_ids: change.removed_task_ids,
+        local_tasks: change.local_tasks.map(decode_local_tasks),
     })
+}
+
+/// Leaves out what a newer Host daemon asks and this client cannot name.
+fn decode_local_tasks(inbox: LocalTaskInbox) -> Vec<LocalTaskInboxEntryInfo> {
+    inbox
+        .entries
+        .into_iter()
+        .filter_map(|entry| {
+            let waits_for = match entry.waits_for() {
+                LocalTaskWait::Unspecified => return None,
+                LocalTaskWait::Review => LocalTaskWaitKind::Review,
+                LocalTaskWait::Failure => LocalTaskWaitKind::Failure,
+                LocalTaskWait::KeptWorktree => LocalTaskWaitKind::KeptWorktree,
+            };
+            Some(LocalTaskInboxEntryInfo {
+                task_id: entry.task_id,
+                bot_id: entry.bot_id,
+                title: entry.title,
+                waits_for,
+                since: entry.since,
+            })
+        })
+        .collect()
 }
 
 fn decode_bot_inbox_entries(
@@ -250,6 +298,7 @@ pub(crate) fn decode_get_bot_inbox_response(
         environment_id: resp.environment_id,
         revision: resp.revision,
         entries: decode_bot_inbox_entries(&resp.entries_json)?,
+        local_tasks: resp.local_tasks.map(decode_local_tasks).unwrap_or_default(),
     })
 }
 
@@ -285,6 +334,7 @@ impl EnvironmentClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sigo_protocol::bots::v1::LocalTaskInboxEntry;
     use sigo_types::error::ErrorKind;
 
     fn frame(event: &serde_json::Value, inbox: Option<BotInboxChange>) -> StreamBotsResponse {
@@ -316,6 +366,22 @@ mod tests {
                 reset: true,
                 entries_json: vec![entry.to_string()],
                 removed_task_ids: Vec::new(),
+                local_tasks: Some(LocalTaskInbox {
+                    entries: vec![
+                        LocalTaskInboxEntry {
+                            task_id: "local-1".into(),
+                            bot_id: "bot-1".into(),
+                            title: "Fix the login page".into(),
+                            waits_for: LocalTaskWait::Review.into(),
+                            since: 7,
+                        },
+                        LocalTaskInboxEntry {
+                            task_id: "local-2".into(),
+                            waits_for: 99,
+                            ..Default::default()
+                        },
+                    ],
+                }),
             }),
         ))
         .unwrap();
@@ -328,6 +394,17 @@ mod tests {
         let inbox = event.inbox.unwrap();
         assert!(inbox.reset);
         assert_eq!(inbox.entries[0].task_id, "task-43");
+        // What a newer Host daemon asks is left out: this client cannot name it.
+        assert_eq!(
+            inbox.local_tasks,
+            Some(vec![LocalTaskInboxEntryInfo {
+                task_id: "local-1".into(),
+                bot_id: "bot-1".into(),
+                title: "Fix the login page".into(),
+                waits_for: LocalTaskWaitKind::Review,
+                since: 7,
+            }])
+        );
     }
 
     #[test]
@@ -370,6 +447,7 @@ mod tests {
             environment_id: "env-1".into(),
             revision: 9,
             entries_json: vec![entry_json],
+            local_tasks: None,
         }
         .encode_to_vec();
 
@@ -422,6 +500,7 @@ mod tests {
             environment_id: "env-1".into(),
             revision: 1,
             entries_json: vec!["{not-json".into()],
+            local_tasks: None,
         }
         .encode_to_vec();
         assert!(decode_get_bot_inbox_response(&raw).is_err());

@@ -9,14 +9,16 @@ import { cn } from "./lib/utils.ts";
 /** Where the card is shown. A chat already says who asks and where (rule A1). */
 export type DecisionCardPlace =
   | { readonly kind: "chat"; readonly onOpenTerminal?: (() => void) | undefined }
-  | {
-      /** Over the page, from its row under `Needs you` in `Agents`. */
-      readonly kind: "needsYou";
-      readonly bot: AskingBotView;
-      readonly computer: TaskComputerView;
-      readonly onOpenChat: () => void;
-      readonly onClose: () => void;
-    };
+  | NeedsYouPlace;
+
+/** Over the page, from its row under `Needs you` in `Agents`. */
+export interface NeedsYouPlace {
+  readonly kind: "needsYou";
+  readonly bot: AskingBotView;
+  readonly computer: TaskComputerView;
+  readonly onOpenChat: () => void;
+  readonly onClose: () => void;
+}
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
 

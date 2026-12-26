@@ -1,0 +1,70 @@
+//! The **Local Tasks** that wait for their owner, for the Inbox of every client.
+
+use rusqlite::Connection;
+use sigo_protocol::bots::v1::{LocalTaskInbox, LocalTaskInboxEntry, LocalTaskWait};
+use sigo_types::id::TaskId;
+
+use crate::attempt_machine::{OwnerDecision, TaskOutcome, TaskWork};
+use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
+use crate::local_tasks::{LocalTaskWork, of_task};
+
+impl LocalTaskWork {
+    pub(crate) fn inbox(&self) -> Result<LocalTaskInbox, AttemptsError> {
+        self.attempts.snapshot(|conn| {
+            let mut entries = Vec::new();
+            for id in Attempts::open_tasks(conn)? {
+                let (work, records) = self.attempts.read_in(conn, &id)?;
+                let Some((waits_for, since)) = waits_for(conn, &id, &work, &records)? else {
+                    continue;
+                };
+                let task = self.tasks.read(conn, &id).map_err(of_task)?;
+                entries.push(LocalTaskInboxEntry {
+                    task_id: id.to_string(),
+                    bot_id: Attempts::bot_of(conn, &id)?.to_string(),
+                    title: task.requirements.title.as_str().to_owned(),
+                    waits_for: waits_for.into(),
+                    since,
+                });
+            }
+            entries.sort_by_key(|entry| entry.since);
+            Ok(LocalTaskInbox { entries })
+        })
+    }
+}
+
+/// What the owner is asked, and since when. The questions of an agent have no card yet.
+fn waits_for(
+    conn: &Connection,
+    id: &TaskId,
+    work: &TaskWork,
+    records: &[AttemptRecord],
+) -> Result<Option<(LocalTaskWait, i64)>, AttemptsError> {
+    for decision in work.open_decisions() {
+        match decision {
+            OwnerDecision::Review(revision) => {
+                let (presented_at, _) = Attempts::review_times_in(conn, id, revision)?;
+                return Ok(Some((LocalTaskWait::Review, presented_at)));
+            }
+            OwnerDecision::Failure(attempt) => {
+                let ended_at = records
+                    .iter()
+                    .find(|record| record.id == attempt)
+                    .and_then(|record| record.ended_at_ms);
+                return Ok(Some((LocalTaskWait::Failure, ended_at.unwrap_or_default())));
+            }
+            OwnerDecision::Question(_) | OwnerDecision::Guardrail(_) => {}
+        }
+    }
+    if Attempts::kept_worktrees_in(conn, id)?.is_empty() {
+        return Ok(None);
+    }
+    let answered_at = match work.outcome {
+        TaskOutcome::Accepted(revision) => Attempts::review_times_in(conn, id, revision)?.1,
+        TaskOutcome::Open | TaskOutcome::Canceled => None,
+    };
+    let ended_at = records.iter().filter_map(|record| record.ended_at_ms).max();
+    Ok(Some((
+        LocalTaskWait::KeptWorktree,
+        answered_at.or(ended_at).unwrap_or_default(),
+    )))
+}

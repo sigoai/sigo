@@ -352,6 +352,15 @@ pub struct BotTaskTarget {
     pub task_id: String,
 }
 
+/// Local Task that waits for its owner. A Bot task lives in the Bot; this one has its own card.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalTaskTarget {
+    pub environment_id: String,
+    pub bot_id: String,
+    pub task_id: String,
+}
+
 /// What an Inbox item opens. Terminal marks take a [`TerminalTarget`], so they cannot reach a Bot
 /// task.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -359,6 +368,7 @@ pub struct BotTaskTarget {
 pub enum InboxTarget {
     Terminal(TerminalTarget),
     BotTask(BotTaskTarget),
+    LocalTask(LocalTaskTarget),
 }
 
 impl InboxTarget {
@@ -367,6 +377,7 @@ impl InboxTarget {
         match self {
             Self::Terminal(target) => &target.environment_id,
             Self::BotTask(target) => &target.environment_id,
+            Self::LocalTask(target) => &target.environment_id,
         }
     }
 
@@ -374,7 +385,7 @@ impl InboxTarget {
     pub const fn as_terminal(&self) -> Option<&TerminalTarget> {
         match self {
             Self::Terminal(target) => Some(target),
-            Self::BotTask(_) => None,
+            Self::BotTask(_) | Self::LocalTask(_) => None,
         }
     }
 }

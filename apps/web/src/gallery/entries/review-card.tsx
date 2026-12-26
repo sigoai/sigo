@@ -3,11 +3,13 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import {
   FailedQuestionCard,
+  DecisionCardNote,
   LeftoverChangesCard,
   ReviewCard,
   ReviewCardLoading,
   ReviewChanges,
   type DecisionCardPlace,
+  type NeedsYouPlace,
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
@@ -27,7 +29,7 @@ import {
 
 const noop = () => undefined;
 const CHAT: DecisionCardPlace = { kind: "chat", onOpenTerminal: noop };
-const NEEDS_YOU: DecisionCardPlace = {
+const NEEDS_YOU: NeedsYouPlace = {
   kind: "needsYou",
   bot: { name: "Iris", avatar: { seed: 1, tone: 1 } },
   computer: { kind: "cloud" },
@@ -190,15 +192,26 @@ function ReviewCardAnswersGallery() {
         </GalleryState>
       ))}
       <GalleryState title="After Accept" code="platform=desk place=chat state=leftover">
-        <LeftoverChangesCard leftover={LEFTOVER} onAnswer={noop} />
+        <LeftoverChangesCard leftover={LEFTOVER} place={{ kind: "chat" }} onAnswer={noop} />
       </GalleryState>
       <GalleryState title="After Accept, asked once" code="platform=desk place=chat state=discard">
         <Pressed button={"Discard changes\u2026"}>
-          <LeftoverChangesCard leftover={LEFTOVER} onAnswer={noop} />
+          <LeftoverChangesCard leftover={LEFTOVER} place={{ kind: "chat" }} onAnswer={noop} />
         </Pressed>
+      </GalleryState>
+      <GalleryState title="After Accept, from Needs you">
+        <LeftoverChangesCard leftover={LEFTOVER} place={NEEDS_YOU} onAnswer={noop} />
+      </GalleryState>
+      <GalleryState title="From Needs you, answered elsewhere">
+        <DecisionCardNote
+          place={NEEDS_YOU}
+          title="Fix the login page"
+          text={"Accepted r1 \u00b7 Answered elsewhere \u00b7 2m"}
+        />
       </GalleryState>
       <GalleryState title="After Accept, computer offline">
         <LeftoverChangesCard
+          place={{ kind: "chat" }}
           leftover={{
             ...LEFTOVER,
             state: { state: "offline", computer: { kind: "cloud" }, readAgo: "4 minutes" },
@@ -308,7 +321,10 @@ function FailedQuestionAnswersGallery() {
 
 export const reviewCardEntries = {
   "review-card": { covers: [ReviewCard, ReviewCardLoading], render: ReviewCardGallery },
-  "review-card-answers": { covers: [LeftoverChangesCard], render: ReviewCardAnswersGallery },
+  "review-card-answers": {
+    covers: [LeftoverChangesCard, DecisionCardNote],
+    render: ReviewCardAnswersGallery,
+  },
   "review-changes": { covers: [ReviewChanges], render: ReviewChangesGallery },
   "failed-question-card": { covers: [FailedQuestionCard], render: FailedQuestionGallery },
   "failed-question-card-answers": { covers: [], render: FailedQuestionAnswersGallery },

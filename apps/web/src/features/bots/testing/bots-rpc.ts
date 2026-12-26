@@ -1,5 +1,12 @@
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
-import { BotsService } from "@sigo/daemon-protocol";
+import {
+  BotsService,
+  DeliveryReviewState,
+  LocalTaskState,
+  LocalTaskWait,
+  TaskAttemptOrigin,
+  TaskAttemptState,
+} from "@sigo/daemon-protocol";
 import { createFakeRpcClient, serveTestRpc } from "@sigo/daemon-protocol/testing";
 
 const CREATED_AT = 1_734_200_000_000;
@@ -71,4 +78,113 @@ export function serveBots(environmentId: string, names: Readonly<Record<string, 
       await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
     },
   );
+}
+
+const LOCAL_TASK = {
+  id: "t1",
+  title: "Fix the login page",
+  description: "",
+  checklist: [],
+  requirementsVersion: 1,
+  attempts: [
+    {
+      id: "a1",
+      state: TaskAttemptState.DELIVERED,
+      origin: TaskAttemptOrigin.DISPATCHED,
+      requirementsVersion: 1,
+      createdAt: 1000,
+      startedAt: 2000,
+      endedAt: 3000,
+    },
+  ],
+};
+
+/**
+ * Host daemon double with one Bot whose Local Task `Fix the login page` waits with its result `r1`.
+ * `settle` is an answer on another device.
+ */
+export function serveWaitingTask(environmentId: string, botId: string, name: string) {
+  const accepted: string[] = [];
+  const pushes: ((frame: object) => void)[] = [];
+  let open = true;
+  const task = () => ({
+    ...LOCAL_TASK,
+    botId,
+    state: open ? LocalTaskState.NEEDS_YOU : LocalTaskState.DONE,
+    revisions: [
+      {
+        number: 1,
+        attemptId: "a1",
+        review: open ? DeliveryReviewState.OPEN : DeliveryReviewState.ACCEPTED,
+        summary: "Fixed it",
+        presentedAt: 3000,
+        ...(!open && { answer: { answeredAt: 4000, feedback: "" } }),
+      },
+    ],
+    openDecisions: open ? [{ decision: { case: "reviewRevision", value: 1 } }] : [],
+  });
+  const event = (kind: string) => ({
+    kind,
+    eventJson: JSON.stringify({
+      kind,
+      revision: open ? 1 : 2,
+      protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+      environmentId,
+      bots: [{ ...bot(botId, name, environmentId), pausedAt: null }],
+    }),
+    inbox: {
+      reset: kind === "snapshot",
+      entriesJson: [],
+      removedTaskIds: [],
+      localTasks: {
+        entries: open
+          ? [
+              {
+                taskId: LOCAL_TASK.id,
+                botId,
+                title: LOCAL_TASK.title,
+                waitsFor: LocalTaskWait.REVIEW,
+                since: 3000,
+              },
+            ]
+          : [],
+      },
+    },
+  });
+  function settle() {
+    open = false;
+    for (const push of pushes) push(event("bots_updated"));
+  }
+  const rpc = createFakeRpcClient(
+    ({ method, input }) => {
+      if (method === "ListLocalTasks") return { tasks: [task()] };
+      if (method === "AcceptDelivery") {
+        accepted.push(`${String(input["taskId"])} r${String(input["revision"])}`);
+        settle();
+        return { task: task() };
+      }
+      return new Promise(() => undefined);
+    },
+    async function* ({ method, signal }) {
+      if (method !== "StreamBots") {
+        await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
+        return;
+      }
+      const frames: object[] = [event("snapshot")];
+      let wake: () => void = () => undefined;
+      signal?.addEventListener("abort", () => wake(), { once: true });
+      pushes.push((frame) => {
+        frames.push(frame);
+        wake();
+      });
+      for (;;) {
+        yield* frames.splice(0);
+        if (signal?.aborted) return;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+    },
+  );
+  return { rpc, accepted, settle };
 }

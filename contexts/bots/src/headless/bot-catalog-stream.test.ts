@@ -79,6 +79,12 @@ function watch(stream: (call: FakeRpcCall) => AsyncIterable<unknown> | Iterable<
       queries
         .getQueryData<{ entries: readonly BotTaskInboxEntry[] }>(botQueryKeys.inbox(environmentKey))
         ?.entries.map(({ taskId, title }) => [taskId, title]),
+    localTasks: () =>
+      queries.getQueryData<{ localTasks: unknown }>(botQueryKeys.inbox(environmentKey))?.localTasks,
+    cardsAreStale: (botId: string) =>
+      queries.getQueryState(botQueryKeys.localTasks(environmentKey, botId))?.isInvalidated,
+    seedCards: (botId: string) =>
+      queries.setQueryData(botQueryKeys.localTasks(environmentKey, botId), []),
     inboxIsStale: () => queries.getQueryState(botQueryKeys.inbox(environmentKey))?.isInvalidated,
     retry: () => retryBotCatalog(queries, environmentKey),
     seedInbox: () =>
@@ -112,6 +118,33 @@ test("the stream alone keeps the Bot Inbox current", async () => {
   expect(bots.streams.mock.calls[0]?.[0].input).toMatchObject({ includeInbox: true });
   expect(bots.inbox()).toEqual([["two", "Renamed"]]);
   expect(bots.inboxIsStale()).toBe(false);
+});
+
+test("the stream names the Local Tasks that wait, and their cards are read again", async () => {
+  const waiting = { taskId: "t1", botId: "iris", title: "Fix the login page", since: 7 };
+  const bots = watch((call) =>
+    open(call, [
+      snapshot({ ...reset(), localTasks: { entries: [{ ...waiting, waitsFor: 1 }] } }),
+      // Says nothing about Local Tasks, so they still wait.
+      updated(2, { removedTaskIds: ["other"] }),
+    ]),
+  );
+  bots.seedCards("iris");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bots.localTasks()).toEqual([{ ...waiting, waitsFor: "review" }]);
+  expect(bots.cardsAreStale("iris")).toBe(true);
+});
+
+test("a Local Task that was answered elsewhere leaves the Inbox", async () => {
+  const waiting = { taskId: "t1", botId: "iris", title: "Fix the login page", since: 7 };
+  const bots = watch((call) =>
+    open(call, [
+      snapshot({ ...reset(), localTasks: { entries: [{ ...waiting, waitsFor: 2 }] } }),
+      updated(2, { localTasks: { entries: [{ ...waiting, waitsFor: 99 }] } }),
+    ]),
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bots.localTasks()).toEqual([]);
 });
 
 test("an older Host daemon that streams no Inbox still has it read again", async () => {

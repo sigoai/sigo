@@ -1,29 +1,37 @@
 import {
+  computerLabel,
   leftoverWords,
   offlineNotice,
   type LeftoverAnswer,
   type LeftoverChangesView,
 } from "@sigo/bots/contract";
-import { useState } from "react";
+import { useState, type Ref } from "react";
 
 import {
   CardActions,
   CardBlock,
   CardButton,
   CardFooter,
+  CardHeader,
   CardMissing,
   CardProblem,
   CardText,
+  CardWayOut,
   DecisionCardSurface,
+  type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
 
 /** After Accept, when the Worktree holds more than what was accepted. Nothing is deleted without an answer. */
 export function LeftoverChangesCard({
   leftover,
+  place,
   onAnswer,
+  ref,
 }: {
   readonly leftover: LeftoverChangesView;
+  readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: LeftoverAnswer) => void;
+  readonly ref?: Ref<HTMLElement> | undefined;
 }) {
   const [asking, setAsking] = useState(false);
   const { canDiscard, directory, files, missing, revision, state } = leftover;
@@ -32,10 +40,17 @@ export function LeftoverChangesCard({
   const ready = delivery !== undefined && delivery.state !== "sending";
   return (
     <DecisionCardSurface
+      ref={ref}
+      over={place.kind === "needsYou"}
       aria-label={`Changes after r${revision}`}
       data-slot="leftover-changes-card"
       tabIndex={-1}
     >
+      {place.kind === "needsYou" && (
+        <div className="mb-2">
+          <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
+        </div>
+      )}
       <h3 className="m-0 mb-1 text-title leading-6 font-semibold text-pretty">
         {asking ? words.discardTitle : words.title}
       </h3>
@@ -101,6 +116,7 @@ export function LeftoverChangesCard({
             </>
           )}
         </CardActions>
+        {!asking && place.kind === "needsYou" && <CardWayOut place={place} />}
       </CardFooter>
     </DecisionCardSurface>
   );

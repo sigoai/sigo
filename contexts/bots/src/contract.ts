@@ -145,6 +145,8 @@ export {
   type BotTask,
   type BotTaskCriterion,
   type BotTaskInboxEntry,
+  type LocalTaskInboxEntry,
+  type LocalTaskWait,
   type BotTaskStatus,
   type BotTaskWaitingReason,
   type BotTerminalRef,

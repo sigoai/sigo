@@ -5,11 +5,12 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use sigo_environment_client::{
-    BotAvatarInfo, BotInboxEntryInfo, ChannelError, DirectoryFreshnessKind, EnvironmentClientError,
-    EnvironmentDirectoryInfo, EnvironmentStreamEvent, ExplainerOperationApprovalInfo,
-    InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkActionKind,
-    InboxMarkInfo, InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
-    InboxStreamEvent, OperationApprovalInfo, OperationApprovalStateKind,
+    BotAvatarInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo, ChannelError,
+    DirectoryFreshnessKind, EnvironmentClientError, EnvironmentDirectoryInfo,
+    EnvironmentStreamEvent, ExplainerOperationApprovalInfo, InboxAgentRequestInfo,
+    InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkActionKind, InboxMarkInfo,
+    InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent,
+    LocalTaskInboxEntryInfo, LocalTaskWaitKind, OperationApprovalInfo, OperationApprovalStateKind,
     ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
     ProjectedTerminalProgramInfo,
 };
@@ -1871,11 +1872,14 @@ fn bot_tasks_share_groups_order_and_count_with_agents() {
     );
     projection.set_computer_bot_inbox(
         "env-local",
-        vec![
-            bot_task("iris", "ask", "needs_you", "attention", 200),
-            bot_task("iris", "wait", "waiting", "active", 150),
-            bot_task("nova", "ship", "done", "done", 120),
-        ],
+        BotInboxInfo {
+            entries: vec![
+                bot_task("iris", "ask", "needs_you", "attention", 200),
+                bot_task("iris", "wait", "waiting", "active", 150),
+                bot_task("nova", "ship", "done", "done", 120),
+            ],
+            ..Default::default()
+        },
     );
 
     let inbox = projection.sidebar_inbox();
@@ -1903,13 +1907,73 @@ fn bot_tasks_share_groups_order_and_count_with_agents() {
 }
 
 #[test]
+fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
+    let projection = local_projection();
+    projection.set_computer_bots(
+        "env-local",
+        vec![BotSummaryInfo {
+            id: String::from("iris"),
+            name: String::from("Iris"),
+            avatar: BotAvatarInfo { seed: 7, tone: 3 },
+            ..Default::default()
+        }],
+    );
+    let waiting = |bot_id: &str, task_id: &str, waits_for, since| LocalTaskInboxEntryInfo {
+        task_id: task_id.to_owned(),
+        bot_id: bot_id.to_owned(),
+        title: format!("Task {task_id}"),
+        waits_for,
+        since,
+    };
+    let show = |local_tasks| {
+        projection.set_computer_bot_inbox(
+            "env-local",
+            BotInboxInfo {
+                local_tasks,
+                ..Default::default()
+            },
+        );
+        projection.sidebar_inbox()
+    };
+    let inbox = show(vec![
+        waiting("iris", "result", LocalTaskWaitKind::Review, 200),
+        waiting("iris", "stopped", LocalTaskWaitKind::Failure, 300),
+        // Its Bot is not known here yet.
+        waiting("nobody", "other", LocalTaskWaitKind::Review, 400),
+    ]);
+    let rows: Vec<_> = inbox
+        .entries
+        .iter()
+        .map(|entry| (&*entry.group, &*entry.space_name, entry.message.as_deref()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Needs you", "Iris", Some("Failed")),
+            ("Needs you", "Iris", Some("Review")),
+        ]
+    );
+    assert_eq!(inbox.needs_you_count, 2);
+    assert_eq!(
+        serde_json::to_value(&inbox.entries[1].target).expect("target JSON"),
+        serde_json::json!({
+            "kind": "localTask", "environmentId": "env-local", "botId": "iris", "taskId": "result",
+        })
+    );
+    assert_eq!(show(Vec::new()).entries, []);
+}
+
+#[test]
 fn a_computer_without_agent_status_hides_no_other_rows() {
     let projection = local_projection();
     projection.upsert_computer(online_computer("env-remote", "vps-tokyo", false));
     projection.set_inbox_snapshot("env-local", fallback_snapshot("env-local", "t-shell"));
     projection.set_computer_bot_inbox(
         "env-local",
-        vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
+        BotInboxInfo {
+            entries: vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
+            ..Default::default()
+        },
     );
     projection.set_inbox_snapshot(
         "env-remote",
@@ -1936,7 +2000,10 @@ fn palette_bot_task_row_carries_its_bot_target() {
     let projection = local_projection();
     projection.set_computer_bot_inbox(
         "env-local",
-        vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
+        BotInboxInfo {
+            entries: vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
+            ..Default::default()
+        },
     );
     let result = query_palette(
         &projection.palette_index(),

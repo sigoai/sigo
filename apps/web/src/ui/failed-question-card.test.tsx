@@ -83,6 +83,7 @@ describe("LeftoverChangesCard", () => {
     const onAnswer = vi.fn();
     render(
       <LeftoverChangesCard
+        place={{ kind: "chat" }}
         leftover={{
           revision: 1,
           directory: "/tmp/w",

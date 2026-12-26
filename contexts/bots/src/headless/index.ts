@@ -18,6 +18,7 @@ export {
   useEnvironmentBot,
   useListedBot,
   type AccountBotQueries,
+  type AccountLocalTask,
   type BotListStatus,
 } from "./use-account-bots.ts";
 export {
@@ -58,4 +59,5 @@ export {
   type ReviewDiff,
 } from "./use-local-task-cards.ts";
 export type { DecideLocalTask } from "./local-task-answers.ts";
+export { useOneLocalTask, type OneLocalTask } from "./use-one-local-task.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";

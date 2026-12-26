@@ -1,9 +1,11 @@
 import {
   BotsService,
+  LocalTaskWait as ProtoLocalTaskWait,
   type BotInboxChange as ProtoBotInboxChange,
   type DaemonRpcClient,
   type CorrectDelegatedAnswerResponse as ProtoCorrectDelegatedAnswerResponse,
   type GetBotInboxResponse,
+  type LocalTaskInbox as ProtoLocalTaskInbox,
   type ListBotTasksResponse as ProtoListBotTasksResponse,
   type UpdateBotPolicyResponse as ProtoUpdateBotPolicyResponse,
   type UpdateBotTaskResponse as ProtoUpdateBotTaskResponse,
@@ -17,6 +19,8 @@ import {
   type BotInboxResponse,
   type BotTaskInboxEntry,
   type CorrectDelegatedAnswerResponse,
+  type LocalTaskInboxEntry,
+  type LocalTaskWait,
   type ListBotTasksResponse,
   type UpdateBotPolicyResponse,
   type UpdateBotTaskResponse,
@@ -90,11 +94,26 @@ function decodeInboxEntries(entriesJson: readonly string[]): BotTaskInboxEntry[]
     .map((raw) => botTaskInboxEntrySchema.parse(JSON.parse(raw) as unknown));
 }
 
+const WAITS: ReadonlyMap<ProtoLocalTaskWait, LocalTaskWait> = new Map([
+  [ProtoLocalTaskWait.REVIEW, "review"],
+  [ProtoLocalTaskWait.FAILURE, "failure"],
+  [ProtoLocalTaskWait.KEPT_WORKTREE, "kept_worktree"],
+]);
+
+/** Leaves out what a newer Host daemon asks and this client has no card for. */
+function decodeLocalTasks(proto: ProtoLocalTaskInbox): LocalTaskInboxEntry[] {
+  return proto.entries.flatMap(({ taskId, botId, title, waitsFor, since }) => {
+    const wait = WAITS.get(waitsFor);
+    return wait ? [{ taskId, botId, title, waitsFor: wait, since }] : [];
+  });
+}
+
 export function decodeGetBotInboxResponse(proto: GetBotInboxResponse): BotInboxResponse {
   return {
     environmentId: proto.environmentId,
     revision: proto.revision,
     entries: decodeInboxEntries(proto.entriesJson),
+    localTasks: proto.localTasks ? decodeLocalTasks(proto.localTasks) : [],
   };
 }
 
@@ -103,6 +122,8 @@ export interface BotInboxChange {
   readonly reset: boolean;
   readonly entries: readonly BotTaskInboxEntry[];
   readonly removedTaskIds: readonly string[];
+  /** Every Local Task that waits, when that list changed. */
+  readonly localTasks?: readonly LocalTaskInboxEntry[] | undefined;
 }
 
 export function decodeBotInboxChange(proto: ProtoBotInboxChange): BotInboxChange {
@@ -110,6 +131,7 @@ export function decodeBotInboxChange(proto: ProtoBotInboxChange): BotInboxChange
     reset: proto.reset,
     entries: decodeInboxEntries(proto.entriesJson),
     removedTaskIds: proto.removedTaskIds,
+    localTasks: proto.localTasks && decodeLocalTasks(proto.localTasks),
   };
 }
 

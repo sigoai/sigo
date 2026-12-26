@@ -2200,9 +2200,9 @@ fn bot_of_route(route: &str) -> Option<String> {
     Some(bot.into_owned())
 }
 
-/// Whether the page draws a dialog over the whole window: New Bot.
+/// Whether the page draws a dialog over the whole window: New Bot, or the card of a Local Task.
 fn is_dialog_route(route: &str) -> bool {
-    bot_of_route(route).as_deref() == Some("new")
+    bot_of_route(route).is_some_and(|bot| bot == "new" || route.contains("&task="))
 }
 
 fn title_for_route(route: &str) -> String {

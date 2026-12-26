@@ -1,4 +1,5 @@
 import {
+  computerLabel,
   leftoverWords,
   offlineNotice,
   type LeftoverAnswer,
@@ -11,11 +12,14 @@ import {
   CardActions,
   CardBlock,
   CardButton,
+  CardHeader,
   CardMissing,
   CardProblem,
   CardSurface,
   CardText,
+  CardWaysOut,
   LineCounts,
+  type DecisionCardPlace,
 } from "./cardParts.tsx";
 
 /** More files than this are counted, not listed: the card stays shorter than the screen. */
@@ -24,9 +28,11 @@ const LISTED = 8;
 /** After Accept, when the Worktree holds more than what was accepted. Nothing is deleted without an answer. */
 export function LeftoverChangesCard({
   leftover,
+  place,
   onAnswer,
 }: {
   readonly leftover: LeftoverChangesView;
+  readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: LeftoverAnswer) => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -36,6 +42,11 @@ export function LeftoverChangesCard({
   const ready = delivery !== undefined && delivery.state !== "sending";
   return (
     <CardSurface label={`Changes after r${revision}`} testID="leftover-changes-card">
+      {place.kind === "home" && (
+        <View className="mb-3">
+          <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
+        </View>
+      )}
       <Text accessibilityRole="header" className="mb-1 text-title font-semibold text-fg">
         {asking ? words.discardTitle : words.title}
       </Text>
@@ -89,6 +100,9 @@ export function LeftoverChangesCard({
             </CardButton>
           )}
         </CardActions>
+      )}
+      {!asking && place.kind === "home" && (
+        <CardWaysOut place={place} offline={state.state === "offline"} />
       )}
     </CardSurface>
   );

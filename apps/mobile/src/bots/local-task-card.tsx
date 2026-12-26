@@ -55,7 +55,7 @@ export function LocalTaskCard({
         />
       );
     case "leftover":
-      return <LeftoverChangesCard leftover={card.view} onAnswer={onAnswer} />;
+      return <LeftoverChangesCard leftover={card.view} place={place} onAnswer={onAnswer} />;
   }
 }
 

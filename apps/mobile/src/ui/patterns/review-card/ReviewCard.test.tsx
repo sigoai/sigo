@@ -181,6 +181,7 @@ it("deletes the changes left after Accept only after a second press", () => {
   const onAnswer = vi.fn();
   const { container } = render(
     <LeftoverChangesCard
+      place={{ kind: "chat" }}
       leftover={{
         revision: 1,
         directory: "/tmp/w",

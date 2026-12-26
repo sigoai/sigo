@@ -1,5 +1,5 @@
 // The cards of decision 0208: a Review, its diff, the changes left after Accept, and a failed Question (boards
-// ReviewCard and BotDecisionCard `cause`). No screen shows them yet; SIGO-1328 wires them.
+// ReviewCard and BotDecisionCard `cause`).
 import type {
   FailedQuestionView,
   FailureCauseView,
@@ -274,6 +274,7 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
         label: "platform=ios, state=leftover",
         render: () => (
           <LeftoverChangesCard
+            place={{ kind: "chat" }}
             leftover={{
               revision: 1,
               directory: "/Users/you/.sigo/worktrees/checkout/fix-safari-pay",
