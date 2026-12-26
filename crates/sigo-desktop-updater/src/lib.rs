@@ -8,7 +8,10 @@
 
 mod checks;
 mod feed;
-use feed::*;
+use feed::{
+    build_anonymous_http_client, fetch_minimum_version, fetch_signed_nsh_manifest, parse_feed_url,
+    resolve_relative_url,
+};
 mod snapshot;
 mod updater_schedule;
 pub use snapshot::{UpdateHandoffReceipt, UpdaterSnapshot, UpdaterStateKind, WindowBounds};
