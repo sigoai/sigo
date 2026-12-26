@@ -37,39 +37,13 @@ fn generated_headers_and_test_only_code_are_exempt() {
 }
 
 #[test]
-fn only_the_named_function_may_use_its_expectation() {
+fn a_function_exception_cannot_be_added_to_the_shell_budget() {
     let fixture = fixture("structure-methods");
-    let entry = "[functions]\n\"crates/sigo-types/src/lib.rs#Worker::work\" = { lines = 4, ticket = \"SIGO-1258\" }\n";
-    let method = "#[expect(clippy::too_many_lines, reason = \"SIGO-1258\")]\nfn work() {\nfirst();\nsecond();\nthird();\nfourth();\n}\n";
-    fixture
-        .write(BASELINE, entry)
-        .write(FILE, &format!("impl Worker {{\n{method}}}\n"));
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    fixture.write(
-        FILE,
-        &format!("impl Worker {{\n{method}}}\nimpl Other {{\n{method}}}\n"),
-    );
+    fixture.write(BASELINE, "[functions]\n");
     assert!(
         violations(&fixture)
             .iter()
-            .any(|error| error.contains("Other::work"))
-    );
-    fixture
-        .write(FILE, &format!("impl Worker {{\n{method}}}\n"))
-        .write(BASELINE, &entry.replace("SIGO-1258", "later"));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("ticket"))
-    );
-    fixture.write(BASELINE, entry).write(
-        FILE,
-        &format!("impl Worker {{\n{method}}}\n").replace("fourth();", "fourth();\nfifth();"),
-    );
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("5 production lines, limit 4"))
+            .any(|error| error.contains("expected shells"))
     );
 }
 
@@ -117,7 +91,7 @@ fn root_budget_includes_automation_but_excludes_native_appkit() {
 }
 
 #[test]
-fn function_requires_a_local_expect_and_an_exact_count() {
+fn function_limit_rejects_all_exemptions() {
     let fixture = fixture("structure-functions");
     let body = "fn work() {\n    first();\n    second();\n    third();\n    fourth();\n}\n";
     fixture.write(FILE, body);
@@ -132,74 +106,65 @@ fn function_requires_a_local_expect_and_an_exact_count() {
     assert!(
         violations(&fixture)
             .iter()
-            .any(|error| error.contains("unpaired expect"))
+            .any(|error| error.contains("forbidden expect"))
     );
-    fixture.write(BASELINE, "[functions]\n\"crates/sigo-types/src/lib.rs#work\" = { lines = 4, ticket = \"SIGO-1258\" }\n");
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    fixture.write(FILE, body);
+    fixture.write(FILE, &format!("#[allow(clippy::too_many_lines)]\n{body}"));
     assert!(
         violations(&fixture)
             .iter()
-            .any(|error| error.contains("expect"))
+            .any(|error| error.contains("forbidden allow"))
     );
+    fixture.write(
+        FILE,
+        "fn work() {\n    first();\n    second();\n    third();\n}\n",
+    );
+    assert!(violations(&fixture).is_empty());
 }
 
 #[test]
-fn changing_source_and_baseline_together_cannot_raise_the_committed_limit() {
+fn a_shell_budget_cannot_increase_in_the_same_change() {
     let fixture = fixture("structure-ratchet");
     let entry =
-        |lines| format!("[files]\n\"{FILE}\" = {{ lines = {lines}, ticket = \"SIGO-1258\" }}\n");
-    let source = |lines| "const _: () = ();\n".repeat(lines);
+        |lines| format!("[shells]\nsigo-native = {{ lines = {lines}, ticket = \"SIGO-1257\" }}\n");
     fixture
-        .write(FILE, &source(1_002))
-        .write(BASELINE, &entry(1_002));
-    let git = |args: &[&str]| {
-        let result = Command::new("git")
-            .args(args)
-            .current_dir(fixture.root())
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{result:?}");
-    };
-    git(&["init", "-q"]);
-    git(&["add", "--", BASELINE]);
-    git(&[
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "-qm",
-        "initial budget",
-    ]);
+        .member("sigo-native", "")
+        .write(BASELINE, &entry(12001));
+    let path = "crates/sigo-native/src/lib.rs";
+    fixture.write(path, "const _: () = ();\n");
+    for n in 0..12 {
+        fixture.write(
+            &format!("crates/sigo-native/src/module_{n}.rs"),
+            &"const _: () = ();\n".repeat(1000),
+        );
+    }
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."][..],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "baseline",
+        ][..],
+    ] {
+        assert!(
+            Command::new("git")
+                .current_dir(fixture.root())
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     fixture
-        .write(FILE, &source(1_003))
-        .write(BASELINE, &entry(1_003));
-    let errors = violations(&fixture);
-    assert!(
-        errors
-            .iter()
-            .any(|error| error.contains("1003") && error.contains("1002")),
-        "{errors:?}"
-    );
-    fixture.write(FILE, &source(1_001));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("baseline 1003"))
-    );
-    fixture.write(BASELINE, &entry(1_001));
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    fixture.write(FILE, &source(1_000)).write(BASELINE, "");
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    fixture
-        .write("crates/sigo-types/src/new.rs", &source(1_001))
-        .write(BASELINE, &entry(1_001).replace("lib.rs", "new.rs"));
+        .write(BASELINE, &entry(12002))
+        .write(path, "const _: () = ();\nconst _: () = ();\n");
     assert!(
         violations(&fixture)
             .iter()
-            .any(|error| error.contains("committed limit 0"))
+            .any(|error| error.contains("committed limit 12001"))
     );
 }
