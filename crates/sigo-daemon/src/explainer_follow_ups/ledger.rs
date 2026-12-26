@@ -1,3 +1,4 @@
+use sigo_types::id::{AccountId, CliSessionId, CoreId, DeviceId, ExplainerPublishId};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,20 +19,20 @@ pub(super) struct Provenance {
     pub repo: PathBuf,
     pub commit: String,
     pub agent: String,
-    pub core: String,
+    pub core: CoreId,
     #[serde(default)]
     pub terminal_address: Option<String>,
     #[serde(default)]
     pub pane_created_at: Option<u64>,
     #[serde(default)]
-    pub conversation_id: Option<String>,
+    pub conversation_id: Option<CliSessionId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct Attempt {
     pub claim: FollowUpClaim,
     pub phase: Phase,
-    pub core_id: Option<String>,
+    pub core_id: Option<CoreId>,
     pub pane_created_at: Option<u64>,
     pub terminal: Option<FollowUpTerminal>,
     pub outcome: Option<FollowUpOutcome>,
@@ -41,13 +42,13 @@ pub(super) struct Attempt {
     #[serde(default)]
     pub responder: Option<FollowUpResponder>,
     #[serde(default)]
-    pub original_conversation_id: Option<String>,
+    pub original_conversation_id: Option<CliSessionId>,
     #[serde(default)]
     pub original_agent: Option<String>,
     #[serde(default)]
     pub wait_started_ms: Option<u64>,
     #[serde(default)]
-    pub device_id: Option<String>,
+    pub device_id: Option<DeviceId>,
     #[serde(default)]
     pub source: Option<Provenance>,
     #[serde(flatten)]
@@ -212,7 +213,7 @@ pub(super) async fn save_async(
 pub(crate) async fn record_publication(
     state_dir: &Path,
     service_origin: &str,
-    account_id: &str,
+    account_id: &AccountId,
     input: &PublishExplainer<'_>,
     receipt: &ExplainerPublication,
     pane_created_at: Option<u64>,
@@ -224,13 +225,13 @@ pub(crate) async fn record_publication(
         return Ok(());
     };
     if link.ended.is_some()
-        || link.account_id != account_id
+        || &link.account_id != account_id
         || link.service_origin != service_origin
     {
         return Ok(());
     }
     let scope = scope(&link);
-    let publish_id = input.publish_id.to_owned();
+    let publish_id: ExplainerPublishId = input.publish_id.parse().map_err(io::Error::other)?;
     let id = receipt.id.clone();
     let version = receipt.version;
     let html = digest(input.html);
@@ -249,7 +250,7 @@ pub(crate) async fn record_publication(
     ) else {
         return Ok(());
     };
-    if link.environment_id != *environment
+    if link.environment_id.as_str() != environment
         || !matches!(conversation.agent.as_str(), "claude-code" | "codex")
     {
         return Ok(());
@@ -262,10 +263,10 @@ pub(crate) async fn record_publication(
         repo: repo_root,
         commit: repo.commit.clone(),
         agent: conversation.agent.clone(),
-        core: terminal.core_id.clone(),
+        core: terminal.core_id.parse().map_err(io::Error::other)?,
         terminal_address: Some(terminal.address.clone()),
         pane_created_at,
-        conversation_id: Some(conversation.id.clone()),
+        conversation_id: Some(conversation.id.parse().map_err(io::Error::other)?),
     };
     db.execute(
         "INSERT OR IGNORE INTO follow_up_provenance(scope, id, version, html, note, data) VALUES (?, ?, ?, ?, ?, ?)",
@@ -362,13 +363,13 @@ pub(super) fn for_pane(
 fn record_revision(
     db: &Connection,
     scope: &str,
-    publish_id: &str,
+    publish_id: &ExplainerPublishId,
     id: &str,
     version: u32,
 ) -> io::Result<()> {
     let data: Option<String> = db.query_row(
         "SELECT data FROM follow_up_attempts WHERE scope = ? AND json_extract(data, '$.claim.attempt') = ?",
-        params![scope, publish_id], |row| row.get(0),
+        params![scope, publish_id.as_str()], |row| row.get(0),
     ).optional().map_err(io::Error::other)?;
     let Some(data) = data else { return Ok(()) };
     let attempt: Attempt = serde_json::from_str(&data)?;
@@ -377,7 +378,7 @@ fn record_revision(
     }
     db.execute(
         "INSERT OR IGNORE INTO follow_up_revisions(scope, attempt, claim, version) VALUES (?, ?, ?, ?)",
-        params![scope, publish_id, serde_json::to_string(&attempt.claim)?, version],
+        params![scope, publish_id.as_str(), serde_json::to_string(&attempt.claim)?, version],
     ).map_err(io::Error::other)?;
     Ok(())
 }
@@ -613,8 +614,22 @@ mod tests {
                 thumbnail: None,
                 warning: None,
             };
-            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
-            record_revision(&db, scope, &nonce, &receipt.id, receipt.version).unwrap();
+            record_revision(
+                &db,
+                scope,
+                &nonce.parse().unwrap(),
+                &receipt.id,
+                receipt.version,
+            )
+            .unwrap();
+            record_revision(
+                &db,
+                scope,
+                &nonce.parse().unwrap(),
+                &receipt.id,
+                receipt.version,
+            )
+            .unwrap();
             assert_eq!(revisions(&db, scope).unwrap(), vec![(attempt.claim, 2)]);
             revision_reported(&db, scope, &nonce).unwrap();
             assert_eq!(
@@ -643,7 +658,7 @@ mod tests {
                 attempt: uuid::Uuid::new_v4().to_string(),
             },
             phase: Phase::Active,
-            core_id: Some(terminal.core_id.clone()),
+            core_id: Some(terminal.core_id.parse().unwrap()),
             pane_created_at: Some(42),
             terminal: Some(terminal.clone()),
             outcome: Some(FollowUpOutcome::Active {
@@ -710,7 +725,7 @@ mod tests {
             repo: PathBuf::from("/tmp/repo-b"),
             commit: commit.clone(),
             agent: "codex".into(),
-            core: "core-b".into(),
+            core: "core-b".parse().unwrap(),
             terminal_address: None,
             pane_created_at: None,
             conversation_id: None,
@@ -804,7 +819,7 @@ mod tests {
             .unwrap()
             .unwrap();
             assert_eq!(consumed.repo, provenance.repo);
-            assert_eq!(consumed.core, "core-b");
+            assert_eq!(consumed.core.as_str(), "core-b");
 
             // Second attempt is rejected (single-use).
             assert!(
@@ -844,7 +859,7 @@ mod tests {
                 attempt: uuid::Uuid::new_v4().to_string(),
             },
             phase: Phase::Settled,
-            core_id: Some("local".into()),
+            core_id: Some("local".parse().unwrap()),
             pane_created_at: Some(99),
             terminal: Some(terminal.clone()),
             outcome: Some(FollowUpOutcome::Answered {
@@ -856,7 +871,7 @@ mod tests {
             reported: true,
             bundle_cleaned: true,
             responder: Some(FollowUpResponder::OriginalConversation),
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: None,
             device_id: None,
@@ -871,7 +886,7 @@ mod tests {
                 attempt: uuid::Uuid::new_v4().to_string(),
             },
             phase: Phase::Active,
-            core_id: Some("local".into()),
+            core_id: Some("local".parse().unwrap()),
             pane_created_at: Some(99),
             terminal: Some(terminal.clone()),
             outcome: Some(FollowUpOutcome::Active {
@@ -881,7 +896,7 @@ mod tests {
             reported: false,
             bundle_cleaned: false,
             responder: Some(FollowUpResponder::OriginalConversation),
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: None,
             device_id: None,
@@ -918,7 +933,7 @@ mod tests {
                 attempt: uuid::Uuid::new_v4().to_string(),
             },
             phase: Phase::Settled,
-            core_id: Some("local".into()),
+            core_id: Some("local".parse().unwrap()),
             pane_created_at: Some(99),
             terminal: Some(terminal.clone()),
             outcome: Some(FollowUpOutcome::Answered {
@@ -930,7 +945,7 @@ mod tests {
             reported: true,
             bundle_cleaned: true,
             responder: Some(FollowUpResponder::OriginalConversation),
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: None,
             device_id: None,
@@ -946,14 +961,14 @@ mod tests {
                 attempt: uuid::Uuid::new_v4().to_string(),
             },
             phase: Phase::WaitingForOriginal,
-            core_id: Some("local".into()),
+            core_id: Some("local".parse().unwrap()),
             pane_created_at: Some(99),
             terminal: Some(terminal),
             outcome: None,
             reported: false,
             bundle_cleaned: false,
             responder: None,
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(1234),
             device_id: None,
@@ -969,7 +984,7 @@ mod tests {
                 attempt: uuid::Uuid::new_v4().to_string(),
             },
             phase: Phase::Settled,
-            core_id: Some("local".into()),
+            core_id: Some("local".parse().unwrap()),
             pane_created_at: None,
             terminal: None,
             outcome: Some(FollowUpOutcome::Failed {
@@ -978,7 +993,7 @@ mod tests {
             reported: true,
             bundle_cleaned: true,
             responder: None,
-            original_conversation_id: Some("conv-1".into()),
+            original_conversation_id: Some("conv-1".parse().unwrap()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(1234),
             device_id: None,

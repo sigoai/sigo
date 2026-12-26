@@ -4,7 +4,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sigo_host_core::EnvironmentStore;
-use sigo_types::id::AccountId;
 use sigo_types::time::SystemClock;
 use sigo_workspace_replica::{
     ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
@@ -24,10 +23,10 @@ impl ActiveAccountLinkPort for EnvironmentAccountLinkPort {
                 .await
                 .ok()
                 .flatten()?;
-            let account_id = AccountId::try_from(link.account_id).ok()?;
+
             Some(ActiveAccountLink {
                 service: link.service,
-                account_id,
+                account_id: link.account_id,
             })
         })
     }

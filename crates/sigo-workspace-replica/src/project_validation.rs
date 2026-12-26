@@ -1,3 +1,4 @@
+use crate::short_id::ProjectShortId;
 use sigo_types::id::{AccountId, ProjectId};
 use std::collections::HashSet;
 
@@ -45,7 +46,7 @@ pub fn is_valid_short_id(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-pub fn project_short_id(id: &ProjectId) -> String {
+pub fn project_short_id(id: &ProjectId) -> ProjectShortId {
     let id = id.as_str();
     if id.len() >= 13 && id.is_char_boundary(8) && id.is_char_boundary(9) && id.is_char_boundary(13)
     {
@@ -53,9 +54,9 @@ pub fn project_short_id(id: &ProjectId) -> String {
         out.push_str(&id[0..8]);
         out.push_str(&id[9..13]);
         out.make_ascii_lowercase();
-        out
+        out.into()
     } else {
-        String::new()
+        ProjectShortId::default()
     }
 }
 

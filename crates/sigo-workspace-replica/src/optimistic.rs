@@ -288,37 +288,41 @@ pub fn optimistic_task_rows(
         } else if let Some(current) = rows.get_mut(&id)
             && current.deleted_at.is_none()
         {
-            if let Some(title) = obj.get("title").and_then(Value::as_str) {
-                title.clone_into(&mut current.title);
-            }
-            if let Some(id) = obj
-                .get("statusId")
-                .and_then(Value::as_str)
-                .and_then(|id| id.parse().ok())
-            {
-                current.status_id = id;
-            }
-            if let Some(priority) = obj
-                .get("priority")
-                .and_then(Value::as_str)
-                .and_then(TaskPriority::parse)
-            {
-                current.priority = priority;
-            }
-            if let Some(owner_val) = obj.get("ownerId") {
-                current.owner_id = owner_val.as_str().and_then(|id| id.parse().ok());
-            }
-            if let Some(due_val) = obj.get("dueDate") {
-                current.due_date = due_val.as_str().map(ToOwned::to_owned);
-            }
-            if let Some(proj_val) = obj.get("projectId") {
-                current.project_id = proj_val.as_str().and_then(|id| id.parse().ok());
-            }
-            current.updated_at = entry.queued_at;
+            apply_task_update(current, obj, entry.queued_at);
         }
     }
 
     rows.into_values().collect()
+}
+
+fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>, queued_at: i64) {
+    if let Some(title) = obj.get("title").and_then(Value::as_str) {
+        title.clone_into(&mut current.title);
+    }
+    if let Some(id) = obj
+        .get("statusId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok())
+    {
+        current.status_id = id;
+    }
+    if let Some(priority) = obj
+        .get("priority")
+        .and_then(Value::as_str)
+        .and_then(TaskPriority::parse)
+    {
+        current.priority = priority;
+    }
+    if let Some(owner_val) = obj.get("ownerId") {
+        current.owner_id = owner_val.as_str().and_then(|id| id.parse().ok());
+    }
+    if let Some(due_val) = obj.get("dueDate") {
+        current.due_date = due_val.as_str().map(ToOwned::to_owned);
+    }
+    if let Some(proj_val) = obj.get("projectId") {
+        current.project_id = proj_val.as_str().and_then(|id| id.parse().ok());
+    }
+    current.updated_at = queued_at;
 }
 
 /// Applies optimistic comment overlay (matches `optimisticTaskComments`).

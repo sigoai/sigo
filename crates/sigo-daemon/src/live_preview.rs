@@ -14,6 +14,7 @@
 //! - Strips upstream security-header overrides and enforces `CSP: sandbox`, `Cache-Control: no-store`,
 //!   `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
 
+use sigo_types::id::DeviceId;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use std::collections::{BTreeMap, HashMap};
@@ -25,30 +26,22 @@ use zeroize::Zeroizing;
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
-use serde::{Deserialize, Serialize};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
-use sigo_protocol::bots::v1::{
-    EndLivePreviewRequest, EndLivePreviewResponse, LivePreviewService, OpenLivePreviewRequest,
-    OpenLivePreviewResponse, RenewLivePreviewRequest, RenewLivePreviewResponse,
-    WakeLivePreviewRequest, WakeLivePreviewResponse,
-};
-use sigo_rpc::Trailer;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio_util::task::TaskTracker;
 
-use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
-use crate::runtime_supervisor::RuntimeSupervisor;
-use sigo_access::{AccessManager, SessionCaller};
+use sigo_access::AccessManager;
 
-/// Relay control-frame prefix for incoming Remote Live Preview requests (matches `@sigo/cloud-environments/contract`).
-pub(crate) const RELAY_PREVIEW_REQUEST: &str = "preview:req ";
-
-/// Relay control-frame prefix for outgoing Remote Live Preview responses (matches `@sigo/cloud-environments/contract`).
-pub(crate) const RELAY_PREVIEW_RESPONSE: &str = "preview:res ";
+mod rpc;
+mod tunnel;
+pub(crate) use rpc::{LivePreview, LivePreviewDeps};
+pub(crate) use tunnel::{
+    PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
+};
 
 /// Security CSP applied to all proxied preview documents so preview code cannot escape into Sigo's origin.
 pub(crate) const LIVE_PREVIEW_CSP: &str =
@@ -61,7 +54,6 @@ const PROXY_TIMEOUT: Duration = Duration::from_secs(15);
 const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
 const MAX_UPSTREAM_HEADER_BYTES: usize = 64 * 1024;
-const MAX_TUNNELED_PREVIEW_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DIRECT_PREVIEW_BODY_BYTES: usize = 32 * 1024 * 1024;
 const PROXY_PATH_PREFIX: &str = "/preview/app/";
 
@@ -91,36 +83,24 @@ const STRIPPED_UPSTREAM_HEADERS: &[&str] = &[
     "access-control-allow-methods",
 ];
 
-/// Wire payload arriving after `RELAY_PREVIEW_REQUEST` on the Relay control WebSocket.
-// No `Debug`: the path and cookie carry preview grants and session secrets.
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PreviewProxyRequest {
-    pub request_id: String,
-    pub method: String,
-    pub path: String,
-    #[serde(default)]
-    pub cookie: Option<SecretString>,
-    #[serde(default)]
-    pub accept: Option<String>,
-}
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct PreviewSessionId(String);
 
-/// Wire payload emitted after `RELAY_PREVIEW_RESPONSE` on the Relay control WebSocket.
-// No `Debug`: the headers can carry a preview session cookie.
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PreviewProxyResponse {
-    pub request_id: String,
-    pub status: u16,
-    pub headers: BTreeMap<String, String>,
-    pub body_base64: String,
+impl PreviewSessionId {
+    fn parse(value: &str) -> Option<Self> {
+        let valid = value.len() == 24
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        valid.then(|| Self(value.to_owned()))
+    }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct IssuePreviewGrantInput {
     pub target_url: String,
     /// Present for Relay Trusted devices so device revocation immediately invalidates grants/sessions.
-    pub device_id: Option<String>,
+    pub device_id: Option<DeviceId>,
 }
 
 #[derive(Debug, Clone)]
@@ -141,7 +121,7 @@ struct ValidatedLoopbackTarget {
 #[derive(Debug, Clone)]
 struct PreviewGrantRecord {
     target: ValidatedLoopbackTarget,
-    device_id: Option<String>,
+    device_id: Option<DeviceId>,
     expires_at: i64,
 }
 
@@ -149,13 +129,13 @@ struct PreviewGrantRecord {
 struct PreviewSessionRecord {
     secret_digest: [u8; 32],
     target: ValidatedLoopbackTarget,
-    device_id: Option<String>,
+    device_id: Option<DeviceId>,
     expires_at: i64,
 }
 
 #[derive(Debug, Clone)]
 struct RedeemedPreviewSession {
-    session_id: String,
+    session_id: PreviewSessionId,
     cookie_secret: SecretString,
     redirect_target: String,
 }
@@ -175,9 +155,12 @@ struct IsolatedListenerHandle {
     _tasks: TaskTracker,
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct PreviewGrantDigest([u8; 32]);
+
 struct BrokerState {
-    grants: HashMap<String, PreviewGrantRecord>,
-    sessions: HashMap<String, PreviewSessionRecord>,
+    grants: HashMap<PreviewGrantDigest, PreviewGrantRecord>,
+    sessions: HashMap<PreviewSessionId, PreviewSessionRecord>,
     isolated_origin: Option<String>,
     grant_ttl_ms: i64,
     session_ttl_ms: i64,
@@ -279,7 +262,7 @@ impl LivePreviewBroker {
         let now = self.clock.now().0;
 
         let grant_token = random_base64url(32)?;
-        let digest_key = sha256_hex(grant_token.expose_secret().as_bytes());
+        let digest_key = PreviewGrantDigest(sha256_bytes(grant_token.expose_secret().as_bytes()));
 
         let mut st = self.state.lock_unpoisoned();
         prune_expired(&mut st, now);
@@ -316,23 +299,21 @@ impl LivePreviewBroker {
     }
 
     /// Immediately removes all grants and sessions owned by `device_id`.
-    pub(crate) fn revoke_device(&self, device_id: &str) {
+    fn revoke_device(&self, device_id: &DeviceId) {
         let mut st = self.state.lock_unpoisoned();
         st.grants
-            .retain(|_, record| record.device_id.as_deref() != Some(device_id));
+            .retain(|_, record| record.device_id.as_ref() != Some(device_id));
         st.sessions
-            .retain(|_, record| record.device_id.as_deref() != Some(device_id));
+            .retain(|_, record| record.device_id.as_ref() != Some(device_id));
     }
 
     /// Whether the owner of a grant or session may still use it. `None` is this computer. An
     /// untrusted device loses all its grants and sessions.
-    async fn owner_is_trusted(&self, device_id: Option<&str>) -> bool {
+    async fn owner_is_trusted(&self, device_id: Option<&DeviceId>) -> bool {
         let (Some(device_id), Some(access)) = (device_id, &self.access) else {
             return true;
         };
-        if let Ok(id) = device_id.parse()
-            && access.is_trusted_async(&id).await
-        {
+        if access.is_trusted_async(device_id).await {
             return true;
         }
         self.revoke_device(device_id);
@@ -341,7 +322,11 @@ impl LivePreviewBroker {
 
     /// Extends the caller's session by a full session lifetime and returns its new expiry.
     /// `None` when `caller_device_id` has no such live session.
-    async fn renew(&self, session_id: &str, caller_device_id: Option<&str>) -> Option<i64> {
+    async fn renew(
+        &self,
+        session_id: &PreviewSessionId,
+        caller_device_id: Option<&DeviceId>,
+    ) -> Option<i64> {
         if !self.owner_is_trusted(caller_device_id).await {
             return None;
         }
@@ -352,54 +337,16 @@ impl LivePreviewBroker {
         let session = st
             .sessions
             .get_mut(session_id)
-            .filter(|session| session.device_id.as_deref() == caller_device_id)?;
+            .filter(|session| session.device_id.as_ref() == caller_device_id)?;
         session.expires_at = expires_at;
         Some(expires_at)
     }
 
     /// Ends the caller's session at once. Sessions of other callers stay.
-    pub(crate) fn end(&self, session_id: &str, caller_device_id: Option<&str>) {
+    fn end(&self, session_id: &PreviewSessionId, caller_device_id: Option<&DeviceId>) {
         self.state.lock_unpoisoned().sessions.retain(|id, session| {
-            id != session_id || session.device_id.as_deref() != caller_device_id
+            id != session_id || session.device_id.as_ref() != caller_device_id
         });
-    }
-
-    /// Handles a remote Live Preview request tunneled over the authenticated Relay control socket.
-    pub(crate) async fn handle_tunneled_request(
-        &self,
-        request: PreviewProxyRequest,
-    ) -> PreviewProxyResponse {
-        if request.request_id.is_empty()
-            || request.request_id.len() > 128
-            || request.path.is_empty()
-            || request.path.len() > 2048
-            || !matches!(request.method.as_str(), "GET" | "HEAD")
-        {
-            let outcome = json_error_outcome(400, "invalid_request", &[]);
-            return PreviewProxyResponse {
-                request_id: request.request_id,
-                status: outcome.status,
-                headers: outcome.headers,
-                body_base64: BASE64_STANDARD.encode(&outcome.body),
-            };
-        }
-
-        let outcome = self
-            .process_request(
-                &request.method,
-                &request.path,
-                request.cookie.as_ref().map(SecretString::expose_secret),
-                request.accept.as_deref(),
-                MAX_TUNNELED_PREVIEW_BODY_BYTES,
-            )
-            .await;
-
-        PreviewProxyResponse {
-            request_id: request.request_id,
-            status: outcome.status,
-            headers: outcome.headers,
-            body_base64: BASE64_STANDARD.encode(&outcome.body),
-        }
     }
 
     /// Core request handler shared by the isolated loopback origin and Relay tunnel.
@@ -428,7 +375,10 @@ impl LivePreviewBroker {
                 Some(idx) => (&rest[..idx], &rest[idx..]),
                 None => (rest, "/"),
             };
-            let Some(target) = self.authorize(session_id, cookie).await else {
+            let Some(session_id) = PreviewSessionId::parse(session_id) else {
+                return json_error_outcome(401, "preview_auth_required", &[]);
+            };
+            let Some(target) = self.authorize(&session_id, cookie).await else {
                 return json_error_outcome(401, "preview_auth_required", &[]);
             };
             if method != "GET" && method != "HEAD" {
@@ -460,9 +410,9 @@ impl LivePreviewBroker {
             "Set-Cookie".to_owned(),
             format!(
                 "sigo_preview_{}={}; HttpOnly; SameSite=Lax; Path=/preview/app/{}/",
-                redeemed.session_id,
+                redeemed.session_id.0,
                 redeemed.cookie_secret.expose_secret(),
-                redeemed.session_id,
+                redeemed.session_id.0,
             ),
         );
         headers.insert("Cache-Control".to_owned(), "no-store".to_owned());
@@ -478,7 +428,7 @@ impl LivePreviewBroker {
 
     async fn redeem(&self, grant_token: &str) -> Option<RedeemedPreviewSession> {
         let now = self.clock.now().0;
-        let digest_key = sha256_hex(grant_token.as_bytes());
+        let digest_key = PreviewGrantDigest(sha256_bytes(grant_token.as_bytes()));
         let record = {
             let mut st = self.state.lock_unpoisoned();
             prune_expired(&mut st, now);
@@ -488,11 +438,11 @@ impl LivePreviewBroker {
         if record.expires_at <= now {
             return None;
         }
-        if !self.owner_is_trusted(record.device_id.as_deref()).await {
+        if !self.owner_is_trusted(record.device_id.as_ref()).await {
             return None;
         }
 
-        let session_id = random_hex(12)?;
+        let session_id = PreviewSessionId(random_hex(12)?);
         let cookie_secret = random_base64url(32)?;
         let secret_digest = sha256_bytes(cookie_secret.expose_secret().as_bytes());
 
@@ -512,7 +462,7 @@ impl LivePreviewBroker {
                 expires_at: now.saturating_add(session_ttl_ms),
             },
         );
-        let redirect_target = format!("/preview/app/{session_id}{normalized_initial}");
+        let redirect_target = format!("/preview/app/{}{normalized_initial}", session_id.0);
         drop(st);
         Some(RedeemedPreviewSession {
             session_id,
@@ -523,12 +473,9 @@ impl LivePreviewBroker {
 
     async fn authorize(
         &self,
-        session_id: &str,
+        session_id: &PreviewSessionId,
         cookie_header: Option<&str>,
     ) -> Option<ValidatedLoopbackTarget> {
-        if !is_valid_session_id(session_id) {
-            return None;
-        }
         let now = self.clock.now().0;
         let session = {
             let mut st = self.state.lock_unpoisoned();
@@ -539,11 +486,11 @@ impl LivePreviewBroker {
             self.state.lock_unpoisoned().sessions.remove(session_id);
             return None;
         }
-        if !self.owner_is_trusted(session.device_id.as_deref()).await {
+        if !self.owner_is_trusted(session.device_id.as_ref()).await {
             return None;
         }
 
-        let cookie_name = format!("sigo_preview_{session_id}");
+        let cookie_name = format!("sigo_preview_{}", session_id.0);
         let cookie_val = read_cookie(cookie_header?, &cookie_name)?;
         let candidate_digest = sha256_bytes(cookie_val.as_bytes());
         if !constant_time_eq(&candidate_digest, &session.secret_digest) {
@@ -566,186 +513,6 @@ impl LivePreviewBroker {
             let _ = tokio::time::timeout(Duration::from_secs(2), h.task).await;
         }
     }
-}
-
-/// Generated `sigo.bots.v1.LivePreviewService` implementation mounted directly on
-/// `sigo-daemon`'s global `DaemonRouter` under `AUTH_POLICY_WORKBENCH` (ADR-0081).
-/// Constructor-injected dependencies of the `LivePreviewService` implementation.
-#[derive(Clone)]
-pub(crate) struct LivePreviewDeps {
-    pub runtime: RuntimeSupervisor,
-}
-
-pub(crate) struct LivePreview {
-    state: Arc<LivePreviewDeps>,
-}
-
-impl LivePreview {
-    pub(crate) fn new(state: Arc<LivePreviewDeps>) -> Self {
-        Self { state }
-    }
-}
-
-impl LivePreviewService<DaemonAuthorizer> for LivePreview {
-    async fn open_live_preview(
-        &self,
-        caller: WorkbenchCtx,
-        request: OpenLivePreviewRequest,
-    ) -> Result<OpenLivePreviewResponse, Trailer> {
-        execute_open_or_wake_preview(
-            &self.state,
-            &caller,
-            request.bot_id,
-            request.proof_id,
-            request.wake,
-        )
-        .await
-    }
-
-    async fn wake_live_preview(
-        &self,
-        caller: WorkbenchCtx,
-        request: WakeLivePreviewRequest,
-    ) -> Result<WakeLivePreviewResponse, Trailer> {
-        let open = execute_open_or_wake_preview(
-            &self.state,
-            &caller,
-            request.bot_id,
-            request.proof_id,
-            true,
-        )
-        .await?;
-        Ok(WakeLivePreviewResponse {
-            ok: open.ok,
-            reason: open.reason,
-            note: open.note,
-            proof_id: open.proof_id,
-            title: open.title,
-            state: open.state,
-            grant_token: open.grant_token,
-            redeem_path: open.redeem_path,
-            preview_origin: open.preview_origin,
-            expires_at: open.expires_at,
-        })
-    }
-
-    async fn renew_live_preview(
-        &self,
-        caller: WorkbenchCtx,
-        request: RenewLivePreviewRequest,
-    ) -> Result<RenewLivePreviewResponse, Trailer> {
-        let expires_at = self
-            .state
-            .runtime
-            .live_preview()
-            .renew(&request.session_id, caller_device_id(&caller).as_deref())
-            .await;
-        Ok(RenewLivePreviewResponse {
-            renewed: expires_at.is_some(),
-            expires_at: expires_at.unwrap_or_default(),
-        })
-    }
-
-    fn end_live_preview(
-        &self,
-        caller: WorkbenchCtx,
-        request: EndLivePreviewRequest,
-    ) -> impl Future<Output = Result<EndLivePreviewResponse, Trailer>> + Send {
-        self.state
-            .runtime
-            .live_preview()
-            .end(&request.session_id, caller_device_id(&caller).as_deref());
-        std::future::ready(Ok(EndLivePreviewResponse {}))
-    }
-}
-
-/// The Trusted device behind `caller`, or `None` for a caller on this computer.
-fn caller_device_id(caller: &WorkbenchCtx) -> Option<String> {
-    match caller.caller() {
-        SessionCaller::Local(_) => None,
-        SessionCaller::Relay(ctx) => Some(ctx.device_id.to_string()),
-    }
-}
-
-async fn execute_open_or_wake_preview(
-    state: &LivePreviewDeps,
-    caller: &WorkbenchCtx,
-    bot_id: String,
-    proof_id: String,
-    wake: bool,
-) -> Result<OpenLivePreviewResponse, Trailer> {
-    let prep = state
-        .runtime
-        .prepare_live_preview(&bot_id, &proof_id, wake)
-        .await?;
-
-    if !prep.ok {
-        return Ok(OpenLivePreviewResponse {
-            ok: false,
-            reason: prep.reason.unwrap_or_else(|| "not_found".to_owned()),
-            note: prep.note.unwrap_or_default(),
-            proof_id: String::new(),
-            title: String::new(),
-            state: String::new(),
-            grant_token: String::new(),
-            redeem_path: String::new(),
-            preview_origin: String::new(),
-            expires_at: 0,
-            terminal_core_id: String::new(),
-            terminal_address: String::new(),
-        });
-    }
-
-    let target_url = prep.target_url.unwrap_or_default();
-    let title = prep.title.unwrap_or_else(|| "Live preview".to_owned());
-    let resolved_proof_id = prep.proof_id.unwrap_or(proof_id);
-    let _ = prep.bot_id.unwrap_or(bot_id);
-
-    // Only start the dedicated isolated loopback listener for Local callers (Remote Trusted devices
-    // load via Relay's `/v1/environments/:id/preview/*` tunnel and never touch loopback).
-    let device_id = caller_device_id(caller);
-    if device_id.is_none() {
-        let _ = state.runtime.live_preview().start_isolated_server().await;
-    }
-
-    let Some(grant) = state
-        .runtime
-        .live_preview()
-        .issue_grant(IssuePreviewGrantInput {
-            target_url,
-            device_id,
-        })
-    else {
-        return Ok(OpenLivePreviewResponse {
-            ok: false,
-            reason: "invalid_target".to_owned(),
-            note: "Preview target must be a local environment service.".to_owned(),
-            proof_id: String::new(),
-            title: String::new(),
-            state: String::new(),
-            grant_token: String::new(),
-            redeem_path: String::new(),
-            preview_origin: String::new(),
-            expires_at: 0,
-            terminal_core_id: String::new(),
-            terminal_address: String::new(),
-        });
-    };
-
-    Ok(OpenLivePreviewResponse {
-        ok: true,
-        reason: String::new(),
-        note: String::new(),
-        proof_id: resolved_proof_id,
-        title,
-        state: "ready".to_owned(),
-        grant_token: grant.grant_token.expose_secret().to_owned(),
-        redeem_path: grant.redeem_path.expose_secret().to_owned(),
-        preview_origin: grant.preview_origin.unwrap_or_default(),
-        expires_at: grant.expires_at,
-        terminal_core_id: prep.terminal_core_id.unwrap_or_default(),
-        terminal_address: prep.terminal_address.unwrap_or_default(),
-    })
 }
 
 /// Strictly parses and validates a loopback-only preview target URL, preventing SSRF to LAN,
@@ -1314,10 +1081,6 @@ fn read_cookie<'a>(header: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-fn is_valid_session_id(id: &str) -> bool {
-    id.len() == 24 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 fn find_header_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n")
 }
@@ -1331,15 +1094,6 @@ fn sha256_bytes(input: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     out.copy_from_slice(&digest);
     out
-}
-
-fn sha256_hex(input: &[u8]) -> String {
-    let digest = sha256_bytes(input);
-    let mut hex = String::with_capacity(64);
-    for b in digest {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    hex
 }
 
 fn random_base64url(len: usize) -> Option<SecretString> {
@@ -1371,10 +1125,12 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
     use sigo_types::time::{FakeClock, UnixMs};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
+    use super::tunnel::PreviewRequestId;
     use super::*;
 
     async fn spawn_mock_upstream(response_bytes: Vec<u8>) -> (String, tokio::task::JoinHandle<()>) {
@@ -1412,6 +1168,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn relay_echoes_request_ids_and_limits_their_utf8_byte_length() {
+        let broker = LivePreviewBroker::new();
+        for (id, status) in [
+            (String::new(), 400),
+            ("é".repeat(64), 404),
+            ("é".repeat(65), 400),
+            (" id\n".to_owned(), 404),
+        ] {
+            let request = serde_json::from_value(serde_json::json!({
+                "requestId": id,
+                "method": "GET",
+                "path": "/unknown"
+            }))
+            .unwrap();
+            let response = broker.handle_tunneled_request(request).await;
+            assert_eq!(response.status, status);
+            assert_eq!(serde_json::to_value(response).unwrap()["requestId"], id);
+        }
+    }
+
+    #[tokio::test]
     async fn grant_redeem_proxy_security_headers_replay_protection_and_revocation() {
         let upstream_resp = concat!(
             "HTTP/1.1 200 OK\r\n",
@@ -1434,7 +1211,7 @@ mod tests {
         let grant = broker
             .issue_grant(IssuePreviewGrantInput {
                 target_url,
-                device_id: Some("dev-1".to_owned()),
+                device_id: Some(DeviceId::from_static(PHONE)),
             })
             .expect("valid loopback grant");
         assert!(broker.has_active_sessions());
@@ -1442,7 +1219,7 @@ mod tests {
         // 1. First redeem succeeds via tunneled Relay request and returns 302 + scoped HttpOnly cookie.
         let redeem = broker
             .handle_tunneled_request(PreviewProxyRequest {
-                request_id: "req-1".to_owned(),
+                request_id: PreviewRequestId("req-1".to_owned()),
                 method: "GET".to_owned(),
                 path: grant.redeem_path.expose_secret().to_owned(),
                 cookie: None,
@@ -1460,7 +1237,7 @@ mod tests {
         // 2. Replaying the single-use grant fails closed with 403.
         let replay = broker
             .handle_tunneled_request(PreviewProxyRequest {
-                request_id: "req-2".to_owned(),
+                request_id: PreviewRequestId("req-2".to_owned()),
                 method: "GET".to_owned(),
                 path: grant.redeem_path.expose_secret().to_owned(),
                 cookie: None,
@@ -1472,7 +1249,7 @@ mod tests {
         // 3. Unauthenticated request to /preview/app/* fails closed with 401.
         let unauth = broker
             .handle_tunneled_request(PreviewProxyRequest {
-                request_id: "req-3".to_owned(),
+                request_id: PreviewRequestId("req-3".to_owned()),
                 method: "GET".to_owned(),
                 path: location.clone(),
                 cookie: None,
@@ -1484,7 +1261,7 @@ mod tests {
         // 4. Authenticated request proxies chunked body and enforces sandbox CSP & strips upstream overrides.
         let proxied = broker
             .handle_tunneled_request(PreviewProxyRequest {
-                request_id: "req-4".to_owned(),
+                request_id: PreviewRequestId("req-4".to_owned()),
                 method: "GET".to_owned(),
                 path: location.clone(),
                 cookie: Some(cookie_pair.clone().into()),
@@ -1511,10 +1288,10 @@ mod tests {
         );
 
         // 5. Revoking the device immediately invalidates its active preview session!
-        broker.revoke_device("dev-1");
+        broker.revoke_device(&DeviceId::from_static(PHONE));
         let after_revoke = broker
             .handle_tunneled_request(PreviewProxyRequest {
-                request_id: "req-5".to_owned(),
+                request_id: PreviewRequestId("req-5".to_owned()),
                 method: "GET".to_owned(),
                 path: location.clone(),
                 cookie: Some(cookie_pair.into()),
@@ -1591,7 +1368,7 @@ mod tests {
     const OTHER: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
     struct OpenSession {
-        id: String,
+        id: PreviewSessionId,
         location: String,
         cookie: String,
     }
@@ -1599,12 +1376,12 @@ mod tests {
     async fn open_session(
         broker: &LivePreviewBroker,
         target_url: &str,
-        device_id: Option<&str>,
+        device_id: Option<&DeviceId>,
     ) -> OpenSession {
         let grant = broker
             .issue_grant(IssuePreviewGrantInput {
                 target_url: target_url.to_owned(),
-                device_id: device_id.map(str::to_owned),
+                device_id: device_id.cloned(),
             })
             .expect("valid loopback grant");
         let redeemed = broker
@@ -1612,7 +1389,7 @@ mod tests {
             .await;
         assert_eq!(redeemed.status, 302);
         let location = redeemed.headers["Location"].clone();
-        let id = location.split('/').nth(3).unwrap().to_owned();
+        let id = PreviewSessionId::parse(location.split('/').nth(3).unwrap()).unwrap();
         let cookie = redeemed.headers["Set-Cookie"].clone();
         // The browser must keep the cookie for as long as the broker keeps the session.
         assert!(!cookie.contains("Max-Age") && !cookie.contains("Expires"));
@@ -1662,19 +1439,25 @@ mod tests {
     async fn only_the_caller_that_opened_a_session_can_renew_or_end_it() {
         let (target_url, upstream) = spawn_mock_upstream(ok_page()).await;
         let broker = LivePreviewBroker::new();
-        let phone = open_session(&broker, &target_url, Some(PHONE)).await;
+        let phone_id = DeviceId::from_static(PHONE);
+        let other_id = DeviceId::from_static(OTHER);
+        let phone = open_session(&broker, &target_url, Some(&phone_id)).await;
         let local = open_session(&broker, &target_url, None).await;
 
-        for (session, stranger) in [(&phone, Some(OTHER)), (&phone, None), (&local, Some(PHONE))] {
+        for (session, stranger) in [
+            (&phone, Some(&other_id)),
+            (&phone, None),
+            (&local, Some(&phone_id)),
+        ] {
             assert_eq!(broker.renew(&session.id, stranger).await, None);
             broker.end(&session.id, stranger);
             assert_eq!(page_status(&broker, session).await, 200);
         }
-        assert!(broker.renew(&phone.id, Some(PHONE)).await.is_some());
+        assert!(broker.renew(&phone.id, Some(&phone_id)).await.is_some());
 
-        broker.end(&phone.id, Some(PHONE));
+        broker.end(&phone.id, Some(&phone_id));
         assert_eq!(page_status(&broker, &phone).await, 401);
-        assert_eq!(broker.renew(&phone.id, Some(PHONE)).await, None);
+        assert_eq!(broker.renew(&phone.id, Some(&phone_id)).await, None);
         assert_eq!(page_status(&broker, &local).await, 200);
         upstream.abort();
     }
@@ -1689,14 +1472,14 @@ mod tests {
         ));
         std::fs::create_dir_all(&state_dir).unwrap();
         let access = crate::access_ports::daemon_access(&state_dir);
-        let phone_id = sigo_types::id::DeviceId::try_from(PHONE.to_owned()).unwrap();
+        let phone_id = DeviceId::from_static(PHONE);
         crate::test_support::trust_device(&state_dir, &access, &phone_id).await;
         let broker = LivePreviewBroker::with_access(access.clone());
-        let phone = open_session(&broker, &target_url, Some(PHONE)).await;
-        assert!(broker.renew(&phone.id, Some(PHONE)).await.is_some());
+        let phone = open_session(&broker, &target_url, Some(&phone_id)).await;
+        assert!(broker.renew(&phone.id, Some(&phone_id)).await.is_some());
 
         access.revoke_device(&phone_id).unwrap();
-        assert_eq!(broker.renew(&phone.id, Some(PHONE)).await, None);
+        assert_eq!(broker.renew(&phone.id, Some(&phone_id)).await, None);
         assert!(!broker.has_active_sessions());
         upstream.abort();
         let _ = std::fs::remove_dir_all(&state_dir);

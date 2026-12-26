@@ -20,6 +20,8 @@ mod proto;
 mod schema;
 mod sender;
 mod service;
+mod short_id;
+pub use short_id::{DocumentShortId, ProjectShortId};
 mod sort_key;
 mod store;
 mod sync;

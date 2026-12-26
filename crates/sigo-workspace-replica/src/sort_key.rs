@@ -1,3 +1,4 @@
+use crate::short_id::DocumentShortId;
 use sigo_types::id::{DocumentId, ProjectId, TaskId};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -178,7 +179,7 @@ pub fn create_document_id() -> String {
 }
 
 /// Derives a Document's canonical 12-hex-character `shortId` from the trailing 48 bits of its UUID.
-pub fn document_short_id_from_id(id: &DocumentId) -> Option<String> {
+pub fn document_short_id_from_id(id: &DocumentId) -> Option<DocumentShortId> {
     let compact: String = id
         .as_str()
         .bytes()
@@ -192,13 +193,13 @@ pub fn document_short_id_from_id(id: &DocumentId) -> Option<String> {
     {
         return None;
     }
-    Some(compact[20..32].to_owned())
+    Some(compact[20..32].to_owned().into())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocumentLinkLookup {
-    Id(String),
-    ShortId(String),
+    Id(DocumentId),
+    ShortId(DocumentShortId),
 }
 
 /// Parses a Document link reference (`<uuid>`, `<shortId>`, or `<slug>-<shortId>`).
@@ -208,18 +209,18 @@ pub fn parse_document_link_reference(reference: &str) -> Option<DocumentLinkLook
         return None;
     }
     if is_strict_uuid(&normalized) {
-        return Some(DocumentLinkLookup::Id(normalized));
+        return Some(DocumentLinkLookup::Id(normalized.parse().ok()?));
     }
     let short_id = normalized.rsplit('-').next()?;
     if is_valid_short_id(short_id) {
-        return Some(DocumentLinkLookup::ShortId(short_id.to_owned()));
+        return Some(DocumentLinkLookup::ShortId(short_id.to_owned().into()));
     }
     None
 }
 
 /// Builds the canonical Document link reference (`<slug>-<shortId>`).
-pub fn document_link_reference(title: &str, short_id: &str) -> String {
-    slugify_link_reference(title, short_id, "document")
+pub fn document_link_reference(title: &str, short_id: &DocumentShortId) -> String {
+    slugify_link_reference(title, short_id.as_str(), "document")
 }
 
 /// Resolves a Document from a list by exact UUID or canonical link reference (`shortId` / `<slug>-<shortId>`).
@@ -230,10 +231,10 @@ pub fn find_linked_document<'a>(
     match parse_document_link_reference(reference)? {
         DocumentLinkLookup::Id(id) => documents
             .iter()
-            .find(|doc| doc.id.as_str().eq_ignore_ascii_case(&id)),
+            .find(|doc| doc.id.as_str().eq_ignore_ascii_case(id.as_str())),
         DocumentLinkLookup::ShortId(short) => documents
             .iter()
-            .find(|doc| doc.short_id.eq_ignore_ascii_case(&short)),
+            .find(|doc| doc.short_id.as_str().eq_ignore_ascii_case(short.as_str())),
     }
 }
 
