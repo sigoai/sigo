@@ -102,7 +102,7 @@ impl TerminalStreams {
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: self.inner.state_dir.clone(),
-                environment_id: self.inner.environment_id.clone(),
+                environment_id: Arc::clone(&self.inner.environment_id),
                 host: Arc::clone(&self.inner.host),
                 blocked_machines: StdMutex::new(HashMap::new()),
                 daemon_id: StdMutex::new(self.daemon_id()),
