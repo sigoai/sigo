@@ -121,10 +121,11 @@ test("native Settings signs in to a connector again and ends it for every Bot (S
       z
         .object({ text: z.string().nullable() })
         .parse(await client.call("test.window.elementText", { testId })).text ?? "";
+    /** Empty while the page of the main window is not loaded yet. */
     const webDialog = () =>
-      client.webviewEval(
-        `document.querySelector('[data-slot="connector-dialog"]')?.innerText ?? ""`,
-      );
+      client
+        .webviewEval(`document.querySelector('[data-slot="connector-dialog"]')?.innerText ?? ""`)
+        .catch(() => "");
 
     await client.call("shortcuts.setSettingsState", { open: true, section: "connectors" });
     const row = `desk-settings-connection-${connectionId}`;
@@ -158,10 +159,13 @@ test("native Settings signs in to a connector again and ends it for every Bot (S
     await expect
       .poll(() => text("desk-settings-disconnect-bots"), { timeout: 10_000 })
       .toMatch(/Iris[\s\S]*Read and write[\s\S]*Nova[\s\S]*Read only/);
-    await clickView(client, "desk-settings-disconnect-confirm");
-    await expect
-      .poll(() => text("desk-settings-connectors-leftover"), { timeout: 25_000 })
-      .toContain("Linear did not confirm that the sign-in ended.");
+    // A dialog ignores a click in its first frames, and its button does nothing while it works.
+    const leftover = () => text("desk-settings-connectors-leftover");
+    await expect(async () => {
+      if (!(await leftover())) await clickView(client, "desk-settings-disconnect-confirm");
+      await expect.poll(leftover, { timeout: 3_000 }).not.toBe("");
+    }).toPass({ timeout: 25_000 });
+    expect(await leftover()).toContain("Linear did not confirm that the sign-in ended.");
     expect(await listed()).toMatchObject({ connections: [], grants: [] });
     // Nothing is left, so the page asks which Bot needs a connector first.
     await expect.poll(() => text("desk-settings-connectors-empty")).toContain("Nova");

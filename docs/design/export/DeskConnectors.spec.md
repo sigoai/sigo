@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=list / menu / broken / empty / loading / slow / error / disconnect / disconnecting / disconnectUnused / notConfirmed | desktop | partial | 2 |
+| platform=desktop, view=list / menu / broken / empty / loading / slow / error / disconnect / disconnecting / disconnectUnused / notConfirmed | desktop | partial | 3 |
 | platform=web, view=list / menu / broken / empty / loading / slow / error / disconnect / disconnecting / disconnectUnused / notConfirmed | web | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskConnectors` into `docs/design/export/DeskConnectors/`, 2×, not committed):

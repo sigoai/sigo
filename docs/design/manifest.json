@@ -10553,6 +10553,14 @@
           },
           "what": "A native menu without the line `To change what Linear shares with Sigo`; a service with a page for what it shares (GitHub) has `Choose repositories…` instead",
           "reason": "NSMenu has no room for a note (decisions 0156 and 0183), and signing in to GitHub again does not change what it shares (SIGO-1367)"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "loading|slow"
+          },
+          "what": "The bars stand 40px apart instead of 52px",
+          "reason": "They are the loading rows that every native Settings page shares"
         }
       ]
     },

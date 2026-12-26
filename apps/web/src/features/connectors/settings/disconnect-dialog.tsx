@@ -130,7 +130,8 @@ export function DisconnectQuestion({
         >
           {busy ? "Disconnecting…" : "Disconnect"}
           {!busy && (
-            <span aria-hidden="true" className="text-label font-normal opacity-60">
+            // Fainter words would be hard to read on `danger`.
+            <span aria-hidden="true" className="text-label font-normal">
               {isApple ? "⌘⏎" : "Ctrl ⏎"}
             </span>
           )}
