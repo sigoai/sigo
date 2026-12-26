@@ -475,6 +475,9 @@ mod tests {
             result,
             Err(ShellError::Supervisor(SupervisorError::NoEnvironment))
         ));
-        assert!(!controller.snapshot().planned_restart_in_flight);
+        assert_ne!(
+            controller.snapshot().transport,
+            crate::bindings::computer::snapshot::ComputerTransportSnapshot::PlannedRestart
+        );
     }
 }

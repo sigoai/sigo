@@ -1,7 +1,7 @@
 use super::{
-    CompleteOpen, Completion, Connection, CoreId, EnvironmentId, Error, FilesRootTarget,
-    FilesRootTargetKind, FocusAction, FocusReturn, LayoutSceneView, Owner, PaneId, Phase,
-    ScratchCore, ScratchPhase, ScratchSession, ScratchSnapshot, ScratchSummonTarget,
+    CompleteOpen, Completion, Connection, CoreId, EnvironmentClientError, EnvironmentId, Error,
+    FilesRootTarget, FilesRootTargetKind, FocusAction, FocusReturn, LayoutSceneView, Owner, PaneId,
+    Phase, ScratchCore, ScratchPhase, ScratchSession, ScratchSnapshot, ScratchSummonTarget,
     ScratchTerminalInfo, SpaceId, fallback_retained, resolve_target_from_scene, save_sheet_height,
     scratch_pane_id_for_root, target_root_hint, workspace_space_target,
 };
@@ -193,11 +193,7 @@ impl Owner {
                     space_id: space_id.clone(),
                 },
             };
-            let result = connected
-                .env
-                .summon_scratch(summon_target)
-                .await
-                .map_err(|error| error.to_string());
+            let result = connected.env.summon_scratch(summon_target).await;
             Completion::Summoned {
                 generation,
                 target,
@@ -210,7 +206,7 @@ impl Owner {
         &mut self,
         generation: u64,
         target: FilesRootTarget,
-        result: Result<ScratchTerminalInfo, String>,
+        result: Result<ScratchTerminalInfo, EnvironmentClientError>,
     ) {
         if !self.is_opening_generation(generation) {
             return;
@@ -248,7 +244,7 @@ impl Owner {
         target: &FilesRootTarget,
         info: &ScratchTerminalInfo,
         pane: &PaneId,
-        result: Result<(), String>,
+        result: Result<(), Error>,
     ) {
         if let Err(error) = result {
             self.fail_open(generation, format!("Could not attach the Scratch terminal. Check the connection and try again. ({error})"));
@@ -462,10 +458,7 @@ impl Owner {
     /// Moves logical focus between `"main-pane"`, `"scratch-input"`, `"scratch-header"`,
     /// `"scratch-search"`, and `"sidebar"` (`DP-091`).
     pub(super) fn set_focus(&mut self, target: &str) -> Result<ScratchSnapshot, Error> {
-        let (result, snap) = self.update_core(|core| {
-            core.apply_focus_target(target)
-                .map_err(Error::InvalidIntent)
-        });
+        let (result, snap) = self.update_core(|core| core.apply_focus_target(target));
         result?;
         if target == "scratch-input" && snap.phase == ScratchPhase::Ready {
             self.focus_scratch_guarded(snap.generation, &snap.pane_id);

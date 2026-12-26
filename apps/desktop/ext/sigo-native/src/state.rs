@@ -580,17 +580,6 @@ impl ShellStore {
         let _ = self.quit_tx.send_replace(true);
     }
 
-    /// Seeds initial snapshot fields at boot.
-    pub fn seed_initial_workbench(
-        &self,
-        f: impl FnOnce(&mut ShellSnapshot),
-    ) -> Result<(), ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        f(&mut guard.snapshot);
-        self.publish(&guard.snapshot);
-        Ok(())
-    }
-
     /// Updates workbench projection fields (connection state, environment id, daemon pid, panes)
     /// atomically and broadcasts the new snapshot to NSH subscribers.
     pub fn update_workbench(

@@ -1,4 +1,4 @@
-use crate::{FocusReturn, ScratchSnapshot};
+use crate::{Error, FocusReturn, ScratchSnapshot};
 use sigo_environment_client::EnvironmentClient;
 use sigo_layout_client::LayoutSceneView;
 use sigo_terminal_client::{ClipboardPayload, PasteOutcome, TerminalPane};
@@ -35,10 +35,31 @@ pub struct Placement {
     pub pane_id: PaneId,
 }
 
+#[derive(Debug, thiserror::Error)]
 pub enum PlacementFailure {
+    #[error("The Workbench layout is not ready. Reconnect and try again.")]
+    LayoutNotReady,
+    #[error("Open the target Space in the Workbench, then try Open as pane again.")]
+    SpaceMissing,
+    #[error("The target Space has no Tab to split. Create a terminal or Tab first.")]
+    TabMissing,
+    #[error("The target Tab has no pane to split. Create a terminal first.")]
+    TargetPaneMissing,
+    #[error(
+        "The layout changed before Scratch could be placed. Select an open pane and try Open as pane again."
+    )]
     TargetChanged,
+    #[error(
+        "The split could not be confirmed. Reconnect, check the layout, and try Open as pane again."
+    )]
     Unconfirmed,
+    #[error(
+        "Could not open Scratch as a pane. Select an open pane in the target Space and try again."
+    )]
     Rejected,
+    #[error(
+        "The split was created, but the new pane could not be located. Check the layout and try again."
+    )]
     PaneMissing,
 }
 
@@ -57,7 +78,7 @@ pub trait Port: Send + Sync + 'static {
     fn hide_overlay(&self, pane: &PaneId);
     fn unmount(&self, pane: &PaneId);
     fn sync(&self);
-    fn mount(&self, pane: PaneId, terminal: TerminalId) -> BoxFuture<'static, Result<(), String>>;
+    fn mount(&self, pane: PaneId, terminal: TerminalId) -> BoxFuture<'static, Result<(), Error>>;
     fn split(
         &self,
         placement: &Placement,
@@ -72,5 +93,5 @@ pub trait Port: Send + Sync + 'static {
         current: watch::Receiver<u64>,
     ) -> BoxFuture<'static, ()>;
     fn clipboard(&self) -> ClipboardPayload;
-    fn paste(&self, pane: &TerminalPane, text: Option<String>) -> Result<PasteOutcome, String>;
+    fn paste(&self, pane: &TerminalPane, text: Option<String>) -> Result<PasteOutcome, Error>;
 }

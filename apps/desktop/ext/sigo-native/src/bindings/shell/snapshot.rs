@@ -33,15 +33,20 @@ pub struct PaneViewportSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct PaneSearchSnapshot {
     /// Whether the in-pane search bar is open.
-    pub search_open: bool,
+    #[serde(rename = "searchOpen")]
+    pub open: bool,
     /// Current search query string.
-    pub search_query: String,
+    #[serde(rename = "searchQuery")]
+    pub query: String,
     /// Whether terminal search is case sensitive.
-    pub search_case_sensitive: bool,
+    #[serde(rename = "searchCaseSensitive")]
+    pub case_sensitive: bool,
     /// Total search matches found across scrollback + screen.
-    pub search_match_total: u32,
+    #[serde(rename = "searchMatchTotal")]
+    pub match_total: u32,
     /// 1-based active search match index (`0` when no matches).
-    pub search_active_index: u32,
+    #[serde(rename = "searchActiveIndex")]
+    pub active_index: u32,
 }
 
 #[cfg(test)]
@@ -71,11 +76,11 @@ impl PaneSummarySnapshot {
                 history_boundary: HistoryEdge::None,
             },
             search: PaneSearchSnapshot {
-                search_open: false,
-                search_query: String::new(),
-                search_case_sensitive: false,
-                search_match_total: 0,
-                search_active_index: 0,
+                open: false,
+                query: String::new(),
+                case_sensitive: false,
+                match_total: 0,
+                active_index: 0,
             },
             font_family: String::new(),
             font_size_px: 14,

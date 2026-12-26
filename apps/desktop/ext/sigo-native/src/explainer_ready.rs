@@ -544,7 +544,7 @@ mod tests {
         fixture.mount("term-1", "pane-1");
         fixture
             .store
-            .seed_initial_workbench(|snapshot| {
+            .update_workbench(|snapshot| {
                 snapshot
                     .panes
                     .push(crate::state::PaneSummarySnapshot::mounted(

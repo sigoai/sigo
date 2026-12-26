@@ -110,7 +110,6 @@ struct ChatControllerInner {
     terminal_prefs: RwLock<BTreeMap<TerminalId, String>>,
     view_modes_tx: watch::Sender<ChatViewModesSnapshot>,
     next_view_id: AtomicU64,
-    view_mode_revision: AtomicU64,
 }
 
 /// Chat reaches the computer in front of the window.
@@ -145,7 +144,7 @@ impl ChatController {
     pub fn new(workbench: WorkbenchManager) -> Self {
         let prefs_path = workbench.state_dir().join(VIEW_PREFS_FILE);
         let terminal_prefs = load_view_prefs(&prefs_path);
-        let initial = build_view_modes_snapshot(&BTreeMap::new(), &terminal_prefs, 0);
+        let initial = build_view_modes_snapshot(&BTreeMap::new(), &terminal_prefs);
         let (view_modes_tx, _) = watch::channel(initial);
         let terminals = ChatTerminals::new(Arc::new(FrontComputer(workbench.clone())));
         Self {
@@ -158,7 +157,6 @@ impl ChatController {
                 terminal_prefs: RwLock::new(terminal_prefs),
                 view_modes_tx,
                 next_view_id: AtomicU64::new(1),
-                view_mode_revision: AtomicU64::new(0),
             }),
         }
     }
@@ -264,11 +262,6 @@ impl ChatController {
             .workbench
             .set_pane_drawn(pane_id, mode == "terminal");
 
-        let rev = self
-            .inner
-            .view_mode_revision
-            .fetch_add(1, Ordering::AcqRel)
-            .saturating_add(1);
         let snapshot = {
             let pane_modes = self
                 .inner
@@ -280,7 +273,7 @@ impl ChatController {
                 .terminal_prefs
                 .read()
                 .unwrap_or_else(PoisonError::into_inner);
-            build_view_modes_snapshot(&pane_modes, &prefs, rev)
+            build_view_modes_snapshot(&pane_modes, &prefs)
         };
         let _ = self.inner.view_modes_tx.send_replace(snapshot.clone());
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -431,7 +424,6 @@ where
 fn build_view_modes_snapshot(
     pane_modes: &BTreeMap<PaneId, String>,
     terminal_prefs: &BTreeMap<TerminalId, String>,
-    revision: u64,
 ) -> ChatViewModesSnapshot {
     fn mode(value: &str) -> PaneViewMode {
         if value == "chat" {
@@ -449,7 +441,6 @@ fn build_view_modes_snapshot(
             .iter()
             .map(|(id, value)| (id.to_string(), mode(value)))
             .collect(),
-        revision,
     }
 }
 

@@ -18,7 +18,8 @@ impl Owner {
         };
         let placement = match self.placement_for_target(&target) {
             Ok(placement) => placement,
-            Err(message) => {
+            Err(failure) => {
+                let message = failure.to_string();
                 self.update_core(|core| core.settle_open_as_pane_failure(token, message.clone()));
                 let _ = reply.send(Ok(OpenAsPaneOutcome::failure(
                     Some(&target.space_id),
@@ -59,7 +60,7 @@ impl Owner {
         let new_pane = match result {
             Ok(new_pane) => new_pane,
             Err(failure) => {
-                let message = failure.message();
+                let message = failure.to_string();
                 self.update_core(|core| core.settle_open_as_pane_failure(token, message.clone()));
                 let _ = reply.send(Ok(OpenAsPaneOutcome::failure(
                     Some(&placement.space_id),
@@ -112,14 +113,16 @@ impl Owner {
         });
     }
 
-    fn placement_for_target(&self, target: &FilesRootTarget) -> Result<Placement, String> {
-        let scene = self.port.scene().ok_or_else(|| {
-            String::from("The Workbench layout is not ready. Reconnect and try again.")
-        })?;
+    fn placement_for_target(
+        &self,
+        target: &FilesRootTarget,
+    ) -> Result<Placement, PlacementFailure> {
+        let scene = self.port.scene().ok_or(PlacementFailure::LayoutNotReady)?;
         let space_id = target.space_id.clone();
-        let space = scene.model.space(&space_id).ok_or_else(|| {
-            String::from("Open the target Space in the Workbench, then try Open as pane again.")
-        })?;
+        let space = scene
+            .model
+            .space(&space_id)
+            .ok_or(PlacementFailure::SpaceMissing)?;
         let tab = space
             .tabs
             .iter()
@@ -131,11 +134,7 @@ impl Owner {
                     .find(|t| Some(&t.id) == target.tab_id.as_ref())
             })
             .or_else(|| space.tabs.first())
-            .ok_or_else(|| {
-                String::from(
-                    "The target Space has no Tab to split. Create a terminal or Tab first.",
-                )
-            })?;
+            .ok_or(PlacementFailure::TabMissing)?;
         let panes = tab.panes();
         let pane_id = panes
             .iter()
@@ -147,32 +146,11 @@ impl Owner {
             })
             .or_else(|| panes.first())
             .map(|p| p.id.clone())
-            .ok_or_else(|| {
-                String::from("The target Tab has no pane to split. Create a terminal first.")
-            })?;
+            .ok_or(PlacementFailure::TargetPaneMissing)?;
         Ok(Placement {
             space_id,
             tab_id: tab.id.clone(),
             pane_id,
-        })
-    }
-}
-
-impl PlacementFailure {
-    fn message(&self) -> String {
-        String::from(match self {
-            Self::TargetChanged => {
-                "The layout changed before Scratch could be placed. Select an open pane and try Open as pane again."
-            }
-            Self::Unconfirmed => {
-                "The split could not be confirmed. Reconnect, check the layout, and try Open as pane again."
-            }
-            Self::Rejected => {
-                "Could not open Scratch as a pane. Select an open pane in the target Space and try again."
-            }
-            Self::PaneMissing => {
-                "The split was created, but the new pane could not be located. Check the layout and try again."
-            }
         })
     }
 }

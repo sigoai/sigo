@@ -102,17 +102,19 @@ function makeSpaces(): SidebarSpacesSliceVm {
           space("space-1", ["t1", "slow", "audit", "dev"], {
             displayName: "sigo",
             branch: "feat/sigo-13",
-            isDefaultBranch: false,
+            worktree: { ...first.worktree, isDefaultBranch: false },
             active: true,
           }),
           space("edgex-web", ["review"], { behind: 4 }),
           space("fix/safari-pay", ["pay"], {
             branch: "fix/safari-pay",
-            isDefaultBranch: false,
-            nested: true,
+            worktree: { ...first.worktree, isDefaultBranch: false, nested: true },
             parentSpaceId: "edgex-web",
           }),
-          space("acme-app", ["runner"], { branch: "develop", isDefaultBranch: false }),
+          space("acme-app", ["runner"], {
+            branch: "develop",
+            worktree: { ...first.worktree, isDefaultBranch: false },
+          }),
         ],
       },
       other("mini", "Mac mini", [space("explainers", [])]),

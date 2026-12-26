@@ -127,8 +127,10 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       lastSeenAtMs: null,
       latencyMs: null,
       statusMessage: "",
-      canCreate: true,
-      canRemove: false,
+      permissions: {
+        canCreate: true,
+        canRemove: false,
+      },
       freshness: "fresh",
       spaces: inSpace ? [emptySpace] : [],
       remoteMachines: [],
@@ -154,8 +156,7 @@ const computerSnap = signal<ComputerSnapshot>({
   actionError: "",
   actionInFlight: false,
   daemonPid: 0,
-  transportBannerVisible: false,
-  plannedRestartInFlight: false,
+  transport: "normal",
   corePhase: initialKind === "noCore" ? "not_found" : "connected",
   coreSocket: "~/.local/state/herdr/core.sock",
   coreSourceKind: "scanned",
@@ -166,14 +167,15 @@ const computerSnap = signal<ComputerSnapshot>({
   degradedCount: 0,
   degradedSummary: "",
   degradedModules: [],
-  openAtLogin: false,
-  loginItemPolicy: "autoFollow",
-  loginItemIssue: "none",
-  startedHidden: false,
+  login: {
+    openAtLogin: false,
+    loginItemPolicy: "autoFollow",
+    loginItemIssue: "none",
+    startedHidden: false,
+  },
   windowOpen: true,
   trayStatus: initialKind === "noCore" ? "Offline" : "Online",
   directoryEventCount: 0,
-  revision: 1,
 });
 
 const layout = signal({

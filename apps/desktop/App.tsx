@@ -166,7 +166,8 @@ mount(() => (
             active={() =>
               dialogOverMain() ||
               webSurface().dialog ||
-              (shortcuts().settingsOpen && shortcuts().settingsRequest !== mainInFrontSince())
+              (shortcuts().dialogs.settingsOpen &&
+                shortcuts().settingsRequest !== mainInFrontSince())
             }
           >
             <DesktopShell
@@ -196,7 +197,7 @@ mount(() => (
           <WebDialogView webSurface={webSurface} />
           <SensitiveActionDialog
             account={account}
-            active={() => confirmationWindow() === "main" || !shortcuts().settingsOpen}
+            active={() => confirmationWindow() === "main" || !shortcuts().dialogs.settingsOpen}
           />
         </>
       )}

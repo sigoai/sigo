@@ -126,7 +126,7 @@ export function moreTabsMenu(
     return {
       id: `tab-${tab.id}`,
       label: menuLabel(tab.title, mark ? AGENT_STATE_WORDS[mark] : null),
-      icon: agentMenuIcon(tab.programKey, tab.isAgent ? "agent" : "shell"),
+      icon: agentMenuIcon(tab.program.programKey, tab.program.isAgent ? "agent" : "shell"),
       onSelect: () => select(tab.id),
     };
   });

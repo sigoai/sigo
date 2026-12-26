@@ -2,12 +2,15 @@ use super::run;
 mod results;
 pub(crate) mod snapshot;
 
-use super::signals::root_signal;
+use super::signals::latest;
 use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{AccountSnapshot, ShellError, account};
 use nsh_core::prelude::{ModuleCx, Signal, module};
-use results::*;
+use results::{
+    AccountDeletionVm, CloudUsageSummaryVm, CreatedPersonalAccessTokenVm, DeviceCodeDecisionVm,
+    PersonalAccessTokenSummaryVm, RevokedPersonalAccessTokenVm,
+};
 use sigo_account_client::SensitiveActionResult;
 use sigo_types::id::PersonalAccessTokenId;
 
@@ -22,7 +25,10 @@ pub struct SigoAccount;
 impl SigoAccount {
     /// Returns a read-only reactive signal of the desktop account view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<AccountSnapshot> {
-        root_signal(|active| (active.account.snapshot(), active.account.subscribe()))
+        latest(
+            |active| active.account.subscribe(),
+            AccountSnapshot::default(),
+        )
     }
 
     /// Starts system-browser sign-in on the selected Service.

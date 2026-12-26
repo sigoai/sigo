@@ -165,7 +165,7 @@ function spaceRow(
     quiet: index === null,
     // A worktree has no dots that could move, so it shows the mark of an agent instead.
     state: hidden?.needs ? "needs" : working && index === null ? "working" : null,
-    extra: [index === null || space.isDefaultBranch ? "" : branch, behind]
+    extra: [index === null || space.worktree.isDefaultBranch ? "" : branch, behind]
       .filter(Boolean)
       .join(" "),
     addLabel: off ? "" : `New in ${name}`,

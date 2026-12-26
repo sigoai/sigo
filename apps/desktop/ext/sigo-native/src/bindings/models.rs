@@ -10,7 +10,12 @@ use sigo_environment_client::{
 };
 use sigo_types::id::{BotId, CredentialId, EnvironmentId, ModelId};
 use sigo_types::secret::SecretString;
-use snapshot::*;
+use snapshot::{
+    ConnectModelCredentialVm, DetectCliAgentsVm, DisconnectModelCredentialVm,
+    DiscoverCustomModelsVm, ModelAccessOverviewVm, ModelCredentialBalanceVm, ModelQuotaVm,
+    ModelSlotTargetVm, RecheckModelCredentialVm, ReplaceModelCredentialVm, StartCodingPlanSignInVm,
+    UpdateModelSlotsVm,
+};
 
 /// Native `ModelAccessService` bridge exposed to TSX via `import { SigoModels } from "sigo-native"`
 /// (SIGO-1120). API keys are wrapped in `SecretString` immediately and never stored in any

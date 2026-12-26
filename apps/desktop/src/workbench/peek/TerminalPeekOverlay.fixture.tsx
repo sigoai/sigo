@@ -63,10 +63,11 @@ const layout = signal<LayoutShellSnapshot>({
     controlMode: isControl ? "Controlled" : "Observing",
     fitMode: isFitted ? "fitted" : "actual",
     boardState: boot.peek,
-    loading: isLoading,
-    exited: isExited,
-    exitCode: 0,
-    hasExitCode: isExited,
+    terminal: isLoading
+      ? { kind: "loading" }
+      : isExited
+        ? { kind: "exited", exitCode: 0 }
+        : { kind: "ready" },
     cols: isControl ? 128 : 175,
     rows: isControl ? 38 : 54,
     menuOpen: isMenu,

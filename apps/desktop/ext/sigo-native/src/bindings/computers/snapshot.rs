@@ -33,10 +33,6 @@ pub struct ComputerInboxEntrySnapshot {
 /// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct ComputerEntrySnapshot {
     pub environment_id: JsId<EnvironmentId>,
     pub name: String,
@@ -54,21 +50,24 @@ pub struct ComputerEntrySnapshot {
     pub verification_code: String,
     pub pending_expires_at_ms: i64,
     pub status_message: String,
-    pub can_create: bool,
-    pub can_remove: bool,
+    #[serde(flatten)]
+    pub actions: ComputerActionsSnapshot,
     pub spaces: Vec<ComputerSpaceSnapshot>,
     pub terminal_count: u32,
     /// The day (`2027-01-24`) by which Sigo on it must be updated. The Service sets it.
     pub update_by: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerActionsSnapshot {
+    pub can_create: bool,
+    pub can_remove: bool,
+}
+
 /// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct ComputersSnapshot {
     pub signed_in: bool,
     /// `computers` is what the Account's Service answered, and not the state before its answer.
@@ -78,10 +77,8 @@ pub struct ComputersSnapshot {
     pub active_space_id: OptionalJsId<SpaceId>,
     pub active_pane_id: OptionalJsId<PaneId>,
     pub active_terminal_id: OptionalJsId<TerminalId>,
-    pub opening: bool,
-    pub opening_environment_id: OptionalJsId<EnvironmentId>,
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
+    #[serde(flatten)]
+    pub navigation: ComputerNavigationSnapshot,
     pub remove_confirm_environment_id: OptionalJsId<EnvironmentId>,
     pub remove_confirm_name: String,
     pub computers: Vec<ComputerEntrySnapshot>,
@@ -91,7 +88,15 @@ pub struct ComputersSnapshot {
     pub inbox: Vec<ComputerInboxEntrySnapshot>,
     /// Another Sigo on this computer has, or shares, its place in the Account.
     pub conflict: Option<ComputerConflictSnapshot>,
-    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerNavigationSnapshot {
+    pub opening: bool,
+    pub opening_environment_id: OptionalJsId<EnvironmentId>,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]

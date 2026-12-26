@@ -42,7 +42,6 @@ export const computerSnapshotSchema = z.object({
   windowOpen: z.boolean(),
   trayStatus: z.string(),
   directoryEventCount: z.number(),
-  revision: z.number(),
 });
 
 export type ComputerSnapshot = z.infer<typeof computerSnapshotSchema>;

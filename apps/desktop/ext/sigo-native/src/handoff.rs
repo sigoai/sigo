@@ -23,8 +23,8 @@ use tokio_util::sync::CancellationToken;
 use crate::layout::{LayoutController, LayoutShellSnapshot};
 use crate::presence::{AwayTracker, PRESENCE_POLL, PresenceInput, PresenceSources};
 use crate::runtime::ShellRuntime;
-use sigo_environment_client::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
+use sigo_environment_client::WindowWorkGate;
 
 struct HandoffControllerInner {
     workbench: WorkbenchManager,
@@ -36,7 +36,6 @@ struct HandoffControllerInner {
     snapshot_tx: watch::Sender<HandoffStateVm>,
     focus_reports_sent: AtomicU64,
     presence_reports_sent: AtomicU64,
-    revision: AtomicU64,
 }
 
 /// Process-wide Desktop handoff controller tracking focused-terminal dwell and whether the user is
@@ -51,7 +50,7 @@ impl HandoffController {
     #[must_use]
     pub fn new(workbench: WorkbenchManager, layout: LayoutController) -> Self {
         let machine = HandoffMachine::new(HANDOFF_DWELL_MS, HANDOFF_TTL_MS);
-        let initial = project_vm(&machine, 0, 0, 0);
+        let initial = project_vm(&machine, 0, 0);
         let (snapshot_tx, _) = watch::channel(initial);
         Self {
             inner: Arc::new(HandoffControllerInner {
@@ -62,7 +61,6 @@ impl HandoffController {
                 snapshot_tx,
                 focus_reports_sent: AtomicU64::new(0),
                 presence_reports_sent: AtomicU64::new(0),
-                revision: AtomicU64::new(0),
             }),
         }
     }
@@ -311,7 +309,6 @@ impl HandoffController {
     }
 
     fn publish_snapshot(&self) -> HandoffStateVm {
-        let rev = self.inner.revision.fetch_add(1, Ordering::AcqRel) + 1;
         let focus_sent = self.inner.focus_reports_sent.load(Ordering::Acquire);
         let presence_sent = self.inner.presence_reports_sent.load(Ordering::Acquire);
         let vm = {
@@ -320,7 +317,7 @@ impl HandoffController {
                 .machine
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            project_vm(&machine, focus_sent, presence_sent, rev)
+            project_vm(&machine, focus_sent, presence_sent)
         };
         let _ = self.inner.snapshot_tx.send_replace(vm.clone());
         vm
@@ -395,7 +392,6 @@ fn project_vm(
     machine: &HandoffMachine,
     focus_reports_sent: u64,
     presence_reports_sent: u64,
-    revision: u64,
 ) -> HandoffStateVm {
     let phase = machine.phase();
     let (focused_core_id, focused_terminal_id, focused_since_ms) = match phase.focus() {
@@ -439,7 +435,6 @@ fn project_vm(
         handoff_expires_at,
         focus_reports_sent,
         presence_reports_sent,
-        revision,
     }
 }
 
@@ -464,9 +459,9 @@ pub(crate) mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use sigo_environment_client::PowerEvents;
     use crate::presence::{PresenceSample, ScreenLockEvent};
     use crate::state::ShellStore;
+    use sigo_environment_client::PowerEvents;
     use sigo_types::BoxFuture;
 
     /// Host daemon that records handoff reports, and that a test can restart.

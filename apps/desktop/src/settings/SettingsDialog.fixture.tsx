@@ -86,7 +86,7 @@ const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot("connected"),
-  loginItemIssue: boot.loginItemIssue,
+  login: { ...makeFixtureComputerSnapshot().login, loginItemIssue: boot.loginItemIssue },
   degradedCount: boot.degraded ? 1 : 0,
   degradedSummary: boot.degraded ? "Relay bridge degraded" : "",
   degradedModules: boot.degraded
@@ -120,16 +120,17 @@ const accountSnap = signal<AccountSnapshot>({
   relayOrigin: "https://relay.sigo.ai",
   hasCachedJwt: boot.signedIn,
   jwtExpiresAtMs: boot.signedIn ? Date.now() + 3600_000 : 0,
-  hasPendingConfirmation: false,
-  confirmId: 0,
-  confirmActionKind: "",
-  confirmTitle: "",
-  confirmMessage: "",
-  confirmTarget: "",
-  confirmLabel: "",
-  confirmCancelLabel: "",
-  confirmDestructive: false,
-  revision: 1,
+  confirmation: {
+    hasPendingConfirmation: false,
+    confirmId: 0,
+    confirmActionKind: "",
+    confirmTitle: "",
+    confirmMessage: "",
+    confirmTarget: "",
+    confirmLabel: "",
+    confirmCancelLabel: "",
+    confirmDestructive: false,
+  },
 });
 const computersSnap = signal<ComputersSnapshot>({
   signedIn: boot.signedIn,
@@ -139,10 +140,12 @@ const computersSnap = signal<ComputersSnapshot>({
   activeSpaceId: "space-sigo",
   activePaneId: "pane-1",
   activeTerminalId: "term-1",
-  opening: false,
-  openingEnvironmentId: "",
-  canGoBack: false,
-  canGoForward: false,
+  navigation: {
+    opening: false,
+    openingEnvironmentId: "",
+    canGoBack: false,
+    canGoForward: false,
+  },
   removeConfirmEnvironmentId: "",
   removeConfirmName: "",
   settingsOnly: [],
@@ -158,14 +161,12 @@ const computersSnap = signal<ComputersSnapshot>({
       verificationCode: "",
       pendingExpiresAtMs: 0,
       statusMessage: "",
-      canCreate: true,
-      canRemove: false,
+      actions: { canCreate: true, canRemove: false },
       spaces: [],
       terminalCount: 1,
     },
   ],
   inbox: [],
-  revision: 1,
 });
 const updaterSnap = signal<UpdaterSnapshot>(makeFixtureUpdaterSnapshot("0.2.0"));
 const shortcutsSnap = signal<ShortcutsSnapshot>({
@@ -226,7 +227,6 @@ mount(() => (
                   phase: nextSignedIn ? "signedIn" : "signedOut",
                   accountName: nextSignedIn ? "zio-314" : "",
                   canManagePersonalAccessTokens: nextSignedIn,
-                  revision: cur.revision + 1,
                 });
               }}
             >

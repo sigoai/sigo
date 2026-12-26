@@ -5,7 +5,7 @@ pub(crate) mod snapshot;
 use command::LayoutCommand;
 use drop_zone::{DropQuery, DropResult};
 
-use super::signals::root_signal;
+use super::signals::latest;
 use crate::binding_id::JsId;
 use crate::composition::{dispatch_desktop_layout_intent, root};
 use crate::layout::LayoutTarget;
@@ -24,13 +24,16 @@ pub struct SigoLayout;
 impl SigoLayout {
     /// Returns a read-only reactive signal of the desktop layout view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LayoutShellSnapshot> {
-        root_signal(|active| (active.layout.snapshot(), active.layout.subscribe()))
+        latest(
+            |active| active.layout.subscribe(),
+            LayoutShellSnapshot::default(),
+        )
     }
 
     /// Dispatches a typed `LayoutShellIntent` and returns the updated snapshot.
     pub async fn dispatch(command: LayoutCommand) -> Result<LayoutShellSnapshot, ShellError> {
         let active = root()?;
-        let intent = command.into();
+        let intent = command.try_into()?;
         active
             .runtime
             .run_tracked(dispatch_desktop_layout_intent(

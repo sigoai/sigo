@@ -152,14 +152,14 @@ export const span = (text: string, extra: Partial<ChatSpan> = {}): ChatSpan => (
   text,
   color: null,
   background: null,
-  bold: false,
-  dim: false,
-  underline: false,
+  style: { bold: false, dim: false, underline: false },
   inverse: false,
   ...extra,
 });
-export const dim = (text: string) => span(text, { dim: true });
-export const bold = (text: string) => span(text, { bold: true });
+export const dim = (text: string) =>
+  span(text, { style: { bold: false, dim: true, underline: false } });
+export const bold = (text: string) =>
+  span(text, { style: { bold: true, dim: false, underline: false } });
 /** A line without parts is empty; the cursor is hidden unless `extra` has a screen of its own. */
 export const panel = (
   lines: readonly (string | readonly ChatSpan[])[],

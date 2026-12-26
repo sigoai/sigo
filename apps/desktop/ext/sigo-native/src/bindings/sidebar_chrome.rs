@@ -13,7 +13,6 @@ use sigo_types::id::{BotId, EnvironmentId};
 pub struct SigoSidebarChrome;
 
 #[module]
-#[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
 impl SigoSidebarChrome {
     /// Returns a read-only equality-checked accessor for what the person chose.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<SidebarChromeSnapshot> {

@@ -18,17 +18,16 @@ impl SigoMenuProbe {
     }
 
     /// Records the most recently opened popup menu model when `automation` is enabled.
-    pub fn record_popup(payload: PopupMenu) -> Result<u64, ShellError> {
+    pub fn record_popup(payload: PopupMenu) -> Result<(), ShellError> {
         #[cfg(feature = "automation")]
         {
-            Ok(menu_probe::shared()
-                .record_popup(payload.menu_id, payload.items)?
-                .revision)
+            menu_probe::shared().record_popup(payload.menu_id, payload.items)?;
+            Ok(())
         }
         #[cfg(not(feature = "automation"))]
         {
             drop(payload);
-            Ok(0)
+            Ok(())
         }
     }
 
@@ -42,14 +41,15 @@ impl SigoMenuProbe {
     }
 
     /// Marks the active popup menu closed while preserving its recorded model.
-    pub fn mark_closed() -> Result<u64, ShellError> {
+    pub fn mark_closed() -> Result<(), ShellError> {
         #[cfg(feature = "automation")]
         {
-            Ok(menu_probe::shared().mark_closed()?.revision)
+            menu_probe::shared().mark_closed()?;
+            Ok(())
         }
         #[cfg(not(feature = "automation"))]
         {
-            Ok(0)
+            Ok(())
         }
     }
 

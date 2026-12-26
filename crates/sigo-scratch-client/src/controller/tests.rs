@@ -42,7 +42,7 @@ impl Port for Offline {
         panic!("offline effect unexpectedly invoked")
     }
     fn sync(&self) {}
-    fn mount(&self, _: PaneId, _: TerminalId) -> BoxFuture<'static, Result<(), String>> {
+    fn mount(&self, _: PaneId, _: TerminalId) -> BoxFuture<'static, Result<(), Error>> {
         panic!("offline effect unexpectedly invoked")
     }
     fn split(
@@ -65,7 +65,7 @@ impl Port for Offline {
     fn clipboard(&self) -> ClipboardPayload {
         panic!("offline effect unexpectedly invoked")
     }
-    fn paste(&self, _: &TerminalPane, _: Option<String>) -> Result<PasteOutcome, String> {
+    fn paste(&self, _: &TerminalPane, _: Option<String>) -> Result<PasteOutcome, Error> {
         panic!("offline effect unexpectedly invoked")
     }
 }

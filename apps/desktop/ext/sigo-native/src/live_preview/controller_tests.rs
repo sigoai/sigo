@@ -236,7 +236,8 @@ fn the_window_knows_its_terminal_bot_and_history() {
         back: true,
         forward: false,
     });
-    fixture.wait_for(|windows| windows[0].can_go_back && !windows[0].can_go_forward);
+    fixture
+        .wait_for(|windows| windows[0].history.can_go_back && !windows[0].history.can_go_forward);
     let window = fixture.windows().remove(0);
     assert!(window.has_terminal);
     let (environment_id, terminal) = fixture.controller.terminal(window.id.as_ref()).unwrap();

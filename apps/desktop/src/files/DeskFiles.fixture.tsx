@@ -85,9 +85,14 @@ mount(() => (
             ...nativeFilesNavigation,
             selectPath: (path) => railSlice.set({ ...railSlice(), selectedPath: path }),
           }}
-          onTogglePin={() => railSlice.set({ ...railSlice(), pinned: !railSlice().pinned })}
+          onTogglePin={() =>
+            railSlice.set({
+              ...railSlice(),
+              root: { ...railSlice().root, pinned: !railSlice().root.pinned },
+            })
+          }
           onSetFilter={(open, query) =>
-            railSlice.set({ ...railSlice(), filterOpen: open, filterQuery: query })
+            railSlice.set({ ...railSlice(), filter: { ...railSlice().filter, open, query } })
           }
           skipNativeMenuPopup
         />

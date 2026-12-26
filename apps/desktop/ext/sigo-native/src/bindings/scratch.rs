@@ -13,7 +13,6 @@ use sigo_types::id::SpaceId;
 pub struct SigoScratch;
 
 #[module]
-#[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
 impl SigoScratch {
     /// Returns a read-only reactive signal of the Scratch terminal sheet snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ScratchSnapshot> {

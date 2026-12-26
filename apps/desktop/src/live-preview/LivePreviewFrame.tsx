@@ -30,8 +30,8 @@ export function LivePreviewFrame(props: LivePreviewFrameProps) {
   // Compared by value, so another field of the snapshot does not rebuild the message.
   const message = computed(() => JSON.stringify(livePreviewMessage(vm())));
   const shown = computed(() => message() === "null");
-  const back = computed(() => shown() && vm().canGoBack);
-  const forward = computed(() => shown() && vm().canGoForward);
+  const back = computed(() => shown() && vm().history.canGoBack);
+  const forward = computed(() => shown() && vm().history.canGoForward);
   const reload = computed(() => canReload(vm()));
 
   effect(() => {

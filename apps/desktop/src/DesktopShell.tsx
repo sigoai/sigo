@@ -102,8 +102,9 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const corePhase = computed<CoreLostPhase>(() => {
     const snap = props.computerSnapshot?.();
-    if (!snap || snap.plannedRestartInFlight) return "connected";
-    if (snap.transportBannerVisible || snap.corePhase === "reconnecting") return "reconnecting";
+    if (!snap || snap.transport === "plannedRestart") return "connected";
+    if (snap.transport === "reconnecting" || snap.corePhase === "reconnecting")
+      return "reconnecting";
     if (snap.corePhase === "warning") return "warning";
     if (snap.corePhase === "grace") return "grace";
     return "connected";

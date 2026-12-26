@@ -65,9 +65,11 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const peek = computed(() => props.layout().peek);
   const open = computed(() => peek().open);
   const mark = computed(() => agentMarkState(peek().agentState));
-  const loading = computed(() => peek().loading);
+  const loading = computed(() => peek().terminal.kind === "loading");
   const menuOpen = computed(() => peek().menuOpen);
-  const controlled = computed(() => peek().controlMode === "Controlled" && !peek().exited);
+  const controlled = computed(
+    () => peek().controlMode === "Controlled" && peek().terminal.kind !== "exited",
+  );
   const hasParent = computed(() => peek().parentTitle.length > 0);
   const hasHelpers = computed(() => peek().helpers.length > 0);
   const strip = computed(() => resolvePeekStrip(peek()));
@@ -76,7 +78,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const pane = computed(() =>
     props.snapshot.panes().find((entry) => entry.paneId === peek().paneId),
   );
-  const searchOpen = computed(() => pane()?.search.searchOpen ?? false);
+  const searchOpen = computed(() => pane()?.search.open ?? false);
   const searchFocused = signal(false);
   const searchHoldsKeys = computed(() => searchOpen() && searchFocused());
   const pinPreviewActive = signal(false);

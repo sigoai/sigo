@@ -156,9 +156,11 @@ export interface ChatSpan {
   /** 0xRRGGBB; null is the terminal's own. */
   readonly color: number | null;
   readonly background: number | null;
-  readonly bold: boolean;
-  readonly dim: boolean;
-  readonly underline: boolean;
+  readonly style: {
+    readonly bold: boolean;
+    readonly dim: boolean;
+    readonly underline: boolean;
+  };
   readonly inverse: boolean;
 }
 

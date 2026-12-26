@@ -660,13 +660,15 @@ impl LayoutCommand {
     }
 }
 
-impl From<LayoutCommand> for LayoutShellIntent {
-    fn from(command: LayoutCommand) -> Self {
+impl TryFrom<LayoutCommand> for LayoutShellIntent {
+    type Error = crate::ShellError;
+
+    fn try_from(command: LayoutCommand) -> Result<Self, Self::Error> {
         let command = match command.into_layout_change() {
-            Ok(change) => return change,
+            Ok(change) => return Ok(change),
             Err(command) => command,
         };
-        match command {
+        Ok(match command {
             LayoutCommand::SetStageSize { width, height } => Self::SetStageSize { width, height },
             LayoutCommand::EqualizeSplit { split_id } => Self::EqualizeSplit {
                 split_id: split_id.into_inner(),
@@ -807,7 +809,11 @@ impl From<LayoutCommand> for LayoutShellIntent {
             LayoutCommand::CloseWorktreePicker => Self::CloseWorktreePicker,
             LayoutCommand::EnterWorktree { path } => Self::EnterWorktree { path },
             LayoutCommand::EnterWorktreeBranch { branch } => Self::EnterWorktreeBranch { branch },
-            _ => unreachable!("layout changes are converted above"),
-        }
+            _ => {
+                return Err(crate::ShellError::InvalidIntent(
+                    "Refresh the workbench and try the layout action again.".into(),
+                ));
+            }
+        })
     }
 }

@@ -169,7 +169,6 @@ export const accountSnapshotSchema = z.object({
   confirmLabel: z.string(),
   confirmCancelLabel: z.string(),
   confirmDestructive: z.boolean(),
-  revision: z.number(),
 });
 
 export type AccountSnapshot = z.infer<typeof accountSnapshotSchema>;
@@ -243,7 +242,6 @@ export const updaterSnapshotSchema = z.object({
   menuLabel: z.string(),
   menuEnabled: z.boolean(),
   disabled: z.boolean(),
-  revision: z.number(),
 });
 
 export type UpdaterSnapshot = z.infer<typeof updaterSnapshotSchema>;

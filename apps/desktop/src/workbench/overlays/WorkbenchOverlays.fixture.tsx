@@ -70,9 +70,11 @@ const inbox: SidebarInboxSliceVm = {
       parentTerminalId: null,
       depth: 0,
       unread: false,
-      muted: false,
-      snoozed: false,
-      pinned: false,
+      attention: {
+        muted: false,
+        snoozed: false,
+        pinned: false,
+      },
       since: 0,
       turn: 1,
       request: null,
@@ -88,7 +90,7 @@ function setPaneSearchOpen(searchOpen: boolean) {
   const current = shellSnap();
   shellSnap.set({
     ...current,
-    panes: current.panes.map((pane) => ({ ...pane, search: { ...pane.search, searchOpen } })),
+    panes: current.panes.map((pane) => ({ ...pane, search: { ...pane.search, open: searchOpen } })),
   });
 }
 

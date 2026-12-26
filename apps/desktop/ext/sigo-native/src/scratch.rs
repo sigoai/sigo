@@ -34,7 +34,7 @@ impl From<Error> for ShellError {
             Error::Workbench(message) => Self::Workbench(message),
             Error::InvalidIntent(message) => Self::InvalidIntent(message),
             Error::PaneNotFound(pane) => Self::PaneNotFound(pane),
-            Error::Busy | Error::Stopped => Self::Notice(error.to_string()),
+            Error::Busy | Error::Stopped | Error::Desktop(_) => Self::Notice(error.to_string()),
         }
     }
 }
@@ -70,8 +70,9 @@ impl ScratchController {
             web_surface,
             spawner,
         });
+        let client_port: Arc<NativePort> = Arc::clone(&port);
         let (owner, run) = Controller::new(
-            port.clone(),
+            client_port,
             &crate::shortcuts::resolve_data_dir(),
             port.spawner.shutdown_token(),
         );
@@ -365,7 +366,7 @@ impl Port for NativePort {
                 });
             }
             FocusAction::Restore(generation, restore) => {
-                self.restore_focus(generation, restore, state)
+                self.restore_focus(generation, restore, state);
             }
             FocusAction::ReturnToWorkbench => {
                 let token = self.web_surface.begin_focus_generation();
@@ -421,13 +422,13 @@ impl Port for NativePort {
         let _ = self.workbench.sync_snapshot();
     }
 
-    fn mount(&self, pane: PaneId, terminal: TerminalId) -> BoxFuture<'static, Result<(), String>> {
+    fn mount(&self, pane: PaneId, terminal: TerminalId) -> BoxFuture<'static, Result<(), Error>> {
         let workbench = self.workbench.clone();
         Box::pin(async move {
             workbench
                 .mount_overlay_pane(pane, terminal, false)
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| Error::Desktop(Box::new(error)))
         })
     }
 
@@ -450,7 +451,7 @@ impl Port for NativePort {
             let updated = layout
                 .dispatch_intent_async(intent)
                 .await
-                .map_err(placement_failure)?;
+                .map_err(|error| placement_failure(&error))?;
             let new_pane = updated
                 .focused_pane_id
                 .into_option()
@@ -516,13 +517,13 @@ impl Port for NativePort {
             if is_current() {
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::FocusPane {
-                        pane_id: pane_id.to_owned(),
+                        pane_id: pane_id.clone(),
                     })
                     .await;
             }
             if is_current() {
                 let _ = web
-                    .focus_pane_guarded(focus_token, Some(pane_id.to_owned()))
+                    .focus_pane_guarded(focus_token, Some(pane_id.clone()))
                     .await;
                 web.emit_web_focus_state_guarded(true, focus_token);
             }
@@ -533,7 +534,7 @@ impl Port for NativePort {
         self.workbench.interactions().read_clipboard()
     }
 
-    fn paste(&self, pane: &TerminalPane, text: Option<String>) -> Result<PasteOutcome, String> {
+    fn paste(&self, pane: &TerminalPane, text: Option<String>) -> Result<PasteOutcome, Error> {
         if let Some(text) = text {
             self.workbench
                 .interactions()
@@ -541,7 +542,7 @@ impl Port for NativePort {
         }
         self.workbench
             .paste_into_pane(pane)
-            .map_err(|error| error.to_string())
+            .map_err(|error| Error::Desktop(Box::new(error)))
     }
 }
 
@@ -616,7 +617,7 @@ impl NativePort {
     }
 }
 
-fn placement_failure(error: ShellError) -> PlacementFailure {
+fn placement_failure(error: &ShellError) -> PlacementFailure {
     match error {
         ShellError::SplitPlacement {
             kind: SplitPlacementFailure::TargetChanged,

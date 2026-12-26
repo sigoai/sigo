@@ -1,7 +1,7 @@
 use super::run;
 pub(crate) mod snapshot;
 
-use super::signals::root_signal;
+use super::signals::latest;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::root;
 use crate::{ComputersSnapshot, ShellError, TakePlaceResult};
@@ -16,7 +16,10 @@ pub struct SigoComputers;
 impl SigoComputers {
     /// Returns a read-only reactive signal of the multi-computer view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputersSnapshot> {
-        root_signal(|active| (active.computers.snapshot(), active.computers.subscribe()))
+        latest(
+            |active| active.computers.subscribe(),
+            ComputersSnapshot::default(),
+        )
     }
 
     /// Triggers an asynchronous refresh of `My computers` and remote Relay connections.

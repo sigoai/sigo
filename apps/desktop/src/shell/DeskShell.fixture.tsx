@@ -149,7 +149,6 @@ mount(() => (
                   ...cur,
                   fullScreen: next,
                   sidebarToggleAlignedWithSearch: next,
-                  revision: cur.revision + 1,
                 });
               }}
             />

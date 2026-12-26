@@ -57,7 +57,7 @@ export function FilePeekHeader(props: FilePeekHeaderProps) {
               >
                 {props.peek().name}
               </Text>
-              {change() || props.peek().hasDiff ? (
+              {change() || props.peek().views.hasDiff ? (
                 <View testID="file-peek-diff-counts" class="shrink-0">
                   <ChangeCounts
                     added={change()?.added ?? props.peek().added}
@@ -130,7 +130,9 @@ export function FilePeekHeader(props: FilePeekHeaderProps) {
         </View>
       ) : null}
 
-      {props.peek().canPinAsPane && !props.empty() && !(props.sheetRail() && props.narrow()) ? (
+      {props.peek().actions.canPinAsPane &&
+      !props.empty() &&
+      !(props.sheetRail() && props.narrow()) ? (
         <Button
           testID="file-peek-open-as-pane"
           size="sm"

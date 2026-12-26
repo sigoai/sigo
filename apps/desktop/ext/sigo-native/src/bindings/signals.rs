@@ -1,41 +1,7 @@
 use crate::composition::{CompositionRoot, ensure_lifecycle_bridge, root};
 use nsh_core::prelude::{Signal, signal, spawn};
 
-/// Subscribe before reading the initial value to avoid missing concurrent changes.
-pub(super) fn shell_signal<T>(
-    subscribe: impl FnOnce(&CompositionRoot) -> tokio::sync::watch::Receiver<T>,
-    fallback: impl FnOnce() -> T,
-) -> Signal<T>
-where
-    T: Clone + PartialEq + Send + Sync + 'static,
-{
-    let Ok(active) = root() else {
-        return signal(fallback());
-    };
-    ensure_lifecycle_bridge(&active.store);
-    let mut rx = subscribe(active);
-    let initial = rx.borrow_and_update().clone();
-    watch_signal(initial, rx)
-}
-
-/// Creates an equality-checked NSH `signal<T: PartialEq>` backed by a Tokio `watch::Receiver`.
-///
-/// Uses `sig.set(next)` instead of `global::<T>()` or `update()` so identical snapshots emit zero
-/// QuickJS notifications (ADR-0087, SIGO-1104).
-pub(super) fn root_signal<T>(
-    subscribe: impl FnOnce(&CompositionRoot) -> (T, tokio::sync::watch::Receiver<T>),
-) -> Signal<T>
-where
-    T: Default + Clone + PartialEq + Send + Sync + 'static,
-{
-    let Ok(active) = root() else {
-        return signal(T::default());
-    };
-    ensure_lifecycle_bridge(&active.store);
-    let (initial, rx) = subscribe(active);
-    watch_signal(initial, rx)
-}
-
+/// Subscribe before reading the initial value so a concurrent update cannot be missed.
 pub(super) fn latest<T>(
     subscribe: impl FnOnce(&CompositionRoot) -> tokio::sync::watch::Receiver<T>,
     fallback: T,
@@ -46,6 +12,7 @@ where
     let Ok(active) = root() else {
         return signal(fallback);
     };
+    ensure_lifecycle_bridge(&active.store);
     let mut rx = subscribe(active);
     let initial = rx.borrow_and_update().clone();
     watch_signal(initial, rx)

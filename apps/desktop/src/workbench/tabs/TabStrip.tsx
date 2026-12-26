@@ -178,7 +178,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
     const entry = props
       .inbox?.()
       .entries.find(({ target }) => target.kind === "terminal" && sameTerminal(target, terminal));
-    const agent = tab?.isAgent
+    const agent = tab?.program.isAgent
       ? entry
         ? markRows({ target: entry.target, entry }, actions)
         : []

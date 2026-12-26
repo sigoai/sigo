@@ -53,7 +53,6 @@ const handoffStateSchema = z.object({
   handoffExpiresAt: z.number(),
   focusReportsSent: z.number(),
   presenceReportsSent: z.number(),
-  revision: z.number(),
 });
 
 const environmentsListSchema = z.object({

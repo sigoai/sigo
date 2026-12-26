@@ -22,7 +22,7 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
     return found?.note ? found : undefined;
   };
   const reach = () => describeReach(props.snapshot().service);
-  const loginNote = () => LOGIN_ITEM_NOTES[props.snapshot().loginItemIssue];
+  const loginNote = () => LOGIN_ITEM_NOTES[props.snapshot().login.loginItemIssue];
 
   return (
     <View testID="desktop-computer-service" class="flex-col gap-[22px]">
@@ -89,7 +89,7 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
           }
           <SettingsSwitch
             testID="desk-settings-general-login-switch"
-            checked={props.snapshot().openAtLogin}
+            checked={props.snapshot().login.openAtLogin}
             accessibilityLabel="Start at login"
             onChange={(enabled) => void actions.setOpenAtLogin(enabled)}
           />

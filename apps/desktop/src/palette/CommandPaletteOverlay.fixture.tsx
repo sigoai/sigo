@@ -86,8 +86,10 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       lastSeenAtMs: null,
       latencyMs: 4,
       statusMessage: "",
-      canCreate: true,
-      canRemove: false,
+      permissions: {
+        canCreate: true,
+        canRemove: false,
+      },
       freshness: "fresh",
       spaces: [
         {
@@ -95,12 +97,14 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           coreId: "core-fixture",
           spaceId: "sp-sigo",
           displayName: "sigo",
-          nested: false,
+          worktree: {
+            nested: false,
+            isDefaultBranch: true,
+            linked: false,
+          },
           parentSpaceId: null,
           branch: "main",
-          isDefaultBranch: true,
           behind: null,
-          linked: false,
           highestAgentState: "Needs you",
           tabCount: 2,
           terminals: [],

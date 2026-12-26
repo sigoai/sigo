@@ -1,5 +1,5 @@
 use crate::numeric::{narrow_f32, saturating_u16, saturating_u32};
-use crate::{Availability, Controls, PlacementPhase, ScratchPhase, ScratchSnapshot};
+use crate::{Availability, Controls, Error, PlacementPhase, ScratchPhase, ScratchSnapshot};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_environment_client::{ProjectedTerminalInfo, ScratchTerminalInfo};
@@ -745,13 +745,15 @@ impl ScratchCore {
         self.current_grid()
     }
 
-    pub(crate) fn apply_focus_target(&mut self, target: &str) -> Result<(), String> {
+    pub(crate) fn apply_focus_target(&mut self, target: &str) -> Result<(), Error> {
         let normalized = match target {
             "main-pane" | "scratch-input" | "scratch-header" | "scratch-search" | "sidebar" => {
                 target
             }
             other => {
-                return Err(format!("unsupported scratch focus target: {other}"));
+                return Err(Error::InvalidIntent(format!(
+                    "unsupported scratch focus target: {other}"
+                )));
             }
         };
         self.apply_focus_locked(normalized);

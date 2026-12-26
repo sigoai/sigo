@@ -95,7 +95,10 @@ export function SettingsWindow(props: SettingsWindowProps) {
   });
 
   effect(() => {
-    const { settingsOpen, settingsSection } = props.shortcuts();
+    const {
+      dialogs: { settingsOpen },
+      settingsSection,
+    } = props.shortcuts();
     // Signing out leaves a page that only an account has.
     if (settingsOpen && settingsSection !== "account" && activeSection() === "account") {
       openSettings("account");

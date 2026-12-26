@@ -52,10 +52,7 @@ impl Owner {
             .port
             .terminal(&pending.target_pane_id)
             .ok_or_else(|| Error::PaneNotFound(pending.target_pane_id.to_string()))?;
-        let outcome = self
-            .port
-            .paste(&pane, Some(text))
-            .map_err(Error::Workbench)?;
+        let outcome = self.port.paste(&pane, Some(text))?;
         Ok(GuardedPasteOutcome {
             target: pending.target_pane_id.into_inner(),
             status: String::from("pasted"),
@@ -171,7 +168,7 @@ impl Owner {
             .port
             .terminal(&target_pane_id)
             .ok_or_else(|| Error::PaneNotFound(target_pane_id.to_string()))?;
-        let outcome = self.port.paste(&pane, None).map_err(Error::Workbench)?;
+        let outcome = self.port.paste(&pane, None)?;
         Ok(GuardedPasteOutcome {
             target: target_pane_id.into_inner(),
             status: String::from("pasted"),

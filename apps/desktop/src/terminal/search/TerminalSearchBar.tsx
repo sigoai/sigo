@@ -36,7 +36,7 @@ export interface TerminalSearchBarProps {
  * mounting it anew would move the caret and lose what the user types.
  */
 export function TerminalSearchBar(props: TerminalSearchBarProps) {
-  const open = computed(() => props.pane()?.search.searchOpen ?? false);
+  const open = computed(() => props.pane()?.search.open ?? false);
   return (
     <View class="absolute top-2 right-2 z-10">
       {open() ? <TerminalSearchControls {...props} /> : null}
@@ -50,19 +50,15 @@ type PaneCommand<T = Extract<ShellCommand, { paneId: string }>> = T extends { pa
 
 function TerminalSearchControls(props: TerminalSearchBarProps) {
   const paneId = computed(() => props.pane()?.paneId ?? "");
-  const caseSensitive = computed(() => props.pane()?.search.searchCaseSensitive ?? false);
+  const caseSensitive = computed(() => props.pane()?.search.caseSensitive ?? false);
   const status = computed(() => {
     const pane = props.pane();
     return pane
-      ? formatSearchStatus(
-          pane.search.searchQuery,
-          pane.search.searchMatchTotal,
-          pane.search.searchActiveIndex,
-        )
+      ? formatSearchStatus(pane.search.query, pane.search.matchTotal, pane.search.activeIndex)
       : "";
   });
   // The field owns its text: the snapshot answers one keystroke late.
-  const query = signal(untracked(() => props.pane()?.search.searchQuery ?? ""));
+  const query = signal(untracked(() => props.pane()?.search.query ?? ""));
 
   const dispatch = (intent: PaneCommand) => {
     void SigoShell.dispatch({ ...intent, paneId: paneId() }).catch(() => {

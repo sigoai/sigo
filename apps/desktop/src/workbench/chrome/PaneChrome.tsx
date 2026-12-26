@@ -143,7 +143,7 @@ export function PaneChrome(props: PaneChromeProps) {
     return computer !== "" && !computerOnline;
   });
 
-  const chatAvailable = computed(() => slice().chatAvailable);
+  const chatAvailable = computed(() => slice().program.chatAvailable);
   const viewMode = usePaneViewMode(props.paneId, terminalId, chatAvailable);
 
   const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
@@ -157,7 +157,7 @@ export function PaneChrome(props: PaneChromeProps) {
   effect(() => (showChat() ? keepNoticesAboveField() : undefined));
 
   const focused = computed(() => slice().focused);
-  const solo = computed(() => slice().solo);
+  const solo = computed(() => slice().split.solo);
   const exited = computed(() => slice().exited);
   const exitCode = computed<number | null>(() => slice().exitCode ?? null);
   // Sigo opens panes without taking control; a terminal that nobody controls needs no notice.
@@ -199,8 +199,10 @@ export function PaneChrome(props: PaneChromeProps) {
     return paneKeyboardStatus(livePane(), terminalId());
   });
   const otherHolder = computed(() => slice().otherHolder);
-  const isAgent = computed(() => slice().isAgent);
-  const agentKey = computed<string | null>(() => slice().programKey ?? slice().programName ?? null);
+  const isAgent = computed(() => slice().program.isAgent);
+  const agentKey = computed<string | null>(
+    () => slice().program.programKey ?? slice().program.programName ?? null,
+  );
   const title = computed(() => {
     const current = slice();
     if (current.title.length > 0) return current.title;
@@ -292,8 +294,8 @@ export function PaneChrome(props: PaneChromeProps) {
     const current = slice();
     const copyableTerminalId = formatCopyTerminalId(
       current.terminalId,
-      current.isRemoteMachine,
-      current.machineName,
+      current.location.isRemoteMachine,
+      current.location.machineName,
     );
     const items = buildPaneTitleMenu(
       {
@@ -302,7 +304,7 @@ export function PaneChrome(props: PaneChromeProps) {
         terminalId: current.terminalId,
         copyableTerminalId,
         fontSizePx: fontSizePx(),
-        split: current.solo ? "none" : current.zoomed ? "hidden" : "shown",
+        split: current.split.solo ? "none" : current.split.zoomed ? "hidden" : "shown",
         canShowChanges: around.files !== null,
         changes: around.files?.changes() ?? null,
       },
@@ -400,7 +402,7 @@ export function PaneChrome(props: PaneChromeProps) {
         focused={focused}
         livePane={livePane}
         terminalId={terminalId}
-        computer={() => around.space().computer || slice().machineName || ""}
+        computer={() => around.space().computer || slice().location.machineName || ""}
         folder={() => slice().cwd || around.space().folder}
         onViewChanges={around.files ? around.files.showChanges : null}
         onSurfaceRef={(node) => surfaceRef.set(node)}

@@ -59,7 +59,6 @@ export const computersSnapshotSchema = z.object({
   removeConfirmName: z.string(),
   computers: z.array(computerEntrySchema),
   inbox: z.array(computerInboxEntrySchema),
-  revision: z.number(),
 });
 
 export type ComputersSnapshot = z.infer<typeof computersSnapshotSchema>;

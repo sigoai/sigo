@@ -112,7 +112,6 @@ export const layoutSnapshotSchema = z.object({
   connected: z.boolean(),
   coreId: z.string(),
   version: z.number(),
-  revision: z.number(),
   windowTitle: z.string(),
   theme: z.string(),
   fullScreen: z.boolean(),

@@ -178,14 +178,15 @@ const paneSlice = signal<PaneChromeSliceVm>(
     paneId: "p1",
     terminalId: "t1",
     title: "Claude refactor",
-    programKey: "claude",
-    programName: "Claude",
-    isAgent: true,
-    agentState: "Needs you",
-    chatAvailable: true,
+    program: {
+      programKey: "claude",
+      programName: "Claude",
+      isAgent: true,
+      agentState: "Needs you",
+      chatAvailable: true,
+    },
     focused: true,
-    solo: false,
-    zoomed: false,
+    split: { solo: false, zoomed: false, fitLocked: false },
   }),
 );
 
@@ -314,7 +315,7 @@ mount(() => (
             onPress={() => {
               const next = !soloMode();
               soloMode.set(next);
-              paneSlice.set({ ...paneSlice(), solo: next });
+              paneSlice.set({ ...paneSlice(), split: { ...paneSlice().split, solo: next } });
             }}
           >
             solo
@@ -325,7 +326,7 @@ mount(() => (
             onPress={() => {
               const next = !zoomedMode();
               zoomedMode.set(next);
-              paneSlice.set({ ...paneSlice(), zoomed: next });
+              paneSlice.set({ ...paneSlice(), split: { ...paneSlice().split, zoomed: next } });
             }}
           >
             zoom

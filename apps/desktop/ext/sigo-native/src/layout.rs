@@ -6,14 +6,15 @@
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::bindings::labels::ResolvedScheme;
 pub use crate::bindings::layout::snapshot::{
-    AgentAvailabilityVm, LayoutShellSnapshot, PaneChromeVm, PeekHelperVm, PeekSnapshotVm,
-    SpaceSummaryVm, StageDividerRectVm, StagePaneRectVm, TabSummaryVm, UndoToastVm,
-    WorktreeEntryVm, WorktreePickerVm,
+    AgentAvailabilityVm, LayoutShellSnapshot, PaneChromeVm, PaneSplitVm, PeekHelperVm,
+    PeekSnapshotVm, PeekTerminalVm, SpaceSummaryVm, StageDividerRectVm, StagePaneRectVm,
+    TabSummaryVm, UndoToastVm, WorktreeEntryVm, WorktreePickerVm,
 };
 use sigo_types::id::{
     CoreId, EnvironmentId, OperationId, PaneId, SpaceId, SplitChildId, SplitId, TabId, TerminalId,
 };
 use std::collections::{BTreeMap, HashSet};
+#[cfg(test)]
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicBool;
@@ -21,17 +22,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sigo_environment_client::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnvironmentClient,
 };
 #[cfg(target_os = "macos")]
 use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
-    AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
+    AgentPreset, AgentState, CloseDisposition, ClosedHistoryStore, LayoutClient,
     LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, LayoutWatchHub, MovePaneTarget,
     MovePaneZone, PeekControlMode, PeekStackFrame, SolvedLayoutGeometry, SplitChildSize,
     SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode, presize_grid_from_rect,
@@ -69,6 +67,8 @@ fn current_input_binding<'a>(
 }
 
 mod closing;
+mod history;
+use history::{FileClosedHistoryStore, last_space_key, load_last_spaces, save_last_space};
 mod file_actions;
 mod pane_resize;
 mod row_actions;
@@ -88,105 +88,6 @@ const LAST_SPACES_FILE: &str = "last-spaces.json";
 const INPUT_REFUSED: &str =
     "Your last input was not sent. Too much was waiting for control of the terminal. Try again.";
 const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
-
-/// File-backed closed-history store (`0600` on Unix) so Reopen Closed survives
-/// Desktop restarts (`DP-060`).
-struct FileClosedHistoryStore {
-    path: PathBuf,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ClosedHistoryFile<T> {
-    version: u32,
-    entries: T,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum StoredClosedHistory {
-    Versioned(ClosedHistoryFile<Vec<ClosedEntry>>),
-    Unversioned(Vec<ClosedEntry>),
-}
-
-impl FileClosedHistoryStore {
-    fn new(handle: &ConnectedCoreHandle) -> Self {
-        let state_dir = if handle.machine_target {
-            let id = Sha256::digest(handle.core_id.as_str().as_bytes());
-            handle
-                .state_dir
-                .join("machine-layouts")
-                .join(URL_SAFE_NO_PAD.encode(id))
-        } else {
-            handle.state_dir.clone()
-        };
-        Self {
-            path: state_dir.join(CLOSED_HISTORY_FILE),
-        }
-    }
-}
-
-impl ClosedHistoryStore for FileClosedHistoryStore {
-    fn load(&self) -> Vec<ClosedEntry> {
-        let Ok(raw) = std::fs::read_to_string(&self.path) else {
-            return Vec::new();
-        };
-        match serde_json::from_str(&raw) {
-            Ok(StoredClosedHistory::Versioned(file)) if file.version == CLOSED_HISTORY_VERSION => {
-                file.entries
-            }
-            Ok(StoredClosedHistory::Unversioned(entries)) => entries,
-            _ => Vec::new(),
-        }
-    }
-
-    fn save(&self, entries: &[ClosedEntry]) {
-        let Some(parent) = self.path.parent() else {
-            return;
-        };
-        let result = (|| -> std::io::Result<()> {
-            std::fs::create_dir_all(parent)?;
-            let bytes = serde_json::to_vec(&ClosedHistoryFile {
-                version: CLOSED_HISTORY_VERSION,
-                entries,
-            })?;
-            sigo_platform::private_file::write_private_file(&self.path, &bytes)
-        })();
-        if let Err(error) = result {
-            tracing::warn!(%error, "could not save Reopen Closed history");
-        }
-    }
-}
-
-/// Where the last Space of a target is kept: its core ID, after its Computer when that is another
-/// one, because core IDs repeat across Computers.
-fn last_space_key(handle: &ConnectedCoreHandle) -> String {
-    if handle.own_computer {
-        handle.core_id.to_string()
-    } else {
-        format!("{}/{}", handle.environment_id, handle.core_id)
-    }
-}
-
-/// The Space last in front on each target; empty when the file cannot be read.
-fn load_last_spaces(state_dir: &Path) -> BTreeMap<String, SpaceId> {
-    std::fs::read_to_string(state_dir.join(LAST_SPACES_FILE))
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
-}
-
-fn save_last_space(state_dir: &Path, key: &str, space_id: &SpaceId) {
-    let mut spaces = load_last_spaces(state_dir);
-    if spaces.insert(key.to_owned(), space_id.to_owned()).as_ref() == Some(space_id) {
-        return;
-    }
-    let saved = std::fs::create_dir_all(state_dir)
-        .and_then(|()| serde_json::to_string(&spaces).map_err(std::io::Error::from))
-        .and_then(|json| std::fs::write(state_dir.join(LAST_SPACES_FILE), json));
-    if let Err(error) = saved {
-        tracing::warn!(%error, "could not save the last used Space");
-    }
-}
 
 impl Default for AgentAvailabilityVm {
     fn default() -> Self {
@@ -225,7 +126,6 @@ impl Default for LayoutShellSnapshot {
             environment_id: OptionalJsId::default(),
             core_id: OptionalJsId::default(),
             version: 0,
-            revision: 0,
             window_title: String::from("Sigo"),
             theme: ResolvedScheme::Dark,
             full_screen: false,
@@ -759,7 +659,6 @@ struct LayoutControllerInner {
     spawner: OnceLock<RuntimeSpawner>,
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
-    revision: AtomicU64,
     live_resize_presents: AtomicU64,
     clipboard: Mutex<Option<TerminalId>>,
     /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
@@ -812,7 +711,6 @@ impl LayoutController {
                 spawner: OnceLock::new(),
                 snapshot_tx,
                 scene_tx,
-                revision: AtomicU64::new(0),
                 live_resize_presents: AtomicU64::new(0),
                 clipboard: Mutex::new(None),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
@@ -846,7 +744,6 @@ impl LayoutController {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = theme;
         let mut next = self.snapshot();
         next.theme = theme.into();
-        next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
         let _ = self.inner.snapshot_tx.send_replace(next);
     }
 
@@ -1495,7 +1392,6 @@ impl LayoutController {
             }
             let mut next = self.snapshot();
             next.theme = theme.into();
-            next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
             let _ = self.inner.snapshot_tx.send_replace(next.clone());
             return Ok(next);
         }
@@ -3025,10 +2921,15 @@ impl LayoutController {
                     control_mode: p.control_mode.into(),
                     fit_mode: p.fit_mode.into(),
                     board_state: p.board_state().into(),
-                    loading: p.loading,
-                    exited: p.exited,
-                    exit_code: p.exit_code.unwrap_or(0),
-                    has_exit_code: p.exit_code.is_some(),
+                    terminal: if p.loading {
+                        PeekTerminalVm::Loading
+                    } else if p.exited {
+                        PeekTerminalVm::Exited {
+                            exit_code: p.exit_code,
+                        }
+                    } else {
+                        PeekTerminalVm::Ready
+                    },
                     cols,
                     rows,
                     menu_open: p.menu_open,
@@ -3048,7 +2949,7 @@ impl LayoutController {
         }
     }
 
-    fn build_snapshot(&self, view: &LayoutSceneView, next_rev: u64) -> LayoutShellSnapshot {
+    fn build_snapshot(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
         let spaces: Vec<SpaceSummaryVm> = view
             .model
             .spaces
@@ -3158,11 +3059,13 @@ impl LayoutController {
                             rows,
                             visible: visible_set.contains(&p.id),
                             focused: view.focused_pane_id.as_ref() == Some(&p.id),
-                            zoomed: view.zoomed_pane_id.as_ref() == Some(&p.id),
-                            solo,
                             exited,
-                            fit_locked: drag_viewer_lock
-                                && control_state == ControlPhase::Observing.into(),
+                            split: PaneSplitVm {
+                                zoomed: view.zoomed_pane_id.as_ref() == Some(&p.id),
+                                solo,
+                                fit_locked: drag_viewer_lock
+                                    && control_state == ControlPhase::Observing.into(),
+                            },
                         }
                     })
                     .collect()
@@ -3230,7 +3133,6 @@ impl LayoutController {
             environment_id: self.environment_of_layout().into(),
             core_id: view.core_id.clone().into(),
             version: view.version,
-            revision: next_rev,
             window_title: view.window_title.clone(),
             theme: view.theme.into(),
             full_screen: view.chrome.full_screen,
@@ -3274,8 +3176,14 @@ impl LayoutController {
     }
 
     fn publish_from_view(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
-        let rev = self.inner.revision.fetch_add(1, Ordering::AcqRel) + 1;
-        let next = self.build_snapshot(view, rev);
+        self.publish_view(view, self.build_snapshot(view))
+    }
+
+    fn publish_view(
+        &self,
+        view: &LayoutSceneView,
+        next: LayoutShellSnapshot,
+    ) -> LayoutShellSnapshot {
         #[cfg(target_os = "macos")]
         crate::appkit::resize_keys::set_active(!next.pane_resize.pane_id.is_empty());
         let _ = self.inner.scene_tx.send_replace(Some(view.clone()));
@@ -3285,11 +3193,11 @@ impl LayoutController {
 
     fn publish_if_changed(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
         let current = self.snapshot();
-        let candidate = self.build_snapshot(view, current.revision);
+        let candidate = self.build_snapshot(view);
         if candidate == current {
             return current;
         }
-        self.publish_from_view(view)
+        self.publish_view(view, candidate)
     }
 }
 
@@ -3611,11 +3519,11 @@ mod tests {
         let store = ShellStore::new();
         let wb = WorkbenchManager::new(store);
         let controller = LayoutController::new(wb);
-        let before = controller.snapshot().revision;
+        let updates = controller.subscribe();
         controller.apply_persisted_theme(ThemeMode::Light);
         let snap = controller.snapshot();
         assert_eq!(snap.theme, ResolvedScheme::Light);
-        assert!(snap.revision > before);
+        assert!(updates.has_changed().unwrap());
         assert!(!snap.connected);
     }
 

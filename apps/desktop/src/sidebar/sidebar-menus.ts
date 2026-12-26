@@ -71,7 +71,7 @@ function spaceUnavailableReason({ space, computer }: SpaceTarget): string | null
 export function newSpaceUnavailableReason(computer: ComputerGroupSliceVm): string | null {
   const unavailable = computerUnavailableReason(computer);
   if (unavailable) return unavailable;
-  return computer.canCreate ? null : "Unavailable";
+  return computer.permissions.canCreate ? null : "Unavailable";
 }
 
 /** What to do about a computer that this app is too old for, or that is too old itself. */

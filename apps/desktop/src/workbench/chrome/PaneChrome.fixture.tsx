@@ -80,7 +80,17 @@ const around: PaneSurroundings = {
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const sliceP1 = signal<PaneChromeSliceVm>(
   boot.interactive
-    ? makeFixturePaneSlice({ paneId: "p1", title: "Claude refactor", agentState: "Idle" })
+    ? makeFixturePaneSlice({
+        paneId: "p1",
+        title: "Claude refactor",
+        program: {
+          programKey: "claude",
+          programName: "Claude Code",
+          isAgent: true,
+          agentState: "Idle",
+          chatAvailable: true,
+        },
+      })
     : mapBootToFixtureSlice(boot),
 );
 const sliceP2 = signal<PaneChromeSliceVm>(
@@ -88,14 +98,15 @@ const sliceP2 = signal<PaneChromeSliceVm>(
     paneId: "p2",
     terminalId: "t3",
     title: "Database migration",
-    programKey: null,
-    programName: "zsh",
-    isAgent: false,
-    agentState: "Needs you",
-    chatAvailable: false,
+    program: {
+      programKey: null,
+      programName: "zsh",
+      isAgent: false,
+      agentState: "Needs you",
+      chatAvailable: false,
+    },
     focused: false,
-    isRemoteMachine: true,
-    machineName: "vps-tokyo",
+    location: { isRemoteMachine: true, machineName: "vps-tokyo" },
   }),
 );
 const livePanes = signal<PaneSummarySnapshot[]>([
@@ -144,14 +155,24 @@ mount(() => (
               testID="btn-p1-needs-you"
               size="sm"
               label="P1 Needs you"
-              onPress={() => sliceP1.set({ ...sliceP1(), agentState: "Needs you", exited: false })}
+              onPress={() =>
+                sliceP1.set({
+                  ...sliceP1(),
+                  program: { ...sliceP1().program, agentState: "Needs you" },
+                  exited: false,
+                })
+              }
             />
             <Button
               testID="btn-p1-in-progress"
               size="sm"
               label="P1 In progress"
               onPress={() =>
-                sliceP1.set({ ...sliceP1(), agentState: "In progress", exited: false })
+                sliceP1.set({
+                  ...sliceP1(),
+                  program: { ...sliceP1().program, agentState: "In progress" },
+                  exited: false,
+                })
               }
             />
             <Button
@@ -258,10 +279,10 @@ mount(() => (
                 patchLivePane("p1", {
                   search: {
                     ...cur.search,
-                    searchOpen: !cur.search.searchOpen,
-                    searchQuery: "error",
-                    searchMatchTotal: 4,
-                    searchActiveIndex: 1,
+                    open: !cur.search.open,
+                    query: "error",
+                    matchTotal: 4,
+                    activeIndex: 1,
                   },
                 });
               }}
@@ -272,9 +293,7 @@ mount(() => (
               label="Scroll Up"
               onPress={() =>
                 patchLivePane("p1", {
-                  atBottom: false,
-                  scrollbackRowsFromBottom: 42,
-                  historyBoundary: "",
+                  viewport: { atBottom: false, scrollbackRowsFromBottom: 42, historyBoundary: "" },
                 })
               }
             />
@@ -282,19 +301,39 @@ mount(() => (
               testID="btn-p1-history-earliest"
               size="sm"
               label="History Top"
-              onPress={() => patchLivePane("p1", { atBottom: false, historyBoundary: "earliest" })}
+              onPress={() =>
+                patchLivePane("p1", {
+                  viewport: {
+                    atBottom: false,
+                    scrollbackRowsFromBottom: 0,
+                    historyBoundary: "earliest",
+                  },
+                })
+              }
             />
             <Button
               testID="btn-p1-history-trimmed"
               size="sm"
               label="History Trimmed"
-              onPress={() => patchLivePane("p1", { atBottom: false, historyBoundary: "trimmed" })}
+              onPress={() =>
+                patchLivePane("p1", {
+                  viewport: {
+                    atBottom: false,
+                    scrollbackRowsFromBottom: 0,
+                    historyBoundary: "trimmed",
+                  },
+                })
+              }
             />
             <Button
               testID="btn-p1-alternate-screen"
               size="sm"
               label="Alternate Screen"
-              onPress={() => patchLivePane("p1", { atBottom: true, historyBoundary: "" })}
+              onPress={() =>
+                patchLivePane("p1", {
+                  viewport: { atBottom: true, scrollbackRowsFromBottom: 0, historyBoundary: "" },
+                })
+              }
             />
             <Button
               testID="btn-p1-replace-terminal"
@@ -306,7 +345,12 @@ mount(() => (
               testID="btn-p1-solo"
               size="sm"
               label="Toggle Solo"
-              onPress={() => sliceP1.set({ ...sliceP1(), solo: !sliceP1().solo })}
+              onPress={() =>
+                sliceP1.set({
+                  ...sliceP1(),
+                  split: { ...sliceP1().split, solo: !sliceP1().split.solo },
+                })
+              }
             />
             <Button
               testID="btn-p1-resizing"

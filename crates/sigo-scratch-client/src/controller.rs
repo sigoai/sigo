@@ -8,7 +8,9 @@ use crate::{
     ScratchPhase, ScratchSnapshot,
 };
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::{EnvironmentStreamEvent, ScratchSummonTarget, ScratchTerminalInfo};
+use sigo_environment_client::{
+    EnvironmentClientError, EnvironmentStreamEvent, ScratchSummonTarget, ScratchTerminalInfo,
+};
 use sigo_layout_client::{
     FilesRootTarget, FilesRootTargetKind, LayoutSceneView, fallback_retained,
     resolve_target_from_scene, target_root_hint, workspace_space_target,
@@ -36,6 +38,8 @@ pub enum Error {
     Busy,
     #[error("{0}")]
     Workbench(String),
+    #[error("{0}")]
+    Desktop(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("{0}")]
     InvalidIntent(String),
     #[error("pane not mounted: {0}")]
@@ -131,14 +135,14 @@ enum Completion {
     Summoned {
         generation: u64,
         target: FilesRootTarget,
-        result: Result<ScratchTerminalInfo, String>,
+        result: Result<ScratchTerminalInfo, EnvironmentClientError>,
     },
     Mounted {
         generation: u64,
         target: FilesRootTarget,
         info: ScratchTerminalInfo,
         pane: PaneId,
-        result: Result<(), String>,
+        result: Result<(), Error>,
     },
     Placed {
         token: u64,

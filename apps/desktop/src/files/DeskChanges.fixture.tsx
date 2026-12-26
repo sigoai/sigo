@@ -134,8 +134,9 @@ const navigation: FilesNavigation = {
   openFile: (path, mode) => {
     const cut = path.lastIndexOf("/");
     rail.set({ ...rail(), selectedPath: path });
+    const file = makeFixtureFilePeekSlice(path.endsWith(".bin") ? "binary" : "file");
     peek.set({
-      ...makeFixtureFilePeekSlice(path.endsWith(".bin") ? "binary" : "file"),
+      ...file,
       open: true,
       source: "rail",
       rootHandle: rail().rootHandle,
@@ -145,7 +146,10 @@ const navigation: FilesNavigation = {
       dir: cut < 0 ? "" : path.slice(0, cut),
       resolvedPath: `/Users/dev/sigo/${path}`,
       diffPatch: "",
-      canPinAsPane: !path.endsWith(".bin") && path !== "src/legacy.ts",
+      actions: {
+        ...file.actions,
+        canPinAsPane: !path.endsWith(".bin") && path !== "src/legacy.ts",
+      },
     });
   },
   closePeek: () => peek.set({ ...peek(), open: false }),

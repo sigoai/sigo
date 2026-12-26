@@ -1,5 +1,5 @@
 import {
-  type LayoutShellConnectionSnapshot,
+  type LayoutShellSnapshot,
   type ShellConnectionSnapshot,
   SigoFiles,
   SigoLayout,
@@ -24,7 +24,7 @@ export interface FileComputer {
 export function insertTargetName(
   file: FileComputer,
   shell: ShellConnectionSnapshot,
-  layout: LayoutShellConnectionSnapshot | undefined,
+  layout: LayoutShellSnapshot | undefined,
 ): string | null {
   if (!layout || layout.coreId !== file.coreId || shell.environmentId !== file.environmentId) {
     return null;
@@ -33,13 +33,13 @@ export function insertTargetName(
   return pane ? pane.title || "terminal" : null;
 }
 
-function focusedTerminal(layout: LayoutShellConnectionSnapshot) {
+function focusedTerminal(layout: LayoutShellSnapshot) {
   const pane = layout.panes.find((entry) => entry.paneId === layout.focusedPaneId);
   return pane && pane.terminalId.length > 0 ? pane : undefined;
 }
 
 /** Gives the keyboard to the focused pane when it is a terminal. Any other pane takes no keys. */
-export function focusTerminal(layout: LayoutShellConnectionSnapshot | undefined): void {
+export function focusTerminal(layout: LayoutShellSnapshot | undefined): void {
   const pane = layout && focusedTerminal(layout);
   if (!pane) return;
   void SigoWebSurface.focusPane(pane.paneId).catch(() => {

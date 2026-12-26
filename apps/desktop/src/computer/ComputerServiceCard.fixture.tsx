@@ -49,8 +49,11 @@ const loginItemIssue = (login === "chosen" ? "none" : login) as LoginItemIssue;
 const snapshot = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot(),
   service,
-  loginItemIssue,
-  openAtLogin: login === "chosen" || login === "turnOffFailed",
+  login: {
+    ...makeFixtureComputerSnapshot().login,
+    loginItemIssue,
+    openAtLogin: login === "chosen" || login === "turnOffFailed",
+  },
 });
 const updater = signal(makeFixtureUpdaterSnapshot());
 

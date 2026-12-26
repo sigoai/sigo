@@ -193,7 +193,8 @@ function spanColors({ color, background, inverse }: ChatSpan) {
   };
 }
 
-function spanClass({ color, background, bold, dim, underline, inverse }: ChatSpan): string {
+function spanClass({ color, background, style, inverse }: ChatSpan): string {
+  const { bold, dim, underline } = style;
   const ink = inverse && background === null ? "text-surface-popover" : "";
   const ground = inverse && color === null ? "bg-fg-terminal" : "";
   const faint = dim && color === null && !inverse;

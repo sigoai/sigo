@@ -19,13 +19,24 @@ pub enum MenuItemKind {
     Separator,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuDecorationVm {
+    #[serde(default)]
+    #[prop(default)]
+    pub has_icon: bool,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    #[prop(default)]
+    pub status_dot: bool,
+    #[serde(default)]
+    pub symbol: Option<String>,
+}
+
 /// Serialized item from a native `Menu.popup` invocation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "mirrors the TSX popup menu item: each flag is one independent item attribute"
-)]
 pub struct MenuProbeItem {
     #[serde(default)]
     pub id: Option<JsId<MenuItemId>>,
@@ -44,16 +55,8 @@ pub struct MenuProbeItem {
     #[serde(default)]
     #[prop(default)]
     pub destructive: bool,
-    #[serde(default)]
-    #[prop(default)]
-    pub has_icon: bool,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    #[prop(default)]
-    pub status_dot: bool,
-    #[serde(default)]
-    pub symbol: Option<String>,
+    #[serde(flatten)]
+    pub decoration: MenuDecorationVm,
     #[serde(default)]
     #[prop(default)]
     pub submenu: Vec<MenuProbeItem>,
@@ -64,7 +67,6 @@ pub struct MenuProbeItem {
 #[serde(rename_all = "camelCase")]
 pub struct MenuProbeSnapshot {
     pub open: bool,
-    pub revision: u64,
     pub menu_id: Option<JsId<MenuId>>,
     pub items: Vec<MenuProbeItem>,
     pub selected_id: Option<JsId<MenuItemId>>,

@@ -497,8 +497,7 @@ fn computer(id: &str, is_self: bool, status: ComputerStatus) -> ComputerEntrySna
         verification_code: String::new(),
         pending_expires_at_ms: 0,
         status_message: String::new(),
-        can_create: false,
-        can_remove: false,
+        actions: crate::bindings::computers::snapshot::ComputerActionsSnapshot::default(),
         spaces: Vec::new(),
         terminal_count: 0,
         update_by: None,
@@ -566,7 +565,25 @@ fn file_views_preserve_status_codes_and_render_unknown_content_as_an_error() {
         ..Default::default()
     });
     assert_eq!(entry.git_status, Some(FileChangeStatus::Deleted));
-    assert_eq!(serde_json::to_value(entry).unwrap()["gitStatus"], "D");
+    assert!(entry.directory.is_none());
+    let file = serde_json::to_value(entry).unwrap();
+    assert_eq!(file["gitStatus"], "D");
+    assert_eq!(file["isDirectory"], false);
+    assert_eq!(file["expanded"], false);
+    let folder = FilesRailEntrySliceVm::from(FilesRailEntrySlice {
+        is_directory: true,
+        expanded: true,
+        listed: true,
+        ..Default::default()
+    });
+    let wire = serde_json::to_value(&folder).unwrap();
+    assert_eq!(wire["isDirectory"], true);
+    assert_eq!(wire["expanded"], true);
+    assert_eq!(wire["listed"], true);
+    assert_eq!(
+        serde_json::from_value::<FilesRailEntrySliceVm>(wire).unwrap(),
+        folder
+    );
     let peek = FilePeekSliceVm::from(FilePeekSlice {
         kind: "other".into(),
         view_mode: "preview".into(),
