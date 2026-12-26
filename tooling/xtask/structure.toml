@@ -18,7 +18,7 @@
 "crates/sigo-channel/src/session.rs" = { lines = 1260, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/agent.rs" = { lines = 1066, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/api.rs" = { lines = 1246, ticket = "SIGO-1258" }
-"crates/sigo-cli/src/computer.rs" = { lines = 1723, ticket = "SIGO-1258" }
+"crates/sigo-cli/src/computer.rs" = { lines = 1720, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/terminal_attach.rs" = { lines = 1397, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/workspace.rs" = { lines = 1283, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/claude/transcript.rs" = { lines = 1271, ticket = "SIGO-1258" }
