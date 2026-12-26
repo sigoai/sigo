@@ -447,7 +447,7 @@ mod tests {
             core_id: CoreId::from_static("core-2"),
             terminal_id: TerminalId::from_static("t7"),
         });
-        assert!(other.is_empty());
+        assert_eq!(other, []);
         assert!(machine.current_entry().is_some());
 
         let a5 = machine.transition(HandoffEvent::RemoteOpened {

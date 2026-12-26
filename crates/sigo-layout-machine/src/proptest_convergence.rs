@@ -101,7 +101,7 @@ fn seed_layout() -> Value {
 fn first_split_in_node(node: &SplitNode) -> Option<(SplitId, Vec<SplitChildId>)> {
     match node {
         SplitNode::Split { id, children, .. } if children.len() >= 2 => {
-            Some((id.clone(), children.iter().map(|c| c.id()).collect()))
+            Some((id.clone(), children.iter().map(SplitNode::id).collect()))
         }
         SplitNode::Split { children, .. } => children.iter().find_map(first_split_in_node),
         SplitNode::Pane(_) | SplitNode::Unknown { .. } => None,
