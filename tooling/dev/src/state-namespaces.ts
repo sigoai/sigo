@@ -16,6 +16,7 @@ const STATE_DATABASES: readonly StateDatabase[] = [
       "model-access": "model providers and their keys",
       routines: "Routines",
       skills: "Skills",
+      tasks: "the Tasks of this computer",
     },
   },
   { file: "access.sqlite", namespaces: { access: "trusted devices and their sessions" } },

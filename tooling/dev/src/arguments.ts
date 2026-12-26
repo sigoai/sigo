@@ -39,7 +39,7 @@ export const DEV_USAGE = `Usage: pnpm dev [--dev-core | --isolated | --core <soc
                     All three login flags imply --desktop --no-open
   --reset-state <namespace>
                     Delete the database of this instance that holds the namespace, then start; use it after Migration drift.
-                    bots, connectors, model-access, routines and skills share one database and are deleted together.
+                    bots, connectors, model-access, routines, skills and tasks share one database and are deleted together.
                     Can be repeated. Namespaces: ${STATE_NAMESPACES.join(", ")}
 
 Shared dev core status and lifecycle: pnpm dev:core status | stop`;
