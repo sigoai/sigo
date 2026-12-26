@@ -81,3 +81,23 @@ fn sigo_native_never_names_the_protocol() {
         ]
     );
 }
+
+#[test]
+fn only_protocol_and_rpc_generate_protobuf_in_production() {
+    let fixture = Fixture::new("protocol-generation");
+    fixture.member("prost-build", "");
+    let generator = r#"[build-dependencies]
+codegen = { package = "prost-build", path = "../prost-build" }
+"#;
+    for name in ["sigo-protocol", "sigo-rpc", "sigo-messages"] {
+        fixture.member(name, generator);
+    }
+    fixture.member(
+        "sigo-files",
+        &generator.replace("build-dependencies", "dev-dependencies"),
+    );
+    let errors = fixture.violations(&[Rule::ProtocolGeneration]);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("sigo-messages/Cargo.toml:6"));
+    assert!(errors[0].contains("sigo-protocol"));
+}

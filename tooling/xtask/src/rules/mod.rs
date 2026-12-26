@@ -1,6 +1,7 @@
 //! One module per rule; each `check` returns the violations it finds.
 
 pub(crate) mod arithmetic;
+pub(crate) mod assembly;
 mod baseline;
 pub(crate) mod boundaries;
 pub(crate) mod browser;

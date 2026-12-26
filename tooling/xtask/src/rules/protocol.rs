@@ -8,9 +8,39 @@ use syn::visit::{self, Visit};
 use syn::{Fields, ImplItem, Item, TraitItem, UseTree, Visibility};
 
 use crate::Violation;
+use crate::metadata::Workspace;
 use crate::source::{CrateSources, Sources, line};
 
 const PROTOCOL: &str = "sigo_protocol";
+
+/// Only sigo-protocol generates service messages. The RPC engine owns rpc.proto (ADR-0081).
+pub(crate) fn generators(workspace: &Workspace) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    for member in &workspace.members {
+        if matches!(member.package.name.as_str(), "sigo-protocol" | "sigo-rpc") {
+            continue;
+        }
+        for dep in &member.package.dependencies {
+            if dep.kind.as_deref() != Some("dev")
+                && matches!(
+                    dep.name.as_str(),
+                    "prost-build"
+                        | "protox"
+                        | "tonic-build"
+                        | "tonic-prost-build"
+                        | "protobuf-codegen"
+                )
+            {
+                violations.push(Violation::new(
+                    &member.manifest.path,
+                    member.manifest.dependency_line(&dep.name),
+                    format!("{} adds a second protocol generator ({}); generate messages and services in sigo-protocol (ADR-0103 section 5)", member.package.name, dep.name),
+                ));
+            }
+        }
+    }
+    violations
+}
 
 pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
     let mut violations = Vec::new();
