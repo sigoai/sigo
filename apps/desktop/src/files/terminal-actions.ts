@@ -104,8 +104,7 @@ export async function openAsPane(
   path: string,
 ): Promise<boolean> {
   try {
-    await SigoLayout.dispatch(
-      JSON.stringify({ type: "openFilePane", environmentId, coreId, path, direction: "right" }),
+    await SigoLayout.dispatch({ type: "openFilePane", environmentId, coreId, path, direction: "right" },
     );
     return true;
   } catch {

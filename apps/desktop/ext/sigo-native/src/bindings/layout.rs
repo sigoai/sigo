@@ -1,13 +1,15 @@
 use super::run;
+mod command;
+mod drop_zone;
 pub(crate) mod snapshot;
+use command::LayoutCommand;
+use drop_zone::{DropQuery, DropResult};
 
 use super::signals::root_signal;
 use crate::binding_id::JsId;
 use crate::composition::{dispatch_desktop_layout_intent, root};
 use crate::layout::LayoutTarget;
-use crate::{
-    AgentAvailabilityVm, LayoutShellIntent, LayoutShellSnapshot, ShellError, WorktreeStateVm,
-};
+use crate::{AgentAvailabilityVm, LayoutShellSnapshot, ShellError, WorktreeStateVm};
 use nsh_core::prelude::{ModuleCx, Signal, module};
 use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
 
@@ -25,14 +27,10 @@ impl SigoLayout {
         root_signal(|active| (active.layout.snapshot(), active.layout.subscribe()))
     }
 
-    /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
-    pub async fn dispatch(intent_json: String) -> Result<LayoutShellSnapshot, ShellError> {
+    /// Dispatches a typed `LayoutShellIntent` and returns the updated snapshot.
+    pub async fn dispatch(command: LayoutCommand) -> Result<LayoutShellSnapshot, ShellError> {
         let active = root()?;
-        let intent: LayoutShellIntent = serde_json::from_str(&intent_json).map_err(|err| {
-            // Callers ignore a failed dispatch, so an intent nobody handles shows up here.
-            tracing::error!(error = %err, "rejected a layout intent");
-            ShellError::InvalidIntent(err.to_string())
-        })?;
+        let intent = command.into();
         active
             .runtime
             .run_tracked(dispatch_desktop_layout_intent(
@@ -45,21 +43,8 @@ impl SigoLayout {
 
     /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
     /// (`SIGO-1110`, Decision 0082).
-    #[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
-    pub fn resolve_drop_zone(query_json: String) -> String {
-        let Ok(query) = serde_json::from_str::<sigo_layout_client::PaneDropQuery>(&query_json)
-        else {
-            return String::from("null");
-        };
-        let resolved = sigo_layout_client::resolve_pane_drop_zone(
-            &query.geometry,
-            &query.source_pane_id,
-            query.root_child_count,
-            query.x,
-            query.y,
-            query.previous.as_ref(),
-        );
-        serde_json::to_string(&resolved).unwrap_or_else(|_| String::from("null"))
+    pub fn resolve_drop_zone(query: DropQuery) -> Option<DropResult> {
+        query.resolve()
     }
 
     /// Queries coding-agent CLI installation availability on the connected local core (`DP-063`).

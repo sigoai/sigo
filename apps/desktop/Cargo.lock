@@ -5528,6 +5528,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-desktop-supervisor"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sigo-environment-client",
+ "sigo-host-state",
+ "sigo-os-service",
+ "sigo-platform",
+ "sigo-store",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sigo-desktop-updater"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-environment-client",
+ "sigo-platform",
+ "sigo-release",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "webpki-roots 1.0.12",
+]
+
+[[package]]
 name = "sigo-environment-client"
 version = "0.1.0"
 dependencies = [
@@ -5594,6 +5633,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-live-preview-client"
+version = "0.1.0"
+dependencies = [
+ "sigo-types",
+]
+
+[[package]]
 name = "sigo-logging"
 version = "0.1.0"
 dependencies = [
@@ -5622,28 +5668,28 @@ dependencies = [
  "qrcodegen",
  "read-fonts 0.41.0",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "sha2",
  "sigo-account-client",
  "sigo-chat-client",
  "sigo-daemon-client",
+ "sigo-desktop-supervisor",
+ "sigo-desktop-updater",
  "sigo-environment-client",
  "sigo-host-state",
  "sigo-layout-client",
  "sigo-layout-machine",
+ "sigo-live-preview-client",
  "sigo-logging",
- "sigo-os-service",
  "sigo-platform",
  "sigo-relay-initiator",
- "sigo-release",
  "sigo-service-client",
  "sigo-shell-client",
- "sigo-store",
  "sigo-terminal-client",
  "sigo-terminal-renderer",
  "sigo-types",
+ "sigo-web-surface-client",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -5651,7 +5697,6 @@ dependencies = [
  "unicode-general-category",
  "url",
  "uuid",
- "webpki-roots 1.0.12",
 ]
 
 [[package]]
@@ -5871,6 +5916,14 @@ dependencies = [
 [[package]]
 name = "sigo-vt-sys"
 version = "0.1.0"
+
+[[package]]
+name = "sigo-web-surface-client"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "simd-adler32"

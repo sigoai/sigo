@@ -7,7 +7,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
-import { currentTimestampMs, serializePaletteMemory } from "./palette-model.ts";
+import { currentTimestampMs } from "./palette-model.ts";
 import { frontKey, itemsInFront, NOTHING_IN_FRONT, recordVisits } from "./palette-visits.ts";
 
 /** An item must stay in front this long to count, so the steps of one navigation do not. */
@@ -45,14 +45,13 @@ export function PaletteVisitRecorder(props: PaletteVisitRecorderProps) {
     const now = inFront();
     const before = recorded;
     recorded = now;
-    const memory = recordVisits(
-      props.shortcuts().paletteMemoryJson,
-      before,
-      now,
-      currentTimestampMs(),
-    );
+    const memory = recordVisits(props.shortcuts().paletteMemory, before, now, currentTimestampMs());
     if (!memory) return;
-    void SigoShortcuts.savePaletteMemory(serializePaletteMemory(memory)).catch(() => {
+    void SigoShortcuts.savePaletteMemory({
+      ...memory,
+      visits: [...memory.visits],
+      choices: [...memory.choices],
+    }).catch(() => {
       // Recent is a convenience: without the disk it only forgets this visit.
     });
     if (now.place?.kind === "space") void SigoShortcuts.recordSpaceVisit(now.place.spaceId);

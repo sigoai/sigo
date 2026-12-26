@@ -174,7 +174,7 @@ mount(() => (
                 const obs = cur.controlState === "Observing";
                 sliceP1.set({
                   ...cur,
-                  controlState: obs ? "Controlling" : "Observing",
+                  controlState: obs ? "Controlled" : "Observing",
                   otherHolder: obs ? "" : "iPhone",
                 });
               }}
@@ -212,7 +212,7 @@ mount(() => (
               size="sm"
               label="Other Typed"
               onPress={() =>
-                sliceP1.set({ ...sliceP1(), controlState: "Controlling", otherHolder: "iPad Pro" })
+                sliceP1.set({ ...sliceP1(), controlState: "Controlled", otherHolder: "iPad Pro" })
               }
             />
             <Button
@@ -325,9 +325,7 @@ mount(() => (
               size="sm"
               label="Contrast Colors"
               onPress={() =>
-                void SigoShell.dispatch(
-                  JSON.stringify({ type: "setTerminalColorScheme", scheme: "contrast" }),
-                )
+                void SigoShell.dispatch({ type: "setTerminalColorScheme", scheme: "contrast" })
               }
             />
             <Button

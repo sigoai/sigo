@@ -19,7 +19,7 @@ use sigo_shell_client::{FilesDirSnapshot, FilesTreeSnapshot};
 
 use super::*;
 use crate::account::AccountController;
-use crate::computers::ComputerEntrySnapshot;
+use crate::computers::{ComputerEntrySnapshot, ComputerStatus};
 use crate::keychain::DesktopKeychain;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellStore;
@@ -422,13 +422,13 @@ fn remember(harness: &Harness, core_id: &str) {
 /// The senders keep the controller following.
 fn follow(
     harness: &Harness,
-    phase: &str,
+    phase: AccountStatus,
 ) -> (
     watch::Sender<AccountSnapshot>,
     watch::Sender<ComputersSnapshot>,
 ) {
     let account = watch::Sender::new(AccountSnapshot {
-        phase: phase.into(),
+        phase,
         ..AccountSnapshot::default()
     });
     let computers = watch::Sender::new(ComputersSnapshot::default());
@@ -460,7 +460,7 @@ fn rail_when(harness: &Harness, reached: impl Fn(&FilesRailSlice) -> bool) -> Fi
 fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
     let harness = Harness::new(LOCAL_CORE, false);
     remember(&harness, LOCAL_CORE);
-    let (account, _computers) = follow(&harness, "signedOut");
+    let (account, _computers) = follow(&harness, AccountStatus::SignedOut);
     harness.files.restore_rail();
     let rail = rail_when(&harness, |rail| !rail.entries.is_empty());
     assert!(rail.offline && !rail.loading);
@@ -468,7 +468,7 @@ fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
     assert_eq!(rail.entries[0].name, "old.txt");
 
     // Another account sees nothing of it.
-    account.send_modify(|account| account.phase = String::from("signedIn"));
+    account.send_modify(|account| account.phase = AccountStatus::SignedIn);
     rail_when(&harness, |rail| rail.entries.is_empty());
 }
 
@@ -476,20 +476,20 @@ fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
 fn a_remote_machine_never_shows_the_tree_of_its_computer() {
     let harness = Harness::new(REMOTE_CORE, true);
     remember(&harness, LOCAL_CORE);
-    let _followed = follow(&harness, "signedOut");
+    let _followed = follow(&harness, AccountStatus::SignedOut);
     harness.files.set_rail_open(true, None);
     std::thread::sleep(Duration::from_millis(300));
     let rail = harness.files.files_rail();
     assert!(rail.offline && rail.entries.is_empty());
 }
 
-fn computer(id: &str, is_self: bool, status: &str) -> ComputerEntrySnapshot {
+fn computer(id: &str, is_self: bool, status: ComputerStatus) -> ComputerEntrySnapshot {
     ComputerEntrySnapshot {
         environment_id: id.parse().unwrap(),
         name: String::new(),
         is_self,
         development: false,
-        status: status.to_owned(),
+        status,
         service_online: false,
         last_seen_at_ms: None,
         latency_ms: None,
@@ -507,11 +507,11 @@ fn computer(id: &str, is_self: bool, status: &str) -> ComputerEntrySnapshot {
 
 #[test]
 fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
-    let list = |signed_in: bool, computers: &[(&str, &str)]| ComputersSnapshot {
+    let list = |signed_in: bool, computers: &[(&str, ComputerStatus)]| ComputersSnapshot {
         signed_in,
         computers: computers
             .iter()
-            .map(|(id, status)| computer(id, false, status))
+            .map(|(id, status)| computer(id, false, *status))
             .collect(),
         ..ComputersSnapshot::default()
     };
@@ -522,9 +522,15 @@ fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
             .map(EnvironmentId::into_inner)
             .collect::<Vec<_>>()
     };
-    let online = [("a", "online"), ("b", "offline")];
+    let online = [
+        ("a", ComputerStatus::Online),
+        ("b", ComputerStatus::Offline),
+    ];
     assert_eq!(lost(list(true, &online)), [""; 0]);
-    let refused = [("a", "refused"), ("b", "offline")];
+    let refused = [
+        ("a", ComputerStatus::Refused),
+        ("b", ComputerStatus::Offline),
+    ];
     assert_eq!(lost(list(true, &refused)), ["a"]);
     assert_eq!(lost(list(true, &refused)), [""; 0]);
     assert_eq!(lost(list(true, &refused[..1])), ["b"]);
@@ -536,8 +542,8 @@ fn snapshots_are_pruned_only_by_the_full_list_of_the_account() {
     let mut now = ComputersSnapshot {
         signed_in: true,
         computers: vec![
-            computer("mac", true, "online"),
-            computer("mini", false, "online"),
+            computer("mac", true, ComputerStatus::Online),
+            computer("mini", false, ComputerStatus::Online),
         ],
         ..Default::default()
     };
@@ -551,4 +557,21 @@ fn snapshots_are_pruned_only_by_the_full_list_of_the_account() {
     assert_eq!(account_computers(&now), Some(kept));
     now.computers.remove(0);
     assert_eq!(account_computers(&now), None);
+}
+
+#[test]
+fn file_views_preserve_status_codes_and_render_unknown_content_as_an_error() {
+    let entry = FilesRailEntrySliceVm::from(FilesRailEntrySlice {
+        git_status: Some("D".to_owned()),
+        ..Default::default()
+    });
+    assert_eq!(entry.git_status, Some(FileChangeStatus::Deleted));
+    assert_eq!(serde_json::to_value(entry).unwrap()["gitStatus"], "D");
+    let peek = FilePeekSliceVm::from(FilePeekSlice {
+        kind: "other".into(),
+        view_mode: "preview".into(),
+        ..Default::default()
+    });
+    assert_eq!(peek.kind, FilePeekKind::Error);
+    assert_eq!(peek.view_mode, FileViewMode::Preview);
 }

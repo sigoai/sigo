@@ -1,5 +1,6 @@
 use crate::binding_id::{JsId, OptionalJsId};
-use nsh_core::prelude::JsObject;
+use crate::bindings::labels::AgentLabel;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
 
@@ -24,7 +25,7 @@ pub struct ComputerInboxEntrySnapshot {
     pub terminal_id: JsId<TerminalId>,
     pub title: String,
     pub agent: String,
-    pub state: String,
+    pub state: AgentLabel,
     pub group: String,
     pub space_name: String,
 }
@@ -44,7 +45,7 @@ pub struct ComputerEntrySnapshot {
     pub development: bool,
     /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
     /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
-    pub status: String,
+    pub status: ComputerStatus,
     /// Whether Service reports the computer connected to the Relay.
     pub service_online: bool,
     pub last_seen_at_ms: Option<i64>,
@@ -93,12 +94,29 @@ pub struct ComputersSnapshot {
     pub revision: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum ComputerConflictKind {
+    ListedTwice,
+    NotInAccount,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum TakePlaceOutcome {
+    Done,
+    Changed,
+    Full,
+    #[default]
+    Failed,
+}
+
 /// The question that Settings > Devices asks on this Computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerConflictSnapshot {
     /// `"listedTwice"` | `"notInAccount"`
-    pub kind: String,
+    pub kind: ComputerConflictKind,
     /// Name and link generation of the other Sigo. Empty when it left the Account in the meantime.
     pub other_name: String,
     pub other_generation: String,
@@ -115,7 +133,40 @@ pub struct ComputerConflictSnapshot {
 pub struct TakePlaceResult {
     /// `"done"` | `"changed"` (another link has the place now, and it is named here) | `"full"` (the
     /// Account has no room) | `"failed"`
-    pub outcome: String,
+    pub outcome: TakePlaceOutcome,
     pub other_name: String,
     pub other_generation: String,
+}
+
+/// How this app and a Computer are connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum ComputerStatus {
+    Online,
+    Offline,
+    Connecting,
+    #[prop(rename = "pending_approval")]
+    PendingApproval,
+    Refused,
+    /// The Computer is too old for this app.
+    #[prop(rename = "update_computer")]
+    UpdateComputer,
+    /// This app is too old for the Computer.
+    #[prop(rename = "update_app")]
+    UpdateApp,
+}
+
+impl From<&str> for ComputerStatus {
+    fn from(value: &str) -> Self {
+        match value {
+            "online" => Self::Online,
+            "connecting" => Self::Connecting,
+            "pending_approval" => Self::PendingApproval,
+            "refused" => Self::Refused,
+            "update_computer" => Self::UpdateComputer,
+            "update_app" => Self::UpdateApp,
+            // A newly observed Computer starts disconnected before its first stream event.
+            _ => Self::Offline,
+        }
+    }
 }

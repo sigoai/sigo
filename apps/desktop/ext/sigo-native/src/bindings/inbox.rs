@@ -1,5 +1,6 @@
+use super::labels::ApprovalState;
 use super::run;
-use nsh_core::prelude::module;
+use nsh_core::prelude::{PropEnum, module};
 pub(crate) mod snapshot;
 
 use crate::binding_id::JsId;
@@ -11,6 +12,24 @@ use crate::{
 use nsh_core::prelude::ModuleCx;
 use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId};
 
+#[derive(PropEnum)]
+pub enum InboxMark {
+    Read,
+    Unread,
+    Snooze,
+    Unsnooze,
+    Mute,
+    Unmute,
+    Pin,
+    Unpin,
+}
+
+#[derive(PropEnum)]
+pub enum ApprovalDecision {
+    Approve,
+    Decline,
+}
+
 /// Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`.
 ///
 /// Only actions: the window reads the items of every Computer from `SigoProjection.sidebarInbox()`
@@ -20,10 +39,12 @@ pub struct SigoInbox;
 
 #[module]
 impl SigoInbox {
+    /// Lists pending device approvals for the owner.
     pub async fn device_approvals() -> Result<Vec<inbox::InboxDeviceApproval>, ShellError> {
         run(|active| active.inbox.read_device_approvals()).await?
     }
 
+    /// Approves one device using the code and expiry shown in the Inbox.
     pub async fn approve_device(
         environment_id: JsId<EnvironmentId>,
         device_id: JsId<DeviceId>,
@@ -49,17 +70,17 @@ impl SigoInbox {
     pub async fn decide_operation_approval(
         environment_id: JsId<EnvironmentId>,
         request_id: JsId<ApprovalRequestId>,
-        decision: String,
-    ) -> Result<String, ShellError> {
+        decision: ApprovalDecision,
+    ) -> Result<ApprovalState, ShellError> {
         run(|active| async move {
             operation_approvals::decide(
                 &active.computers,
                 environment_id.as_ref(),
                 request_id.as_ref(),
-                &decision,
+                decision.js_name(),
             )
             .await
-            .map(str::to_owned)
+            .map(Into::into)
         })
         .await?
     }
@@ -90,11 +111,14 @@ impl SigoInbox {
 
     /// Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`,
     /// `unmute`, `pin`, `unpin`).
-    pub async fn mark_terminal(target: TerminalTargetVm, action: String) -> Result<(), ShellError> {
+    pub async fn mark_terminal(
+        target: TerminalTargetVm,
+        action: InboxMark,
+    ) -> Result<(), ShellError> {
         run(|active| async move {
             active
                 .inbox
-                .mark_terminal_async(&target.into(), &action)
+                .mark_terminal_async(&target.into(), action.js_name())
                 .await
         })
         .await?

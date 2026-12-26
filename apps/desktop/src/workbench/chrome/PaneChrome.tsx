@@ -1,3 +1,5 @@
+import type { ShellCommand } from "sigo-native";
+import type { LayoutCommand } from "sigo-native";
 import { type Accessor, cleanup, computed, effect, type Point, signal, untracked, View } from "nsh";
 import {
   type LayoutShellSnapshot,
@@ -74,14 +76,14 @@ export interface PaneChromeProps {
   readonly dragSourceOverride?: Accessor<boolean>;
 }
 
-function dispatchLayout(intent: Record<string, unknown>): void {
-  void SigoLayout.dispatch(JSON.stringify(intent)).catch(() => {
+function dispatchLayout(intent: LayoutCommand): void {
+  void SigoLayout.dispatch(intent).catch(() => {
     // Non-fatal in standalone fixtures without a connected core.
   });
 }
 
-function dispatchShell(intent: Record<string, unknown>): void {
-  void SigoShell.dispatch(JSON.stringify(intent)).catch(() => {
+function dispatchShell(intent: ShellCommand): void {
+  void SigoShell.dispatch(intent).catch(() => {
     // Non-fatal in standalone fixtures without a connected core.
   });
 }
@@ -332,7 +334,7 @@ export function PaneChrome(props: PaneChromeProps) {
   };
 
   const handleRerun = () => {
-    void SigoLayout.dispatch(JSON.stringify({ type: "rerunPane", paneId: props.paneId })).catch(
+    void SigoLayout.dispatch({ type: "rerunPane", paneId: props.paneId }).catch(
       (error: unknown) =>
         toast({
           tone: "danger",

@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 use crate::layout::{LayoutController, LayoutShellSnapshot};
 use crate::presence::{AwayTracker, PRESENCE_POLL, PresenceInput, PresenceSources};
 use crate::runtime::ShellRuntime;
-use crate::window::WindowWorkGate;
+use sigo_environment_client::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
 
 struct HandoffControllerInner {
@@ -418,7 +418,16 @@ fn project_vm(
             None => (false, None, String::new(), 0, 0),
         };
     HandoffStateVm {
-        phase: phase.label().to_owned(),
+        phase: {
+            use crate::bindings::inbox::snapshot::HandoffStatus;
+            use sigo_terminal_client::HandoffPhase;
+            match phase {
+                HandoffPhase::Idle => HandoffStatus::Idle,
+                HandoffPhase::Focusing { .. } => HandoffStatus::Focusing,
+                HandoffPhase::AwayNoHandoff { .. } => HandoffStatus::AwayNoHandoff,
+                HandoffPhase::Surfaced { .. } => HandoffStatus::Surfaced,
+            }
+        },
         away: phase.is_away(),
         focused_core_id: focused_core_id.into(),
         focused_terminal_id: focused_terminal_id.into(),
@@ -455,7 +464,7 @@ pub(crate) mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::power::PowerEvents;
+    use sigo_environment_client::PowerEvents;
     use crate::presence::{PresenceSample, ScreenLockEvent};
     use crate::state::ShellStore;
     use sigo_types::BoxFuture;

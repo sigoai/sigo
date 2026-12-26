@@ -48,6 +48,28 @@ where
     sig
 }
 
+/// Convert client snapshots at the signal boundary, including the first update.
+pub(super) fn mapped_signal<T, V>(
+    subscribe: impl FnOnce(&CompositionRoot) -> tokio::sync::watch::Receiver<T>,
+) -> Signal<V>
+where
+    T: Clone + Send + Sync + 'static,
+    V: Default + From<T> + Clone + PartialEq + Send + Sync + 'static,
+{
+    let Ok(active) = root() else {
+        return signal(V::default());
+    };
+    ensure_lifecycle_bridge(&active.store);
+    let mut rx = subscribe(active);
+    let sig = signal(rx.borrow_and_update().clone().into());
+    drop(spawn(async move {
+        while rx.changed().await.is_ok() {
+            sig.set(rx.borrow_and_update().clone().into());
+        }
+    }));
+    sig
+}
+
 /// Subscribe before reading the initial slice so a concurrent update cannot be missed.
 pub(super) fn slice_signal<T, V>(slices: Option<sigo_shell_client::SliceReceiver<T>>) -> Signal<V>
 where

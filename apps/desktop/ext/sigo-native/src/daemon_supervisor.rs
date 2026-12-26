@@ -10,13 +10,17 @@
 //! - System sleep/wake forwarding (`ReportCorePower`) and degraded modules (`DP-001`, `DP-006`)
 //! - `Turn on`, `Turn off`, `Remove Sigo` and quit (`DP-007..009`, `DP-016..017`, `DP-022`)
 
+use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::computer::snapshot::{ComputerSnapshot, DegradedModuleSnapshot};
+use crate::bindings::computer::snapshot::{CoreSourceKind, LoginItemPolicyVm};
+use crate::bindings::labels::{CorePhase, DirectoryStatus, PowerStatus};
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
+use sigo_desktop_supervisor::host_service_port::{ServiceError, SystemHostService};
 use sigo_environment_client::{
     BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthKind, CoreHealthSnapshot,
     CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot,
@@ -24,22 +28,22 @@ use sigo_environment_client::{
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, jitter_seed, resolve_local_socket_endpoint,
 };
-use sigo_os_service::ServiceError;
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
+use crate::bindings::computer::snapshot::LoginItemIssue;
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::host_service::{HostService, HostServiceStore, UpdateFailure};
-use crate::host_service_port::SystemHostService;
 use crate::layout::LayoutController;
-use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
+use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, TrayCommand};
-use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
+use sigo_environment_client::{PowerEventStream, PowerMonitor};
+mod diagnostics;
 mod login;
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::updater::UpdaterStore;
@@ -61,24 +65,24 @@ pub enum InstallCommandOutcome {
 impl Default for ComputerSnapshot {
     fn default() -> Self {
         Self {
-            service: HostService::default(),
+            service: HostService::default().into(),
             action_error: String::new(),
             action_in_flight: false,
             daemon_pid: 0,
             transport_banner_visible: false,
             planned_restart_in_flight: false,
-            core_phase: String::from("connected"),
+            core_phase: CorePhase::Connected,
             core_socket: String::new(),
-            core_source_kind: String::from("scanned"),
+            core_source_kind: CoreSourceKind::Scanned,
             core_count: 0,
-            directory_freshness: String::from("fresh"),
-            power_state: String::from("idle"),
+            directory_freshness: DirectoryStatus::Fresh,
+            power_state: PowerStatus::Idle,
             input_allowed: true,
             degraded_count: 0,
             degraded_summary: String::new(),
             degraded_modules: Vec::new(),
             open_at_login: false,
-            login_item_policy: String::from("autoFollow"),
+            login_item_policy: LoginItemPolicyVm::AutoFollow,
             login_item_issue: LoginItemIssue::None,
             started_hidden: false,
             window_open: true,
@@ -142,15 +146,20 @@ impl ComputerController {
     ) -> Self {
         let state_dir = workbench.state_dir();
         let window_open = workbench.window_demand().is_open();
-        let login_item = LoginItemStore::from_env(&state_dir, shell_store.clone());
+        let login_item = crate::login_item::from_env(&state_dir, shell_store.clone());
         let menu_bar = MenuBarController::new(shell_store.clone());
         let power = PowerMonitor::new();
-        let service = HostServiceStore::new(Arc::new(SystemHostService::new(workbench.clone())));
+        let service = HostServiceStore::new(Arc::new(SystemHostService::new(
+            workbench.state_dir(),
+            workbench.subscribe_environment(),
+            workbench.bundled_runtime().clone(),
+            crate::updater::APP_VERSION,
+        )));
         let login_snap = login_item.snapshot();
         let initial = ComputerSnapshot {
             open_at_login: login_snap.open_at_login,
-            login_item_policy: login_snap.policy,
-            login_item_issue: login_snap.issue,
+            login_item_policy: login_snap.policy.into(),
+            login_item_issue: login_snap.issue.into(),
             started_hidden: login_snap.started_hidden,
             window_open,
             ..ComputerSnapshot::default()
@@ -385,35 +394,6 @@ impl ComputerController {
             .clone()
     }
 
-    /// Returns recorded user-facing interruption notices (used to verify zero notices during
-    /// planned restarts in `DP-023`).
-    #[must_use]
-    pub fn interruption_notices(&self) -> Vec<String> {
-        self.inner
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .interruption_notices
-            .clone()
-    }
-
-    /// Clears recorded interruption notices before running a planned-restart test window.
-    pub fn clear_interruption_notices(&self) {
-        self.state_mut().interruption_notices.clear();
-    }
-
-    /// Returns process IDs for `DF-08` clean teardown verification.
-    #[must_use]
-    pub fn process_info(&self) -> ProcessInfoSnapshot {
-        ProcessInfoSnapshot {
-            app_pid: std::process::id(),
-            daemon_pid: self
-                .workbench
-                .active_environment()
-                .map(|env| env.snapshot().daemon_pid)
-                .filter(|&pid| pid > 0),
-        }
-    }
-
     /// Syncs degraded modules and core state from a connected `EnvironmentClient`.
     pub async fn sync_from_environment(&self) -> Result<ComputerSnapshot, ShellError> {
         let _guard = self.lifecycle.lock().await;
@@ -537,7 +517,7 @@ impl ComputerController {
         at_ms: Option<i64>,
     ) -> Result<CorePowerReport, ShellError> {
         let env = self.workbench.active_environment();
-        let report = self.power.dispatch(env.as_ref(), event, at_ms).await?;
+        let report = self.power.dispatch(env.as_ref(), event, at_ms).await;
         let _ = self.refresh_projection();
         Ok(report)
     }
@@ -751,14 +731,10 @@ impl ComputerController {
         if !accept(&current) {
             return None;
         }
-        let previous = std::mem::replace(
-            &mut guard.snapshot.core_phase,
-            current.phase.label().to_owned(),
-        );
-        current
-            .directory_freshness
-            .clone_into(&mut guard.snapshot.directory_freshness);
-        Some((previous, current))
+        let previous =
+            std::mem::replace(&mut guard.snapshot.core_phase, current.phase.label().into());
+        guard.snapshot.directory_freshness = current.directory_freshness.into();
+        Some((previous.js_name().to_owned(), current))
     }
 
     /// Projects a core loss as it escalates on time alone. Recovery stays with the stream reader,
@@ -800,10 +776,7 @@ impl ComputerController {
 
     fn apply_core_state_projection(&self, state: &CoreStateSnapshot) {
         let mut guard = self.state_mut();
-        guard
-            .snapshot
-            .core_source_kind
-            .clone_from(&state.current.source.kind);
+        guard.snapshot.core_source_kind = state.current.source.kind.as_str().into();
         guard.snapshot.core_socket = state
             .current
             .source
@@ -813,10 +786,10 @@ impl ComputerController {
             .unwrap_or_default();
         guard.snapshot.core_count = u32::try_from(state.candidates.len()).unwrap_or(u32::MAX);
         guard.snapshot.core_phase = match state.current.state.as_str() {
-            "reachable" | "connected" => String::from("connected"),
-            "not_found" => String::from("not_found"),
-            _ if state.current.source.sockets.is_empty() => String::from("not_found"),
-            _ => String::from("reconnecting"),
+            "reachable" | "connected" => CorePhase::Connected,
+            "not_found" => CorePhase::NotFound,
+            _ if state.current.source.sockets.is_empty() => CorePhase::NotFound,
+            _ => CorePhase::Reconnecting,
         };
     }
 
@@ -824,7 +797,7 @@ impl ComputerController {
         crate::native_metrics::shared().record_projection_refresh();
         let service = self.service.current();
         let login = self.login_item.snapshot();
-        let signed_in = self.account.snapshot().phase == "signedIn";
+        let signed_in = self.account.snapshot().phase == AccountStatus::SignedIn;
         let (planned_restart, reached_by_account) = {
             let guard = self
                 .inner
@@ -877,10 +850,10 @@ impl ComputerController {
             .unwrap_or(0);
         snap.transport_banner_visible = transport_banner;
         snap.planned_restart_in_flight = planned;
-        snap.power_state = power_state;
+        snap.power_state = power_state.as_str().into();
         snap.open_at_login = login.open_at_login;
-        snap.login_item_policy = login.policy;
-        snap.login_item_issue = login.issue;
+        snap.login_item_policy = login.policy.into();
+        snap.login_item_issue = login.issue.into();
         snap.started_hidden = login.started_hidden;
         snap.window_open = self.workbench.window_demand().is_open();
         if let Some(tray_snap) = tray {
@@ -908,8 +881,8 @@ impl ComputerController {
         snap.input_allowed = service.opens_workbench()
             && !transport_banner
             && env_input_allowed
-            && matches!(snap.core_phase.as_str(), "connected" | "not_found");
-        snap.service = service;
+            && matches!(snap.core_phase, CorePhase::Connected | CorePhase::NotFound);
+        snap.service = service.into();
         if *snap == previous {
             let out = snap.clone();
             drop(guard);
@@ -930,7 +903,7 @@ impl ComputerController {
         let shutdown = runtime.shutdown_token();
         let mut rx = self.account.subscribe();
         runtime.spawn_tracked(async move {
-            let mut last_signed_in = rx.borrow().phase == "signedIn";
+            let mut last_signed_in = rx.borrow().phase == AccountStatus::SignedIn;
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
@@ -938,7 +911,7 @@ impl ComputerController {
                         if changed.is_err() {
                             break;
                         }
-                        let now_signed_in = rx.borrow_and_update().phase == "signedIn";
+                        let now_signed_in = rx.borrow_and_update().phase == AccountStatus::SignedIn;
                         if now_signed_in != last_signed_in {
                             last_signed_in = now_signed_in;
                             if let Err(err) = controller.change_login_item(move |login| {
@@ -1745,7 +1718,7 @@ mod tests {
         assert_eq!(projected.phase, CoreHealthKind::Connected);
         assert_eq!(
             controller.inner.read().unwrap().snapshot.core_phase,
-            "connected"
+            CorePhase::Connected
         );
     }
 }

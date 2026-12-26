@@ -6,9 +6,12 @@
 //! to Layer 3 `sigo-account-client`).
 
 use crate::binding_id::OptionalJsId;
+use crate::bindings::account::snapshot::AccountStatus;
+use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
 pub use crate::bindings::web_surface::snapshot::{
     WebRightPanel, WebSurfacePresentation, WebSurfaceSnapshot, WebTabVm,
 };
+use nsh_core::prelude::PropEnum;
 use sigo_types::id::{AccountId, BotId, OperationId, PaneId, TabId};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -22,7 +25,6 @@ use sigo_account_client::{
     AccountClient, BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeRightPanel,
     BridgeThemePreference, decode_bridge_incoming, encode_bridge_outgoing,
 };
-use sigo_layout_machine::ThemeMode;
 use tokio::sync::watch;
 
 use crate::account::AccountController;
@@ -30,14 +32,15 @@ use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::live_preview::controller::{LivePreviewController, PreviewRequest};
-use crate::page_zoom::{PageZoom, PageZoomLevel};
+use sigo_web_surface_client::{PageZoom, PageZoomLevel};
 mod appearance;
+use crate::bindings::web_surface::snapshot::WebHostPhase;
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore};
-use crate::web_host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostPhase};
-use crate::window::WindowWorkGate;
+use sigo_environment_client::WindowWorkGate;
+use sigo_web_surface_client::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostFailure};
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
 pub const MAX_WEB_TABS: usize = 8;
@@ -83,9 +86,9 @@ impl Default for WebSurfaceSnapshot {
             peek_title: String::new(),
             dialog: false,
             behind_route: String::new(),
-            theme: "system".into(),
-            resolved_theme: "dark".into(),
-            density: "comfortable".into(),
+            theme: PreferredScheme::System,
+            resolved_theme: ResolvedScheme::Dark,
+            density: DisplayDensity::Comfortable,
             page_zoom_percent: PageZoomLevel::default().percent(),
             reduced_motion: false,
             service_origin: String::new(),
@@ -359,10 +362,6 @@ fn persist_appearance(data_dir: &Path, theme: &str, density: &str, page_zoom: Pa
     }
 }
 
-fn resolve_theme(theme: &str) -> &'static str {
-    if theme == "light" { "light" } else { "dark" }
-}
-
 /// Composition-root controller owning Web surface state, appearance persistence, Explainer Peek,
 /// per-account `WKWebsiteDataStore` lifecycle, and protobuf Desktop Bridge routing.
 #[derive(Clone)]
@@ -417,19 +416,13 @@ impl WebSurfaceController {
             }
         };
 
-        let theme_str = theme.as_str().to_owned();
-        let resolved = resolve_theme(&theme_str).to_owned();
-        let initial_layout_theme = if resolved == "light" {
-            ThemeMode::Light
-        } else {
-            ThemeMode::Dark
-        };
-        let density_str = density.as_str().to_owned();
-
+        let theme = PreferredScheme::from(theme);
+        let resolved = ResolvedScheme::from(theme);
+        let initial_layout_theme = resolved.into();
         let initial = WebSurfaceSnapshot {
-            theme: theme_str,
+            theme,
             resolved_theme: resolved,
-            density: density_str,
+            density: density.into(),
             page_zoom_percent: page_zoom.percent(),
             reduced_motion,
             service_origin: account_snap.service_origin,
@@ -490,11 +483,7 @@ impl WebSurfaceController {
         let initial_resolved = self.snapshot().resolved_theme;
         let layout_startup = self.layout.clone();
         runtime.spawn_tracked(async move {
-            let mode = if initial_resolved == "light" {
-                ThemeMode::Light
-            } else {
-                ThemeMode::Dark
-            };
+            let mode = initial_resolved.into();
             let _ = layout_startup
                 .dispatch_intent_async(LayoutShellIntent::SetTheme { theme: mode })
                 .await;
@@ -523,13 +512,15 @@ impl WebSurfaceController {
                     }
                 }
                 let next = account_rx.borrow_and_update().clone();
-                let became_signed_out = last_phase == "signedIn" && next.phase != "signedIn";
-                let became_signed_in = next.phase == "signedIn"
-                    && (last_phase != "signedIn" || next.account_id != last_account_id);
+                let became_signed_out =
+                    last_phase == AccountStatus::SignedIn && next.phase != AccountStatus::SignedIn;
+                let became_signed_in = next.phase == AccountStatus::SignedIn
+                    && (last_phase != AccountStatus::SignedIn
+                        || next.account_id != last_account_id);
                 let service_origin_changed =
                     !next.service_origin.is_empty() && next.service_origin != last_service_origin;
                 let prev_account_id = last_account_id.clone();
-                last_phase = next.phase.clone();
+                last_phase = next.phase;
                 last_account_id = next.account_id.clone();
                 last_service_origin = next.service_origin.clone();
 
@@ -569,12 +560,15 @@ impl WebSurfaceController {
                     let globals: Vec<String> = snap
                         .registered_bindings
                         .iter()
-                        .filter(|b| b.when == "always")
+                        .filter(|b| b.when == crate::shortcuts::ShortcutWhen::Always)
                         .map(|b| b.keystroke.clone())
                         .collect();
                     controller_sc.push_outgoing(&BridgeOutgoing::SyncShortcuts {
                         request_id: None,
-                        preferences_json: snap.preferences_json,
+                        preferences_json: crate::shortcuts::serialize_preferences(
+                            &snap.preferences,
+                        )
+                        .unwrap_or_default(),
                         global_keystrokes: globals,
                     });
                     tokio::select! {
@@ -632,7 +626,7 @@ impl WebSurfaceController {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn on_load_failed(&self, generation: u64, reason: crate::web_host::WebHostFailure) {
+    pub(crate) fn on_load_failed(&self, generation: u64, reason: WebHostFailure) {
         self.apply_host_event(Some(generation), WebHostEvent::LoadFailed(reason));
     }
 
@@ -688,7 +682,7 @@ impl WebSurfaceController {
             Some(generation) => guard.host.apply_from(generation, event),
             None => guard.host.apply(event),
         };
-        if guard.snapshot.host != guard.host.phase() {
+        if guard.snapshot.host != guard.host.phase().into() {
             self.publish_locked(&mut guard);
         }
         (effect, guard.host.generation(), guard.spawner.clone())
@@ -723,7 +717,11 @@ impl WebSurfaceController {
     /// (`ReportExplainerSummary`, `PaletteSearchResponse`) update native projection slices.
     pub fn attach_projection(&self, projection: ShellProjectionController) {
         let snap = self.snapshot();
-        projection.set_appearance(&snap.theme, &snap.resolved_theme, &snap.density);
+        projection.set_appearance(
+            snap.theme.js_name(),
+            snap.resolved_theme.js_name(),
+            snap.density.js_name(),
+        );
         if let Ok(mut guard) = self.inner.lock() {
             guard.projection = Some(projection);
         }
@@ -1341,79 +1339,6 @@ impl WebSurfaceController {
         (focused, snap)
     }
 
-    /// Updates theme, density, and/or reduced motion from either native shell or Web surface,
-    /// persists to disk (`DP-118`), updates native `LayoutController` theme, and broadcasts
-    /// `SyncPreferences` to the embedded Web surface.
-    pub async fn set_appearance(
-        &self,
-        theme: Option<BridgeThemePreference>,
-        density: Option<BridgeDensityPreference>,
-        reduced_motion: Option<bool>,
-    ) -> WebSurfaceSnapshot {
-        let (next_theme, next_density, next_reduced, resolved, snap, projection) = {
-            let Ok(mut guard) = self.inner.lock() else {
-                return self.snapshot();
-            };
-            if let Some(t) = theme
-                && t != BridgeThemePreference::Unspecified
-            {
-                t.as_str().clone_into(&mut guard.snapshot.theme);
-                resolve_theme(&guard.snapshot.theme).clone_into(&mut guard.snapshot.resolved_theme);
-            }
-            if let Some(d) = density
-                && d != BridgeDensityPreference::Unspecified
-            {
-                d.as_str().clone_into(&mut guard.snapshot.density);
-            }
-            if let Some(rm) = reduced_motion {
-                guard.snapshot.reduced_motion = rm;
-            }
-            let next_theme = BridgeThemePreference::parse(&guard.snapshot.theme);
-            let next_density = BridgeDensityPreference::parse(&guard.snapshot.density);
-            let next_reduced = guard.snapshot.reduced_motion;
-            let resolved = guard.snapshot.resolved_theme.clone();
-            let snap = self.publish_locked(&mut guard);
-            let projection = guard.projection.clone();
-            self.save_appearance(guard);
-            (
-                next_theme,
-                next_density,
-                next_reduced,
-                resolved,
-                snap,
-                projection,
-            )
-        };
-        if let Some(proj) = projection {
-            proj.set_appearance(&snap.theme, &snap.resolved_theme, &snap.density);
-        }
-
-        if let Some(rm) = reduced_motion {
-            let _ = self
-                .store
-                .dispatch(ShellIntent::SetReducedMotion { enabled: rm });
-        }
-        let layout_theme = if resolved == "light" {
-            ThemeMode::Light
-        } else {
-            ThemeMode::Dark
-        };
-        let _ = self
-            .layout
-            .dispatch_intent_async(LayoutShellIntent::SetTheme {
-                theme: layout_theme,
-            })
-            .await;
-
-        self.push_outgoing(&BridgeOutgoing::SyncPreferences {
-            request_id: None,
-            theme: next_theme,
-            density: next_density,
-            reduced_motion: next_reduced,
-        });
-        snap
-    }
-
     /// Dispatches an incoming base64-encoded `sigo.desktop_bridge.v1.WebToNative` frame received
     /// directly from `WKScriptMessageHandler` (never crossing TSX).
     pub fn handle_incoming_bridge_frame_b64(
@@ -1677,9 +1602,7 @@ impl WebSurfaceController {
             BridgeIncoming::UpdateShortcuts {
                 preferences_json, ..
             } => {
-                if let Err(err) = self.shortcuts.save_preferences(&preferences_json) {
-                    tracing::warn!(error = %err, "rejected shortcut update from Web surface");
-                }
+                self.save_web_shortcuts(&preferences_json);
                 Ok(None)
             }
             BridgeIncoming::WebSurfaceReady {
@@ -1734,8 +1657,8 @@ impl WebSurfaceController {
                 // when presented; while hidden they queue so hidden presentation/work stays paused.
                 let prefs_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncPreferences {
                     request_id: None,
-                    theme: BridgeThemePreference::parse(&snap.theme),
-                    density: BridgeDensityPreference::parse(&snap.density),
+                    theme: BridgeThemePreference::parse(snap.theme.js_name()),
+                    density: BridgeDensityPreference::parse(snap.density.js_name()),
                     reduced_motion: snap.reduced_motion,
                 });
                 let prefs_b64 = BASE64_STD.encode(prefs_bytes);
@@ -1744,17 +1667,18 @@ impl WebSurfaceController {
                 let globals: Vec<String> = sc_snap
                     .registered_bindings
                     .iter()
-                    .filter(|b| b.when == "always")
+                    .filter(|b| b.when == crate::shortcuts::ShortcutWhen::Always)
                     .map(|b| b.keystroke.clone())
                     .collect();
                 let sc_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncShortcuts {
                     request_id: None,
-                    preferences_json: sc_snap.preferences_json,
+                    preferences_json: crate::shortcuts::serialize_preferences(&sc_snap.preferences)
+                        .unwrap_or_default(),
                     global_keystrokes: globals,
                 });
                 let sc_b64 = BASE64_STD.encode(sc_bytes);
 
-                let jwt_b64 = if self.account.snapshot().phase == "signedIn" {
+                let jwt_b64 = if self.account.snapshot().phase == AccountStatus::SignedIn {
                     self.account.account_jwt_push_frame_b64(false).await.ok()
                 } else {
                     None
@@ -1984,7 +1908,7 @@ impl WebSurfaceController {
             .saturating_add(1);
         guard.settle_dialog();
         guard.settle_right_panel();
-        guard.snapshot.host = guard.host.phase();
+        guard.snapshot.host = guard.host.phase().into();
         guard.snapshot.page_zoom_percent = guard.page_zoom.percent();
         guard.snapshot.revision = rev;
         let snap = guard.snapshot.clone();

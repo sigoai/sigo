@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { LayoutCommand } from "sigo-native";
 
 test("Cancel and Save stay in the title row at every width", async () => {
   const intents: unknown[] = [];
@@ -7,8 +8,8 @@ test("Cancel and Save stay in the title row at every width", async () => {
     height: 560,
     modules: {
       "sigo-native": {
-        "SigoLayout.dispatch": (intent: string) => {
-          intents.push(JSON.parse(intent));
+        "SigoLayout.dispatch": (intent: LayoutCommand) => {
+          intents.push(intent);
           return {};
         },
       },

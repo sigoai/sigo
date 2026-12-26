@@ -1,5 +1,9 @@
 use crate::binding_id::{JsId, OptionalJsId};
-use nsh_core::prelude::JsObject;
+use crate::bindings::labels::ResolvedScheme;
+use crate::bindings::labels::{
+    AgentLabel, CloseTarget, ControlLabel, PeekBoard, PeekControl, PeekFit,
+};
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
     CoreId, EnvironmentId, OperationId, PaneId, SpaceId, SplitId, TabId, TerminalId,
@@ -12,7 +16,7 @@ pub struct CloseQuestionVm {
     /// Names the question in the answer.
     pub seq: u32,
     /// `"pane"`, `"tab"` or `"space"`.
-    pub kind: String,
+    pub kind: CloseTarget,
     /// Name of the Space, when one closes.
     pub name: String,
     /// Titles of the agents that work.
@@ -95,9 +99,9 @@ pub struct PaneChromeVm {
     pub terminal_id: OptionalJsId<TerminalId>,
     pub title: String,
     /// Canonical agent state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`).
-    pub agent_state: String,
+    pub agent_state: AgentLabel,
     /// Canonical control state (`Observing`, `Controlled`, `Mounting`, `Taking`, `Unmounted`).
-    pub control_state: String,
+    pub control_state: ControlLabel,
     pub cols: u16,
     pub rows: u16,
     pub visible: bool,
@@ -115,7 +119,7 @@ pub struct PaneChromeVm {
 pub struct PeekHelperVm {
     pub terminal_id: JsId<TerminalId>,
     pub title: String,
-    pub agent_state: String,
+    pub agent_state: AgentLabel,
 }
 
 /// Acyclic Terminal Peek overlay view model matching `TerminalPeek.dc.html`.
@@ -132,10 +136,10 @@ pub struct PeekSnapshotVm {
     pub title: String,
     pub parent_terminal_id: OptionalJsId<TerminalId>,
     pub parent_title: String,
-    pub agent_state: String,
-    pub control_mode: String,
-    pub fit_mode: String,
-    pub board_state: String,
+    pub agent_state: AgentLabel,
+    pub control_mode: PeekControl,
+    pub fit_mode: PeekFit,
+    pub board_state: PeekBoard,
     pub loading: bool,
     pub exited: bool,
     pub exit_code: i32,
@@ -159,12 +163,20 @@ pub struct WorktreeEntryVm {
     pub is_main: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum WorktreeMode {
+    #[default]
+    Open,
+    New,
+}
+
 /// Acyclic Worktree picker view model (`DP-078`, `DU-012`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreePickerVm {
     pub open: bool,
-    pub mode: String,
+    pub mode: WorktreeMode,
     pub query: String,
     pub error: String,
     pub source_common_dir: String,
@@ -179,7 +191,7 @@ pub struct UndoToastVm {
     pub visible: bool,
     /// Identity of the shown notice; changes whenever it is shown again or its text changes.
     pub seq: u64,
-    pub variant: String,
+    pub variant: UndoVariant,
     pub text: String,
     pub detail: String,
     pub can_undo: bool,
@@ -203,7 +215,7 @@ pub struct StagePaneRectVm {
 #[serde(rename_all = "camelCase")]
 pub struct StageDividerRectVm {
     pub split_id: JsId<SplitId>,
-    pub axis: String,
+    pub axis: DividerAxis,
     pub divider_index: u32,
     pub x: f64,
     pub y: f64,
@@ -236,7 +248,7 @@ pub struct LayoutShellSnapshot {
     /// Always `"Sigo"`; pane rename never mutates the native window title (`DP-059`).
     pub window_title: String,
     /// `"dark"` or `"light"`.
-    pub theme: String,
+    pub theme: ResolvedScheme,
     pub full_screen: bool,
     pub sidebar_toggle_x: u16,
     pub search_icon_x: u16,
@@ -256,8 +268,6 @@ pub struct LayoutShellSnapshot {
     pub spaces: Vec<SpaceSummaryVm>,
     pub tabs: Vec<TabSummaryVm>,
     pub panes: Vec<PaneChromeVm>,
-    /// Compact JSON representation of the active Tab's recursive split tree (including live divider weights).
-    pub active_tree_json: String,
     /// Flat Rust-solved pane rectangles for the active Tab (`SIGO-1117`).
     #[serde(default)]
     pub stage_panes: Vec<StagePaneRectVm>,
@@ -280,4 +290,50 @@ pub struct LayoutShellSnapshot {
     pub edit_write_count: u64,
     pub live_resize_present_count: u64,
     pub last_copied_terminal_id: OptionalJsId<TerminalId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum DividerAxis {
+    Row,
+    Column,
+}
+
+impl From<sigo_layout_machine::SplitAxis> for DividerAxis {
+    fn from(axis: sigo_layout_machine::SplitAxis) -> Self {
+        match axis {
+            sigo_layout_machine::SplitAxis::Row => Self::Row,
+            sigo_layout_machine::SplitAxis::Column => Self::Column,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum UndoVariant {
+    #[default]
+    #[prop(rename = "")]
+    #[serde(rename = "")]
+    None,
+    Offer,
+    Several,
+    Space,
+    Fallback,
+    Partial,
+    Failed,
+    Stuck,
+}
+
+impl From<&str> for UndoVariant {
+    fn from(value: &str) -> Self {
+        match value {
+            "offer" => Self::Offer,
+            "several" => Self::Several,
+            "space" => Self::Space,
+            "fallback" => Self::Fallback,
+            "partial" => Self::Partial,
+            "stuck" => Self::Stuck,
+            _ => Self::Failed,
+        }
+    }
 }

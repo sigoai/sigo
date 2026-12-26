@@ -29,25 +29,13 @@ struct WorktreeTarget {
     source: WorktreeSourceInfo,
 }
 
-#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
-enum PickerMode {
-    #[default]
-    Open,
-    New,
-}
+use crate::bindings::layout::snapshot::WorktreeMode as PickerMode;
 
 impl PickerMode {
     fn parse(mode: Option<&str>) -> Self {
         match mode {
             Some("new") => Self::New,
             _ => Self::Open,
-        }
-    }
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::New => "new",
         }
     }
 }
@@ -103,7 +91,7 @@ impl WorktreePickerState {
         let source = self.target.as_ref().map(|target| &target.source);
         WorktreePickerVm {
             open: self.open,
-            mode: self.mode.as_str().to_owned(),
+            mode: self.mode,
             query: self.query.clone(),
             error: self.error.clone(),
             source_common_dir: source.map(|s| s.common_dir.clone()).unwrap_or_default(),

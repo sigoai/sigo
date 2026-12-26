@@ -7,6 +7,8 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::bindings::account::snapshot::AccountStatus;
+pub(crate) use crate::bindings::computers::snapshot::ComputerStatus;
 pub use crate::bindings::computers::snapshot::{
     ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersSnapshot,
 };
@@ -43,13 +45,14 @@ use crate::account::AccountController;
 use crate::agent_mode::agent_mode_allowed;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
-use crate::window::WindowDemandWatcher;
+use sigo_environment_client::WindowDemandWatcher;
 use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
 
 mod place;
 mod sign_out_trust;
 
-use place::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
+use place::TakePlaceOutcome;
+use sigo_shell_client::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
 pub use place::{ComputerConflictSnapshot, TakePlaceResult};
 use sign_out_trust::SignOutTrust;
 
@@ -246,23 +249,9 @@ struct PendingRemoval {
     generation: String,
 }
 
-/// How this app and a Computer are connected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ComputerStatus {
-    Online,
-    Offline,
-    Connecting,
-    PendingApproval,
-    Refused,
-    /// The Computer is too old for this app.
-    UpdateComputer,
-    /// This app is too old for the Computer.
-    UpdateApp,
-}
-
 impl ComputerStatus {
     /// The name in view models.
-    const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Online => "online",
             Self::Offline => "offline",
@@ -371,7 +360,7 @@ impl ComputerSessionEntry {
             name: self.name.clone(),
             is_self: self.is_self,
             development: self.development,
-            status: self.status.label().to_owned(),
+            status: self.status,
             service_online: self.service_online,
             last_seen_at_ms: self.last_seen_at_ms,
             latency_ms: self.latency_ms,
@@ -453,7 +442,7 @@ impl ComputersState {
                     terminal_id: item.terminal_id.clone().into(),
                     title: item.title.clone(),
                     agent: item.agent.clone(),
-                    state: item.state.clone(),
+                    state: item.state.as_str().into(),
                     group: item.group.clone(),
                     space_name,
                 });
@@ -485,7 +474,7 @@ impl ComputersState {
             computers: entries,
             settings_only,
             inbox,
-            conflict: self.place.to_snapshot(),
+            conflict: self.place.to_snapshot().map(Into::into),
             revision,
         }
     }
@@ -639,7 +628,7 @@ impl ComputersManager {
         account: AccountController,
         workbench: WorkbenchManager,
     ) -> Self {
-        let initial_signed_in = account.snapshot().phase == "signedIn";
+        let initial_signed_in = account.snapshot().phase == AccountStatus::SignedIn;
         let device_name = resolve_device_label_name();
         let credentials = Arc::new(AccountRelayCredentials::new(account.clone(), device_name));
 
@@ -758,7 +747,7 @@ impl ComputersManager {
         for (environment_id, client) in kept {
             self.spawn_remote_watcher(environment_id, client);
         }
-        if self.inner.account.snapshot().phase == "signedIn" {
+        if self.inner.account.snapshot().phase == AccountStatus::SignedIn {
             let _ = self.refresh_computers().await;
         }
     }
@@ -792,7 +781,7 @@ impl ComputersManager {
             let initial = account_rx.borrow().clone();
             let mut last_phase = initial.phase;
             let mut last_service_origin = initial.service_origin;
-            if last_phase == "signedIn" {
+            if last_phase == AccountStatus::SignedIn {
                 let _ = manager.on_signed_in().await;
             }
             loop {
@@ -806,7 +795,7 @@ impl ComputersManager {
                         // Only a refresh marks the local Host as this computer and names it, also
                         // while signed out. Signed in, it opens Relay channels: not without a window.
                         if connected
-                            && (last_phase != "signedIn"
+                            && (last_phase != AccountStatus::SignedIn
                                 || manager.inner.workbench.window_demand().is_open())
                         {
                             let _ = manager.refresh_computers().await;
@@ -818,7 +807,7 @@ impl ComputersManager {
                             break;
                         }
                         // Reopening the window refreshes too.
-                        if last_phase == "signedIn"
+                        if last_phase == AccountStatus::SignedIn
                             && manager.inner.workbench.window_demand().is_open()
                         {
                             let _ = manager.refresh_computers().await;
@@ -839,8 +828,8 @@ impl ComputersManager {
                 if next.phase == last_phase {
                     continue;
                 }
-                last_phase = next.phase.clone();
-                if next.phase == "signedIn" {
+                last_phase = next.phase;
+                if next.phase == AccountStatus::SignedIn {
                     manager
                         .inner
                         .state
@@ -860,7 +849,7 @@ impl ComputersManager {
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         state.signed_in = true;
                     }
-                } else if next.phase == "signedOut" {
+                } else if next.phase == AccountStatus::SignedOut {
                     manager.on_signed_out().await;
                 }
             }
@@ -1017,14 +1006,14 @@ impl ComputersManager {
             }
         };
         match answer {
-            LinkAnswer::Linked => TakePlaceResult::new("done"),
+            LinkAnswer::Linked => TakePlaceResult::new(TakePlaceOutcome::Done),
             LinkAnswer::Occupied(other) => TakePlaceResult::changed(other),
-            LinkAnswer::Full => TakePlaceResult::new("full"),
+            LinkAnswer::Full => TakePlaceResult::new(TakePlaceOutcome::Full),
             // The Service may have made the link although its answer was lost.
             LinkAnswer::Failed if refreshed && self.snapshot().conflict.is_none() => {
-                TakePlaceResult::new("done")
+                TakePlaceResult::new(TakePlaceOutcome::Done)
             }
-            LinkAnswer::Failed => TakePlaceResult::new("failed"),
+            LinkAnswer::Failed => TakePlaceResult::new(TakePlaceOutcome::Failed),
         }
     }
 
@@ -1131,7 +1120,7 @@ impl ComputersManager {
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
     pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ShellError> {
-        let signed_in = self.inner.account.snapshot().phase == "signedIn";
+        let signed_in = self.inner.account.snapshot().phase == AccountStatus::SignedIn;
         let local_env = self.inner.workbench.local_environment();
         let local_catalog = if let Some(ref env) = local_env {
             env.get_catalog().await.ok()

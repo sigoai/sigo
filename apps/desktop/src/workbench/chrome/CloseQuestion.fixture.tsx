@@ -18,7 +18,8 @@ const layout = () =>
 
 function CloseQuestionFixture() {
   askBeforeClosing(layout, async (intent) => {
-    const { seq: answered } = JSON.parse(intent) as { seq: number };
+    if (intent.type !== "answerCloseQuestion") return;
+    const { seq: answered } = intent;
     answers.set([...answers(), answered]);
   });
   return (

@@ -1,5 +1,10 @@
 import { expect, open, test } from "nsh/test";
-import type { InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
+import type {
+  InboxEntrySliceVm,
+  PeekSnapshotVm,
+  ShellCommand,
+  SidebarInboxSliceVm,
+} from "sigo-native";
 
 import {
   buildCreateTerminalIntent,
@@ -58,7 +63,7 @@ test("new-terminal model names what is missing and builds the intents", () => {
 });
 
 test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox browsing, and outside click", () => {
-  const basePeek = {
+  const basePeek: PeekSnapshotVm = {
     open: true,
     paneId: "__sigo_peek__",
     terminalId: "t2k",
@@ -67,7 +72,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     parentTitle: "Review MR 769",
     agentState: "In progress",
     controlMode: "Observing",
-    fitMode: "auto",
+    fitMode: "fitted",
     boardState: "observing",
     loading: false,
     exited: false,
@@ -93,7 +98,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   ]);
 
   // Controlled: hides strip, hides Esc & Up/Down, switches to Click outside to close.
-  const controlledPeek = { ...basePeek, controlMode: "Controlled" };
+  const controlledPeek = { ...basePeek, controlMode: "Controlled" as const };
   expect(resolvePeekStrip(controlledPeek).visible).toBe(false);
   expect(resolvePeekFooterHints(controlledPeek)).toEqual([
     { key: "Cmd+Enter", label: "Open as pane" },
@@ -212,14 +217,14 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
 });
 
 test("Terminal Peek shows the pane search bar, and Escape closes the search before the Peek", async () => {
-  const dispatched: string[] = [];
+  const dispatched: ShellCommand[] = [];
   const app = await open("./WorkbenchOverlays.fixture.tsx", {
     platform: "macos",
     width: 1440,
     height: 900,
     modules: {
       "sigo-native": {
-        "SigoShell.dispatch": (intent: string) => {
+        "SigoShell.dispatch": (intent: ShellCommand) => {
           dispatched.push(intent);
           return null;
         },
@@ -236,7 +241,7 @@ test("Terminal Peek shows the pane search bar, and Escape closes the search befo
   await app.keyboard.press("ArrowDown");
   expect(app.shows("text:intent:browseInbox")).toBe(false);
   await app.keyboard.press("Escape");
-  const closeSearch = '{"type":"setPaneSearchOpen","open":false,"paneId":"p1"}';
+  const closeSearch = { type: "setPaneSearchOpen", open: false, paneId: "p1" };
   expect(dispatched).toEqual([closeSearch]);
   expect(app.shows("id:terminal-peek-dialog")).toBe(true);
 

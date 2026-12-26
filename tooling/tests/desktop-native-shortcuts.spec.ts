@@ -42,7 +42,13 @@ const menuItemSchema = z.object({
 });
 
 const shortcutsSnapshotSchema = z.object({
-  preferencesJson: z.string(),
+  preferences: z.object({
+    version: z.literal(3),
+    host: z.literal("desktop"),
+    platform: z.string(),
+    autoCopy: z.boolean(),
+    bindings: z.array(z.unknown()),
+  }),
   paletteOpen: z.boolean(),
   settingsOpen: z.boolean(),
   settingsSection: z.string(),
@@ -631,7 +637,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
           return {
             sidebar: s.menuItems.find((m) => m.id === "toggle-sidebar")?.shortcutLabel,
             palette: s.menuItems.find((m) => m.id === "command-palette")?.shortcutLabel,
-            prefs: JSON.parse(s.preferencesJson),
+            prefs: s.preferences,
           };
         },
         { timeout: 10_000 },

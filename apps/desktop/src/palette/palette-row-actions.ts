@@ -21,7 +21,6 @@ import {
   itemRefForPaletteRow,
   LOCAL_CORE_ID,
   LOCAL_ENVIRONMENT_ID,
-  serializeFavorites,
   togglePaletteFavorite,
   type Favorites,
 } from "./palette-model.ts";
@@ -183,7 +182,7 @@ function renameTerminal(params: PaletteItemActionParams): void {
   const couldNot = toastFailure("Could not go to this terminal. Open it, then rename it.");
   closePalette(params);
   if (!paneId) return;
-  void SigoLayout.dispatch(JSON.stringify(focusTerminalIntent(row))).then((snapshot) => {
+  void SigoLayout.dispatch(focusTerminalIntent(row)).then((snapshot) => {
     if (snapshot.focusedPaneId === paneId) requestTargetedCommand("rename-pane", paneId);
     else couldNot();
   }, couldNot);
@@ -196,8 +195,7 @@ function closeTerminalPane(params: PaletteItemActionParams): void {
   if (paneId === layout?.focusedPaneId) closePalette(params);
   else onDismiss();
   if (!paneId) return;
-  void SigoLayout.dispatch(
-    JSON.stringify({ type: "closePane", paneId, disposition: "keep" }),
+  void SigoLayout.dispatch({ type: "closePane", paneId, disposition: "keep" },
   ).catch(toastFailure("Could not close the pane. Try again."));
 }
 
@@ -218,7 +216,7 @@ const ITEM_ACTIONS: Readonly<Record<PaletteActionId, (params: PaletteItemActionP
     const ref = itemRefForPaletteRow(row, layout?.coreId || LOCAL_CORE_ID);
     if (ref) {
       const next = togglePaletteFavorite(favorites, ref);
-      void SigoShortcuts.savePaletteFavorites(serializeFavorites(next));
+      void SigoShortcuts.savePaletteFavorites({ ...next, items: [...next.items] });
     }
     onCloseActions();
   },

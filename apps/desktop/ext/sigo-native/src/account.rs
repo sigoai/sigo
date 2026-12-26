@@ -1,7 +1,7 @@
 //! Desktop Account controller and NSH `SigoAccount` module for `sigo-native` (SIGO-1050).
 
 use crate::binding_id::OptionalJsId;
-pub use crate::bindings::account::snapshot::AccountSnapshot;
+pub use crate::bindings::account::snapshot::{AccountSnapshot, AccountStatus};
 use sigo_types::id::{AccountId, EnvironmentId, PersonalAccessTokenId, SignInRequestId};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use sigo_account_client::{
     AccountClient, AccountClientPorts, AccountError, AccountPhase, AccountProfile,
     AccountViewModel, ConfirmationDecision, CredentialSource, DeviceTrustPort, ExternalBrowserPort,
@@ -18,10 +17,10 @@ use sigo_account_client::{
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
 };
 use sigo_daemon_client::{LocalAccountLink, LocalHost};
+use sigo_service_client::AccountProvider;
+use sigo_service_client::EnvironmentLinkRequest;
 use sigo_service_client::ReportedEnvironmentOrigin;
-use sigo_service_client::{AccountProvider, DeleteUserOutcome};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
-use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_types::secret::SecretString;
 use sigo_types::time::SystemClock;
 use tokio::sync::watch;
@@ -38,7 +37,7 @@ use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
 impl Default for AccountSnapshot {
     fn default() -> Self {
         Self {
-            phase: "signedOut".into(),
+            phase: AccountStatus::SignedOut,
             service_origin: DEFAULT_SERVICE_ORIGIN.into(),
             server_host: "api.sigo.sh".into(),
             official: true,
@@ -58,7 +57,7 @@ impl Default for AccountSnapshot {
             unreached_computers: Vec::new(),
             has_pending_confirmation: false,
             confirm_id: 0,
-            confirm_action_kind: String::new(),
+            confirm_action_kind: Default::default(),
             confirm_title: String::new(),
             confirm_message: String::new(),
             confirm_target: String::new(),
@@ -746,7 +745,7 @@ impl AccountController {
     pub async fn execute_sensitive_action(
         &self,
         request: SensitiveActionRequest,
-    ) -> Result<Value, ShellError> {
+    ) -> Result<SensitiveActionResult, ShellError> {
         let action = match request {
             SensitiveActionRequest::CreatePersonalAccessToken {
                 name,
@@ -796,57 +795,7 @@ impl AccountController {
             .map_err(map_account_error)?;
         let _ = self.publish_now(&self.client.view_model());
 
-        Ok(match result {
-            SensitiveActionResult::CreatedPersonalAccessToken(pat) => json!({
-                "kind": "createdPersonalAccessToken",
-                "id": pat.id,
-                "name": pat.name,
-                "displayPrefix": pat.display_prefix,
-                "expiresAt": pat.expires_at,
-                "createdAt": pat.created_at,
-                "token": pat.token.expose_secret(),
-            }),
-            SensitiveActionResult::EnvironmentLinked {
-                environment_id,
-                outcome,
-            } => json!({
-                "kind": "environmentLinked",
-                "environmentId": environment_id,
-                "outcome": match outcome {
-                    EnvironmentLinkOutcome::Linked { .. } => "linked",
-                    EnvironmentLinkOutcome::QuotaReached { .. } => "quota_reached",
-                    EnvironmentLinkOutcome::EnvironmentTaken { .. } => "environment_taken",
-                    EnvironmentLinkOutcome::ComputerActive { .. } => "computer_active",
-                    EnvironmentLinkOutcome::UnlinkPending => "unlink_pending",
-                    EnvironmentLinkOutcome::LinkPending => "link_pending",
-                },
-            }),
-            SensitiveActionResult::DeviceCodeDecided {
-                user_code,
-                approved,
-            } => json!({
-                "kind": "deviceCodeDecided",
-                "userCode": user_code,
-                "approved": approved,
-            }),
-            SensitiveActionResult::AddDeviceLoginIssued(issued) => json!({
-                "kind": "addDeviceLoginIssued",
-                "token": issued.token.expose_secret(),
-                "expiresAt": issued.expires_at,
-            }),
-            SensitiveActionResult::AddDeviceLoginCancelled => json!({
-                "kind": "addDeviceLoginCancelled",
-            }),
-            SensitiveActionResult::AccountDeletion(outcome) => json!({
-                "kind": "accountDeletion",
-                "outcome": match outcome {
-                    DeleteUserOutcome::Deleted => "deleted",
-                    DeleteUserOutcome::OwnedWorkspacesRequireAction(_) => "owned_workspaces_require_action",
-                    DeleteUserOutcome::StaleSession => "stale_session",
-                    DeleteUserOutcome::AppleRevokeFailed => "apple_revoke_failed",
-                },
-            }),
-        })
+        Ok(result)
     }
 
     /// Lists personal access token metadata for the signed-in account (never returns secrets).
@@ -878,7 +827,8 @@ impl AccountController {
     /// Whether this app holds an interactive session, which alone can end the other ones.
     pub(crate) fn can_sign_out_other_sessions(&self) -> bool {
         let snapshot = self.snapshot();
-        snapshot.phase == "signedIn" && snapshot.credential_source == "interactiveSession"
+        snapshot.phase == AccountStatus::SignedIn
+            && snapshot.credential_source == "interactiveSession"
     }
 
     /// Signs the account out everywhere except in this app.
@@ -955,10 +905,10 @@ fn build_snapshot(
     revision: u64,
 ) -> AccountSnapshot {
     let phase = match view.phase {
-        AccountPhase::SignedOut => "signedOut",
-        AccountPhase::SigningIn => "signingIn",
-        AccountPhase::SignedIn => "signedIn",
-        AccountPhase::Failed => "failed",
+        AccountPhase::SignedOut => AccountStatus::SignedOut,
+        AccountPhase::SigningIn => AccountStatus::SigningIn,
+        AccountPhase::SignedIn => AccountStatus::SignedIn,
+        AccountPhase::Failed => AccountStatus::Failed,
     };
     let provider = match view.provider {
         Some(AccountProvider::Github) => "github",
@@ -983,7 +933,7 @@ fn build_snapshot(
     };
 
     AccountSnapshot {
-        phase: phase.into(),
+        phase,
         service_origin: view.service_origin.clone(),
         server_host: view.server_host.clone(),
         official: view.official,
@@ -1019,7 +969,9 @@ fn build_snapshot(
         unreached_computers: view.unreached_computers.clone(),
         has_pending_confirmation: pending.is_some(),
         confirm_id: pending.map_or(0, |p| p.id),
-        confirm_action_kind: pending.map(|p| p.action_kind.clone()).unwrap_or_default(),
+        confirm_action_kind: pending
+            .map(|p| p.action_kind.as_str().into())
+            .unwrap_or_default(),
         confirm_title: pending.map(|p| p.title.clone()).unwrap_or_default(),
         confirm_message: pending.map(|p| p.message.clone()).unwrap_or_default(),
         confirm_target: pending.map(|p| p.target.clone()).unwrap_or_default(),

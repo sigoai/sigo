@@ -1,11 +1,19 @@
 pub(crate) mod snapshot;
 
+use super::labels::{DisplayDensity, PreferredScheme};
 use super::signals::root_signal;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::root;
-use crate::{ShellError, WebSurfaceSnapshot, page_zoom};
-use nsh_core::prelude::{ModuleCx, Signal, module};
+use crate::{ShellError, WebSurfaceSnapshot};
+use nsh_core::prelude::{ModuleCx, PropEnum, Signal, module};
 use sigo_types::id::{PaneId, TabId};
+
+#[derive(PropEnum)]
+pub enum PageZoom {
+    In,
+    Out,
+    Reset,
+}
 
 /// Native Web surface controller exposed to TSX via `import { SigoWebSurface } from "sigo-native"`.
 ///
@@ -40,10 +48,13 @@ impl SigoWebSurface {
     }
 
     /// Zooms the visible Web content; `action` is `"in"`, `"out"` or `"reset"`.
-    pub fn zoom_page(action: String) -> Result<(), ShellError> {
-        let zoom = page_zoom::PageZoom::from_action(&action)
-            .ok_or_else(|| ShellError::InvalidIntent(format!("unknown page zoom: {action}")))?;
-        root()?.web_surface.zoom_page(zoom);
+    pub fn zoom_page(action: PageZoom) -> Result<(), ShellError> {
+        use sigo_web_surface_client::PageZoom as Zoom;
+        root()?.web_surface.zoom_page(match action {
+            PageZoom::In => Zoom::In,
+            PageZoom::Out => Zoom::Out,
+            PageZoom::Reset => Zoom::Reset,
+        });
         Ok(())
     }
 
@@ -124,21 +135,19 @@ impl SigoWebSurface {
 
     /// Updates theme and/or density across native shell and Web surface (`DP-118`).
     pub async fn set_appearance(
-        theme: String,
-        density: String,
+        theme: PreferredScheme,
+        density: DisplayDensity,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let parsed_theme = (!theme.trim().is_empty())
-            .then(|| sigo_account_client::BridgeThemePreference::parse(&theme));
-        let parsed_density = (!density.trim().is_empty())
-            .then(|| sigo_account_client::BridgeDensityPreference::parse(&density));
+        let parsed_theme = sigo_account_client::BridgeThemePreference::parse(theme.js_name());
+        let parsed_density = sigo_account_client::BridgeDensityPreference::parse(density.js_name());
         active
             .runtime
-            .run_tracked(
-                active
-                    .web_surface
-                    .set_appearance(parsed_theme, parsed_density, None),
-            )
+            .run_tracked(active.web_surface.set_appearance(
+                Some(parsed_theme),
+                Some(parsed_density),
+                None,
+            ))
             .await
     }
 }

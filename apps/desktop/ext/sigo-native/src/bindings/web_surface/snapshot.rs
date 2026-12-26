@@ -1,4 +1,5 @@
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{AccountId, TabId};
@@ -33,6 +34,25 @@ pub enum WebHostPhase {
     Failed {
         reason: WebHostFailure,
     },
+}
+
+impl From<sigo_web_surface_client::WebHostPhase> for WebHostPhase {
+    fn from(phase: sigo_web_surface_client::WebHostPhase) -> Self {
+        use sigo_web_surface_client::{WebHostFailure as Failure, WebHostPhase as Phase};
+        match phase {
+            Phase::Dormant => Self::Dormant,
+            Phase::Loading { slow } => Self::Loading { slow },
+            Phase::Ready => Self::Ready,
+            Phase::Failed { reason } => Self::Failed {
+                reason: match reason {
+                    Failure::OriginMissing => WebHostFailure::OriginMissing,
+                    Failure::BundleMissing => WebHostFailure::BundleMissing,
+                    Failure::Unreachable => WebHostFailure::Unreachable,
+                    Failure::Crashed => WebHostFailure::Crashed,
+                },
+            },
+        }
+    }
 }
 
 /// Acyclic Web tab summary exposed to NSH TSX signals.
@@ -88,9 +108,9 @@ pub struct WebSurfaceSnapshot {
     /// what was open before: the page at `behind_route`, or the terminals when that is empty.
     pub dialog: bool,
     pub behind_route: String,
-    pub theme: String,
-    pub resolved_theme: String,
-    pub density: String,
+    pub theme: PreferredScheme,
+    pub resolved_theme: ResolvedScheme,
+    pub density: DisplayDensity,
     /// Zoom of all Web content, from 50 to 200.
     pub page_zoom_percent: u32,
     pub reduced_motion: bool,

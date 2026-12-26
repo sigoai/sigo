@@ -164,7 +164,7 @@ test("a saved key of a removed Command does not reset the other keys", () => {
     ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
     bindings: [{ action: "home", scope: "workbench", kind: "unbound" }, kept],
   };
-  const parsed = parseDesktopKeyboardPreferences(JSON.stringify(stored));
+  const parsed = parseDesktopKeyboardPreferences(stored);
   expect(parsed.bindings.map(({ action }) => action)).toEqual(["new-tab"]);
 });
 
@@ -232,16 +232,14 @@ test("Open ready Explainer has its key and says why it is off without a ready Ex
 
 test("saved keys survive the removal of the Move tab Command", () => {
   const trigger = { kind: "character", key: "y", modifiers: ["Meta", "Shift"] };
-  const preferences = parseDesktopKeyboardPreferences(
-    JSON.stringify({
-      ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
-      autoCopy: true,
-      bindings: [
-        { action: "move-tab", kind: "bind", scope: "workbench", trigger },
-        { action: "new-terminal", kind: "bind", scope: "workbench", trigger },
-      ],
-    }),
-  );
+  const preferences = parseDesktopKeyboardPreferences({
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    autoCopy: true,
+    bindings: [
+      { action: "move-tab", kind: "bind", scope: "workbench", trigger },
+      { action: "new-terminal", kind: "bind", scope: "workbench", trigger },
+    ],
+  });
   expect(preferences.autoCopy).toBe(true);
   const specs = buildNshKeymapSpecs(resolveDesktopBindings(preferences));
   expect(specs.find((spec) => spec.keystroke === "shift+cmd+y")?.action).toBe("new-terminal");

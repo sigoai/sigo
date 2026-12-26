@@ -1,4 +1,9 @@
+pub(crate) mod palette;
+pub(crate) mod preferences;
 pub(crate) mod snapshot;
+
+use palette::{Favorites, PaletteMemory};
+use preferences::KeyboardPreferences;
 
 use super::signals::{root_signal, watch_signal};
 use crate::binding_id::{JsId, OptionalJsId};
@@ -44,14 +49,12 @@ impl SigoShortcuts {
         Ok(())
     }
 
-    /// Validates and persists keyboard preferences JSON (`0600`).
+    /// Validates and persists keyboard preferences (`0600`).
     pub fn save_preferences(
-        preferences_json: String,
+        preferences: KeyboardPreferences,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        shortcuts_root()?
-            .shortcuts
-            .save_preferences(&preferences_json)
+        shortcuts_root()?.shortcuts.save_preferences(preferences)
     }
 
     /// Writes the current keyboard preferences to a path from the system's save dialog.
@@ -66,43 +69,37 @@ impl SigoShortcuts {
         shortcuts_root()?.shortcuts.reset_all_preferences()
     }
 
-    /// Persists `@sigo/commands` palette memory JSON (`0600`).
+    /// Persists `@sigo/commands` palette memory (`0600`).
     pub fn save_palette_memory(
-        memory_json: String,
+        memory: PaletteMemory,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        shortcuts_root()?
-            .shortcuts
-            .save_palette_memory(&memory_json)
+        shortcuts_root()?.shortcuts.save_palette_memory(memory)
     }
 
-    /// Persists `@sigo/commands` palette favorites JSON (`0600`).
+    /// Persists `@sigo/commands` palette favorites (`0600`).
     pub fn save_palette_favorites(
-        favorites_json: String,
+        favorites: Favorites,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         shortcuts_root()?
             .shortcuts
-            .save_palette_favorites(&favorites_json)
+            .save_palette_favorites(favorites)
     }
 
     /// Synchronizes live NSH `keymap.bind(...)` registrations and native menu items from TSX.
     pub fn sync_runtime_bindings(
-        payload_json: String,
+        payload: RuntimeSyncPayload,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let payload: RuntimeSyncPayload = serde_json::from_str(&payload_json)
-            .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
         shortcuts_root()?.shortcuts.sync_runtime_bindings(payload)
     }
 
     /// Mirrors TSX Command palette UI state into `ShortcutsSnapshot`.
     pub fn sync_palette_state(
-        update_json: String,
+        update: PaletteStateUpdate,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let update: PaletteStateUpdate = serde_json::from_str(&update_json)
-            .map_err(|err| ShortcutError::InvalidPaletteData(err.to_string()))?;
         Ok(shortcuts_root()?.shortcuts.sync_palette_state(update))
     }
 
@@ -119,11 +116,9 @@ impl SigoShortcuts {
 
     /// Syncs Shortcut Diagnostic capture field state (`DP-117`).
     pub fn sync_diagnostic_state(
-        update_json: String,
+        update: DiagnosticStateUpdate,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let update: DiagnosticStateUpdate = serde_json::from_str(&update_json)
-            .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
         Ok(shortcuts_root()?.shortcuts.sync_diagnostic_state(update))
     }
 

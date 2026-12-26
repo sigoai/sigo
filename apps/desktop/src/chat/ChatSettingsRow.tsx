@@ -9,7 +9,7 @@ import { ChatLimits } from "./ChatLimits.tsx";
 const FAILED: ChatChoices = {
   choices: [],
   moreCommand: "",
-  refusal: { code: 0, text: "The choices did not load. Try again.", draft: "" },
+  refusal: { code: "unspecified", text: "The choices did not load. Try again.", draft: "" },
 };
 /** Widths of the menus on the board (`ChatComposer`); any other setting gets the last one. */
 const MENU_WIDTHS: Readonly<Record<string, string>> = {

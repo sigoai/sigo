@@ -1,3 +1,4 @@
+import type { LayoutCommand } from "sigo-native";
 import { type Accessor, computed, effect, signal, View } from "nsh";
 import { type AgentAvailabilityVm, type SidebarSpacesSliceVm, SigoLayout } from "sigo-native";
 
@@ -35,7 +36,7 @@ export interface DeskNewTerminalDialogProps {
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   /** Replaced by fixtures. */
   readonly availability?: () => Promise<AgentAvailabilityVm>;
-  readonly onDispatch?: (intent: Record<string, unknown>) => Promise<void>;
+  readonly onDispatch?: (intent: LayoutCommand) => Promise<void>;
 }
 
 /**
@@ -76,9 +77,9 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   };
   const shownAs = () => (canSplit() ? placement() : "newTab");
 
-  const dispatch = async (intent: Record<string, unknown>) => {
+  const dispatch = async (intent: LayoutCommand) => {
     if (props.onDispatch) await props.onDispatch(intent);
-    else await SigoLayout.dispatch(JSON.stringify(intent));
+    else await SigoLayout.dispatch(intent);
   };
 
   let wasOpen = false;

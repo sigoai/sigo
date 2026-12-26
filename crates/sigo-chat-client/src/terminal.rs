@@ -112,6 +112,18 @@ pub struct ChatAnswer {
     text: String,
 }
 
+impl ChatAnswer {
+    /// A typed answer from a client that has already validated the question and option IDs.
+    #[must_use]
+    pub fn new(question_id: ChatQuestionId, option_ids: Vec<ChatOptionId>, text: String) -> Self {
+        Self {
+            question_id,
+            option_ids,
+            text,
+        }
+    }
+}
+
 /// What a person types into the open panel.
 #[derive(Debug, Clone)]
 pub enum ChatPress {

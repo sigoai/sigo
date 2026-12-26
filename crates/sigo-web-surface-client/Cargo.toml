@@ -1,0 +1,14 @@
+[package]
+name = "sigo-web-surface-client"
+description = "Web surface lifecycle and page zoom."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }

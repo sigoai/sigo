@@ -1,8 +1,43 @@
 use crate::binding_id::JsId;
-use crate::live_preview::machine::LivePreviewState;
 use nsh_core::prelude::JsObject;
+use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::PreviewWindowId;
+
+/// The states of the board `DeskLivePreview`, as TSX reads them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum LivePreviewState {
+    #[default]
+    Opening,
+    Slow,
+    Waking,
+    Ready,
+    Reconnecting,
+    Offline,
+    OfflineAtOpen,
+    ServerStopped,
+    Expired,
+    Unavailable,
+}
+
+impl From<sigo_live_preview_client::LivePreviewState> for LivePreviewState {
+    fn from(value: sigo_live_preview_client::LivePreviewState) -> Self {
+        use sigo_live_preview_client::LivePreviewState as State;
+        match value {
+            State::Opening => Self::Opening,
+            State::Slow => Self::Slow,
+            State::Waking => Self::Waking,
+            State::Ready => Self::Ready,
+            State::Reconnecting => Self::Reconnecting,
+            State::Offline => Self::Offline,
+            State::OfflineAtOpen => Self::OfflineAtOpen,
+            State::ServerStopped => Self::ServerStopped,
+            State::Expired => Self::Expired,
+            State::Unavailable => Self::Unavailable,
+        }
+    }
+}
 
 /// One window, as TSX reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]

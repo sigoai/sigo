@@ -1,5 +1,5 @@
 use crate::binding_id::OptionalJsId;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 
@@ -14,7 +14,7 @@ use sigo_types::id::AccountId;
 )]
 pub struct AccountSnapshot {
     /// `"signedOut"` | `"signingIn"` | `"signedIn"` | `"failed"`.
-    pub phase: String,
+    pub phase: AccountStatus,
     pub service_origin: String,
     pub server_host: String,
     pub official: bool,
@@ -39,7 +39,7 @@ pub struct AccountSnapshot {
     pub unreached_computers: Vec<String>,
     pub has_pending_confirmation: bool,
     pub confirm_id: u64,
-    pub confirm_action_kind: String,
+    pub confirm_action_kind: ConfirmationKind,
     pub confirm_title: String,
     pub confirm_message: String,
     pub confirm_target: String,
@@ -47,4 +47,76 @@ pub struct AccountSnapshot {
     pub confirm_cancel_label: String,
     pub confirm_destructive: bool,
     pub revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum AccountStatus {
+    #[default]
+    SignedOut,
+    SigningIn,
+    SignedIn,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmationKind {
+    #[default]
+    #[prop(rename = "")]
+    #[serde(rename = "")]
+    None,
+    #[prop(rename = "create_personal_access_token")]
+    CreatePersonalAccessToken,
+    #[prop(rename = "link_environment")]
+    LinkEnvironment,
+    #[prop(rename = "approve_device_code")]
+    ApproveDeviceCode,
+    #[prop(rename = "deny_device_code")]
+    DenyDeviceCode,
+    #[prop(rename = "cancel_add_device_login")]
+    CancelAddDeviceLogin,
+    #[prop(rename = "issue_add_device_login")]
+    IssueAddDeviceLogin,
+    #[prop(rename = "delete_account")]
+    DeleteAccount,
+    #[prop(rename = "owner_sign_out_others")]
+    OwnerSignOutOthers,
+    #[prop(rename = "owner_revoke_device")]
+    OwnerRevokeDevice,
+    #[prop(rename = "owner_approve_device")]
+    OwnerApproveDevice,
+    #[prop(rename = "owner_deny_device")]
+    OwnerDenyDevice,
+    #[prop(rename = "owner_confirm_device")]
+    OwnerConfirmDevice,
+    #[prop(rename = "owner_restore_device")]
+    OwnerRestoreDevice,
+    #[prop(rename = "owner_set_policy")]
+    OwnerSetPolicy,
+    #[prop(rename = "owner_list_devices")]
+    OwnerListDevices,
+}
+
+impl From<&str> for ConfirmationKind {
+    fn from(value: &str) -> Self {
+        match value {
+            "create_personal_access_token" => Self::CreatePersonalAccessToken,
+            "link_environment" => Self::LinkEnvironment,
+            "approve_device_code" => Self::ApproveDeviceCode,
+            "deny_device_code" => Self::DenyDeviceCode,
+            "cancel_add_device_login" => Self::CancelAddDeviceLogin,
+            "issue_add_device_login" => Self::IssueAddDeviceLogin,
+            "delete_account" => Self::DeleteAccount,
+            "owner_sign_out_others" => Self::OwnerSignOutOthers,
+            "owner_revoke_device" => Self::OwnerRevokeDevice,
+            "owner_approve_device" => Self::OwnerApproveDevice,
+            "owner_deny_device" => Self::OwnerDenyDevice,
+            "owner_confirm_device" => Self::OwnerConfirmDevice,
+            "owner_restore_device" => Self::OwnerRestoreDevice,
+            "owner_set_policy" => Self::OwnerSetPolicy,
+            "owner_list_devices" => Self::OwnerListDevices,
+            _ => Self::None,
+        }
+    }
 }

@@ -23,7 +23,11 @@ import {
   type ShortcutTrigger,
 } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
-import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
+import type {
+  KeyboardPreferences as NativeKeyboardPreferences,
+  NativeMenuItemVm,
+  RegisteredKeyBindingVm,
+} from "sigo-native";
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
 import {
@@ -285,22 +289,43 @@ export function nshWhenForBinding(
   return "notEditing";
 }
 
-export function parseDesktopKeyboardPreferences(rawJson: string): KeyboardPreferences {
-  try {
-    // A saved key of a Command that is gone is left out, so the other keys still load.
-    const stored: unknown = JSON.parse(rawJson, (key, value) =>
-      key === "bindings" && Array.isArray(value)
-        ? value.filter((entry: { action?: unknown } | null) => isShortcutId(entry?.action))
-        : value,
-    );
-    const parsed = keyboardPreferencesSchema.safeParse(stored);
-    if (parsed.success && parsed.data.host === "desktop") {
-      return parsed.data;
-    }
-  } catch {
-    // Fallback to defaults when stored JSON is empty or unreadable.
-  }
-  return DEFAULT_DESKTOP_KEYBOARD_PREFERENCES;
+export function parseDesktopKeyboardPreferences(stored: unknown): KeyboardPreferences {
+  // A saved key of a Command that is gone is left out, so the other keys still load.
+  const value =
+    typeof stored === "object" &&
+    stored !== null &&
+    "bindings" in stored &&
+    Array.isArray(stored.bindings)
+      ? {
+          ...stored,
+          bindings: stored.bindings.filter((entry: { action?: unknown } | null) =>
+            isShortcutId(entry?.action),
+          ),
+        }
+      : stored;
+  const parsed = keyboardPreferencesSchema.safeParse(value);
+  return parsed.success && parsed.data.host === "desktop"
+    ? parsed.data
+    : DEFAULT_DESKTOP_KEYBOARD_PREFERENCES;
+}
+
+export function desktopPreferences(preferences: KeyboardPreferences): NativeKeyboardPreferences {
+  if (preferences.host !== "desktop") throw new Error("Choose a Desktop keyboard backup.");
+  return {
+    ...preferences,
+    optionMode: preferences.optionMode ?? null,
+    terminalExit: preferences.terminalExit ?? null,
+    bindings: preferences.bindings.map((entry) =>
+      entry.kind === "bind"
+        ? {
+            ...entry,
+            aliases: entry.aliases ?? null,
+            allowProgramInput: entry.allowProgramInput ?? null,
+            keepDefault: entry.keepDefault ?? null,
+          }
+        : entry,
+    ),
+  };
 }
 
 export function resolveDesktopBindings(

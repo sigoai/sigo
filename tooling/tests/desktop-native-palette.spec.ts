@@ -37,7 +37,13 @@ const menuItemSchema = z.object({
 });
 
 const shortcutsSnapshotSchema = z.object({
-  preferencesJson: z.string(),
+  preferences: z.object({
+    version: z.literal(3),
+    host: z.literal("desktop"),
+    platform: z.string(),
+    autoCopy: z.boolean(),
+    bindings: z.array(z.unknown()),
+  }),
   paletteOpen: z.boolean(),
   paletteInitialScope: z.string(),
   paletteQuery: z.string(),

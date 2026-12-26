@@ -1,4 +1,4 @@
-use crate::live_preview::machine::LivePreviewState;
+use crate::bindings::live_preview::snapshot::LivePreviewState;
 use std::time::Duration;
 
 use super::*;

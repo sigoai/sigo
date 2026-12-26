@@ -23,8 +23,8 @@ use sigo_environment_client::{
     default_local_state_dir, resolve_local_socket_endpoint,
 };
 use sigo_terminal_client::{
-    GridSize, HistoryBoundary, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget,
-    TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    GridSize, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TerminalAddress,
+    TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 
 #[cfg(target_os = "macos")]
@@ -39,7 +39,7 @@ use crate::state::{
 use crate::terminal_interactions::{
     DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
 };
-use crate::window::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease};
+use sigo_environment_client::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease};
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -298,8 +298,8 @@ impl WorkbenchManager {
             snap.terminal_font_family = settings.font_family;
             snap.terminal_font_size_px =
                 saturating_u16(settings.font_size_px.round().clamp(10.0, 20.0));
-            snap.terminal_option_as_alt = settings.option_as_alt;
-            snap.terminal_color_scheme = settings.color_scheme;
+            snap.terminal_option_as_alt = settings.option_as_alt.as_str().into();
+            snap.terminal_color_scheme = settings.color_scheme.as_str().into();
             snap.terminal_copy_on_select = settings.copy_on_select;
             snap.secure_keyboard_entry_manual = settings.secure_keyboard_entry_manual;
         });
@@ -1676,7 +1676,7 @@ impl WorkbenchManager {
         }
 
         let _ = self.inner.store.update_workbench(|snap| {
-            env_snap.state_label.clone_into(&mut snap.connection_state);
+            snap.connection_state = env_snap.state_label.into();
             snap.environment_id = env_snap.environment_id.clone().into();
             snap.daemon_pid = env_snap.daemon_pid;
         });
@@ -2186,12 +2186,11 @@ impl WorkbenchManager {
                     !shell.panes.iter().any(|published| {
                         published.pane_id.as_ref() == id
                             && published.terminal_id.as_ref() == &live.terminal_id
-                            && published.control_state == live.control_state.label()
-                            && published.keyboard_access == live.keyboard_access
+                            && published.control_state == live.control_state.into()
+                            && published.keyboard_access == live.keyboard_access.into()
                             && published.input_gated == live.input_gated
                             && published.at_bottom == live.at_bottom
-                            && published.history_boundary
-                                == history_boundary_label(live.history_boundary)
+                            && published.history_boundary == live.history_boundary.into()
                     })
                 })
             })
@@ -2232,7 +2231,7 @@ impl WorkbenchManager {
                         rows: vm.rows,
                         visible: vm.drawn,
                         focused: vm.focused,
-                        control_state: vm.control_state.label().to_owned(),
+                        control_state: vm.control_state.into(),
                         input_gated: vm.input_gated,
                         other_holder: vm.other_holder.unwrap_or_default(),
                         viewers: vm
@@ -2243,7 +2242,7 @@ impl WorkbenchManager {
                         viewer_presence_label: vm.viewer_presence_label.unwrap_or_default(),
                         scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
                         at_bottom: vm.at_bottom,
-                        history_boundary: history_boundary_label(vm.history_boundary).to_owned(),
+                        history_boundary: vm.history_boundary.into(),
                         search_open: vm.search.open,
                         search_query: vm.search.query,
                         search_case_sensitive: vm.search.case_sensitive,
@@ -2254,7 +2253,7 @@ impl WorkbenchManager {
                         font_family: vm.font_family,
                         font_size_px: vm.font_size_px,
                         password_input: vm.password_input,
-                        keyboard_access: vm.keyboard_access.to_owned(),
+                        keyboard_access: vm.keyboard_access.into(),
                         is_remote_machine: vm.is_remote_machine,
                         kitty_placement_count: u32::try_from(vm.kitty_placement_count)
                             .unwrap_or(u32::MAX),
@@ -2268,14 +2267,14 @@ impl WorkbenchManager {
 
         self.inner.store.update_workbench(|snap| {
             if let Some(env_snap) = env_snap {
-                env_snap.state_label.clone_into(&mut snap.connection_state);
+                snap.connection_state = env_snap.state_label.into();
                 snap.environment_id = env_snap.environment_id.into();
                 snap.daemon_pid = env_snap.daemon_pid;
             }
             snap.terminal_font_family = settings.font_family;
             snap.terminal_font_size_px = saturating_u16(settings.font_size_px.round());
-            snap.terminal_option_as_alt = settings.option_as_alt;
-            snap.terminal_color_scheme = settings.color_scheme;
+            snap.terminal_option_as_alt = settings.option_as_alt.as_str().into();
+            snap.terminal_color_scheme = settings.color_scheme.as_str().into();
             snap.terminal_copy_on_select = settings.copy_on_select;
             snap.secure_keyboard_entry_manual = settings.secure_keyboard_entry_manual;
             snap.secure_keyboard_entry = secure.os_active;
@@ -2317,10 +2316,6 @@ fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&CoreId>) -> Str
 }
 
 /// Bridge label for the top of local history; empty while the view is anywhere else.
-fn history_boundary_label(boundary: Option<HistoryBoundary>) -> &'static str {
-    boundary.map_or("", HistoryBoundary::label)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

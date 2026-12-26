@@ -1,6 +1,8 @@
 import type { ComputerSnapshot, UpdaterSnapshot } from "sigo-native";
 
-export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
+export function makeFixtureComputerSnapshot(
+  corePhase: ComputerSnapshot["corePhase"] = "connected",
+): ComputerSnapshot {
   return {
     service: { kind: "running" },
     actionError: "",

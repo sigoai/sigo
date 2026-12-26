@@ -1,3 +1,4 @@
+import type { ShellCommand } from "sigo-native";
 import {
   type Accessor,
   cleanup,
@@ -43,6 +44,10 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
   );
 }
 
+type PaneCommand<T = Extract<ShellCommand, { paneId: string }>> = T extends { paneId: string }
+  ? Omit<T, "paneId">
+  : never;
+
 function TerminalSearchControls(props: TerminalSearchBarProps) {
   const paneId = computed(() => props.pane()?.paneId ?? "");
   const caseSensitive = computed(() => props.pane()?.searchCaseSensitive ?? false);
@@ -55,8 +60,8 @@ function TerminalSearchControls(props: TerminalSearchBarProps) {
   // The field owns its text: the snapshot answers one keystroke late.
   const query = signal(untracked(() => props.pane()?.searchQuery ?? ""));
 
-  const dispatch = (intent: Record<string, unknown>) => {
-    void SigoShell.dispatch(JSON.stringify({ ...intent, paneId: paneId() })).catch(() => {
+  const dispatch = (intent: PaneCommand) => {
+    void SigoShell.dispatch({ ...intent, paneId: paneId() }).catch(() => {
       // Non-fatal in standalone fixtures.
     });
   };
@@ -190,11 +195,10 @@ export function ViewportScrollPill(props: ViewportScrollPillProps) {
             accessibilityLabel="Back to latest"
             class="rounded-(--radius-capsule) bg-surface-popover border-line-hair"
             onPress={() => {
-              void SigoShell.dispatch(
-                JSON.stringify({
+              void SigoShell.dispatch({
                   type: "scrollPaneToBottom",
                   paneId,
-                }),
+                },
               ).catch(() => {
                 // Non-fatal in standalone fixtures.
               });

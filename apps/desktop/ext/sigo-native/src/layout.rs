@@ -4,6 +4,7 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::ResolvedScheme;
 pub use crate::bindings::layout::snapshot::{
     AgentAvailabilityVm, LayoutShellSnapshot, PaneChromeVm, PeekHelperVm, PeekSnapshotVm,
     SpaceSummaryVm, StageDividerRectVm, StagePaneRectVm, TabSummaryVm, UndoToastVm,
@@ -32,9 +33,9 @@ use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
     LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, LayoutWatchHub, MovePaneTarget,
-    MovePaneZone, PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry,
-    SplitChildSize, SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode,
-    presize_grid_from_rect, solve_layout_geometry_with_overrides,
+    MovePaneZone, PeekControlMode, PeekStackFrame, SolvedLayoutGeometry, SplitChildSize,
+    SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode, presize_grid_from_rect,
+    solve_layout_geometry_with_overrides,
 };
 use sigo_terminal_client::{ControlPhase, KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
@@ -226,7 +227,7 @@ impl Default for LayoutShellSnapshot {
             version: 0,
             revision: 0,
             window_title: String::from("Sigo"),
-            theme: String::from("dark"),
+            theme: ResolvedScheme::Dark,
             full_screen: false,
             sidebar_toggle_x: 84,
             search_icon_x: 12,
@@ -245,7 +246,6 @@ impl Default for LayoutShellSnapshot {
             spaces: Vec::new(),
             tabs: Vec::new(),
             panes: Vec::new(),
-            active_tree_json: String::new(),
             stage_panes: Vec::new(),
             stage_dividers: Vec::new(),
             stage_gap: sigo_layout_client::PANE_GAP,
@@ -705,22 +705,6 @@ impl HiddenPaneSizing {
     }
 }
 
-#[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum ActiveTreeNodeJson {
-    Pane {
-        #[serde(rename = "paneId")]
-        pane_id: SplitChildId,
-        weight: f64,
-    },
-    Split {
-        id: SplitId,
-        axis: String,
-        weight: f64,
-        children: Vec<ActiveTreeNodeJson>,
-    },
-}
-
 #[cfg(target_os = "macos")]
 pub(crate) struct NativeDividerDrag {
     preview: DividerDragSession,
@@ -861,10 +845,7 @@ impl LayoutController {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = theme;
         let mut next = self.snapshot();
-        next.theme = match theme {
-            ThemeMode::Light => String::from("light"),
-            ThemeMode::Dark => String::from("dark"),
-        };
+        next.theme = theme.into();
         next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
         let _ = self.inner.snapshot_tx.send_replace(next);
     }
@@ -1513,10 +1494,7 @@ impl LayoutController {
                 return Ok(self.reconcile_and_publish().await);
             }
             let mut next = self.snapshot();
-            next.theme = match theme {
-                ThemeMode::Light => String::from("light"),
-                ThemeMode::Dark => String::from("dark"),
-            };
+            next.theme = theme.into();
             next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
             let _ = self.inner.snapshot_tx.send_replace(next.clone());
             return Ok(next);
@@ -3043,13 +3021,10 @@ impl LayoutController {
                     title: p.title.clone(),
                     parent_terminal_id: p.parent_terminal_id.clone().into(),
                     parent_title: p.parent_title.clone().unwrap_or_default(),
-                    agent_state: p.status.label().to_owned(),
-                    control_mode: p.control_mode.label().to_owned(),
-                    fit_mode: match p.fit_mode {
-                        PeekFitMode::Fitted => String::from("fitted"),
-                        PeekFitMode::ActualSize => String::from("actual"),
-                    },
-                    board_state: p.board_state().to_owned(),
+                    agent_state: p.status.into(),
+                    control_mode: p.control_mode.into(),
+                    fit_mode: p.fit_mode.into(),
+                    board_state: p.board_state().into(),
                     loading: p.loading,
                     exited: p.exited,
                     exit_code: p.exit_code.unwrap_or(0),
@@ -3064,7 +3039,7 @@ impl LayoutController {
                         .map(|h| PeekHelperVm {
                             terminal_id: h.terminal_id.clone().into(),
                             title: h.title.clone(),
-                            agent_state: h.status.label().to_owned(),
+                            agent_state: h.status.into(),
                         })
                         .collect(),
                 }
@@ -3163,23 +3138,22 @@ impl LayoutController {
                             .and_then(|id| agent_states.get(id))
                             .copied()
                             .unwrap_or(AgentState::Idle)
-                            .label()
-                            .to_owned();
+                            .into();
                         let (cols, rows, control_state, exited) = match live_vm {
                             Some(vm) => (
                                 vm.cols,
                                 vm.rows,
-                                vm.control_state.label().to_owned(),
+                                vm.control_state.into(),
                                 vm.unmounted_reason.is_some(),
                             ),
-                            None => (80, 24, String::from("Observing"), false),
+                            None => (80, 24, ControlPhase::Observing.into(), false),
                         };
                         PaneChromeVm {
                             pane_id: p.id.clone().into(),
                             terminal_id: tid.cloned().into(),
                             title,
                             agent_state,
-                            control_state: control_state.clone(),
+                            control_state,
                             cols,
                             rows,
                             visible: visible_set.contains(&p.id),
@@ -3187,7 +3161,8 @@ impl LayoutController {
                             zoomed: view.zoomed_pane_id.as_ref() == Some(&p.id),
                             solo,
                             exited,
-                            fit_locked: drag_viewer_lock && control_state == "Observing",
+                            fit_locked: drag_viewer_lock
+                                && control_state == ControlPhase::Observing.into(),
                         }
                     })
                     .collect()
@@ -3215,7 +3190,7 @@ impl LayoutController {
             .iter()
             .map(|d| StageDividerRectVm {
                 split_id: d.split_id.clone().into(),
-                axis: d.axis.as_doc_type().to_owned(),
+                axis: d.axis.into(),
                 divider_index: u32::try_from(d.divider_index).unwrap_or(u32::MAX),
                 x: d.rect.x,
                 y: d.rect.y,
@@ -3227,28 +3202,12 @@ impl LayoutController {
 
         let stage_gap = solved.gap;
 
-        let active_tree_json = active_tab
-            .and_then(|tab| {
-                let tree = if let Some(zoomed) = view.zoomed_pane_id.as_ref()
-                    && tab.root.find_pane(zoomed).is_some()
-                {
-                    ActiveTreeNodeJson::Pane {
-                        pane_id: zoomed.into(),
-                        weight: 1.0,
-                    }
-                } else {
-                    encode_active_tree(&tab.root, &live_weights(view))
-                };
-                serde_json::to_string(&tree).ok()
-            })
-            .unwrap_or_default();
-
         let peek = self.peek_snapshot(view);
         let undo_toast = match &view.undo_toast {
             Some(t) => UndoToastVm {
                 visible: true,
                 seq: t.seq,
-                variant: t.variant.clone(),
+                variant: t.variant.as_str().into(),
                 text: t.text.clone(),
                 detail: t.detail.clone().unwrap_or_default(),
                 can_undo: t.can_undo,
@@ -3273,10 +3232,7 @@ impl LayoutController {
             version: view.version,
             revision: next_rev,
             window_title: view.window_title.clone(),
-            theme: match view.theme {
-                ThemeMode::Dark => String::from("dark"),
-                ThemeMode::Light => String::from("light"),
-            },
+            theme: view.theme.into(),
             full_screen: view.chrome.full_screen,
             sidebar_toggle_x: view.chrome.sidebar_toggle_x,
             search_icon_x: view.chrome.search_icon_x,
@@ -3301,7 +3257,6 @@ impl LayoutController {
             spaces,
             tabs,
             panes,
-            active_tree_json,
             stage_panes,
             stage_dividers,
             stage_gap,
@@ -3382,56 +3337,6 @@ fn live_weights(view: &LayoutSceneView) -> Vec<(&SplitId, &[(SplitChildId, f64)]
         live.extend(resize.preview_weights());
     }
     live
-}
-
-fn encode_active_tree(
-    node: &SplitNode,
-    live_weights: &[(&SplitId, &[(SplitChildId, f64)])],
-) -> ActiveTreeNodeJson {
-    match node {
-        SplitNode::Pane(p) => ActiveTreeNodeJson::Pane {
-            pane_id: (&p.id).into(),
-            weight: p.weight,
-        },
-        SplitNode::Split {
-            id,
-            axis,
-            weight,
-            children,
-            ..
-        } => {
-            let weights_for_this = live_weights
-                .iter()
-                .find_map(|(sid, ws)| (*sid == id).then_some(*ws));
-            let encoded_children = children
-                .iter()
-                .map(|c| {
-                    let mut child_node = encode_active_tree(c, live_weights);
-                    if let Some(ws) = weights_for_this
-                        && let Some((_, override_w)) = ws.iter().find(|(cid, _)| *cid == c.id())
-                    {
-                        match &mut child_node {
-                            ActiveTreeNodeJson::Pane { weight, .. }
-                            | ActiveTreeNodeJson::Split { weight, .. } => {
-                                *weight = *override_w;
-                            }
-                        }
-                    }
-                    child_node
-                })
-                .collect();
-            ActiveTreeNodeJson::Split {
-                id: id.clone(),
-                axis: axis.as_doc_type().to_owned(),
-                weight: *weight,
-                children: encoded_children,
-            }
-        }
-        SplitNode::Unknown { id, weight, .. } => ActiveTreeNodeJson::Pane {
-            pane_id: id.clone(),
-            weight: *weight,
-        },
-    }
 }
 
 fn find_split_child_ids(node: &SplitNode, target_split_id: &SplitId) -> Option<Vec<SplitChildId>> {
@@ -3695,7 +3600,7 @@ mod tests {
         let controller = LayoutController::new(wb);
         let snap = controller.snapshot();
         assert_eq!(snap.window_title, "Sigo");
-        assert_eq!(snap.theme, "dark");
+        assert_eq!(snap.theme, ResolvedScheme::Dark);
         assert_eq!(snap.sidebar_toggle_x, 84);
         assert!(!snap.sidebar_toggle_aligned_with_search);
         assert!(!snap.peek.open);
@@ -3709,7 +3614,7 @@ mod tests {
         let before = controller.snapshot().revision;
         controller.apply_persisted_theme(ThemeMode::Light);
         let snap = controller.snapshot();
-        assert_eq!(snap.theme, "light");
+        assert_eq!(snap.theme, ResolvedScheme::Light);
         assert!(snap.revision > before);
         assert!(!snap.connected);
     }

@@ -17,7 +17,7 @@ test("a setting is chosen from the agent's own list, and a refusal is said in it
   };
   const { app, done } = await openChat([{ view: WORKING }], {
     readChoices: () => choices,
-    set: () => ({ code: 1, text: "Claude Code did not take that.", draft: "" }),
+    set: () => ({ code: "stale", text: "Claude Code did not take that.", draft: "" }),
   });
   await app.press("Model: Opus 5.6");
   await app.waitFor("For quick answers");
@@ -40,7 +40,7 @@ test("a setting is chosen from the agent's own list, and a refusal is said in it
 const FIRST = "id:chat-attachment-1";
 const PASTED = new URL("./fixtures/pasted-image.png", import.meta.url);
 const PNG: PickFile = { name: "shot.png", type: "image/png", data: new Uint8Array([1, 2, 3]) };
-const NOT_UPLOADED = { code: 1, text: "The image did not upload. Try again.", draft: "" };
+const NOT_UPLOADED = { code: "stale", text: "The image did not upload. Try again.", draft: "" };
 
 const uploaded = (path: string) => ({ path, refusal: null });
 
@@ -136,7 +136,7 @@ test("Send during an upload waits, then sends once and keeps what was typed sinc
 test("a message that did not go in comes back with its images", async () => {
   const { app } = await openChat([{}], {
     putImage: () => uploaded("/tmp/a.png"),
-    send: () => ({ code: 1, text: "MacBook Pro is offline.", draft: "" }),
+    send: () => ({ code: "stale", text: "MacBook Pro is offline.", draft: "" }),
   });
   await app.type(FIELD, "look");
   await pasteScreenshot(app);

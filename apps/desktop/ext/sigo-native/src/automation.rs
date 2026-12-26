@@ -26,6 +26,7 @@ use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_bar::TrayCommand;
 use crate::runtime::ShellRuntime;
 use crate::scratch::ScratchController;
+mod scratch_rpc;
 use crate::shortcuts::{
     DiagnosticStateUpdate, PaletteStateUpdate, RuntimeSyncPayload, ShortcutError, ShortcutKeyEvent,
     ShortcutsController,
@@ -1389,7 +1390,11 @@ async fn dispatch_method(
                     }
                 },
             };
-            match shortcuts.save_preferences(&raw) {
+            let data = match serde_json::from_str(&raw) {
+                Ok(data) => data,
+                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+            };
+            match shortcuts.save_preferences(data) {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1407,7 +1412,11 @@ async fn dispatch_method(
             let Some(raw) = raw else {
                 return RpcResponse::err(id, -32602, "missing memoryJson param", None);
             };
-            match shortcuts.save_palette_memory(&raw) {
+            let data = match serde_json::from_str(&raw) {
+                Ok(data) => data,
+                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+            };
+            match shortcuts.save_palette_memory(data) {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1421,7 +1430,11 @@ async fn dispatch_method(
             let Some(raw) = raw else {
                 return RpcResponse::err(id, -32602, "missing favoritesJson param", None);
             };
-            match shortcuts.save_palette_favorites(&raw) {
+            let data = match serde_json::from_str(&raw) {
+                Ok(data) => data,
+                Err(err) => return RpcResponse::err(id, -32602, &err.to_string(), None),
+            };
+            match shortcuts.save_palette_favorites(data) {
                 Ok(snap) => RpcResponse::ok(id, json!(snap)),
                 Err(err) => rpc_shortcut_error(id, &err),
             }
@@ -1764,7 +1777,7 @@ async fn dispatch_method(
             let scratch_snap = scratch.snapshot();
             if is_cmd_enter
                 && scratch_snap.open
-                && scratch_snap.phase == "ready"
+                && scratch_snap.phase == crate::bindings::scratch::snapshot::ScratchPhase::Ready
                 && matches!(
                     scratch_snap.focus_target.as_str(),
                     "scratch-input" | "scratch-header" | "scratch-search"
@@ -1793,121 +1806,8 @@ async fn dispatch_method(
                 Err(err) => rpc_shortcut_error(id, &err),
             }
         }
-        "scratch.snapshot" => RpcResponse::ok(id, json!(scratch.snapshot())),
-        // Deterministic automation semantics: toggle/open wait until the request settles
-        // (ready/hidden/error/core_lost/needs_space); *Now variants return immediately.
-        "scratch.toggle" => match scratch.toggle_and_wait().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.toggleNow" => match scratch.toggle() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.open" => match scratch.open_and_wait().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.openNow" => match scratch.open() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.close" => RpcResponse::ok(id, json!(scratch.close())),
-        "scratch.toggleZoom" => RpcResponse::ok(id, json!(scratch.toggle_zoom())),
-        "scratch.setZoomed" => {
-            let Some(zoomed) = params.get("zoomed").and_then(Value::as_bool) else {
-                return RpcResponse::err(id, -32602, "missing boolean param: zoomed", None);
-            };
-            RpcResponse::ok(id, json!(scratch.set_zoomed(zoomed)))
-        }
-        "scratch.retry" => match scratch.retry() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.openForSpace" => {
-            let space_id = &required_id!("spaceId", SpaceId);
-            match scratch.open_for_space(space_id) {
-                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
-        }
-        "scratch.cancelSpacePicker" => RpcResponse::ok(id, json!(scratch.cancel_space_picker())),
-        "scratch.dismissError" => RpcResponse::ok(id, json!(scratch.dismiss_error())),
-        "scratch.openAsPane" => match scratch.open_as_pane().await {
-            Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.setStageGeometry" => {
-            let Some(width) = params.get("width").and_then(Value::as_f64) else {
-                return RpcResponse::err(id, -32602, "missing number param: width", None);
-            };
-            let Some(height) = params.get("height").and_then(Value::as_f64) else {
-                return RpcResponse::err(id, -32602, "missing number param: height", None);
-            };
-            RpcResponse::ok(id, json!(scratch.set_stage_geometry(width, height)))
-        }
-        "scratch.setSheetHeight" => {
-            let Some(height) = params.get("height").and_then(Value::as_f64) else {
-                return RpcResponse::err(id, -32602, "missing number param: height", None);
-            };
-            RpcResponse::ok(id, json!(scratch.set_sheet_height(height)))
-        }
-        "scratch.setSheetSize" => {
-            let Some(width) = params.get("width").and_then(Value::as_f64) else {
-                return RpcResponse::err(id, -32602, "missing number param: width", None);
-            };
-            let Some(height) = params.get("height").and_then(Value::as_f64) else {
-                return RpcResponse::err(id, -32602, "missing number param: height", None);
-            };
-            RpcResponse::ok(id, json!(scratch.set_sheet_size(width, height)))
-        }
-        "scratch.setFocus" => {
-            let Some(target) = params.get("target").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: target", None);
-            };
-            match scratch.set_focus(target) {
-                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
-        }
-        "scratch.setSearchOpen" => {
-            let Some(open) = params.get("open").and_then(Value::as_bool) else {
-                return RpcResponse::err(id, -32602, "missing boolean param: open", None);
-            };
-            match scratch.set_search_open(open) {
-                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
-        }
-        "scratch.sendInput" => {
-            let Some(text) = params.get("text").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: text", None);
-            };
-            match scratch.send_input(text) {
-                Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
-                Err(err) => rpc_shell_error(id, &err),
-            }
-        }
-        "scratch.paste" => match scratch.paste_active() {
-            Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.setHoldPaste" => {
-            let hold = params.get("hold").and_then(Value::as_bool).unwrap_or(false);
-            scratch.set_hold_paste(hold);
-            RpcResponse::ok(
-                id,
-                json!({ "hold": hold, "pending": scratch.has_pending_held_paste() }),
-            )
-        }
-        "scratch.finishHeldPaste" => {
-            let Some(text) = params.get("text").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: text", None);
-            };
-            match scratch.finish_held_paste(text.to_owned()) {
-                Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+        method if method.starts_with("scratch.") => {
+            scratch_rpc::dispatch(id, method, &params, scratch).await
         }
         "window.settingsSnapshot" => {
             #[cfg(target_os = "macos")]
@@ -2345,8 +2245,66 @@ async fn handle_account_sensitive_action(
         }
     };
     match account.execute_sensitive_action(request).await {
-        Ok(result) => RpcResponse::ok(id, result),
+        Ok(result) => RpcResponse::ok(id, sensitive_action_json(result)),
         Err(err) => rpc_shell_error(id, &err),
+    }
+}
+
+// The automation wire contract is independent of NSH. Keep its tagged result shape.
+fn sensitive_action_json(result: sigo_account_client::SensitiveActionResult) -> Value {
+    use sigo_account_client::SensitiveActionResult;
+    use sigo_service_client::{DeleteUserOutcome, EnvironmentLinkOutcome};
+
+    match result {
+        SensitiveActionResult::CreatedPersonalAccessToken(pat) => json!({
+            "kind": "createdPersonalAccessToken",
+            "id": pat.id,
+            "name": pat.name,
+            "displayPrefix": pat.display_prefix,
+            "expiresAt": pat.expires_at,
+            "createdAt": pat.created_at,
+            "token": pat.token.expose_secret(),
+        }),
+        SensitiveActionResult::EnvironmentLinked {
+            environment_id,
+            outcome,
+        } => json!({
+            "kind": "environmentLinked",
+            "environmentId": environment_id,
+            "outcome": match outcome {
+                EnvironmentLinkOutcome::Linked { .. } => "linked",
+                EnvironmentLinkOutcome::QuotaReached { .. } => "quota_reached",
+                EnvironmentLinkOutcome::EnvironmentTaken { .. } => "environment_taken",
+                EnvironmentLinkOutcome::ComputerActive { .. } => "computer_active",
+                EnvironmentLinkOutcome::UnlinkPending => "unlink_pending",
+                EnvironmentLinkOutcome::LinkPending => "link_pending",
+            },
+        }),
+        SensitiveActionResult::DeviceCodeDecided {
+            user_code,
+            approved,
+        } => json!({
+            "kind": "deviceCodeDecided",
+            "userCode": user_code,
+            "approved": approved,
+        }),
+        SensitiveActionResult::AddDeviceLoginIssued(issued) => json!({
+            "kind": "addDeviceLoginIssued",
+            "token": issued.token.expose_secret(),
+            "expiresAt": issued.expires_at,
+        }),
+        SensitiveActionResult::AddDeviceLoginCancelled => json!({
+            "kind": "addDeviceLoginCancelled",
+        }),
+        SensitiveActionResult::AccountDeletion(outcome) => json!({
+            "kind": "accountDeletion",
+            "outcome": match outcome {
+                DeleteUserOutcome::Deleted => "deleted",
+                DeleteUserOutcome::OwnedWorkspacesRequireAction(_) => "owned_workspaces_require_action",
+                DeleteUserOutcome::StaleSession => "stale_session",
+                DeleteUserOutcome::AppleRevokeFailed => "apple_revoke_failed",
+            },
+        }),
     }
 }
 

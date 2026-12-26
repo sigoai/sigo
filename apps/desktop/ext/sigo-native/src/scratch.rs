@@ -12,7 +12,9 @@
 //! so stale async results can never reopen the sheet, move focus, or route input to an old target.
 
 use crate::binding_id::OptionalJsId;
+use crate::bindings::scratch::snapshot::ScratchPhase;
 pub use crate::bindings::scratch::snapshot::{OpenAsPaneOutcome, ScratchSnapshot};
+use nsh_core::prelude::PropEnum;
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -29,12 +31,12 @@ use sigo_environment_client::{
 use sigo_layout_client::{LayoutSceneView, SplitDirection};
 use tokio::sync::{oneshot, watch};
 
+use crate::bindings::computer::snapshot::HostService;
 use crate::daemon_supervisor::{ComputerController, ComputerSnapshot};
 use crate::files_root::{
     FilesRootTarget, FilesRootTargetKind, TerminalCwdIndex, resolve_files_root_target,
     resolve_target_from_scene, target_root_hint, workspace_space_target,
 };
-use crate::host_service::HostService;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::numeric::{f32_from_u32, narrow_f32, saturating_u16, saturating_u32};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -96,51 +98,7 @@ const SCRATCH_SHEET_FILE: &str = "scratch-sheet.json";
 const SCRATCH_SHEET_VERSION: u32 = 1;
 const MAX_STORED_HEIGHT_PX: f64 = 4000.0;
 
-impl Default for ScratchSnapshot {
-    fn default() -> Self {
-        let (cols, rows) = compute_grid(
-            DEFAULT_STAGE_WIDTH,
-            DEFAULT_STAGE_HEIGHT * DEFAULT_HEIGHT_RATIO,
-        );
-        Self {
-            open: false,
-            phase: String::from("hidden"),
-            pane_id: PaneId::from_static(SCRATCH_PANE_ID).into(),
-            terminal_id: OptionalJsId::default(),
-            root: String::new(),
-            name: String::new(),
-            heading: String::from("Scratch"),
-            zoomed: false,
-            focus_target: String::from("main-pane"),
-            paste_menu_enabled: true,
-            search_command_enabled: true,
-            search_open: false,
-            observing: false,
-            paste_generation: 0,
-            generation: 0,
-            error: String::new(),
-            recovery_action: String::new(),
-            root_source: String::new(),
-            space_id: OptionalJsId::default(),
-            foreground_busy: false,
-            can_open: false,
-            disabled_reason: String::from("core_lost"),
-            needs_space: false,
-            open_as_pane_busy: false,
-            height_ratio: DEFAULT_HEIGHT_RATIO,
-            height_px: pixels((DEFAULT_STAGE_HEIGHT * DEFAULT_HEIGHT_RATIO).round()),
-            stage_width_px: pixels(DEFAULT_STAGE_WIDTH),
-            stage_height_px: pixels(DEFAULT_STAGE_HEIGHT),
-            sheet_width_px: pixels(DEFAULT_STAGE_WIDTH),
-            sheet_height_px: pixels((DEFAULT_STAGE_HEIGHT * DEFAULT_HEIGHT_RATIO).round()),
-            cols,
-            rows,
-            pending_input_bytes: 0,
-            has_live_session: false,
-            revision: 0,
-        }
-    }
-}
+mod snapshot;
 
 /// Outcome of a focus-guarded paste attempt (`DP-091`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,14 +238,14 @@ enum Phase {
 }
 
 impl Phase {
-    fn as_str(&self) -> &'static str {
+    fn snapshot_phase(&self) -> ScratchPhase {
         match self {
-            Self::Hidden => "hidden",
-            Self::Opening { .. } => "opening",
-            Self::Ready { .. } => "ready",
-            Self::CoreLost => "core_lost",
-            Self::Error { .. } => "error",
-            Self::NeedsSpace => "needs_space",
+            Self::Hidden => ScratchPhase::Hidden,
+            Self::Opening { .. } => ScratchPhase::Opening,
+            Self::Ready { .. } => ScratchPhase::Ready,
+            Self::CoreLost => ScratchPhase::CoreLost,
+            Self::Error { .. } => ScratchPhase::Error,
+            Self::NeedsSpace => ScratchPhase::NeedsSpace,
         }
     }
 
@@ -572,7 +530,7 @@ impl ScratchCore {
     }
 
     fn snapshot(&self) -> ScratchSnapshot {
-        let phase = self.phase.as_str();
+        let phase = self.phase.snapshot_phase();
         let open = self.phase.is_shown();
         let active = self.active.as_ref();
         let pane_id = active
@@ -631,7 +589,7 @@ impl ScratchCore {
         let needs_space = matches!(self.phase, Phase::NeedsSpace);
         ScratchSnapshot {
             open,
-            phase: phase.to_owned(),
+            phase,
             pane_id: pane_id.into(),
             terminal_id: terminal_id.into(),
             root,
@@ -1753,7 +1711,7 @@ impl ScratchController {
                 root_switch,
             )
         });
-        if snap.phase == "ready" {
+        if snap.phase == ScratchPhase::Ready {
             let session = {
                 let guard = self
                     .inner
@@ -1768,7 +1726,7 @@ impl ScratchController {
             }
             return Ok(self.snapshot());
         }
-        if snap.phase == "opening" {
+        if snap.phase == ScratchPhase::Opening {
             let generation = snap.generation;
             let _ = self.web_surface.suspend_web_focus_for_native();
             self.capture_focus_from_web(generation);
@@ -1960,7 +1918,7 @@ impl ScratchController {
 
     fn is_opening_generation(&self, generation: u64) -> bool {
         let snap = self.snapshot();
-        snap.open && snap.phase == "opening" && snap.generation == generation
+        snap.open && snap.phase == ScratchPhase::Opening && snap.generation == generation
     }
 
     fn fail_open(&self, generation: u64, message: String) {
@@ -1986,7 +1944,7 @@ impl ScratchController {
         let pane = pane_id.to_owned();
         self.spawner.spawn_tracked(async move {
             let snap = this.snapshot();
-            if snap.generation != generation || snap.phase != "ready" {
+            if snap.generation != generation || snap.phase != ScratchPhase::Ready {
                 return;
             }
             let _ = this
@@ -1998,7 +1956,7 @@ impl ScratchController {
 
     fn capture_focus_from_web(&self, generation: u64) {
         let snap = self.snapshot();
-        if snap.generation == generation && (snap.open || snap.phase == "needs_space") {
+        if snap.generation == generation && (snap.open || snap.phase == ScratchPhase::NeedsSpace) {
             #[cfg(target_os = "macos")]
             let _ = crate::appkit::pane::focus_scratch_capture_if_current(generation);
         }
@@ -2208,14 +2166,14 @@ impl ScratchController {
     pub fn set_focus(&self, target: &str) -> Result<ScratchSnapshot, ShellError> {
         let (_, snap) = self.update_core(|core| core.apply_focus_target(target));
         if target == "scratch-input"
-            && snap.phase == "ready"
+            && snap.phase == ScratchPhase::Ready
             && let Some(pane_id) = snap.pane_id.as_ref()
         {
             self.focus_scratch_guarded(snap.generation, pane_id);
             self.workbench.focus_pane_if_present(pane_id);
         } else if target == "main-pane"
             && snap.open
-            && snap.phase == "ready"
+            && snap.phase == ScratchPhase::Ready
             && let Some(pane) = self.valid_or_focused_pane(None)
         {
             let focus_token = self.web_surface.begin_focus_generation();
@@ -2236,7 +2194,7 @@ impl ScratchController {
     /// Opens or closes Scratch's in-pane terminal search (`DP-091`).
     pub fn set_search_open(&self, open: bool) -> Result<ScratchSnapshot, ShellError> {
         let snap = self.snapshot();
-        if open && (!snap.search_command_enabled || snap.phase != "ready") {
+        if open && (!snap.search_command_enabled || snap.phase != ScratchPhase::Ready) {
             return Err(ShellError::InvalidIntent(String::from(
                 "Search terminal is disabled for the current focus target.",
             )));
@@ -2270,12 +2228,12 @@ impl ScratchController {
     /// at Scratch never reaches the previously focused pane or editor (`SIGO-1189`).
     pub fn send_input(&self, text: &str) -> Result<(), ShellError> {
         let snap = self.snapshot();
-        match snap.phase.as_str() {
-            "opening" => {
+        match snap.phase {
+            ScratchPhase::Opening => {
                 self.update_core(|core| core.queue_input(text));
                 Ok(())
             }
-            "ready" => {
+            ScratchPhase::Ready => {
                 let pane = snap
                     .pane_id
                     .as_ref()
@@ -2284,9 +2242,9 @@ impl ScratchController {
                 let _ = pane.send_raw_bytes(text.as_bytes());
                 Ok(())
             }
-            "hidden" | "needs_space" => Err(ShellError::InvalidIntent(String::from(
-                "Scratch terminal is not open.",
-            ))),
+            ScratchPhase::Hidden | ScratchPhase::NeedsSpace => Err(ShellError::InvalidIntent(
+                String::from("Scratch terminal is not open."),
+            )),
             _ => Err(ShellError::InvalidIntent(String::from(
                 "Scratch terminal is not ready.",
             ))),
@@ -2370,7 +2328,7 @@ impl ScratchController {
     pub fn paste_active(&self) -> Result<GuardedPasteOutcome, ShellError> {
         let snap = self.snapshot();
         let paste_gen = snap.paste_generation;
-        if snap.focus_target == "scratch-input" && snap.phase == "opening" {
+        if snap.focus_target == "scratch-input" && snap.phase == ScratchPhase::Opening {
             let payload = self.workbench.interactions().read_clipboard();
             return match payload {
                 ClipboardPayload::Text(text) => {
@@ -3004,7 +2962,10 @@ impl ScratchController {
         if let Some(target) = resolved.filter(|t| t.source != "retained") {
             let target = self.target_with_local_root_hint(target, Some(scene));
             let should_switch = snap.open
-                && matches!(snap.phase.as_str(), "ready" | "error" | "opening")
+                && matches!(
+                    snap.phase,
+                    ScratchPhase::Ready | ScratchPhase::Error | ScratchPhase::Opening
+                )
                 && snap.root_source != "workspace_space"
                 && current_target_key.as_deref() != Some(target.target_key().as_str());
             if should_switch {
@@ -3035,7 +2996,7 @@ impl ScratchController {
             core.start_open(Some(target.clone()), valid_cached, None, true)
         });
         let _ = self.web_surface.suspend_web_focus_for_native();
-        if snap.phase == "ready" {
+        if snap.phase == ScratchPhase::Ready {
             let session = {
                 let guard = self
                     .inner
@@ -3093,7 +3054,7 @@ impl ScratchController {
                     core_id.as_ref(),
                     epoch,
                     false,
-                    &computer.core_phase,
+                    computer.core_phase.js_name(),
                     core.retained_target.is_some(),
                 );
                 if had_live {
@@ -3119,7 +3080,7 @@ impl ScratchController {
                         core_id.as_ref(),
                         epoch,
                         input_allowed,
-                        &computer.core_phase,
+                        computer.core_phase.js_name(),
                         core.retained_target.is_some(),
                     );
                     core.on_core_replaced()
@@ -3146,7 +3107,7 @@ impl ScratchController {
             .map(|_| self.resolve_target(retained.as_ref()));
         let resolved_target = resolved.flatten();
         let root_available = resolved_target.is_some() || retained.is_some();
-        let was_core_lost = self.snapshot().phase == "core_lost";
+        let was_core_lost = self.snapshot().phase == ScratchPhase::CoreLost;
         let _ = self.update_core(|core| {
             if let Some(target) = resolved_target.as_ref()
                 && target.source != "retained"
@@ -3159,7 +3120,7 @@ impl ScratchController {
                 core_id.as_ref(),
                 epoch,
                 input_allowed,
-                &computer.core_phase,
+                computer.core_phase.js_name(),
                 root_available,
             );
         });
@@ -3218,7 +3179,7 @@ impl ScratchController {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let snap = rx.borrow_and_update().clone();
-            if snap.phase != "opening" {
+            if snap.phase != ScratchPhase::Opening {
                 return snap;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -3237,7 +3198,7 @@ impl ScratchController {
     /// Automation helper: toggle and wait for the deterministic settled phase.
     pub async fn toggle_and_wait(&self) -> Result<ScratchSnapshot, ShellError> {
         let snap = self.toggle()?;
-        if snap.phase == "opening" {
+        if snap.phase == ScratchPhase::Opening {
             Ok(self.wait_for_settled().await)
         } else {
             Ok(snap)
@@ -3247,7 +3208,7 @@ impl ScratchController {
     /// Automation helper: open and wait for the deterministic settled phase.
     pub async fn open_and_wait(&self) -> Result<ScratchSnapshot, ShellError> {
         let snap = self.open()?;
-        if snap.phase == "opening" {
+        if snap.phase == ScratchPhase::Opening {
             Ok(self.wait_for_settled().await)
         } else {
             Ok(snap)
@@ -3259,7 +3220,7 @@ impl ScratchController {
     pub(crate) fn request_open_as_pane_from_shortcut(&self) {
         let snap = self.snapshot();
         if !snap.open
-            || snap.phase != "ready"
+            || snap.phase != ScratchPhase::Ready
             || snap.open_as_pane_busy
             || !owns_scratch_focus(&snap.focus_target)
         {
@@ -3277,12 +3238,12 @@ impl ScratchController {
         if !snap.open {
             return false;
         }
-        match snap.phase.as_str() {
-            "opening" => true,
-            "ready" => {
+        match snap.phase {
+            ScratchPhase::Opening => true,
+            ScratchPhase::Ready => {
                 snap.focus_target == "scratch-input" && source_pane_id != snap.pane_id.as_ref()
             }
-            "error" | "core_lost" => snap.focus_target == "scratch-input",
+            ScratchPhase::Error | ScratchPhase::CoreLost => snap.focus_target == "scratch-input",
             _ => false,
         }
     }
@@ -3293,11 +3254,11 @@ impl ScratchController {
             return false;
         }
         let snap = self.snapshot();
-        match snap.phase.as_str() {
-            "opening" => {
+        match snap.phase {
+            ScratchPhase::Opening => {
                 self.update_core(|core| core.queue_input(text));
             }
-            "ready" => {
+            ScratchPhase::Ready => {
                 if let Some(pane) = snap
                     .pane_id
                     .as_ref()
@@ -3406,7 +3367,7 @@ pub(crate) fn capture_should_claim(source_pane_id: Option<&PaneId>) -> bool {
 pub(crate) fn capture_generation_current(generation: u64) -> bool {
     global_capture().is_some_and(|controller| {
         let snap = controller.snapshot();
-        snap.generation == generation && (snap.open || snap.phase == "needs_space")
+        snap.generation == generation && (snap.open || snap.phase == ScratchPhase::NeedsSpace)
     })
 }
 
@@ -3438,7 +3399,7 @@ pub(crate) fn scratch_pane_should_focus(pane_id: &PaneId) -> bool {
     }
     global_capture().is_some_and(|c| {
         let snap = c.snapshot();
-        snap.open && snap.phase == "ready" && owns_scratch_focus(&snap.focus_target)
+        snap.open && snap.phase == ScratchPhase::Ready && owns_scratch_focus(&snap.focus_target)
     })
 }
 
@@ -3451,7 +3412,7 @@ pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&PaneId>) -> bo
     global_capture().is_some_and(|c| {
         let snap = c.snapshot();
         snap.open
-            && snap.phase == "ready"
+            && snap.phase == ScratchPhase::Ready
             && !snap.open_as_pane_busy
             && owns_scratch_focus(&snap.focus_target)
     })
@@ -3474,8 +3435,8 @@ mod tests {
             environment_id: "env-1".parse().unwrap(),
             core_id: "core-1".parse().unwrap(),
             space_id: "sp-1".parse().unwrap(),
-            tab_id: "tab-1".parse().unwrap(),
-            origin_pane_id: "main-pane".parse().unwrap(),
+            tab_id: Some("tab-1".parse().unwrap()),
+            origin_pane_id: Some("main-pane".parse().unwrap()),
             kind: FilesRootTargetKind::Terminal {
                 terminal_id: "term-1".parse().unwrap(),
             },
@@ -3523,7 +3484,7 @@ mod tests {
         );
         let snap = core.snapshot();
         assert!(snap.open);
-        assert_eq!(snap.phase, "opening");
+        assert_eq!(snap.phase, ScratchPhase::Opening);
         assert_eq!(snap.generation, generation);
         assert_eq!(snap.pending_input_bytes, 0);
         assert!(!snap.paste_menu_enabled);
@@ -3549,7 +3510,7 @@ mod tests {
         };
         assert_eq!(flush, vec!["ls\r".to_owned(), "中文".to_owned()]);
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "ready");
+        assert_eq!(snap.phase, ScratchPhase::Ready);
         assert_eq!(snap.pane_id.as_ref(), Some(&pane));
         assert_eq!(snap.terminal_id.as_str(), "term-new");
         assert_eq!(snap.root, "/repo");
@@ -3578,9 +3539,9 @@ mod tests {
         assert!(matches!(stale, CompleteOpen::Stale));
         let snap = core.snapshot();
         assert!(!snap.open);
-        assert_eq!(snap.phase, "hidden");
+        assert_eq!(snap.phase, ScratchPhase::Hidden);
         assert!(!core.fail_open(generation, "late failure".into(), "retry".into()));
-        assert_eq!(core.snapshot().phase, "hidden");
+        assert_eq!(core.snapshot().phase, ScratchPhase::Hidden);
     }
 
     #[test]
@@ -3646,7 +3607,7 @@ mod tests {
             Some(pane)
         );
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "ready");
+        assert_eq!(snap.phase, ScratchPhase::Ready);
         assert_eq!(snap.terminal_id.as_str(), "term-1");
         assert!(snap.open);
     }
@@ -3661,7 +3622,7 @@ mod tests {
         assert!(!core.snapshot().search_command_enabled);
         assert!(core.fail_open(generation, "failed".into(), "retry".into()));
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "error");
+        assert_eq!(snap.phase, ScratchPhase::Error);
         assert_eq!(snap.error, "failed");
         assert_eq!(snap.recovery_action, "retry");
         assert!(!snap.paste_menu_enabled);
@@ -3707,7 +3668,7 @@ mod tests {
         assert!(core.snapshot().open_as_pane_busy);
         assert!(core.settle_open_as_pane_failure(token, "rejected".into()));
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "ready");
+        assert_eq!(snap.phase, ScratchPhase::Ready);
         assert!(snap.open);
         assert!(!snap.open_as_pane_busy);
         assert_eq!(snap.error, "rejected");
@@ -3719,7 +3680,7 @@ mod tests {
         };
         assert!(core.settle_open_as_pane_success(token2, &terminal_id, &pane_id));
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "hidden");
+        assert_eq!(snap.phase, ScratchPhase::Hidden);
         assert!(!snap.open);
         assert!(core.find_session_for_target(&target).is_none());
         assert!(!snap.has_live_session);
@@ -3779,7 +3740,7 @@ mod tests {
             )
             .is_none()
         );
-        assert_eq!(core.snapshot().phase, "ready");
+        assert_eq!(core.snapshot().phase, ScratchPhase::Ready);
         assert!(core.settle_open_as_pane_failure(token, "lost".into()));
 
         let outcome = core
@@ -3793,7 +3754,7 @@ mod tests {
         assert!(outcome.terminal_live, "a pane's shell must not be removed");
         assert_eq!(outcome.terminal_id.as_str(), "term-1");
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "hidden");
+        assert_eq!(snap.phase, ScratchPhase::Hidden);
         assert!(!snap.open);
         assert!(core.find_session_for_target(&target).is_none());
     }
@@ -3838,7 +3799,7 @@ mod tests {
             Some(pane.as_str())
         );
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "hidden");
+        assert_eq!(snap.phase, ScratchPhase::Hidden);
         assert!(!snap.open);
         assert!(snap.terminal_id.is_empty());
         assert_eq!(snap.root, "");
@@ -3868,7 +3829,7 @@ mod tests {
         let lost = core.on_core_lost("core_lost");
         assert!(lost);
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "core_lost");
+        assert_eq!(snap.phase, ScratchPhase::CoreLost);
         assert!(snap.open);
         assert!(!snap.can_open);
         assert_eq!(snap.disabled_reason, "core_lost");
@@ -3888,7 +3849,7 @@ mod tests {
         );
         let recovered = core.begin_recovery().expect("recovery");
         assert!(recovered.0 > snap.generation);
-        assert_eq!(core.snapshot().phase, "opening");
+        assert_eq!(core.snapshot().phase, ScratchPhase::Opening);
     }
 
     #[test]
@@ -3939,7 +3900,7 @@ mod tests {
                 route: "/?workspaces=ws-1&task=task-1".into(),
             }
         );
-        assert_eq!(core.snapshot().phase, "hidden");
+        assert_eq!(core.snapshot().phase, ScratchPhase::Hidden);
         assert!(core.snapshot().generation > generation);
     }
 
@@ -3993,11 +3954,11 @@ mod tests {
         let snap = core.snapshot();
         assert!(snap.needs_space);
         assert!(!snap.open);
-        assert_eq!(snap.phase, "needs_space");
+        assert_eq!(snap.phase, ScratchPhase::NeedsSpace);
         assert_eq!(snap.disabled_reason, "no_root");
         let restore = core.cancel_needs_space();
         assert!(restore.is_none());
-        assert_eq!(core.snapshot().phase, "hidden");
+        assert_eq!(core.snapshot().phase, ScratchPhase::Hidden);
         assert!(core.begin_open_as_pane().is_none());
         assert!(!core.open_as_pane_busy);
     }
@@ -4064,7 +4025,7 @@ mod tests {
             .expect("exit outcome");
         assert!(outcome.was_open);
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "hidden");
+        assert_eq!(snap.phase, ScratchPhase::Hidden);
         assert!(!snap.open);
         assert!(!snap.foreground_busy);
         assert!(core.find_session_for_target(&target).is_none());
@@ -4094,7 +4055,7 @@ mod tests {
         };
         let _ = core.hide();
         assert!(!core.settle_open_as_pane_success(token, &terminal_id, &pane_id));
-        assert_eq!(core.snapshot().phase, "hidden");
+        assert_eq!(core.snapshot().phase, ScratchPhase::Hidden);
         assert!(!core.snapshot().open_as_pane_busy);
         core.open_as_pane_success_after_stale(&terminal_id, &pane_id);
         assert!(!core.snapshot().open);
@@ -4136,7 +4097,7 @@ mod tests {
             &TerminalId::from_static("term-1"),
         );
         let snap = core.snapshot();
-        assert_eq!(snap.phase, "hidden");
+        assert_eq!(snap.phase, ScratchPhase::Hidden);
         assert!(!snap.foreground_busy);
         assert!(core.find_session_for_target(&target).is_none());
     }
@@ -4217,7 +4178,7 @@ mod tests {
         let generation = core.start_open(Some(file_target.clone()), Some(cached), None, false);
         let snap = core.snapshot();
         // Ready from the cached session is the warm path: no opening phase and no Host summon.
-        assert_eq!(snap.phase, "ready");
+        assert_eq!(snap.phase, ScratchPhase::Ready);
         assert_eq!(snap.generation, generation);
         assert_eq!(snap.terminal_id.as_str(), "term-1");
         assert_eq!(snap.pane_id.as_ref(), Some(&pane));

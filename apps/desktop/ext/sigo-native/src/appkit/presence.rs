@@ -18,7 +18,7 @@ use objc2_core_graphics::CGSessionCopyCurrentDictionary;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 use crate::appkit::idle::system_idle_seconds;
-use crate::power::PowerEventStream;
+use sigo_environment_client::PowerEventStream;
 use crate::presence::{PresenceSample, PresenceSources, ScreenLockEvent};
 
 /// Connects the presence watch to this Mac. A test that scripts the idle time also gets no lock

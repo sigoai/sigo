@@ -12,7 +12,7 @@ workspace = true
 [features]
 default = []
 # Test-only automation endpoint (ADR-0087 section 7). Never enabled in release builds.
-automation = ["tokio/net", "tokio/io-util", "dep:nsh-platform-apple"]
+automation = ["sigo-desktop-supervisor/automation", "sigo-desktop-updater/automation", "tokio/net", "tokio/io-util", "dep:nsh-platform-apple", "sigo-environment-client/test-support"]
 # Scenarios that need `appkit` and the main thread, run from `tests/`. On only through the
 # dev-dependency below, so no app build has it.
 test-support = []
@@ -23,28 +23,28 @@ log = { workspace = true }
 nsh-core = { workspace = true }
 qrcodegen = { workspace = true }
 reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
-rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sigo-account-client = { workspace = true }
 sigo-chat-client = { workspace = true }
 sigo-daemon-client = { workspace = true }
+sigo-desktop-supervisor.workspace = true
+sigo-desktop-updater.workspace = true
 sigo-environment-client = { workspace = true }
 sigo-host-state = { workspace = true }
 sigo-layout-client = { workspace = true }
 sigo-layout-machine = { workspace = true }
+sigo-live-preview-client = { workspace = true }
 sigo-logging = { workspace = true }
-sigo-os-service = { workspace = true }
 sigo-platform = { workspace = true, features = ["fs-watch", "keychain", "private-file", "worker"] }
 sigo-relay-initiator = { workspace = true }
-sigo-release = { workspace = true }
 sigo-service-client = { workspace = true }
 sigo-shell-client = { workspace = true }
-sigo-store = { workspace = true }
 sigo-terminal-client = { workspace = true }
 sigo-terminal-renderer = { workspace = true }
 sigo-types = { workspace = true, features = ["update-lines"] }
+sigo-web-surface-client = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "process", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
@@ -52,7 +52,6 @@ tracing = { workspace = true }
 unicode-general-category = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
-webpki-roots = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
@@ -104,6 +103,7 @@ objc2-quartz-core = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+sigo-desktop-updater = { workspace = true, features = ["test-support"] }
 sigo-environment-client = { workspace = true, features = ["test-support"] }
 quircs = { workspace = true }
 sigo-native = { workspace = true, features = ["test-support"] }

@@ -1,3 +1,4 @@
+mod labels;
 pub(crate) mod snapshot;
 
 use super::signals::watch_signal;
@@ -5,16 +6,20 @@ use crate::binding_id::{JsId, OptionalJsId};
 use crate::chat::{ChatSelection, ChatViewId};
 use crate::composition::root;
 use crate::{ChatRowVm, ChatViewModesSnapshot, ShellError};
-use nsh_core::prelude::{ModuleCx, SharedString, Signal, module, signal};
+use nsh_core::prelude::{ModuleCx, PropEnum, Signal, module, signal};
 use sigo_chat_client::{ChatPress, ChatTerminal};
 use sigo_types::id::{
     ChatPanelId, ChatRequestId, ChatRowId, CoreId, EnvironmentId, PaneId, TerminalId,
+};
+use snapshot::{
+    ChatAnswerInput, ChatChoicesVm, ChatCommandsVm, ChatDetailVm, ChatImageResultVm, ChatRefusalVm,
+    ChatViewVm, PaneViewMode,
 };
 
 /// Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102).
 ///
 /// `rows` and `view` are signals of one open view, so a reply that streams never redraws another
-/// pane. Calls return JSON of `sigo.chat.v1` messages.
+/// pane. Calls return `sigo.chat.v1` messages.
 #[module]
 pub struct SigoChat;
 
@@ -46,14 +51,14 @@ impl SigoChat {
     pub fn set_view_mode(
         pane_id: JsId<PaneId>,
         terminal_id: OptionalJsId<TerminalId>,
-        mode: String,
+        mode: PaneViewMode,
         _cx: &mut ModuleCx,
     ) -> Result<ChatViewModesSnapshot, ShellError> {
         let tid = terminal_id.as_ref();
         let (updated, _elapsed_ms) =
             root()?
                 .chat
-                .set_pane_view_mode(pane_id.as_ref(), tid, &mode)?;
+                .set_pane_view_mode(pane_id.as_ref(), tid, mode.js_name())?;
         Ok(updated)
     }
 
@@ -84,11 +89,11 @@ impl SigoChat {
         root()?.chat.rows(view_id.as_ref())
     }
 
-    /// JSON of everything else an open view draws: `{connection, state, sent, answeredHere}`.
+    /// everything else an open view draws: `{connection, state, sent, answeredHere}`.
     pub fn view(
         view_id: JsId<ChatViewId>,
         _cx: &mut ModuleCx,
-    ) -> Result<Signal<SharedString>, ShellError> {
+    ) -> Result<Signal<ChatViewVm>, ShellError> {
         root()?.chat.view(view_id.as_ref())
     }
 
@@ -114,117 +119,126 @@ impl SigoChat {
         .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
-    /// JSON of the `ChatDetail` a row or a step opens to, or `null`.
+    /// the `ChatDetail` a row or a step opens to, or `null`.
     pub async fn read_detail(
         view_id: JsId<ChatViewId>,
         id: JsId<ChatRowId>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<Option<ChatDetailVm>, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.read_detail(id.into_inner()).await
         })
         .await?
         .map_err(|err| ShellError::Workbench(err.to_string()))
+        .and_then(decode_chat)
     }
 
-    /// JSON of the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
-    pub async fn read_commands(view_id: JsId<ChatViewId>) -> Result<String, ShellError> {
+    /// the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
+    pub async fn read_commands(view_id: JsId<ChatViewId>) -> Result<ChatCommandsVm, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.read_commands().await
         })
         .await
+        .and_then(decode_chat)
     }
 
-    /// JSON of the `ChatServiceReadChoicesResponse` for one setting.
+    /// the `ChatServiceReadChoicesResponse` for one setting.
     pub async fn read_choices(
         view_id: JsId<ChatViewId>,
         setting: String,
-    ) -> Result<String, ShellError> {
+    ) -> Result<ChatChoicesVm, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.read_choices(setting).await
         })
         .await
+        .and_then(decode_chat)
     }
 
-    /// Sends a message with the paths of its images. JSON of the `ChatRefusal`, or `null`.
+    /// Sends a message with the paths of its images. the `ChatRefusal`, or `null`.
     pub async fn send(
         view_id: JsId<ChatViewId>,
         text: String,
         images: Vec<String>,
         replace_draft: bool,
-    ) -> Result<String, ShellError> {
+    ) -> Result<Option<ChatRefusalVm>, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.send(text, images, replace_draft).await
         })
         .await
+        .and_then(decode_chat)
     }
 
-    /// Saves an image on the terminal's computer. JSON of the `ChatServicePutImageResponse`.
+    /// Saves an image on the terminal's computer. the `ChatServicePutImageResponse`.
     pub async fn put_image(
         view_id: JsId<ChatViewId>,
         media_type: String,
         bytes: Vec<u8>,
-    ) -> Result<String, ShellError> {
+    ) -> Result<ChatImageResultVm, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.put_image(bytes, media_type).await
         })
         .await
+        .and_then(decode_chat)
     }
 
-    /// Answers every question of a request together: `answers_json` is
-    /// `[{questionId, optionIds, text}]`. JSON of the `ChatRefusal`, or `null`.
+    /// Answers every question of a request together and returns any refusal.
     pub async fn answer(
         view_id: JsId<ChatViewId>,
         request_id: JsId<ChatRequestId>,
-        answers_json: String,
-    ) -> Result<String, ShellError> {
-        let answers = serde_json::from_str(&answers_json)
-            .map_err(|err| ShellError::InvalidIntent(format!("invalid answers: {err}")))?;
+        answers: Vec<ChatAnswerInput>,
+    ) -> Result<Option<ChatRefusalVm>, ShellError> {
+        let answers = answers.into_iter().map(Into::into).collect();
         chat_call(view_id.as_ref(), |chat| async move {
             chat.answer(request_id.into_inner(), answers).await
         })
         .await
+        .and_then(decode_chat)
     }
 
-    /// Presses one of the open panel's keys. JSON of the `ChatRefusal`, or `null`.
+    /// Presses one of the open panel's keys. the `ChatRefusal`, or `null`.
     pub async fn press_key(
         view_id: JsId<ChatViewId>,
         panel_id: JsId<ChatPanelId>,
         key: String,
-    ) -> Result<String, ShellError> {
+    ) -> Result<Option<ChatRefusalVm>, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.press(panel_id.into_inner(), ChatPress::Key(key)).await
         })
         .await
+        .and_then(decode_chat)
     }
 
-    /// Types text into the open panel. JSON of the `ChatRefusal`, or `null`.
+    /// Types text into the open panel. the `ChatRefusal`, or `null`.
     pub async fn press_text(
         view_id: JsId<ChatViewId>,
         panel_id: JsId<ChatPanelId>,
         text: String,
-    ) -> Result<String, ShellError> {
+    ) -> Result<Option<ChatRefusalVm>, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.press(panel_id.into_inner(), ChatPress::Text(text))
                 .await
         })
         .await
+        .and_then(decode_chat)
     }
 
-    /// Ends the turn. JSON of the `ChatRefusal`, or `null`.
-    pub async fn stop(view_id: JsId<ChatViewId>) -> Result<String, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move { chat.stop().await }).await
+    /// Ends the turn. the `ChatRefusal`, or `null`.
+    pub async fn stop(view_id: JsId<ChatViewId>) -> Result<Option<ChatRefusalVm>, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move { chat.stop().await })
+            .await
+            .and_then(decode_chat)
     }
 
-    /// Changes a setting for this conversation. JSON of the `ChatRefusal`, or `null`.
+    /// Changes a setting for this conversation. the `ChatRefusal`, or `null`.
     pub async fn set(
         view_id: JsId<ChatViewId>,
         setting: String,
         choice: String,
-    ) -> Result<String, ShellError> {
+    ) -> Result<Option<ChatRefusalVm>, ShellError> {
         chat_call(view_id.as_ref(), |chat| async move {
             chat.set(setting, choice).await
         })
         .await
+        .and_then(decode_chat)
     }
 }
 
@@ -242,4 +256,9 @@ where
         .runtime
         .run_tracked(call(active.chat.chat(view_id)?))
         .await
+}
+
+fn decode_chat<T: serde::de::DeserializeOwned>(payload: String) -> Result<T, ShellError> {
+    serde_json::from_str(&payload)
+        .map_err(|err| ShellError::InvalidIntent(format!("Refresh this chat and try again. {err}")))
 }

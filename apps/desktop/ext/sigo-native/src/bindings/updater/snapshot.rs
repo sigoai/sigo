@@ -1,4 +1,4 @@
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 
 /// Acyclic, read-only updater view-model snapshot exposed as an NSH reactive signal.
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub struct UpdaterSnapshot {
     /// Lifecycle state: `upToDate` | `checking` | `available` | `downloading` | `readyToRestart`
     /// | `updateComplete` | `minimumVersionRequired` | `paused` | `error`.
-    pub state: String,
+    pub state: UpdaterStateKind,
     /// Running Desktop semantic version.
     pub current_version: String,
     /// Available or ready candidate version, or empty when none.
@@ -77,4 +77,102 @@ pub struct UpdateHandoffReceipt {
     pub window_bounds: Option<WindowBounds>,
     /// Whether this restart was triggered silently (idle or window-closed).
     pub silent: bool,
+}
+
+/// Discriminated updater lifecycle state name serialized into `UpdaterSnapshot.state`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdaterStateKind {
+    UpToDate,
+    Checking,
+    Available,
+    Downloading,
+    ReadyToRestart,
+    UpdateComplete,
+    MinimumVersionRequired,
+    Paused,
+    Error,
+}
+
+impl Default for UpdaterSnapshot {
+    fn default() -> Self {
+        sigo_desktop_updater::UpdaterSnapshot::default().into()
+    }
+}
+
+impl From<sigo_desktop_updater::UpdaterSnapshot> for UpdaterSnapshot {
+    fn from(value: sigo_desktop_updater::UpdaterSnapshot) -> Self {
+        Self {
+            state: value.state.into(),
+            current_version: value.current_version,
+            available_version: value.available_version,
+            minimum_version: value.minimum_version,
+            release_notes: value.release_notes,
+            release_notes_url: value.release_notes_url,
+            download_url: value.download_url,
+            progress_percent: value.progress_percent,
+            error_message: value.error_message,
+            auto_check: value.auto_check,
+            dismissed_version: value.dismissed_version,
+            toast_visible: value.toast_visible,
+            banner_required: value.banner_required,
+            restarting: value.restarting,
+            suppress_connection_notices: value.suppress_connection_notices,
+            menu_label: value.menu_label,
+            menu_enabled: value.menu_enabled,
+            disabled: value.disabled,
+            revision: value.revision,
+        }
+    }
+}
+
+impl From<sigo_desktop_updater::UpdateHandoffReceipt> for UpdateHandoffReceipt {
+    fn from(value: sigo_desktop_updater::UpdateHandoffReceipt) -> Self {
+        Self {
+            target_version: value.target_version,
+            release_notes_url: value.release_notes_url,
+            route: value.route,
+            active_tab: value.active_tab,
+            window_bounds: value.window_bounds.map(Into::into),
+            silent: value.silent,
+        }
+    }
+}
+
+impl From<sigo_desktop_updater::WindowBounds> for WindowBounds {
+    fn from(value: sigo_desktop_updater::WindowBounds) -> Self {
+        Self {
+            x: value.x,
+            y: value.y,
+            width: value.width,
+            height: value.height,
+        }
+    }
+}
+impl From<WindowBounds> for sigo_desktop_updater::WindowBounds {
+    fn from(bounds: WindowBounds) -> Self {
+        Self {
+            x: bounds.x,
+            y: bounds.y,
+            width: bounds.width,
+            height: bounds.height,
+        }
+    }
+}
+
+impl From<sigo_desktop_updater::UpdaterStateKind> for UpdaterStateKind {
+    fn from(value: sigo_desktop_updater::UpdaterStateKind) -> Self {
+        use sigo_desktop_updater::UpdaterStateKind as State;
+        match value {
+            State::UpToDate => Self::UpToDate,
+            State::Checking => Self::Checking,
+            State::Available => Self::Available,
+            State::Downloading => Self::Downloading,
+            State::ReadyToRestart => Self::ReadyToRestart,
+            State::UpdateComplete => Self::UpdateComplete,
+            State::MinimumVersionRequired => Self::MinimumVersionRequired,
+            State::Paused => Self::Paused,
+            State::Error => Self::Error,
+        }
+    }
 }

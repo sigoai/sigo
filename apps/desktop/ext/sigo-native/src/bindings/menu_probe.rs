@@ -3,6 +3,7 @@ pub(crate) mod snapshot;
 use super::signals::watch_signal;
 use crate::{MenuSelectionRequest, ShellError, menu_probe};
 use nsh_core::prelude::{ModuleCx, Signal, module};
+use snapshot::{MenuProbeSnapshot, PopupMenu};
 
 /// Native popup menu automation probe bridge exposed to TSX via `import { SigoMenuProbe } from "sigo-native"`.
 #[module]
@@ -17,17 +18,16 @@ impl SigoMenuProbe {
     }
 
     /// Records the most recently opened popup menu model when `automation` is enabled.
-    #[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
-    pub fn record_popup(payload_json: String) -> Result<u64, ShellError> {
+    pub fn record_popup(payload: PopupMenu) -> Result<u64, ShellError> {
         #[cfg(feature = "automation")]
         {
             Ok(menu_probe::shared()
-                .record_popup_json(&payload_json)?
+                .record_popup(payload.menu_id, payload.items)?
                 .revision)
         }
         #[cfg(not(feature = "automation"))]
         {
-            let _ = payload_json;
+            drop(payload);
             Ok(0)
         }
     }
@@ -53,10 +53,9 @@ impl SigoMenuProbe {
         }
     }
 
-    /// Returns the last recorded popup menu snapshot as JSON.
-    pub fn snapshot_json() -> Result<String, ShellError> {
-        let snapshot = menu_probe::shared().snapshot()?;
-        serde_json::to_string(&snapshot).map_err(|err| ShellError::InvalidIntent(err.to_string()))
+    /// Returns the last recorded popup menu snapshot.
+    pub fn snapshot() -> Result<MenuProbeSnapshot, ShellError> {
+        menu_probe::shared().snapshot()
     }
 
     /// Acknowledges that TSX processed the selection request for `revision`.
