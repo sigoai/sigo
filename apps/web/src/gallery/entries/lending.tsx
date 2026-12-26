@@ -137,6 +137,7 @@ const candidates = {
   ...pick,
   rows: pick.rows.map(({ problem: _ended, ...row }) => ({ ...row, off: false })),
 } satisfies ProposalView;
+const candidatesAway = candidates.rows.map((row) => Object.assign({}, row, { off: true }));
 const draft: LendTaskView = {
   what: "Task for SIGO-13 wrap-up",
   time: "1m",
@@ -177,7 +178,7 @@ function BotLendCardGallery() {
           {...proposal}
           view={{
             ...candidates,
-            rows: candidates.rows.map((row) => ({ ...row, off: true })),
+            rows: candidatesAway,
             offline: "You can lend a terminal when MacBook Pro is back.",
           }}
         />

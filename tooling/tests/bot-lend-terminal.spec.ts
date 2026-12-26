@@ -15,7 +15,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
-import { cleanUp, startCore } from "./core-fixture.ts";
+import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // Lending a terminal from a row of `Agents` over the Relay (ADR-0104), with a real core, a real Host
@@ -60,6 +60,14 @@ test("a person lends a running agent from its row and takes it back", async ({ b
       encoding: "utf8",
     });
     const { address } = z.object({ address: z.string() }).parse(JSON.parse(started));
+    // `Agents` lists the terminals of Spaces.
+    const { version } = (await layoutRpc(core.socketPath, "doc.get")).result as { version: number };
+    const pane = { id: "app-pane", type: "block", content: { terminal: address } };
+    const tabs = [{ id: "app-tab", name: "app", root: pane }];
+    await layoutRpc(core.socketPath, "doc.set", {
+      version,
+      value: { spaces: [{ id: "app", name: "app", tabs }] },
+    });
     await expect.poll(() => events(root).map(({ event }) => event)).toContain("stopped");
 
     const page = await context.newPage();
@@ -93,6 +101,8 @@ test("a person lends a running agent from its row and takes it back", async ({ b
     expect(events(root).filter(({ event }) => event === "message")).toEqual([]);
     await dialog.getByRole("button", { name: /^Lend/ }).click();
     await expect(dialog).toBeHidden({ timeout: 15_000 });
+    // The Bot judges the turns of the agent now, so its row rests in the closed `Idle` group.
+    await page.getByRole("button", { name: /^Idle/ }).click({ timeout: 15_000 });
     await expect(row.locator('[data-slot="loan-mark"]')).toBeVisible({ timeout: 15_000 });
     const told = () => events(root).filter(({ event }) => event === "message");
     await expect.poll(() => told().length, { timeout: 15_000 }).toBe(1);
@@ -106,13 +116,11 @@ test("a person lends a running agent from its row and takes it back", async ({ b
     });
     await expect.poll(() => told().at(-1)?.text).toBe("Go on");
 
-    // Nothing can be lent while the computer is away, and the reason is `Computer offline`.
+    // Nothing can be lent while the computer is away. The dialog that is open then says so, and the row
+    // takes no more actions.
+    await choose("Lend to a Bot…");
     await env.linked.hostDaemon.stop();
-    await expect(async () => {
-      await page.keyboard.press("Escape");
-      await choose("Lend to a Bot…");
-      await expect(dialog).toContainText("Computer offline", { timeout: 1_000 });
-    }).toPass({ timeout: 30_000 });
+    await expect(dialog).toContainText("Computer offline", { timeout: 30_000 });
     await expect(dialog.getByRole("button", { name: "Lend", exact: true })).toHaveAttribute(
       "aria-disabled",
       "true",
