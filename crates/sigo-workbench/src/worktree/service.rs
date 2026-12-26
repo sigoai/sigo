@@ -62,7 +62,12 @@ where
         request: SummonScratchRequest,
     ) -> Result<SummonScratchResponse, Trailer> {
         let may_control = caller.is_local_owner() || self.worktree.config.allow_remote_writes;
-        let env_id = self.worktree.config.environment_scope.environment_id();
+        let env_id = self
+            .worktree
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.worktree
             .summon_scratch(request, &env_id, may_control)
             .await
@@ -74,7 +79,12 @@ where
         request: RemoveScratchRequest,
     ) -> Result<RemoveScratchResponse, Trailer> {
         let may_control = caller.is_local_owner() || self.worktree.config.allow_remote_writes;
-        let env_id = self.worktree.config.environment_scope.environment_id();
+        let env_id = self
+            .worktree
+            .config
+            .environment_scope
+            .environment_id()
+            .await;
         self.worktree
             .remove_scratch(request, &env_id, may_control)
             .await

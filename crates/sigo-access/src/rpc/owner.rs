@@ -13,6 +13,7 @@ use sigo_protocol::access::v1::{
     SetOwnerPolicyResponse,
 };
 use sigo_rpc::Trailer;
+use sigo_store::store::run_sqlite_async;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 
@@ -26,7 +27,8 @@ use crate::model::{AccessError, AddDeviceCodePollStatus};
 use crate::ports::{ApprovalDeferred, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort};
 
 /// One change to the Access store. `Ok(false)` means that its target does not exist.
-type AccessChange = Arc<dyn Fn(&AccessManager) -> Result<bool, AccessError> + Send + Sync>;
+type AccessChange =
+    Arc<dyn Fn(AccessManager) -> BoxFuture<'static, Result<bool, AccessError>> + Send + Sync>;
 
 /// Generated `OwnerAccessService` handler for the local owner.
 pub struct OwnerAccess {
@@ -54,10 +56,10 @@ impl OwnerAccess {
         let deferred_access = self.access.clone();
         let deferred_change = Arc::clone(&change);
         let immediate: BoxFuture<'static, Result<bool, Trailer>> =
-            Box::pin(async move { change(&immediate_access).map_err(internal) });
+            Box::pin(async move { change(immediate_access).await.map_err(internal) });
         let deferred: ApprovalDeferred = Box::new(move || {
             Box::pin(async move {
-                match deferred_change(&deferred_access) {
+                match deferred_change(deferred_access).await {
                     Ok(true) => ApprovalExecutionOutcome::Succeeded,
                     _ => ApprovalExecutionOutcome::Unavailable,
                 }
@@ -85,22 +87,28 @@ impl OwnerAccess {
         change: AccessChange,
     ) -> Result<String, Trailer> {
         let device_id = require_device_id(device_id)?;
-        let target = super::device_target_label(&self.access, &device_id);
+        let access = self.access.clone();
+        let target = run_sqlite_async(move || super::device_target_label(&access, &device_id))
+            .await
+            .map_err(|err| internal(err.into()))?;
         if !self.admit(caller, action, target, change).await? {
             return Err(not_found(missing.0, missing.1));
         }
-        Ok(self.access.store().policy().as_str().to_owned())
+        let access = self.access.clone();
+        run_sqlite_async(move || access.store().policy().as_str().to_owned())
+            .await
+            .map_err(|err| internal(err.into()))
     }
 }
 
 impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
-    fn list_owner_devices(
+    async fn list_owner_devices(
         &self,
         _caller: LocalOwnerCtx,
         _request: ListOwnerDevicesRequest,
-    ) -> impl Future<Output = Result<ListOwnerDevicesResponse, Trailer>> + Send {
-        let access = &self.access;
-        std::future::ready(
+    ) -> Result<ListOwnerDevicesResponse, Trailer> {
+        let access = self.access.clone();
+        run_sqlite_async(move || {
             access
                 .store()
                 .require_readable()
@@ -109,12 +117,14 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                     let revoked = access.store().revoked_devices();
                     ListOwnerDevicesResponse {
                         policy: access.store().policy().as_str().to_owned(),
-                        approvals: pending_approvals(access),
-                        devices: trusted_devices(access),
+                        approvals: pending_approvals(&access),
+                        devices: trusted_devices(&access),
                         revoked: revoked.into_iter().map(super::map_revoked).collect(),
                     }
-                }),
-        )
+                })
+        })
+        .await
+        .map_err(|err| internal(err.into()))?
     }
 
     async fn set_owner_policy(
@@ -124,18 +134,27 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
     ) -> Result<SetOwnerPolicyResponse, Trailer> {
         let policy = require_policy(&request.policy)?;
         if policy == crate::model::AccessPolicy::Approve {
-            self.access.store().set_policy(policy).map_err(internal)?;
+            let access = self.access.clone();
+            run_sqlite_async(move || access.store().set_policy(policy))
+                .await
+                .map_err(|err| internal(err.into()))?
+                .map_err(internal)?;
             return Ok(SetOwnerPolicyResponse {
                 policy: policy.as_str().to_owned(),
             });
         }
         let applied = policy;
-        let target = self.access.environment().environment_name();
+        let target = self.access.environment().environment_name().await;
         self.admit(
             &caller,
             "Allow new devices automatically",
             target,
-            Arc::new(move |access| access.store().set_policy(applied).map(|()| true)),
+            Arc::new(move |access| {
+                Box::pin(async move {
+                    run_sqlite_async(move || access.store().set_policy(applied).map(|()| true))
+                        .await?
+                })
+            }),
         )
         .await?;
         Ok(SetOwnerPolicyResponse {
@@ -153,7 +172,12 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
             codes::UNKNOWN_REQUEST,
             "Pending approval request was not found or expired.",
         );
-        let Some(pending) = self.access.store().pending_approval_link(&device_id) else {
+        let access = self.access.clone();
+        let target = device_id.clone();
+        let Some(pending) = run_sqlite_async(move || access.store().pending_approval_link(&target))
+            .await
+            .map_err(|err| internal(err.into()))?
+        else {
             return Err(not_found(missing.0, missing.1));
         };
         if request.has_expected_approval
@@ -169,16 +193,27 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 &request.device_id,
                 missing,
                 Arc::new(move |access| {
-                    if pending.from_ticket
-                        && !pending.link.as_ref().is_some_and(|link| {
-                            access.matches_linked_account(&link.service, &link.account_id)
+                    let pending = pending.clone();
+                    let device_id = device_id.clone();
+                    Box::pin(async move {
+                        if pending.from_ticket {
+                            let Some(link) = pending.link else {
+                                return Ok(false);
+                            };
+                            if !access
+                                .matches_linked_account(&link.service, &link.account_id)
+                                .await
+                            {
+                                return Ok(false);
+                            }
+                        }
+                        run_sqlite_async(move || {
+                            access
+                                .store()
+                                .approve(&device_id, Some(&pending.receipt_digest))
                         })
-                    {
-                        return Ok(false);
-                    }
-                    access
-                        .store()
-                        .approve(&device_id, Some(&pending.receipt_digest))
+                        .await?
+                    })
                 }),
             )
             .await?;
@@ -200,7 +235,12 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                     codes::UNKNOWN_REQUEST,
                     "Pending approval request was not found.",
                 ),
-                Arc::new(move |access| access.store().deny(&denied)),
+                Arc::new(move |access| {
+                    let denied = denied.clone();
+                    Box::pin(async move {
+                        run_sqlite_async(move || access.store().deny(&denied)).await?
+                    })
+                }),
             )
             .await?;
         Ok(DenyOwnerDeviceResponse { done: true, policy })
@@ -218,7 +258,12 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 "Confirm device",
                 &device_id,
                 (codes::UNKNOWN_DEVICE, "Device was not found."),
-                Arc::new(move |access| access.store().confirm_device(&confirmed)),
+                Arc::new(move |access| {
+                    let confirmed = confirmed.clone();
+                    Box::pin(async move {
+                        run_sqlite_async(move || access.store().confirm_device(&confirmed)).await?
+                    })
+                }),
             )
             .await?;
         Ok(ConfirmOwnerDeviceResponse { done: true, policy })
@@ -236,7 +281,12 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 "Revoke device access",
                 &device_id,
                 (codes::UNKNOWN_DEVICE, "Device was not found."),
-                Arc::new(move |access| access.revoke_known_device(&revoked)),
+                Arc::new(move |access| {
+                    let revoked = revoked.clone();
+                    Box::pin(async move {
+                        run_sqlite_async(move || access.revoke_known_device(&revoked)).await?
+                    })
+                }),
             )
             .await?;
         Ok(RevokeOwnerDeviceResponse { done: true, policy })
@@ -254,46 +304,61 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 "Restore device access",
                 &device_id,
                 (codes::UNKNOWN_DEVICE, "Revoked device was not found."),
-                Arc::new(move |access| access.store().restore_device(&restored)),
+                Arc::new(move |access| {
+                    let restored = restored.clone();
+                    Box::pin(async move {
+                        run_sqlite_async(move || access.store().restore_device(&restored)).await?
+                    })
+                }),
             )
             .await?;
         Ok(RestoreOwnerDeviceResponse { done: true, policy })
     }
 
-    fn issue_add_device_code(
+    async fn issue_add_device_code(
         &self,
         _caller: LocalOwnerCtx,
         _request: IssueAddDeviceCodeRequest,
-    ) -> impl Future<Output = Result<IssueAddDeviceCodeResponse, Trailer>> + Send {
-        std::future::ready(self.issue_add_device_code_now())
+    ) -> Result<IssueAddDeviceCodeResponse, Trailer> {
+        self.issue_add_device_code_now().await
     }
 
-    fn get_add_device_code_status(
+    async fn get_add_device_code_status(
         &self,
         _caller: LocalOwnerCtx,
         request: GetAddDeviceCodeStatusRequest,
-    ) -> impl Future<Output = Result<GetAddDeviceCodeStatusResponse, Trailer>> + Send {
-        std::future::ready(self.get_add_device_code_status_now(&request))
+    ) -> Result<GetAddDeviceCodeStatusResponse, Trailer> {
+        let handler = Self::new(self.access.clone(), Arc::clone(&self.approval_gate));
+        run_sqlite_async(move || handler.get_add_device_code_status_now(&request))
+            .await
+            .map_err(|err| internal(err.into()))?
     }
 
-    fn cancel_add_device_code(
+    async fn cancel_add_device_code(
         &self,
         _caller: LocalOwnerCtx,
         request: CancelAddDeviceCodeRequest,
-    ) -> impl Future<Output = Result<CancelAddDeviceCodeResponse, Trailer>> + Send {
-        std::future::ready(self.cancel_add_device_code_now(&request))
+    ) -> Result<CancelAddDeviceCodeResponse, Trailer> {
+        let handler = Self::new(self.access.clone(), Arc::clone(&self.approval_gate));
+        run_sqlite_async(move || handler.cancel_add_device_code_now(&request))
+            .await
+            .map_err(|err| internal(err.into()))?
     }
 }
 
-// Handlers that complete without awaiting; the trait methods return them as ready futures.
 impl OwnerAccess {
-    fn issue_add_device_code_now(&self) -> Result<IssueAddDeviceCodeResponse, Trailer> {
-        let code = self.access.issue_add_device_code().map_err(internal)?;
-        let environment_id = self.access.environment().environment_id();
-        let environment_name = self.access.environment().environment_name();
+    async fn issue_add_device_code_now(&self) -> Result<IssueAddDeviceCodeResponse, Trailer> {
+        let code = self
+            .access
+            .issue_add_device_code()
+            .await
+            .map_err(internal)?;
+        let environment_id = self.access.environment().environment_id().await;
+        let environment_name = self.access.environment().environment_name().await;
         let fingerprint = self
             .access
-            .environment_key_fingerprint_b64u(&environment_id);
+            .environment_key_fingerprint_b64u(&environment_id)
+            .await;
         Ok(IssueAddDeviceCodeResponse {
             code: code.code,
             expires_at_ms: code.expires_at.0,

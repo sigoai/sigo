@@ -43,7 +43,7 @@ impl AgentProjectionManager {
         let mut feed_rx = self
             .inner
             .core
-            .subscribe_core_feed(self.local_environment_id(), shutdown.clone())
+            .subscribe_core_feed(self.local_environment_id().await, shutdown.clone())
             .await;
 
         loop {
@@ -82,7 +82,8 @@ impl AgentProjectionManager {
                         machines,
                         placed,
                         proj_origin,
-                    );
+                    )
+                    .await;
                     let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
                         core_id,
                         doc_name: herdr_client::layout::HERDR_APP_DOC_NAME.to_owned(),
@@ -119,7 +120,7 @@ impl AgentProjectionManager {
                     .await;
                 }
                 CoreFeedEvent::Removed { core_id } => {
-                    self.remove_host(&core_id);
+                    self.remove_host(&core_id).await;
                 }
             }
         }
@@ -129,7 +130,7 @@ impl AgentProjectionManager {
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    fn replace_host_snapshot(
+    async fn replace_host_snapshot(
         &self,
         core_id: &str,
         core_name: Option<String>,
@@ -158,16 +159,16 @@ impl AgentProjectionManager {
                 },
             );
         }
-        self.reproject_and_publish(origin);
+        self.reproject_and_publish(origin).await;
     }
 
-    fn remove_host(&self, core_id: &str) {
+    async fn remove_host(&self, core_id: &str) {
         let removed = {
             let mut hosts = self.inner.hosts.lock_unpoisoned();
             hosts.remove(core_id).is_some()
         };
         if removed {
-            self.reproject_and_publish(ProjectionOrigin::Snapshot);
+            self.reproject_and_publish(ProjectionOrigin::Snapshot).await;
         }
     }
 
@@ -228,7 +229,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if changed {
-                    self.reproject_and_publish(ProjectionOrigin::Event);
+                    self.reproject_and_publish(ProjectionOrigin::Event).await;
                 }
             }
             return;
@@ -273,7 +274,7 @@ impl AgentProjectionManager {
                         }
                     };
                     if updated {
-                        self.reproject_and_publish(ProjectionOrigin::Event);
+                        self.reproject_and_publish(ProjectionOrigin::Event).await;
                         return;
                     }
                 }
@@ -294,7 +295,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if changed {
-                    self.reproject_and_publish(ProjectionOrigin::Event);
+                    self.reproject_and_publish(ProjectionOrigin::Event).await;
                 }
                 return;
             }
@@ -316,7 +317,7 @@ impl AgentProjectionManager {
                         }
                     };
                     if updated {
-                        self.reproject_and_publish(ProjectionOrigin::Event);
+                        self.reproject_and_publish(ProjectionOrigin::Event).await;
                         return;
                     }
                 }
@@ -351,7 +352,7 @@ impl AgentProjectionManager {
                         }
                     };
                     if inserted {
-                        self.reproject_and_publish(ProjectionOrigin::Event);
+                        self.reproject_and_publish(ProjectionOrigin::Event).await;
                         return;
                     }
                 }
@@ -401,7 +402,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if updated {
-                    self.reproject_and_publish(ProjectionOrigin::Event);
+                    self.reproject_and_publish(ProjectionOrigin::Event).await;
                 }
             }
             Err(herdr_client::error::CoreError::Rpc(rpc_err)) if rpc_err.is_not_found() => {
@@ -414,7 +415,7 @@ impl AgentProjectionManager {
                     }
                 };
                 if removed {
-                    self.reproject_and_publish(ProjectionOrigin::Event);
+                    self.reproject_and_publish(ProjectionOrigin::Event).await;
                 }
             }
             Err(err) => {

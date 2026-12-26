@@ -1,5 +1,6 @@
 //! Host daemon wiring and narrow Port adapters for the Layer 3 `sigo-workbench` crate.
 
+use sigo_types::BoxFuture;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -49,21 +50,29 @@ pub(crate) struct DaemonEnvironmentScope {
 }
 
 impl EnvironmentScopePort for DaemonEnvironmentScope {
-    fn local_environment(&self) -> LocalEnvironment {
-        let info = self.account_linker.local_environment();
-        LocalEnvironment {
-            id: info.id,
-            name: info.name,
-        }
+    fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
+        Box::pin(async move {
+            let info = self.account_linker.local_environment().await;
+            LocalEnvironment {
+                id: info.id,
+                name: info.name,
+            }
+        })
     }
 
-    fn environment_id(&self) -> String {
-        read_environment_snapshot(&self.state_dir)
-            .ok()
-            .flatten()
-            .map(|s| s.environment_id)
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| resolve_local_environment_id(&self.state_dir))
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            match read_environment_snapshot(&self.state_dir)
+                .await
+                .ok()
+                .flatten()
+                .map(|s| s.environment_id)
+                .filter(|s| !s.is_empty())
+            {
+                Some(id) => id,
+                None => resolve_local_environment_id(&self.state_dir).await,
+            }
+        })
     }
 }
 

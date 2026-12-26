@@ -278,16 +278,18 @@ impl DaemonLinkedEnvironmentPort {
 }
 
 impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        let snapshot = read_environment_snapshot(&self.state_dir).ok()??;
-        let environment_id = EnvironmentId::try_from(snapshot.environment_id).ok()?;
-        Some(LinkedEnvironment {
-            environment_id,
-            service_origin: snapshot.service_origin,
-            unlinked_at: snapshot
-                .ended
-                .map(|ended| sigo_types::time::UnixMs(ended.at)),
-            identity_pkcs8: snapshot.identity_pkcs8,
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move {
+            let snapshot = read_environment_snapshot(&self.state_dir).await.ok()??;
+            let environment_id = EnvironmentId::try_from(snapshot.environment_id).ok()?;
+            Some(LinkedEnvironment {
+                environment_id,
+                service_origin: snapshot.service_origin,
+                unlinked_at: snapshot
+                    .ended
+                    .map(|ended| sigo_types::time::UnixMs(ended.at)),
+                identity_pkcs8: snapshot.identity_pkcs8,
+            })
         })
     }
 }

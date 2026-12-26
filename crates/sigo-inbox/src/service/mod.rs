@@ -276,7 +276,7 @@ impl InboxService {
                 "Invalid Inbox entry identity.",
             ));
         };
-        let local_env_id = self.agents.local_environment_id();
+        let local_env_id = self.agents.local_environment_id().await;
         if identity.reference.environment_id.to_string() != local_env_id {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,

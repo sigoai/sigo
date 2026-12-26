@@ -436,8 +436,8 @@ impl FakeLink {
 }
 
 impl LinkedEnvironmentPort for FakeLink {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        self.current.lock_unpoisoned().clone()
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move { self.current.lock_unpoisoned().clone() })
     }
 }
 

@@ -37,11 +37,11 @@ pub(crate) fn is_valid_target(target: &PeerEnvironmentTarget) -> bool {
         && target.bearer.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
 
-pub(crate) fn link_still_current(
+pub(crate) async fn link_still_current(
     identity: &dyn PeerIdentityPort,
     expected: &LinkedEnvironment,
 ) -> bool {
-    let Some(current) = identity.linked_environment() else {
+    let Some(current) = identity.linked_environment().await else {
         return false;
     };
     current.unlinked_at.is_none()
@@ -170,7 +170,7 @@ pub(crate) async fn prepare_peer(
     if !is_valid_target(target) {
         return PrepareOutcome::Error("failed");
     }
-    let Some(link) = identity.linked_environment() else {
+    let Some(link) = identity.linked_environment().await else {
         return PrepareOutcome::Error("account_mismatch");
     };
     if link.unlinked_at.is_some()
@@ -246,7 +246,7 @@ pub(crate) async fn prepare_peer(
     if target_env.generation.as_deref() != Some(target.generation.as_str()) {
         return PrepareOutcome::Error("link_changed");
     }
-    if !link_still_current(identity, &link) {
+    if !link_still_current(identity, &link).await {
         return PrepareOutcome::Error("link_changed");
     }
 
@@ -333,7 +333,7 @@ pub(crate) async fn prepare_peer(
             }
         }
 
-        if !link_still_current(identity, &link) {
+        if !link_still_current(identity, &link).await {
             cache_evict(tx, &scope, &peer).await;
             return PrepareOutcome::Error("link_changed");
         }
@@ -409,6 +409,7 @@ pub(crate) async fn check_remote_computer_link(
 
     let Some(link) = identity
         .linked_environment()
+        .await
         .filter(|s| s.unlinked_at.is_none())
     else {
         return Err(link_changed_err());
@@ -416,7 +417,7 @@ pub(crate) async fn check_remote_computer_link(
     if source_environment_id == link.environment_id.as_str() {
         return Err(link_changed_err());
     }
-    let Some(local_public_key) = identity.environment_public_key_b64u() else {
+    let Some(local_public_key) = identity.environment_public_key_b64u().await else {
         return Err(link_changed_err());
     };
     let source_public_key_b64u = URL_SAFE_NO_PAD.encode(source_public_key);
@@ -458,7 +459,7 @@ pub(crate) async fn check_remote_computer_link(
         && src.key_matches == Some(true)
         && src.generation.as_deref() == Some(source_generation);
 
-    if dest_ok && src_ok && link_still_current(identity, &link) {
+    if dest_ok && src_ok && link_still_current(identity, &link).await {
         Ok(link)
     } else {
         Err(link_changed_err())

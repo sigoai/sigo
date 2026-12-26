@@ -59,7 +59,7 @@ pub enum CoreFeedEvent {
 
 /// Narrow port for `herdr-core` sessions and terminal facts needed by Inbox.
 pub trait TerminalCorePort: Send + Sync + 'static {
-    fn local_environment_id(&self) -> String;
+    fn local_environment_id(&self) -> BoxFuture<'_, String>;
 
     fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>>;
 
@@ -110,12 +110,12 @@ pub trait CallerClassifierPort: Send + Sync + 'static {
 
 /// Narrow origin display-name port for Operation Approval cards.
 pub trait ApprovalOriginPort: Send + Sync + 'static {
-    fn origin(&self) -> String;
+    fn origin(&self) -> BoxFuture<'_, String>;
 }
 
 /// Narrow account-link scope fence port for pending Operation Approvals.
 pub trait ApprovalScopePort: Send + Sync + 'static {
-    fn scope(&self) -> String;
+    fn scope(&self) -> BoxFuture<'_, String>;
 }
 
 /// Narrow title lookup port for Desktop handoff resolution (daemon uses projection/core; tests use fake).

@@ -57,7 +57,8 @@ impl EnvironmentProjectionHub {
                         } else {
                             EnvironmentSnapshotReason::Initial
                         },
-                    );
+                    )
+                    .await;
                 }
                 while session.is_open() {
                     tokio::select! {
@@ -92,7 +93,8 @@ impl EnvironmentProjectionHub {
                             &machines,
                             &environment_id,
                             EnvironmentSnapshotReason::Resync,
-                        );
+                        )
+                        .await;
                     }
                     Ok(Err(_)) | Err(_) => {
                         self.set_host_syncing(&core_id);
@@ -110,7 +112,8 @@ impl EnvironmentProjectionHub {
                     &machines,
                     &environment_id,
                     EnvironmentSnapshotReason::Initial,
-                );
+                )
+                .await;
             }
 
             loop {
@@ -155,7 +158,8 @@ impl EnvironmentProjectionHub {
                             &latest_machines,
                             &environment_id,
                             EnvironmentSnapshotReason::Missed,
-                        );
+                        )
+                        .await;
                         let hub = self.clone();
                         let backfill_session = session.clone();
                         let backfill_core_id = core_id.clone();
@@ -256,7 +260,8 @@ impl EnvironmentProjectionHub {
                 &list.terminals,
                 &machines,
                 environment_id,
-            );
+            )
+            .await;
         }
     }
 
@@ -264,7 +269,7 @@ impl EnvironmentProjectionHub {
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    pub(super) fn apply_full_host_sync(
+    pub(super) async fn apply_full_host_sync(
         &self,
         streams: &TerminalStreams,
         core_id: &str,
@@ -278,6 +283,7 @@ impl EnvironmentProjectionHub {
         reason: EnvironmentSnapshotReason,
     ) {
         let now = SystemClock.now().0;
+        let name = self.inner.environment_scope.local_environment().await.name;
         let (blocked_names, snapshot, machine_ids) = {
             let mut g = self.inner.state.lock_unpoisoned();
             let host = g
@@ -339,7 +345,6 @@ impl EnvironmentProjectionHub {
             g.reconnect_attempt = 0;
             g.last_error_stage = None;
             g.last_error_code = None;
-            let name = self.inner.environment_scope.local_environment().name;
             let snap = g.build_snapshot(environment_id, &name, reason);
             g.last_snapshot = Some(snap.clone());
             g.record_history(

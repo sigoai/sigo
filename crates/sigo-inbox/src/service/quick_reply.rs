@@ -83,7 +83,8 @@ impl InboxService {
                 "Invalid Inbox request.",
             ));
         };
-        if request.reference.environment_id.to_string() != self.agents.local_environment_id() {
+        if request.reference.environment_id.to_string() != self.agents.local_environment_id().await
+        {
             return Ok(PreviewInboxResponse {
                 status: InboxRequestStatus::TerminalUnavailable as i32,
                 tail: Vec::new(),
@@ -265,7 +266,8 @@ impl InboxService {
             }
         };
 
-        if request.reference.environment_id.to_string() != self.agents.local_environment_id() {
+        if request.reference.environment_id.to_string() != self.agents.local_environment_id().await
+        {
             return Ok(ReplyInboxResponse {
                 status: InboxRequestStatus::TerminalUnavailable as i32,
                 agent: None,

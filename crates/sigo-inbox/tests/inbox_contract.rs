@@ -168,16 +168,16 @@ impl CallerClassifierPort for FakeClassifier {
 struct FakeOrigin;
 
 impl ApprovalOriginPort for FakeOrigin {
-    fn origin(&self) -> String {
-        "My Mac".to_owned()
+    fn origin(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { "My Mac".to_owned() })
     }
 }
 
 struct FakeScope(Arc<StdMutex<String>>);
 
 impl ApprovalScopePort for FakeScope {
-    fn scope(&self) -> String {
-        self.0.lock().unwrap().clone()
+    fn scope(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.0.lock().unwrap().clone() })
     }
 }
 

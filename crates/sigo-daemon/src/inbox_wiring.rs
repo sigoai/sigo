@@ -86,8 +86,8 @@ fn map_feed_event(event: sigo_workbench::SharedCoreFeedEvent) -> CoreFeedEvent {
 }
 
 impl TerminalCorePort for DaemonTerminalCorePort {
-    fn local_environment_id(&self) -> String {
-        self.streams.local_environment_id()
+    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.streams.local_environment_id().await })
     }
 
     fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
@@ -182,12 +182,16 @@ struct DaemonCallerClassifier {
 impl CallerClassifierPort for DaemonCallerClassifier {
     fn classify(&self, peer: PeerCredentials) -> BoxFuture<'_, AgentContext> {
         Box::pin(async move {
-            let env_id = read_environment_snapshot(&self.state_dir)
+            let env_id = match read_environment_snapshot(&self.state_dir)
+                .await
                 .ok()
                 .flatten()
                 .map(|snapshot| snapshot.environment_id)
                 .filter(|id| !id.is_empty())
-                .unwrap_or_else(|| self.core.local_environment_id());
+            {
+                Some(id) => id,
+                None => self.core.local_environment_id().await,
+            };
             sigo_inbox::classify_native_caller(&peer, self.core.as_ref(), &env_id).await
         })
     }
@@ -198,8 +202,12 @@ struct DaemonApprovalOriginPort {
 }
 
 impl ApprovalOriginPort for DaemonApprovalOriginPort {
-    fn origin(&self) -> String {
-        sigo_host_core::EnvironmentStore::new(&self.state_dir).computer_name()
+    fn origin(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            sigo_host_core::EnvironmentStore::new(&self.state_dir)
+                .computer_name()
+                .await
+        })
     }
 }
 
@@ -208,8 +216,8 @@ struct DaemonApprovalScopePort {
 }
 
 impl ApprovalScopePort for DaemonApprovalScopePort {
-    fn scope(&self) -> String {
-        sigo_inbox::account_link_scope(&self.state_dir)
+    fn scope(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { sigo_inbox::account_link_scope(&self.state_dir).await })
     }
 }
 

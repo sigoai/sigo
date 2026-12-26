@@ -57,18 +57,22 @@ pub(crate) struct EnvironmentDeps {
 }
 
 impl EnvironmentDeps {
-    pub(crate) fn environment_id(&self) -> String {
-        read_environment_snapshot(&self.state_dir)
+    pub(crate) async fn environment_id(&self) -> String {
+        match read_environment_snapshot(&self.state_dir)
+            .await
             .ok()
             .flatten()
             .map(|s| s.environment_id)
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| self.streams.local_environment_id())
+        {
+            Some(id) => id,
+            None => self.streams.local_environment_id().await,
+        }
     }
 
-    pub(crate) fn descriptor(&self) -> DaemonDescriptor {
+    pub(crate) async fn descriptor(&self) -> DaemonDescriptor {
         DaemonDescriptor {
-            environment_id: self.environment_id(),
+            environment_id: self.environment_id().await,
             app_version: self.app_version.clone(),
             protocol_versions: self.protocol_versions.to_vec(),
             features: self.features.clone(),
@@ -95,7 +99,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         caller: PublicCtx,
         request: HelloRequest,
     ) -> impl Future<Output = Result<HelloResponse, Trailer>> + Send {
-        std::future::ready({
+        async move {
             let state = &self.state;
             match negotiate_hello(
                 &request.protocol_versions,
@@ -107,7 +111,11 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     protocol_version,
                     app_version: state.app_version.clone(),
                     features,
-                    daemon: caller.is_trusted().then(|| state.descriptor()),
+                    daemon: if caller.is_trusted() {
+                        Some(state.descriptor().await)
+                    } else {
+                        None
+                    },
                     degraded: if caller.is_trusted() {
                         state.supervision.snapshot()
                     } else {
@@ -128,7 +136,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     )
                 }
             }
-        })
+        }
     }
 
     fn ping(
@@ -144,9 +152,12 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         _caller: LocalOwnerCtx,
         _request: StatusRequest,
     ) -> impl Future<Output = Result<StatusResponse, Trailer>> + Send {
-        std::future::ready({
+        async move {
             let state = &self.state;
-            let snapshot = read_environment_snapshot(&state.state_dir).ok().flatten();
+            let snapshot = read_environment_snapshot(&state.state_dir)
+                .await
+                .ok()
+                .flatten();
             let (link_state, service_origin, trusted_devices) = match snapshot {
                 None => ("not_linked", String::new(), 0),
                 Some(s) => (
@@ -156,7 +167,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 ),
             };
             Ok(StatusResponse {
-                daemon: Some(state.descriptor()),
+                daemon: Some(state.descriptor().await),
                 link_state: link_state.to_owned(),
                 service_origin,
                 trusted_devices,
@@ -164,7 +175,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 degraded: state.supervision.snapshot(),
                 activity: Some(*state.activity.borrow() as i32),
             })
-        })
+        }
     }
 
     async fn watch_activity(
@@ -201,7 +212,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         let state = &self.state;
         let core = state.streams.core_manager().probe_diagnostics().await;
         Ok(DiagnosticsResponse {
-            daemon: Some(state.descriptor()),
+            daemon: Some(state.descriptor().await),
             core: Some(core),
             relay: state.relay_state.get() as i32,
             degraded: state.supervision.snapshot(),
@@ -253,7 +264,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         let state = &self.state;
         let action = EnvironmentMutationAction::try_from(request.action)
             .unwrap_or(EnvironmentMutationAction::Unspecified);
-        let is_local = request.environment_id == state.environment_id();
+        let is_local = request.environment_id == state.environment_id().await;
         if is_local && action == EnvironmentMutationAction::Rename {
             return Ok(handle_mutate_environment(
                 &state.state_dir,
@@ -340,10 +351,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
         _caller: LocalOwnerCtx,
         _request: RefreshLinkRequest,
     ) -> impl Future<Output = Result<RefreshLinkResponse, Trailer>> + Send {
-        std::future::ready(Ok(handle_refresh_link(
-            &self.state.state_dir,
-            &self.state.relay_state,
-        )))
+        async move { Ok(handle_refresh_link(&self.state.state_dir, &self.state.relay_state).await) }
     }
 }
 
@@ -359,8 +367,8 @@ impl EnvironmentStream {
 }
 
 /// Whether the user has to take the place of this computer back (ADR-0100).
-fn is_superseded(state_dir: &Path) -> bool {
-    let link = read_environment_snapshot(state_dir).ok().flatten();
+async fn is_superseded(state_dir: &Path) -> bool {
+    let link = read_environment_snapshot(state_dir).await.ok().flatten();
     link.and_then(|link| link.ended)
         .is_some_and(|ended| ended.reason == LinkEnd::Superseded)
 }
@@ -386,7 +394,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         let ctx = caller.call();
         self.state.agents.ensure_started();
 
-        let environment_id = self.state.environment_id();
+        let environment_id = self.state.environment_id().await;
         let hub = self.state.streams.environment_projection().clone();
         let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
             .subscribe_with_resume(
@@ -433,7 +441,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                                 revision: last_revision,
                                 generation: last_generation,
                                 at_ms: SystemClock.now().0,
-                                superseded: is_superseded(&self.state.state_dir),
+                                superseded: is_superseded(&self.state.state_dir).await,
                             },
                         )),
                     };
@@ -447,7 +455,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                             if matches!(
                                 msg.event,
                                 Some(stream_environment_response::Event::ExplainerReady(_))
-                            ) && !sees_publications(&self.state.state_dir, caller.caller())
+                            ) && !sees_publications(&self.state.state_dir, caller.caller()).await
                             {
                                 continue;
                             }
@@ -468,7 +476,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                             if let Some(snap) = hub.current_snapshot(
                                 &environment_id,
                                 EnvironmentSnapshotReason::Lagged,
-                            ) {
+                            ).await {
                                 last_revision = snap.revision;
                                 last_generation = snap.generation;
                                 let msg = StreamEnvironmentResponse {

@@ -54,20 +54,20 @@ impl TestEnvironment {
 }
 
 impl EnvironmentPort for TestEnvironment {
-    fn environment_id(&self) -> String {
-        "env-test".to_owned()
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { "env-test".to_owned() })
     }
 
-    fn environment_name(&self) -> String {
-        "Test Computer".to_owned()
+    fn environment_name(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { "Test Computer".to_owned() })
     }
 
-    fn active_link(&self) -> Option<EnvironmentLink> {
-        self.link.lock().unwrap().clone()
+    fn active_link(&self) -> BoxFuture<'_, Option<EnvironmentLink>> {
+        Box::pin(async move { self.link.lock().unwrap().clone() })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        self.public_key.lock().unwrap().clone()
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move { self.public_key.lock().unwrap().clone() })
     }
 }
 
@@ -137,8 +137,8 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_new_device_needs_approval_unless_the_owner_stored_trust() {
+#[tokio::test]
+async fn a_new_device_needs_approval_unless_the_owner_stored_trust() {
     let dir = temp_state_dir("sigo-access-default");
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
@@ -147,9 +147,11 @@ fn a_new_device_needs_approval_unless_the_owner_stored_trust() {
     let phone = device_id('b');
 
     offline.set_policy(AccessPolicy::Trust).unwrap();
-    let issued = access.issue_add_device_code().unwrap();
+    let issued = access.issue_add_device_code().await.unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&known, &issued.code, None),
+        access
+            .redeem_channel_ticket(&known, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
 
@@ -159,22 +161,28 @@ fn a_new_device_needs_approval_unless_the_owner_stored_trust() {
         .execute("DELETE FROM access_policy", [])
         .unwrap();
     assert_eq!(offline.policy(), AccessPolicy::Approve);
-    let issued = access.issue_add_device_code().unwrap();
+    let issued = access.issue_add_device_code().await.unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&phone, &issued.code, None),
+        access
+            .redeem_channel_ticket(&phone, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::UpdateRequired
     );
     assert_eq!(access.check_device_trust(&phone), DeviceTrust::Untrusted);
     assert_eq!(access.check_device_trust(&known), DeviceTrust::Trusted);
     assert_eq!(
-        access.redeem_channel_ticket(&known, &issued.code, None),
+        access
+            .redeem_channel_ticket(&known, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
 
     offline.set_policy(AccessPolicy::Trust).unwrap();
-    let issued = access.issue_add_device_code().unwrap();
+    let issued = access.issue_add_device_code().await.unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&phone, &issued.code, None),
+        access
+            .redeem_channel_ticket(&phone, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
 
@@ -190,7 +198,7 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     let access = manager(&dir, Arc::clone(&clock), env);
     let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
 
-    let issued = access.issue_add_device_code().unwrap();
+    let issued = access.issue_add_device_code().await.unwrap();
     assert_eq!(issued.code.len(), 43);
     assert_eq!(issued.expires_at, UnixMs(1_000_000 + 5 * 60 * 1000));
 
@@ -202,7 +210,9 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     };
     let mut events = access.subscribe_events();
     assert_eq!(
-        access.redeem_channel_ticket(&first, &issued.code, Some(&label)),
+        access
+            .redeem_channel_ticket(&first, &issued.code, Some(&label))
+            .await,
         TicketRedemptionOutcome::Trusted
     );
     assert!(access.is_trusted(&first));
@@ -225,22 +235,28 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     assert!(!watch.is_revoked());
 
     // A code issued under Trust has to use the policy at redemption.
-    let policy_changed = access.issue_add_device_code().unwrap();
+    let policy_changed = access.issue_add_device_code().await.unwrap();
     offline.set_policy(AccessPolicy::Approve).unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&second, &policy_changed.code, None),
+        access
+            .redeem_channel_ticket(&second, &policy_changed.code, None)
+            .await,
         TicketRedemptionOutcome::UpdateRequired
     );
     assert!(!access.is_trusted(&second));
     assert_eq!(
-        access.redeem_channel_ticket(&first, &policy_changed.code, None),
+        access
+            .redeem_channel_ticket(&first, &policy_changed.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
     offline.set_policy(AccessPolicy::Trust).unwrap();
 
     // The same Add-device code is single-use.
     assert_eq!(
-        access.redeem_channel_ticket(&second, &issued.code, None),
+        access
+            .redeem_channel_ticket(&second, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::Invalid
     );
 
@@ -264,20 +280,26 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     assert_eq!(access.check_device_trust(&second), DeviceTrust::Untrusted);
 
     // A revoked device cannot redeem a fresh code and does not consume it.
-    let fresh = access.issue_add_device_code().unwrap();
+    let fresh = access.issue_add_device_code().await.unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&first, &fresh.code, None),
+        access
+            .redeem_channel_ticket(&first, &fresh.code, None)
+            .await,
         TicketRedemptionOutcome::Revoked
     );
     // Revoking requires approval for new devices until the owner stores Trust again.
     assert_eq!(offline.policy(), AccessPolicy::Approve);
     assert_eq!(
-        access.redeem_channel_ticket(&second, &fresh.code, None),
+        access
+            .redeem_channel_ticket(&second, &fresh.code, None)
+            .await,
         TicketRedemptionOutcome::UpdateRequired
     );
     offline.set_policy(AccessPolicy::Trust).unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&second, &fresh.code, None),
+        access
+            .redeem_channel_ticket(&second, &fresh.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
 
@@ -295,19 +317,20 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn concurrent_redemption_and_revocation_leave_the_device_revoked() {
+#[tokio::test]
+async fn concurrent_redemption_and_revocation_leave_the_device_revoked() {
     let dir = temp_state_dir("sigo-access-ticket-race");
     trust_new_devices(&dir);
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
-    let issued = access.issue_add_device_code().unwrap();
+    let issued = access.issue_add_device_code().await.unwrap();
     let phone = device_id('a');
+    let runtime = tokio::runtime::Handle::current();
     let start = std::sync::Barrier::new(2);
     let redeemed = std::thread::scope(|scope| {
         let redemption = scope.spawn(|| {
             start.wait();
-            access.redeem_channel_ticket(&phone, &issued.code, None)
+            runtime.block_on(access.redeem_channel_ticket(&phone, &issued.code, None))
         });
         start.wait();
         access.revoke_device(&phone).unwrap();
@@ -331,18 +354,20 @@ async fn add_device_code_expiry_cancel_and_offline_mutations() {
     let access = manager(&dir, Arc::clone(&clock), env);
     let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
 
-    let expiring = access.issue_add_device_code().unwrap();
+    let expiring = access.issue_add_device_code().await.unwrap();
     clock.advance(Duration::from_millis(5 * 60 * 1000 + 1));
     assert_eq!(
-        access.redeem_channel_ticket(&device_id('c'), &expiring.code, None),
+        access
+            .redeem_channel_ticket(&device_id('c'), &expiring.code, None)
+            .await,
         TicketRedemptionOutcome::Invalid
     );
 
     // Offline approve/deny/confirm/revoke/restore operate on real rows.
     let dev = device_id('d');
-    let code = access.issue_add_device_code().unwrap();
+    let code = access.issue_add_device_code().await.unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&dev, &code.code, None),
+        access.redeem_channel_ticket(&dev, &code.code, None).await,
         TicketRedemptionOutcome::Trusted
     );
     assert!(offline.confirm_device(&dev).unwrap());
@@ -370,8 +395,10 @@ async fn an_approval_names_the_request_whose_code_was_compared() {
     let access = manager(&dir, Arc::clone(&clock), env);
     let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
     let acting = device_id('a');
-    let issued = access.issue_add_device_code().unwrap();
-    access.redeem_channel_ticket(&acting, &issued.code, None);
+    let issued = access.issue_add_device_code().await.unwrap();
+    access
+        .redeem_channel_ticket(&acting, &issued.code, None)
+        .await;
     let waiting = device_id('b');
     rusqlite::Connection::open(dir.join("access.sqlite"))
         .unwrap()
@@ -604,7 +631,9 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unwrap();
     let phone = device_id('a');
     assert_eq!(
-        access.redeem_channel_ticket(&phone, &issued.code, None),
+        access
+            .redeem_channel_ticket(&phone, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
     let status_request = GetAddDeviceCodeStatusRequest { code: issued.code };
@@ -967,7 +996,7 @@ async fn a_trusted_device_can_end_its_own_trust() {
     let redeemed: RedeemAddDeviceCodeResponse = rpc
         .unary(
             device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
-            &enroll(access.issue_add_device_code().unwrap().code),
+            &enroll(access.issue_add_device_code().await.unwrap().code),
             RpcCallOptions::default(),
         )
         .await
@@ -999,7 +1028,7 @@ async fn a_trusted_device_can_end_its_own_trust() {
 
     offline.set_policy(AccessPolicy::Approve).unwrap();
     let (rpc, _session, retry) = relay_session(router, id.clone());
-    let mut again = enroll(access.issue_add_device_code().unwrap().code);
+    let mut again = enroll(access.issue_add_device_code().await.unwrap().code);
     again.supports_approval = true;
     let asked: RedeemAddDeviceCodeResponse = rpc
         .unary(
@@ -1038,7 +1067,7 @@ async fn a_device_that_another_one_revoked_stays_revoked() {
         rpc.unary::<_, RedeemAddDeviceCodeResponse>(
             device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
             &RedeemAddDeviceCodeRequest {
-                code: access.issue_add_device_code().unwrap().code,
+                code: access.issue_add_device_code().await.unwrap().code,
                 device: None,
                 supports_approval: true,
             },
@@ -1087,9 +1116,11 @@ async fn a_drifted_store_trusts_no_device_and_tells_only_the_owner_why() {
     let offline = OfflineAccess::new(Config::new(&dir));
     let phone = device_id('a');
     offline.set_policy(AccessPolicy::Trust).unwrap();
-    let issued = access.issue_add_device_code().unwrap();
+    let issued = access.issue_add_device_code().await.unwrap();
     assert_eq!(
-        access.redeem_channel_ticket(&phone, &issued.code, None),
+        access
+            .redeem_channel_ticket(&phone, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
     assert!(offline.owner_devices().is_ok());
@@ -1105,13 +1136,15 @@ async fn a_drifted_store_trusts_no_device_and_tells_only_the_owner_why() {
     assert_eq!(access.check_device_trust(&phone), DeviceTrust::Untrusted);
     assert_eq!(offline.policy(), AccessPolicy::Approve);
     assert_ne!(
-        access.redeem_channel_ticket(&phone, &issued.code, None),
+        access
+            .redeem_channel_ticket(&phone, &issued.code, None)
+            .await,
         TicketRedemptionOutcome::Trusted
     );
     for err in [
         offline.owner_devices().unwrap_err(),
         offline.set_policy(AccessPolicy::Trust).unwrap_err(),
-        access.issue_add_device_code().unwrap_err(),
+        access.issue_add_device_code().await.unwrap_err(),
     ] {
         let err = sigo_types::error::DomainError::from(err);
         assert_eq!(err.code.as_ref(), codes::STORE_MIGRATION_DRIFT);

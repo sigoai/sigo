@@ -65,27 +65,27 @@ where
     A: RpcAuthorizer,
     A::TrustedRelayCtx: TrustedRelayCall,
 {
-    fn get_remote_status(
+    async fn get_remote_status(
         &self,
         _caller: A::TrustedRelayCtx,
         request: GetRemoteStatusRequest,
-    ) -> impl Future<Output = Result<GetRemoteStatusResponse, Trailer>> + Send {
+    ) -> Result<GetRemoteStatusResponse, Trailer> {
         // A caller that is newer than this computer decides itself, so it can still tell this one to update. An
         // older one must be stopped here: Desktop 0.1.29 and earlier attach without comparing versions (ADR-0095).
         if request.protocol_version < newest_protocol() {
-            return std::future::ready(Err(Trailer::error(
+            return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::UPDATE_CLIENT,
                 "The calling computer needs a newer Sigo.",
-            )));
+            ));
         }
-        std::future::ready(Ok(GetRemoteStatusResponse {
+        Ok(GetRemoteStatusResponse {
             protocol_version: newest_protocol(),
             app_version: self.config.app_version.clone(),
             features: self.config.features.clone(),
-            environment_id: self.identity.local_environment_id(),
+            environment_id: self.identity.local_environment_id().await,
             allow_remote_writes: self.config.allow_remote_writes,
-        }))
+        })
     }
 
     async fn get_remote_workbench_catalog(
@@ -270,7 +270,7 @@ where
             &caller.relay_device_public_key(),
         )
         .await?;
-        if !link_still_current(self.identity.as_ref(), &verified_link) {
+        if !link_still_current(self.identity.as_ref(), &verified_link).await {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::LINK_CHANGED,

@@ -101,7 +101,7 @@ pub struct LinkedEnvironment {
 
 /// Narrow port returning the current Account link snapshot.
 pub trait LinkedEnvironmentPort: Send + Sync + 'static {
-    fn linked_environment(&self) -> Option<LinkedEnvironment>;
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>>;
 }
 
 /// Narrow port supplying Bot DecisionCard alerts and Live Activity counts.

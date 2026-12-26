@@ -149,8 +149,8 @@ impl AgentProjectionManager {
     }
 
     /// Returns the local Environment ID for this daemon.
-    pub fn local_environment_id(&self) -> String {
-        self.inner.core.local_environment_id()
+    pub async fn local_environment_id(&self) -> String {
+        self.inner.core.local_environment_id().await
     }
 
     /// Subscribes to shared document invalidation events from the per-core `events.subscribe` stream.
@@ -351,9 +351,9 @@ impl AgentProjectionManager {
         targets
     }
 
-    fn reproject_and_publish(&self, origin: ProjectionOrigin) {
+    async fn reproject_and_publish(&self, origin: ProjectionOrigin) {
         let targets = self.build_core_terminals();
-        let env_id = self.inner.core.local_environment_id();
+        let env_id = self.inner.core.local_environment_id().await;
         let next = if targets.is_empty() {
             None
         } else {
@@ -432,8 +432,8 @@ mod lazy_feed_tests {
     }
 
     impl TerminalCorePort for CountingCorePort {
-        fn local_environment_id(&self) -> String {
-            "env-test".to_owned()
+        fn local_environment_id(&self) -> BoxFuture<'_, String> {
+            Box::pin(async move { "env-test".to_owned() })
         }
         fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })

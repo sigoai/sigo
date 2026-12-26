@@ -232,7 +232,7 @@ impl AgentProjectionManager {
             ));
         };
         let expected_created_at = req.has_created_at.then_some(req.created_at);
-        let local_env_id = self.local_environment_id();
+        let local_env_id = self.local_environment_id().await;
 
         if target.environment_id.to_string() != local_env_id {
             let msg = map_response(WaitAgentResponse {
@@ -443,7 +443,7 @@ impl AgentProjectionManager {
                 agent: None,
             };
         };
-        if reference.environment_id.to_string() != self.local_environment_id() {
+        if reference.environment_id.to_string() != self.local_environment_id().await {
             return ReplyAgentResponse {
                 status: String::new(),
                 error_code: "agent_gone".to_owned(),
@@ -664,7 +664,7 @@ impl AgentProjectionManager {
                 error_code: "agent_gone".to_owned(),
             };
         };
-        if reference.environment_id.to_string() != self.local_environment_id() {
+        if reference.environment_id.to_string() != self.local_environment_id().await {
             return StopAgentResponse {
                 stopped: false,
                 error_code: "agent_gone".to_owned(),

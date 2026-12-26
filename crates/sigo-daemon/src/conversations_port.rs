@@ -110,6 +110,7 @@ impl ConversationsPort {
     async fn native_caller_input_for_peer(&self, peer: &PeerCredentials) -> NativeCallerInput {
         let is_native_unix = peer.origin == PeerOrigin::UnixSocket;
         let Some(link) = read_environment_snapshot(&self.state_dir)
+            .await
             .ok()
             .flatten()
             .filter(|link| link.ended.is_none())
@@ -136,7 +137,8 @@ impl ConversationsPort {
 
     /// The core of a live terminal on this computer.
     async fn live(&self, reference: &TerminalRef) -> Result<CoreSession, InputFailure> {
-        if reference.environment_id != self.environment_id() || reference.terminal_id.contains('/')
+        if reference.environment_id != self.environment_id().await
+            || reference.terminal_id.contains('/')
         {
             return Err(InputFailure::Unavailable);
         }
@@ -152,7 +154,7 @@ impl ConversationsPort {
     }
 
     async fn facts_of(&self, reference: &TerminalRef) -> Option<TerminalFacts> {
-        if reference.environment_id != self.environment_id()
+        if reference.environment_id != self.environment_id().await
             || reference.core_id.is_empty()
             || reference.terminal_id.is_empty()
         {
@@ -216,13 +218,19 @@ fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> Option<NativeCaller
 }
 
 impl TerminalPort for ConversationsPort {
-    fn environment_id(&self) -> String {
-        read_environment_snapshot(&self.state_dir)
-            .ok()
-            .flatten()
-            .map(|snapshot| snapshot.environment_id)
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| self.streams.local_environment_id())
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            match read_environment_snapshot(&self.state_dir)
+                .await
+                .ok()
+                .flatten()
+                .map(|snapshot| snapshot.environment_id)
+                .filter(|id| !id.is_empty())
+            {
+                Some(id) => id,
+                None => self.streams.local_environment_id().await,
+            }
+        })
     }
 
     fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
@@ -384,11 +392,15 @@ impl AccessPort for ConversationsPort {
             .is_some_and(|id| self.allow_remote_writes && self.access.is_trusted(&id))
     }
 
-    fn device_name(&self, session_id: &str) -> String {
-        match self.holder(session_id) {
-            HandlerHolder::Computer => EnvironmentStore::new(&self.state_dir).computer_name(),
-            HandlerHolder::Device { name } => name.unwrap_or_default(),
-        }
+    fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String> {
+        Box::pin(async move {
+            match self.holder(session_id) {
+                HandlerHolder::Computer => {
+                    EnvironmentStore::new(&self.state_dir).computer_name().await
+                }
+                HandlerHolder::Device { name } => name.unwrap_or_default(),
+            }
+        })
     }
 }
 

@@ -48,7 +48,7 @@ impl AgentProjectionManager {
         if targets.is_empty() {
             return None;
         }
-        let env_id = self.inner.core.local_environment_id();
+        let env_id = self.inner.core.local_environment_id().await;
         Some((project_inbox(&env_id, &targets), sessions))
     }
 

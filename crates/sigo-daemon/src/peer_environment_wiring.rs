@@ -39,13 +39,17 @@ pub(crate) struct PeerEnvironmentDeps {
 }
 
 impl PeerEnvironmentDeps {
-    pub(crate) fn environment_id(&self) -> String {
-        crate::relay_link::read_environment_snapshot(&self.state_dir)
+    pub(crate) async fn environment_id(&self) -> String {
+        match crate::relay_link::read_environment_snapshot(&self.state_dir)
+            .await
             .ok()
             .flatten()
             .map(|snapshot| snapshot.environment_id)
             .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| self.streams.local_environment_id())
+        {
+            Some(id) => id,
+            None => self.streams.local_environment_id().await,
+        }
     }
 }
 
@@ -55,26 +59,31 @@ pub(crate) struct DaemonPeerIdentityPort {
 }
 
 impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
-    fn linked_environment(&self) -> Option<sigo_peer_environment::LinkedEnvironment> {
-        let snapshot = crate::relay_link::read_environment_snapshot(&self.state.state_dir)
-            .ok()
-            .flatten()?;
-        Some(sigo_peer_environment::LinkedEnvironment {
-            environment_id: snapshot.environment_id.parse().ok()?,
-            service_origin: snapshot.service_origin,
-            account_id: snapshot.account_id.parse().ok()?,
-            linked_at: UnixMs(snapshot.linked_at),
-            unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
-            identity_pkcs8: snapshot.identity_pkcs8,
+    fn linked_environment(
+        &self,
+    ) -> BoxFuture<'_, Option<sigo_peer_environment::LinkedEnvironment>> {
+        Box::pin(async move {
+            let snapshot = crate::relay_link::read_environment_snapshot(&self.state.state_dir)
+                .await
+                .ok()
+                .flatten()?;
+            Some(sigo_peer_environment::LinkedEnvironment {
+                environment_id: snapshot.environment_id.parse().ok()?,
+                service_origin: snapshot.service_origin,
+                account_id: snapshot.account_id.parse().ok()?,
+                linked_at: UnixMs(snapshot.linked_at),
+                unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
+                identity_pkcs8: snapshot.identity_pkcs8,
+            })
         })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        self.state.access.environment_public_key_b64u()
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move { self.state.access.environment_public_key_b64u().await })
     }
 
-    fn local_environment_id(&self) -> String {
-        self.state.environment_id()
+    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.state.environment_id().await })
     }
 }
 

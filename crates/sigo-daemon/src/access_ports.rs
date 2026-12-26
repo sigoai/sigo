@@ -27,38 +27,51 @@ impl DaemonEnvironmentPort {
 }
 
 impl EnvironmentPort for DaemonEnvironmentPort {
-    fn environment_id(&self) -> String {
-        if let Ok(Some(snapshot)) = crate::relay_link::read_environment_snapshot(&self.state_dir)
-            && !snapshot.environment_id.is_empty()
-        {
-            return snapshot.environment_id;
-        }
-        sigo_terminal_streams::resolve_local_environment_id(&self.state_dir)
-    }
-
-    fn environment_name(&self) -> String {
-        sigo_host_core::EnvironmentStore::new(&self.state_dir).computer_name()
-    }
-
-    fn active_link(&self) -> Option<EnvironmentLink> {
-        let snapshot = crate::relay_link::read_environment_snapshot(&self.state_dir)
-            .ok()
-            .flatten()?;
-        if snapshot.ended.is_some() {
-            return None;
-        }
-        Some(EnvironmentLink {
-            environment_id: snapshot.environment_id,
-            service_origin: snapshot.service_origin,
-            account_id: snapshot.account_id,
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            if let Ok(Some(snapshot)) =
+                crate::relay_link::read_environment_snapshot(&self.state_dir).await
+                && !snapshot.environment_id.is_empty()
+            {
+                return snapshot.environment_id;
+            }
+            sigo_terminal_streams::resolve_local_environment_id(&self.state_dir).await
         })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        sigo_host_core::EnvironmentStore::new(&self.state_dir)
-            .read_environment_public_key_b64u()
-            .ok()
-            .flatten()
+    fn environment_name(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            sigo_host_core::EnvironmentStore::new(&self.state_dir)
+                .computer_name()
+                .await
+        })
+    }
+
+    fn active_link(&self) -> BoxFuture<'_, Option<EnvironmentLink>> {
+        Box::pin(async move {
+            let snapshot = crate::relay_link::read_environment_snapshot(&self.state_dir)
+                .await
+                .ok()
+                .flatten()?;
+            if snapshot.ended.is_some() {
+                return None;
+            }
+            Some(EnvironmentLink {
+                environment_id: snapshot.environment_id,
+                service_origin: snapshot.service_origin,
+                account_id: snapshot.account_id,
+            })
+        })
+    }
+
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move {
+            sigo_host_core::EnvironmentStore::new(&self.state_dir)
+                .read_environment_public_key_b64u()
+                .await
+                .ok()
+                .flatten()
+        })
     }
 }
 

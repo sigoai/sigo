@@ -148,6 +148,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         .try_acquire()
                         .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
                     let linked = read_environment_snapshot(&machine.state_dir)
+                        .await
                         .ok()
                         .flatten()
                         .filter(|link| link.ended.is_none());
@@ -188,6 +189,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                     canonical_root,
                                     core_id,
                                 )
+                                .await
                                 .map_err(|_| {
                                     FilesError::unavailable(
                                         "Could not persist follow-up authorization.",

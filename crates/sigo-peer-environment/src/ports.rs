@@ -33,13 +33,13 @@ pub struct LinkedEnvironment {
 /// Narrow identity port implemented by the Host daemon over `environment.sqlite`.
 pub trait PeerIdentityPort: Send + Sync + 'static {
     /// Returns the current Account link snapshot, or `None` when the Environment is unlinked.
-    fn linked_environment(&self) -> Option<LinkedEnvironment>;
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>>;
 
     /// Returns the active local Environment public key in base64url form.
-    fn environment_public_key_b64u(&self) -> Option<String>;
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>>;
 
     /// Returns the stable local Environment identifier.
-    fn local_environment_id(&self) -> String;
+    fn local_environment_id(&self) -> BoxFuture<'_, String>;
 }
 
 /// Human-readable action/target facts for an approval-guarded operation.

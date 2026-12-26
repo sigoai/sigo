@@ -1,5 +1,6 @@
 //! What a failed call does to the Secure channel that it shares with attached terminals.
 
+use sigo_types::BoxFuture;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,16 +29,16 @@ use crate::ports::{LinkedEnvironment, PeerIdentityPort};
 struct NoIdentity;
 
 impl PeerIdentityPort for NoIdentity {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        None
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move { None })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        None
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move { None })
     }
 
-    fn local_environment_id(&self) -> String {
-        "env-local".to_owned()
+    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move { "env-local".to_owned() })
     }
 }
 
