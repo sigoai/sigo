@@ -143,7 +143,7 @@ impl Desk {
         Ok(())
     }
 
-    fn facts(&self, title: &str, reason: Option<CannotLendReason>) -> ExamineTerminalResponse {
+    fn facts(title: &str, reason: Option<CannotLendReason>) -> ExamineTerminalResponse {
         ExamineTerminalResponse {
             reason: reason.map(Into::into),
             title: title.to_owned(),
@@ -233,7 +233,7 @@ impl AttemptTerminalsPort for Desk {
     }
 
     fn examine(&self, _: LentTerminalRef) -> TerminalCallFuture<'_, ExamineTerminalResponse> {
-        let facts = self.facts("Dark mode", *self.reason.lock().unwrap());
+        let facts = Self::facts("Dark mode", *self.reason.lock().unwrap());
         Box::pin(async { Ok(facts) })
     }
 
@@ -244,10 +244,10 @@ impl AttemptTerminalsPort for Desk {
         };
         let away = ExamineTerminalResponse {
             machine_name: "build-box".to_owned(),
-            ..self.facts("Metrics API", Some(CannotLendReason::RemoteMachine))
+            ..Self::facts("Metrics API", Some(CannotLendReason::RemoteMachine))
         };
         let agents = vec![
-            agent("term", self.facts("Dark mode", None)),
+            agent("term", Self::facts("Dark mode", None)),
             agent("far", away),
         ];
         Box::pin(async { Ok(agents) })
@@ -462,7 +462,7 @@ fn the_agent_gets_its_task_at_the_next_empty_field() {
             }
             // Every call named the terminal by its address, never by a label.
             let named = office.desk.named.lock().unwrap().clone();
-            assert!(!named.is_empty());
+            assert_ne!(named.len(), 0, "no call reached the terminal");
             assert!(
                 named
                     .iter()
