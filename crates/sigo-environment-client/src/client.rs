@@ -6,10 +6,9 @@ mod channel_log;
 
 use sigo_types::id::{BotId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
 use std::hash::{BuildHasher, RandomState};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use sigo_environment_machine::{
     ConnectionAction, ConnectionEvent, ConnectionState, CoreHealthEvent, DisconnectReason,

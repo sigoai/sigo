@@ -7,7 +7,11 @@
 //! on the Web surface carrier proxy). Generated `sigo_protocol` types are strictly private to
 //! this module and never appear in the public API.
 
-use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId, TerminalId};
+mod target;
+
+pub use target::{FilesTarget, FilesTerminalSource};
+
+use sigo_types::id::{FilesSessionId, OperationId, SpaceId};
 use std::fmt::Write as _;
 
 use prost::Message as _;
@@ -30,7 +34,7 @@ use sigo_protocol::files::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 
 use crate::EnvironmentClient;
-use crate::error::{CallError, ChannelError, EnvironmentClientError};
+use crate::error::{CallError, EnvironmentClientError};
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
 
 pub(crate) const FILES_HELLO_PATH: &str = "/sigo.files.v1.FilesService/FilesHello";
@@ -114,69 +118,6 @@ pub struct FilesTerminalTarget {
     pub value: String,
     pub raw_value: String,
     pub directory_uri: String,
-}
-
-/// Environment and core of the surface that starts a Files request.
-///
-/// Host refuses blank ids, and a Remote machine shares its Environment with the computer it is
-/// reached through, so only `core_id` tells the two apart. Both ids are checked once, here.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FilesTarget {
-    environment_id: EnvironmentId,
-    core_id: CoreId,
-}
-
-impl FilesTarget {
-    /// Rejects the local alias before addressing any Files surface.
-    pub fn new(
-        environment_id: EnvironmentId,
-        core_id: CoreId,
-    ) -> Result<Self, EnvironmentClientError> {
-        if environment_id.as_str() == "local" {
-            return Err(EnvironmentClientError::Channel(ChannelError::NotConnected));
-        }
-        Ok(Self {
-            environment_id,
-            core_id,
-        })
-    }
-
-    #[must_use]
-    pub const fn environment_id(&self) -> &EnvironmentId {
-        &self.environment_id
-    }
-
-    #[must_use]
-    pub const fn core_id(&self) -> &CoreId {
-        &self.core_id
-    }
-}
-
-/// Terminal whose output holds a clicked path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FilesTerminalSource {
-    target: FilesTarget,
-    terminal_id: TerminalId,
-}
-
-impl FilesTerminalSource {
-    #[must_use]
-    pub const fn new(target: FilesTarget, terminal_id: TerminalId) -> Self {
-        Self {
-            target,
-            terminal_id,
-        }
-    }
-
-    #[must_use]
-    pub const fn target(&self) -> &FilesTarget {
-        &self.target
-    }
-
-    #[must_use]
-    pub const fn terminal_id(&self) -> &TerminalId {
-        &self.terminal_id
-    }
 }
 
 /// Response from `FilesService/FilesHello`.
@@ -635,8 +576,8 @@ pub(crate) fn encode_open_root_for_space_request(
     operation_id: &OperationId,
 ) -> Vec<u8> {
     OpenRootForSpaceRequest {
-        environment_id: target.environment_id.to_string(),
-        core_id: target.core_id.to_string(),
+        environment_id: target.environment_id().to_string(),
+        core_id: target.core_id().to_string(),
         space_id: space_id.to_string(),
         operation_id: operation_id.to_string(),
     }
@@ -649,8 +590,8 @@ pub(crate) fn encode_open_root_for_file_request(
     operation_id: &OperationId,
 ) -> Vec<u8> {
     OpenRootForFileRequest {
-        environment_id: target.environment_id.to_string(),
-        core_id: target.core_id.to_string(),
+        environment_id: target.environment_id().to_string(),
+        core_id: target.core_id().to_string(),
         path: path.to_owned(),
         operation_id: operation_id.to_string(),
     }
@@ -674,9 +615,9 @@ pub(crate) fn encode_resolve_terminal_path_request(
     };
     ResolveTerminalPathRequest {
         reference: Some(TerminalRef {
-            environment_id: source.target.environment_id.to_string(),
-            core_id: source.target.core_id.to_string(),
-            terminal_id: source.terminal_id.to_string(),
+            environment_id: source.target().environment_id().to_string(),
+            core_id: source.target().core_id().to_string(),
+            terminal_id: source.terminal_id().to_string(),
         }),
         target: Some(FilesTerminalPathTarget {
             kind,
@@ -1417,6 +1358,8 @@ impl EnvironmentClient {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ChannelError;
+    use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
     use std::collections::VecDeque;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};

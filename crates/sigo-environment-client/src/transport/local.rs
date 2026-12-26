@@ -3,8 +3,7 @@
 
 use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::{sync::Mutex, time::Duration};
 
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::MuxStream;
@@ -1307,7 +1306,7 @@ impl CarrierStreamPort for LocalCarrierStream {
 mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::{sync::Mutex, time::Duration};
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_rpc::{StatusCode, Trailer, encode_trailer_frame};
