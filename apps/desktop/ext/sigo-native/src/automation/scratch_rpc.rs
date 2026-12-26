@@ -3,9 +3,11 @@
 use crate::bindings::scratch::snapshot::{ScratchPhase, ScratchPlacement, ScratchSnapshot};
 use crate::state::ShellError;
 use sigo_scratch_client::Action;
+use sigo_types::id::SpaceId;
 
 use super::{
-    RpcResponse, ScratchController, SpaceId, Value, invalid_id, json, parse_id, rpc_shell_error,
+    RpcResponse, ScratchController, Value, invalid_id, json, parse_id, rpc_shell_error,
+    shell_response,
 };
 
 pub(super) async fn dispatch(
@@ -18,22 +20,10 @@ pub(super) async fn dispatch(
         "scratch.snapshot" => RpcResponse::ok(id, automation_snapshot(&scratch.snapshot())),
         // Deterministic automation semantics: toggle/open wait until the request settles
         // (ready/hidden/error/core_lost/needs_space); *Now variants return immediately.
-        "scratch.toggle" => match scratch.toggle_and_wait().await {
-            Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.toggleNow" => match scratch.toggle().await {
-            Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.open" => match scratch.open_and_wait(Action::Open).await {
-            Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "scratch.openNow" => match scratch.act(Action::Open).await {
-            Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
+        "scratch.toggle" => respond(id, scratch.toggle_and_wait().await),
+        "scratch.toggleNow" => respond(id, scratch.toggle().await),
+        "scratch.open" => respond(id, scratch.open_and_wait(Action::Open).await),
+        "scratch.openNow" => respond(id, scratch.act(Action::Open).await),
         "scratch.close" => respond(id, scratch.act(Action::Close).await),
         "scratch.toggleZoom" => respond(id, scratch.act(Action::ToggleZoom).await),
         "scratch.setZoomed" => {
@@ -42,25 +32,16 @@ pub(super) async fn dispatch(
             };
             respond(id, scratch.act(Action::SetZoomed(zoomed)).await)
         }
-        "scratch.retry" => match scratch.act(Action::Retry).await {
-            Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
+        "scratch.retry" => respond(id, scratch.act(Action::Retry).await),
         "scratch.openForSpace" => {
             let Ok(Some(space_id)) = parse_id::<SpaceId>(params, "spaceId") else {
                 return invalid_id(id, "spaceId");
             };
-            match scratch.act(Action::OpenForSpace(space_id)).await {
-                Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            respond(id, scratch.act(Action::OpenForSpace(space_id)).await)
         }
         "scratch.cancelSpacePicker" => respond(id, scratch.act(Action::CancelSpacePicker).await),
         "scratch.dismissError" => respond(id, scratch.act(Action::DismissError).await),
-        "scratch.openAsPane" => match scratch.open_as_pane().await {
-            Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
+        "scratch.openAsPane" => shell_response(id, scratch.open_as_pane().await),
         "scratch.setStageGeometry" => {
             let Some(width) = params.get("width").and_then(Value::as_f64) else {
                 return RpcResponse::err(id, -32602, "missing number param: width", None);
@@ -92,19 +73,13 @@ pub(super) async fn dispatch(
             let Some(target) = params.get("target").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: target", None);
             };
-            match scratch.act(Action::SetFocus(target.to_owned())).await {
-                Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            respond(id, scratch.act(Action::SetFocus(target.to_owned())).await)
         }
         "scratch.setSearchOpen" => {
             let Some(open) = params.get("open").and_then(Value::as_bool) else {
                 return RpcResponse::err(id, -32602, "missing boolean param: open", None);
             };
-            match scratch.set_search_open(open).await {
-                Ok(snapshot) => RpcResponse::ok(id, automation_snapshot(&snapshot)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            respond(id, scratch.set_search_open(open).await)
         }
         "scratch.sendInput" => {
             let Some(text) = params.get("text").and_then(Value::as_str) else {
@@ -120,10 +95,10 @@ pub(super) async fn dispatch(
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
-        "scratch.paste" => match scratch.owner.paste(None).await.map_err(ShellError::from) {
-            Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
+        "scratch.paste" => shell_response(
+            id,
+            scratch.owner.paste(None).await.map_err(ShellError::from),
+        ),
         "scratch.setHoldPaste" => {
             let hold = params.get("hold").and_then(Value::as_bool).unwrap_or(false);
             let pending = match scratch.owner.hold_paste(hold).await {
@@ -136,17 +111,16 @@ pub(super) async fn dispatch(
             let Some(text) = params.get("text").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: text", None);
             };
-            match scratch
-                .owner
-                .finish_paste(text.to_owned())
-                .await
-                .map_err(ShellError::from)
-            {
-                Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
-                Err(err) => rpc_shell_error(id, &err),
-            }
+            shell_response(
+                id,
+                scratch
+                    .owner
+                    .finish_paste(text.to_owned())
+                    .await
+                    .map_err(ShellError::from),
+            )
         }
-        _ => RpcResponse::err(id, -32601, format!("unknown method: {method}"), None),
+        _ => RpcResponse::unknown(id, method),
     }
 }
 
