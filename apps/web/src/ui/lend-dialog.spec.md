@@ -4,7 +4,7 @@ board: LendDialog
 
 # LendDialog
 
-The one step between `Lend to a Bot…` and the loan, and the place that says why a terminal cannot be lent. Board [LendDialog](../../design/LendDialog.dc.html), rules [dialogs](../../design/rules/dialogs.md) and [phone](../../design/rules/phone.md), design decision [0209](../../design/decisions/0209-lent-terminals-stay-with-agents.md).
+The one step between `Lend to a Bot…` and the loan, and the place that says why a terminal cannot be lent. Board [LendDialog](../../../../docs/design/LendDialog.dc.html), rules [dialogs](../../../../docs/design/rules/dialogs.md) and [phone](../../../../docs/design/rules/phone.md), design decision [0209](../../../../docs/design/decisions/0209-lent-terminals-stay-with-agents.md).
 
 ## Structure
 

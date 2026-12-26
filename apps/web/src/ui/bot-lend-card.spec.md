@@ -4,11 +4,11 @@ board: BotLendCard
 
 # BotLendCard
 
-What a Bot shows in its conversation about terminals it looks after: the ones it proposes, then the Task it drafted. Board [BotLendCard](../../design/BotLendCard.dc.html), rules [answering](../../design/rules/answering.md), design decision [0209](../../design/decisions/0209-lent-terminals-stay-with-agents.md).
+What a Bot shows in its conversation about terminals it looks after: the ones it proposes, then the Task it drafted. Board [BotLendCard](../../../../docs/design/BotLendCard.dc.html), rules [answering](../../../../docs/design/rules/answering.md), design decision [0209](../../../../docs/design/decisions/0209-lent-terminals-stay-with-agents.md).
 
 ## Structure
 
-- The surface and sizes of [BotDecisionCard](./BotDecisionCard.spec.md), at most 680px.
+- The surface and sizes of [BotDecisionCard](../../../../docs/design-system/components/BotDecisionCard.spec.md), at most 680px.
 - Proposal: the question, the sentence of ADR-0104, then one row for each terminal with its agent, Space, state and `Lend`. Under them why another one is missing.
 - Settled: one line in the conversation.
 - Task: its title, what to do, `Done when` with one line for each thing to check, and when the agent gets it. Then `Edit`, `Take back` and `Open terminal`.
