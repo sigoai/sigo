@@ -28,7 +28,7 @@ use crate::turns::store::DecisionCardView;
 /// Input to atomically persist a Delivery Proof, expire stale prior Delivery cards for the same
 /// task, create the linked Delivery DecisionCard, append the conversation item, and update task
 /// status to `needs_you`.
-pub struct CommitDeliveryProofInput {
+pub(crate) struct CommitDeliveryProofInput {
     pub bot_id: BotId,
     pub task_id: TaskId,
     pub run_id: Option<RunId>,
