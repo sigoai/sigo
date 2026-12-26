@@ -116,8 +116,11 @@ impl FakeBots {
 }
 
 impl BotExistsPort for FakeBots {
-    fn bot_exists(&self, bot_id: &BotId) -> Result<bool, sigo_types::error::DomainError> {
-        Ok(self.present.lock().unwrap().contains(bot_id))
+    fn bot_exists<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> sigo_types::BoxFuture<'a, Result<bool, sigo_types::error::DomainError>> {
+        Box::pin(async move { Ok(self.present.lock().unwrap().contains(bot_id)) })
     }
 }
 
@@ -176,7 +179,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-ma-contract-{}", Uuid::new_v4()));
         ensure_private_dir(&dir).unwrap();
         let sqlite =
@@ -199,6 +202,7 @@ impl Fixture {
                     stats: Arc::clone(&stats),
                 }),
             )
+            .await
             .unwrap(),
         );
         Self {
@@ -236,7 +240,7 @@ async fn overview(
 
 #[tokio::test]
 async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let rpc = &fixture.rpc;
 
     let initial = overview(rpc, "").await;
@@ -344,11 +348,13 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
 
     let readiness = fixture
         .state
-        .model_readiness(&BotId::try_from("bot_alpha".to_owned()).unwrap());
+        .model_readiness(&BotId::try_from("bot_alpha".to_owned()).unwrap())
+        .await;
     assert_eq!(readiness.state, "not_found");
     let resolved = fixture
         .state
-        .resolve_model_target(&BotId::try_from("bot_alpha".to_owned()).unwrap());
+        .resolve_model_target(&BotId::try_from("bot_alpha".to_owned()).unwrap())
+        .await;
     assert!(matches!(
         resolved,
         Err(sigo_model_access::ModelTargetError::PlanNotDetected(_))
@@ -380,7 +386,7 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
 
 #[tokio::test]
 async fn custom_endpoint_ssrf_guard_rejects_unsafe_urls_through_public_rpc() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let rpc = &fixture.rpc;
 
     let cases = [

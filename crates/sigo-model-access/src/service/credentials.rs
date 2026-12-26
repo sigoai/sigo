@@ -10,9 +10,9 @@ use super::{
     ReplaceCredentialRequest, ReplaceCredentialResponse, ReplaceCredentialSecretInput,
     SaveCredentialInput, SecretString, Trailer, UnixMs, UpdateCredentialCheckInput,
     credential_not_found_trailer, discover_custom_endpoint_models, fetch_credential_balance,
-    find_slot_model_id_for_credential, get_model_provider, internal_err, invalid_request,
-    is_listed_provider, is_valid_protocol, model_error_trailer, probe_custom_endpoint,
-    probe_model_provider, provider_already_connected_trailer, store_err, validate_slot_target,
+    find_slot_model_id_for_credential, get_model_provider, invalid_request, is_listed_provider,
+    is_valid_protocol, model_error_trailer, probe_custom_endpoint, probe_model_provider,
+    provider_already_connected_trailer, store_err, validate_slot_target,
 };
 
 impl ModelAccessServiceState {
@@ -34,21 +34,13 @@ impl ModelAccessServiceState {
 
         // Check bot existence and duplicate listed provider before probing.
         {
-            let state = self.clone();
-            let provider_owned = provider.to_owned();
-            let bot_id_owned = bot_id.to_owned();
-            tokio::task::spawn_blocking(move || -> Result<(), Trailer> {
-                if !bot_id_owned.is_empty() {
-                    state.check_bot_exists(&bot_id_owned)?;
-                }
-                let existing = state.store.list_credentials().map_err(store_err)?;
-                if existing.iter().any(|c| c.provider == provider_owned) {
-                    return Err(provider_already_connected_trailer(&provider_owned));
-                }
-                Ok(())
-            })
-            .await
-            .map_err(internal_err)??;
+            if !bot_id.is_empty() {
+                self.check_bot_exists(bot_id).await?;
+            }
+            let existing = self.store.list_credentials().await.map_err(store_err)?;
+            if existing.iter().any(|c| c.provider == provider) {
+                return Err(provider_already_connected_trailer(provider));
+            }
         }
 
         let provider_def = get_model_provider(provider)
@@ -68,63 +60,62 @@ impl ModelAccessServiceState {
         .map_err(|failure| model_error_trailer(*failure.error))?;
 
         let now = self.clock.now().0;
-        let state = self.clone();
-        let provider_owned = provider.to_owned();
-        let api_key_owned = SecretString::new(api_key.to_owned());
-        let bot_id_owned = bot_id.to_owned();
+
         let protocol = provider_def.protocol.to_owned();
 
-        tokio::task::spawn_blocking(move || {
-            let saved = match state.store.save_credential(SaveCredentialInput {
-                provider: provider_owned.clone(),
+        let saved = match self
+            .store
+            .save_credential(SaveCredentialInput {
+                provider: provider.to_owned(),
                 mode: "byok_api".to_owned(),
-                api_key: api_key_owned,
+                api_key: SecretString::new(api_key.to_owned()),
                 base_url: None,
                 status: "ok".to_owned(),
                 checked_at: Some(UnixMs(now)),
                 region: probe.region,
                 protocol: Some(protocol),
                 now_ms: UnixMs(now),
-            }) {
-                Ok(cred) => cred,
-                Err(ModelStoreError::ProviderConflict(p)) => {
-                    return Err(provider_already_connected_trailer(&p));
-                }
-                Err(err) => return Err(store_err(err)),
-            };
-
-            let (slots, readiness) = if bot_id_owned.is_empty() {
-                (None, None)
-            } else {
-                let brain = ModelSlotTarget {
-                    mode: "byok_api".to_owned(),
-                    provider: provider_owned,
-                    model_id: probe.model_id,
-                    credential_id: saved.id.clone(),
-                    cli_kind: String::new(),
-                    effort: String::new(),
-                };
-                let routine = state
-                    .store
-                    .get_routine_model_override(&bot_id_owned)
-                    .map_err(store_err)?;
-                let upserted = state
-                    .store
-                    .upsert_bot_model(&bot_id_owned, &brain, routine.as_ref(), now)
-                    .map_err(store_err)?;
-                let r = state.readiness_of_sync(&bot_id_owned)?;
-                (Some(upserted), Some(r))
-            };
-
-            state.notify_readiness_changed();
-            Ok(ConnectCredentialResponse {
-                credential: Some(saved),
-                slots,
-                readiness,
             })
+            .await
+        {
+            Ok(cred) => cred,
+            Err(ModelStoreError::ProviderConflict(p)) => {
+                return Err(provider_already_connected_trailer(&p));
+            }
+            Err(err) => return Err(store_err(err)),
+        };
+
+        let (slots, readiness) = if bot_id.is_empty() {
+            (None, None)
+        } else {
+            let brain = ModelSlotTarget {
+                mode: "byok_api".to_owned(),
+                provider: provider.to_owned(),
+                model_id: probe.model_id,
+                credential_id: saved.id.clone(),
+                cli_kind: String::new(),
+                effort: String::new(),
+            };
+            let routine = self
+                .store
+                .get_routine_model_override(bot_id)
+                .await
+                .map_err(store_err)?;
+            let upserted = self
+                .store
+                .upsert_bot_model(bot_id, &brain, routine.as_ref(), now)
+                .await
+                .map_err(store_err)?;
+            let r = self.readiness_of(bot_id).await?;
+            (Some(upserted), Some(r))
+        };
+
+        self.notify_readiness_changed();
+        Ok(ConnectCredentialResponse {
+            credential: Some(saved),
+            slots,
+            readiness,
         })
-        .await
-        .map_err(internal_err)?
     }
 
     pub(super) async fn discover_custom_models(
@@ -178,11 +169,7 @@ impl ModelAccessServiceState {
         }
 
         if !bot_id.is_empty() {
-            let state = self.clone();
-            let bot_id_owned = bot_id.to_owned();
-            tokio::task::spawn_blocking(move || state.check_bot_exists(&bot_id_owned))
-                .await
-                .map_err(internal_err)??;
+            self.check_bot_exists(bot_id).await?;
         }
 
         let key_opt = (!api_key.is_empty()).then_some(api_key);
@@ -197,60 +184,56 @@ impl ModelAccessServiceState {
         .map_err(|failure| model_error_trailer(*failure.error))?;
 
         let now = self.clock.now().0;
-        let state = self.clone();
-        let api_key_owned = SecretString::new(api_key.to_owned());
+
         let protocol_owned = protocol.to_owned();
-        let model_id_owned = model_id.to_owned();
-        let bot_id_owned = bot_id.to_owned();
 
-        tokio::task::spawn_blocking(move || {
-            let saved = state
-                .store
-                .save_credential(SaveCredentialInput {
-                    provider: "custom".to_owned(),
-                    mode: "custom_https".to_owned(),
-                    api_key: api_key_owned,
-                    base_url: Some(probe.normalized_url),
-                    status: "ok".to_owned(),
-                    checked_at: Some(UnixMs(now)),
-                    region: None,
-                    protocol: Some(protocol_owned),
-                    now_ms: UnixMs(now),
-                })
-                .map_err(store_err)?;
-
-            let (slots, readiness) = if bot_id_owned.is_empty() {
-                (None, None)
-            } else {
-                let brain = ModelSlotTarget {
-                    mode: "custom_https".to_owned(),
-                    provider: "custom".to_owned(),
-                    model_id: model_id_owned,
-                    credential_id: saved.id.clone(),
-                    cli_kind: String::new(),
-                    effort: String::new(),
-                };
-                let routine = state
-                    .store
-                    .get_routine_model_override(&bot_id_owned)
-                    .map_err(store_err)?;
-                let upserted = state
-                    .store
-                    .upsert_bot_model(&bot_id_owned, &brain, routine.as_ref(), now)
-                    .map_err(store_err)?;
-                let r = state.readiness_of_sync(&bot_id_owned)?;
-                (Some(upserted), Some(r))
-            };
-
-            state.notify_readiness_changed();
-            Ok(ConnectCustomEndpointResponse {
-                credential: Some(saved),
-                slots,
-                readiness,
+        let saved = self
+            .store
+            .save_credential(SaveCredentialInput {
+                provider: "custom".to_owned(),
+                mode: "custom_https".to_owned(),
+                api_key: SecretString::new(api_key.to_owned()),
+                base_url: Some(probe.normalized_url),
+                status: "ok".to_owned(),
+                checked_at: Some(UnixMs(now)),
+                region: None,
+                protocol: Some(protocol_owned),
+                now_ms: UnixMs(now),
             })
+            .await
+            .map_err(store_err)?;
+
+        let (slots, readiness) = if bot_id.is_empty() {
+            (None, None)
+        } else {
+            let brain = ModelSlotTarget {
+                mode: "custom_https".to_owned(),
+                provider: "custom".to_owned(),
+                model_id: model_id.to_owned(),
+                credential_id: saved.id.clone(),
+                cli_kind: String::new(),
+                effort: String::new(),
+            };
+            let routine = self
+                .store
+                .get_routine_model_override(bot_id)
+                .await
+                .map_err(store_err)?;
+            let upserted = self
+                .store
+                .upsert_bot_model(bot_id, &brain, routine.as_ref(), now)
+                .await
+                .map_err(store_err)?;
+            let r = self.readiness_of(bot_id).await?;
+            (Some(upserted), Some(r))
+        };
+
+        self.notify_readiness_changed();
+        Ok(ConnectCustomEndpointResponse {
+            credential: Some(saved),
+            slots,
+            readiness,
         })
-        .await
-        .map_err(internal_err)?
     }
 
     pub(super) async fn probe_stored_credential(
@@ -285,14 +268,7 @@ impl ModelAccessServiceState {
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned);
             if probe_model_id.is_none() {
-                let store = self.store.clone();
-                let cred_id = existing.id.clone();
-                probe_model_id = tokio::task::spawn_blocking(move || {
-                    find_slot_model_id_for_credential(&store, &cred_id)
-                })
-                .await
-                .ok()
-                .flatten();
+                probe_model_id = find_slot_model_id_for_credential(&self.store, &existing.id).await;
             }
             if probe_model_id.is_none() {
                 let discovered = discover_custom_endpoint_models(
@@ -359,11 +335,9 @@ impl ModelAccessServiceState {
         }
 
         let existing = {
-            let store = self.store.clone();
-            let id = cred_id.to_owned();
-            tokio::task::spawn_blocking(move || store.get_credential(&id))
+            self.store
+                .get_credential(cred_id)
                 .await
-                .map_err(internal_err)?
                 .map_err(store_err)?
         }
         .ok_or_else(credential_not_found_trailer)?;
@@ -375,23 +349,20 @@ impl ModelAccessServiceState {
             .map_err(|failure| model_error_trailer(*failure.error))?;
 
         let now = self.clock.now().0;
-        let store = self.store.clone();
-        let id = existing.id.clone();
-        let api_key_owned = SecretString::new(api_key.to_owned());
-        let updated = tokio::task::spawn_blocking(move || {
-            store.replace_credential_secret(ReplaceCredentialSecretInput {
-                id,
-                api_key: api_key_owned,
+
+        let updated = self
+            .store
+            .replace_credential_secret(ReplaceCredentialSecretInput {
+                id: existing.id,
+                api_key: SecretString::new(api_key.to_owned()),
                 status: "ok".to_owned(),
                 checked_at: now,
                 region,
                 now_ms: now,
             })
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(store_err)?
-        .ok_or_else(credential_not_found_trailer)?;
+            .await
+            .map_err(store_err)?
+            .ok_or_else(credential_not_found_trailer)?;
 
         self.notify_readiness_changed();
         Ok(ReplaceCredentialResponse {
@@ -409,19 +380,20 @@ impl ModelAccessServiceState {
         }
 
         let (existing, api_key) = {
-            let store = self.store.clone();
-            let id = cred_id.to_owned();
-            tokio::task::spawn_blocking(move || -> Result<_, ModelStoreError> {
-                let cred = store.get_credential(&id)?;
-                let secret = match cred {
-                    Some(_) => store.read_decrypted_secret(&id)?,
-                    None => None,
-                };
-                Ok((cred, secret))
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(store_err)?
+            let cred = self
+                .store
+                .get_credential(cred_id)
+                .await
+                .map_err(store_err)?;
+            let secret = match cred {
+                Some(_) => self
+                    .store
+                    .read_decrypted_secret(cred_id)
+                    .await
+                    .map_err(store_err)?,
+                None => None,
+            };
+            (cred, secret)
         };
         let (Some(existing), Some(api_key)) = (existing, api_key) else {
             return Err(credential_not_found_trailer());
@@ -450,21 +422,19 @@ impl ModelAccessServiceState {
         };
 
         let now = self.clock.now().0;
-        let store = self.store.clone();
-        let id = existing.id.clone();
-        let updated = tokio::task::spawn_blocking(move || {
-            store.update_credential_check_status(UpdateCredentialCheckInput {
-                id,
+
+        let updated = self
+            .store
+            .update_credential_check_status(UpdateCredentialCheckInput {
+                id: existing.id,
                 status: next_status,
                 checked_at: now,
                 region: resolved_region,
                 now_ms: now,
             })
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(store_err)?
-        .ok_or_else(credential_not_found_trailer)?;
+            .await
+            .map_err(store_err)?
+            .ok_or_else(credential_not_found_trailer)?;
 
         self.notify_readiness_changed();
         Ok(RecheckCredentialResponse {
@@ -474,7 +444,7 @@ impl ModelAccessServiceState {
         })
     }
 
-    pub(super) fn disconnect_credential_sync(
+    pub(super) async fn disconnect_credential(
         &self,
         req: DisconnectCredentialRequest,
     ) -> Result<DisconnectCredentialResponse, Trailer> {
@@ -501,6 +471,7 @@ impl ModelAccessServiceState {
         let outcome = self
             .store
             .disconnect_credential(cred_id, req.replacement, self.clock.now().0)
+            .await
             .map_err(store_err)?;
 
         match outcome {
@@ -536,19 +507,20 @@ impl ModelAccessServiceState {
         }
 
         let (existing, api_key) = {
-            let store = self.store.clone();
-            let id = cred_id.to_owned();
-            tokio::task::spawn_blocking(move || -> Result<_, ModelStoreError> {
-                let cred = store.get_credential(&id)?;
-                let secret = match cred {
-                    Some(_) => store.read_decrypted_secret(&id)?,
-                    None => None,
-                };
-                Ok((cred, secret))
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(store_err)?
+            let cred = self
+                .store
+                .get_credential(cred_id)
+                .await
+                .map_err(store_err)?;
+            let secret = match cred {
+                Some(_) => self
+                    .store
+                    .read_decrypted_secret(cred_id)
+                    .await
+                    .map_err(store_err)?,
+                None => None,
+            };
+            (cred, secret)
         };
         let (Some(existing), Some(api_key)) = (existing, api_key) else {
             return Err(credential_not_found_trailer());

@@ -50,15 +50,15 @@ fn routine_webhook_secrets_never_render() {
     );
 }
 
-#[test]
-fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
+#[tokio::test]
+async fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
     assert_redacted(&SnapshotKeyMaterial {
         key_id: "skey_1".to_owned(),
         key_base64_url: sentinel(),
     });
 
     let dir = std::env::temp_dir().join(format!("sigo-snapshot-key-{}", uuid::Uuid::new_v4()));
-    let created = load_or_create_snapshot_key(&dir, 0).unwrap();
+    let created = load_or_create_snapshot_key(&dir, 0).await.unwrap();
     let raw = std::fs::read_to_string(dir.join("snapshot-key.json")).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
     let key = parsed["keyBase64Url"].as_str().unwrap();

@@ -28,6 +28,7 @@ sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [
+  "fs",
   "io-util",
   "net",
   "process",

@@ -8,8 +8,8 @@ use super::{
     MAX_SKILL_REFERENCE_FILES, OfficialSkillDef, PreviewRevocationRequest,
     PreviewRevocationResponse, RpcAuthorizer, SaveSkillRequest, SaveSkillResponse, SkillDetail,
     SkillError, SkillReferenceFile, SkillSummary, SkillVersionRecord, SkillsService,
-    SkillsServiceState, StatusCode, StoredSkillRow, ToggleSkillRequest, ToggleSkillResponse,
-    Trailer, WorkbenchCall, is_safe_relative_reference_path, is_skill_catalog_eligible,
+    SkillsServiceState, StoredSkillRow, ToggleSkillRequest, ToggleSkillResponse, Trailer,
+    WorkbenchCall, is_safe_relative_reference_path, is_skill_catalog_eligible,
 };
 
 /// Generated RPC service adapter for `sigo.skills.v1.SkillsService`.
@@ -20,20 +20,6 @@ pub struct SkillsRpc {
 impl SkillsRpc {
     pub fn new(state: Arc<SkillsServiceState>) -> Self {
         Self { state }
-    }
-
-    async fn run_blocking<Req, Resp, F>(&self, request: Req, f: F) -> Result<Resp, Trailer>
-    where
-        Req: Send + 'static,
-        Resp: Send + 'static,
-        F: FnOnce(&SkillsServiceState, Req) -> Result<Resp, SkillError> + Send + 'static,
-    {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || f(&state, request))
-            .await
-            .map_err(internal_err)?
-            .map_err(SkillError::to_trailer)
     }
 }
 
@@ -46,8 +32,11 @@ where
         _caller: A::WorkbenchCtx,
         request: ListSkillsRequest,
     ) -> Result<ListSkillsResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.list_skills(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .list_skills(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn get_skill(
@@ -55,8 +44,11 @@ where
         _caller: A::WorkbenchCtx,
         request: GetSkillRequest,
     ) -> Result<GetSkillResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.get_skill(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .get_skill(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn save_skill(
@@ -64,8 +56,11 @@ where
         _caller: A::WorkbenchCtx,
         request: SaveSkillRequest,
     ) -> Result<SaveSkillResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::save_skill)
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .save_skill(request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn delete_skill(
@@ -73,8 +68,11 @@ where
         _caller: A::WorkbenchCtx,
         request: DeleteSkillRequest,
     ) -> Result<DeleteSkillResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::delete_skill)
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .delete_skill(request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn toggle_skill(
@@ -82,8 +80,11 @@ where
         _caller: A::WorkbenchCtx,
         request: ToggleSkillRequest,
     ) -> Result<ToggleSkillResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.toggle_skill(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .toggle_skill(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn fork_official_skill(
@@ -91,10 +92,11 @@ where
         _caller: A::WorkbenchCtx,
         request: ForkOfficialSkillRequest,
     ) -> Result<ForkOfficialSkillResponse, Trailer> {
-        self.run_blocking(request, |state, request| {
-            state.fork_official_skill(&request)
-        })
-        .await
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .fork_official_skill(&request)
+            .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn import_skill(
@@ -102,8 +104,11 @@ where
         _caller: A::WorkbenchCtx,
         request: ImportSkillRequest,
     ) -> Result<ImportSkillResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::import_skill)
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .import_skill(request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn export_skill(
@@ -111,8 +116,11 @@ where
         _caller: A::WorkbenchCtx,
         request: ExportSkillRequest,
     ) -> Result<ExportSkillResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.export_skill(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .export_skill(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn preview_revocation(
@@ -120,8 +128,11 @@ where
         _caller: A::WorkbenchCtx,
         request: PreviewRevocationRequest,
     ) -> Result<PreviewRevocationResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.preview_revocation(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .preview_revocation(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn execute_revocation(
@@ -129,8 +140,11 @@ where
         _caller: A::WorkbenchCtx,
         request: ExecuteRevocationRequest,
     ) -> Result<ExecuteRevocationResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.execute_revocation(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .execute_revocation(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn list_skill_versions(
@@ -138,8 +152,11 @@ where
         _caller: A::WorkbenchCtx,
         request: ListSkillVersionsRequest,
     ) -> Result<ListSkillVersionsResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.list_versions(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .list_versions(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn discover_checkout_skills(
@@ -147,10 +164,11 @@ where
         _caller: A::WorkbenchCtx,
         request: DiscoverCheckoutSkillsRequest,
     ) -> Result<DiscoverCheckoutSkillsResponse, Trailer> {
-        self.run_blocking(request, |state, request| {
-            state.discover_checkout_skills(&request)
-        })
-        .await
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .discover_checkout_skills(&request)
+            .await
+            .map_err(SkillError::to_trailer)
     }
 
     async fn get_skill_catalog(
@@ -158,8 +176,11 @@ where
         _caller: A::WorkbenchCtx,
         request: GetSkillCatalogRequest,
     ) -> Result<GetSkillCatalogResponse, Trailer> {
-        self.run_blocking(request, |state, request| state.get_catalog(&request))
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .get_catalog(&request)
             .await
+            .map_err(SkillError::to_trailer)
     }
 }
 
@@ -328,8 +349,4 @@ pub(super) fn to_stored_summary(
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
-}
-
-pub(super) fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
 }

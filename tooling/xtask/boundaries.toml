@@ -1,29 +1,9 @@
 # Exact production findings by rule, crate and file (ADR-0103 sections 6 and 8).
 # Lower counts as violations disappear, then remove empty groups. SIGO-1259 removes this file.
 
-[blocking.sigo-bots]
-ticket = "SIGO-1237"
-"src/bots_rpc.rs" = 16
-"src/proofs/git_diff.rs" = 1
-"src/snapshots/migration.rs" = 2
-"src/snapshots/publisher.rs" = 3
-"src/tasks/asked.rs" = 1
-"src/tasks/mod.rs" = 1
-"src/tasks/runs.rs" = 7
-"src/tasks/service.rs" = 5
-"src/turns/rpc.rs" = 8
-"src/turns/state_machine.rs" = 1
-
 [blocking.sigo-cli]
 ticket = "SIGO-1238"
 "src/update.rs" = 1
-
-[blocking.sigo-connectors]
-ticket = "SIGO-1237"
-"src/service/connections.rs" = 3
-"src/service/execute.rs" = 10
-"src/service/mcp.rs" = 6
-"src/service/rpc.rs" = 5
 
 [blocking.sigo-conversations]
 ticket = "SIGO-1238"
@@ -55,13 +35,6 @@ ticket = "SIGO-1238"
 "src/files_root.rs" = 3
 "src/updater.rs" = 2
 
-[blocking.sigo-model-access]
-ticket = "SIGO-1237"
-"src/service/credentials.rs" = 10
-"src/service/mod.rs" = 2
-"src/service/overview.rs" = 2
-"src/service/rpc.rs" = 6
-
 [blocking.sigo-native]
 ticket = "SIGO-1238"
 "src/appkit/webview/scheme_handler.rs" = 1
@@ -73,24 +46,6 @@ ticket = "SIGO-1238"
 "src/runtime.rs" = 4
 "src/updater.rs" = 2
 "src/web_surface.rs" = 1
-
-[blocking.sigo-routines]
-ticket = "SIGO-1237"
-"src/relay_http.rs" = 3
-"src/service/automation.rs" = 1
-"src/service/conditions.rs" = 5
-"src/service/execution.rs" = 6
-"src/service/mod.rs" = 4
-"src/service/rpc.rs" = 6
-"src/service/webhooks.rs" = 12
-
-[blocking.sigo-runtime]
-ticket = "SIGO-1237"
-"src/server.rs" = 2
-
-[blocking.sigo-skills]
-ticket = "SIGO-1237"
-"src/service/rpc.rs" = 1
 
 [blocking.sigo-terminal-streams]
 ticket = "SIGO-1238"
@@ -489,7 +444,7 @@ ticket = "SIGO-1245"
 "src/snapshots/migration_helpers.rs" = 5
 "src/snapshots/service.rs" = 5
 "src/tasks/mod.rs" = 13
-"src/turns/mod.rs" = 8
+"src/turns/mod.rs" = 7
 
 [trailer.sigo-connectors]
 ticket = "SIGO-1245"
@@ -528,7 +483,7 @@ ticket = "SIGO-1246"
 
 [trailer.sigo-model-access]
 ticket = "SIGO-1245"
-"src/service/mod.rs" = 15
+"src/service/mod.rs" = 14
 
 [trailer.sigo-peer-environment]
 ticket = "SIGO-1246"
@@ -547,7 +502,7 @@ ticket = "SIGO-1245"
 ticket = "SIGO-1245"
 "src/namespace.rs" = 2
 "src/runtime_ports.rs" = 2
-"src/server.rs" = 15
+"src/server.rs" = 13
 
 [trailer.sigo-skills]
 ticket = "SIGO-1245"
@@ -651,7 +606,7 @@ ticket = "SIGO-1245"
 "src/tasks/guardrails.rs" = 4
 "src/tasks/mod.rs" = 5
 "src/tasks/store/mod.rs" = 1
-"src/turns/mod.rs" = 10
+"src/turns/mod.rs" = 8
 "src/turns/store/helpers.rs" = 3
 "src/turns/store/mod.rs" = 1
 "src/turns/store/types.rs" = 14
@@ -787,7 +742,7 @@ ticket = "SIGO-1245"
 "src/namespace.rs" = 5
 "src/runtime_ports.rs" = 7
 "src/server.rs" = 46
-"src/state_publisher.rs" = 27
+"src/state_publisher.rs" = 26
 "src/wake.rs" = 8
 
 [wire.sigo-skills]

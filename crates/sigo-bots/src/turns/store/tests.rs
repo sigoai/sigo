@@ -15,7 +15,7 @@ fn test_msg(role: &str, text: &str) -> BrainMessage {
     }
 }
 
-fn seed_test_bot(store: &BotStore, bot_id: &str) {
+async fn seed_test_bot(store: &BotStore, bot_id: &str) {
     let _ = store
         .insert_bot_with_opening(InsertBotRecord {
             id: bot_id.to_owned(),
@@ -36,11 +36,12 @@ fn seed_test_bot(store: &BotStore, bot_id: &str) {
             opening_text: "Hello!".to_owned(),
             opening_preview: "Hello!".to_owned(),
         })
+        .await
         .unwrap();
 }
 
-#[test]
-fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
+#[tokio::test]
+async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let dir = std::env::temp_dir().join(format!("sigo-cursor-test-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
 
@@ -53,7 +54,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 
     {
         let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
-        seed_test_bot(&bot_store, "bot_1");
+        seed_test_bot(&bot_store, "bot_1").await;
         let turn_store = TurnStore::new(bot_store.sqlite().clone());
 
         let prefix_hash = compute_cli_cursor_prefix_hash(
@@ -72,6 +73,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                 prefix_hash,
                 updated_at: 2_000,
             })
+            .await
             .unwrap();
         bot_store.close();
     }
@@ -93,6 +95,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             sys_v1,
             &messages_turn2,
         )
+        .await
         .unwrap();
     assert_eq!(
         res,
@@ -112,11 +115,13 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             sys_v1,
             &messages_turn2,
         )
+        .await
         .unwrap();
     assert_eq!(model_changed, CliCursorResolution::Seed);
     assert!(
         turn_store
             .get_cli_cursor("bot_1", "claude-agent-sdk", 0)
+            .await
             .unwrap()
             .is_none()
     );
@@ -138,6 +143,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             prefix_hash,
             updated_at: 3_000,
         })
+        .await
         .unwrap();
 
     // 3. System prompt changed -> Seed & deleted.
@@ -150,6 +156,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             "<soul>\nUpdated soul.\n</soul>",
             &messages_turn2,
         )
+        .await
         .unwrap();
     assert_eq!(prompt_changed, CliCursorResolution::Seed);
 
@@ -166,9 +173,11 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             prefix_hash,
             updated_at: 4_000,
         })
+        .await
         .unwrap();
     let checkpoint = turn_store
         .start_clean_context("bot_1", 5_000)
+        .await
         .unwrap()
         .unwrap()
         .unwrap();
@@ -176,6 +185,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     assert!(
         turn_store
             .get_cli_cursor("bot_1", "codex-app-server", 0)
+            .await
             .unwrap()
             .is_none()
     );
@@ -184,7 +194,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
+async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
     store
         .insert_user_turn_and_message(InsertUserTurnInput {
             bot_id: "bot_1".to_owned(),
@@ -199,13 +209,18 @@ fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
             reply_to_title: None,
             now_ms,
         })
+        .await
         .unwrap()
         .unwrap();
 }
 
 /// Effects of an unapproved `bot_create_task` call without a command.
-fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
-    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+async fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
+    let state = store
+        .load_bot_durable_state("bot_1")
+        .await
+        .unwrap()
+        .unwrap();
     let event = TurnEvent::ToolCall {
         turn_id: turn_id.to_owned(),
         call_id: format!("call_{turn_id}"),
@@ -218,42 +233,45 @@ fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
     step(state, event, UnixMs(9_000)).unwrap().1
 }
 
-#[test]
-fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
+#[tokio::test]
+async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
     let dir = std::env::temp_dir().join(format!("sigo-context-taint-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
     let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
-    seed_test_bot(&bot_store, "bot_1");
+    seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
 
-    insert_turn(&store, "turn_a", true, 2_000);
+    insert_turn(&store, "turn_a", true, 2_000).await;
     store
         .settle_turn_done("bot_1", "turn_a", "Read it.", &[], 10, 2_010)
+        .await
         .unwrap()
         .unwrap();
-    insert_turn(&store, "turn_b", false, 3_000);
+    insert_turn(&store, "turn_b", false, 3_000).await;
     assert!(matches!(
-        create_task_effects(&store, "turn_b").as_slice(),
+        create_task_effects(&store, "turn_b").await.as_slice(),
         [TurnEffect::ParkTurn { .. }]
     ));
 
     // The turn itself blocks a clean start until it ends.
     assert!(matches!(
-        store.start_clean_context("bot_1", 3_005).unwrap(),
+        store.start_clean_context("bot_1", 3_005).await.unwrap(),
         Some(Err(TurnError::TurnNotSettled { .. }))
     ));
     store
         .settle_turn_done("bot_1", "turn_b", "Done.", &[], 10, 3_010)
+        .await
         .unwrap()
         .unwrap();
     store
         .start_clean_context("bot_1", 4_000)
+        .await
         .unwrap()
         .unwrap()
         .unwrap();
-    insert_turn(&store, "turn_c", false, 5_000);
+    insert_turn(&store, "turn_c", false, 5_000).await;
     assert!(matches!(
-        create_task_effects(&store, "turn_c").as_slice(),
+        create_task_effects(&store, "turn_c").await.as_slice(),
         [
             TurnEffect::RecordToolInFlight { .. },
             TurnEffect::ExecuteTool { tainted: false, .. }
@@ -264,12 +282,12 @@ fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
+#[tokio::test]
+async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     let dir = std::env::temp_dir().join(format!("sigo-old-run-card-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
     let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
-    seed_test_bot(&bot_store, "bot_1");
+    seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
     // The card names the words of the agent; the command it wants to run was not stored.
     let payload = serde_json::json!({
@@ -289,9 +307,13 @@ fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
         })
         .unwrap();
 
-    store.reconcile_on_startup(2_000, "Mac").unwrap();
+    store.reconcile_on_startup(2_000, "Mac").await.unwrap();
 
-    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+    let state = store
+        .load_bot_durable_state("bot_1")
+        .await
+        .unwrap()
+        .unwrap();
     let card = state.cards.iter().find(|card| card.id == "card_1").unwrap();
     assert_eq!(card.version, 2);
     let approve = serde_json::json!({ "decision": "approve", "fullTextOpened": true });

@@ -1,5 +1,5 @@
 use super::{
-    Arc, BotId, CheckConditionsRequest, IntoDomainError, RoutineOutputRecord, RoutineSummary,
+    BotId, CheckConditionsRequest, IntoDomainError, RoutineOutputRecord, RoutineSummary,
     RoutineTrigger, RoutineTriggerInput, RoutinesServiceState, RunRoutineNowResponse, SecretString,
     Trailer, TriggerInputOneof, TriggerOneof, UnixMs, UpsertWebhookEndpoint, Uuid, WebhookTrigger,
     build_masked_webhook_url, build_webhook_ingress_url, compute_next_schedule_at,
@@ -17,10 +17,8 @@ impl RoutinesServiceState {
         let now_ms = self.now_ms();
 
         // 1. Due schedule routines.
-        let store = self.store.clone();
-        if let Ok(Ok(due_schedules)) =
-            tokio::task::spawn_blocking(move || store.list_due_routines("schedule", now_ms)).await
-        {
+
+        if let Ok(due_schedules) = self.store.list_due_routines("schedule", now_ms).await {
             for routine in due_schedules {
                 if !self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
                     continue;
@@ -68,7 +66,7 @@ impl RoutinesServiceState {
         // 3. Flush queued webhook deliveries for active bots.
         self.flush_queued_deliveries(now_ms).await;
 
-        self.refresh_next_wake();
+        self.refresh_next_wake().await;
     }
 
     #[expect(
@@ -88,11 +86,9 @@ impl RoutinesServiceState {
     ) -> Result<RunRoutineNowResponse, Trailer> {
         if !self.is_bot_active(&routine.bot_id).await? {
             if let Patch::Set(next_at) = next_run_at_after {
-                let store = self.store.clone();
-                let rid = routine.id.clone();
-                tokio::task::spawn_blocking(move || store.set_next_run_at(&rid, next_at, now_ms))
+                self.store
+                    .set_next_run_at(&routine.id, next_at, now_ms)
                     .await
-                    .map_err(internal_err)?
                     .map_err(internal_err)?;
             }
             return Ok(RunRoutineNowResponse {
@@ -104,11 +100,10 @@ impl RoutinesServiceState {
             });
         }
 
-        let store = self.store.clone();
-        let bid = routine.bot_id.clone();
-        let muted = tokio::task::spawn_blocking(move || store.is_bot_muted(&bid))
+        let muted = self
+            .store
+            .is_bot_muted(&routine.bot_id)
             .await
-            .map_err(internal_err)?
             .map_err(internal_err)?;
 
         let push_suppressed_reason = if muted {
@@ -147,10 +142,10 @@ impl RoutinesServiceState {
             created_at: now_ms,
         };
 
-        let store = self.store.clone();
         let record_for_db = output_record.clone();
-        let committed = tokio::task::spawn_blocking(move || {
-            store.record_execution_atomic(
+        let committed = self
+            .store
+            .record_execution_atomic(
                 &operation_id,
                 record_for_db,
                 now_ms,
@@ -158,10 +153,8 @@ impl RoutinesServiceState {
                 next_run_at_after,
                 delivery_id,
             )
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+            .await
+            .map_err(internal_err)?;
 
         if !committed {
             return Ok(RunRoutineNowResponse {
@@ -187,11 +180,8 @@ impl RoutinesServiceState {
         let Ok(id) = BotId::try_from(bot_id.to_owned()) else {
             return Ok(true);
         };
-        let bots = Arc::clone(&self.bots);
-        tokio::task::spawn_blocking(move || bots.is_bot_active(&id))
-            .await
-            .map_err(internal_err)?
-            .map_err(Trailer::from)
+
+        self.bots.is_bot_active(&id).await.map_err(Trailer::from)
     }
 
     pub(super) async fn resolve_trigger_for_create(
@@ -234,7 +224,7 @@ impl RoutinesServiceState {
                 validate_webhook_input(&wh)?;
                 let route_id = Uuid::new_v4().to_string();
                 let url_origin = if wh.url_origin.is_empty() {
-                    self.relay.default_hooks_origin()
+                    self.relay.default_hooks_origin().await
                 } else {
                     wh.url_origin.clone()
                 };
@@ -333,21 +323,19 @@ impl RoutinesServiceState {
             }
             Some(TriggerInputOneof::Webhook(wh)) => {
                 validate_webhook_input(&wh)?;
-                let store = self.store.clone();
-                let rid = existing.id.clone();
-                let prev = tokio::task::spawn_blocking(move || {
-                    store.get_webhook_endpoint_by_routine_id(&rid)
-                })
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?;
+
+                let prev = self
+                    .store
+                    .get_webhook_endpoint_by_routine_id(&existing.id)
+                    .await
+                    .map_err(internal_err)?;
 
                 let url_origin = if !wh.url_origin.is_empty() {
                     wh.url_origin.clone()
                 } else if let Some(ref p) = prev {
                     p.url_origin.clone()
                 } else {
-                    self.relay.default_hooks_origin()
+                    self.relay.default_hooks_origin().await
                 };
 
                 let hmac_secret = if wh.hmac_secret.is_empty() {

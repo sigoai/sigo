@@ -30,46 +30,59 @@ struct SlowModelAccess {
 }
 
 impl ModelAccessPort for SlowModelAccess {
-    fn auto_assign_ready_coding_plan(&self, _bot_id: &BotId) {}
-
-    fn model_readiness(&self, _bot_id: &BotId) -> ModelReadiness {
-        ModelReadiness {
-            state: "ready".to_owned(),
-            ..Default::default()
-        }
+    fn auto_assign_ready_coding_plan<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
     }
 
-    fn resolve_model_target(
-        &self,
-        _bot_id: &BotId,
-    ) -> Result<ResolvedModelTarget, ModelTargetError> {
-        Ok(ResolvedModelTarget::HttpApi {
-            credential_id: "cred_1".to_owned(),
-            provider: "openai".to_owned(),
-            protocol: "openai-completions".to_owned(),
-            base_url: self.base_url.clone(),
-            api_key: SecretString::new("test-key".to_owned()),
-            model_id: "test-model".to_owned(),
+    fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
+        Box::pin(async move {
+            ModelReadiness {
+                state: "ready".to_owned(),
+                ..Default::default()
+            }
         })
     }
 
-    fn report_cli_quota_exhausted(
-        &self,
-        _cli_kind: &str,
-        _summary: &str,
-        _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<String>,
-    ) {
+    fn resolve_model_target<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        Box::pin(async move {
+            Ok(ResolvedModelTarget::HttpApi {
+                credential_id: "cred_1".to_owned(),
+                provider: "openai".to_owned(),
+                protocol: "openai-completions".to_owned(),
+                base_url: self.base_url.clone(),
+                api_key: SecretString::new("test-key".to_owned()),
+                model_id: "test-model".to_owned(),
+            })
+        })
     }
 
-    fn report_credential_runtime_failure(&self, _credential_id: &str, _status: &str) {}
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        _cli_kind: &'a str,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<String>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
+
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        _credential_id: &'a str,
+        _status: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
 
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
 }
 
-fn create_blank_bot(state: &BotsServiceState, name: &str) -> String {
+async fn create_blank_bot(state: &BotsServiceState, name: &str) -> String {
     let created = state
         .create_bot(CreateBotRequest {
             name: name.to_owned(),
@@ -80,6 +93,7 @@ fn create_blank_bot(state: &BotsServiceState, name: &str) -> String {
             agent_driver: "claude-code".to_owned(),
             imports: None,
         })
+        .await
         .unwrap();
     created.bot.expect("created bot").id
 }
@@ -110,15 +124,17 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         Some("Contract Mac"),
         &activity,
         Some(Arc::clone(&fake_clock)),
-    );
+    )
+    .await;
 
     // 1. Create uses the injected FakeClock timestamp.
-    let bot_id = create_blank_bot(&state, "Sentinel");
+    let bot_id = create_blank_bot(&state, "Sentinel").await;
     let fetched = state
         .get_bot(&GetBotRequest {
             bot_id: bot_id.clone(),
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
         })
+        .await
         .unwrap();
     let bot = fetched.bot.expect("bot");
     assert_eq!(bot.created_at, base);
@@ -131,6 +147,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
             bot_id: bot_id.clone(),
             protocol_version: 99,
         })
+        .await
         .unwrap_err();
     let trailer: Trailer = mismatch;
     assert_eq!(trailer.status, StatusCode::FailedPrecondition as i32);
@@ -147,6 +164,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
             kind: "memory".to_owned(),
             content: "# Memory\n\n- One\n- Two\n".to_owned(),
         })
+        .await
         .unwrap();
     let saved_bot = saved.bot.expect("saved bot");
     assert_eq!(saved_bot.memory_note_count, 2);
@@ -159,15 +177,16 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
     // 4. Directory handle reflects existence/active state, delete removes DB row and files.
     let directory = BotsStore::open_in_state_dir(&state_dir).unwrap();
     let parsed_id = BotId::try_from(bot_id.clone()).unwrap();
-    assert!(directory.bot_exists(&parsed_id).unwrap());
-    assert!(directory.is_bot_active(&parsed_id).unwrap());
+    assert!(directory.bot_exists(&parsed_id).await.unwrap());
+    assert!(directory.is_bot_active(&parsed_id).await.unwrap());
     let deleted = state
         .delete_bot(DeleteBotRequest {
             bot_id: bot_id.clone(),
         })
+        .await
         .unwrap();
     assert!(deleted.deleted);
-    assert!(!directory.bot_exists(&parsed_id).unwrap());
+    assert!(!directory.bot_exists(&parsed_id).await.unwrap());
     assert!(!state_dir.join("bots").join(&bot_id).exists());
 
     state.close();
@@ -186,8 +205,9 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
         Some("Err Mac"),
         &activity,
         Some(clock()),
-    );
-    let bot_id = create_blank_bot(&state, "ErrorBot");
+    )
+    .await;
+    let bot_id = create_blank_bot(&state, "ErrorBot").await;
 
     state
         .turns
@@ -208,6 +228,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             })
+            .await
             .unwrap();
         for raw in &fetched.decision_cards_json {
             let card: serde_json::Value = serde_json::from_str(raw).unwrap();
@@ -266,8 +287,8 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     .with_model_access(Arc::new(SlowModelAccess {
         base_url: format!("http://{addr}"),
     }));
-    let state = Arc::new(BotsServiceState::open(config).unwrap());
-    let bot_id = create_blank_bot(&state, "SlowBot");
+    let state = Arc::new(BotsServiceState::open(config).await.unwrap());
+    let bot_id = create_blank_bot(&state, "SlowBot").await;
     let mut running = state.turns.watch_running();
     assert!(!*running.borrow_and_update());
 
@@ -305,6 +326,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             })
+            .await
             .unwrap();
         if fetched.active_turn_json.is_empty()
             && fetched

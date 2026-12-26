@@ -93,14 +93,18 @@ impl ProofStore {
         }
     }
 
-    pub(crate) fn get_proof(&self, proof_id: &str) -> Result<Option<BotDeliveryProof>, StoreError> {
+    pub(crate) async fn get_proof(
+        &self,
+        proof_id: &str,
+    ) -> Result<Option<BotDeliveryProof>, StoreError> {
         let proof_id = proof_id.to_owned();
         let env_id = self.environment_id.clone();
         self.sqlite
-            .read(move |conn| query_proof_by_id(conn, &proof_id, &env_id))
+            .read_async(move |conn| query_proof_by_id(conn, &proof_id, &env_id))
+            .await
     }
 
-    pub(crate) fn list_proofs(
+    pub(crate) async fn list_proofs(
         &self,
         bot_id: &str,
         task_id: Option<&str>,
@@ -108,10 +112,11 @@ impl ProofStore {
         let bot_id = bot_id.to_owned();
         let task_id = task_id.map(ToOwned::to_owned);
         let env_id = self.environment_id.clone();
-        self.sqlite.read(move |conn| {
-            let mut out = Vec::new();
-            if let Some(tid) = task_id {
-                let mut stmt = conn.prepare(
+        self.sqlite
+            .read_async(move |conn| {
+                let mut out = Vec::new();
+                if let Some(tid) = task_id {
+                    let mut stmt = conn.prepare(
                     "SELECT id, bot_id, task_id, task_number, run_id, card_id, title, elapsed_ms,
                             additions, deletions, summary_json, criteria_json, checks_json,
                             media_json, preview_json, files_json, total_files, pr_url, pr_label,
@@ -121,13 +126,13 @@ impl ProofStore {
                      WHERE bot_id = ?1 AND task_id = ?2
                      ORDER BY created_at DESC, rowid DESC",
                 )?;
-                let rows =
-                    stmt.query_map(params![bot_id, tid], |row| map_proof_row(row, &env_id))?;
-                for r in rows {
-                    out.push(r?);
-                }
-            } else {
-                let mut stmt = conn.prepare(
+                    let rows =
+                        stmt.query_map(params![bot_id, tid], |row| map_proof_row(row, &env_id))?;
+                    for r in rows {
+                        out.push(r?);
+                    }
+                } else {
+                    let mut stmt = conn.prepare(
                     "SELECT id, bot_id, task_id, task_number, run_id, card_id, title, elapsed_ms,
                             additions, deletions, summary_json, criteria_json, checks_json,
                             media_json, preview_json, files_json, total_files, pr_url, pr_label,
@@ -137,23 +142,24 @@ impl ProofStore {
                      WHERE bot_id = ?1
                      ORDER BY created_at DESC, rowid DESC",
                 )?;
-                let rows = stmt.query_map(params![bot_id], |row| map_proof_row(row, &env_id))?;
-                for r in rows {
-                    out.push(r?);
+                    let rows =
+                        stmt.query_map(params![bot_id], |row| map_proof_row(row, &env_id))?;
+                    for r in rows {
+                        out.push(r?);
+                    }
                 }
-            }
-            Ok(out)
-        })
+                Ok(out)
+            })
+            .await
     }
 
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
-    pub(crate) fn commit_delivery_proof(
+    pub(crate) async fn commit_delivery_proof(
         &self,
         input: CommitDeliveryProofInput,
     ) -> Result<CommitDeliveryProofOutcome, CommitDeliveryProofError> {
         let env_id = self.environment_id.clone();
         self.sqlite
-            .write(move |conn| {
+            .write_async(move |conn| {
                 let tx = conn.transaction()?;
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
                     return Ok(Err(CommitDeliveryProofError::BotNotFound));
@@ -179,14 +185,7 @@ impl ProofStore {
                 let criteria = input
                     .criteria
                     .unwrap_or_else(|| task.acceptance_criteria.clone());
-                let preview = input.preview.unwrap_or_else(|| BotLivePreviewSpec {
-                    state: "unavailable".to_owned(),
-                    title: None,
-                    note: Some("No runnable web service configured for this task".to_owned()),
-                    target_url: None,
-                    environment_kind: None,
-                    wake_estimate_seconds: None,
-                });
+                let preview = input.preview.unwrap_or_else(unavailable_preview);
                 let terminal_ref = input
                     .terminal_ref
                     .or_else(|| task.active_terminal.clone());
@@ -194,27 +193,7 @@ impl ProofStore {
                 let pr_url = input.pr_url.or_else(|| task.pr_url.clone());
                 let pr_label = input.pr_label.or_else(|| task.pr_label.clone());
 
-                // 1. Expire any earlier pending Delivery DecisionCards for the same task.
-                let mut expired_cards = Vec::new();
-                let pending_delivery = query_pending_delivery_cards_tx(&tx, &input.bot_id)?;
-                for pending in pending_delivery {
-                    if pending.task_id.as_deref() != Some(task.id.as_str()) {
-                        continue;
-                    }
-                    let changed = tx.execute(
-                        "UPDATE bot_decision_cards
-                         SET status = 'expired', version = version + 1,
-                             stale_reason = 'Stale request · new commits since, awaiting next delivery',
-                             updated_at = ?1, settled_at = ?1
-                         WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                        params![now_ms, pending.id, pending.version],
-                    )?;
-                    if changed == 1
-                        && let Some(updated) = query_card_by_id_tx(&tx, &pending.id)?
-                    {
-                        expired_cards.push(updated);
-                    }
-                }
+                let expired_cards = expire_pending_deliveries(&tx, &input.bot_id, &task.id, now_ms)?;
 
                 // 2. Build DeliveryDecisionPayload matching TS contract.
                 let proof_id = format!("proof_{}", short_hex_12());
@@ -436,13 +415,13 @@ impl ProofStore {
                     task: updated_task,
                     bot: updated_bot,
                 }))
-            })
+            }).await
             .map_err(CommitDeliveryProofError::Store)?
     }
 
     /// Updates a proof's Live Preview state and mirrors the updated `previewState` / `previewTitle`
     /// / `previewNote` onto its pending Delivery DecisionCard (if still pending).
-    pub(crate) fn update_proof_preview(
+    pub(crate) async fn update_proof_preview(
         &self,
         bot_id: &str,
         proof_id: &str,
@@ -452,7 +431,7 @@ impl ProofStore {
         let bot_id = bot_id.to_owned();
         let proof_id = proof_id.to_owned();
         let env_id = self.environment_id.clone();
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let Some(existing) = query_proof_by_id(&tx, &proof_id, &env_id)? else {
                 return Ok(None);
@@ -507,7 +486,7 @@ impl ProofStore {
                 card: updated_card,
                 bot,
             }))
-        })
+        }).await
     }
 }
 
@@ -729,4 +708,46 @@ fn sha256_hex(input: &str) -> String {
         let _ = write!(&mut hex, "{b:02x}");
     }
     hex
+}
+
+fn expire_pending_deliveries(
+    tx: &Connection,
+    bot_id: &str,
+    task_id: &str,
+    now_ms: i64,
+) -> Result<Vec<DecisionCardView>, StoreError> {
+    // 1. Expire any earlier pending Delivery DecisionCards for the same task.
+    let mut expired_cards = Vec::new();
+    let pending_delivery = query_pending_delivery_cards_tx(tx, bot_id)?;
+    for pending in pending_delivery {
+        if pending.task_id.as_deref() != Some(task_id) {
+            continue;
+        }
+        let changed = tx.execute(
+                        "UPDATE bot_decision_cards
+                         SET status = 'expired', version = version + 1,
+                             stale_reason = 'Stale request · new commits since, awaiting next delivery',
+                             updated_at = ?1, settled_at = ?1
+                         WHERE id = ?2 AND status = 'pending' AND version = ?3",
+                        params![now_ms, pending.id, pending.version],
+                    )?;
+        if changed == 1
+            && let Some(updated) = query_card_by_id_tx(tx, &pending.id)?
+        {
+            expired_cards.push(updated);
+        }
+    }
+
+    Ok(expired_cards)
+}
+
+fn unavailable_preview() -> BotLivePreviewSpec {
+    BotLivePreviewSpec {
+        state: "unavailable".to_owned(),
+        title: None,
+        note: Some("No runnable web service configured for this task".to_owned()),
+        target_url: None,
+        environment_kind: None,
+        wake_estimate_seconds: None,
+    }
 }

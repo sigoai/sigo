@@ -50,7 +50,7 @@ impl ActivityPort for FakeActivity {
     }
 }
 
-pub(crate) fn open_state(
+pub(crate) async fn open_state(
     state_dir: &Path,
     environment_id: &str,
     environment_name: Option<&str>,
@@ -73,7 +73,7 @@ pub(crate) fn open_state(
     } else {
         config = config.with_clock(Arc::new(SystemClock));
     }
-    Arc::new(BotsServiceState::open(config).unwrap())
+    Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
 #[derive(Clone)]

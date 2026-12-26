@@ -309,63 +309,67 @@ impl RoutineStore {
         &self.vault
     }
 
-    pub(crate) fn list_routines(
+    pub(crate) async fn list_routines(
         &self,
         bot_id: Option<&str>,
     ) -> Result<Vec<RoutineSummary>, StoreError> {
         let bot_id = bot_id.map(str::to_owned);
-        self.sqlite.read(|conn| {
-            let mut out = Vec::new();
-            if let Some(ref bid) = bot_id {
-                let mut stmt = conn.prepare(
-                    "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
+        self.sqlite
+            .read_async(move |conn| {
+                let mut out = Vec::new();
+                if let Some(ref bid) = bot_id {
+                    let mut stmt = conn.prepare(
+                        "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                             trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
                             last_fired_at, next_run_at, version, created_at, updated_at
                      FROM routine_routines
                      WHERE bot_id = ?1
                      ORDER BY created_at ASC",
-                )?;
-                let rows = stmt.query_map(params![bid], map_routine_row)?;
-                for r in rows {
-                    out.push(r?);
-                }
-            } else {
-                let mut stmt = conn.prepare(
-                    "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
+                    )?;
+                    let rows = stmt.query_map(params![bid], map_routine_row)?;
+                    for r in rows {
+                        out.push(r?);
+                    }
+                } else {
+                    let mut stmt = conn.prepare(
+                        "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                             trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
                             last_fired_at, next_run_at, version, created_at, updated_at
                      FROM routine_routines
                      ORDER BY created_at ASC",
-                )?;
-                let rows = stmt.query_map([], map_routine_row)?;
-                for r in rows {
-                    out.push(r?);
+                    )?;
+                    let rows = stmt.query_map([], map_routine_row)?;
+                    for r in rows {
+                        out.push(r?);
+                    }
                 }
-            }
-            for routine in &mut out {
-                attach_condition_state_if_needed(conn, routine)?;
-            }
-            Ok(out)
-        })
+                for routine in &mut out {
+                    attach_condition_state_if_needed(conn, routine)?;
+                }
+                Ok(out)
+            })
+            .await
     }
 
-    pub(crate) fn get_routine(
+    pub(crate) async fn get_routine(
         &self,
         routine_id: &str,
     ) -> Result<Option<RoutineSummary>, StoreError> {
         let routine_id = routine_id.to_owned();
         self.sqlite
-            .read(|conn| query_routine_by_id(conn, &routine_id))
+            .read_async(move |conn| query_routine_by_id(conn, &routine_id))
+            .await
     }
 
-    pub(crate) fn list_due_routines(
+    pub(crate) async fn list_due_routines(
         &self,
         trigger_kind: &str,
         now_ms: i64,
     ) -> Result<Vec<RoutineSummary>, StoreError> {
         let kind = trigger_kind.to_owned();
-        self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
                 "SELECT r.id, r.environment_id, r.bot_id, r.name, r.instructions, r.trigger_kind,
                         r.trigger_json, r.model_slot, r.enabled, r.cooldown_ms, r.last_notified_at,
                         r.last_fired_at, r.next_run_at, r.version, r.created_at, r.updated_at
@@ -376,40 +380,43 @@ impl RoutineStore {
                    AND r.next_run_at <= ?2
                  ORDER BY r.next_run_at ASC",
             )?;
-            let rows = stmt.query_map(params![kind, now_ms], map_routine_row)?;
-            let mut out = Vec::new();
-            for r in rows {
-                out.push(r?);
-            }
-            for routine in &mut out {
-                attach_condition_state_if_needed(conn, routine)?;
-            }
-            Ok(out)
-        })
+                let rows = stmt.query_map(params![kind, now_ms], map_routine_row)?;
+                let mut out = Vec::new();
+                for r in rows {
+                    out.push(r?);
+                }
+                for routine in &mut out {
+                    attach_condition_state_if_needed(conn, routine)?;
+                }
+                Ok(out)
+            })
+            .await
     }
 
     /// Lists `(bot_id, next_run_at)` for every enabled schedule or condition routine due to wake.
-    pub(crate) fn list_scheduled_wakes(&self) -> Result<Vec<(String, i64)>, StoreError> {
-        self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT bot_id, next_run_at
+    pub(crate) async fn list_scheduled_wakes(&self) -> Result<Vec<(String, i64)>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT bot_id, next_run_at
                  FROM routine_routines
                  WHERE enabled = 1
                    AND trigger_kind IN ('schedule', 'condition')
                    AND next_run_at IS NOT NULL",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            Ok(out)
-        })
+                )?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                })?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row?);
+                }
+                Ok(out)
+            })
+            .await
     }
 
-    pub(crate) fn insert_routine(
+    pub(crate) async fn insert_routine(
         &self,
         input: InsertRoutineParams,
     ) -> Result<RoutineSummary, StoreError> {
@@ -434,7 +441,7 @@ impl RoutineStore {
             None
         };
 
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             tx.execute(
                 "INSERT INTO routine_routines (
@@ -482,10 +489,10 @@ impl RoutineStore {
             })?;
             tx.commit()?;
             Ok(routine)
-        })
+        }).await
     }
 
-    pub(crate) fn update_routine(
+    pub(crate) async fn update_routine(
         &self,
         input: UpdateRoutineParams,
     ) -> Result<Result<RoutineSummary, CasFailure>, StoreError> {
@@ -511,7 +518,7 @@ impl RoutineStore {
             None
         };
 
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let Some(current) = query_routine_by_id(&tx, &input.routine_id)? else {
                 return Ok(Err(CasFailure::NotFound));
@@ -598,51 +605,53 @@ impl RoutineStore {
             })?;
             tx.commit()?;
             Ok(Ok(updated))
-        })
+        }).await
     }
 
-    pub(crate) fn delete_routine(
+    pub(crate) async fn delete_routine(
         &self,
         routine_id: &str,
         expected_version: Option<u32>,
         now_ms: i64,
     ) -> Result<Result<(), CasFailure>, StoreError> {
         let routine_id = routine_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let existing: Option<u32> = tx
-                .query_row(
-                    "SELECT version FROM routine_routines WHERE id = ?1",
-                    params![routine_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(current_version) = existing else {
-                return Ok(Err(CasFailure::NotFound));
-            };
-            if let Some(exp) = expected_version
-                && exp != current_version
-            {
-                return Ok(Err(CasFailure::VersionConflict));
-            }
-            invalidate_proposals_tx(&tx, &routine_id, now_ms)?;
-            let changed = if let Some(exp) = expected_version {
-                tx.execute(
-                    "DELETE FROM routine_routines WHERE id = ?1 AND version = ?2",
-                    params![routine_id, exp],
-                )?
-            } else {
-                tx.execute(
-                    "DELETE FROM routine_routines WHERE id = ?1",
-                    params![routine_id],
-                )?
-            };
-            if changed == 0 {
-                return Ok(Err(CasFailure::VersionConflict));
-            }
-            tx.commit()?;
-            Ok(Ok(()))
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let existing: Option<u32> = tx
+                    .query_row(
+                        "SELECT version FROM routine_routines WHERE id = ?1",
+                        params![routine_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let Some(current_version) = existing else {
+                    return Ok(Err(CasFailure::NotFound));
+                };
+                if let Some(exp) = expected_version
+                    && exp != current_version
+                {
+                    return Ok(Err(CasFailure::VersionConflict));
+                }
+                invalidate_proposals_tx(&tx, &routine_id, now_ms)?;
+                let changed = if let Some(exp) = expected_version {
+                    tx.execute(
+                        "DELETE FROM routine_routines WHERE id = ?1 AND version = ?2",
+                        params![routine_id, exp],
+                    )?
+                } else {
+                    tx.execute(
+                        "DELETE FROM routine_routines WHERE id = ?1",
+                        params![routine_id],
+                    )?
+                };
+                if changed == 0 {
+                    return Ok(Err(CasFailure::VersionConflict));
+                }
+                tx.commit()?;
+                Ok(Ok(()))
+            })
+            .await
     }
 }
 

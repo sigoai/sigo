@@ -796,13 +796,19 @@ impl EnvironmentStore {
         let Some(conn) = self.open_ro()? else {
             return Ok(None);
         };
-        if !table_exists(&conn, "environment") || !table_exists(&conn, "account_link") {
+        Self::link_snapshot(&conn)
+    }
+
+    fn link_snapshot(
+        conn: &Connection,
+    ) -> Result<Option<EnvironmentLinkSnapshot>, EnvironmentStoreError> {
+        if !table_exists(conn, "environment") || !table_exists(conn, "account_link") {
             return Ok(None);
         }
         let sql = format!(
             "SELECT {}, environment.id FROM environment JOIN account_link USING (singleton)
              WHERE singleton = 1",
-            account_link_columns(&conn)
+            account_link_columns(conn)
         );
         let (link, environment_id) = match conn.query_row(&sql, [], |row| {
             Ok((AccountLinkRecord::from_row(row)?, row.get::<_, String>(6)?))
@@ -812,7 +818,7 @@ impl EnvironmentStore {
             Err(err) => return Err(EnvironmentStoreError::from(err)),
         };
 
-        let identity_pkcs8 = if table_exists(&conn, "relay_identity") {
+        let identity_pkcs8 = if table_exists(conn, "relay_identity") {
             conn.query_row(
                 "SELECT secret FROM relay_identity WHERE singleton = 1",
                 [],
@@ -834,31 +840,49 @@ impl EnvironmentStore {
         }))
     }
 
+    /// Reads the same snapshot on the store's blocking pool without creating a database.
+    pub async fn read_linked_signer_async(
+        &self,
+    ) -> Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError> {
+        let path = self.db_path();
+        let snapshot = sigo_store::store::read_existing_async(
+            path.clone(),
+            Duration::from_secs(2),
+            move |conn| {
+                verify_migration_ledger(&path, conn, &ENVIRONMENT_SCHEMA_PLAN)?;
+                Self::link_snapshot(conn)
+            },
+        )
+        .await?
+        .flatten();
+        Ok(Self::linked_signer(snapshot))
+    }
+
     /// Reads active linked environment credentials (`environment_id`, parsed `ServiceOrigin`, and
     /// `EnvironmentSigner`) in query-only mode without creating files.
     pub fn read_linked_signer(
         &self,
     ) -> Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError> {
-        let Some(snapshot) = self.read_link_snapshot()? else {
-            return Ok(None);
-        };
+        Ok(Self::linked_signer(self.read_link_snapshot()?))
+    }
+
+    fn linked_signer(snapshot: Option<EnvironmentLinkSnapshot>) -> Option<LinkedEnvironmentSigner> {
+        let snapshot = snapshot?;
         if snapshot.ended.is_some() {
-            return Ok(None);
+            return None;
         }
-        let Some(pkcs8) = snapshot.identity_pkcs8 else {
-            return Ok(None);
-        };
+        let pkcs8 = snapshot.identity_pkcs8?;
         let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
-            return Ok(None);
+            return None;
         };
         let Ok(signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) else {
-            return Ok(None);
+            return None;
         };
-        Ok(Some(LinkedEnvironmentSigner {
+        Some(LinkedEnvironmentSigner {
             environment_id: snapshot.environment_id,
             service_origin,
             signer: Arc::new(signer),
-        }))
+        })
     }
 
     /// Reads the persisted `core_selection.socket` without creating files.

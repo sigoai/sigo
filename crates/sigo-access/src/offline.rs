@@ -60,6 +60,11 @@ impl OfflineAccess {
         self.store.revocation_epoch()
     }
 
+    /// Reads the same epoch for Runtime snapshot publication without blocking its executor.
+    pub async fn revocation_epoch_async(&self) -> Result<i64, AccessError> {
+        self.store.revocation_epoch_async().await
+    }
+
     pub fn trusted_device_count(&self) -> u32 {
         self.store.trusted_device_count()
     }

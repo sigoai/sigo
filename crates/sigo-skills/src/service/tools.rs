@@ -7,7 +7,7 @@ use super::{
 };
 
 impl SkillsServiceState {
-    pub fn execute_read_skill(&self, bot_id: &str, args: &Value) -> ExecutedSkillTool {
+    pub async fn execute_read_skill(&self, bot_id: &str, args: &Value) -> ExecutedSkillTool {
         let slug = args
             .get("slug")
             .and_then(Value::as_str)
@@ -44,7 +44,7 @@ impl SkillsServiceState {
             };
         }
 
-        let detail = match self.get_skill_detail(slug, Some(bot_id), None) {
+        let detail = match self.get_skill_detail(slug, Some(bot_id), None).await {
             Ok(Some(d)) => d,
             Ok(None) => {
                 return ExecutedSkillTool {
@@ -198,7 +198,7 @@ impl SkillsServiceState {
     }
 
     /// Executes `save_skill` on the Bot brain path (after CapabilityGate approval if tainted).
-    pub fn execute_save_skill(
+    pub async fn execute_save_skill(
         &self,
         bot_id: &str,
         turn_id: &str,
@@ -321,44 +321,48 @@ impl SkillsServiceState {
             None
         };
 
-        let existing = self.store.get_skill_by_slug(slug).ok().flatten();
+        let existing = self.store.get_skill_by_slug(slug).await.ok().flatten();
         let is_tainted = tainted || existing.as_ref().is_some_and(|e| e.tainted);
         let now_ms = self.now_ms();
         let skill_markdown = format_skill_markdown(name, description, body, None);
 
-        let committed = match self.store.commit_skill_version_with_bindings(
-            CommitSkillVersionInput {
-                slug: slug.to_owned(),
-                name: name.to_owned(),
-                description: description.to_owned(),
-                user_authored_description: !is_tainted,
-                skill_markdown,
-                references,
-                source_kind: if is_tainted {
-                    "tainted_turn".to_owned()
-                } else {
-                    existing
-                        .as_ref()
-                        .map_or_else(|| "user".to_owned(), |e| e.source_kind.clone())
+        let committed = match self
+            .store
+            .commit_skill_version_with_bindings(
+                CommitSkillVersionInput {
+                    slug: slug.to_owned(),
+                    name: name.to_owned(),
+                    description: description.to_owned(),
+                    user_authored_description: !is_tainted,
+                    skill_markdown,
+                    references,
+                    source_kind: if is_tainted {
+                        "tainted_turn".to_owned()
+                    } else {
+                        existing
+                            .as_ref()
+                            .map_or_else(|| "user".to_owned(), |e| e.source_kind.clone())
+                    },
+                    tainted: is_tainted,
+                    taint_source: if is_tainted {
+                        taint_source
+                            .or_else(|| existing.as_ref().and_then(|e| e.taint_source.clone()))
+                            .or_else(|| Some("tainted_turn".to_owned()))
+                    } else {
+                        None
+                    },
+                    forked_from_official_slug: None,
+                    origin_turn_id: Some(turn_id.to_owned()),
+                    derived_from_skill_id,
+                    derived_from_version_id,
+                    created_by: "bot".to_owned(),
+                    enabled: None,
+                    now_ms,
                 },
-                tainted: is_tainted,
-                taint_source: if is_tainted {
-                    taint_source
-                        .or_else(|| existing.as_ref().and_then(|e| e.taint_source.clone()))
-                        .or_else(|| Some("tainted_turn".to_owned()))
-                } else {
-                    None
-                },
-                forked_from_official_slug: None,
-                origin_turn_id: Some(turn_id.to_owned()),
-                derived_from_skill_id,
-                derived_from_version_id,
-                created_by: "bot".to_owned(),
-                enabled: None,
-                now_ms,
-            },
-            &[(bot_id.to_owned(), "__SELF__".to_owned(), true)],
-        ) {
+                &[(bot_id.to_owned(), "__SELF__".to_owned(), true)],
+            )
+            .await
+        {
             Ok(res) => res,
             Err(err) => {
                 return ExecutedSkillTool {
@@ -373,7 +377,7 @@ impl SkillsServiceState {
             }
         };
 
-        let _ = self.sync_stored_skill_to_disk(&committed.skill);
+        let _ = self.sync_stored_skill_to_disk(&committed.skill).await;
         if let (Some(bot_id), Some(skill_id)) =
             (Self::bot_id(bot_id), Self::skill_id(&committed.skill.id))
         {
@@ -388,11 +392,13 @@ impl SkillsServiceState {
         let bindings = self
             .store
             .list_bot_bindings(bot_id)
+            .await
             .ok()
             .map(|b| binding_map_for(&b));
         let versions = self
             .store
             .list_versions(&committed.skill.id)
+            .await
             .unwrap_or_default();
         let summary = to_stored_summary(&committed.skill, &versions, bindings.as_ref());
         let catalog_note = if summary.in_catalog {

@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -16,9 +16,8 @@ use sigo_protocol::runtime::v1::{
 };
 use sigo_protocol::runtime_state::{diff_runtime_state, write_runtime_state};
 use sigo_routines::{RoutineRuntimeSnapshot, RoutinesServiceState};
-use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{Mutex, Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -37,7 +36,7 @@ struct PublisherInner {
     bots: Option<Arc<BotsServiceState>>,
     /// `None` while the namespace has migration drift.
     routines: Option<Arc<RoutinesServiceState>>,
-    current: Mutex<Option<RuntimeStateSnapshot>>,
+    publish_lock: Mutex<()>,
     updates: watch::Sender<Option<RuntimeStateSnapshot>>,
     notify: Arc<Notify>,
 }
@@ -56,7 +55,7 @@ impl RuntimeStatePublisher {
                 environment_id,
                 bots,
                 routines,
-                current: Mutex::new(None),
+                publish_lock: Mutex::new(()),
                 updates,
                 notify: Arc::new(Notify::new()),
             }),
@@ -81,7 +80,7 @@ impl RuntimeStatePublisher {
             .as_ref()
             .map(|bots| bots.turns.watch_running());
         tracker.spawn(async move {
-            publisher.publish_now();
+            publisher.publish_now().await;
             loop {
                 tokio::select! {
                     biased;
@@ -100,7 +99,7 @@ impl RuntimeStatePublisher {
                     () = token.cancelled() => break,
                     () = tokio::time::sleep(Duration::from_millis(10)) => {}
                 }
-                publisher.publish_now();
+                publisher.publish_now().await;
             }
         });
     }
@@ -110,28 +109,23 @@ impl RuntimeStatePublisher {
     }
 
     /// Recomputes the snapshot, persists it atomically, and pushes a delta to subscribers.
-    pub(crate) fn publish_now(&self) {
+    pub(crate) async fn publish_now(&self) {
+        // A direct flush and the background loop must publish revisions in computation order.
+        let _guard = self.inner.publish_lock.lock().await;
         let now_ms = SystemClock.now().0;
-        let previous = self.inner.current.lock_unpoisoned().clone();
         // Taken before the store is read: a change during the computation must make this file stale.
         let store_modified = crate::store_modified(&self.inner.state_dir);
-        let mut next = self.compute_snapshot(now_ms);
-        let mut comparable = next.clone();
-        comparable.revision = previous.as_ref().map_or(0, |snapshot| snapshot.revision);
-        if previous
-            .as_ref()
-            .is_some_and(|previous| *previous == comparable)
-        {
-            return;
+        let mut next = self.compute_snapshot(now_ms).await;
+        if let Some(previous) = self.inner.updates.borrow().as_ref() {
+            next.revision = previous.revision;
+            if *previous == next {
+                return;
+            }
         }
-        let revision = previous
-            .as_ref()
-            .map_or(1, |snapshot| snapshot.revision.saturating_add(1));
-        next.revision = revision;
+        next.revision = next.revision.saturating_add(1);
         if let Err(err) = write_runtime_state(&self.inner.state_dir, &next, store_modified) {
             tracing::warn!(%err, "Failed to persist runtime-state.pb");
         }
-        *self.inner.current.lock_unpoisoned() = Some(next.clone());
         self.inner.updates.send_replace(Some(next));
     }
 
@@ -143,25 +137,33 @@ impl RuntimeStatePublisher {
         diff_runtime_state(previous, next)
     }
 
-    fn compute_snapshot(&self, now_ms: i64) -> RuntimeStateSnapshot {
+    async fn compute_snapshot(&self, now_ms: i64) -> RuntimeStateSnapshot {
         let bots_state = self.inner.bots.as_ref();
-        let bots = bots_state
-            .and_then(|state| state.list_bots().ok())
-            .map(|resp| resp.bots)
-            .unwrap_or_default();
-        let routines_snapshot = self
-            .inner
-            .routines
-            .as_ref()
-            .map(|routines| routines.runtime_snapshot(now_ms))
-            .unwrap_or_default();
+        let (bots, tasks, cards, bots_pending) = match bots_state {
+            Some(state) => (
+                state
+                    .list_bots()
+                    .await
+                    .map(|resp| resp.bots)
+                    .unwrap_or_default(),
+                state
+                    .task_store()
+                    .list_all_tasks()
+                    .await
+                    .unwrap_or_default(),
+                state.list_push_decision_cards().await.unwrap_or_default(),
+                state.has_pending_durable_work().await.unwrap_or(false),
+            ),
+            None => Default::default(),
+        };
+        let (routines_snapshot, routines_pending) = match self.inner.routines.as_ref() {
+            Some(routines) => (
+                routines.runtime_snapshot(now_ms).await,
+                routines.has_pending_durable_work().await,
+            ),
+            None => Default::default(),
+        };
         let muted: HashSet<String> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
-        let tasks = bots_state
-            .and_then(|state| state.task_store().list_all_tasks().ok())
-            .unwrap_or_default();
-        let cards = bots_state
-            .and_then(|state| state.list_push_decision_cards().ok())
-            .unwrap_or_default();
 
         let bot_entries: Vec<RuntimeBot> = bots
             .iter()
@@ -200,9 +202,10 @@ impl RuntimeStatePublisher {
         let live_activity = build_live_activity(&bots_map, &muted, &tasks, &cards);
 
         let degraded_connectors: Vec<RuntimeConnectorDegradation> =
-            sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(
+            sigo_connectors::ConnectorsServiceState::inspect_connector_degradations_async(
                 &self.inner.state_dir,
             )
+            .await
             .into_iter()
             .map(|item| RuntimeConnectorDegradation {
                 connection_id: item.connection_id,
@@ -213,13 +216,6 @@ impl RuntimeStatePublisher {
             })
             .collect();
 
-        let bots_pending =
-            bots_state.is_some_and(|state| state.has_pending_durable_work().unwrap_or(false));
-        let routines_pending = self
-            .inner
-            .routines
-            .as_ref()
-            .is_some_and(|routines| routines.has_pending_durable_work());
         // A Routine runs as a turn of its Bot, so without readable Bots none is due.
         let routines_runnable = bots_state.is_some();
         let wake_now =

@@ -69,8 +69,11 @@ struct FakeBots {
 }
 
 impl BotDirectoryPort for FakeBots {
-    fn is_bot_active(&self, _bot_id: &BotId) -> Result<bool, DomainError> {
-        Ok(self.active)
+    fn is_bot_active<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+    ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>> {
+        Box::pin(async move { Ok(self.active) })
     }
 }
 
@@ -109,7 +112,11 @@ fn create_temp_git_repo(dir: &Path) {
     );
 }
 
-fn open_state(state_dir: &Path, clock: &Arc<FakeClock>, active: bool) -> RoutinesServiceState {
+async fn open_state(
+    state_dir: &Path,
+    clock: &Arc<FakeClock>,
+    active: bool,
+) -> RoutinesServiceState {
     let sqlite = SqliteStore::open(
         state_dir.join("bots.sqlite"),
         Some(&sigo_routines::schema_plan()),
@@ -124,7 +131,7 @@ fn open_state(state_dir: &Path, clock: &Arc<FakeClock>, active: bool) -> Routine
         Arc::new(FakeBots { active }),
     )
     .with_clock(Arc::<FakeClock>::clone(clock));
-    RoutinesServiceState::open(config).unwrap()
+    RoutinesServiceState::open(config).await.unwrap()
 }
 
 fn base_time() -> UnixMs {
@@ -139,7 +146,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     create_temp_git_repo(&repo_dir);
     let clock = Arc::new(FakeClock::new(base_time()));
-    let state = open_state(&state_dir, &clock, true);
+    let state = open_state(&state_dir, &clock, true).await;
     let bot_id = "bot_test1".to_owned();
 
     // 1. Create a Webhook routine with HMAC secret; one-time URL is returned once.
@@ -201,12 +208,14 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .get_routine(&GetRoutineRequest {
             routine_id: wh_id.clone(),
         })
+        .await
         .unwrap();
     assert_eq!(detail1.outputs.len(), 1);
 
     // 3. Public endpoint DTO exposes ingress public key; seal invalid and valid deliveries.
     let endpoint = state
         .webhook_endpoint_for_routine(&wh_id)
+        .await
         .unwrap()
         .expect("webhook endpoint");
     assert_eq!(endpoint.route_id, route_id);
@@ -297,6 +306,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .get_routine(&GetRoutineRequest {
             routine_id: wh_id.clone(),
         })
+        .await
         .unwrap();
     assert_eq!(detail2.outputs.len(), 2);
 
@@ -363,12 +373,14 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
             bot_id: bot_id.clone(),
             muted: true,
         })
+        .await
         .unwrap();
     assert!(muted.notifications_muted);
     let listed = state
         .list_routines(&ListRoutinesRequest {
             bot_id: bot_id.clone(),
         })
+        .await
         .unwrap();
     assert_eq!(listed.routines.len(), 2);
     assert!(listed.notifications_muted);
@@ -388,6 +400,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .get_routine(&GetRoutineRequest {
             routine_id: cond_id.clone(),
         })
+        .await
         .unwrap();
     assert_eq!(
         cond_after.routine.unwrap().condition_state.unwrap().state,
@@ -397,7 +410,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
 
     // 5. Reopen the service shell on the same SQLite database; dedup survives restart.
     drop(state);
-    let restarted = open_state(&state_dir, &clock, true);
+    let restarted = open_state(&state_dir, &clock, true).await;
     let replay_box = seal_webhook_payload(
         &endpoint.ingress_public_key,
         &route_id,
@@ -432,6 +445,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .get_routine(&GetRoutineRequest {
             routine_id: wh_id.clone(),
         })
+        .await
         .unwrap();
     assert_eq!(wh_after.outputs.len(), 2);
 
@@ -467,6 +481,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
             has_expected_version: true,
             expected_version: 1,
         })
+        .await
         .unwrap();
     assert!(!toggled.routine.as_ref().unwrap().enabled);
     assert!(!toggled.routine.as_ref().unwrap().has_next_run_at);
@@ -476,12 +491,14 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
             has_expected_version: true,
             expected_version: 2,
         })
+        .await
         .unwrap();
     assert!(deleted.deleted);
     let missing = restarted
         .get_routine(&GetRoutineRequest {
             routine_id: sched_id,
         })
+        .await
         .unwrap_err();
     assert_eq!(missing.domain_code, codes::ROUTINE_NOT_FOUND);
 
@@ -594,7 +611,7 @@ async fn generated_routines_service_works_over_the_rpc_router() {
     let state_dir = root.join("state");
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     let clock = Arc::new(FakeClock::new(base_time()));
-    let state = Arc::new(open_state(&state_dir, &clock, true));
+    let state = Arc::new(open_state(&state_dir, &clock, true).await);
     let (revocation, revocation_rx) = watch::channel(false);
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let client_session = MuxSession::open_local(
@@ -688,6 +705,7 @@ async fn deliver(
 ) -> String {
     let endpoint = state
         .webhook_endpoint_for_routine(routine_id)
+        .await
         .unwrap()
         .unwrap();
     let body = br#"{"deploy":true}"#;
@@ -739,7 +757,7 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
     let state_dir = std::env::temp_dir().join(format!("sigo-routines-moved-{}", Uuid::new_v4()));
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     let clock = Arc::new(FakeClock::new(base_time()));
-    let state = open_state(&state_dir, &clock, true);
+    let state = open_state(&state_dir, &clock, true).await;
     let now = clock.now().0;
     let route_id = Uuid::new_v4().to_string();
     let bundle: BotRoutinesMigrationBundle = serde_json::from_value(serde_json::json!({

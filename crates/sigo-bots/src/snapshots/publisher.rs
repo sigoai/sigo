@@ -48,7 +48,7 @@ const UNPUBLISHED_RETRY: Duration = Duration::from_secs(60);
 /// Narrow port over Access: tells when a device lost its trust, so a key it holds is replaced.
 pub trait RevocationEpochPort: Send + Sync + 'static {
     /// Changes with every revocation, also one made while the Runtime was not running.
-    fn revocation_epoch(&self) -> Result<i64, DomainError>;
+    fn revocation_epoch(&self) -> sigo_types::BoxFuture<'_, Result<i64, DomainError>>;
 }
 
 /// Why the current snapshot key could not be determined. Nothing is published then.
@@ -133,9 +133,10 @@ pub fn split_conversation_archive_pages(
     }
 }
 
-fn read_linked_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
+async fn read_linked_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
     EnvironmentStore::new(state_dir)
-        .read_linked_signer()
+        .read_linked_signer_async()
+        .await
         .ok()
         .flatten()
 }
@@ -215,13 +216,14 @@ pub struct BotSnapshotPublisher {
 }
 
 impl BotSnapshotPublisher {
-    pub fn open(
+    pub async fn open(
         state_dir: PathBuf,
         bots: Arc<BotsServiceState>,
         config: SnapshotPublisherConfig,
         revocations: Arc<dyn RevocationEpochPort>,
     ) -> Result<Self, DomainError> {
-        let key = load_or_create_snapshot_key(&state_dir, revocations.revocation_epoch()?)
+        let key = load_or_create_snapshot_key(&state_dir, revocations.revocation_epoch().await?)
+            .await
             .map_err(IntoDomainError::into_domain_error)?;
         Ok(Self {
             inner: Arc::new(PublisherInner {
@@ -249,9 +251,9 @@ impl BotSnapshotPublisher {
 
     /// Schedules a publish when a revocation made the key stale, or its snapshots are not all
     /// uploaded yet.
-    pub fn schedule_publish_if_key_changed(&self) {
+    pub async fn schedule_publish_if_key_changed(&self) {
         let epoch = self.inner.key.lock_unpoisoned().revocation_epoch;
-        let current = self.inner.revocations.revocation_epoch();
+        let current = self.inner.revocations.revocation_epoch().await;
         if self.is_unpublished() || current.is_ok_and(|current| current != epoch) {
             self.schedule_publish();
         }
@@ -259,40 +261,40 @@ impl BotSnapshotPublisher {
 
     /// Returns the key of the current revocation epoch, replacing the one a revoked device holds.
     async fn current_key(&self) -> Result<SnapshotKeyMaterial, SnapshotKeyError> {
-        let publisher = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let inner = &publisher.inner;
-            let epoch = inner
-                .revocations
-                .revocation_epoch()
-                .map_err(SnapshotKeyError::Epoch)?;
-            let mut key = inner.key.lock_unpoisoned();
-            if key.revocation_epoch == epoch {
-                return Ok(key.material.clone());
-            }
-            *key = load_or_create_snapshot_key(&inner.state_dir, epoch)?;
-            let material = key.material.clone();
-            drop(key);
-            // Pages under the earlier key have to be uploaded again.
-            inner.seqs.lock_unpoisoned().uploaded_archive_hashes.clear();
-            // Connected devices fetch the key again when the Bot list changes.
-            inner.bots.core.emit_bots_updated();
-            Ok(material)
-        })
-        .await
-        .unwrap_or(Err(SnapshotKeyError::Crypto(
-            SnapshotCryptoError::Operation("Snapshot key task failed."),
-        )))
+        let inner = &self.inner;
+        let epoch = inner
+            .revocations
+            .revocation_epoch()
+            .await
+            .map_err(SnapshotKeyError::Epoch)?;
+        if let Some(material) = {
+            let key = inner.key.lock_unpoisoned();
+            (key.revocation_epoch == epoch).then(|| key.material.clone())
+        } {
+            return Ok(material);
+        }
+        // publish_all_now holds publish_lock throughout key rotation and upload.
+        let replacement = load_or_create_snapshot_key(&inner.state_dir, epoch).await?;
+        let material = replacement.material.clone();
+        *inner.key.lock_unpoisoned() = replacement;
+        // Pages under the earlier key have to be uploaded again.
+        inner.seqs.lock_unpoisoned().uploaded_archive_hashes.clear();
+        // Connected devices fetch the key again when the Bot list changes.
+        inner.bots.core.emit_bots_updated().await;
+        Ok(material)
     }
 
     /// Records that the Service holds every snapshot under `key_id`.
-    fn mark_published(&self, key_id: &str) {
-        let mut key = self.inner.key.lock_unpoisoned();
-        if key.published || key.material.key_id != key_id {
-            return;
-        }
-        key.published = true;
-        if let Err(error) = write_snapshot_key(&self.inner.state_dir, &key) {
+    async fn mark_published(&self, key_id: &str) {
+        let published = {
+            let mut key = self.inner.key.lock_unpoisoned();
+            if key.published || key.material.key_id != key_id {
+                return;
+            }
+            key.published = true;
+            key.clone()
+        };
+        if let Err(error) = write_snapshot_key(&self.inner.state_dir, &published).await {
             tracing::warn!(%error, "Could not record the published snapshot key");
         }
     }
@@ -330,7 +332,7 @@ impl BotSnapshotPublisher {
         let debounce = Duration::from_millis(self.inner.config.debounce_ms);
 
         tracker.spawn(async move {
-            publisher.schedule_publish_if_key_changed();
+            publisher.schedule_publish_if_key_changed().await;
             loop {
                 let triggered = tokio::select! {
                     biased;
@@ -388,11 +390,8 @@ impl BotSnapshotPublisher {
             tracing::warn!(%error, "Bot snapshots were not published");
             return unpublished;
         }
-        let state_dir = self.inner.state_dir.clone();
-        let creds = tokio::task::spawn_blocking(move || read_linked_credentials(&state_dir))
-            .await
-            .ok()
-            .flatten();
+
+        let creds = read_linked_credentials(&self.inner.state_dir).await;
         let Some(creds) = creds else {
             return unpublished;
         };
@@ -418,7 +417,7 @@ impl BotSnapshotPublisher {
                 BotsPublished::KeyReplaced => {}
                 BotsPublished::Done { count, complete } => {
                     if complete {
-                        self.mark_published(&key.key_id);
+                        self.mark_published(&key.key_id).await;
                     }
                     return PublishSnapshotsResponse {
                         published: true,
@@ -437,7 +436,7 @@ impl BotSnapshotPublisher {
         creds: &LinkedEnvironmentSigner,
         key: &SnapshotKeyMaterial,
     ) -> BotsPublished {
-        let bots = self.inner.bots.core.bot_store.list_bots();
+        let bots = self.inner.bots.core.bot_store.list_bots().await;
         let mut complete = bots.is_ok();
         let mut count = 0u32;
         for bot in bots.unwrap_or_default() {
@@ -464,7 +463,7 @@ impl BotSnapshotPublisher {
             st.presence_seq = (st.presence_seq + 1).max(updated_at);
             st.presence_seq
         };
-        let bots = self.inner.bots.core.bot_store.list_bots().ok()?;
+        let bots = self.inner.bots.core.bot_store.list_bots().await.ok()?;
         let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
         let env_id = if creds.environment_id.is_empty() {
             self.inner.bots.environment_id.clone()
@@ -516,13 +515,13 @@ impl BotSnapshotPublisher {
         if self.inner.bots.turns.is_bot_busy(bot_id) {
             return published;
         }
-        let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id) else {
+        let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id).await else {
             return published;
         };
-        let Ok(items_proto) = self.inner.bots.core.bot_store.list_items(bot_id) else {
+        let Ok(items_proto) = self.inner.bots.core.bot_store.list_items(bot_id).await else {
             return published;
         };
-        let Ok(docs_proto) = self.inner.bots.build_documents(&bot) else {
+        let Ok(docs_proto) = self.inner.bots.build_documents(&bot).await else {
             return published;
         };
         let tasks = self
@@ -531,6 +530,7 @@ impl BotSnapshotPublisher {
             .core
             .task_store
             .list_tasks(Some(bot_id))
+            .await
             .unwrap_or_default();
         let cards = self
             .inner
@@ -538,6 +538,7 @@ impl BotSnapshotPublisher {
             .core
             .turn_store
             .list_decision_cards(bot_id)
+            .await
             .unwrap_or_default();
         let delegated = self
             .inner
@@ -545,6 +546,7 @@ impl BotSnapshotPublisher {
             .core
             .task_store
             .list_delegated_answers(bot_id)
+            .await
             .unwrap_or_default();
         let bid_for_proofs = bot_id.to_owned();
         let proofs = self
@@ -553,7 +555,8 @@ impl BotSnapshotPublisher {
             .core
             .store
             .sqlite()
-            .read(move |conn| list_proofs_json_for_bot(conn, &bid_for_proofs))
+            .read_async(move |conn| list_proofs_json_for_bot(conn, &bid_for_proofs))
+            .await
             .unwrap_or_default();
 
         let env_id = if creds.environment_id.is_empty() {
@@ -686,11 +689,9 @@ impl BotSnapshotPublisher {
             .unwrap_or(false);
 
         // Also publish E2E-encrypted Bot migration snapshot for zero-wake offline migration.
-        let bots_ref = Arc::clone(&self.inner.bots);
-        let bid = bot_id.to_owned();
-        if let Ok(Ok(Some(mig_bundle))) =
-            tokio::task::spawn_blocking(move || build_migration_bundle(&bots_ref, &bid, updated_at))
-                .await
+
+        if let Ok(Some(mig_bundle)) =
+            build_migration_bundle(&self.inner.bots, bot_id, updated_at).await
         {
             let mig_aad = bot_migration_snapshot_aad(&env_id, bot_id, next_seq);
             if let Ok(mig_ct) =

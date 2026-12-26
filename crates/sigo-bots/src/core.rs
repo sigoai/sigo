@@ -109,8 +109,8 @@ impl BotCore {
         self.emit_event(kind, revision, bot_id, payload);
     }
 
-    pub(crate) fn emit_bots_updated(&self) {
-        if let Ok(bots) = self.bot_store.list_bots() {
+    pub(crate) async fn emit_bots_updated(&self) {
+        if let Ok(bots) = self.bot_store.list_bots().await {
             let rev = self.next_revision();
             let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
             self.emit_event(
@@ -143,7 +143,7 @@ impl BotCore {
         );
     }
 
-    pub(crate) fn emit_bot_deleted(&self, bot_id: &str) {
+    pub(crate) async fn emit_bot_deleted(&self, bot_id: &str) {
         let rev = self.next_revision();
         self.emit_event(
             "bot_deleted",
@@ -155,6 +155,6 @@ impl BotCore {
                 "botId": bot_id,
             }),
         );
-        self.emit_bots_updated();
+        self.emit_bots_updated().await;
     }
 }
