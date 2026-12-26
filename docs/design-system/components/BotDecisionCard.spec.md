@@ -4,17 +4,18 @@ board: BotDecisionCard
 
 # BotDecisionCard (Pending Implementation)
 
-What a Bot asks for, in its conversation on the desk and on the phone. Only the owner sees that conversation; what a delivery looks like to others is in the Task (DeskTaskDetail). It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0067](../../design/decisions/0067-delivery-and-review.md) and [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md).
+What a Bot asks for, in its conversation on the desk and on the phone: a question, a guardrail or a setting. A result to review is [ReviewCard](./ReviewCard.spec.md). Only the owner sees that conversation. It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md) and [0208](../../design/decisions/0208-one-review-card-and-the-failed-question.md).
 
 ## Structure
 
 - One surface, nothing boxed inside it but the action or the program's own words: Desktop `surface-float`, `radius-panel`, `elevation-composer`, padding 18 / 22 / 16, at most 680px; iOS `surface-card`, radius 26, padding 16 / 18 / 18.
-- Header, 12 / 16: `Guardrail` or `Error`, or what it belongs to, and since when. Who asks and where are already on the screen (rule A1).
+- Header, 12 / 16: `Guardrail` or `Failed`, then the Task it belongs to, and since when. In a chat, who asks is already on the screen; away from it the Bot's mark and name come first (rule A1).
 - Title: the question or the result, 18 / 26 (iOS 20 / 26) 600. One sentence under it, `fg-muted`.
 - Guardrail: the command word for word on `surface-terminal`, then the known facts. Text over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `Show full text` was pressed.
-- Delivery, in the order it is judged: what was asked, each line with its proof, and first what nobody has checked with the button that checks it; the pictures; the changes as one row; what `Accept` does.
+- Failure: what failed as a question, what was tried and what was not touched, the words of Git, the agent or the model as they are, then the next steps. The first step is filled, a step that ends in `…` opens a field in the card, and `Cancel Task…` asks once in the card.
+- Computer offline: a quiet block above the buttons, and no button works.
 - Buttons at the left, the filled one first; `Open terminal` or `Later` as plain text at the right. iOS: full-width 50pt capsules in the same order.
-- `Decline with note…` and `Request changes…` open a field in the card, and the buttons become `Decline` or `Request changes`, and `Cancel`.
+- `Decline with note…` opens a field in the card, and the buttons become `Decline` and `Cancel`.
 - Settled: one line in the conversation with the answer, the question, and where and when. It opens the card again without buttons.
 
 ## Variants
@@ -24,26 +25,25 @@ What a Bot asks for, in its conversation on the desk and on the phone. Only the 
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / longText / outsideText / note / notSent / resolved / resolvedElsewhere / stale
-- `preview`: ready / unavailable
-- `cause`: task / model / interrupted
+- `kind`: question / guardrail / setting
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale
+- `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `focused`: true / false
 
-`longOptions` belongs to a question, `longText` to a guardrail; `note` and `notSent` to a guardrail or a delivery. `preview` matters on a delivery only, `cause` on a failure only.
+`cause` belongs to a question and makes it a failure: `worktree`, `gaveUp` and `lost` are about a Task, `model` and `interrupted` about an answer of the Bot. `confirm` and `offline` belong to the first three. `longOptions` belongs to a question without a cause, `longText` to a guardrail.
 
 ## Props mapping
 
-| Board      | Code                        | Notes                                                                                                                                                                                                                                   |
-| ---------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | —                           | Separate Web and Mobile components                                                                                                                                                                                                      |
-| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                                                                                             |
-| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note` and `notSent` have no code yet |
-| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                                                                                             |
-| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                                                                                                    |
-| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                   |
-| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                                                                                                    |
-| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                                                                                             |
+| Board      | Code                                                    | Notes                                                                                                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | -                                                       | Separate Web and Mobile components                                                                                                                                                                                                                            |
+| `kind`     | `card.kind`                                             | A failure is a `question` with a cause. The code still has `error` and `delivery` until SIGO-1328                                                                                                                                                             |
+| `state`    | `card.status`                                           | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note`, `confirm`, `notSent` and `offline` have no code yet |
+| `cause`    | `payload.cause` or `OpenTaskDecision.failed_attempt_id` | `model` and `interrupted` are cards of the conversation (decision 0122); the others are Local Task decisions. Nothing is sent again by itself                                                                                                                 |
+| `focused`  | -                                                       | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                                         |
+| `place`    | -                                                       | `chat`, `needsYou` or `home`: where it is shown. Only the header and the plain text buttons differ                                                                                                                                                            |
+| `item`     | `card`                                                  | `setting` cards: `repo` or `connect`                                                                                                                                                                                                                          |
+| `when`     | `card.answeredAt`                                       | How long ago it was settled                                                                                                                                                                                                                                   |
 
 ## Tokens
 
@@ -53,17 +53,15 @@ What a Bot asks for, in its conversation on the desk and on the phone. Only the 
 - `surface-terminal`, `fg-terminal`: the command and a program's output
 - `fill-primary`, `fg-on-primary`: the one filled button
 - `fill-regular`, `fill-strong`: other buttons, on iOS also options
-- `fill-faint`, `fill-regular`: the note field, pictures
+- `fill-faint`, `fill-regular`: the note field, the offline block
 - `status-attention`: `Guardrail`
-- `status-done`: the check of a proven line
-- `danger`: `Error`, `Not sent`
-- `fg-diff-added`, `fg-diff-removed`: counts of the changes
+- `danger`, `fg-on-danger`: `Failed`, `Not sent`, and the button that cancels a Task
 - `fg`, `fg-muted`, `fg-subtle`: text
 
 ## Accessibility
 
-- The `section` is named by its kind and question. Marks say `Checked` or `Not checked`.
-- `Approve` and `Accept` take a click or `⌘⏎`, never a bare `⏎`; only the card with the focus shows the keys (rules A6 to A8).
+- The `section` is named by its kind and question. A failure is named `Question, failed`.
+- `Approve` takes a click or `⌘⏎`, never a bare `⏎`; only the card with the focus shows the keys (rules A6 to A8).
 - Options are a group named `Options`; all look the same (rule A5).
 
 ## Do not
