@@ -41,7 +41,7 @@ pub struct SigoInbox;
 impl SigoInbox {
     /// Lists pending device approvals for the owner.
     pub async fn device_approvals() -> Result<Vec<inbox::InboxDeviceApproval>, ShellError> {
-        run(|active| active.inbox.read_device_approvals()).await?
+        run(|active| async move { active.inbox.read_device_approvals().await }).await?
     }
 
     /// Approves one device using the code and expiry shown in the Inbox.

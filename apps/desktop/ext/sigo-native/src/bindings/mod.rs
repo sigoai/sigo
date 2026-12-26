@@ -29,11 +29,11 @@ use crate::ShellError;
 use crate::composition::{CompositionRoot, root};
 
 /// Run controller work on the owned Tokio runtime, including cancellation errors.
-async fn run<T, F>(call: impl FnOnce(&'static CompositionRoot) -> F) -> Result<T, ShellError>
+async fn run<T, F>(call: impl FnOnce(std::sync::Arc<CompositionRoot>) -> F) -> Result<T, ShellError>
 where
     F: Future<Output = T> + Send + 'static,
     T: Send + 'static,
 {
     let active = root()?;
-    active.runtime.run_tracked(call(active)).await
+    active.runtime.run_tracked(call(std::sync::Arc::clone(&active))).await
 }

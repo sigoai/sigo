@@ -20,7 +20,7 @@ use sigo_types::id::{PaneId, SpaceId};
 #[module]
 pub struct SigoShortcuts;
 
-fn shortcuts_root() -> Result<&'static CompositionRoot, ShortcutError> {
+fn shortcuts_root() -> Result<std::sync::Arc<CompositionRoot>, ShortcutError> {
     root().map_err(|err| ShortcutError::Dispatch(err.to_string()))
 }
 

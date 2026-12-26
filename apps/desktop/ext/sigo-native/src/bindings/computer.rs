@@ -3,7 +3,7 @@ pub(crate) mod snapshot;
 
 use super::signals::{mapped_signal, watch_signal};
 use crate::binding_id::JsId;
-use crate::composition::{ensure_lifecycle_bridge, root};
+use crate::composition::root;
 use crate::{
     ComputerController, ComputerSnapshot, CoreLogEntryVm, InstallCommandOutcome, ShellError,
     TrayProjection, core_log, menu_probe,
@@ -62,7 +62,7 @@ impl SigoComputer {
 
     /// Installs `~/.local/bin/sigo`, which runs the installed runtime.
     pub async fn install_sigo_command() -> Result<InstallCommandOutcome, ShellError> {
-        run(|active| active.computer.install_sigo_command()).await
+        run(|active| async move { active.computer.install_sigo_command().await }).await
     }
 
     /// Uninstalls the service and disables launch-at-login (`DP-007`).
@@ -72,7 +72,7 @@ impl SigoComputer {
 
     /// Toggles "Start in the background at login" explicitly (`DP-020`).
     pub async fn set_open_at_login(enabled: bool) -> Result<ComputerSnapshot, ShellError> {
-        run(|active| active.computer.set_login_item_manual(enabled)).await?
+        run(|active| async move { active.computer.set_login_item_manual(enabled).await }).await?
     }
 
     /// Opens Login Items in System Settings, where the user allows or removes Sigo.
@@ -88,7 +88,7 @@ impl SigoComputer {
 
     /// Reads the Host daemon's connection log, oldest entry first.
     pub async fn core_log() -> Result<Vec<CoreLogEntryVm>, ShellError> {
-        let entries = run(|active| active.computer.get_core_log()).await??;
+        let entries = run(|active| async move { active.computer.get_core_log().await }).await??;
         Ok(core_log::core_log_entries(entries))
     }
 
@@ -96,7 +96,6 @@ impl SigoComputer {
     pub fn tray_projection(_cx: &mut ModuleCx) -> Signal<TrayProjection> {
         match root() {
             Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
                 let mut rx = active.store.subscribe_tray_projection();
                 let initial = rx.borrow_and_update().clone();
                 watch_signal(initial, rx)
@@ -114,7 +113,7 @@ impl SigoComputer {
 
     /// Quits Desktop; the service keeps running (`DP-016`).
     pub async fn request_quit() -> Result<(), ShellError> {
-        run(|active| active.computer.request_quit()).await
+        run(|active| async move { active.computer.request_quit().await }).await
     }
 }
 

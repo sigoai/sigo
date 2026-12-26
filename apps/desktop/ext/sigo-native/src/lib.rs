@@ -165,7 +165,6 @@ pub use bindings::{
     window::SigoWindow,
 };
 pub(crate) use composition::dispatch_desktop_layout_intent;
-use composition::root;
 #[cfg(feature = "automation")]
 pub(crate) use composition::{files_snapshot, sidebar_chrome};
 #[cfg(target_os = "macos")]
@@ -184,9 +183,6 @@ fn native(registry: &mut Registry) {
     runtime::install_panic_hook();
     #[cfg(all(target_os = "macos", feature = "automation"))]
     appkit::headless::enable_from_env();
-    // Initialize the owned Tokio runtime (and test-only automation server when enabled) as soon as
-    // the native module loads so Playwright can connect immediately on app launch.
-    let _ = root();
     registry.module::<SigoShell>();
     registry.module::<SigoLayout>();
     registry.module::<SigoChat>();

@@ -115,6 +115,6 @@ impl SigoUpdater {
     }
 }
 
-fn updater_root() -> Result<&'static CompositionRoot, UpdaterError> {
+fn updater_root() -> Result<std::sync::Arc<CompositionRoot>, UpdaterError> {
     root().map_err(|_| UpdaterError::Stopped)
 }

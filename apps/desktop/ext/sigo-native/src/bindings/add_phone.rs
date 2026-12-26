@@ -68,10 +68,11 @@ impl SigoAddPhone {
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
-        run(|active| {
+        run(|active| async move {
             active
                 .add_phone
                 .approve(device_id.into_inner(), code, expires_at_ms)
+                .await
         })
         .await
     }

@@ -1,4 +1,4 @@
-use crate::composition::{CompositionRoot, ensure_lifecycle_bridge, root};
+use crate::composition::{CompositionRoot, root};
 use nsh_core::prelude::{Signal, signal, spawn};
 
 /// Subscribe before reading the initial value so a concurrent update cannot be missed.
@@ -12,8 +12,7 @@ where
     let Ok(active) = root() else {
         return signal(fallback);
     };
-    ensure_lifecycle_bridge(&active.store);
-    let mut rx = subscribe(active);
+    let mut rx = subscribe(&active);
     let initial = rx.borrow_and_update().clone();
     watch_signal(initial, rx)
 }
@@ -43,8 +42,7 @@ where
     let Ok(active) = root() else {
         return signal(V::default());
     };
-    ensure_lifecycle_bridge(&active.store);
-    let mut rx = subscribe(active);
+    let mut rx = subscribe(&active);
     let sig = signal(rx.borrow_and_update().clone().into());
     drop(spawn(async move {
         while rx.changed().await.is_ok() {

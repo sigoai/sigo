@@ -1,5 +1,4 @@
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 mod actions;
 mod navigation;
@@ -48,202 +47,212 @@ pub(crate) struct CompositionRoot {
     snapshots: files::FilesSnapshotStore,
 }
 
-static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
-static LIFECYCLE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+/// Owned by the NSH engine. A second engine receives a fresh application and its own lifetime.
+#[derive(Clone, Default)]
+struct Application(Option<Result<Arc<CompositionRoot>, String>>);
 
-pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
-    let entry = ROOT.get_or_init(|| {
-        runtime::install_panic_hook();
-        // Reject an invalid development launch before any state or window exists.
-        #[cfg(target_os = "macos")]
-        {
-            launch::current();
-            host_service_port::refuse_installed_state();
-        }
-        let runtime = ShellRuntime::new()?;
-        runtime.start_logging(&sigo_environment_client::default_local_state_dir());
-
-        let agent = agent_mode::read_agent_launch_from_process().map(|result| {
-            result.unwrap_or_else(|reason| {
-                agent_output::fail(agent_mode::agent_failure_message(&reason, None))
-            })
-        });
-
-        let store = ShellStore::new();
-        let workbench = WorkbenchManager::new(store.clone());
-        #[cfg(target_os = "macos")]
-        if workbench.window_demand().is_open() {
-            appkit::prepare_gpu(runtime.handle());
-        }
-        let layout = LayoutController::new(workbench.clone());
-        let chat = ChatController::new(workbench.clone());
-        layout.start_auto_attach(&runtime);
-        workbench.start_window_work_watcher(&runtime);
-        let account = AccountController::from_env_with_override(
-            &runtime,
-            store.clone(),
-            agent.as_ref().map(|config| config.service_origin.clone()),
-        )?;
-        let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
-        computers.start_background(&runtime);
-        layout.attach_computers(computers.clone());
-        let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone(), &runtime);
-        let computer = ComputerController::from_env(
-            &runtime,
-            workbench.clone(),
-            account.clone(),
-            store.clone(),
-            updater.clone(),
-        );
-        let shortcuts = ShortcutsController::from_env(&runtime);
-        let sidebar_chrome = SidebarChromeController::from_env(&runtime);
-        shortcuts.attach_sidebar_chrome(sidebar_chrome.clone());
-        let web_surface = WebSurfaceController::from_env(
-            store.clone(),
-            layout.clone(),
-            account.clone(),
-            computers.clone(),
-            shortcuts.clone(),
-        );
-        web_surface.start_watchers(&runtime);
-        let scratch = ScratchController::new(
-            workbench.clone(),
-            layout.clone(),
-            shortcuts.clone(),
-            web_surface.clone(),
-            runtime.spawner(),
-        );
-        shortcuts.attach_scratch(scratch.clone());
-        scratch::install_global_capture(scratch.clone());
-        scratch.start_watchers(&runtime, &computer);
-        let explainer_ready = ExplainerReadyController::new(
-            &store,
-            &runtime.spawner(),
-            workbench.clone(),
-            &account,
-            web_surface.clone(),
-        );
-        let power_events = PowerEvents::new();
-        #[cfg(target_os = "macos")]
-        appkit::power::observe_system_power(power_events.clone());
-        let live_previews = LivePreviewController::new(
-            DesktopPreviewPort {
-                computers: computers.clone(),
-                spawner: runtime.spawner(),
-                web_surface: web_surface.clone(),
-            },
-            runtime.spawner(),
-        );
-        live_previews.renew_after_sleep(power_events.subscribe());
-        live_previews.follow_account(account.subscribe(), computers.clone());
-        web_surface.attach_live_previews(live_previews.clone());
-        computer.start(
-            &runtime,
-            layout.clone(),
-            scratch.clone(),
-            explainer_ready.clone(),
-            power_events.subscribe(),
-            &computers,
-        );
-        updater.start_background(
-            &runtime,
-            power_events.subscribe(),
-            desktop_attendance(&workbench, &shortcuts, &live_previews),
-        );
-        let handoff = HandoffController::start(
-            &runtime,
-            &workbench,
-            &layout,
-            crate::presence::system_sources(power_events.subscribe()),
-        );
-        let projection = ShellProjectionController::new(
-            store.clone(),
-            account.clone(),
-            workbench.clone(),
-            layout.clone(),
-            computers.clone(),
-        );
-        web_surface.attach_projection(projection.clone());
-        projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-        layout.attach_sidebar(
-            projection.workbench().subscribe_sidebar_spaces(),
-            projection.workbench().subscribe_sidebar_inbox(),
-        );
-        projection.start(&runtime, explainer_ready.clone());
-        let inbox = InboxController::new(
-            workbench.clone(),
-            layout.clone(),
-            computers.clone(),
-            web_surface.clone(),
-            projection.clone(),
-        );
-        let window_foreground = workbench.window_foreground();
-        inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
-        #[cfg(target_os = "macos")]
-        appkit::window_focus::observe_window_foreground(window_foreground);
-        let snapshots = files::FilesSnapshotStore::new(&workbench.state_dir());
-        let mut files = FilesController::new(
-            runtime.spawner(),
-            computers.clone(),
-            workbench.clone(),
-            std::sync::Arc::new(snapshots.clone()),
-        );
-        files.attach_layout(layout.clone());
-        files.follow_access(account.subscribe(), computers.subscribe());
-        if sidebar_chrome.chrome().files_rail_open {
-            files.restore_rail();
-        }
-        {
-            let files_for_peek = files.clone();
-            workbench.set_file_peek_listener(std::sync::Arc::new(move |state| {
-                files_for_peek.sync_from_terminal_peek(state);
-            }));
-        }
-
-        let root = CompositionRoot {
-            add_phone: add_phone::start(account.clone(), workbench.clone(), &runtime.spawner()),
-            runtime,
-            store,
-            workbench,
-            layout,
-            chat,
-            account,
-            computers,
-            updater,
-            computer,
-            shortcuts,
-            scratch,
-            sidebar_chrome,
-            explainer_ready,
-            live_previews,
-            inbox,
-            handoff,
-            web_surface,
-            projection,
-            files,
-            snapshots,
-        };
-        #[cfg(feature = "automation")]
-        let socket = root.start_automation(agent.is_some());
-        if let Some(config) = agent {
-            #[cfg(feature = "automation")]
-            let socket = socket.unwrap_or_else(agent_mode::resolve_agent_automation_socket);
-            #[cfg(not(feature = "automation"))]
-            let socket = agent_mode::resolve_agent_automation_socket();
-            agent_mode::start_agent_session(
-                &root.runtime,
-                root.workbench.clone(),
-                root.account.clone(),
-                config,
-                socket,
-            );
-        }
-        Ok(root)
-    });
-    match entry {
-        Ok(root) => Ok(root),
-        Err(err) => Err(ShellError::RuntimeInit(err.to_string())),
+pub(crate) fn root() -> Result<Arc<CompositionRoot>, ShellError> {
+    let slot = nsh_core::element::try_global::<Application>().ok_or_else(|| {
+        ShellError::RuntimeInit(String::from("Open the Desktop workbench to start Sigo."))
+    })?;
+    if let Some(entry) = slot.get().0 {
+        return entry.map_err(ShellError::RuntimeInit);
     }
+    let entry = build_application().map_err(|error| error.to_string());
+    slot.set(Application(Some(entry.clone())));
+    let active = entry.map_err(ShellError::RuntimeInit)?;
+    start_lifecycle(&active);
+    Ok(active)
+}
+
+fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
+    runtime::install_panic_hook();
+    // Reject an invalid development launch before any state or window exists.
+    #[cfg(target_os = "macos")]
+    {
+        launch::current();
+        host_service_port::refuse_installed_state();
+    }
+    let runtime = ShellRuntime::new()?;
+    runtime.start_logging(&sigo_environment_client::default_local_state_dir());
+
+    let agent = agent_mode::read_agent_launch_from_process().map(|result| {
+        result.unwrap_or_else(|reason| {
+            agent_output::fail(agent_mode::agent_failure_message(&reason, None))
+        })
+    });
+
+    let store = ShellStore::new();
+    let workbench = WorkbenchManager::new(store.clone());
+    #[cfg(target_os = "macos")]
+    if workbench.window_demand().is_open() {
+        appkit::prepare_gpu(runtime.handle());
+    }
+    let layout = LayoutController::new(workbench.clone());
+    let chat = ChatController::new(workbench.clone());
+    layout.start_auto_attach(&runtime);
+    workbench.start_window_work_watcher(&runtime);
+    let account = AccountController::from_env_with_override(
+        &runtime,
+        store.clone(),
+        agent.as_ref().map(|config| config.service_origin.clone()),
+    )?;
+    let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
+    computers.start_background(&runtime);
+    layout.attach_computers(computers.clone());
+    let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone(), &runtime);
+    let computer = ComputerController::from_env(
+        &runtime,
+        workbench.clone(),
+        account.clone(),
+        store.clone(),
+        updater.clone(),
+    );
+    let shortcuts = ShortcutsController::from_env(&runtime);
+    let sidebar_chrome = SidebarChromeController::from_env(&runtime);
+    shortcuts.attach_sidebar_chrome(sidebar_chrome.clone());
+    let web_surface = WebSurfaceController::from_env(
+        store.clone(),
+        layout.clone(),
+        account.clone(),
+        computers.clone(),
+        shortcuts.clone(),
+    );
+    web_surface.start_watchers(&runtime);
+    let scratch = ScratchController::new(
+        workbench.clone(),
+        layout.clone(),
+        shortcuts.clone(),
+        web_surface.clone(),
+        runtime.spawner(),
+    );
+    shortcuts.attach_scratch(scratch.clone());
+    scratch::install_global_capture(scratch.clone());
+    scratch.start_watchers(&runtime, &computer);
+    let explainer_ready = ExplainerReadyController::new(
+        &store,
+        &runtime.spawner(),
+        workbench.clone(),
+        &account,
+        web_surface.clone(),
+    );
+    let power_events = PowerEvents::new();
+    #[cfg(target_os = "macos")]
+    appkit::power::observe_system_power(power_events.clone());
+    let live_previews = LivePreviewController::new(
+        DesktopPreviewPort {
+            computers: computers.clone(),
+            spawner: runtime.spawner(),
+            web_surface: web_surface.clone(),
+        },
+        runtime.spawner(),
+    );
+    live_previews.renew_after_sleep(power_events.subscribe());
+    live_previews.follow_account(account.subscribe(), computers.clone());
+    web_surface.attach_live_previews(live_previews.clone());
+    computer.start(
+        &runtime,
+        layout.clone(),
+        scratch.clone(),
+        explainer_ready.clone(),
+        power_events.subscribe(),
+        &computers,
+    );
+    updater.start_background(
+        &runtime,
+        power_events.subscribe(),
+        desktop_attendance(&workbench, &shortcuts, &live_previews),
+    );
+    let handoff = HandoffController::start(
+        &runtime,
+        &workbench,
+        &layout,
+        crate::presence::system_sources(power_events.subscribe()),
+    );
+    let projection = ShellProjectionController::new(
+        store.clone(),
+        account.clone(),
+        workbench.clone(),
+        layout.clone(),
+        computers.clone(),
+    );
+    web_surface.attach_projection(projection.clone());
+    projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
+    layout.attach_sidebar(
+        projection.workbench().subscribe_sidebar_spaces(),
+        projection.workbench().subscribe_sidebar_inbox(),
+    );
+    projection.start(&runtime, explainer_ready.clone());
+    let inbox = InboxController::new(
+        workbench.clone(),
+        layout.clone(),
+        computers.clone(),
+        web_surface.clone(),
+        projection.clone(),
+    );
+    let window_foreground = workbench.window_foreground();
+    inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
+    #[cfg(target_os = "macos")]
+    appkit::window_focus::observe_window_foreground(window_foreground);
+    let snapshots = files::FilesSnapshotStore::new(&workbench.state_dir());
+    let mut files = FilesController::new(
+        runtime.spawner(),
+        computers.clone(),
+        workbench.clone(),
+        Arc::new(snapshots.clone()),
+    );
+    files.attach_layout(layout.clone());
+    files.follow_access(account.subscribe(), computers.subscribe());
+    if sidebar_chrome.chrome().files_rail_open {
+        files.restore_rail();
+    }
+    {
+        let files_for_peek = files.clone();
+        workbench.set_file_peek_listener(Arc::new(move |state| {
+            files_for_peek.sync_from_terminal_peek(state);
+        }));
+    }
+
+    let root = CompositionRoot {
+        add_phone: add_phone::start(account.clone(), workbench.clone(), &runtime.spawner()),
+        runtime,
+        store,
+        workbench,
+        layout,
+        chat,
+        account,
+        computers,
+        updater,
+        computer,
+        shortcuts,
+        scratch,
+        sidebar_chrome,
+        explainer_ready,
+        live_previews,
+        inbox,
+        handoff,
+        web_surface,
+        projection,
+        files,
+        snapshots,
+    };
+    let root = Arc::new(root);
+    #[cfg(feature = "automation")]
+    let socket = root.start_automation(agent.is_some());
+    if let Some(config) = agent {
+        #[cfg(feature = "automation")]
+        let socket = socket.unwrap_or_else(agent_mode::resolve_agent_automation_socket);
+        #[cfg(not(feature = "automation"))]
+        let socket = agent_mode::resolve_agent_automation_socket();
+        agent_mode::start_agent_session(
+            &root.runtime,
+            root.workbench.clone(),
+            root.account.clone(),
+            config,
+            socket,
+        );
+    }
+    Ok(root)
 }
 
 /// Whether somebody uses Sigo: its open windows (the workbench, Settings and Live Previews) and
@@ -272,17 +281,16 @@ fn desktop_attendance(
     }
 }
 
-/// Starts the process-wide OS deep-link and quit lifecycle listeners on the NSH engine thread.
-pub(crate) fn ensure_lifecycle_bridge(store: &ShellStore) {
-    if LIFECYCLE_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let mut quit_rx = store.subscribe_quit();
+/// Start lifecycle listeners once per engine. Only the engine owns the application handle.
+fn start_lifecycle(application: &Arc<CompositionRoot>) {
+    let mut quit_rx = application.store.subscribe_quit();
+    let links = Arc::downgrade(application);
+    let quit = Arc::downgrade(application);
     drop(spawn(async move {
         loop {
             let url = next_url_scheme_open().await;
-            let Ok(active_root) = root() else {
-                continue;
+            let Some(active_root) = links.upgrade() else {
+                return;
             };
             let layout = active_root.layout.clone();
             let computers = active_root.computers.clone();
@@ -308,7 +316,7 @@ pub(crate) fn ensure_lifecycle_bridge(store: &ShellStore) {
                 return;
             }
         }
-        if let Ok(active) = root() {
+        if let Some(active) = quit.upgrade() {
             active.chat.shutdown();
             let layout = active.layout.clone();
             let computers = active.computers.clone();
@@ -324,7 +332,7 @@ pub(crate) fn ensure_lifecycle_bridge(store: &ShellStore) {
             #[cfg(target_os = "macos")]
             appkit::shutdown();
             active.runtime.request_shutdown();
-            // ROOT is process-static. Finish accepted writes before the app exits.
+            // Finish accepted writes before the app exits.
             let _ = active.web_surface.appearance.run(|| ()).await;
             active.snapshots.drain().await;
             active.runtime.flush_logging().await;

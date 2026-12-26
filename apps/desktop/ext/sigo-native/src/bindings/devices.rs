@@ -18,7 +18,7 @@ pub struct SigoDevices;
 impl SigoDevices {
     /// Reads the devices, pending requests, revoked devices and new-device policy.
     pub async fn list() -> Result<OwnerDevices, ShellError> {
-        run(|active| owner_devices::list(&active.computers)).await?
+        run(|active| async move { owner_devices::list(&active.computers).await }).await?
     }
 
     /// Answers a new-device notice with "That's me".
@@ -84,5 +84,5 @@ impl SigoDevices {
 }
 
 async fn decide_device(action: OwnerDeviceAction) -> Result<bool, ShellError> {
-    run(|active| owner_devices::apply(&active.computers, &active.account, action)).await?
+    run(|active| async move { owner_devices::apply(&active.computers, &active.account, action).await }).await?
 }
