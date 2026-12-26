@@ -4,6 +4,7 @@ import type { SidebarInboxSliceVm } from "sigo-native";
 
 import type { ChatSession } from "../chat-session.ts";
 import { ChatPane } from "../ChatPane.tsx";
+import { COMMAND_LISTS } from "./chat-command-lists.ts";
 import { detail } from "./chat-samples.ts";
 import type { ChatScene } from "./chat-scenes.ts";
 
@@ -21,19 +22,14 @@ export async function readFixtureState(): Promise<Readonly<Record<string, string
 const taken = () => Promise.resolve(null);
 
 /** A computer that shows `scene` and takes everything. */
-function stillSession(scene: ChatScene): ChatSession {
+export function stillSession(scene: ChatScene): ChatSession {
   return {
     rows: signal(scene.rows),
     view: signal(scene.view),
     retry: () => undefined,
     loadOlder: () => Promise.resolve(),
     readDetail: (id) => Promise.resolve(scene.details?.[id] ?? detail({ foot: "No output" })),
-    readCommands: () =>
-      Promise.resolve([
-        { name: "/compact", description: "Make the conversation shorter", hint: "[instructions]" },
-        { name: "/model", description: "Choose the model", hint: "" },
-        { name: "/status", description: "Show version, model and account", hint: "" },
-      ]),
+    readCommands: () => Promise.resolve(COMMAND_LISTS.claude),
     readChoices: () =>
       Promise.resolve({
         choices: [

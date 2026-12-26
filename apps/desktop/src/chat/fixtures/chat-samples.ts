@@ -1,5 +1,8 @@
+import { AGENT_COMMAND_KIND, AGENT_COMMAND_SOURCE } from "@sigo/commands/agent";
+
 import {
   type ChatAgent,
+  type ChatCommand,
   type ChatDetail,
   type ChatFileChange,
   type ChatLine,
@@ -88,6 +91,22 @@ export const detail = (extra: Partial<ChatDetail>): ChatDetail => ({
   file: "",
   line: 0,
   diff: false,
+  ...extra,
+});
+
+/** One of the agent's own commands. */
+export const command = (
+  name: string,
+  description: string,
+  hint = "",
+  extra: Partial<ChatCommand> = {},
+): ChatCommand => ({
+  name,
+  description,
+  hint,
+  aliases: [],
+  kind: AGENT_COMMAND_KIND.command,
+  source: AGENT_COMMAND_SOURCE.builtin,
   ...extra,
 });
 

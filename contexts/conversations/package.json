@@ -26,6 +26,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@sigo/commands": "workspace:*",
     "@sigo/daemon-protocol": "workspace:*",
     "@sigo/state": "workspace:*",
     "zod": "^4.6.7"

@@ -248,15 +248,19 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
                     out.rows.push(line);
                 }
             },
-            Entry::Command(command) => out.rows.push(row(
-                &command.id,
-                at,
-                Kind::You(ChatYou {
-                    text: command.text.clone(),
-                    command: true,
-                    ..Default::default()
-                }),
-            )),
+            Entry::Command(command) => {
+                let (images, text) = sent_images(&command.text);
+                out.rows.push(row(
+                    &command.id,
+                    at,
+                    Kind::You(ChatYou {
+                        text: text.to_owned(),
+                        images,
+                        command: true,
+                        ..Default::default()
+                    }),
+                ));
+            }
             Entry::CommandOutput(output) => {
                 // It belongs to the command right before it, which is done now.
                 closed = true;
@@ -790,8 +794,37 @@ fn background(transcript: &Transcript<'_>, ends: &Ends<'_>) -> Option<ChatBackgr
     })
 }
 
-/// The pictures a message starts with, as quoted paths (ADR-0027), and the words after them.
+/// An agent reads a command or a skill at the start of a message, so nothing may stand before it.
+pub(crate) fn starts_with_command(text: &str) -> bool {
+    text.starts_with(['/', '$'])
+}
+
+/// A message as it is typed into the agent: `images` are quoted paths (ADR-0027).
+pub(crate) fn with_images(text: &str, images: &[String]) -> String {
+    let words = (!text.is_empty()).then_some(text);
+    let images = images.iter().map(String::as_str);
+    let parts: Vec<&str> = if starts_with_command(text) {
+        words.into_iter().chain(images).collect()
+    } else {
+        images.chain(words).collect()
+    };
+    parts.join(" ")
+}
+
+/// The pictures and the words of a message that [`with_images`] made.
 pub(crate) fn sent_images(text: &str) -> (Vec<String>, &str) {
+    if !starts_with_command(text) {
+        return leading_images(text);
+    }
+    text.match_indices(char::is_whitespace)
+        .find_map(|(at, _)| {
+            let (images, left) = leading_images(text.get(at..)?.trim_start());
+            (!images.is_empty() && left.is_empty()).then(|| (images, text[..at].trim_end()))
+        })
+        .unwrap_or_else(|| (Vec::new(), text))
+}
+
+fn leading_images(text: &str) -> (Vec<String>, &str) {
     let mut images = Vec::new();
     let mut rest = text;
     while let Some((path, after)) = quoted(rest) {
@@ -1143,5 +1176,15 @@ mod tests {
             )
         );
         assert_eq!(sent_images("'hello' there"), (Vec::new(), "'hello' there"));
+        assert_eq!(
+            sent_images("/look at 'this' '/tmp/a b.png' '/c.jpg'"),
+            (
+                vec!["/tmp/a b.png".to_owned(), "/c.jpg".to_owned()],
+                "/look at 'this'"
+            )
+        );
+        for words in ["/look '/tmp/a.png' again", "see '/tmp/a.png'", "/look"] {
+            assert_eq!(sent_images(words), (Vec::new(), words));
+        }
     }
 }

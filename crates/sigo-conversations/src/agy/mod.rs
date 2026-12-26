@@ -1,6 +1,8 @@
 //! Antigravity (`agy`): where its conversations, settings and limits are (ADR-0102).
 
+mod commands;
 pub(crate) mod resolve;
+mod skills;
 pub(crate) mod transcript;
 
 use std::fs;
@@ -20,7 +22,6 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN, Setting,
     Settings, TerminalFacts, VersionRange,
 };
-use crate::commands::list_commands;
 use crate::keys::{KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
 use crate::log::Source;
@@ -47,9 +48,11 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         refusal: Refusal::Tab,
         stop: Some("esc"),
         hands_back: false,
+        completes: false,
     },
     find,
-    commands: |_, _| list_commands(BUILT_IN, '/', &[]),
+    commands: commands::list,
+    places: commands::places,
     settings: |terminal, paths| {
         Box::new(AgySettings {
             file: paths.agy_home.join("settings.json"),
@@ -62,15 +65,6 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     limits_every: Some(Duration::from_mins(5)),
     asks_silently: true,
 };
-
-const BUILT_IN: &[(&str, &str)] = &[
-    ("clear", "Start a new conversation"),
-    ("resume", "Resume an earlier conversation"),
-    ("model", "Choose the model"),
-    ("effort", "Choose how long it thinks"),
-    ("usage", "Show how much of the plan is used"),
-    ("config", "Open settings"),
-];
 
 /// The lock its process holds names the conversation. It is asked for every time, because `/clear`
 /// and `/resume` change it.

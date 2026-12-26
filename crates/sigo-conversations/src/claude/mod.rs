@@ -1,5 +1,6 @@
 //! Claude Code: where its conversations, settings and limits are (ADR-0102).
 
+mod commands;
 pub(crate) mod transcript;
 
 use std::fs;
@@ -13,7 +14,6 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
     PermissionReport, Setting, Settings, SubagentFile, TerminalFacts, VersionRange,
 };
-use crate::commands::list_commands;
 use crate::constants::truncate_chars;
 use crate::hooks::{claude_limits_path, claude_permission_path, claude_status_path};
 use crate::keys::{KeyFacts, OwnWords, Refusal};
@@ -44,15 +44,11 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         refusal: Refusal::Tab,
         stop: None,
         hands_back: true,
+        completes: false,
     },
     find,
-    commands: |terminal, paths| {
-        list_commands(
-            BUILT_IN,
-            '/',
-            &[terminal.cwd.join(".claude"), paths.claude_home.clone()],
-        )
-    },
+    commands: commands::list,
+    places: commands::places,
     settings: |terminal, paths| {
         Box::new(ClaudeSettings {
             report: terminal
@@ -64,33 +60,6 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     limits_every: None,
     asks_silently: false,
 };
-
-const BUILT_IN: &[(&str, &str)] = &[
-    ("clear", "Start a new conversation"),
-    ("compact", "Summarize the conversation to free up context"),
-    ("init", "Write a CLAUDE.md about this codebase"),
-    ("review", "Review a pull request"),
-    (
-        "security-review",
-        "Check the changes on this branch for security issues",
-    ),
-    ("pr-comments", "Read the comments on a pull request"),
-    ("model", "Choose the model"),
-    ("effort", "Choose how long it thinks"),
-    ("resume", "Resume an earlier conversation"),
-    ("rewind", "Go back to an earlier point in the conversation"),
-    ("context", "Show how much context is used"),
-    ("cost", "Show what this conversation cost"),
-    ("status", "Show version, model and account"),
-    ("config", "Open settings"),
-    ("permissions", "Manage tool permissions"),
-    ("memory", "Edit memory files"),
-    ("agents", "Manage subagents"),
-    ("mcp", "Manage MCP servers"),
-    ("hooks", "Manage hooks"),
-    ("doctor", "Check the installation"),
-    ("help", "Show help"),
-];
 
 /// Exact mapping only (ADR-0012): `pid -> sessions/<pid>.json -> projects/*/<sessionId>.jsonl`.
 fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {

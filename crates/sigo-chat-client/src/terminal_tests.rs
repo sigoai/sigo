@@ -516,3 +516,57 @@ async fn a_closed_terminal_keeps_its_rows_until_twenty_others_were_opened() {
     }
     assert_eq!(ids(&open("t1")), Vec::<String>::new());
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_command_list_comes_with_what_each_entry_is_or_why_there_is_none() {
+    let computer = Arc::new(Computer::default());
+    let chat = computer.chat();
+    let read = async || serde_json::from_str::<Value>(&chat.read_commands().await).unwrap();
+    computer.reply(&pb::ChatServiceReadCommandsResponse {
+        commands: vec![
+            pb::ChatCommand {
+                name: "/design".to_owned(),
+                kind: pb::ChatCommandKind::Skill as i32,
+                source: pb::ChatCommandSource::Project as i32,
+                aliases: vec!["/draw".to_owned()],
+                ..pb::ChatCommand::default()
+            },
+            // As an older Host daemon sends it.
+            pb::ChatCommand {
+                name: "/model".to_owned(),
+                ..pb::ChatCommand::default()
+            },
+        ],
+        problem: None,
+    });
+    assert_eq!(
+        read().await,
+        json!({
+            "commands": [
+                {"name": "/design", "description": "", "hint": "", "kind": 2, "source": 1, "aliases": ["/draw"]},
+                {"name": "/model", "description": "", "hint": "", "kind": 0, "source": 0, "aliases": []},
+            ],
+            "problem": null,
+        })
+    );
+    computer.reply(&pb::ChatServiceReadCommandsResponse {
+        commands: Vec::new(),
+        problem: Some(pb::ChatCommandsProblem {
+            reason: pb::ChatCommandsProblemReason::Unsupported as i32,
+            text: "Not here.".to_owned(),
+        }),
+    });
+    assert_eq!(
+        read().await["problem"],
+        json!({"reason": 2, "text": "Not here."})
+    );
+    computer
+        .replies
+        .lock()
+        .unwrap()
+        .push_back(Err(ChannelError::Lost(String::new()).into()));
+    assert_eq!(
+        read().await["problem"],
+        json!({"reason": 1, "text": "MacBook Pro did not reply."})
+    );
+}

@@ -20,7 +20,9 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 ## States
 
 - `agent`: claude / codex / agy
-- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / skill / model / effort / permissions / settingFailed / limits / limitNear
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
+
+`command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0204](../../design/decisions/0204-chat-commands-and-skills-from-the-agent.md): groups, where a row comes from right beside its name, and one line of words when there is no list. `$` opens a menu only for Codex.
 
 `model` is drawn while the agent works: the new choice shows at once and holds after the turn. A choice is only for this conversation.
 
@@ -61,7 +63,7 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 
 ## Do not
 
-- Do not keep lists of models, commands or permissions in Sigo.
+- Do not keep lists of models, commands or permissions in the client; what the agent itself leaves out, the Host daemon adds (ADR-0099).
 - Do not shorten what a permission allows.
 - Do not lose what was typed when a message cannot be sent.
 - Do not say a setting is for new conversations too: it is for this one.

@@ -1,6 +1,8 @@
 // The messages of `sigo.chat.v1`, as `sigo-chat-client` hands them over. An empty message or oneof
 // is null. What is shown is drawn as it comes: nothing here is regrouped, counted or worded.
 
+import type { AgentCommand } from "@sigo/commands/agent";
+
 /** `ChatWorkState`; 0 while something waits. */
 export const WORK = { running: 1, done: 2, failed: 3, stopped: 4 } as const;
 /** `ChatStepKind`: the ones that look or read differently. */
@@ -269,12 +271,17 @@ export interface ChatRefusal {
   readonly draft: string;
 }
 
-export interface ChatCommand {
-  /** With its mark: `/model`, `$playwright`. */
-  readonly name: string;
-  readonly description: string;
-  readonly hint: string;
+/** `ChatCommand`, as the rules that every client shares know it. */
+export type ChatCommand = AgentCommand;
+
+/** `ChatServiceReadCommandsResponse`. */
+export interface ChatCommands {
+  readonly commands: readonly ChatCommand[];
+  /** Why there is no list; null with a list, also an empty one. */
+  readonly problem: { readonly reason: number; readonly text: string } | null;
 }
+/** `ChatCommandsProblemReason`: with `unsupported` there is no list for this terminal, and reading it again does not help. */
+export const COMMANDS_PROBLEM = { failed: 1, unsupported: 2 } as const;
 
 export interface ChatChoice {
   readonly id: string;

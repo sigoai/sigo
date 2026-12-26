@@ -1,3 +1,4 @@
+import { takeAgentCommand } from "@sigo/commands/agent";
 import type { ChatTerminal } from "@sigo/conversations/client";
 import { ChatRefusalCode, type ChatPanel, type ChatStatus } from "@sigo/daemon-protocol";
 import { useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import {
 import { CHAT_IMAGE_TYPES, ComposerImages } from "./chat-composer-images.tsx";
 import {
   ComposerPicker,
+  composerRowId,
   useComposerMenu,
   type ComposerMenuItem,
   type SearchChatFiles,
@@ -56,6 +58,8 @@ export interface ChatComposerHandle {
 interface ChatComposerProps {
   readonly chat: ChatTerminal;
   readonly agentName: string;
+  /** The terminal's folder; another one has other commands and skills. */
+  readonly folder: string | undefined;
   readonly status: ChatStatus | undefined;
   readonly target: ComposerTarget;
   /** What stands above the field in the same card. */
@@ -75,6 +79,7 @@ interface ChatComposerProps {
 export function ChatComposer({
   chat,
   agentName,
+  folder,
   status,
   target,
   top,
@@ -103,11 +108,12 @@ export function ChatComposer({
   const unsent = refusal?.code === ChatRefusalCode.DRAFT ? refusal : undefined;
   const typed = text.trim() !== "";
   const menu = useComposerMenu({
+    chat,
     enabled: message,
     draft: text,
     caret,
     searchFiles,
-    readCommands: () => chat.readCommands(),
+    commandsOf: `${agentName}\n${folder ?? ""}`,
   });
 
   const targetId = target.kind === "answer" ? target.id : panel?.id;
@@ -159,20 +165,23 @@ export function ChatComposer({
     // A folder stays open for the next part of the path.
     if (item.kind === "file")
       return insert(item.file.folder ? `@${item.file.mention}` : `@${item.file.mention} `);
-    const { name, hint } = item.command;
-    // One that takes more words is completed, so they can follow; so is a skill, which is part of a message.
-    if (how === "run" && !hint && name.startsWith("/")) void draft.runCommand(name);
-    else insert(`${name} `);
+    if (!menu) return;
+    const taken = takeAgentCommand(item.command, how, text, caret, menu);
+    if (taken.run === undefined) draft.write(taken.draft, taken.caret);
+    else void draft.runCommand(taken.run);
   }
 
   function onMenuKey(event: React.KeyboardEvent): boolean {
     if (!menu) return false;
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    const item = menu.items[menu.selected];
-    if (step) menu.move(step);
-    else if (event.key === "Escape") menu.close();
-    else if (item && event.key === "Enter" && !event.shiftKey) pick(item, "run");
-    else if (item && event.key === "Tab") pick(item, "complete");
+    const step = ({ ArrowDown: 1, ArrowUp: -1 } as const)[event.key];
+    const { chosen } = menu;
+    // Without a list only Esc is the menu's: the field works as if there were none.
+    if (event.key === "Escape") menu.close();
+    else if (menu.status) return false;
+    else if (step) menu.move(step);
+    else if (event.key === "Tab" && !event.shiftKey) {
+      if (chosen) pick(chosen, "complete");
+    } else if (event.key === "Enter" && !event.shiftKey && chosen) pick(chosen, "run");
     else return false;
     return true;
   }
@@ -261,7 +270,14 @@ export function ChatComposer({
           event.stopPropagation();
         }}
       >
-        {menu && <ComposerPicker id={listId} menu={menu} onPick={(item) => pick(item, "run")} />}
+        {menu && (
+          <ComposerPicker
+            id={listId}
+            menu={menu}
+            onPick={(item) => pick(item, "run")}
+            onRetry={() => input.current?.focus()}
+          />
+        )}
         <div
           data-slot="chat-composer-card"
           onMouseDown={(event) => {
@@ -310,8 +326,8 @@ export function ChatComposer({
                   placeholder={suggestion || example || label}
                   aria-describedby={suggestion && !text ? suggestionHint : undefined}
                   aria-autocomplete="list"
-                  aria-controls={menu ? listId : undefined}
-                  aria-activedescendant={menu ? `${listId}-${menu.selected}` : undefined}
+                  aria-controls={menu && !menu.status ? listId : undefined}
+                  aria-activedescendant={menu?.chosen && composerRowId(listId, menu.chosen)}
                   onChange={({ target: field }) => draft.type(field.value, field.selectionStart)}
                   onSelect={(event) => draft.setCaret(event.currentTarget.selectionStart)}
                   onPaste={(event) => {

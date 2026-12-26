@@ -1,11 +1,11 @@
 ---
-id: 0204
+id: 0205
 title: "A Bot starts fresh from its settings, and the card that asks for approval says so"
 group: Answers (decided 2026-12-25)
 date: 2026-12-25
 ---
 
-# 0204 A Bot starts fresh from its settings, and the card that asks for approval says so
+# 0205 A Bot starts fresh from its settings, and the card that asks for approval says so
 
 > 2026-12-25, for SIGO-1314. It adds to A8 of the [answering rules](../rules/answering.md).
 

@@ -13,11 +13,12 @@ import { Input } from "nsh/base";
 
 import { Icon, Tooltip } from "../ui/index.ts";
 import { MAX_IMAGE_BYTES } from "./chat-attachments.ts";
+import type { CommandMenu } from "./chat-commands.ts";
 import type { ChatModel } from "./chat-model.ts";
 import { phaseOf } from "./chat-session.ts";
 import { bindSuggestionField } from "./chat-suggestion.ts";
 import { ChatComposerAttachments } from "./ChatComposerAttachments.tsx";
-import { ChatPlusMenu, type CommandMenu } from "./ChatComposerMenus.tsx";
+import { ChatPlusMenu } from "./ChatComposerMenus.tsx";
 
 /** What was typed for the thing before does not go into what has just come up (rule A6). */
 const NEW_TARGET_MS = 600;
@@ -34,6 +35,9 @@ export interface ChatFieldProps {
   readonly chat: ChatModel;
   readonly menu: CommandMenu;
   readonly focused: Signal<boolean>;
+  /** An input method composes in the field. */
+  readonly composing: Signal<boolean>;
+  readonly onCaret: (at: number) => void;
   /** This Chat has the keyboard of its window. */
   readonly inFront: Accessor<boolean>;
   readonly onRef: (field: InputRef) => void;
@@ -41,9 +45,8 @@ export interface ChatFieldProps {
 
 /** The last row of the card: a message, an answer, or what is typed into the agent's screen. */
 export function ChatField(props: ChatFieldProps) {
-  const { chat, menu, focused } = props;
+  const { chat, menu, focused, composing } = props;
   const { compose, answers, agentName } = chat;
-  const composing = signal(false);
   const field = signal<InputRef | undefined>(undefined);
   const setField = (node: InputRef) => {
     field.set(node);
@@ -86,14 +89,14 @@ export function ChatField(props: ChatFieldProps) {
   };
 
   const escapes = computed(
-    () => props.inFront() && !composing() && (menu.items().length > 0 || chat.working() !== null),
+    () => props.inFront() && !composing() && (menu.open() || chat.working() !== null),
   );
   effect(() => {
     if (!escapes()) return;
     return keymap.bind(
       "escape",
       () => {
-        if (menu.items().length > 0) menu.close();
+        if (menu.open()) menu.close();
         else compose.stop();
       },
       { when: "always" },
@@ -162,9 +165,13 @@ export function ChatField(props: ChatFieldProps) {
               onFocus={() => focused.set(true)}
               onBlur={() => focused.set(false)}
               onCompositionChange={(event) => composing.set(event.composing)}
+              onSelectionChange={({ end }) => props.onCaret(end)}
+              accessibilityActiveDescendant={menu.selected() === "" ? null : menu.selectedView()}
               multiline
               submitBehavior="submit"
               onSubmit={() => {
+                // Return then ends the composition, and neither takes a row nor sends.
+                if (composing()) return;
                 if (!menu.pickSelected("run")) submit();
               }}
               placeholder={suggestion() ?? (example() || label())}

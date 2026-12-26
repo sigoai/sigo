@@ -623,6 +623,25 @@
       "status": "partial"
     },
     {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "command|commandMore|commandFilter|commandLoading|commandNone|commandFailed"
+      },
+      "platform": "web",
+      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "fixture": "gallery:chat-composer-commands",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": { "agent": "codex", "state": "command|commandMore|skill|skillFilter" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "fixture": "gallery:chat-composer-commands",
+      "status": "partial"
+    },
+    {
       "board": "DeskShell",
       "state": {
         "focus": "claude|zsh|dev",
@@ -1655,11 +1674,37 @@
       "board": "ChatComposer",
       "state": {
         "agent": "claude",
-        "state": "command|skill|mention|plus"
+        "state": "command|commandFilter|commandLoading|commandNone|commandFailed"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatCommandList.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "commandMore"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "mention|plus"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatPlusMenu"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial"
@@ -1707,7 +1752,20 @@
       "board": "ChatComposer",
       "state": {
         "agent": "codex",
-        "state": "command|skill"
+        "state": "command|commandFilter|skill|skillFilter"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposerMenus.tsx#ChatCommandList"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatCommandList.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "codex",
+        "state": "commandMore"
       },
       "platform": "desktop",
       "target": {
@@ -3184,7 +3242,7 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "longList|page|unsent|stopFailed|notSent|home|plan|agents|queued|mention|commands|older"
+        "state": "longList|page|unsent|stopFailed|notSent|home|plan|agents|queued|mention|commandsMore|older"
       },
       "platform": "ios",
       "target": {
@@ -3245,6 +3303,19 @@
     {
       "board": "IOSChat",
       "state": {
+        "platform": "ios",
+        "state": "commands|commandsFilter|commandsLoading|commandsNone|commandsFailed|codexCommands|codexSkills"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "fixture": "mobile-gallery:ChatThread",
+      "status": "partial"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
         "platform": "android",
         "state": "question|longOptions|working|menu|offline"
       },
@@ -3272,6 +3343,18 @@
       },
       "platform": "android",
       "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "commands|commandsFilter|commandsFailed|codexSkills"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
       "status": "not-started"
     },
     {

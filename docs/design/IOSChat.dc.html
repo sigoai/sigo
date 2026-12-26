@@ -126,10 +126,38 @@ body{margin:0}
       <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 4px"><sc-for list="{{page.buttons}}" as="b" hint-placeholder-count="1"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
     </sc-if>
 
-    <!-- @ files and / commands: what fits the last word, above the message field; a tap puts it in -->
+    <!-- @ files: what fits the last word, above the message field; a tap puts it in -->
     <sc-if value="{{picks}}" hint-placeholder-val="{{ false }}">
       <div role="listbox" aria-label="{{picksLabel}}" style="overflow: hidden; border-radius: {{radius}}px; background: var(--surface-card)">
         <sc-for list="{{picks}}" as="p" hint-placeholder-count="3"><div role="option" aria-selected="false" style="{{p.style}}"><span style="font-size: 16px; line-height: 21px">{{p.name}}</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{p.line}}</span></div></sc-for>
+      </div>
+    </sc-if>
+
+    <!-- / and $: what the agent itself lists for this folder (decision 0204), the same list as on Desktop (ChatComposer). `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message and what it takes, right beside it where it comes from, and under it what it does. A tap takes it. It scrolls after about five rows. What is not a list is one sentence: loading, nothing matches, it did not load -->
+    <sc-if value="{{cmds}}" hint-placeholder-val="{{ false }}">
+      <div role="listbox" aria-label="{{cmds.label}}" style="{{s.cmds}}">
+        <sc-if value="{{cmds.status}}" hint-placeholder-val="{{ false }}">
+          <div style="{{s.cmdStatus}}">
+            <span role="status" style="{{cmds.words}}">{{cmds.status}}</span>
+            <sc-if value="{{cmds.retry}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.retry}}">Try again</button></sc-if>
+          </div>
+        </sc-if>
+        <div style="{{cmds.scroll}}">
+          <sc-for list="{{cmds.groups}}" as="g" hint-placeholder-count="2">
+            <div role="group" aria-label="{{g.label}}">
+              <sc-if value="{{g.name}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="{{g.head}}">{{g.name}}</div></sc-if>
+              <sc-for list="{{g.items}}" as="c" hint-placeholder-count="3">
+                <div role="option" aria-selected="false" aria-label="{{c.label}}" style="{{c.style}}">
+                  <span style="display: flex; align-items: center; gap: 8px">
+                    <span style="{{s.cmdName}}">{{c.name}}<sc-if value="{{c.hint}}" hint-placeholder-val="{{ false }}"><span style="margin-left: 7px; color: var(--fg-muted)">{{c.hint}}</span></sc-if></span>
+                    <span style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{c.source}}</span>
+                  </span>
+                  <span style="font-size: 13px; line-height: 18px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.line}}</span>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+        </div>
       </div>
     </sc-if>
 
@@ -219,7 +247,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","many","several","longList","permission","panel","page","password","signIn","unsent","stopFailed","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","image","attach","menu","settings","settingsModel","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","many","several","longList","permission","panel","page","password","signIn","unsent","stopFailed","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","commandsMore","commandsFilter","commandsLoading","commandsNone","commandsFailed","codexCommands","codexSkills","image","attach","menu","settings","settingsModel","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -231,9 +259,13 @@ class Component extends DCLogic {
     // question: what a tap on Home or on a notification opens. The names are those of Desktop (ChatThread) where the state is the same. next, home: answered here, and something else waits or nothing does. answeredElsewhere: the answer came from the computer while the notification was still on the lock screen.
     // steps: a run of calls, opened. plan, agents: what goes on beside the text. queued: a message sent while the agent works. older: earlier messages load above while new ones arrive below. largeText: the largest text size and a long name
     // panel, page, password, signIn, stopFailed: the agent's own screen (ChatPanel). unsent: the terminal has text nobody sent. settings, settingsModel: the agent's own settings and limits, behind Model and limits in the menu
+    // commands: `/` alone, the groups from the top. commandsMore: the same list moved on to its end. commandsFilter: `/de`, one ranked list. commandsLoading, commandsNone, commandsFailed: what stands there when there is no list.
+    // codexCommands: Codex's `/`, its commands and its skills, which it writes with `$`. codexSkills: Codex's `$` after a space, skills only. The names are those of Desktop (ChatComposer) with `commands` for `command`
     const state = this.props.state ?? 'question';
     const is = (...names) => names.includes(state);
-    const under = is('question', 'menu', 'notSent', 'typing', 'mention', 'commands');
+    const slash = is('commands', 'commandsMore', 'commandsFilter', 'commandsLoading', 'commandsNone', 'commandsFailed', 'codexCommands');
+    const menus = slash || is('codexSkills');
+    const under = is('question', 'menu', 'notSent', 'typing', 'mention') || menus;
     const capsule = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-size: ' + body + 'px; line-height: 22px; font-weight: ' + strong + '; text-decoration: none;';
     const ring = '';
     const key = (label, w, alt) => ({ label, icon: '', style: 'height: 42px; flex: ' + (w || 1) + '; min-width: 0; border-radius: 8px; display: grid; place-items: center; font-size: ' + (label.length > 1 ? 15 : 22) + 'px; color: var(--fg); background: ' + (alt ? 'var(--fill-key-active)' : 'var(--surface-card)') + ';' });
@@ -253,6 +285,7 @@ class Component extends DCLogic {
       password: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' },
       offline: { who: 'agy', name: 'Metrics API', place: 'service-api · vps-tokyo' },
       notStarted: { who: 'claude', name: 'Claude Code', place: 'sigo · MacBook Pro' },
+      codexCommands: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' }, codexSkills: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' },
       largeText: { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', place: 'edgex-web · MacBook Pro' }
     }[state] ?? sigo;
 
@@ -269,6 +302,7 @@ class Component extends DCLogic {
     const busy = [...wrap, { text: 'Both reviews found nothing that blocks the merge. I am running the full check now.' }, { live: 'Running pnpm check', time: '1m' }];
     // The question and the answer stay as part of the conversation
     const goesOn = [...wrap, ...done, { asked: 'Mark the Android items as unverified and move on to done?' }, { user: 'Mark as unverified' }, { live: 'Updating the ticket', time: '4s' }];
+    const mr = [{ user: 'Review MR 769 and tell me what blocks the merge.' }, { text: 'Two things block it: the coupon path has no test, and one query runs once for every row.' }];
     const streams = {
       longOptions: [auditAsk, auditStart, { calls: 'Read 9 files, ran 3 commands' }, { text: '44 of 46 shortcuts match. Split left and reopen closed tab do not: the app does one thing, the keymap says another.' }],
       longList: [{ user: 'Translate every checkout error and check that no language wraps badly.' }, { text: 'All 14 languages are translated. Now I open the checkout in each of them.' }],
@@ -286,7 +320,8 @@ class Component extends DCLogic {
       older: [{ loading: true }, { when: 'Today, 8:52' }, ...wrap, ...done],
       offline: [{ user: 'Add an endpoint with the request count of each service.' }, { text: 'The endpoint is there. Running the tests of the api package now.' }, { calls: 'Ran 1 command, edited 3 files' }],
       largeText: [{ text: 'All 14 languages are translated. Two English texts are also hard to read.' }],
-      mention: [...wrap, ...done], commands: [...wrap, ...done]
+      mention: [...wrap, ...done],
+      codexCommands: mr, codexSkills: mr
     };
     const panel = { panel: 'menu', page: 'page', password: 'password', signIn: 'signIn', stopFailed: 'stop' }[state] ?? '';
     const readable = is('longOptions', 'many', 'several', 'longList', 'permission');
@@ -307,15 +342,15 @@ class Component extends DCLogic {
       error: { title: 'This conversation did not load', text: 'Until it does, you see what the terminal shows.', buttons: [{ text: 'Try again', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
       offline: { title: 'vps-tokyo is offline', text: 'Its agents keep running. Your message stays here until you can send it.' }
     };
-    const typed = { typing: 'Wait for Android. I will test it on a Pixel tonight: opening a terminal, turning the screen and typing.', mention: 'Use the same words as in @glos', commands: '/re', image: '' };
-    const tall = is('typing', 'mention');
-    const ready = is('typing', 'mention', 'commands', 'password');
+    const typed = { typing: 'Wait for Android. I will test it on a Pixel tonight: opening a terminal, turning the screen and typing.', mention: 'Use the same words as in @glos', codexSkills: 'Compare it with the board, use $de', image: '' };
+    const tall = is('typing', 'mention', 'codexSkills');
+    const ready = is('typing', 'mention', 'password') || menus;
     const works = is('next', 'home', 'working', 'plan', 'agents', 'queued', 'steps');
     const agent = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[who.who];
     // While a question waits, the field takes an answer in the person's own words, and Send leaves with the ticked options
     const hint = is('question', 'notSent', 'menu', 'largeText') || readable ? (is('many') ? 'Or your own words' : 'Or answer in your own words') : panel ? 'Type into this screen' : is('notStarted') ? 'Try "fix lint errors"' : 'Message ' + agent;
     const ticked = is('many') ? 2 : 0;
-    const line = { commands: '/re', image: 'Make the list look like these', offline: 'Also count failed requests', password: '••••••••', unsent: 'Also add it to the changelog when you are done' }[state] ?? (tall ? '' : hint);
+    const line = { commandsFilter: '/de', commandsNone: '/dpl', image: 'Make the list look like these', offline: 'Also count failed requests', password: '••••••••', unsent: 'Also add it to the changelog when you are done' }[state] ?? (slash ? '/' : tall ? '' : hint);
     const style = { filled: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', plain: capsule + ' background: transparent; color: var(--fg); font-weight: 500;' };
     const page = pages[state] ? { buttons: null, ideas: null, ...pages[state] } : null;
     if (page && page.buttons) page.buttons = page.buttons.map(([text, kind]) => ({ text, style: style[kind] }));
@@ -325,12 +360,53 @@ class Component extends DCLogic {
     // One line each; the one that is open shows its steps or agents
     const group = (i, name, now, items) => ({ name, now, open: String(!!items), style: listRow(i) + ' min-height: 50px; align-items: center; gap: 10px; padding: 8px 16px 8px 18px; font-size: 16px; line-height: 22px;', chevron: 'display: flex; color: var(--fg-subtle);' + (items ? ' transform: rotate(90deg);' : ''),
       items: (items ?? []).map(([text, mode, note], n, all) => ({ text, note: note ?? '', done: mode === 'done', runs: mode === 'runs', waits: mode === 'waits', style: 'min-height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 18px; font-size: 16px; line-height: 22px; color: ' + (mode === 'runs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (n === all.length - 1 ? ' margin-bottom: 8px;' : ''), noteStyle: 'flex: none; font-size: 15px; color: ' + (note === 'Failed' ? 'var(--danger)' : 'var(--fg-muted)') + ';' })) });
-    const inputText = is('commands', 'image', 'offline', 'password', 'unsent');
+    const inputText = slash || is('image', 'offline', 'password', 'unsent');
     const choice = (name, line, on) => ({ name, line, on, value: '', opens: false, role: 'radio', checked: String(!!on) }), opener = (name, value) => ({ name, line: '', on: false, value, opens: true, role: 'button' });
     const sheets = {
       settings: { title: agent, back: false, role: 'group', rows: [opener('Model', 'Opus 5.6'), opener('Effort', 'High')], note: 'Only for this conversation.', limits: 'normal' },
       settingsModel: { title: 'Model', back: true, role: 'radiogroup', rows: [choice('Default (recommended)', 'Opus 5.6 · For complex work and everyday tasks'), choice('Opus 5.6', 'For complex work and everyday tasks', true), choice('Fable 5.2', 'For your toughest challenges'), choice('Sonnet 5.6', 'Most efficient for simpler tasks'), choice('Haiku 5.5', 'Fastest for quick answers'), opener('More models', '')], note: 'Only for this conversation. While ' + agent + ' works, it changes at the end of the turn.', limits: '' }
     };
+    // The light goes from left to right once in two seconds; with reduced motion the words stand still in fg-muted
+    const light = 'background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;';
+    // What the agent lists, as it writes it: the name is the text that goes into the message, so a Codex skill is `$name` in the `/` menu too. The entries are those of Desktop
+    const codex = who.who === 'codex';
+    const entry = (source, name, note, o = {}) => ({ source, name, note, hint: o.hint ?? '' });
+    const sign = codex ? '$' : '/';
+    const skills = [
+      entry('project', sign + 'deploy', 'Ship the current branch to staging, then to production'),
+      entry('project', sign + 'design-board', 'Create or edit a design board', { hint: codex ? '' : '[board]' }),
+      entry('project', sign + 'design-review', 'Compare the built screen with its board'),
+      entry('project', sign + 'verify-mobile', 'Check a change on a phone', { hint: codex ? '' : '[device]' }),
+      entry('personal', sign + 'deep-research', 'Research a question across many sources', { hint: codex ? '' : '[question]' }),
+      codex ? entry('system', '$skill-creator', 'Create or update a skill') : entry('personal', '/eli5', 'Explain it in plain words', { hint: '[topic]' }),
+      entry('plugin', sign + 'caveman:caveman', 'Answer in fewer words, in caveman mode', { hint: codex ? '' : '[level]' }),
+      entry('plugin', sign + 'caveman:caveman-review', 'Review a change in one line per finding')
+    ];
+    const builtins = codex
+      ? [entry('builtin', '/compact', 'summarize conversation to prevent hitting the context limit'), entry('builtin', '/diff', 'show git diff (including untracked files)'), entry('builtin', '/model', 'choose what model and reasoning effort to use'), entry('builtin', '/new', 'start a new chat during a conversation'), entry('builtin', '/permissions', 'choose what Codex is allowed to do'), entry('builtin', '/review', 'review my current changes and find issues')]
+      : [entry('builtin', '/clear', 'Start a new conversation'), entry('builtin', '/compact', 'Clear the history but keep a summary', { hint: '[instructions]' }), entry('builtin', '/model', 'Set the AI model for Claude Code'), entry('builtin', '/resume', 'Go back to an earlier conversation'), entry('builtin', '/review', 'Review a pull request', { hint: '[pull request]' }), entry('builtin', '/status', 'Show the version, the account and what is connected')];
+    const sourceName = { project: 'Project', builtin: 'Built-in', personal: 'Personal', system: 'System', plugin: 'Plugin' };
+    const groupName = { project: 'Project', builtin: 'Commands', personal: 'Personal', system: 'Personal', plugin: 'Plugins' };
+    const option = (x, line) => ({ name: x.name, hint: x.hint, line: x.note, source: sourceName[x.source], label: x.name + ', ' + sourceName[x.source], style: listRow(line) + ' flex-direction: column; justify-content: center; gap: 1px; height: 56px; padding: 0 18px;' });
+    const head = (i) => 'box-sizing: border-box; height: 34px; padding: 12px 18px 4px; font-size: 13px; line-height: 18px; font-weight: ' + strong + '; color: var(--fg-muted);' + (i ? ' box-shadow: inset 0 .5px 0 var(--line-hair);' : '');
+    // `/` alone: Project first, then the agent's own commands, then what is the person's, then plugins; by name inside a group. A group with nothing in it is not there
+    const grouped = (list) => ['Project', 'Commands', 'Personal', 'Plugins'].map((name) => ({ name, label: name, items: list.filter((x) => groupName[x.source] === name) })).filter((g) => g.items.length)
+      .map((g, i) => ({ ...g, head: head(i), items: g.items.map((x, n) => option(x, n)) }));
+    // Typed text: names that start with it, then names that contain it, then descriptions that contain it; inside each, in the order of the groups
+    const ranked = (list, names) => [{ name: '', label: 'Matches', head: '', items: names.map((name, i) => option(list.find((x) => x.name === name), i)) }];
+    const everything = [...skills.filter((x) => x.source === 'project'), ...builtins, ...skills.filter((x) => x.source !== 'project')];
+    const all = 'Commands and skills';
+    const rows = (label, groups, end) => ({ label, groups, status: '', words: '', retry: false, scroll: end ? 'margin-top: -' + end + 'px;' : '' });
+    const words = (label, status, o = {}) => ({ label, groups: [], status, words: 'min-width: 0; text-wrap: pretty;' + (o.busy ? ' ' + light : ' flex: 1;'), retry: !!o.retry, scroll: '' });
+    const cmds = {
+      commands: () => rows(all, grouped(everything)), codexCommands: () => rows(all, grouped(everything)),
+      commandsMore: () => rows(all, grouped(everything), 600),
+      commandsFilter: () => rows(all, ranked(everything, ['/deploy', '/design-board', '/design-review', '/deep-research', '/model', '/caveman:caveman'])),
+      commandsLoading: () => words(all, 'Loading commands and skills', { busy: true }),
+      commandsNone: () => words(all, 'No command or skill matches /dpl.'),
+      commandsFailed: () => words(all, 'Commands and skills did not load. Claude Code did not answer in time.', { retry: true }),
+      codexSkills: () => rows('Skills', ranked(skills, ['$deploy', '$design-board', '$design-review', '$deep-research', '$caveman:caveman']))
+    }[state];
     const sheet = sheets[state] ? { ...sheets[state], rows: sheets[state].rows.map((o, i) => ({ ...o, style: listRow(i) + ' align-items: center; gap: 10px; min-height: ' + (o.line ? 66 : 52) + 'px; padding: 8px 16px 8px 18px; font-size: ' + body + 'px; line-height: 22px;' })) } : null;
     return {
       theme, platform, ios, android: !ios, font, viewRadius: ios ? 18 : 999, radius, strong, heavy, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...who,
@@ -341,12 +417,12 @@ class Component extends DCLogic {
       folded: is('typing') ? 'Mark the Android items as unverified and move on to done?' : '',
       beside: is('plan') ? [group(0, '2 of 4 done', '', [['Merge SIGO-19 to SIGO-22', 'done'], ['Review the code and the spec', 'done'], ['Run the full check', 'runs', '1m'], ['Tick acceptance in SIGO-13', 'waits']])]
         : is('agents') ? [group(0, '2 of 4 done', 'Running the full check'), group(1, '2 agents in the background', '', [['Explore: which screens have no Android test', 'runs', '2m'], ['Review: read the pairing page again', '', 'Failed']])] : null,
-      picksLabel: is('mention') ? 'Files' : 'Commands',
-      picks: (is('mention') ? [['GLOSSARY.md', 'sigo'], ['glossary.test.ts', 'packages/i18n/src']] : is('commands') ? [['/review', 'Review the changes'], ['/resume', 'Go back to an earlier conversation'], ['/release-notes', 'What is new in Claude Code']] : []).map((p, i) => ({ name: p[0], line: p[1], style: listRow(i) + ' flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 18px;' })),
+      cmds: cmds ? cmds() : null, picksLabel: 'Files',
+      picks: (is('mention') ? [['GLOSSARY.md', 'sigo'], ['glossary.test.ts', 'packages/i18n/src']] : []).map((p, i) => ({ name: p[0], line: p[1], style: listRow(i) + ' flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 18px;' })),
       panel, whole: is('unavailable') ? {} : is('error') ? { title: '' } : null, sheet, tap: ios ? 44 : 48,
       divider: !!(asks || panel || notes[state] || is('typing', 'plan', 'agents')), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send', attach: is('attach'), images: is('image'), tall, draft: typed[state] ?? '', line, fieldLabel: hint,
       sends: !works, stops: works, cannotSend: String(!ready && !ticked),
-      keyboard: is('typing', 'mention', 'commands') ? (ios ? keyboard('return') : droidKeyboard(false)) : null,
+      keyboard: is('typing', 'mention') || menus ? (ios ? keyboard('return') : droidKeyboard(false)) : null,
       s: {
         edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-grouped') + ');'),
         bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
@@ -384,9 +460,12 @@ class Component extends DCLogic {
         folded: 'width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + strong + '; text-align: left; text-wrap: pretty;',
         card: 'position: relative; border-radius: ' + (ios ? 26 : 28) + 'px; background: var(--surface-card);' + (ios ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : ''),
         divider: 'height: 1px; margin: 0 18px; background: linear-gradient(var(--line-hair), var(--line-hair)) top / 100% .5px no-repeat;',
-        // The light goes from left to right once in two seconds; with reduced motion the words stand still in fg-muted
-        light: 'background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;',
+        light,
         field: 'position: relative; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; ' + (ios ? 'min-height: 50px;' : 'min-height: 56px; padding: 0 4px;'),
+        cmds: 'flex: none; max-height: 320px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);',
+        cmdName: "flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 21px;",
+        cmdStatus: 'box-sizing: border-box; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 18px; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
+        retry: 'flex: none; height: ' + (ios ? 44 : 48) + 'px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; font-weight: ' + strong + '; white-space: nowrap;',
         keyboard: 'margin: 0 -16px ' + (ios ? -30 : -28) + 'px; background: var(--surface-ground); display: flex; flex-direction: column; ' + (ios ? 'gap: 11px; padding: 12px 4px 34px; border-radius: ' + radius + 'px 26px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair);' : 'gap: 8px; padding: 2px 5px 40px;'),
         line: 'flex: 1; min-width: 0; font-size: ' + body + 'px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (inputText ? 'var(--fg)' : 'var(--fg-muted)') + ';',
         caret: 'display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent);',

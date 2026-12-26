@@ -1,5 +1,12 @@
-import type { ChatSnapshot } from "@sigo/conversations/client";
-import { ChatDetailSchema, ChatRefusalCode, createProto } from "@sigo/daemon-protocol";
+import type { ChatCommandList, ChatSnapshot } from "@sigo/conversations/client";
+import {
+  ChatCommandKind,
+  ChatCommandSchema,
+  ChatCommandSource,
+  ChatDetailSchema,
+  ChatRefusalCode,
+  createProto,
+} from "@sigo/daemon-protocol";
 import { act, useState, type ComponentProps } from "react";
 import { Linking } from "react-native";
 import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
@@ -29,7 +36,8 @@ import {
 import { ChatThread } from "./chat-thread/ChatThread.tsx";
 import { NEW_CARD_MS } from "./request-card/useChatAnswer.ts";
 
-vi.mock("react-native", () => ({
+vi.mock("react-native", async () => ({
+  FlatList: (await import("../../test/flat-list.tsx")).FlatListMock,
   ActivityIndicator: "ActivityIndicator",
   Alert: { alert: vi.fn() },
   Image: "Image",
@@ -59,7 +67,7 @@ function Demo({ draft: initial, ...props }: Omit<Props, "onDraftChange">) {
 
 function open(snapshot: ChatSnapshot = chatSnapshot(), props: Partial<Props> = {}) {
   const fake = fakeChat();
-  const shown = (next: ChatSnapshot) => (
+  const shown = (next: ChatSnapshot, changed: Partial<Props> = {}) => (
     <Demo
       chat={fake.chat}
       snapshot={next}
@@ -69,13 +77,15 @@ function open(snapshot: ChatSnapshot = chatSnapshot(), props: Partial<Props> = {
       now={FIXED_NOW}
       draft=""
       {...props}
+      {...changed}
     />
   );
   const renderer = render(shown(snapshot));
   return {
     ...fake,
     renderer,
-    update: (next: ChatSnapshot) => act(() => renderer.render(shown(next))),
+    update: (next: ChatSnapshot, changed?: Partial<Props>) =>
+      act(() => renderer.render(shown(next, changed))),
   };
 }
 
@@ -83,6 +93,17 @@ const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 const all = (renderer: Root) => textOf(renderer.container);
 const input = (renderer: Root) => byTestID(renderer, "chat-field-input").props;
 const type = (renderer: Root, text: string) => act(() => void input(renderer).onChangeText(text));
+/** Types with the caret at the end, and waits for what that finds. */
+async function writes(renderer: Root, text: string) {
+  type(renderer, text);
+  act(
+    () =>
+      void input(renderer).onSelectionChange({
+        nativeEvent: { selection: { start: text.length, end: text.length } },
+      }),
+  );
+  await wait(200);
+}
 const send = (renderer: Root) =>
   act(async () => byTestID(renderer, "chat-field-send").props.onPress());
 const sendButton = (renderer: Root) => byTestID(renderer, "chat-field-send").props;
@@ -302,34 +323,268 @@ describe("a message", () => {
     });
   });
 
-  it("offers files after @ and the agent's commands after /, and a tap puts one in", async () => {
+  it("offers files after @, and a tap puts one in", async () => {
     const searchFiles = vi.fn(async () => [
       { name: "keymap.ts", dir: "src", mention: "src/keymap.ts" },
     ]);
-    const { renderer, readCommands } = open(chatSnapshot(), { searchFiles });
-    readCommands.mockResolvedValue([
-      { name: "/compact", description: "Compact the conversation", hint: "" },
-      { name: "/model", description: "Choose a model", hint: "" },
-    ] as never);
-    const write = async (text: string) => {
-      type(renderer, text);
-      act(
-        () =>
-          void input(renderer).onSelectionChange({
-            nativeEvent: { selection: { start: text.length, end: text.length } },
-          }),
-      );
-      await wait(200);
-    };
-    await write("Fix @key");
+    const { renderer } = open(chatSnapshot(), { searchFiles });
+    await writes(renderer, "Fix @key");
     expect(searchFiles).toHaveBeenCalledWith("key", expect.any(AbortSignal));
     await press(renderer, "keymap.ts, src");
     expect(input(renderer).value).toBe("Fix @src/keymap.ts ");
-    await write("/mo");
-    expect(byTestID(renderer, "chat-picker").props.accessibilityLabel).toBe("Commands");
-    expect(textOf(byTestID(renderer, "chat-picker"))).toBe("/modelChoose a model");
-    await press(renderer, "/model, Choose a model");
+  });
+});
+
+describe("the agent's commands and skills", () => {
+  const { PROJECT, BUILTIN, PERSONAL, PLUGIN } = ChatCommandSource;
+  const { COMMAND, SKILL } = ChatCommandKind;
+  const listed = (
+    ...commands: readonly (readonly [
+      string,
+      ChatCommandKind,
+      ChatCommandSource,
+      string?,
+      string?,
+    ])[]
+  ): ChatCommandList => ({
+    status: "listed",
+    commands: commands.map(([name, kind, source, description = "", hint = ""]) =>
+      createProto(ChatCommandSchema, { name, kind, source, description, hint }),
+    ),
+  });
+  const CLAUDE = listed(
+    ["/compact", COMMAND, BUILTIN, "Free up context", "[instructions]"],
+    ["/model", COMMAND, BUILTIN, "Set the model"],
+    ["/design-review", SKILL, PROJECT, "Compare a screen with its board"],
+    ["/deploy", SKILL, PROJECT, "Ship it"],
+    ["/research", SKILL, PERSONAL, "Read the design of others"],
+    ["/acme:design", SKILL, PLUGIN, "Draw"],
+  );
+  const CODEX = listed(["/model", COMMAND, BUILTIN], ["$design", SKILL, PROJECT, "Draw"]);
+  const rowsOf = (renderer: Root) => textOf(byTestID(renderer, "chat-commands"));
+
+  function start(list: ChatCommandList = CLAUDE, ...rest: Parameters<typeof open>) {
+    const opened = open(...rest);
+    opened.readCommands.mockResolvedValue(list);
+    return opened;
+  }
+
+  it("stand in groups after `/`, the project first, each with what it is and where it comes from", async () => {
+    const { renderer } = start();
+    await writes(renderer, "/");
+    expect(rowsOf(renderer)).toBe(
+      [
+        "Project",
+        "/deployProjectShip it",
+        "/design-reviewProjectCompare a screen with its board",
+        "Commands",
+        "/compact [instructions]Built-inFree up context",
+        "/modelBuilt-inSet the model",
+        "Personal",
+        "/researchPersonalRead the design of others",
+        "Plugins",
+        "/acme:designPluginDraw",
+      ].join(""),
+    );
+  });
+
+  it("are one ranked list while typing, by name and then by what they do, also after a full-width slash", async () => {
+    const { renderer } = start();
+    for (const typed of ["/design", "\uFF0Fdesign"]) {
+      await writes(renderer, typed);
+      expect(rowsOf(renderer)).toBe(
+        [
+          "/design-reviewProjectCompare a screen with its board",
+          "/acme:designPluginDraw",
+          "/researchPersonalRead the design of others",
+        ].join(""),
+      );
+    }
+  });
+
+  it("end below the page's header, also over a keyboard and a card with pictures", async () => {
+    const { renderer } = start();
+    await writes(renderer, "/");
+    const most = () =>
+      byTestID(renderer, "chat-commands").queryAll(({ type: is }) => is === "FlatList")[0]?.props
+        .style.maxHeight;
+    const card = (height: number) =>
+      act(
+        () =>
+          void byTestID(renderer, "chat-card").props.onLayout({
+            nativeEvent: { layout: { height } },
+          }),
+      );
+    card(50);
+    expect(most()).toBe(320);
+    // 844 high: 336 of keyboard, and the card with a row of pictures.
+    vi.mocked(useKeyboardState).mockReturnValue(336);
+    card(134);
+    expect(most()).toBe(844 - 56 - 8 - 10 - 134 - 8 - 336);
+    // A phone on its side: about two rows.
+    vi.mocked(useKeyboardState).mockReturnValue(600);
+    card(135);
+    expect(most()).toBe(112);
+    vi.mocked(useKeyboardState).mockReturnValue(false);
+  });
+
+  it("are there for a draft that is kept on the device, before the field tells where its caret is", async () => {
+    const { renderer } = start();
+    type(renderer, "/dep");
+    await wait(0);
+    expect(rowsOf(renderer)).toBe("/deployProjectShip it");
+  });
+
+  it("a skill and a command that needs words only go into the draft, and the caret stands after it", async () => {
+    const { renderer, send: sent } = start(
+      listed(
+        ["/deploy", SKILL, PROJECT, "Ship it"],
+        ["/rename", COMMAND, BUILTIN, "Name this conversation", "<name>"],
+      ),
+    );
+    await writes(renderer, "\uFF0Fdep");
+    await press(renderer, "/deploy, Project, Ship it");
+    expect(input(renderer).value).toBe("/deploy ");
+    expect(input(renderer).selection).toEqual({ start: 8, end: 8 });
+    await writes(renderer, "/ren");
+    await press(renderer, "/rename, Built-in, Name this conversation");
+    expect(input(renderer).value).toBe("/rename ");
+    expect(sent).not.toHaveBeenCalled();
+    expect(shows(renderer, "chat-commands")).toBe(false);
+  });
+
+  it("one of the agent's own commands that needs no words runs, and pictures stay for the message", async () => {
+    const pictures = {
+      items: [{ id: "a", uri: "file:///a.jpg", path: "/tmp/a.jpg" }],
+      set: vi.fn(),
+      remove: vi.fn(),
+      add: vi.fn(),
+      problem: "",
+    };
+    const { renderer, send: sent } = start(CLAUDE, chatSnapshot(), { pictures });
+    await writes(renderer, "/comp");
+    await press(renderer, "/compact, Built-in, Free up context");
+    expect(sent).toHaveBeenCalledExactlyOnceWith({
+      text: "/compact",
+      images: [],
+      replaceDraft: false,
+    });
+    expect(input(renderer).value).toBe("");
+    expect(pictures.set).not.toHaveBeenCalled();
+  });
+
+  it("nothing runs while the computer is away; the command goes into the draft", async () => {
+    const { renderer, send: sent } = start(CLAUDE, chatSnapshot({}, { connection: "waiting" }));
+    await writes(renderer, "/mo");
+    await press(renderer, "/model, Built-in, Set the model");
     expect(input(renderer).value).toBe("/model ");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("are there before the conversation has started", async () => {
+    const { renderer } = start(CLAUDE, chatSnapshot({ rows: [], status: STATUSES.notStarted }));
+    await writes(renderer, "/dep");
+    expect(rowsOf(renderer)).toBe("/deployProjectShip it");
+  });
+
+  it("open after `$` for an agent that writes its skills so, and are plain text for others", async () => {
+    const codex = start(CODEX);
+    await writes(codex.renderer, "please run $de");
+    await press(codex.renderer, "$design, Project, Draw");
+    expect(input(codex.renderer).value).toBe("please run $design ");
+
+    const claude = start();
+    await writes(claude.renderer, "It costs $5");
+    expect(shows(claude.renderer, "chat-commands")).toBe(false);
+    await writes(claude.renderer, "It costs $50 or $6");
+    expect(claude.readCommands).toHaveBeenCalledTimes(1);
+  });
+
+  it("from an older computer still show and go into the draft", async () => {
+    const { renderer, send: sent } = start(listed(["/model", 0, 0, "Set the model"]));
+    await writes(renderer, "/");
+    await press(renderer, "/model, Set the model");
+    expect(input(renderer).value).toBe("/model ");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("say that they load, that nothing fits, or that they did not load, and typing goes on", async () => {
+    const { renderer, readCommands, send: sent } = start();
+    let answer: (list: ChatCommandList) => void = () => undefined;
+    readCommands.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await writes(renderer, "/");
+    expect(rowsOf(renderer)).toContain("Loading commands and skills");
+    await act(async () =>
+      answer({ status: "failed", reason: "Claude Code did not answer in time." }),
+    );
+    expect(rowsOf(renderer)).toBe(
+      "Commands and skills did not load. Claude Code did not answer in time.Try again",
+    );
+    await press(renderer, "Try again");
+    expect(rowsOf(renderer)).toContain("/deploy");
+
+    await writes(renderer, "/dpl");
+    expect(rowsOf(renderer)).toBe("No command or skill matches /dpl.");
+    await send(renderer);
+    expect(sent).toHaveBeenCalledWith({ text: "/dpl", images: [], replaceDraft: false });
+  });
+
+  it("a list that is there stays when reading it again fails, and none is offered where there is none", async () => {
+    const { renderer, readCommands } = start();
+    await writes(renderer, "/dep");
+    await writes(renderer, "");
+    readCommands.mockResolvedValue({ status: "failed", reason: "No." });
+    await writes(renderer, "/dep");
+    expect(rowsOf(renderer)).toBe("/deployProjectShip it");
+
+    const remote = start({ status: "unsupported" });
+    await writes(remote.renderer, "/dep");
+    expect(shows(remote.renderer, "chat-commands")).toBe(false);
+  });
+
+  it("a newer list takes the place of the one that is open, and the words and the rows in sight stay", async () => {
+    const { renderer, readCommands } = start();
+    await writes(renderer, "/");
+    await writes(renderer, "");
+    let answer: (list: ChatCommandList) => void = () => undefined;
+    readCommands.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await writes(renderer, "/de");
+    expect(rowsOf(renderer)).toContain("/deployProjectShip it");
+    await act(async () =>
+      answer(
+        listed(
+          ["/debug", SKILL, PROJECT, "Find it"],
+          ["/deploy", SKILL, PROJECT, "Ship it at night"],
+        ),
+      ),
+    );
+    expect(rowsOf(renderer)).toBe("/debugProjectFind it/deployProjectShip it at night");
+    expect(input(renderer).value).toBe("/de");
+    const [list] = byTestID(renderer, "chat-commands").queryAll(({ type }) => type === "FlatList");
+    expect(list?.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(readCommands).toHaveBeenCalledTimes(2);
+  });
+
+  it("belong to the terminal, its agent and its folder; no other shows them", async () => {
+    const opened = start();
+    const other = fakeChat();
+    const never = new Promise<ChatCommandList>(() => undefined);
+    other.readCommands.mockReturnValue(never);
+    const loading = async () => {
+      expect(rowsOf(opened.renderer)).toBe("Loading commands and skills");
+      opened.update(chatSnapshot());
+      await wait(0);
+      expect(rowsOf(opened.renderer)).toContain("/deploy");
+    };
+    await writes(opened.renderer, "/");
+    opened.readCommands.mockReturnValueOnce(never);
+    opened.update(chatSnapshot({ agentName: "Codex" }));
+    await loading();
+    opened.readCommands.mockReturnValueOnce(never);
+    opened.update(chatSnapshot(), { folder: "berth" });
+    await loading();
+    opened.update(chatSnapshot(), { chat: other.chat });
+    await loading();
   });
 });
 

@@ -21,14 +21,16 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Setting, Settings, TerminalFacts, adapter,
 };
 use crate::constants::may_be_typed;
-use crate::fold::{Folded, Seed};
+use crate::fold::{Folded, Seed, with_images};
 use crate::keys::{Miss, Seat, still_there};
 use crate::limits::{Reading, to_chat};
+use crate::lists::Lists;
 use crate::look::{Hint, Look, look, same_words};
 use crate::model::PermissionEntry;
 use crate::paint::Screen;
 use crate::phase::{self, Phase};
 use crate::ports::{InputFailure, TerminalPort};
+use crate::query::Queries;
 use crate::reader::{Before, Reader};
 use crate::updates::Snapshot;
 use crate::words::now_ms;
@@ -52,6 +54,8 @@ const SETTINGS: &[(&str, &str)] = &[("model", "Model"), ("effort", "Effort")];
 pub(crate) struct Host {
     pub port: Arc<dyn TerminalPort>,
     pub paths: AdapterPaths,
+    pub queries: Queries,
+    pub lists: Lists,
 }
 
 /// Work that takes too long to wait for. It runs beside the reader and comes back as [`Late`].
@@ -750,6 +754,10 @@ impl Session {
             .map(|left| Duration::from_millis(left) + LOOK_AGAIN)
     }
 
+    pub(crate) fn facts(&self) -> &TerminalFacts {
+        &self.facts
+    }
+
     pub(crate) fn watched(&self) -> &[PathBuf] {
         self.seen.as_ref().map_or(&[], |seen| &seen.watch)
     }
@@ -929,19 +937,11 @@ impl Session {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
         let seat = seat(&host, &terminal, adapter);
-        let mut message = images
-            .iter()
-            .map(String::as_str)
-            .chain((!text.is_empty()).then_some(text))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let message = with_images(text, images);
         if message.trim().is_empty() || !may_be_typed(&message) {
             return Err(unknown_text());
         }
-        // A backslash before Enter makes a new line.
-        if message.ends_with('\\') {
-            message.push(' ');
-        }
+        let message = adapter.keys.ready_to_send(message);
         let shown = seat
             .until(DRAWN_WITHIN, |_, look| {
                 (!matches!(look, Look::Unknown { .. })).then(|| look.clone())

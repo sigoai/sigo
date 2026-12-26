@@ -350,8 +350,8 @@ impl ChatTerminal {
         Ok(json(&response.detail))
     }
 
-    /// JSON of the `ChatCommand`s that the `/` and `$` lists offer.
-    pub async fn read_commands(&self) -> Result<String, EnvironmentClientError> {
+    /// JSON of the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
+    pub async fn read_commands(&self) -> String {
         let inner = &self.inner;
         let response: pb::ChatServiceReadCommandsResponse = inner
             .call(
@@ -361,8 +361,15 @@ impl ChatTerminal {
                 },
                 CALL_TIMEOUT,
             )
-            .await?;
-        Ok(json(&response.commands))
+            .await
+            .unwrap_or_else(|_| pb::ChatServiceReadCommandsResponse {
+                commands: Vec::new(),
+                problem: Some(pb::ChatCommandsProblem {
+                    reason: pb::ChatCommandsProblemReason::Failed as i32,
+                    text: inner.no_reply("").text,
+                }),
+            });
+        json(&response)
     }
 
     /// JSON of the `ChatServiceReadChoicesResponse` for one setting.

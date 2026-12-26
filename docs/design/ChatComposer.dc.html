@@ -38,6 +38,33 @@ body{margin:0}
       </div>
     </sc-if>
 
+    <!-- / and $: what the agent itself lists for this folder (decision 0204), the same menu on Desktop and in the browser. `/` alone shows the groups Project, Commands, Personal, Plugins; typed text gives one ranked list. A row is the text that goes into the message, what it takes, right after them where it comes from (decision 0199), and what it does. It scrolls after ten rows. What is not a list is one line of words: loading, nothing matches, it did not load -->
+    <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}">
+      <div role="listbox" aria-label="{{picker.label}}" style="{{picker.style}}">
+        <sc-if value="{{picker.status}}" hint-placeholder-val="{{ false }}">
+          <div style="{{s.pickStatus}}">
+            <span role="status" style="{{picker.words}}">{{picker.status}}</span>
+            <sc-if value="{{picker.retry}}" hint-placeholder-val="{{ false }}"><button type="button" class="cc-quiet" style="{{s.retry}}">Try again</button></sc-if>
+          </div>
+        </sc-if>
+        <div style="{{picker.scroll}}">
+          <sc-for list="{{picker.groups}}" as="g" hint-placeholder-count="2">
+            <div role="group" aria-label="{{g.label}}" style="{{g.style}}">
+              <sc-if value="{{g.name}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="{{s.pickHead}}">{{g.name}}</div></sc-if>
+              <sc-for list="{{g.items}}" as="m" hint-placeholder-count="3">
+                <div role="option" aria-selected="{{m.on}}" aria-label="{{m.label}}" title="{{m.note}}" style="{{m.row}}">
+                  <span style="{{s.pickName}}">{{m.name}}<sc-if value="{{m.hint}}" hint-placeholder-val="{{ false }}"><span style="{{m.hintStyle}}">{{m.hint}}</span></sc-if></span>
+                  <span style="{{m.sourceStyle}}">{{m.source}}</span>
+                  <span style="{{m.noteStyle}}">{{m.note}}</span>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+        </div>
+        <sc-if value="{{picker.thumb}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{picker.thumb}}"></span></sc-if>
+      </div>
+    </sc-if>
+
     <sc-if value="{{hasField}}" hint-placeholder-val="{{ true }}">
     <div style="{{s.box}}">
       <sc-if value="{{images}}" hint-placeholder-val="{{ false }}">
@@ -88,12 +115,14 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","skill","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","command","commandMore","commandFilter","commandLoading","commandNone","commandFailed","skill","skillFilter","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // typing: a message of several lines. working: the agent works, Stop takes the place of Send. queue: a message written meanwhile; it waits its turn. notSent: it stays in the field, and Send is how to try again (rule A14).
-    // plus, mention, command, skill: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
+    // plus, mention: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
+    // command: `/` alone, the groups from the top. commandMore: the same list moved on to its end with the arrow keys. commandFilter: `/de`, one ranked list. commandLoading, commandNone, commandFailed: what stands there when there is no list.
+    // skill, skillFilter: Codex's `$`, skills only, at the start or after a space; for the other agents `$` is plain text and no menu opens
     const state = this.props.state ?? 'idle';
     const who = this.props.agent ?? 'claude', codex = who === 'codex', agy = who === 'agy';
     // Mounted in a conversation: no ground of its own. who, placeholder: who gets the message; a Bot has no settings row. off: sending would fail now. text: what is written already
@@ -111,15 +140,11 @@ class Component extends DCLogic {
     const make = (label, width, left, items, o = {}) => ({ label, title: o.title ? label : '', items, foot: o.foot ?? '', role: o.title ? 'menu' : o.role ?? 'listbox', itemRole: o.title ? 'menuitemradio' : o.role ? 'menuitem' : 'option',
       style: 'position: absolute; z-index: 5; left: ' + left + 'px; bottom: ' + (o.title ? '32px' : 'calc(100% + 6px)') + '; width: ' + (width ? width + 'px' : '100%') + '; max-width: 100%; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);' });
     const file = (name, dir, on) => item(name, dir, { icon: fileIcon, on });
-    // Names, choices and explanations of settings, commands and skills are the agent's own; Sigo keeps no list of them
+    // Names, choices and explanations of settings are the agent's own; Sigo keeps no list of them
     const pick = (width, chosen, list) => list.map(([name, note]) => item(name, note, { width, check: name === chosen, on: name === chosen }));
     const menus = {
       plus: () => make('Add to the message', 224, 0, [item('Add image…', '', { on: true, icon: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5' }), item('Add file', '@', { icon: fileIcon })], { role: 'menu' }),
       mention: () => make('Files matching keymap', 420, 0, [file('keymap.ts', 'packages/keymap/src', true), file('keymap.test.ts', 'packages/keymap/src'), file('keymap-settings.tsx', 'apps/desktop/src/settings'), file('keymap.md', 'docs')]),
-      command: () => make('Commands', 0, 0, codex
-        ? [['/model', 'choose what model and reasoning effort to use'], ['/permissions', 'choose what Codex is allowed to do'], ['/review', 'review my current changes and find issues'], ['/new', 'start a new chat during a conversation'], ['/compact', 'summarize conversation to prevent hitting the context limit'], ['/diff', 'show git diff (including untracked files)']].map(([n, d], i) => item(n, d, { mono: true, width: 100, on: !i }))
-        : [['/model', 'Set the AI model for Claude Code'], ['/review', 'Review a pull request'], ['/clear', 'Start a new conversation'], ['/compact', 'Clear the history but keep a summary'], ['/status', 'Show the version, the account and what is connected']].map(([n, d], i) => item(n, d, { mono: true, width: 100, on: !i }))),
-      skill: () => make('Skills matching pl', 0, 0, [['playwright', 'Drive a real browser to test and screenshot web pages'], ['plan-review', 'Check a plan against the code before work starts'], ['deploy-pipeline', 'Ship the current branch through staging to production']].map(([n, d], i) => item((codex ? '$' : '/') + n, d, { mono: true, width: 128, on: !i }))),
       // A choice is for this conversation and never changes what new ones start with; the menu says so, and says when while the agent works
       model: () => make('Model', 460, 10, codex
         ? pick(108, 'GPT-6.2-Sol', [['GPT-6.2-Sol', 'Fast, go-to model for coding and everyday work'], ['GPT-6.2-Astra', 'Most capable for complex coding and professional work'], ['GPT-6.1 Terra', 'Efficient, and strong at pictures and computer use'], ['GPT-6-Luna', 'Fast and affordable for easier tasks']])
@@ -133,6 +158,52 @@ class Component extends DCLogic {
       permissions: () => make('Permissions', 440, 152, pick(80, 'Default', [['Read Only', 'Reads files in this folder. Asks before it changes a file or uses the internet.'], ['Default', 'Reads and changes files in this folder and runs commands. Asks before it uses the internet or changes other files.'], ['Full Access', 'Changes files anywhere and uses the internet without asking.']]), { title: true })
     };
 
+    // What the agent lists, as it writes it: the name is the text that goes into the message, so a Codex skill is `$name` in the `/` menu too.
+    const entry = (source, name, note, o = {}) => ({ source, name, note, hint: o.hint ?? '' });
+    const sign = codex ? '$' : '/';
+    const skills = [
+      entry('project', sign + 'deploy', 'Ship the current branch to staging, then to production'),
+      entry('project', sign + 'design-board', 'Create or edit a design board', { hint: codex ? '' : '[board]' }),
+      entry('project', sign + 'design-review', 'Compare the built screen with its board'),
+      entry('project', sign + 'verify-mobile', 'Check a change on a phone', { hint: codex ? '' : '[device]' }),
+      entry('personal', sign + 'deep-research', 'Research a question across many sources', { hint: codex ? '' : '[question]' }),
+      codex ? entry('system', '$skill-creator', 'Create or update a skill') : entry('personal', '/eli5', 'Explain it in plain words', { hint: '[topic]' }),
+      entry('plugin', sign + 'caveman:caveman', 'Answer in fewer words, in caveman mode', { hint: codex ? '' : '[level]' }),
+      entry('plugin', sign + 'caveman:caveman-review', 'Review a change in one line per finding')
+    ];
+    const builtins = codex
+      ? [entry('builtin', '/compact', 'summarize conversation to prevent hitting the context limit'), entry('builtin', '/diff', 'show git diff (including untracked files)'), entry('builtin', '/model', 'choose what model and reasoning effort to use'), entry('builtin', '/new', 'start a new chat during a conversation'), entry('builtin', '/permissions', 'choose what Codex is allowed to do'), entry('builtin', '/review', 'review my current changes and find issues')]
+      : [entry('builtin', '/clear', 'Start a new conversation'), entry('builtin', '/compact', 'Clear the history but keep a summary', { hint: '[instructions]' }), entry('builtin', '/model', 'Set the AI model for Claude Code'), entry('builtin', '/resume', 'Go back to an earlier conversation'), entry('builtin', '/review', 'Review a pull request', { hint: '[pull request]' }), entry('builtin', '/status', 'Show the version, the account and what is connected')];
+    const sourceName = { project: 'Project', builtin: 'Built-in', personal: 'Personal', system: 'System', plugin: 'Plugin' };
+    const groupName = { project: 'Project', builtin: 'Commands', personal: 'Personal', system: 'Personal', plugin: 'Plugins' };
+    const option = (x, on) => ({ ...x, source: sourceName[x.source], on: String(on), label: x.name + ', ' + sourceName[x.source], row: row(on) + ' height: 28px;',
+      hintStyle: 'margin-left: 6px; color: ' + (on ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
+      noteStyle: 'flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (on ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
+      sourceStyle: 'flex: none; width: 56px; font-size: 12px; color: ' + (on ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';' });
+    // `/` alone: Project first, then the agent's own commands, then what is the person's, then plugins; by name inside a group. A group with nothing in it is not there
+    const grouped = (list, chosen) => ['Project', 'Commands', 'Personal', 'Plugins'].map((name) => ({ name, label: name, items: list.filter((x) => groupName[x.source] === name) })).filter((g) => g.items.length)
+      .map((g, i) => ({ ...g, style: i ? 'margin-top: 4px;' : '', items: g.items.map((x) => option(x, x.name === chosen)) }));
+    // Typed text: names that start with it, then names that contain it, then descriptions that contain it; inside each, in the order of the groups
+    const ranked = (list, names) => [{ name: '', label: 'Matches', style: '', items: names.map((name, i) => option(list.find((x) => x.name === name), !i)) }];
+    const everything = [...skills.filter((x) => x.source === 'project'), ...builtins, ...skills.filter((x) => x.source !== 'project')];
+    const pickerBox = 'position: absolute; z-index: 5; left: 0; bottom: calc(100% + 6px); width: 100%; max-height: 280px; overflow: hidden; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);';
+    const thumb = (top, height) => 'position: absolute; right: 3px; top: ' + top + 'px; width: 3px; height: ' + height + 'px; border-radius: var(--radius-capsule); background: var(--fill-strong);';
+    const list = (label, groups, o = {}) => ({ label, groups, status: '', words: '', retry: false, style: pickerBox, scroll: o.end ? 'margin-top: -' + o.end + 'px;' : '', thumb: o.thumb ?? '' });
+    // As everywhere, what runs now is words with a light that goes through them once in two seconds; with reduced motion they stand still in fg-muted
+    const light = 'background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;';
+    const words = (label, status, o = {}) => ({ label, groups: [], status, words: 'min-width: 0;' + (o.busy ? ' ' + light : ''), retry: !!o.retry, style: pickerBox, scroll: '', thumb: '' });
+    const all = 'Commands and skills';
+    const pickers = {
+      command: () => list(all, grouped(everything, everything[0].name), { thumb: thumb(8, 142) }),
+      commandMore: () => list(all, grouped(everything, sign + 'deep-research'), { end: 236, thumb: thumb(130, 142) }),
+      commandFilter: () => list(all, ranked(everything, [sign + 'deploy', sign + 'design-board', sign + 'design-review', sign + 'deep-research', '/model', sign + 'caveman:caveman'])),
+      commandLoading: () => words(all, 'Loading commands and skills', { busy: true }),
+      commandNone: () => words(all, 'No command or skill matches /dpl.'),
+      commandFailed: () => words(all, 'Commands and skills did not load. ' + agentName + ' did not answer in time.', { retry: true }),
+      skill: () => codex ? list('Skills', grouped(skills, skills[0].name)) : null,
+      skillFilter: () => codex ? list('Skills', ranked(skills, ['$deploy', '$design-board', '$design-review', '$deep-research', '$caveman:caveman'])) : null
+    };
+
     const plain = (text) => ({ text, style: '' });
     const chip = (text) => ({ text, style: 'padding: 2px 6px; border-radius: var(--radius-inner); background: var(--fill-regular);' });
     const withImages = state === 'image' || state === 'imageWaiting';
@@ -141,7 +212,8 @@ class Component extends DCLogic {
       queue: [plain('Also add it to the changelog when you are done.')],
       notSent: [plain('Also add it to the changelog when you are done.')],
       ...(withImages && { [state]: [plain('The hint is cut off in '), chip('keymap-settings.tsx'), plain(', see the pictures')] }),
-      mention: [plain('Compare the menu with @keymap')], command: [plain('/')], skill: [plain((codex ? '$' : '/') + 'pl')]
+      mention: [plain('Compare the menu with @keymap')], command: [plain('/')], commandMore: [plain('/')], commandFilter: [plain('/de')], commandLoading: [plain('/')], commandNone: [plain('/dpl')], commandFailed: [plain('/')],
+      skill: [plain('$')], skillFilter: [plain('Compare it with the board, use $de')]
     }[state] ?? null;
     const asks = { model: 'Model', effort: 'Effort', permissions: 'Permissions' };
     const setting = (name, label) => ({ setting: name, label, open: String(asks[state] === name), style: 'height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: ' + (asks[state] === name ? 'var(--fill-regular); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap;' });
@@ -152,7 +224,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', agentName,
       placeholder: this.props.placeholder ?? 'Message ' + agentName,
-      menu: menus[state] ? menus[state]() : null, plusOpen: String(state === 'plus'),
+      menu: menus[state] ? menus[state]() : null, picker: pickers[state] ? pickers[state]() : null, plusOpen: String(state === 'plus'),
       empty: !written, parts: written, settings, note, hasField: part !== 'row', hasRow: part !== 'field' && (settings.length > 0 || !!note),
       images: withImages ? [['Picture 1', true], ['Picture 2', false]].map(([label, busy]) => ({ label, busy, style: 'display: block; border-radius: var(--radius-row); background: var(--surface-ground);' + (busy ? ' opacity: .4;' : '') })) : null,
       canStop: working, canSend: !working || !!written, sendOff: String(!written && !ticked || off), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send',
@@ -168,7 +240,11 @@ class Component extends DCLogic {
         send: (ticked ? 'height: 32px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; font-variant-numeric: tabular-nums;' : round) + ((written || ticked) && !off ? ' background: var(--fill-primary); color: var(--fg-on-primary);' : ' background: var(--fill-regular); color: var(--fg-muted);'),
         stop: round + ' background: var(--fill-regular); color: var(--fg);',
         spin: 'color: var(--fg); font-family: var(--font-mono); font-size: 15px; line-height: 16px;',
-        note: 'flex: 1; min-width: 0; padding: 0 6px; text-align: ' + (settings.length ? 'right' : 'left') + '; font-size: 12px; line-height: 16px; color: ' + (state === 'notSent' ? 'var(--danger)' : 'var(--fg-subtle)') + ';'
+        note: 'flex: 1; min-width: 0; padding: 0 6px; text-align: ' + (settings.length ? 'right' : 'left') + '; font-size: 12px; line-height: 16px; color: ' + (state === 'notSent' ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
+        pickHead: 'padding: 6px 8px 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-subtle);',
+        pickName: 'flex: none; min-width: 196px; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: 12px;',
+        pickStatus: 'min-height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 13px; line-height: 18px; color: var(--fg-muted);',
+        retry: 'height: 24px; flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; line-height: 16px;'
       }
     };
   }

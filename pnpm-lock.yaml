@@ -168,6 +168,9 @@ importers:
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/conversations':
         specifier: workspace:*
         version: link:../../contexts/conversations
@@ -1025,6 +1028,9 @@ importers:
 
   contexts/conversations:
     dependencies:
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/daemon-protocol':
         specifier: workspace:*
         version: link:../../packages/daemon-protocol

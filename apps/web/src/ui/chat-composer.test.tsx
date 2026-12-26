@@ -1,11 +1,10 @@
-import { useChat } from "@sigo/conversations/headless";
 import { ChatRefusalCode } from "@sigo/daemon-protocol";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { ChatComposer } from "./chat-composer.tsx";
 import { createChatDrafts, type ChatDraftSlot } from "./chat-drafts.ts";
-import { fakeChat, type FakeChatScript, type FakeStatus } from "./testing/fake-chat.ts";
+import type { FakeChatScript, FakeStatus } from "./testing/fake-chat.ts";
+import { box, paste, png, press, showChatComposer, write } from "./testing/show-chat-composer.tsx";
 
 const SETTING = { id: "model", name: "Model", value: "Opus 5.6" };
 const idle: FakeStatus = { phase: { case: "idle", value: {} }, settings: [SETTING] };
@@ -23,65 +22,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function show(script: FakeChatScript) {
-  const fake = fakeChat(script);
-  function Shown() {
-    const { state } = useChat(fake.chat, 100);
-    return (
-      <ChatComposer
-        chat={fake.chat}
-        agentName="Claude Code"
-        status={state?.status}
-        target={{ kind: "message" }}
-        top={undefined}
-        draftSlot={draftSlot}
-        searchFiles={async (query) => [{ mention: `src/${query}.ts`, name: "a.ts", dir: "src" }]}
-        onBlank={() => undefined}
-      />
-    );
-  }
-  render(<Shown />);
-  const sent = (method: string) =>
-    fake.calls.filter((call) => call.method === method).map(({ input }) => input);
-  return { ...fake, sent };
-}
-
-const box = () => screen.getByRole("textbox", { name: "Message Claude Code" });
-const write = (value: string) =>
-  fireEvent.change(box(), { target: { value, selectionStart: value.length } });
-const press = (key: string) => fireEvent.keyDown(box(), { key });
-// jsdom's File cannot read its bytes.
-const png = () =>
-  Object.assign(new File(["x"], "shot.png", { type: "image/png" }), {
-    arrayBuffer: async () => new ArrayBuffer(1),
-  });
-const paste = (files: readonly File[]) =>
-  fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
-
-test("the agent's commands open on `/`: one without words runs, one that takes words is completed", async () => {
-  const { sent } = show({
-    status: idle,
-    replies: {
-      ReadCommands: () => ({
-        commands: [
-          { name: "/model", description: "Choose a model" },
-          { name: "/compact", description: "Compact", hint: "[instructions]" },
-        ],
-      }),
-    },
-  });
-  write("/");
-  const list = await screen.findByRole("listbox", { name: "Commands" });
-  expect(within(list).getAllByRole("option")).toHaveLength(2);
-  write("/comp");
-  press("Enter");
-  expect(box()).toHaveValue("/compact ");
-  expect(sent("Send")).toEqual([]);
-  write("/mo");
-  press("Enter");
-  await waitFor(() => expect(sent("Send")).toMatchObject([{ text: "/model" }]));
-  expect(box()).toHaveValue("");
-});
+const show = (script: FakeChatScript) => showChatComposer(script, draftSlot);
 
 test("`@` finds files, and Esc closes the list without stopping the agent", async () => {
   const { sent } = show({ status: working });

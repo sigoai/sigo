@@ -1,11 +1,11 @@
 ---
-id: 0205
+id: 0206
 title: "Approve waits until the whole text of a request was shown"
 group: Answers (decided 2026-12-25)
 date: 2026-12-25
 ---
 
-# 0205 Approve waits until the whole text of a request was shown
+# 0206 Approve waits until the whole text of a request was shown
 
 > 2026-12-25, for SIGO-1266. It makes A8 of the [answering rules](../rules/answering.md) exact.
 

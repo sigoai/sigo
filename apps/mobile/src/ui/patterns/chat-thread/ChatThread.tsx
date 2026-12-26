@@ -109,7 +109,9 @@ export function ChatThread({
     value: takesWords ? compose.value : "",
     setValue: compose.setValue,
     searchFiles,
-    readCommands: chat && !pictures?.items.length ? () => chat.readCommands() : undefined,
+    chat,
+    commandsOf: `${agentName}\n${folder ?? ""}`,
+    onRun: compose.run,
   });
 
   const [focused, setFocused] = useState(false);
