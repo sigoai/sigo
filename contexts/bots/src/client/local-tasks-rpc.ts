@@ -48,6 +48,7 @@ import type {
   TaskAttemptState,
 } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
+import { decodeLentWork } from "./lending-codec.ts";
 
 const TASK_STATES: ReadonlyMap<ProtoTaskState, LocalTaskState> = new Map([
   [ProtoTaskState.NEEDS_YOU, "needs_you"],
@@ -238,7 +239,7 @@ function decodeRequest(proto: ProtoAttemptRequest): AgentRequest {
   };
 }
 
-function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
+export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
   const proto = known(reply);
   return {
     id: proto.id,
@@ -258,6 +259,7 @@ function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     })),
     openDecisions: proto.openDecisions.map(decodeDecision),
     agentRequests: proto.agentRequests.map(decodeRequest),
+    ...(proto.lent && { lent: decodeLentWork(proto.lent) }),
   };
 }
 

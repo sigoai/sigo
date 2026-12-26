@@ -21,6 +21,13 @@ export {
   requestDeliveryChanges,
 } from "./client/local-tasks-rpc.ts";
 export {
+  checkLendable,
+  dismissLendProposal,
+  lendTerminal,
+  listLendProposals,
+  takeBackTerminal,
+} from "./client/lending-rpc.ts";
+export {
   getProofDiff,
   listDeliveryProofs,
   openLivePreview,

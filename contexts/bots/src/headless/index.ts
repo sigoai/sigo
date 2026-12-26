@@ -57,4 +57,15 @@ export {
   type LocalTaskDecision,
   type LocalTaskDecisions,
 } from "./use-local-task-decisions.ts";
+export {
+  lendProposalsQueryOptions,
+  useLendCards,
+  useLendDialog,
+  useTakeBack,
+  type LendCard,
+  type LendCards,
+  type LendDialogState,
+  type LendingTarget,
+  type SaveTaskResult,
+} from "./use-lending.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";

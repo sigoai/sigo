@@ -69,6 +69,29 @@ export {
   type TaskAttemptState,
   type TaskDeliveryRevision,
 } from "./contract/local-tasks.ts";
+export type {
+  LendCandidate,
+  LendingBot,
+  LendProposal,
+  LendTerminalRequest,
+  LentTerminal,
+  LentWork,
+  RequirementsGiving,
+  TakeBackTerminalRequest,
+  TerminalLendable,
+} from "./contract/lending.ts";
+export {
+  lendTaskView,
+  lentTerminalKey,
+  proposalView,
+  withChecklist,
+  type CandidateView,
+  type LendCardContext,
+  type LendProblem,
+  type LendTaskView,
+  type ProposalView,
+  type TerminalOnScreen,
+} from "./contract/lending-view.ts";
 export {
   BOT_CONVERSATION_STARTERS,
   BOT_PRESET_IDS,

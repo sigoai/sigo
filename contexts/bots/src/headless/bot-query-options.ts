@@ -36,6 +36,10 @@ export const botQueryKeys: {
     key: string,
     botId: string,
   ): readonly ["environment", string, "bots", "local-tasks", string];
+  /** Of every Bot of the computer. */
+  allLocalTasks(key: string): readonly ["environment", string, "bots", "local-tasks"];
+  /** Under the Tasks of the Bot, so that whatever changes those reads these again too. */
+  lendProposals(key: string, botId: string): readonly string[];
   deliveryChange(
     key: string,
     attemptId: string,
@@ -48,6 +52,10 @@ export const botQueryKeys: {
     queryKeys.environment(environmentKey, "bots", "detail", botId),
   localTasks: (environmentKey: string, botId: string) =>
     queryKeys.environment(environmentKey, "bots", "local-tasks", botId),
+  allLocalTasks: (environmentKey: string) =>
+    queryKeys.environment(environmentKey, "bots", "local-tasks"),
+  lendProposals: (environmentKey: string, botId: string) =>
+    queryKeys.environment(environmentKey, "bots", "local-tasks", botId, "lend-proposals"),
   deliveryChange: (environmentKey: string, attemptId: string, path: string) =>
     queryKeys.environment(environmentKey, "bots", "delivery-change", attemptId, path),
 };
