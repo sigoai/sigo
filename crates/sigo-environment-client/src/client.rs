@@ -1322,6 +1322,7 @@ mod tests {
                         }),
                     }
                     .encode_to_vec()),
+                    environment_service::methods::PING => Ok(Vec::new()),
                     environment_service::methods::PREPARE_RESTART => Ok(PrepareRestartResponse {
                         new_pid: self.pid + 1,
                         transferred_streams: 2,
