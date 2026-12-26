@@ -12,7 +12,11 @@ serde = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 sigo-types.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 sigo-platform = { workspace = true, features = ["host", "process"] }
