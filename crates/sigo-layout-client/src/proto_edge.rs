@@ -25,10 +25,11 @@ use sigo_protocol::layout::v1::{
     WatchLayoutResponse, edit_layout_request, edit_layout_response, layout_service,
     terminal_launch, terminal_placement,
 };
+use sigo_types::BoxFuture;
 
 use sigo_types::error::codes;
 
-use crate::port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
+use crate::port::{LayoutTransportPort, LayoutWatchStreamPort};
 use crate::types::{
     LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutWatchFrame,
     ReleaseFailureInfo, RestoredLocation, parse_repositories_json,

@@ -15,9 +15,9 @@ use sigo_protocol::terminals::v1::{
 };
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, TerminalOwnerCall, Trailer};
 use sigo_types::error::codes;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::sync::MutexExt;
 
-use crate::agent_context::CallerPeer;
 use crate::approvals::{
     ApprovalExecutionOutcome, OperationAdmissionError, OperationApprovalFacts, OperationApprovals,
 };
@@ -806,7 +806,7 @@ impl AgentRpcService {
         }
     }
 
-    fn peer_of(&self, caller: &impl TerminalOwnerCall) -> Result<CallerPeer, Trailer> {
+    fn peer_of(&self, caller: &impl TerminalOwnerCall) -> Result<PeerCredentials, Trailer> {
         self.identity
             .identify(caller.terminal_peer())
             .ok_or_else(|| OperationAdmissionError::CallerIdentityUnavailable.into_trailer())

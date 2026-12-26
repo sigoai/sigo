@@ -15,9 +15,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use prost::Message as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use sigo_channel::carrier::{
-    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
-};
+use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
 use sigo_channel::crypto::{AwsLcCryptoProvider, CryptoProvider};
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{
@@ -33,6 +31,7 @@ use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner, random_token_b64u};
+use sigo_types::BoxFuture;
 use sigo_types::id::DeviceId;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};

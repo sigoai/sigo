@@ -4,7 +4,6 @@
 //! has at most one card, for its newest Explainer. The card goes when the person opens it, puts it
 //! off, or types in that terminal.
 
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -13,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::ReadyExplainer;
 use sigo_service_client::ServiceClient;
 use sigo_terminal_client::TerminalAddress;
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
@@ -59,8 +59,7 @@ struct PaneFeed {
 
 type FindPane = Box<dyn Fn(&TerminalAddress) -> Option<PaneFeed> + Send + Sync>;
 type OpenExplainer = Box<dyn Fn(&str, &str) + Send + Sync>;
-type LoadThumbnail =
-    Box<dyn Fn(Uuid, u32) -> Pin<Box<dyn Future<Output = Option<String>> + Send>> + Send + Sync>;
+type LoadThumbnail = Box<dyn Fn(Uuid, u32) -> BoxFuture<'static, Option<String>> + Send + Sync>;
 
 struct Card {
     /// Tells this card from a later one of the same terminal.

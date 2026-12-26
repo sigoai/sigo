@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BoxFuture, ChannelClose, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo,
-    DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    ChannelClose, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
+    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
     EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
     LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, TransportTarget,
 };
@@ -21,6 +21,7 @@ use sigo_terminal_client::{
     GridSize, TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession,
     TerminalStreamPriority,
 };
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use tokio::time::Instant;

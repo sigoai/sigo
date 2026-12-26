@@ -4,8 +4,6 @@ mod forwarder;
 mod handlers;
 
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -19,6 +17,7 @@ use sigo_records::records::{
     encode_downstream_into,
 };
 use sigo_rpc::RpcContext;
+use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc};
 
@@ -179,7 +178,7 @@ struct MountCallbacksImpl {
 }
 
 impl MountLandingCallbacks for MountCallbacksImpl {
-    fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+    fn holds(&self, epoch: u32) -> BoxFuture<'_, bool> {
         let control = self.control.get().cloned();
         let viewer = self.viewer;
         Box::pin(async move {
@@ -190,7 +189,7 @@ impl MountLandingCallbacks for MountCallbacksImpl {
         })
     }
 
-    fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+    fn write(&self, epoch: u32, bytes: &[u8]) -> BoxFuture<'_, bool> {
         let control = self.control.get().cloned();
         let viewer = self.viewer;
         let bytes = bytes.to_vec();

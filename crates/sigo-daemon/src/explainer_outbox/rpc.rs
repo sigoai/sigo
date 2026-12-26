@@ -322,10 +322,7 @@ async fn require_human_origin(
             if !peer.is_local_owner || peer.origin != PeerOrigin::UnixSocket {
                 return Err(denied());
             }
-            let context = state
-                .operation_approvals
-                .classify(crate::inbox_wiring::inbox_peer(peer))
-                .await;
+            let context = state.operation_approvals.classify(peer.clone()).await;
             if context == sigo_inbox::AgentContext::Ordinary {
                 Ok(())
             } else {

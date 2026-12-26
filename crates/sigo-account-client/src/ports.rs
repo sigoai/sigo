@@ -1,7 +1,5 @@
 //! Consumer-owned port traits and standard adapters for `sigo-account-client` (ADR-0087 §9).
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -16,13 +14,11 @@ use sigo_service_client::pat::{
     CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken, PersonalAccessTokenSummary,
 };
 use sigo_service_client::{ServiceClient, ServiceError};
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 
 use crate::error::AccountError;
 use crate::lifecycle::{AccountProfile, CredentialSource};
-
-/// Boxed `Send` future alias used by object-safe async ports.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// macOS / OS Keychain service identifier for the Sigo Desktop app.
 pub const DESKTOP_KEYCHAIN_SERVICE: &str = "sh.sigo.desktop";

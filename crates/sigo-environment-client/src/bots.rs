@@ -10,11 +10,12 @@ use sigo_protocol::bots::v1::{
     BotInboxChange, DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse, StreamBotsRequest,
     StreamBotsResponse, UpdateBotTaskRequest,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 
 use crate::EnvironmentClient;
 use crate::error::{CallError, EnvironmentClientError};
-use crate::transport::{BoxFuture, RpcResponseStreamPort};
+use crate::transport::RpcResponseStreamPort;
 
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub(crate) const BOTS_GET_INBOX_PATH: &str = "/sigo.bots.v1.BotsService/GetBotInbox";

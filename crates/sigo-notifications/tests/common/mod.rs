@@ -19,15 +19,15 @@ use sigo_host_core::SupervisionRegistry;
 use sigo_inbox::{
     CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget,
     HandoffTitlePort, InboxEntry, InboxEntryIdentity, InboxMarksStore, PersistedMarkAction,
-    PortFuture as InboxPortFuture, ProjectedInbox, ProjectionOrigin, TerminalInbox,
-    TerminalReference, project_inbox,
+    ProjectedInbox, ProjectionOrigin, TerminalInbox, TerminalReference, project_inbox,
 };
 use sigo_notifications::{
     AccessEvent, BotLiveActivitySummary, BotPushAlert, BotPushSnapshotPort, DeviceAccessPort,
     DeviceObserveCallback, InboxPort, InboxPublishListener, LinkedEnvironment,
-    LinkedEnvironmentPort, PortFuture, TerminalPort,
+    LinkedEnvironmentPort, TerminalPort,
 };
 use sigo_service_client::signing::EnvironmentSigner;
+use sigo_types::BoxFuture;
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
 use sigo_types::secret::SecretBytes;
 use sigo_types::sync::MutexExt;
@@ -126,7 +126,7 @@ pub(crate) fn reference(address: &str) -> TerminalReference {
 struct SharedTitle(Arc<Mutex<Option<String>>>);
 
 impl HandoffTitlePort for SharedTitle {
-    fn title<'a>(&'a self, _target: &'a HandoffTarget) -> InboxPortFuture<'a, Option<String>> {
+    fn title<'a>(&'a self, _target: &'a HandoffTarget) -> BoxFuture<'a, Option<String>> {
         let title = self.0.lock().unwrap().clone();
         Box::pin(async move { title })
     }
@@ -257,7 +257,7 @@ impl InboxPort for FakeInbox {
         self.inner.version_tx.subscribe()
     }
 
-    fn ensure_projected(&self) -> PortFuture<'_, ()> {
+    fn ensure_projected(&self) -> BoxFuture<'_, ()> {
         Box::pin(std::future::ready(()))
     }
 
@@ -281,7 +281,7 @@ impl InboxPort for FakeInbox {
         self.inner.marks.mark(action, identity)
     }
 
-    fn read_inbox_fresh(&self) -> PortFuture<'_, Option<ProjectedInbox>> {
+    fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>> {
         let current = self
             .inner
             .current
@@ -348,7 +348,7 @@ impl TerminalPort for FakeTerminal {
         &'a self,
         _reference: &'a TerminalReference,
         max_lines: usize,
-    ) -> PortFuture<'a, Vec<String>> {
+    ) -> BoxFuture<'a, Vec<String>> {
         let mut lines = self.tail.lock_unpoisoned().clone();
         if lines.len() > max_lines {
             lines.drain(0..lines.len() - max_lines);
@@ -359,7 +359,7 @@ impl TerminalPort for FakeTerminal {
     fn is_observed_by_device<'a>(
         &'a self,
         _reference: &'a TerminalReference,
-    ) -> PortFuture<'a, bool> {
+    ) -> BoxFuture<'a, bool> {
         let observed = self.observed.load(Ordering::SeqCst);
         Box::pin(async move { observed })
     }

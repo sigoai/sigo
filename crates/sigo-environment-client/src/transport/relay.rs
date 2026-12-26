@@ -31,6 +31,7 @@ use sigo_rpc::{
     new_trace_id,
 };
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
@@ -49,7 +50,7 @@ use crate::proto_edge::{
 };
 use crate::transport::records::MuxRecordsStream;
 use crate::transport::{
-    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
+    CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
@@ -97,7 +98,7 @@ impl BootstrapGrantProvider for PortGrantProvider {
         &'a self,
         environment_id: &'a str,
         device_key: &'a DeviceKeyJwk,
-    ) -> sigo_relay_initiator::BoxFuture<'a, Result<SecretString, RelayInitiatorError>> {
+    ) -> BoxFuture<'a, Result<SecretString, RelayInitiatorError>> {
         Box::pin(async move {
             self.credentials
                 .bootstrap_grant(environment_id, device_key)
@@ -1054,8 +1055,7 @@ mod tests {
             _account_jwt: &'a str,
             _origin_header: &'a str,
             _timeout: Duration,
-        ) -> sigo_relay_initiator::BoxFuture<'a, Result<CarrierParts, RelayInitiatorError>>
-        {
+        ) -> BoxFuture<'a, Result<CarrierParts, RelayInitiatorError>> {
             let next = self.steps.lock().unwrap().pop_front();
             Box::pin(async move {
                 match next {

@@ -4,8 +4,6 @@
 //! bundled runtime at launch, runs `Turn on` and `Turn off`, and publishes one [`HostService`]. The
 //! workbench, the menu bar and TSX follow it; none of them compares versions.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     Convergence, HostDaemonObservation, ServingDaemon, decide_convergence,
 };
+use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 use sigo_types::version::SemVer;
 use tokio::sync::{Mutex, Notify, watch};
@@ -120,28 +119,26 @@ pub(crate) enum UpdateFailure {
     Failed { details: String },
 }
 
-pub(crate) type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
 /// The system around the store: the local socket, the service manager and the updater process.
 pub(crate) trait HostServicePort: Send + Sync {
     /// The version of the bundled runtime, or `None` in a build that never changes the service.
     fn converges_on(&self) -> Option<SemVer>;
-    fn observe(&self) -> PortFuture<'_, HostObservation>;
+    fn observe(&self) -> BoxFuture<'_, HostObservation>;
     /// What the service manager lets the service do, or `None` when it does not answer.
-    fn permission(&self) -> PortFuture<'_, Option<ServicePermission>>;
+    fn permission(&self) -> BoxFuture<'_, Option<ServicePermission>>;
     /// Installs the bundled runtime and moves the service to it. It never turns the service on.
     /// Returns when the workbench is connected again, or did not connect in time.
-    fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
+    fn update(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
     /// Returns when the daemon reports that no Bot turn runs.
-    fn idle(&self) -> PortFuture<'_, ()>;
+    fn idle(&self) -> BoxFuture<'_, ()>;
     /// Lets the service run and starts it, with the runtime that is installed, if there is one.
-    fn turn_on(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
+    fn turn_on(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
     /// Returns like [`Self::update`].
-    fn restart(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
-    fn turn_off(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
-    fn remove(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
+    fn restart(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
+    fn turn_off(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
+    fn remove(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
     /// Writes the `sigo` command that runs the installed runtime.
-    fn install_command(&self) -> PortFuture<'_, Result<(), UpdateFailure>>;
+    fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>>;
     fn start_failure(&self) -> StartFailure;
 }
 

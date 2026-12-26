@@ -3,10 +3,8 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::future::Future;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -24,6 +22,7 @@ use sigo_store::{
     StoreError, is_process_alive, read_instance_holder, snapshot_sqlite_database,
     verify_existing_wal_database,
 };
+use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use sigo_types::version::InvalidSemVer;
@@ -172,11 +171,8 @@ pub type RemoteUpdateError = Box<dyn std::error::Error + Send + Sync>;
 
 /// Async callback invoked on a target daemon to fetch, verify, stage, rehearse, and trigger
 /// detached cutover of a signed release update.
-pub type RemoteUpdateCallback = Arc<
-    dyn Fn(Option<u16>) -> Pin<Box<dyn Future<Output = Result<(), RemoteUpdateError>> + Send>>
-        + Send
-        + Sync,
->;
+pub type RemoteUpdateCallback =
+    Arc<dyn Fn(Option<u16>) -> BoxFuture<'static, Result<(), RemoteUpdateError>> + Send + Sync>;
 
 struct RegisteredRemoteUpdater {
     callback: RemoteUpdateCallback,
@@ -796,9 +792,9 @@ pub trait ActivationRollbackPorts {
     fn swap_current_link(&self, target_rel: &str);
     fn remove_current_link(&self);
     fn candidate_exists(&self, executable: &Path) -> bool;
-    fn old_still_serving(&self, old_pid: u32) -> Pin<Box<dyn Future<Output = bool> + Send>>;
-    fn terminate_candidate(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>>;
-    fn wait_process_exit(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>>;
+    fn old_still_serving(&self, old_pid: u32) -> BoxFuture<'static, bool>;
+    fn terminate_candidate(&self, pid: u32) -> BoxFuture<'static, ()>;
+    fn wait_process_exit(&self, pid: u32) -> BoxFuture<'static, ()>;
     fn spawn_previous(
         &self,
         executable: &Path,
@@ -810,7 +806,7 @@ pub trait ActivationRollbackPorts {
         old_pid: u32,
         expected_pid: u32,
         expected_version: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send>>;
+    ) -> BoxFuture<'static, bool>;
 }
 
 struct RealRollbackPorts<'a> {
@@ -847,7 +843,7 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
         executable.is_file()
     }
 
-    fn old_still_serving(&self, old_pid: u32) -> Pin<Box<dyn Future<Output = bool> + Send>> {
+    fn old_still_serving(&self, old_pid: u32) -> BoxFuture<'static, bool> {
         let state_dir = self.state_dir.to_path_buf();
         Box::pin(async move {
             is_process_alive(old_pid)
@@ -857,11 +853,11 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
         })
     }
 
-    fn terminate_candidate(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    fn terminate_candidate(&self, pid: u32) -> BoxFuture<'static, ()> {
         Box::pin(terminate_process_if_alive(pid))
     }
 
-    fn wait_process_exit(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    fn wait_process_exit(&self, pid: u32) -> BoxFuture<'static, ()> {
         Box::pin(async move {
             wait_for_process_exit(pid, Duration::from_secs(3)).await;
         })
@@ -887,7 +883,7 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
         old_pid: u32,
         expected_pid: u32,
         expected_version: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send>> {
+    ) -> BoxFuture<'static, bool> {
         let state_dir = self.state_dir.to_path_buf();
         let timeout = self.options.health_timeout;
         Box::pin(async move {

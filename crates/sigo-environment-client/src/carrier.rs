@@ -684,14 +684,13 @@ mod tests {
     use sigo_types::time::FakeClock;
 
     use super::*;
-    use crate::transport::{
-        BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    };
+    use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
     use crate::types::{
         CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
         EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
         TerminalStreamPriority, TransportTarget,
     };
+    use sigo_types::BoxFuture;
 
     #[test]
     fn carrier_policy_table_matches_descriptor_registry_bidirectionally() {

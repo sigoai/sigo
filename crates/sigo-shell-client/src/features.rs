@@ -11,11 +11,12 @@ use sigo_environment_client::{
     BackoffConfig, BotInboxInfo, BotsStreamPort, CallError, EnvironmentClient,
     EnvironmentClientError, InboxStreamEvent, InboxStreamPort, jitter_seed,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
 use tokio::sync::Notify;
 
 use crate::error::ShellClientError;
-use crate::ports::{BoxFuture, ShellInboxStreamPort};
+use crate::ports::ShellInboxStreamPort;
 use crate::projection::WorkbenchProjection;
 
 /// Why a feature of an online Computer is unavailable, by who can end it.

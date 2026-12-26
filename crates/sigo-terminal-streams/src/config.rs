@@ -2,7 +2,6 @@
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +10,7 @@ use sigo_protocol::terminals::v1::{
 };
 pub use sigo_rpc::TerminalOwnerCall;
 use sigo_rpc::Trailer;
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
 
 use crate::TerminalStreams;
@@ -65,14 +65,14 @@ pub trait TerminalApprovalPort: Send + Sync {
         peer: Arc<dyn Any + Send + Sync>,
         streams: TerminalStreams,
         request: SendInputRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<SendInputResponse, Trailer>> + Send>>;
+    ) -> BoxFuture<'static, Result<SendInputResponse, Trailer>>;
 
     fn admit_exec_program(
         &self,
         peer: Arc<dyn Any + Send + Sync>,
         streams: TerminalStreams,
         request: ExecProgramRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<ExecProgramResponse, Trailer>> + Send>>;
+    ) -> BoxFuture<'static, Result<ExecProgramResponse, Trailer>>;
 }
 
 /// Default keepalive/probe timing used by the core connection pool.

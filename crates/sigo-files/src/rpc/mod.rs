@@ -16,6 +16,7 @@ use sigo_protocol::files::v1::{
     SetVisibilityResponse, WatchChangesRequest, WatchChangesResponse, WatchRequest, WatchResponse,
 };
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
@@ -110,9 +111,7 @@ pub(crate) async fn run_cancellable<C, T, F>(
 ) -> Result<T, Trailer>
 where
     C: WorkbenchCall,
-    F: FnOnce(
-        watch::Receiver<bool>,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, FilesError>> + Send>>,
+    F: FnOnce(watch::Receiver<bool>) -> BoxFuture<'static, Result<T, FilesError>>,
 {
     let ctx = caller.rpc_context();
     if ctx.is_cancelled() {

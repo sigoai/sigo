@@ -11,16 +11,18 @@ use std::time::Duration;
 use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_inbox::{
     AgentContext, ApprovalAuthority, ApprovalExecutionOutcome, ApprovalOriginPort,
-    ApprovalScopePort, CallerClassifierPort, CallerOrigin, CallerPane, CallerPeer, Config,
-    CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget,
-    HandoffTitlePort, INBOX_DB_FILE, INBOX_MARKS_MODULE, InboxEntryIdentity, InboxGroup,
-    InboxMarksStore, OperationAdmissionError, OperationApprovalDecision, OperationApprovalFacts,
-    OperationApprovalState, OperationApprovals, PersistedMarkAction, PortFuture, TerminalReference,
+    ApprovalScopePort, CallerClassifierPort, CallerPane, Config, CoreTerminals,
+    DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget, HandoffTitlePort,
+    INBOX_DB_FILE, INBOX_MARKS_MODULE, InboxEntryIdentity, InboxGroup, InboxMarksStore,
+    OperationAdmissionError, OperationApprovalDecision, OperationApprovalFacts,
+    OperationApprovalState, OperationApprovals, PersistedMarkAction, TerminalReference,
     classify_lineage, inbox_group_of, project_inbox, read_local_agents_cache, schema_plan,
     walk_ancestry, write_local_agents_cache,
 };
 use sigo_platform::peer_auth::{FakePeerAuth, PeerAuth};
 use sigo_platform::process::ProcessIdentity;
+use sigo_types::BoxFuture;
+use sigo_types::peer::{PeerCredentials, PeerOrigin};
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -157,7 +159,7 @@ fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
 struct FakeClassifier(AgentContext);
 
 impl CallerClassifierPort for FakeClassifier {
-    fn classify(&self, _peer: CallerPeer) -> PortFuture<'_, AgentContext> {
+    fn classify(&self, _peer: PeerCredentials) -> BoxFuture<'_, AgentContext> {
         let context = self.0.clone();
         Box::pin(async move { context })
     }
@@ -182,19 +184,19 @@ impl ApprovalScopePort for FakeScope {
 struct StaticTitle;
 
 impl HandoffTitlePort for StaticTitle {
-    fn title<'a>(&'a self, target: &'a HandoffTarget) -> PortFuture<'a, Option<String>> {
+    fn title<'a>(&'a self, target: &'a HandoffTarget) -> BoxFuture<'a, Option<String>> {
         let title = format!("Agent {}", target.address);
         Box::pin(async move { Some(title) })
     }
 }
 
-fn sample_peer() -> CallerPeer {
-    CallerPeer {
+fn sample_peer() -> PeerCredentials {
+    PeerCredentials {
         uid: 501,
         pid: 4242,
         start_time_us: 1_700_000_000_000_000,
         is_local_owner: true,
-        origin: CallerOrigin::UnixSocket,
+        origin: PeerOrigin::UnixSocket,
     }
 }
 
@@ -387,12 +389,12 @@ fn agent_context_lineage_classifies_ordinary_agent_and_bot_fail_closed() {
     assert!(fake.is_same_process(root.pid, root.start_time_us));
     assert_eq!(
         walk_ancestry(
-            &CallerPeer {
+            &PeerCredentials {
                 uid: table[&300].uid,
                 pid: 300,
                 start_time_us: table[&300].start_time_us,
                 is_local_owner: true,
-                origin: CallerOrigin::UnixSocket,
+                origin: PeerOrigin::UnixSocket,
             },
             &read,
         )

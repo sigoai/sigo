@@ -8,36 +8,23 @@ use std::sync::Arc;
 use sigo_conversations::AgentScreen;
 use sigo_inbox::{
     AgentContext, AgentProjectionManager, AgentScreenPort, ApprovalAuthority, ApprovalOriginPort,
-    ApprovalScopePort, CallerClassifierPort, CallerIdentityPort, CallerOrigin, CallerPeer, Config,
-    CoreFeedEvent, CoreFeedOrigin, CoreSessionRef, DesktopHandoffTracker, HandlerHolder,
-    InboxAccessPort, InboxMarksStore, InboxNotificationsPort, InboxPermissionOption,
-    InboxPermissionPrompt, InboxScreen, InboxService, OperationApprovals, PortFuture,
-    TerminalCorePort,
+    ApprovalScopePort, CallerClassifierPort, CallerIdentityPort, Config, CoreFeedEvent,
+    CoreFeedOrigin, CoreSessionRef, DesktopHandoffTracker, HandlerHolder, InboxAccessPort,
+    InboxMarksStore, InboxNotificationsPort, InboxPermissionOption, InboxPermissionPrompt,
+    InboxScreen, InboxService, OperationApprovals, TerminalCorePort,
 };
+use sigo_types::BoxFuture;
 use sigo_types::id::DeviceId;
 use sigo_types::time::SystemClock;
 use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
-use crate::peer::{PeerCredentials, PeerOrigin};
+use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
 use sigo_host_core::SupervisionRegistry;
 use sigo_notifications::NotificationsManager;
-
-/// Converts Host daemon peer credentials into the Inbox caller DTO.
-pub(crate) fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
-    CallerPeer {
-        uid: peer.uid,
-        pid: peer.pid,
-        start_time_us: peer.start_time_us,
-        is_local_owner: peer.is_local_owner,
-        origin: match peer.origin {
-            PeerOrigin::UnixSocket => CallerOrigin::UnixSocket,
-        },
-    }
-}
 
 /// Host daemon narrow terminal-core port over `TerminalStreamManager`.
 #[derive(Clone)]
@@ -103,7 +90,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         self.streams.local_environment_id()
     }
 
-    fn list_core_sessions(&self) -> PortFuture<'_, Vec<CoreSessionRef>> {
+    fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
         Box::pin(async move {
             self.streams
                 .list_core_sessions()
@@ -114,7 +101,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         })
     }
 
-    fn live_core_sessions(&self) -> PortFuture<'_, Vec<CoreSessionRef>> {
+    fn live_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
         Box::pin(async move {
             self.streams
                 .live_core_sessions()
@@ -125,7 +112,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         })
     }
 
-    fn find_core_session<'a>(&'a self, core_id: &'a str) -> PortFuture<'a, Option<CoreSessionRef>> {
+    fn find_core_session<'a>(&'a self, core_id: &'a str) -> BoxFuture<'a, Option<CoreSessionRef>> {
         Box::pin(async move {
             self.streams
                 .find_core_session(core_id)
@@ -141,7 +128,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         &self,
         environment_id: String,
         shutdown: watch::Receiver<bool>,
-    ) -> PortFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+    ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
         let streams = self.streams.clone();
         let tasks = self.tasks.clone();
         Box::pin(async move {
@@ -175,7 +162,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         &'a self,
         core_id: &'a str,
         terminal_id: &'a str,
-    ) -> PortFuture<'a, bool> {
+    ) -> BoxFuture<'a, bool> {
         Box::pin(async move { self.streams.is_machine_target(core_id, terminal_id).await })
     }
 }
@@ -193,7 +180,7 @@ struct DaemonCallerClassifier {
 }
 
 impl CallerClassifierPort for DaemonCallerClassifier {
-    fn classify(&self, peer: CallerPeer) -> PortFuture<'_, AgentContext> {
+    fn classify(&self, peer: PeerCredentials) -> BoxFuture<'_, AgentContext> {
         Box::pin(async move {
             let env_id = read_environment_snapshot(&self.state_dir)
                 .ok()
@@ -230,9 +217,8 @@ impl ApprovalScopePort for DaemonApprovalScopePort {
 pub(crate) struct DaemonCallerIdentityPort;
 
 impl CallerIdentityPort for DaemonCallerIdentityPort {
-    fn identify(&self, peer: Arc<dyn Any + Send + Sync>) -> Option<CallerPeer> {
-        let peer = peer.downcast_ref::<PeerCredentials>()?;
-        Some(inbox_peer(peer))
+    fn identify(&self, peer: Arc<dyn Any + Send + Sync>) -> Option<PeerCredentials> {
+        peer.downcast_ref::<PeerCredentials>().cloned()
     }
 }
 
@@ -483,6 +469,5 @@ pub(crate) async fn classify_caller(
     environment_id: &str,
 ) -> AgentContext {
     let core = inbox_core_port(streams, TaskTracker::new());
-    let peer = inbox_peer(peer);
-    sigo_inbox::classify_native_caller(&peer, core.as_ref(), environment_id).await
+    sigo_inbox::classify_native_caller(peer, core.as_ref(), environment_id).await
 }

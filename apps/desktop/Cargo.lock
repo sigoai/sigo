@@ -5493,6 +5493,7 @@ dependencies = [
  "serde_json",
  "sigo-environment-client",
  "sigo-protocol",
+ "sigo-types",
  "tokio",
  "tokio-util",
  "tracing",

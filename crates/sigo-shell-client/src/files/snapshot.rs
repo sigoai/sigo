@@ -4,10 +4,11 @@
 //! `live` folders are captured while they change, and shown again with their age. File contents
 //! never get here: they stay in memory.
 
+use sigo_types::BoxFuture;
 use sigo_types::time::UnixMs;
 
 use super::{
-    Arc, BTreeMap, BTreeSet, BoxFuture, CachedDir, CancellationToken, Deserialize, Duration,
+    Arc, BTreeMap, BTreeSet, CachedDir, CancellationToken, Deserialize, Duration,
     FilesChangesSnapshotInfo, FilesDirEntryInfo, FilesProjection, FilesRootInfo, FilesState,
     FilesTarget, Serialize,
 };

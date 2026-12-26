@@ -1,7 +1,5 @@
 //! The core-attach port a take crosses at its suspension point, and its `herdr-core` adapter.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,6 +7,7 @@ use herdr_client::framing::Grid as CoreGrid;
 use herdr_client::session::{AttachFrame, CoreSession, CoreTerminalWriter};
 use herdr_client::types::{Display as CoreDisplay, TerminalAttachParams};
 use sigo_records::records::TerminalGrid;
+use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 
 use super::core::LeaseIo;
@@ -23,11 +22,9 @@ pub(crate) trait DynLeaseIo: Send {
     fn apply_display(&mut self, display: &CoreDisplay);
     /// Asks core for the PTY's grid. Core answers after it applied everything this daemon sent it
     /// before the call; `None` means the terminal or its core did not answer.
-    fn actual_grid(&self) -> GridFuture;
+    fn actual_grid(&self) -> BoxFuture<'static, Option<TerminalGrid>>;
     fn close(self: Box<Self>);
 }
-
-pub(crate) type GridFuture = Pin<Box<dyn Future<Output = Option<TerminalGrid>> + Send>>;
 
 /// How long a take waits for core to attach, and again for core to report the grid.
 const CORE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -52,11 +49,13 @@ impl LeaseIo for BoxLeaseIo {
     }
 }
 
-pub(crate) type AttachFuture = Pin<Box<dyn Future<Output = Option<BoxLeaseIo>> + Send>>;
-
 /// Opens a core control channel for one take. `None` means the terminal or its core is gone.
 pub(crate) trait AttachTerminal: Send {
-    fn attach(self: Box<Self>, grid: TerminalGrid, display: CoreDisplay) -> AttachFuture;
+    fn attach(
+        self: Box<Self>,
+        grid: TerminalGrid,
+        display: CoreDisplay,
+    ) -> BoxFuture<'static, Option<BoxLeaseIo>>;
 }
 
 /// Attaches a control channel on the `herdr-core` session that serves a shared stream.
@@ -66,7 +65,11 @@ pub(crate) struct HerdrAttach {
 }
 
 impl AttachTerminal for HerdrAttach {
-    fn attach(self: Box<Self>, grid: TerminalGrid, display: CoreDisplay) -> AttachFuture {
+    fn attach(
+        self: Box<Self>,
+        grid: TerminalGrid,
+        display: CoreDisplay,
+    ) -> BoxFuture<'static, Option<BoxLeaseIo>> {
         Box::pin(async move {
             let (_, session, routed_address, _) = self
                 .streams
@@ -156,7 +159,7 @@ impl DynLeaseIo for HerdrLeaseIo {
         }
     }
 
-    fn actual_grid(&self) -> GridFuture {
+    fn actual_grid(&self) -> BoxFuture<'static, Option<TerminalGrid>> {
         let session = self.session.clone();
         let address = self.address.clone();
         Box::pin(async move {

@@ -21,9 +21,7 @@ pub use auth::{
     DaemonAuthorizer, LocalOwnerCtx, PublicCtx, RelayDeviceCtx, RuntimeInternalCtx,
     TrustedRelayCtx, WorkbenchCtx,
 };
-pub use caller::{
-    PeerCredentials, PeerOrigin, RelayDeviceContext, SessionAttachment, SessionCaller,
-};
+pub use caller::{RelayDeviceContext, SessionAttachment, SessionCaller};
 pub use config::Config;
 pub use grant::{
     ADD_DEVICE_TICKET_LIFETIME_MS, APPROVAL_LIFETIME_MS, ValidatedDeviceLabel, is_valid_token,
@@ -41,8 +39,8 @@ pub use model::{
 pub use offline::OfflineAccess;
 pub use ports::ApprovalGatePort as ApprovalGate;
 pub use ports::{
-    ApprovalDeferred, ApprovalExecutionOutcome, ApprovalFacts, ApprovalFuture, ApprovalGatePort,
-    EnvironmentLink, EnvironmentPort,
+    ApprovalDeferred, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort, EnvironmentLink,
+    EnvironmentPort,
 };
 pub use rpc::{DeviceAccess, OwnerAccess};
 pub use sigo_types::id::DeviceId;

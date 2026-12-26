@@ -90,7 +90,7 @@ mod tests {
     use std::time::Duration;
 
     use sigo_environment_client::{
-        BoxFuture, EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority,
+        EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority,
     };
     use sigo_records::records::{
         ControlHolder, ControlOwner, DownstreamRecord, MountMode, RecordDecoder,
@@ -103,6 +103,7 @@ mod tests {
     use crate::session::TerminalSession;
     use crate::types::{TerminalAddress, TerminalPaneConfig};
     use sigo_terminal_machine::GridSize;
+    use sigo_types::BoxFuture;
 
     struct FakeStream {
         upstream_tx: mpsc::UnboundedSender<Vec<u8>>,

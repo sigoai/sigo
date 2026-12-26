@@ -1,23 +1,21 @@
 //! Narrow constructor-injected ports for cross-domain dependencies (ADR-0082 section 3).
 
 use std::any::Any;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use herdr_client::events::CoreEventType;
 use herdr_client::session::CoreSession;
 use herdr_client::types::{MachineView, Terminal as CoreTerminal};
 use serde_json::Value;
+use sigo_types::BoxFuture;
+use sigo_types::peer::PeerCredentials;
 use tokio::sync::{mpsc, watch};
 
-use crate::agent_context::{AgentContext, CallerPeer};
+use crate::agent_context::AgentContext;
 use crate::approvals::ApprovalAuthority;
 use crate::handler::HandlerHolder;
 use crate::handoff::HandoffTarget;
 use crate::inbox::{InboxPermissionPrompt, InboxRequest};
-
-pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// One live `herdr-core` session returned by [`TerminalCorePort`].
 #[derive(Clone)]
@@ -63,23 +61,23 @@ pub enum CoreFeedEvent {
 pub trait TerminalCorePort: Send + Sync + 'static {
     fn local_environment_id(&self) -> String;
 
-    fn list_core_sessions(&self) -> PortFuture<'_, Vec<CoreSessionRef>>;
+    fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>>;
 
-    fn live_core_sessions(&self) -> PortFuture<'_, Vec<CoreSessionRef>>;
+    fn live_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>>;
 
-    fn find_core_session<'a>(&'a self, core_id: &'a str) -> PortFuture<'a, Option<CoreSessionRef>>;
+    fn find_core_session<'a>(&'a self, core_id: &'a str) -> BoxFuture<'a, Option<CoreSessionRef>>;
 
     fn subscribe_core_feed(
         &self,
         environment_id: String,
         shutdown: watch::Receiver<bool>,
-    ) -> PortFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>>;
+    ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>>;
 
     fn is_machine_target<'a>(
         &'a self,
         core_id: &'a str,
         terminal_id: &'a str,
-    ) -> PortFuture<'a, bool>;
+    ) -> BoxFuture<'a, bool>;
 }
 
 /// Narrow access-authority port for Workbench caller identity and per-device approvals.
@@ -102,12 +100,12 @@ pub trait InboxNotificationsPort: Send + Sync + 'static {
 
 /// Converts an opaque Local-owner peer token into Inbox caller credentials.
 pub trait CallerIdentityPort: Send + Sync + 'static {
-    fn identify(&self, peer: Arc<dyn Any + Send + Sync>) -> Option<CallerPeer>;
+    fn identify(&self, peer: Arc<dyn Any + Send + Sync>) -> Option<PeerCredentials>;
 }
 
 /// Narrow classifier port returning the fail-closed Agent context of a local caller.
 pub trait CallerClassifierPort: Send + Sync + 'static {
-    fn classify(&self, peer: CallerPeer) -> PortFuture<'_, AgentContext>;
+    fn classify(&self, peer: PeerCredentials) -> BoxFuture<'_, AgentContext>;
 }
 
 /// Narrow origin display-name port for Operation Approval cards.
@@ -122,7 +120,7 @@ pub trait ApprovalScopePort: Send + Sync + 'static {
 
 /// Narrow title lookup port for Desktop handoff resolution (daemon uses projection/core; tests use fake).
 pub trait HandoffTitlePort: Send + Sync + 'static {
-    fn title<'a>(&'a self, target: &'a HandoffTarget) -> PortFuture<'a, Option<String>>;
+    fn title<'a>(&'a self, target: &'a HandoffTarget) -> BoxFuture<'a, Option<String>>;
 }
 
 /// What an agent's screen waits for, as far as a Quick reply has to know.

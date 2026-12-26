@@ -6,10 +6,8 @@
 
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -20,6 +18,7 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -41,9 +40,6 @@ pub(crate) struct McpToolCallResult {
     pub is_error: bool,
 }
 
-/// Boxed async future returned by `McpToolExecutor::execute`.
-pub(crate) type BoxMcpToolFuture<'a> = Pin<Box<dyn Future<Output = McpToolCallResult> + Send + 'a>>;
-
 /// Async executor wired by `TurnEngine` to handle MCP `tools/call` invocations from CLI subprocesses.
 pub(crate) trait McpToolExecutor: Send + Sync {
     fn execute<'a>(
@@ -51,7 +47,7 @@ pub(crate) trait McpToolExecutor: Send + Sync {
         call_id: &'a str,
         name: &'a str,
         arguments: Value,
-    ) -> BoxMcpToolFuture<'a>;
+    ) -> BoxFuture<'a, McpToolCallResult>;
 }
 
 /// Fallback executor when a caller invokes the CLI provider without a live tool runtime.
@@ -63,7 +59,7 @@ impl McpToolExecutor for UnavailableToolExecutor {
         _call_id: &'a str,
         name: &'a str,
         _arguments: Value,
-    ) -> BoxMcpToolFuture<'a> {
+    ) -> BoxFuture<'a, McpToolCallResult> {
         let name = name.to_owned();
         Box::pin(async move {
             McpToolCallResult {
@@ -477,7 +473,7 @@ mod tests {
             call_id: &'a str,
             name: &'a str,
             arguments: Value,
-        ) -> BoxMcpToolFuture<'a> {
+        ) -> BoxFuture<'a, McpToolCallResult> {
             let text = format!("{name}({call_id}): {arguments}");
             Box::pin(async move {
                 McpToolCallResult {

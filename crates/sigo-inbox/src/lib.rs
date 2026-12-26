@@ -23,8 +23,8 @@ mod replay;
 mod service;
 
 pub use agent_context::{
-    AgentContext, CallerOrigin, CallerPane, CallerPeer, classify_lineage, classify_native_caller,
-    is_bot_owned_terminal, read_caller_panes, walk_ancestry,
+    AgentContext, CallerPane, classify_lineage, classify_native_caller, is_bot_owned_terminal,
+    read_caller_panes, walk_ancestry,
 };
 pub use approvals::{
     APPROVAL_MAX_EXECUTION_MS, APPROVAL_REQUEST_LIFETIME_MS, APPROVAL_SETTLED_LIFETIME_MS,
@@ -58,7 +58,7 @@ pub use marks::{
 pub use ports::{
     AgentScreenPort, ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort,
     CallerIdentityPort, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef, HandoffTitlePort,
-    InboxAccessPort, InboxNotificationsPort, InboxScreen, PortFuture, TerminalCorePort,
+    InboxAccessPort, InboxNotificationsPort, InboxScreen, TerminalCorePort,
 };
 pub use projection::{
     ANSWER_KEY_PAUSE_MS, AgentProjectionManager, AgentRpcService, DocInvalidatedEvent,

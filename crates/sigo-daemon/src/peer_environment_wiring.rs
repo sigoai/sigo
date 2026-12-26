@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use sigo_access::PeerCredentials;
 use sigo_channel::session::MuxStream;
 use sigo_protocol::environment::v1::WaitTargetAgentResponse;
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{ResponseSink, RpcContext, Trailer};
 use sigo_terminal_streams::{ControllerId, RecordsCaller};
+use sigo_types::BoxFuture;
 use sigo_types::id::DeviceId;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -89,18 +90,17 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
         caller_identity: Arc<dyn std::any::Any + Send + Sync>,
         facts: sigo_peer_environment::ApprovalFacts,
         immediate: Box<
-            dyn FnOnce() -> sigo_peer_environment::ApprovalFuture<
-                    sigo_peer_environment::ApprovalResponse,
-                > + Send
+            dyn FnOnce() -> BoxFuture<'static, sigo_peer_environment::ApprovalResponse>
+                + Send
                 + 'static,
         >,
         deferred: Box<
-            dyn FnOnce() -> sigo_peer_environment::ApprovalFuture<
-                    sigo_peer_environment::ApprovalExecutionOutcome,
-                > + Send
+            dyn FnOnce() -> BoxFuture<'static, sigo_peer_environment::ApprovalExecutionOutcome>
+                + Send
                 + 'static,
         >,
-    ) -> sigo_peer_environment::ApprovalFuture<
+    ) -> BoxFuture<
+        'static,
         Result<
             sigo_peer_environment::ApprovalResponse,
             sigo_peer_environment::ApprovalAdmissionError,
@@ -114,7 +114,7 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
         Box::pin(async move {
             let result = approvals
                 .admit(
-                    &crate::inbox_wiring::inbox_peer(&peer),
+                    &peer,
                     OperationApprovalFacts {
                         action: facts.action,
                         target: facts.target,
@@ -161,9 +161,7 @@ pub(crate) struct DaemonLocalStreamBridgePort {
 }
 
 impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePort {
-    fn get_catalog(
-        &self,
-    ) -> sigo_peer_environment::PortFuture<sigo_protocol::terminals::v1::EnvironmentCatalog> {
+    fn get_catalog(&self) -> BoxFuture<'static, sigo_protocol::terminals::v1::EnvironmentCatalog> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
             crate::workbench::handle_get_catalog_for_caller(&state.streams, false).await
@@ -173,16 +171,12 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     fn read_screen(
         &self,
         request: sigo_protocol::terminals::v1::ReadScreenRequest,
-    ) -> sigo_peer_environment::PortFuture<
-        Result<sigo_protocol::terminals::v1::ReadScreenResponse, Trailer>,
-    > {
+    ) -> BoxFuture<'static, Result<sigo_protocol::terminals::v1::ReadScreenResponse, Trailer>> {
         let state = Arc::clone(&self.state);
         Box::pin(async move { crate::workbench::handle_read_screen(&state.streams, request).await })
     }
 
-    fn list_agents(
-        &self,
-    ) -> sigo_peer_environment::PortFuture<sigo_protocol::terminals::v1::ListAgentsResponse> {
+    fn list_agents(&self) -> BoxFuture<'static, sigo_protocol::terminals::v1::ListAgentsResponse> {
         let state = Arc::clone(&self.state);
         Box::pin(async move { state.agents.list_agents().await })
     }
@@ -192,7 +186,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         request: sigo_protocol::terminals::v1::WaitAgentRequest,
         responses: ResponseSink<WaitTargetAgentResponse>,
         ctx: RpcContext,
-    ) -> sigo_peer_environment::PortFuture<Result<(), Trailer>> {
+    ) -> BoxFuture<'static, Result<(), Trailer>> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
             state
@@ -210,7 +204,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         &self,
         device_id: String,
         request: sigo_protocol::terminals::v1::ReplyAgentRequest,
-    ) -> sigo_peer_environment::PortFuture<sigo_protocol::terminals::v1::ReplyAgentResponse> {
+    ) -> BoxFuture<'static, sigo_protocol::terminals::v1::ReplyAgentResponse> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
             let inbox_request = request.request.as_ref().and_then(|r| {
@@ -240,7 +234,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     fn stop_agent(
         &self,
         request: sigo_protocol::terminals::v1::StopAgentRequest,
-    ) -> sigo_peer_environment::PortFuture<sigo_protocol::terminals::v1::StopAgentResponse> {
+    ) -> BoxFuture<'static, sigo_protocol::terminals::v1::StopAgentResponse> {
         let state = Arc::clone(&self.state);
         Box::pin(async move { state.agents.stop_agent(request).await })
     }
@@ -248,7 +242,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     fn send_input(
         &self,
         request: sigo_protocol::terminals::v1::SendInputRequest,
-    ) -> sigo_peer_environment::PortFuture<sigo_protocol::terminals::v1::SendInputResponse> {
+    ) -> BoxFuture<'static, sigo_protocol::terminals::v1::SendInputResponse> {
         let state = Arc::clone(&self.state);
         Box::pin(async move { state.streams.send_input(request).await })
     }
@@ -256,7 +250,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     fn exec_program(
         &self,
         request: sigo_protocol::terminals::v1::ExecProgramRequest,
-    ) -> sigo_peer_environment::PortFuture<sigo_protocol::terminals::v1::ExecProgramResponse> {
+    ) -> BoxFuture<'static, sigo_protocol::terminals::v1::ExecProgramResponse> {
         let state = Arc::clone(&self.state);
         Box::pin(async move { state.streams.exec_program(request).await })
     }
@@ -266,7 +260,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         stream: Arc<MuxStream>,
         device_id: Option<String>,
         ctx: RpcContext,
-    ) -> sigo_peer_environment::PortFuture<()> {
+    ) -> BoxFuture<'static, ()> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
             let device = device_id

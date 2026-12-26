@@ -12,9 +12,7 @@ use flate2::write::DeflateEncoder;
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
-use sigo_channel::carrier::{
-    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
-};
+use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
 use sigo_channel::compression::{decompress_message, try_compress_message};
 use sigo_channel::crypto::{AwsLcCryptoProvider, AwsLcDeviceSigner, CryptoProvider, DeviceSigner};
 use sigo_channel::device_signature::{
@@ -29,6 +27,7 @@ use sigo_channel::handshake::{
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority, decode_open, encode_open};
 use sigo_channel::noise::{CipherState, HandshakeState};
 use sigo_channel::transport::{NoiseReceiver, NoiseSender, REKEY, RekeyConfig};
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretKey32;
 use sigo_types::test_support::PropTier;
 

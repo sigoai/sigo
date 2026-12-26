@@ -20,12 +20,13 @@ use sigo_layout_client::{
 };
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_shell_client::{
-    BotAvatarSlice, BotTaskTarget, BoxFuture, ComputerMetadataInput, ComputerOfflineState,
+    BotAvatarSlice, BotTaskTarget, ComputerMetadataInput, ComputerOfflineState,
     FRAME_COALESCE_INTERVAL_MS, INBOX_GROUP_ORDER, InboxEntrySlice, InboxTarget,
     PaletteQueryRequest, PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort,
     TITLE_COALESCE_INTERVAL_MS, TabBarSlice, TerminalTarget, WorkbenchProjection,
     parse_last_seen_at_ms, query_palette,
 };
+use sigo_types::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView {

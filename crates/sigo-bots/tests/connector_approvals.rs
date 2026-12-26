@@ -7,10 +7,8 @@
 mod common;
 
 use std::fs;
-use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,6 +30,7 @@ use sigo_protocol::bots::v1::{
 use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::Trailer;
+use sigo_types::BoxFuture;
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
@@ -83,7 +82,7 @@ impl ModelAccessPort for CliModelAccess {
 
     fn report_credential_runtime_failure(&self, _credential_id: &str, _status: &str) {}
 
-    fn refresh_host_runtimes(&self, _fresh: bool) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
 }
@@ -125,8 +124,7 @@ impl ConnectorsPort for FakeConnectors {
     fn execute_tool<'a>(
         &'a self,
         request: ExecuteConnectorToolRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<ExecuteConnectorToolResponse, Trailer>> + Send + 'a>>
-    {
+    ) -> BoxFuture<'a, Result<ExecuteConnectorToolResponse, Trailer>> {
         Box::pin(async move {
             if request.tool_name == WRITE_TOOL && request.guardrail_approved != Some(true) {
                 return Ok(ExecuteConnectorToolResponse {

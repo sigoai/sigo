@@ -1185,6 +1185,7 @@ mod tests {
     use sigo_types::time::FakeClock;
 
     use super::*;
+    use sigo_types::BoxFuture;
     use sigo_types::error::ErrorKind;
 
     use crate::error::CallError;
@@ -1192,7 +1193,7 @@ mod tests {
         InboxCursorInfo, InboxDisplayStreamPort, OperationApprovalDecisionKind,
         OperationApprovalInfo,
     };
-    use crate::transport::BoxFuture;
+
     use crate::types::{CatalogTargetInfo, CatalogTerminalInfo, CoreHealth, DaemonDescriptorInfo};
 
     struct FakeRecordsStream;

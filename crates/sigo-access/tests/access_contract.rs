@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use sigo_access::{
     AccessEvent, AccessManager, AccessPolicy, ApprovalDecision, ApprovalDecisionResult,
-    ApprovalDeferred, ApprovalFacts, ApprovalFuture, ApprovalGatePort, ChannelGrantRedemption,
-    ChannelGrantResult, Config, DaemonAuthorizer, DeviceAccess, DeviceId, DeviceTrust,
-    EnvironmentLink, EnvironmentPort, OfflineAccess, OwnerAccess, PeerCredentials,
-    RelayDeviceContext, SessionCaller, TicketRedemptionOutcome, UnixMs, ValidatedDeviceLabel,
-    validate_device_label, verification_code,
+    ApprovalDeferred, ApprovalFacts, ApprovalGatePort, ChannelGrantRedemption, ChannelGrantResult,
+    Config, DaemonAuthorizer, DeviceAccess, DeviceId, DeviceTrust, EnvironmentLink,
+    EnvironmentPort, OfflineAccess, OwnerAccess, RelayDeviceContext, SessionCaller,
+    TicketRedemptionOutcome, UnixMs, ValidatedDeviceLabel, validate_device_label,
+    verification_code,
 };
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
@@ -28,7 +28,9 @@ use sigo_protocol::access::v1::{
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode, Trailer};
 use sigo_service_client::signing::DeviceKeyJwk;
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
+use sigo_types::peer::{PeerCredentials, PeerOrigin};
 use sigo_types::time::FakeClock;
 use uuid::Uuid;
 
@@ -462,9 +464,9 @@ impl ApprovalGatePort for AllowImmediateGate {
         &self,
         _peer: PeerCredentials,
         _facts: ApprovalFacts,
-        immediate: ApprovalFuture<Result<bool, Trailer>>,
+        immediate: BoxFuture<'static, Result<bool, Trailer>>,
         _deferred: ApprovalDeferred,
-    ) -> ApprovalFuture<Result<bool, Trailer>> {
+    ) -> BoxFuture<'static, Result<bool, Trailer>> {
         immediate
     }
 }
@@ -541,7 +543,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             pid: 1,
             start_time_us: 1,
             is_local_owner: true,
-            origin: sigo_access::PeerOrigin::UnixSocket,
+            origin: PeerOrigin::UnixSocket,
         })),
     );
     let owner_rpc = RpcClient::new(client_session.clone());

@@ -1002,14 +1002,13 @@ mod tests {
 
     use super::*;
     use crate::error::ChannelError;
-    use crate::transport::{
-        BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    };
+    use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
     use crate::types::{
         CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
         EnvironmentCatalog, EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
         TerminalStreamPriority, TransportTarget,
     };
+    use sigo_types::BoxFuture;
 
     #[test]
     fn debug_formatting_redacts_api_keys_in_all_specs() {

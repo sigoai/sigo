@@ -1,10 +1,11 @@
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretKey32;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use sigo_channel::carrier::{
-    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender, memory_carrier_pair,
+    CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender, memory_carrier_pair,
 };
 use sigo_channel::crypto::{AwsLcCryptoProvider, AwsLcDeviceSigner, CryptoProvider, DeviceSigner};
 use sigo_channel::error::{HandshakeError, MuxError};

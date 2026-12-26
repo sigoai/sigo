@@ -1,15 +1,11 @@
 //! Consumer-owned port traits and `PartialEq`-deduplicated slice channels for `sigo-shell-client`.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sigo_environment_client::{EnvironmentClientError, EnvironmentStreamEvent, InboxStreamEvent};
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
-
-/// Heap-allocated future used by object-safe stream ports.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Consumer-owned port for consuming `EnvironmentStreamService/StreamEnvironment` events.
 pub trait ShellEnvironmentStreamPort: Send {

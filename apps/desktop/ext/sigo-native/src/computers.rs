@@ -17,10 +17,10 @@ use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BoxFuture as EnvBoxFuture, ChannelError, CreateTerminalSpec, EnvironmentCatalog,
-    EnvironmentClient, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
-    EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo,
-    RelayCredentialPort, RelayTarget, TerminalStreamPriority,
+    ChannelError, CreateTerminalSpec, EnvironmentCatalog, EnvironmentClient,
+    EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
+    EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo, RelayCredentialPort, RelayTarget,
+    TerminalStreamPriority,
 };
 use sigo_host_core::{EnvironmentStore, resolve_environment_origin};
 use sigo_relay_initiator::sanitize_computer_label;
@@ -34,7 +34,7 @@ use sigo_terminal_client::{
     ControlPhase, GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult,
     TerminalAddress, TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
-use sigo_types::secret::SecretString;
+use sigo_types::{BoxFuture, secret::SecretString};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -241,7 +241,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
     fn account_jwt(
         &self,
         force_refresh: bool,
-    ) -> EnvBoxFuture<'_, Result<SecretString, ChannelError>> {
+    ) -> BoxFuture<'_, Result<SecretString, ChannelError>> {
         Box::pin(async move {
             self.account
                 .account_jwt_secret(force_refresh)
@@ -257,7 +257,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
         &'a self,
         environment_id: &'a str,
         device_key: &'a DeviceKeyJwk,
-    ) -> EnvBoxFuture<'a, Result<SecretString, ChannelError>> {
+    ) -> BoxFuture<'a, Result<SecretString, ChannelError>> {
         let env_id = environment_id.to_owned();
         let key = device_key.clone();
         Box::pin(async move {

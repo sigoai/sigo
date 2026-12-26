@@ -30,17 +30,21 @@ impl PreviewPort for FakePort {
         self.connected.subscribe()
     }
 
-    fn ask(&self, request: &PreviewRequest, wake: bool) -> PortFuture<Result<PreviewLink, NoLink>> {
+    fn ask(
+        &self,
+        request: &PreviewRequest,
+        wake: bool,
+    ) -> BoxFuture<'static, Result<PreviewLink, NoLink>> {
         self.note(format!("ask {} {wake}", request.proof_id));
         Box::pin(std::future::ready(self.link.lock().unwrap().clone()))
     }
 
-    fn renew(&self, _environment_id: &str, session: &str) -> PortFuture<Renewal> {
+    fn renew(&self, _environment_id: &str, session: &str) -> BoxFuture<'static, Renewal> {
         self.note(format!("renew {session}"));
         Box::pin(std::future::ready(Renewal::Renewed))
     }
 
-    fn end(&self, environment_id: &str, session: &str) -> PortFuture<()> {
+    fn end(&self, environment_id: &str, session: &str) -> BoxFuture<'static, ()> {
         self.note(format!("end {environment_id} {session}"));
         Box::pin(std::future::ready(()))
     }

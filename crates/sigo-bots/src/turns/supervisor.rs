@@ -2,12 +2,11 @@
 //! active-turn [`TaskTracker`] (ADR-0082 section 4).
 
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
+use sigo_types::BoxFuture;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -16,7 +15,6 @@ use tokio_util::task::TaskTracker;
 use crate::core::BotCore;
 use crate::turns::provider::ProviderStreamEvent;
 
-pub(crate) type BoxTurnFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 type TurnViewMap = HashMap<String, ActiveTurnView>;
 
 #[derive(Debug, Clone, Default)]
@@ -132,7 +130,7 @@ enum TurnCommand {
         reply: oneshot::Sender<Option<CancellationToken>>,
     },
     Spawn {
-        future: BoxTurnFuture,
+        future: BoxFuture<'static, ()>,
         reply: oneshot::Sender<JoinHandle<()>>,
     },
     WaitEmpty {
@@ -288,7 +286,10 @@ impl TurnSupervisor {
         reply_rx.await.ok().flatten()
     }
 
-    pub(crate) async fn spawn_task(&self, future: BoxTurnFuture) -> Option<JoinHandle<()>> {
+    pub(crate) async fn spawn_task(
+        &self,
+        future: BoxFuture<'static, ()>,
+    ) -> Option<JoinHandle<()>> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::Spawn {
             future,

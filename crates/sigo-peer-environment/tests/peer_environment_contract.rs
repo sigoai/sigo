@@ -14,10 +14,9 @@ use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_host_core::EnvironmentStore;
 use sigo_peer_environment::{
-    ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalFuture,
-    ApprovalGatePort, ApprovalResponse, Config, LinkedEnvironment, LocalStreamBridgePort,
-    PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc, PeerIdentityPort,
-    PortFuture,
+    ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort,
+    ApprovalResponse, Config, LinkedEnvironment, LocalStreamBridgePort, PeerEnvironmentPool,
+    PeerEnvironmentRpc, PeerEnvironmentTargetRpc, PeerIdentityPort,
 };
 use sigo_protocol::environment::v1::{
     ApplyRemoteUpdateRequest, ConnectPeerEnvironmentRequest, ExecRemoteTerminalProgramRequest,
@@ -39,6 +38,7 @@ use sigo_rpc::{
     encode_open_header,
 };
 use sigo_service_client::signing::EnvironmentSigner;
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -271,9 +271,11 @@ impl ApprovalGatePort for ImmediateApprovalGate {
         &self,
         _caller_identity: Arc<dyn Any + Send + Sync>,
         _facts: ApprovalFacts,
-        immediate: Box<dyn FnOnce() -> ApprovalFuture<ApprovalResponse> + Send + 'static>,
-        _deferred: Box<dyn FnOnce() -> ApprovalFuture<ApprovalExecutionOutcome> + Send + 'static>,
-    ) -> ApprovalFuture<Result<ApprovalResponse, ApprovalAdmissionError>> {
+        immediate: Box<dyn FnOnce() -> BoxFuture<'static, ApprovalResponse> + Send + 'static>,
+        _deferred: Box<
+            dyn FnOnce() -> BoxFuture<'static, ApprovalExecutionOutcome> + Send + 'static,
+        >,
+    ) -> BoxFuture<'static, Result<ApprovalResponse, ApprovalAdmissionError>> {
         Box::pin(async move { Ok(immediate().await) })
     }
 }
@@ -287,9 +289,11 @@ impl ApprovalGatePort for RecordingApprovalGate {
         &self,
         caller_identity: Arc<dyn Any + Send + Sync>,
         facts: ApprovalFacts,
-        _immediate: Box<dyn FnOnce() -> ApprovalFuture<ApprovalResponse> + Send + 'static>,
-        _deferred: Box<dyn FnOnce() -> ApprovalFuture<ApprovalExecutionOutcome> + Send + 'static>,
-    ) -> ApprovalFuture<Result<ApprovalResponse, ApprovalAdmissionError>> {
+        _immediate: Box<dyn FnOnce() -> BoxFuture<'static, ApprovalResponse> + Send + 'static>,
+        _deferred: Box<
+            dyn FnOnce() -> BoxFuture<'static, ApprovalExecutionOutcome> + Send + 'static,
+        >,
+    ) -> BoxFuture<'static, Result<ApprovalResponse, ApprovalAdmissionError>> {
         let peer = caller_identity
             .downcast::<sigo_platform::peer_auth::FakePeerAuth>()
             .ok();
@@ -326,7 +330,7 @@ impl FakeBridge {
 }
 
 impl LocalStreamBridgePort for FakeBridge {
-    fn get_catalog(&self) -> PortFuture<sigo_protocol::terminals::v1::EnvironmentCatalog> {
+    fn get_catalog(&self) -> BoxFuture<'static, sigo_protocol::terminals::v1::EnvironmentCatalog> {
         self.note("catalog");
         Box::pin(async {
             sigo_protocol::terminals::v1::EnvironmentCatalog {
@@ -340,7 +344,7 @@ impl LocalStreamBridgePort for FakeBridge {
     fn read_screen(
         &self,
         request: ReadScreenRequest,
-    ) -> PortFuture<Result<ReadScreenResponse, Trailer>> {
+    ) -> BoxFuture<'static, Result<ReadScreenResponse, Trailer>> {
         self.note(format!("screen:{}", request.lines));
         Box::pin(async move {
             Ok(ReadScreenResponse {
@@ -349,7 +353,7 @@ impl LocalStreamBridgePort for FakeBridge {
         })
     }
 
-    fn list_agents(&self) -> PortFuture<ListAgentsResponse> {
+    fn list_agents(&self) -> BoxFuture<'static, ListAgentsResponse> {
         self.note("list-agents");
         Box::pin(async {
             ListAgentsResponse {
@@ -364,7 +368,7 @@ impl LocalStreamBridgePort for FakeBridge {
         _request: WaitAgentRequest,
         responses: sigo_rpc::ResponseSink<WaitTargetAgentResponse>,
         _ctx: RpcContext,
-    ) -> PortFuture<Result<(), Trailer>> {
+    ) -> BoxFuture<'static, Result<(), Trailer>> {
         self.note("wait-agent");
         Box::pin(async move {
             let _ = responses
@@ -382,7 +386,7 @@ impl LocalStreamBridgePort for FakeBridge {
         &self,
         device_id: String,
         _request: ReplyAgentRequest,
-    ) -> PortFuture<ReplyAgentResponse> {
+    ) -> BoxFuture<'static, ReplyAgentResponse> {
         self.note(format!("reply-agent:{device_id}"));
         Box::pin(async {
             ReplyAgentResponse {
@@ -393,7 +397,7 @@ impl LocalStreamBridgePort for FakeBridge {
         })
     }
 
-    fn stop_agent(&self, _request: StopAgentRequest) -> PortFuture<StopAgentResponse> {
+    fn stop_agent(&self, _request: StopAgentRequest) -> BoxFuture<'static, StopAgentResponse> {
         self.note("stop-agent");
         Box::pin(async {
             StopAgentResponse {
@@ -403,7 +407,7 @@ impl LocalStreamBridgePort for FakeBridge {
         })
     }
 
-    fn send_input(&self, request: SendInputRequest) -> PortFuture<SendInputResponse> {
+    fn send_input(&self, request: SendInputRequest) -> BoxFuture<'static, SendInputResponse> {
         self.note(format!("send-input:{}", request.data.len()));
         Box::pin(async {
             SendInputResponse {
@@ -416,7 +420,7 @@ impl LocalStreamBridgePort for FakeBridge {
     fn exec_program(
         &self,
         request: ExecProgramRequest,
-    ) -> PortFuture<sigo_protocol::terminals::v1::ExecProgramResponse> {
+    ) -> BoxFuture<'static, sigo_protocol::terminals::v1::ExecProgramResponse> {
         self.note(format!("exec-program:{}", request.argv.len()));
         Box::pin(async {
             sigo_protocol::terminals::v1::ExecProgramResponse {
@@ -436,7 +440,7 @@ impl LocalStreamBridgePort for FakeBridge {
         _stream: Arc<sigo_channel::session::MuxStream>,
         device_id: Option<String>,
         _ctx: RpcContext,
-    ) -> PortFuture<()> {
+    ) -> BoxFuture<'static, ()> {
         self.note(format!("records:{}", device_id.unwrap_or_default()));
         Box::pin(async {})
     }

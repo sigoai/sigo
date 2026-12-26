@@ -2372,8 +2372,9 @@ mod tests {
     use tokio::sync::{broadcast, oneshot};
 
     use super::*;
-    use crate::port::{BoxFuture, LayoutWatchStreamPort};
+    use crate::port::LayoutWatchStreamPort;
     use crate::types::{LayoutReadResult, LayoutWatchFrame, RestoredLocation};
+    use sigo_types::BoxFuture;
 
     struct EditBarrier {
         entered: oneshot::Sender<()>,

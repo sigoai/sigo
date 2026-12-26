@@ -1,14 +1,13 @@
 //! Host daemon wiring for the Layer 3 `sigo-files` crate: narrow port adapters over the
 //! terminal-stream manager and agent projection, plus the service construction helper.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use herdr_client::types::{AgentStatusState, TerminalListParams, TerminalState};
 use sigo_files::{
     ActiveAgentTerminal, AgentActivityPort, Config, CoreSessionRef, FilesManager, TerminalRootPort,
 };
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 use tokio_util::task::TaskTracker;
 
@@ -34,7 +33,7 @@ struct DaemonTerminalRootPort {
 }
 
 impl TerminalRootPort for DaemonTerminalRootPort {
-    fn list_core_sessions(&self) -> Pin<Box<dyn Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
+    fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
         Box::pin(async move {
             self.streams
                 .list_core_sessions()
@@ -159,9 +158,7 @@ async fn resolve_local_working_agents(
 }
 
 impl AgentActivityPort for DaemonAgentActivityPort {
-    fn working_agents(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = Vec<ActiveAgentTerminal>> + Send + '_>> {
+    fn working_agents(&self) -> BoxFuture<'_, Vec<ActiveAgentTerminal>> {
         Box::pin(async move { resolve_local_working_agents(&self.streams, &self.agents).await })
     }
 }

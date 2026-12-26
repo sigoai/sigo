@@ -5,10 +5,11 @@ use std::sync::Arc;
 
 use sigo_access::{
     AccessManager, ApprovalDeferred, ApprovalExecutionOutcome as AccessExecutionOutcome,
-    ApprovalFacts, ApprovalFuture, ApprovalGatePort, Config, EnvironmentLink, EnvironmentPort,
-    PeerCredentials,
+    ApprovalFacts, ApprovalGatePort, Config, EnvironmentLink, EnvironmentPort,
 };
 use sigo_rpc::Trailer;
+use sigo_types::BoxFuture;
+use sigo_types::peer::PeerCredentials;
 
 use sigo_inbox::{ApprovalExecutionOutcome as OperationExecutionOutcome, OperationApprovals};
 
@@ -87,14 +88,14 @@ impl ApprovalGatePort for OperationApprovalGate {
         &self,
         peer: PeerCredentials,
         facts: ApprovalFacts,
-        immediate: ApprovalFuture<Result<bool, Trailer>>,
+        immediate: BoxFuture<'static, Result<bool, Trailer>>,
         deferred: ApprovalDeferred,
-    ) -> ApprovalFuture<Result<bool, Trailer>> {
+    ) -> BoxFuture<'static, Result<bool, Trailer>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
             let result = approvals
                 .admit(
-                    &crate::inbox_wiring::inbox_peer(&peer),
+                    &peer,
                     sigo_inbox::OperationApprovalFacts {
                         action: facts.action,
                         target: facts.target,

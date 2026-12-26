@@ -1,11 +1,16 @@
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::str::FromStr;
 
+use proptest::prelude::*;
+use serde::{Serialize, de::DeserializeOwned};
 use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::id::{
     AccountId, BotId, ConnectionId, CoreId, DeviceId, DocumentId, EnvironmentId, IdError, PaneId,
     ProjectId, RoutineId, SkillId, SpaceId, TabId, TaskId, TerminalId, TerminalRef, TurnId,
     WorkspaceId,
 };
+use sigo_types::test_support::PropTier;
 
 /// Asserts the shared newtype contract and that each listed value is accepted or rejected.
 macro_rules! check_id {
@@ -14,6 +19,8 @@ macro_rules! check_id {
             let raw: String = $ok.into();
             let id = $ty::try_from(raw.clone()).expect("valid id");
             assert_eq!(raw.parse::<$ty>().as_ref(), Ok(&id));
+            let clone = id.clone();
+            assert!(std::ptr::eq(id.as_str(), clone.as_str()));
             assert_eq!(id.as_str(), raw);
             assert_eq!(id.to_string(), raw);
             assert_eq!(id.into_inner(), raw);
@@ -132,4 +139,85 @@ fn serde_uses_plain_strings_and_validates_on_input() {
     let json = r#"{"coreId":"local","terminalId":"w1:p1"}"#;
     let reference: TerminalRef = serde_json::from_str(json).unwrap();
     assert_eq!(serde_json::to_string(&reference).unwrap(), json);
+}
+
+fn hash(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn check_round_trip<T>(raw: &str, other: &str) -> bool
+where
+    T: for<'a> TryFrom<&'a str, Error = IdError>
+        + TryFrom<String, Error = IdError>
+        + FromStr<Err = IdError>
+        + AsRef<str>
+        + std::fmt::Display
+        + std::fmt::Debug
+        + Hash
+        + Ord
+        + Serialize
+        + DeserializeOwned,
+{
+    let parsed = T::try_from(raw);
+    assert_eq!(T::try_from(raw.to_owned()), parsed);
+    assert_eq!(raw.parse::<T>(), parsed);
+    let json = serde_json::to_string(raw).unwrap();
+    let decoded = serde_json::from_str::<T>(&json);
+    if let Ok(id) = parsed {
+        assert_eq!(id.as_ref(), raw);
+        assert_eq!(id.to_string(), raw);
+        assert_eq!(serde_json::to_string(&id).unwrap(), json);
+        assert_eq!(decoded.unwrap(), id);
+        assert_eq!(hash(&id), hash(&raw));
+        if let Ok(other_id) = T::try_from(other) {
+            assert_eq!(id.cmp(&other_id), raw.cmp(other));
+        }
+        true
+    } else {
+        assert!(decoded.is_err());
+        false
+    }
+}
+
+proptest! {
+    #![proptest_config(sigo_types::proptest_config!(PropTier::Unit))]
+
+    #[test]
+    fn id_parsers_and_serde_agree_on_arbitrary_text(
+        raw in any::<String>(), other in any::<String>()
+    ) {
+        check_round_trip::<EnvironmentId>(&raw, &other);
+        check_round_trip::<DeviceId>(&raw, &other);
+        check_round_trip::<BotId>(&raw, &other);
+        check_round_trip::<RoutineId>(&raw, &other);
+        check_round_trip::<ConnectionId>(&raw, &other);
+        check_round_trip::<AccountId>(&raw, &other);
+        check_round_trip::<CoreId>(&raw, &other);
+        check_round_trip::<WorkspaceId>(&raw, &other);
+        check_round_trip::<SpaceId>(&raw, &other);
+        check_round_trip::<TabId>(&raw, &other);
+        check_round_trip::<PaneId>(&raw, &other);
+        check_round_trip::<TerminalId>(&raw, &other);
+        check_round_trip::<TaskId>(&raw, &other);
+        check_round_trip::<ProjectId>(&raw, &other);
+        check_round_trip::<SkillId>(&raw, &other);
+        check_round_trip::<TurnId>(&raw, &other);
+        check_round_trip::<DocumentId>(&raw, &other);
+    }
+
+    #[test]
+    fn valid_ascii_ids_round_trip(
+        environment in "[!-~]{1,255}",
+        device in "[0-9a-f]{64}",
+        slug in "[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}",
+        connection in "[a-zA-Z0-9._-]{1,128}",
+    ) {
+        prop_assert!(check_round_trip::<EnvironmentId>(&environment, "env"));
+        prop_assert!(check_round_trip::<DeviceId>(&device, &"a".repeat(64)));
+        prop_assert!(check_round_trip::<BotId>(&slug, "bot"));
+        prop_assert!(check_round_trip::<RoutineId>(&slug, "routine"));
+        prop_assert!(check_round_trip::<ConnectionId>(&connection, "conn"));
+    }
 }

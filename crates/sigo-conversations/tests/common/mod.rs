@@ -19,7 +19,7 @@ use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_conversations::{
     AccessPort, AdapterPaths, CallerContextPort, Chats, InboxPort, InputFailure, NativeCallerInput,
-    PortFuture, TerminalFacts, TerminalPort,
+    TerminalFacts, TerminalPort,
 };
 use sigo_platform::process::is_process_alive;
 use sigo_protocol::chat::v1::{
@@ -31,6 +31,7 @@ use sigo_rpc::{
     RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcRouter, Trailer,
     WorkbenchCall,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -150,13 +151,13 @@ impl TerminalPort for OneTerminal {
         "environment".to_owned()
     }
 
-    fn facts<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>> {
+    fn facts<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
         self.looks.fetch_add(1, Ordering::Relaxed);
         let facts = self.facts.lock().unwrap().clone();
         Box::pin(async { facts })
     }
 
-    fn paint<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
+    fn paint<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<String>> {
         Box::pin(async { None })
     }
 
@@ -164,7 +165,7 @@ impl TerminalPort for OneTerminal {
         &'a self,
         _: &'a TerminalRef,
         _: Vec<String>,
-    ) -> PortFuture<'a, Result<(), InputFailure>> {
+    ) -> BoxFuture<'a, Result<(), InputFailure>> {
         unreachable!("a list never presses a key")
     }
 
@@ -173,15 +174,15 @@ impl TerminalPort for OneTerminal {
         _: &'a TerminalRef,
         _: String,
         _: bool,
-    ) -> PortFuture<'a, Result<Option<bool>, InputFailure>> {
+    ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>> {
         unreachable!("a list never types")
     }
 
-    fn stop<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Result<bool, InputFailure>> {
+    fn stop<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Result<bool, InputFailure>> {
         unreachable!("a list never stops the agent")
     }
 
-    fn changes<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, mpsc::UnboundedReceiver<()>> {
+    fn changes<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
         let (tell, changes) = mpsc::unbounded_channel();
         self.told.lock().unwrap().push(tell);
         Box::pin(async { changes })
@@ -192,7 +193,7 @@ impl TerminalPort for OneTerminal {
         _: &'a TerminalRef,
         _: &'a str,
         _: &'a [u8],
-    ) -> PortFuture<'a, Result<String, InputFailure>> {
+    ) -> BoxFuture<'a, Result<String, InputFailure>> {
         unreachable!("a list never saves an image")
     }
 }
@@ -204,7 +205,7 @@ impl InboxPort for Nobody {
         &'a self,
         _: &'a TerminalRef,
         _: &'a str,
-    ) -> PortFuture<'a, Box<dyn Send + 'a>> {
+    ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async {
             let none: Box<dyn Send> = Box::new(());
             none
@@ -231,7 +232,7 @@ impl CallerContextPort for Nobody {
     fn native_caller_input(
         &self,
         _: Arc<dyn std::any::Any + Send + Sync>,
-    ) -> PortFuture<'_, NativeCallerInput> {
+    ) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(async { NativeCallerInput::default() })
     }
 }

@@ -15,8 +15,9 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_shell_client::{
-    BoxFuture, FILES_SNAPSHOT_VERSION, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
+    FILES_SNAPSHOT_VERSION, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
 };
+use sigo_types::BoxFuture;
 
 use crate::shortcuts::write_private_file;
 

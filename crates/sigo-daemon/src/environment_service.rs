@@ -289,7 +289,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             return state
                 .operation_approvals
                 .admit(
-                    &crate::inbox_wiring::inbox_peer(caller.peer()),
+                    caller.peer(),
                     facts,
                     move || async move {
                         handle_mutate_environment(

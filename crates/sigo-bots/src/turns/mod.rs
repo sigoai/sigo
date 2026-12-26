@@ -40,6 +40,7 @@ use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnecto
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
@@ -51,7 +52,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use self::adapters::is_session_resume_error_text;
-use self::adapters::mcp_bridge::{BoxMcpToolFuture, McpToolCallResult, McpToolExecutor};
+use self::adapters::mcp_bridge::{McpToolCallResult, McpToolExecutor};
 use self::compaction::{CompactionMirrorRecord, estimate_tokens, render_compaction_mirror_section};
 use self::provider::{
     BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
@@ -533,7 +534,7 @@ impl McpToolExecutor for TurnMcpToolExecutor {
         call_id: &'a str,
         name: &'a str,
         arguments: Value,
-    ) -> BoxMcpToolFuture<'a> {
+    ) -> BoxFuture<'a, McpToolCallResult> {
         let call = ModelToolCall {
             id: call_id.to_owned(),
             name: name.to_owned(),

@@ -38,9 +38,7 @@ pub use palette::{
     PaletteScopeChip, PaletteTextSpan, query_palette, split_highlight, tile_initial,
     tile_tone_for_key,
 };
-pub use ports::{
-    BoxFuture, ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot,
-};
+pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
     ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
     parse_last_seen_at_ms,

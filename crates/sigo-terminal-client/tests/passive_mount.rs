@@ -4,9 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_environment_client::{
-    BoxFuture, EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority,
-};
+use sigo_environment_client::{EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority};
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION,
     TakeResult, TerminalGrid, UpstreamRecord, encode_downstream,
@@ -15,6 +13,7 @@ use sigo_terminal_client::{
     GridSize, KeyMods, MouseAction, MouseButton, MouseInput, PendingTextSubmission,
     TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{Mutex, mpsc};
 
 struct FakeStream {

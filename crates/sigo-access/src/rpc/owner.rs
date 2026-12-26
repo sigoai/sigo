@@ -13,6 +13,7 @@ use sigo_protocol::access::v1::{
     SetOwnerPolicyResponse,
 };
 use sigo_rpc::Trailer;
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 
 use super::{
@@ -22,9 +23,7 @@ use super::{
 use crate::auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::manager::AccessManager;
 use crate::model::{AccessError, AddDeviceCodePollStatus};
-use crate::ports::{
-    ApprovalDeferred, ApprovalExecutionOutcome, ApprovalFacts, ApprovalFuture, ApprovalGatePort,
-};
+use crate::ports::{ApprovalDeferred, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort};
 
 /// One change to the Access store. `Ok(false)` means that its target does not exist.
 type AccessChange = Arc<dyn Fn(&AccessManager) -> Result<bool, AccessError> + Send + Sync>;
@@ -54,7 +53,7 @@ impl OwnerAccess {
         let immediate_access = self.access.clone();
         let deferred_access = self.access.clone();
         let deferred_change = Arc::clone(&change);
-        let immediate: ApprovalFuture<Result<bool, Trailer>> =
+        let immediate: BoxFuture<'static, Result<bool, Trailer>> =
             Box::pin(async move { change(&immediate_access).map_err(internal) });
         let deferred: ApprovalDeferred = Box::new(move || {
             Box::pin(async move {

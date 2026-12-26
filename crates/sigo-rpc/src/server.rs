@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use prost::Message;
-use sigo_channel::carrier::BoxFuture;
+
 use sigo_channel::error::MuxError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 

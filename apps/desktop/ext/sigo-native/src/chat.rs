@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use sigo_chat_client::{
     ChatConnect, ChatPort, ChatRow, ChatTarget, ChatTerminal, ChatTerminals, ChatWatch,
 };
-use sigo_environment_client::transport::BoxFuture;
+use sigo_types::BoxFuture;
+
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
