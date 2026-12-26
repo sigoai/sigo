@@ -281,6 +281,12 @@ define_ids! {
     WorkspaceScopeId: 4096, is_opaque;
     /// A tool invocation in a provider transcript.
     ProviderToolId: 4096, is_opaque;
+    /// A row or detail in a Chat conversation.
+    ChatRowId: 4096, is_opaque;
+    /// One question in an answerable Chat request.
+    ChatQuestionId: 1024, is_opaque;
+    /// One selectable answer in a Chat question.
+    ChatOptionId: 1024, is_opaque;
     /// A send attempt in a Chat session.
     ChatSendId: 1024, is_opaque;
     /// An answerable request in a Chat session.
@@ -318,6 +324,13 @@ impl From<&PaneId> for SplitChildId {
 impl From<&SplitId> for SplitChildId {
     fn from(value: &SplitId) -> Self {
         Self(value.0.clone())
+    }
+}
+
+impl ChatRowId {
+    /// Share the validated row key with a native view without copying its text.
+    pub fn as_arc(&self) -> Arc<str> {
+        Arc::clone(&self.0)
     }
 }
 
