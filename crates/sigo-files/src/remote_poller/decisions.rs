@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(recovered, Some(snapshot));
         let notice = notice.unwrap();
         assert_eq!(notice.seq, 1);
-        assert!(notice.files.is_empty());
+        assert_eq!(notice.files, []);
     }
 
     #[test]

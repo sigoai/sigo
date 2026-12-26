@@ -634,8 +634,11 @@ mod tests {
     #[tokio::test]
     async fn hiding_or_detaching_a_root_discards_an_in_flight_result() {
         let core = Arc::new(DelayedCore::default());
-        let poller =
-            RemoteFilesPoller::new(Duration::from_secs(60), core.clone(), TaskTracker::new());
+        let poller = RemoteFilesPoller::new(
+            Duration::from_secs(60),
+            Arc::<DelayedCore>::clone(&core),
+            TaskTracker::new(),
+        );
         let session = FilesSession::from(sigo_types::id::WorkbenchSession::Local);
         let mut live = poller.observe_changes(session.clone(), &remote_root());
         tokio::time::timeout(Duration::from_secs(2), async {
