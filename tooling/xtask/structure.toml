@@ -8,7 +8,6 @@
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3135, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3142, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1612, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1492, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1798, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 1995, ticket = "SIGO-1256" }
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
