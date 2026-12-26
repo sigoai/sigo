@@ -317,42 +317,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         &prompt,
     );
 
-    let mut env = ModelAccessServiceState::login_shell_environment();
-    if let Some(parent) = Path::new(executable_path).parent().and_then(|p| p.to_str()) {
-        let base_path = env
-            .get("PATH")
-            .cloned()
-            .unwrap_or_else(|| "/usr/bin:/bin".to_owned());
-        env.insert("PATH".to_owned(), format!("{parent}:{base_path}"));
-    }
-    env.insert("SIGO_BRAIN_MODE".to_owned(), "1".to_owned());
-    env.insert(
-        "SIGO_DISABLED_TOOLS".to_owned(),
-        DISABLED_NATIVE_TOOLS.to_owned(),
-    );
-    if let Some(ref bridge) = mcp_bridge {
-        env.insert("SIGO_MCP_URL".to_owned(), bridge.url.clone());
-        env.insert(
-            "SIGO_MCP_TOKEN".to_owned(),
-            bridge.token.expose_secret().to_owned(),
-        );
-        env.insert(
-            "SIGO_MCP_CONFIG".to_owned(),
-            bridge.config_path.to_string_lossy().into_owned(),
-        );
-    }
-
-    let mut cmd = Command::new(executable_path);
-    cmd.args(&args)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    cmd.process_group(0);
-
+    let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(err) => {
@@ -891,6 +856,50 @@ pub(crate) async fn invoke_coding_plan_cli(
         tool_calls,
         cli_session_id: captured_session_id,
     }
+}
+
+fn provider_command(
+    executable_path: &str,
+    args: &[String],
+    mcp_bridge: Option<&CliMcpBridge>,
+) -> Command {
+    let mut env = ModelAccessServiceState::login_shell_environment();
+    if let Some(parent) = Path::new(executable_path).parent().and_then(|p| p.to_str()) {
+        let base_path = env
+            .get("PATH")
+            .cloned()
+            .unwrap_or_else(|| "/usr/bin:/bin".to_owned());
+        env.insert("PATH".to_owned(), format!("{parent}:{base_path}"));
+    }
+    env.insert("SIGO_BRAIN_MODE".to_owned(), "1".to_owned());
+    env.insert(
+        "SIGO_DISABLED_TOOLS".to_owned(),
+        DISABLED_NATIVE_TOOLS.to_owned(),
+    );
+    if let Some(bridge) = mcp_bridge {
+        env.insert("SIGO_MCP_URL".to_owned(), bridge.url.clone());
+        env.insert(
+            "SIGO_MCP_TOKEN".to_owned(),
+            bridge.token.expose_secret().to_owned(),
+        );
+        env.insert(
+            "SIGO_MCP_CONFIG".to_owned(),
+            bridge.config_path.to_string_lossy().into_owned(),
+        );
+    }
+
+    let mut cmd = Command::new(executable_path);
+    cmd.args(args)
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+
+    cmd
 }
 
 fn native_tool_ids(value: &Value) -> Option<(ToolCallId, &str)> {

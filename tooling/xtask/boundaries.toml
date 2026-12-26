@@ -9,18 +9,8 @@ ticket = "SIGO-1246"
 
 [trailer.sigo-bots]
 ticket = "SIGO-1245"
-"src/bots_service.rs" = 17
-"src/config.rs" = 2
-"src/proofs/mod.rs" = 18
-"src/snapshots/migration.rs" = 14
-"src/snapshots/migration_helpers.rs" = 5
-"src/snapshots/service.rs" = 5
-"src/tasks/mod.rs" = 13
+"src/tasks/mod.rs" = 12
 "src/turns/mod.rs" = 7
-
-[trailer.sigo-connectors]
-ticket = "SIGO-1245"
-"src/service/mod.rs" = 11
 
 [trailer.sigo-conversations]
 ticket = "SIGO-1246"
@@ -51,10 +41,6 @@ ticket = "SIGO-1246"
 "src/service/quick_reply.rs" = 26
 "src/service/stream.rs" = 8
 
-[trailer.sigo-model-access]
-ticket = "SIGO-1245"
-"src/service/mod.rs" = 13
-
 [trailer.sigo-peer-environment]
 ticket = "SIGO-1246"
 "src/initiator.rs" = 14
@@ -62,17 +48,6 @@ ticket = "SIGO-1246"
 "src/prepare.rs" = 3
 "src/target.rs" = 16
 "src/writes.rs" = 14
-
-[trailer.sigo-routines]
-ticket = "SIGO-1245"
-"src/error.rs" = 2
-"src/service/mod.rs" = 18
-
-[trailer.sigo-runtime]
-ticket = "SIGO-1245"
-"src/namespace.rs" = 2
-"src/runtime_ports.rs" = 2
-"src/server.rs" = 13
 
 [trailer.sigo-terminal-streams]
 ticket = "SIGO-1246"
@@ -93,13 +68,6 @@ ticket = "SIGO-1246"
 ticket = "SIGO-1246"
 "src/session.rs" = 5
 "src/viewer.rs" = 1
-
-[unbounded.sigo-bots]
-ticket = "SIGO-1245"
-"src/tasks/mod.rs" = 1
-"src/tasks/supervisor.rs" = 1
-"src/turns/state_machine.rs" = 1
-"src/turns/supervisor.rs" = 1
 
 [unbounded.sigo-channel]
 ticket = "SIGO-1246"
@@ -156,33 +124,8 @@ ticket = "SIGO-1246"
 
 [wire.sigo-bots]
 ticket = "SIGO-1245"
-"src/bots_service.rs" = 26
-"src/config.rs" = 7
-"src/core.rs" = 3
-"src/presets.rs" = 2
-"src/proofs/mod.rs" = 18
-"src/proofs/store.rs" = 4
-"src/snapshots/migration.rs" = 13
-"src/snapshots/migration_helpers.rs" = 7
-"src/snapshots/publisher.rs" = 4
-"src/snapshots/service.rs" = 12
-"src/store.rs" = 22
-"src/stream_inbox.rs" = 5
-"src/tasks/guardrails.rs" = 4
-"src/tasks/mod.rs" = 3
-"src/tasks/store/mod.rs" = 1
-"src/turns/mod.rs" = 8
-"src/turns/store/helpers.rs" = 3
-"src/turns/store/mod.rs" = 1
-"src/turns/store/types.rs" = 14
-
-[wire.sigo-connectors]
-ticket = "SIGO-1245"
-"src/catalog.rs" = 15
-"src/mcp_manifest.rs" = 21
-"src/service/mod.rs" = 3
-"src/store/mod.rs" = 10
-"src/store/rows.rs" = 9
+"src/tasks/mod.rs" = 1
+"src/turns/mod.rs" = 1
 
 [wire.sigo-conversations]
 ticket = "SIGO-1246"
@@ -254,19 +197,6 @@ ticket = "SIGO-1246"
 "src/service/quick_reply.rs" = 30
 "src/service/stream.rs" = 22
 
-[wire.sigo-model-access]
-ticket = "SIGO-1245"
-"src/catalog.rs" = 4
-"src/choices.rs" = 18
-"src/discovery.rs" = 3
-"src/probe/requests.rs" = 5
-"src/readiness.rs" = 22
-"src/service/mod.rs" = 4
-"src/service/overview.rs" = 1
-"src/sign_in.rs" = 5
-"src/store/mod.rs" = 10
-"src/store/quota.rs" = 11
-
 [wire.sigo-peer-environment]
 ticket = "SIGO-1246"
 "src/actor.rs" = 5
@@ -280,21 +210,9 @@ ticket = "SIGO-1246"
 "src/target.rs" = 38
 "src/writes.rs" = 38
 
-[wire.sigo-routines]
-ticket = "SIGO-1245"
-"src/condition.rs" = 14
-"src/migration.rs" = 12
-"src/schedule.rs" = 11
-"src/service/mod.rs" = 34
-"src/store/mod.rs" = 8
-
 [wire.sigo-runtime]
 ticket = "SIGO-1245"
-"src/lib.rs" = 2
-"src/runtime_ports.rs" = 7
-"src/server.rs" = 46
 "src/state_publisher.rs" = 26
-"src/wake.rs" = 8
 
 [wire.sigo-terminal-streams]
 ticket = "SIGO-1246"

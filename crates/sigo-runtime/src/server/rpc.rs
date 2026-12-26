@@ -27,6 +27,8 @@ use sigo_skills::{SkillsRpc, SkillsServiceState};
 use sigo_types::error::{DomainError, IntoDomainError, codes};
 use tokio::sync::{Notify, broadcast, watch};
 
+mod preview;
+
 use super::BotsServices;
 use crate::namespace::Namespace;
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
@@ -188,7 +190,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
             .prepare_live_preview(&bot_id, &proof_id, request.wake)
             .await
             .map_err(IntoDomainError::into_domain_error)?;
-        Ok(crate::preview_conversion::to_response(preview))
+        Ok(preview::to_response(preview))
     }
 
     async fn flush_snapshots(
