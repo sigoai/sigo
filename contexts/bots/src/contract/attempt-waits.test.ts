@@ -55,3 +55,16 @@ test("a reset on another day names the day", () => {
   expect(elsewhere).toContain("8");
   expect(elsewhere).not.toBe(attemptWaits(waiting, limitResetsAt)[0]?.until);
 });
+
+test("work whose terminal cannot be reached says so before anything else", () => {
+  const away = (id: string, state: TaskAttemptState): LocalTask => ({
+    ...task(id, attempt(state)),
+    coreUnreachable: true,
+  });
+  const waits = attemptWaits([away("limit", "waiting_for_limit"), away("work", "running")], 0);
+  expect(waits.map(({ taskTitle, state, until }) => [taskTitle, state, until])).toEqual([
+    ["Task work", "No connection to herdr-core", "Goes on by itself when herdr-core runs again"],
+    ["Task limit", "No connection to herdr-core", "Goes on by itself when herdr-core runs again"],
+  ]);
+  expect(attemptWaits([task("work", attempt("running"))], 0)).toEqual([]);
+});

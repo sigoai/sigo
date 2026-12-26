@@ -75,6 +75,8 @@ pub(crate) const ENV_RUNTIME_SIGTERM_GRACE_MS: &str = "SIGO_RUNTIME_SIGTERM_GRAC
 
 pub(crate) const RUNTIME_MODULE_NAME: &str = "runtime_host";
 const RUNTIME_BOOT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A Runtime that lived this long did not crash because of its start.
+const RUNTIME_STEADY_AFTER: Duration = Duration::from_mins(1);
 const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS: u64 = 3_000;
 const DEFAULT_RUNTIME_SIGTERM_GRACE_MS: u64 = 2_000;
@@ -266,6 +268,7 @@ struct ActiveRuntime {
     session: MuxSession,
     internal: RuntimeInternalServiceClient,
     expected_exit: bool,
+    started_at: Instant,
 }
 
 /// Owning handle for the Runtime child process (real OS child, or a deterministic in-process fake
@@ -449,6 +452,9 @@ struct ActorState {
     snapshot: Option<RuntimeStateSnapshot>,
     consecutive_failures: u32,
     retry_not_before_ms: Option<i64>,
+    /// Crashes since a Runtime ran steadily. A start that succeeds does not end the row: work that
+    /// crashes the Runtime each time must not start it again without a pause.
+    crashes_in_a_row: u32,
     idle_deadline: Option<Instant>,
     wake_deadline: Option<Instant>,
     in_flight: usize,
@@ -529,6 +535,7 @@ impl RuntimeSupervisorActor {
                 snapshot,
                 consecutive_failures: 0,
                 retry_not_before_ms: None,
+                crashes_in_a_row: 0,
                 idle_deadline: None,
                 wake_deadline: None,
                 in_flight: 0,
@@ -833,13 +840,7 @@ impl RuntimeSupervisorActor {
             Command::ReconcileStartup => {
                 self.reload_snapshot_from_disk();
                 self.apply_wake_from_snapshot();
-                let wake_now = self
-                    .state
-                    .snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.demand.as_ref())
-                    .is_some_and(|demand| demand.wake_now);
-                if wake_now && !self.state.shutting_down {
+                if self.has_unfinished_work() && !self.state.shutting_down {
                     self.trigger_background_wake(RuntimeWakeSource::Schedule)
                         .await;
                 }
@@ -894,6 +895,26 @@ impl RuntimeSupervisorActor {
             }
             None => self.state.wake_deadline = None,
         }
+    }
+
+    /// Whether the last Runtime left work that must go on without anybody asking for it.
+    fn has_unfinished_work(&self) -> bool {
+        let snapshot = self.state.snapshot.as_ref();
+        let demand = snapshot.and_then(|snapshot| snapshot.demand.as_ref());
+        demand.is_some_and(|demand| demand.wake_now)
+    }
+
+    /// Wakes the Runtime once the backoff is over: at once after one crash, later after several in a
+    /// row.
+    fn wake_after_backoff(&mut self) {
+        let pause_ms = startup_retry_delay_ms_with_bounds(
+            self.state.crashes_in_a_row,
+            self.config.retry_base_ms,
+            self.config.retry_max_ms,
+        );
+        let paused = SystemClock.now().0.saturating_add_unsigned(pause_ms);
+        let not_before = self.state.retry_not_before_ms.unwrap_or(paused);
+        self.apply_wake_target(Some(paused.max(not_before)));
     }
 
     fn apply_wake_from_snapshot(&mut self) {
@@ -998,6 +1019,16 @@ impl RuntimeSupervisorActor {
         runtime.session.close("runtime process exited");
         let exit_class = classify_runtime_exit(runtime.expected_exit, exit_code);
         self.handle_runtime_exit(generation, pid, exit_class, exit_code);
+        let steady = runtime.started_at.elapsed() >= RUNTIME_STEADY_AFTER;
+        if steady || exit_class == RuntimeExitClass::CleanIdle {
+            self.state.crashes_in_a_row = 0;
+        }
+        if exit_class != RuntimeExitClass::CleanIdle {
+            self.state.crashes_in_a_row = self.state.crashes_in_a_row.saturating_add(1);
+            if self.has_unfinished_work() {
+                self.wake_after_backoff();
+            }
+        }
         notify_hook(&self.hook);
     }
 
@@ -1027,6 +1058,8 @@ impl RuntimeSupervisorActor {
 
     async fn trigger_background_wake(&mut self, source: RuntimeWakeSource) {
         let Ok(active) = self.ensure_active(source).await else {
+            // Nobody waits for an error here, so what was due must not be forgotten.
+            self.wake_after_backoff();
             return;
         };
         self.begin_operation();
@@ -1311,6 +1344,7 @@ impl RuntimeSupervisorActor {
             session,
             internal,
             expected_exit: false,
+            started_at: Instant::now(),
         };
         let handle = runtime.handle();
         // The previous process took its turn with it. This one reports its own state first.
@@ -2007,6 +2041,7 @@ mod tests {
             session,
             internal,
             expected_exit: false,
+            started_at: Instant::now(),
         }
     }
 
@@ -2109,6 +2144,60 @@ mod tests {
         actor.handle_child_exit(1, 4245, Some(1));
         actor.publish_activity();
         assert_eq!(*activity.borrow(), HostActivity::Idle);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sim_unfinished_work_wakes_the_runtime_again_after_a_crash() {
+        let dir = temp_state_dir("sigo-rt-sim-unfinished");
+        let report = |wake_now| {
+            Some(Ok(Some(WatchRuntimeStateResponse {
+                revision: 1,
+                demand: Some(sigo_protocol::runtime::v1::RuntimeDemand {
+                    wake_now,
+                    next_wake_at_ms: None,
+                }),
+                ..Default::default()
+            })))
+        };
+        let pause_after = |actor: &mut RuntimeSupervisorActor, exit_code| {
+            actor.state.wake_deadline = None;
+            let fake = FakeChild::new(None, true);
+            let mut runtime = fake_active_runtime(RuntimeChild::Fake(fake), 4246);
+            runtime.expected_exit = exit_code == Some(0);
+            actor.state.active = Some(runtime);
+            // As after every start that succeeds.
+            actor.state.consecutive_failures = 0;
+            actor.state.retry_not_before_ms = None;
+            actor.handle_child_exit(1, 4246, exit_code);
+            let due = actor.state.wake_deadline?;
+            Some(due.saturating_duration_since(Instant::now()).as_millis())
+        };
+
+        let mut actor = test_actor(&dir);
+        actor.handle_state_update(report(true));
+        // The bounds of this actor are 100 ms and 1 s.
+        let pauses: Vec<_> = (0..6)
+            .map(|_| pause_after(&mut actor, None).unwrap())
+            .collect();
+        for (pause, at_most) in pauses.iter().zip([0, 100, 300, 700, 900, 900]) {
+            // The time that the test itself takes makes them a little shorter.
+            let in_bounds = *pause <= at_most && *pause + 50 > at_most;
+            assert!(in_bounds, "{pauses:?}");
+        }
+
+        assert_eq!(pause_after(&mut actor, Some(0)), None);
+        assert_eq!(pause_after(&mut actor, Some(1)), Some(0));
+        actor.handle_state_update(report(false));
+        assert_eq!(pause_after(&mut actor, Some(1)), None);
+
+        // A start that fails is tried again too.
+        let mut actor = test_actor(&dir);
+        actor
+            .trigger_background_wake(RuntimeWakeSource::Schedule)
+            .await;
+        assert!(actor.state.active.is_none());
+        assert!(actor.state.wake_deadline.is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 

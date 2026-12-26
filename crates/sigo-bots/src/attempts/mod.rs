@@ -5,6 +5,7 @@
 //! transaction. Effects are carried out afterwards, so a crash at any point leaves either nothing or
 //! a stored effect that is handed out again.
 
+mod bot_terminals;
 mod chat_hook;
 mod cleanup;
 mod evidence_rows;
@@ -19,7 +20,7 @@ mod rows;
 mod runner;
 mod worktree;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
@@ -33,6 +34,7 @@ use sigo_types::time::Clock;
 use thiserror::Error;
 use tokio::sync::watch;
 
+pub(crate) use self::bot_terminals::TerminalGuard;
 pub(crate) use self::cleanup::{Discarded, discard, others_work_in, was_made_by_sigo};
 pub(crate) use self::evidence_rows::{CAPTURE_EVIDENCE, KeptWorktree};
 pub(crate) use self::launcher::AttemptLauncher;
@@ -219,6 +221,10 @@ pub struct Attempts {
     changed: watch::Sender<()>,
     /// Told after every commit, also of what happens while effects are carried out.
     stored: watch::Sender<()>,
+    /// Attempts whose agents are handing in a report now, and how many times.
+    reports: Arc<Mutex<HashMap<AttemptId, usize>>>,
+    /// Attempts that cannot go on because their core cannot be reached now.
+    waiting_for_core: Arc<Mutex<HashSet<AttemptId>>>,
 }
 
 impl Attempts {
@@ -230,6 +236,8 @@ impl Attempts {
             lanes: Arc::default(),
             changed: watch::Sender::default(),
             stored: watch::Sender::default(),
+            reports: Arc::default(),
+            waiting_for_core: Arc::default(),
         }
     }
 
@@ -337,6 +345,22 @@ impl Attempts {
                  ORDER BY created_at DESC, task_id",
             )?
             .query_map([bot.as_str()], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        parse_tasks(ids)
+    }
+
+    /// Every Task that `bot` took on at `since_ms` or later, oldest first.
+    pub(crate) fn tasks_since(
+        conn: &Connection,
+        bot: &BotId,
+        since_ms: i64,
+    ) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = conn
+            .prepare_cached(
+                "SELECT task_id FROM bot_task_work WHERE bot_id = ?1 AND created_at >= ?2
+                 ORDER BY created_at, task_id",
+            )?
+            .query_map((bot.as_str(), since_ms), |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         parse_tasks(ids)
     }

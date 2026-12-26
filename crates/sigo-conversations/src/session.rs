@@ -1011,7 +1011,15 @@ impl Session {
                 }
                 clear_draft(&seat).await?;
             }
-            None if !self.facts.blocked() => {}
+            None if !self.facts.blocked() => {
+                // No field shows. The agent may have exited meanwhile, and its shell would run the
+                // message.
+                self.refresh().await;
+                let (_, _, now) = self.seat()?;
+                if !std::ptr::eq(now, adapter) || self.facts.blocked() {
+                    return Err(waits());
+                }
+            }
             _ => return Err(waits()),
         }
         self.handed_back = None;

@@ -1,7 +1,7 @@
 import type { AttemptWait } from "@sigo/bots/contract";
 import { Text, View } from "react-native";
 
-/** The Tasks whose agent waits without needing anybody: for a place on the computer, or for its limit. */
+/** The Tasks whose agent waits without needing anybody: for a place, for its limit or for herdr-core. */
 export function BotAttemptWaits({ waits }: { readonly waits: readonly AttemptWait[] }) {
   return waits.map(({ key, taskTitle, state, until }) => (
     <View key={key} testID={`bot-attempt-wait-${key}`} className="px-3.5">

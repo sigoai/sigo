@@ -644,7 +644,7 @@ A **Terminal** a Bot started to work an **Attempt**. The Bot may type into it, s
 _Avoid_: Run terminal, worker terminal, hidden terminal
 
 **Lent terminal**:
-A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal.
+A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it.
 _Avoid_: Adopted terminal, borrowed terminal, shared terminal
 
 **Take back**:

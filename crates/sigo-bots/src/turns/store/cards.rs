@@ -1,3 +1,4 @@
+use super::machine::expire_card_tx;
 use super::{
     AnswerCardOutcome, FailedTurnTuple, ResumedParkedTurn, SettledTurnTuple, StoreError,
     ToolExecutionResult, TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
@@ -58,13 +59,7 @@ impl TurnStore {
                 });
             }
             if current.expires_at.is_some_and(|exp| now_ms >= exp) {
-                tx.execute(
-                    "UPDATE bot_decision_cards
-                     SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
-                     WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                    params![now_ms, card_id, current.version],
-                )?;
-                recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
+                expire_card_tx(&tx, &bot_id, &card_id, now_ms)?;
                 let expired = query_card_by_id(&tx, &card_id)?;
                 let bot = query_bot_by_id(&tx, &bot_id)?;
                 tx.commit()?;

@@ -183,12 +183,7 @@ pub(crate) fn create_or_dedupe_card_tx(
         .optional()?;
     if let Some(card) = existing {
         if card.expires_at.is_some_and(|exp| now_ms >= exp) {
-            conn.execute(
-                "UPDATE bot_decision_cards
-                 SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
-                 WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                params![now_ms, card.id, card.version],
-            )?;
+            super::machine::expire_card_tx(conn, bot_id, &card.id, now_ms)?;
         } else {
             return Ok((false, card));
         }

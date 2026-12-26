@@ -6,7 +6,7 @@ use super::helpers::{make_card, make_item, next_item_seq};
 use super::types::{
     BotDurableState, CardStatus, ToolCallState, ToolCallStatus, TurnEffect, TurnStatus,
 };
-use crate::turns::store::{JUDGE_TURN_KIND, WAKE_TURN_KIND};
+use crate::turns::store::{JUDGE_TURN_KIND, WAKE_TURN_KIND, runs_again};
 use crate::turns::taint::compute_intent_hash;
 use sigo_types::time::UnixMs;
 
@@ -86,7 +86,8 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         interrupted.finished_at = Some(now_ms);
         interrupted.updated_at = now_ms;
 
-        if turn.kind == JUDGE_TURN_KIND {
+        // The Request goes to the owner, and the wake-up gets another turn.
+        if turn.kind == JUDGE_TURN_KIND || runs_again(&turn.operation_id) {
             let effect = TurnEffect::InterruptTurn {
                 turn: interrupted,
                 uncertain_tool_calls,

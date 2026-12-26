@@ -51,14 +51,14 @@ export interface LendingBotVm {
 }
 
 export interface LendableVm {
-  /** `null` when the terminal can be lent. */
-  readonly reason: CannotLendReasonVm | null;
+  /** `null` or left out when the terminal can be lent. */
+  readonly reason?: CannotLendReasonVm | null;
   readonly agentName: string;
   readonly machineName: string;
   readonly permissionMode: "asks" | "mayActWithoutAsking" | "doesNotAsk" | "unknown";
   /** The Bot that a terminal was lent to last comes first. */
   readonly bots: readonly LendingBotVm[];
-  readonly loan: {
+  readonly loan?: {
     readonly botName: string;
     readonly since: number;
     readonly lentOn: string;

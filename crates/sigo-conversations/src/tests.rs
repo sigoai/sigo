@@ -83,6 +83,8 @@ struct State {
     codex: bool,
     /// Core does not know the process of the agent yet.
     unnamed: bool,
+    /// It exits after so many more looks at the screen, and its shell stays.
+    exits_after: Option<u32>,
 }
 
 struct Claude {
@@ -116,6 +118,7 @@ impl Claude {
                 frozen: None,
                 codex: false,
                 unnamed: false,
+                exits_after: None,
             }),
             told: Mutex::default(),
         })
@@ -490,7 +493,8 @@ impl TerminalPort for Claude {
         let state = self.state();
         let facts = TerminalFacts {
             live: true,
-            app: Some(if state.codex { "codex" } else { "claude-code" }.to_owned()),
+            app: (state.exits_after != Some(0))
+                .then(|| if state.codex { "codex" } else { "claude-code" }.to_owned()),
             blocked_kind: matches!(state.open, Open::Permission { .. })
                 .then_some(BlockedKind::Permission),
             state: Some(state.reports.clone()),
@@ -503,9 +507,15 @@ impl TerminalPort for Claude {
     }
 
     fn paint<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
-        Box::pin(std::future::ready(Some(
-            self.state().screen().replace('\n', "\r\n"),
-        )))
+        let mut state = self.state();
+        let screen = match &mut state.exits_after {
+            Some(0) => "$ ".to_owned(),
+            left => {
+                *left = left.map(|looks| looks - 1);
+                state.screen()
+            }
+        };
+        Box::pin(std::future::ready(Some(screen.replace('\n', "\r\n"))))
     }
 
     fn keys<'a>(
@@ -882,6 +892,23 @@ async fn own_words_go_to_the_last_row_of_a_question() {
         .await
         .unwrap();
     assert_eq!(claude.state().got, ["\u{4e2d}\u{53f7}, please"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_typed_into_the_shell_that_an_agent_leaves_behind() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    let mut view = open(&claude);
+    view.until(|now| matches!(now.status.phase, Some(Phase::Idle(_))).then_some(()))
+        .await;
+    // It exits between the look at the terminal and the message.
+    claude.state().exits_after = Some(1);
+    let sent = view.send("s1", "rm the old files", false).await;
+    assert!(sent.is_err(), "{sent:?}");
+    let state = claude.state();
+    assert_eq!(state.exits_after, Some(0), "it never exited");
+    assert_eq!(state.got, [""; 0]);
+    assert_eq!(state.pressed, [""; 0]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

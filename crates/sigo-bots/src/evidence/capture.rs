@@ -39,6 +39,7 @@ impl EvidenceCapture {
             Ok::<_, AttemptsError>((reporting, bot.map_or_else(String::new, |bot| bot.name)))
         })
         .await??;
+        let _held = self.attempts.hold_for_report(&reporting.attempt);
         let evidence = match outcome {
             ReportOutcome::Done => Some(self.capture(&reporting, bot_name, summary.clone()).await),
             ReportOutcome::GaveUp => None,
