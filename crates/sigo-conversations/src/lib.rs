@@ -13,6 +13,7 @@ mod fold;
 mod hooks;
 mod images;
 mod keys;
+mod lending;
 mod limits;
 mod lists;
 mod log;
@@ -41,6 +42,7 @@ pub use constants::{
 };
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};
+pub use lending::{Examined, examine};
 pub use ports::{
     AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, NativeCallerPane,
     PortFuture, TerminalPort, resolve_claude_home, schema_plan,
