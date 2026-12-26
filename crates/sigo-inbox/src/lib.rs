@@ -60,10 +60,11 @@ pub use ports::{
     HandoffTitlePort, InboxAccessPort, InboxNotificationsPort, InboxScreen, TerminalCorePort,
 };
 pub use projection::{
-    ANSWER_KEY_PAUSE_MS, AgentProjectionManager, AgentRpcService, DocInvalidatedEvent,
-    DocInvalidationReason, MAX_AGENT_WAIT_MS, MAX_QUICK_REPLY_TEXT, ProjectionOrigin,
-    QUICK_REPLY_KEYS, QUICK_REPLY_MAX_KEYS, QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key,
-    is_valid_quick_reply_keys, is_valid_quick_reply_text,
+    ANSWER_KEY_PAUSE_MS, AgentEvent, AgentProjectionManager, AgentReplyResult, AgentRpcService,
+    AgentStopResult, DocInvalidatedEvent, DocInvalidationReason, MAX_AGENT_WAIT_MS,
+    MAX_QUICK_REPLY_TEXT, ProjectionOrigin, QUICK_REPLY_KEYS, QUICK_REPLY_MAX_KEYS,
+    QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key, is_valid_quick_reply_keys,
+    is_valid_quick_reply_text,
 };
 pub use proto::{entry_from_proto, entry_to_proto};
 pub use service::{InboxRpcService, InboxService};

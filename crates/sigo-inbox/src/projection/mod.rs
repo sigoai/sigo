@@ -31,6 +31,7 @@ pub use self::agent_rpc::{
     QUICK_REPLY_MAX_KEYS, QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key,
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
+pub use self::agent_rpc::{AgentEvent, AgentReplyResult, AgentStopResult};
 
 const CACHE_COALESCE_DELAY: Duration = Duration::from_millis(50);
 
