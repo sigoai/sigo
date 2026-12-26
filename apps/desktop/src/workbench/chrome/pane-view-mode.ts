@@ -3,20 +3,6 @@ import { type ChatViewModesSnapshot, SigoChat } from "sigo-native";
 
 export type PaneViewMode = "terminal" | "chat";
 
-/** Views by pane or terminal. A map that cannot be read leaves every pane in its terminal. */
-function parseViewModeMap(json: string): Partial<Record<string, PaneViewMode>> {
-  try {
-    const parsed: unknown = JSON.parse(json || "{}");
-    return Object.fromEntries(
-      Object.entries(parsed ?? {}).flatMap(([id, view]) =>
-        view === "chat" || view === "terminal" ? [[id, view]] : [],
-      ),
-    );
-  } catch {
-    return {};
-  }
-}
-
 /** Terminal or Chat: what was chosen for the pane, else for its terminal, else the terminal. */
 export function usePaneViewMode(
   paneId: string,
@@ -33,8 +19,8 @@ export function usePaneViewMode(
     const modes = live()?.();
     if (!chatAvailable() || !modes) return "terminal";
     return (
-      parseViewModeMap(modes.paneModesJson)[paneId] ??
-      parseViewModeMap(modes.terminalPrefsJson)[terminalId()] ??
+      modes.paneModes[paneId] ??
+      modes.terminalPrefs[terminalId()] ??
       "terminal"
     );
   });

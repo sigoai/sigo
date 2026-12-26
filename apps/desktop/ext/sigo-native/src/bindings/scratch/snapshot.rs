@@ -1,5 +1,5 @@
 use crate::binding_id::OptionalJsId;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{PaneId, SpaceId, TabId, TerminalId};
 
@@ -14,7 +14,7 @@ pub struct ScratchSnapshot {
     /// `true` while the sheet is visible (including `opening`, `core_lost`, and `error`).
     pub open: bool,
     /// `"hidden" | "opening" | "ready" | "core_lost" | "error" | "needs_space"`.
-    pub phase: String,
+    pub phase: ScratchPhase,
     pub pane_id: OptionalJsId<PaneId>,
     pub terminal_id: OptionalJsId<TerminalId>,
     /// Canonical Files root path (empty before the first Host resolution).
@@ -82,4 +82,20 @@ pub struct OpenAsPaneOutcome {
     pub terminal_id: OptionalJsId<TerminalId>,
     pub error: String,
     pub recovery_action: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum ScratchPhase {
+    #[default]
+    Hidden,
+    Opening,
+    Ready,
+    #[serde(rename = "core_lost")]
+    #[prop(rename = "core_lost")]
+    CoreLost,
+    Error,
+    #[serde(rename = "needs_space")]
+    #[prop(rename = "needs_space")]
+    NeedsSpace,
 }

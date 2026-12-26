@@ -245,7 +245,6 @@ impl Default for LayoutShellSnapshot {
             spaces: Vec::new(),
             tabs: Vec::new(),
             panes: Vec::new(),
-            active_tree_json: String::new(),
             stage_panes: Vec::new(),
             stage_dividers: Vec::new(),
             stage_gap: sigo_layout_client::PANE_GAP,
@@ -703,22 +702,6 @@ impl HiddenPaneSizing {
                 .then(a.frame.1.total_cmp(&b.frame.1))
         })
     }
-}
-
-#[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum ActiveTreeNodeJson {
-    Pane {
-        #[serde(rename = "paneId")]
-        pane_id: SplitChildId,
-        weight: f64,
-    },
-    Split {
-        id: SplitId,
-        axis: String,
-        weight: f64,
-        children: Vec<ActiveTreeNodeJson>,
-    },
 }
 
 #[cfg(target_os = "macos")]
@@ -3227,22 +3210,6 @@ impl LayoutController {
 
         let stage_gap = solved.gap;
 
-        let active_tree_json = active_tab
-            .and_then(|tab| {
-                let tree = if let Some(zoomed) = view.zoomed_pane_id.as_ref()
-                    && tab.root.find_pane(zoomed).is_some()
-                {
-                    ActiveTreeNodeJson::Pane {
-                        pane_id: zoomed.into(),
-                        weight: 1.0,
-                    }
-                } else {
-                    encode_active_tree(&tab.root, &live_weights(view))
-                };
-                serde_json::to_string(&tree).ok()
-            })
-            .unwrap_or_default();
-
         let peek = self.peek_snapshot(view);
         let undo_toast = match &view.undo_toast {
             Some(t) => UndoToastVm {
@@ -3301,7 +3268,6 @@ impl LayoutController {
             spaces,
             tabs,
             panes,
-            active_tree_json,
             stage_panes,
             stage_dividers,
             stage_gap,
@@ -3382,56 +3348,6 @@ fn live_weights(view: &LayoutSceneView) -> Vec<(&SplitId, &[(SplitChildId, f64)]
         live.extend(resize.preview_weights());
     }
     live
-}
-
-fn encode_active_tree(
-    node: &SplitNode,
-    live_weights: &[(&SplitId, &[(SplitChildId, f64)])],
-) -> ActiveTreeNodeJson {
-    match node {
-        SplitNode::Pane(p) => ActiveTreeNodeJson::Pane {
-            pane_id: (&p.id).into(),
-            weight: p.weight,
-        },
-        SplitNode::Split {
-            id,
-            axis,
-            weight,
-            children,
-            ..
-        } => {
-            let weights_for_this = live_weights
-                .iter()
-                .find_map(|(sid, ws)| (*sid == id).then_some(*ws));
-            let encoded_children = children
-                .iter()
-                .map(|c| {
-                    let mut child_node = encode_active_tree(c, live_weights);
-                    if let Some(ws) = weights_for_this
-                        && let Some((_, override_w)) = ws.iter().find(|(cid, _)| *cid == c.id())
-                    {
-                        match &mut child_node {
-                            ActiveTreeNodeJson::Pane { weight, .. }
-                            | ActiveTreeNodeJson::Split { weight, .. } => {
-                                *weight = *override_w;
-                            }
-                        }
-                    }
-                    child_node
-                })
-                .collect();
-            ActiveTreeNodeJson::Split {
-                id: id.clone(),
-                axis: axis.as_doc_type().to_owned(),
-                weight: *weight,
-                children: encoded_children,
-            }
-        }
-        SplitNode::Unknown { id, weight, .. } => ActiveTreeNodeJson::Pane {
-            pane_id: id.clone(),
-            weight: *weight,
-        },
-    }
 }
 
 fn find_split_child_ids(node: &SplitNode, target_split_id: &SplitId) -> Option<Vec<SplitChildId>> {

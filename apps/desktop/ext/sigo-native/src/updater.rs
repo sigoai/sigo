@@ -6,7 +6,9 @@
 //! directory (never `SIGO_STATE_DIR`), and exposes a read-only acyclic `UpdaterSnapshot` signal
 //! plus typed intents to NSH TSX.
 
-pub use crate::bindings::updater::snapshot::{UpdateHandoffReceipt, UpdaterSnapshot, WindowBounds};
+pub use crate::bindings::updater::snapshot::{
+    UpdateHandoffReceipt, UpdaterSnapshot, UpdaterStateKind, WindowBounds,
+};
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
@@ -89,38 +91,7 @@ pub enum UpdaterError {
     StatePoisoned,
 }
 
-/// Discriminated updater lifecycle state name serialized into `UpdaterSnapshot.state`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UpdaterStateKind {
-    UpToDate,
-    Checking,
-    Available,
-    Downloading,
-    ReadyToRestart,
-    UpdateComplete,
-    MinimumVersionRequired,
-    Paused,
-    Error,
-}
-
 impl UpdaterStateKind {
-    const ALL: [Self; 9] = [
-        Self::UpToDate,
-        Self::Checking,
-        Self::Available,
-        Self::Downloading,
-        Self::ReadyToRestart,
-        Self::UpdateComplete,
-        Self::MinimumVersionRequired,
-        Self::Paused,
-        Self::Error,
-    ];
-
-    fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
-    }
-
     /// Canonical camelCase state string exposed to NSH TSX and automation snapshots.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -140,14 +111,14 @@ impl UpdaterStateKind {
 impl UpdaterSnapshot {
     /// The state behind its name. A name no state has is not something this app wrote.
     fn kind(&self) -> UpdaterStateKind {
-        UpdaterStateKind::parse(&self.state).unwrap_or(UpdaterStateKind::Error)
+        self.state
     }
 }
 
 impl Default for UpdaterSnapshot {
     fn default() -> Self {
         Self {
-            state: UpdaterStateKind::UpToDate.as_str().to_owned(),
+            state: UpdaterStateKind::UpToDate,
             current_version: APP_VERSION.to_owned(),
             available_version: String::new(),
             minimum_version: String::new(),
@@ -355,7 +326,7 @@ impl UpdaterStore {
         };
 
         let mut snapshot = UpdaterSnapshot {
-            state: initial_state.as_str().to_owned(),
+            state: initial_state,
             current_version: config.current_version.clone(),
             available_version: if initial_state == UpdaterStateKind::UpdateComplete {
                 config.current_version.clone()
@@ -544,9 +515,7 @@ impl UpdaterStore {
                     UpdaterStateKind::UpToDate | UpdaterStateKind::Paused | UpdaterStateKind::Error
                 )
             {
-                UpdaterStateKind::Checking
-                    .as_str()
-                    .clone_into(&mut inner.snapshot.state);
+                inner.snapshot.state = UpdaterStateKind::Checking;
                 inner.snapshot.error_message.clear();
             }
         })
@@ -565,7 +534,7 @@ impl UpdaterStore {
             }
             Err(_) => {
                 return UpdaterSnapshot {
-                    state: UpdaterStateKind::Error.as_str().to_owned(),
+                    state: UpdaterStateKind::Error,
                     current_version: APP_VERSION.to_owned(),
                     available_version: String::new(),
                     minimum_version: String::new(),
@@ -659,9 +628,7 @@ impl UpdaterStore {
                 .state
                 .mutate(|inner| {
                     inner.candidate = None;
-                    UpdaterStateKind::UpToDate
-                        .as_str()
-                        .clone_into(&mut inner.snapshot.state);
+                    inner.snapshot.state = UpdaterStateKind::UpToDate;
                     inner.snapshot.available_version.clear();
                     inner.snapshot.minimum_version.clear();
                     inner.snapshot.release_notes.clear();
@@ -681,9 +648,7 @@ impl UpdaterStore {
                 .state
                 .mutate(|inner| {
                     inner.candidate = None;
-                    UpdaterStateKind::Paused
-                        .as_str()
-                        .clone_into(&mut inner.snapshot.state);
+                    inner.snapshot.state = UpdaterStateKind::Paused;
                     inner.snapshot.available_version.clear();
                     inner.snapshot.error_message.clear();
                     inner.snapshot.toast_visible = false;
@@ -722,9 +687,7 @@ impl UpdaterStore {
 
         let auto_check = match self.state.mutate(|inner| {
             inner.candidate = Some(candidate);
-            UpdaterStateKind::Available
-                .as_str()
-                .clone_into(&mut inner.snapshot.state);
+            inner.snapshot.state = UpdaterStateKind::Available;
             inner.snapshot.available_version = manifest.version.clone();
             inner.snapshot.minimum_version.clear();
             inner.snapshot.release_notes = manifest.notes.clone().unwrap_or_default();
@@ -781,9 +744,7 @@ impl UpdaterStore {
             return self.open_url_internal(&download_url);
         }
         let downloading = self.state.mutate(|inner| {
-            UpdaterStateKind::Downloading
-                .as_str()
-                .clone_into(&mut inner.snapshot.state);
+            inner.snapshot.state = UpdaterStateKind::Downloading;
             inner.snapshot.progress_percent = 0;
             inner.snapshot.error_message.clear();
         })?;
@@ -831,9 +792,7 @@ impl UpdaterStore {
         };
 
         let _ = self.state.mutate(|inner| {
-            UpdaterStateKind::Downloading
-                .as_str()
-                .clone_into(&mut inner.snapshot.state);
+            inner.snapshot.state = UpdaterStateKind::Downloading;
             inner.snapshot.progress_percent = 0;
             inner.snapshot.error_message.clear();
         });
@@ -948,9 +907,7 @@ impl UpdaterStore {
                 if let Some(c) = &mut inner.candidate {
                     c.staged_archive_path = Some(dest_path);
                 }
-                UpdaterStateKind::ReadyToRestart
-                    .as_str()
-                    .clone_into(&mut inner.snapshot.state);
+                inner.snapshot.state = UpdaterStateKind::ReadyToRestart;
                 inner.snapshot.progress_percent = 100;
                 inner.snapshot.error_message.clear();
                 inner.snapshot.toast_visible = inner.preferences.dismissed_version.as_deref()
@@ -1146,9 +1103,7 @@ impl UpdaterStore {
     pub fn clear_update_complete(&self) -> Result<UpdaterSnapshot, UpdaterError> {
         self.state.mutate(|inner| {
             if inner.snapshot.kind() == UpdaterStateKind::UpdateComplete {
-                UpdaterStateKind::UpToDate
-                    .as_str()
-                    .clone_into(&mut inner.snapshot.state);
+                inner.snapshot.state = UpdaterStateKind::UpToDate;
                 inner.snapshot.available_version.clear();
                 inner.snapshot.release_notes_url.clear();
             }
@@ -1236,9 +1191,7 @@ impl UpdaterStore {
             .unwrap_or_else(|| policy.download_url.clone());
         self.state.mutate(|inner| {
             inner.candidate = None;
-            UpdaterStateKind::MinimumVersionRequired
-                .as_str()
-                .clone_into(&mut inner.snapshot.state);
+            inner.snapshot.state = UpdaterStateKind::MinimumVersionRequired;
             inner.snapshot.minimum_version = policy.minimum_version;
             inner.snapshot.available_version.clear();
             inner.snapshot.release_notes = policy.reason.unwrap_or_default();
@@ -1256,16 +1209,12 @@ impl UpdaterStore {
         self.state
             .mutate(|inner| {
                 if manual {
-                    UpdaterStateKind::Error
-                        .as_str()
-                        .clone_into(&mut inner.snapshot.state);
+                    inner.snapshot.state = UpdaterStateKind::Error;
                     REDACTED_CHECK_ERROR.clone_into(&mut inner.snapshot.error_message);
                 } else {
                     // Background failures remain silent (DP-126).
                     if inner.snapshot.kind() == UpdaterStateKind::Checking {
-                        UpdaterStateKind::UpToDate
-                            .as_str()
-                            .clone_into(&mut inner.snapshot.state);
+                        inner.snapshot.state = UpdaterStateKind::UpToDate;
                     }
                     inner.snapshot.error_message.clear();
                 }
@@ -1276,9 +1225,7 @@ impl UpdaterStore {
     fn finish_download_error(&self) -> UpdaterSnapshot {
         self.state
             .mutate(|inner| {
-                UpdaterStateKind::Error
-                    .as_str()
-                    .clone_into(&mut inner.snapshot.state);
+                inner.snapshot.state = UpdaterStateKind::Error;
                 inner.snapshot.progress_percent = 0;
                 REDACTED_DOWNLOAD_ERROR.clone_into(&mut inner.snapshot.error_message);
             })
@@ -1374,7 +1321,7 @@ impl UpdaterState {
 impl UpdaterStore {
     fn snapshot_or_fallback(&self) -> UpdaterSnapshot {
         self.snapshot().unwrap_or(UpdaterSnapshot {
-            state: UpdaterStateKind::Error.as_str().to_owned(),
+            state: UpdaterStateKind::Error,
             error_message: REDACTED_CHECK_ERROR.to_owned(),
             disabled: false,
             ..UpdaterSnapshot::default()
@@ -1927,7 +1874,7 @@ mod tests {
         store
             .state
             .mutate(|inner| {
-                inner.snapshot.state = UpdaterStateKind::Available.as_str().to_owned();
+                inner.snapshot.state = UpdaterStateKind::Available;
                 inner.snapshot.available_version = String::from("0.2.0");
                 inner.snapshot.release_notes_url =
                     String::from("https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0");
@@ -1970,7 +1917,7 @@ mod tests {
         store
             .state
             .mutate(|inner| {
-                inner.snapshot.state = UpdaterStateKind::ReadyToRestart.as_str().to_owned();
+                inner.snapshot.state = UpdaterStateKind::ReadyToRestart;
                 inner.snapshot.progress_percent = 100;
             })
             .unwrap();
@@ -2048,7 +1995,7 @@ mod tests {
             .block_on(store.set_auto_check_preference(false))
             .unwrap();
         let initial = store.spawn_check_and_download(&rt).unwrap();
-        assert_eq!(initial.state, "checking");
+        assert_eq!(initial.state, UpdaterStateKind::Checking);
         let _ = store.spawn_check(&rt, true).unwrap();
         let _ = store.spawn_check_and_download(&rt).unwrap();
         let snap = rt.handle().block_on(async {
@@ -2056,7 +2003,9 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(10), async {
                 loop {
                     let snapshot = snapshots.borrow_and_update().clone();
-                    if snapshot.state == "readyToRestart" || snapshot.state == "error" {
+                    if snapshot.state == UpdaterStateKind::ReadyToRestart
+                        || snapshot.state == UpdaterStateKind::Error
+                    {
                         break snapshot;
                     }
                     snapshots.changed().await.unwrap();
@@ -2065,7 +2014,7 @@ mod tests {
             .await
             .unwrap()
         });
-        assert_eq!(snap.state, "readyToRestart");
+        assert_eq!(snap.state, UpdaterStateKind::ReadyToRestart);
         assert_eq!(snap.available_version, "0.2.0");
         assert_eq!(snap.progress_percent, 100);
         assert_eq!(snap.menu_label, "Restart to Update (v0.2.0)...");
@@ -2175,7 +2124,7 @@ mod tests {
         );
 
         let snap = rt.handle().block_on(store.run_check(true));
-        assert_eq!(snap.state, "minimumVersionRequired");
+        assert_eq!(snap.state, UpdaterStateKind::MinimumVersionRequired);
         assert_eq!(snap.minimum_version, "0.2.0");
         assert!(snap.banner_required);
         assert!(!snap.toast_visible);
@@ -2197,7 +2146,10 @@ mod tests {
         // Dismiss attempt is ignored for required minimum version.
         let after_dismiss = rt.handle().block_on(store.dismiss_update_prompt()).unwrap();
         assert!(after_dismiss.banner_required);
-        assert_eq!(after_dismiss.state, "minimumVersionRequired");
+        assert_eq!(
+            after_dismiss.state,
+            UpdaterStateKind::MinimumVersionRequired
+        );
 
         // Tampered policy signature is rejected cleanly.
         let mut tampered = envelope;
@@ -2224,7 +2176,7 @@ mod tests {
             ShellStore::new(),
         );
         let bad_snap = rt.handle().block_on(bad_store.run_check(true));
-        assert_eq!(bad_snap.state, "error");
+        assert_eq!(bad_snap.state, UpdaterStateKind::Error);
         assert!(!bad_snap.banner_required);
         assert_eq!(bad_snap.error_message, REDACTED_CHECK_ERROR);
 
@@ -2331,7 +2283,10 @@ mod tests {
             },
             ShellStore::new(),
         );
-        assert_eq!(first.snapshot().unwrap().state, "updateComplete");
+        assert_eq!(
+            first.snapshot().unwrap().state,
+            UpdaterStateKind::UpdateComplete
+        );
         assert_eq!(first.restored_handoff().unwrap(), Some(receipt));
         assert!(!handoff_path(&dir).exists());
 
@@ -2347,7 +2302,7 @@ mod tests {
             },
             ShellStore::new(),
         );
-        assert_eq!(second.snapshot().unwrap().state, "upToDate");
+        assert_eq!(second.snapshot().unwrap().state, UpdaterStateKind::UpToDate);
         assert_eq!(second.restored_handoff().unwrap(), None);
 
         let _ = fs::remove_dir_all(&dir);
@@ -2383,11 +2338,11 @@ mod tests {
         );
 
         let bg = rt.handle().block_on(store.run_check(false));
-        assert_eq!(bg.state, "upToDate");
+        assert_eq!(bg.state, UpdaterStateKind::UpToDate);
         assert_eq!(bg.error_message, "");
 
         let manual = rt.handle().block_on(store.run_check(true));
-        assert_eq!(manual.state, "error");
+        assert_eq!(manual.state, UpdaterStateKind::Error);
         assert_eq!(manual.error_message, REDACTED_CHECK_ERROR);
         assert!(
             !manual
@@ -2427,7 +2382,7 @@ mod tests {
                     staged_archive_path: Some(archive),
                     install_failed: false,
                 });
-                inner.snapshot.state = "readyToRestart".to_owned();
+                inner.snapshot.state = UpdaterStateKind::ReadyToRestart;
                 inner.snapshot.available_version = "0.3.0".to_owned();
             })
             .unwrap();
@@ -2507,12 +2462,12 @@ mod tests {
         assert!(store.state.inner.read().unwrap().last_check.is_none());
 
         let after = rt.handle().block_on(store.run_check(false));
-        assert_eq!(after.state, "updateComplete");
+        assert_eq!(after.state, UpdaterStateKind::UpdateComplete);
         assert_eq!(after.release_notes_url, receipt.release_notes_url);
         assert!(store.state.inner.read().unwrap().last_check.is_some());
 
         let after = rt.handle().block_on(store.run_check(true));
-        assert_eq!(after.state, "upToDate");
+        assert_eq!(after.state, UpdaterStateKind::UpToDate);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2523,10 +2478,10 @@ mod tests {
         let store = UpdaterStore::new(offline_config(&dir), ShellStore::new());
         store
             .state
-            .mutate(|inner| inner.snapshot.state = "available".to_owned())
+            .mutate(|inner| inner.snapshot.state = UpdaterStateKind::Available)
             .unwrap();
         let after = rt.handle().block_on(store.run_check(false));
-        assert_eq!(after.state, "available");
+        assert_eq!(after.state, UpdaterStateKind::Available);
         assert!(store.state.inner.read().unwrap().last_check.is_none());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2541,7 +2496,7 @@ mod tests {
         assert!(store.install_and_restart(true).await.is_err());
         assert!(!store.can_install_unasked());
         let snapshot = store.snapshot().unwrap();
-        assert_eq!(snapshot.state, "readyToRestart");
+        assert_eq!(snapshot.state, UpdaterStateKind::ReadyToRestart);
         assert!(!snapshot.restarting);
         assert!(!handoff_path(&dir).exists());
         let _ = fs::remove_dir_all(&dir);
@@ -2575,7 +2530,7 @@ mod tests {
             .state
             .install_locked(true, Relaunch::Behind, &|| false)
             .unwrap();
-        assert_eq!(after.state, "readyToRestart");
+        assert_eq!(after.state, UpdaterStateKind::ReadyToRestart);
         assert_eq!(after.error_message, "");
         assert!(!after.restarting);
         assert!(!handoff_path(&dir).exists());

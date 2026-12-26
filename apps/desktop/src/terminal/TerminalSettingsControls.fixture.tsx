@@ -8,8 +8,8 @@ import {
 } from "./font_settings/TerminalSettingsControls.tsx";
 
 // sigo-native keeps these settings for the whole test process, so start from known values.
-await SigoShell.dispatch(JSON.stringify({ type: "setTerminalFont", sizePx: 14 }));
-await SigoShell.dispatch(JSON.stringify({ type: "setTerminalOptionAsAlt", mode: "false" }));
+await SigoShell.dispatch({ type: "setTerminalFont", sizePx: 14 });
+await SigoShell.dispatch({ type: "setTerminalOptionAsAlt", mode: "false" });
 const snapshot = await SigoShell.snapshot();
 
 mount(() => (

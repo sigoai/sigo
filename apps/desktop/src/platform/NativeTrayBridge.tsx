@@ -3,7 +3,7 @@ import { Application, type MenuItem, Tray } from "nsh/desktop";
 import { SigoComputer, SigoNativeMetrics, SigoShortcuts, SigoUpdater } from "sigo-native";
 import { z } from "zod";
 
-import type { TrayItemAction } from "../../types/sigo-native/platform.d.ts";
+import type { TrayItemAction } from "sigo-native";
 import { openSettings } from "../settings/index.ts";
 import trayDimmed from "../ui/assets/brands/sigo-dimmed.svg";
 import { getBrandAsset } from "../ui/index.ts";
@@ -187,6 +187,7 @@ export interface NativeTrayCommit {
   readonly dimmed: boolean;
   readonly menu: MenuItem[];
   readonly signature: string;
+  readonly projection: TrayProjection;
 }
 
 export type NativeTrayPresenter = (tray: TrayProjection) => boolean;
@@ -205,7 +206,7 @@ export function createNativeTrayPresenter(
     if (signature === lastSignature) return false;
     lastSignature = signature;
     const menu = buildNativeTrayMenuItems(tray, handlers);
-    onCommit({ tooltip: `Sigo - ${tray.status}`, dimmed: tray.dimmed, menu, signature });
+    onCommit({ tooltip: `Sigo - ${tray.status}`, dimmed: tray.dimmed, menu, signature, projection: tray });
     return true;
   };
 }
@@ -275,7 +276,7 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
     },
     (commit) => {
       try {
-        SigoNativeMetrics.recordTrayCommit(commit.signature);
+        SigoNativeMetrics.recordTrayCommit({ ...commit.projection, items: [...commit.projection.items] });
       } catch {
         // Measurement hook is best-effort outside native runtime builds.
       }

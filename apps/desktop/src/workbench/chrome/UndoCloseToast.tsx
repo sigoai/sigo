@@ -43,7 +43,7 @@ export function UndoCloseToast(props: UndoCloseToastProps) {
       props.onExpire(seq);
       return;
     }
-    void SigoLayout.dispatch(JSON.stringify({ type: "dismissUndoToast", seq })).catch(() => {
+    void SigoLayout.dispatch({ type: "dismissUndoToast", seq }).catch(() => {
       // Non-fatal in standalone fixtures.
     });
   };
@@ -62,7 +62,7 @@ export function UndoCloseToast(props: UndoCloseToastProps) {
       props.onUndo();
       return;
     }
-    void SigoLayout.dispatch(JSON.stringify({ type: "reopenClosed" })).catch(() => {
+    void SigoLayout.dispatch({ type: "reopenClosed" }).catch(() => {
       // Non-fatal in standalone fixtures.
     });
   };

@@ -1,5 +1,5 @@
 use crate::binding_id::OptionalJsId;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 
@@ -14,7 +14,7 @@ use sigo_types::id::AccountId;
 )]
 pub struct AccountSnapshot {
     /// `"signedOut"` | `"signingIn"` | `"signedIn"` | `"failed"`.
-    pub phase: String,
+    pub phase: AccountStatus,
     pub service_origin: String,
     pub server_host: String,
     pub official: bool,
@@ -47,4 +47,14 @@ pub struct AccountSnapshot {
     pub confirm_cancel_label: String,
     pub confirm_destructive: bool,
     pub revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum AccountStatus {
+    #[default]
+    SignedOut,
+    SigningIn,
+    SignedIn,
+    Failed,
 }

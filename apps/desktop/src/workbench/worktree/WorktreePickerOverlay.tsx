@@ -1,3 +1,4 @@
+import type { LayoutCommand } from "sigo-native";
 import { type Accessor, computed, effect, keymap, signal, Text, View } from "nsh";
 import {
   type LayoutShellSnapshot,
@@ -19,10 +20,10 @@ import {
 export interface WorktreePickerOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
-  readonly onDispatchIntent?: (intent: Record<string, unknown>) => Promise<void> | void;
+  readonly onDispatchIntent?: (intent: LayoutCommand) => Promise<void> | void;
 }
 
-type Dispatch = (intent: Record<string, unknown>) => Promise<void>;
+type Dispatch = (intent: LayoutCommand) => Promise<void>;
 
 interface WorktreeViewProps {
   readonly picker: Accessor<LayoutShellSnapshot["worktreePicker"]>;
@@ -52,7 +53,7 @@ export function WorktreePickerOverlay(props: WorktreePickerOverlayProps) {
 
   const dispatch: Dispatch = async (intent) => {
     if (props.onDispatchIntent) await props.onDispatchIntent(intent);
-    else await SigoLayout.dispatch(JSON.stringify(intent));
+    else await SigoLayout.dispatch(intent);
   };
   const close = () => {
     dispatch({ type: "closeWorktreePicker" }).catch(() => {
@@ -186,7 +187,7 @@ function OpenWorktree(
   });
   const searches = computed(() => shows() !== "none");
 
-  const run = (intent: Record<string, unknown>) => {
+  const run = (intent: LayoutCommand) => {
     failed.set("");
     props.dispatch(intent).catch((reason: unknown) => {
       failed.set(reason instanceof Error ? reason.message : "It did not open. Try again.");

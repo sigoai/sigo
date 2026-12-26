@@ -182,7 +182,7 @@ function renameTerminal(params: PaletteItemActionParams): void {
   const couldNot = toastFailure("Could not go to this terminal. Open it, then rename it.");
   closePalette(params);
   if (!paneId) return;
-  void SigoLayout.dispatch(JSON.stringify(focusTerminalIntent(row))).then((snapshot) => {
+  void SigoLayout.dispatch(focusTerminalIntent(row)).then((snapshot) => {
     if (snapshot.focusedPaneId === paneId) requestTargetedCommand("rename-pane", paneId);
     else couldNot();
   }, couldNot);
@@ -195,8 +195,7 @@ function closeTerminalPane(params: PaletteItemActionParams): void {
   if (paneId === layout?.focusedPaneId) closePalette(params);
   else onDismiss();
   if (!paneId) return;
-  void SigoLayout.dispatch(
-    JSON.stringify({ type: "closePane", paneId, disposition: "keep" }),
+  void SigoLayout.dispatch({ type: "closePane", paneId, disposition: "keep" },
   ).catch(toastFailure("Could not close the pane. Try again."));
 }
 

@@ -129,7 +129,7 @@ function PaneStageSlot(props: {
             testID={`waiting-pane-${props.paneId}`}
             class={`flex-1 items-center justify-center bg-surface-pane ${CARD_CLASS}`}
             onPress={() =>
-              void SigoLayout.dispatch(JSON.stringify({ type: "focusPane", paneId: props.paneId }))
+              void SigoLayout.dispatch({ type: "focusPane", paneId: props.paneId })
             }
           >
             <Text class="text-fg-muted">Waiting for terminal...</Text>
@@ -222,7 +222,7 @@ function handleStageDragLeave(): void {
  * - Panes are keyed by stable `paneId` via `<Each>` in insertion-stable order so split (including
  *   left/up), close-sibling, Zoom/unzoom, and Web-tab switches never unmount, reorder, or recreate
  *   `sigo.pane` instances or render threads.
- * - TSX never parses `activeTreeJson`; Rust solves all pane and divider rectangles.
+ * - Rust solves all pane and divider rectangles before publishing the layout.
  * - Live `sigo.divider` drags update AppKit `NSView` frames and present inside a main-thread
  *   `CATransaction` with 0 QuickJS commits per frame.
  */
@@ -241,7 +241,7 @@ export function SplitTree(props: SplitTreeProps) {
       return;
     reportedWidth = width;
     reportedHeight = height;
-    void SigoLayout.dispatch(JSON.stringify({ type: "setStageSize", width, height }));
+    void SigoLayout.dispatch({ type: "setStageSize", width, height });
   });
   const paneIds = createStableKeySelector(
     () => {
@@ -338,16 +338,15 @@ export function SplitTree(props: SplitTreeProps) {
 
     if (resolved.target.kind === "outer" || resolved.target.kind === "pane") {
       const targetPaneId = resolved.target.kind === "outer" ? "root" : resolved.target.paneId;
-      void SigoLayout.dispatch(
-        JSON.stringify({
+      void SigoLayout.dispatch({
           type: "movePane",
-          spaceId: payload.spaceId || undefined,
-          tabId: payload.tabId || undefined,
+          spaceId: payload.spaceId || null,
+          tabId: payload.tabId || null,
           paneId: payload.paneId,
           targetPaneId,
           zone: resolved.target.zone,
           expectedVersion: payload.layoutVersion,
-        }),
+        },
       ).catch((error: unknown) => {
         if (isRemoteVersionConflictError(error)) {
           toast({

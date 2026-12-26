@@ -1,7 +1,7 @@
 //! Desktop Account controller and NSH `SigoAccount` module for `sigo-native` (SIGO-1050).
 
 use crate::binding_id::OptionalJsId;
-pub use crate::bindings::account::snapshot::AccountSnapshot;
+pub use crate::bindings::account::snapshot::{AccountSnapshot, AccountStatus};
 use sigo_types::id::{AccountId, EnvironmentId, PersonalAccessTokenId, SignInRequestId};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,7 +37,7 @@ use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
 impl Default for AccountSnapshot {
     fn default() -> Self {
         Self {
-            phase: "signedOut".into(),
+            phase: AccountStatus::SignedOut,
             service_origin: DEFAULT_SERVICE_ORIGIN.into(),
             server_host: "api.sigo.sh".into(),
             official: true,
@@ -827,7 +827,8 @@ impl AccountController {
     /// Whether this app holds an interactive session, which alone can end the other ones.
     pub(crate) fn can_sign_out_other_sessions(&self) -> bool {
         let snapshot = self.snapshot();
-        snapshot.phase == "signedIn" && snapshot.credential_source == "interactiveSession"
+        snapshot.phase == AccountStatus::SignedIn
+            && snapshot.credential_source == "interactiveSession"
     }
 
     /// Signs the account out everywhere except in this app.
@@ -904,10 +905,10 @@ fn build_snapshot(
     revision: u64,
 ) -> AccountSnapshot {
     let phase = match view.phase {
-        AccountPhase::SignedOut => "signedOut",
-        AccountPhase::SigningIn => "signingIn",
-        AccountPhase::SignedIn => "signedIn",
-        AccountPhase::Failed => "failed",
+        AccountPhase::SignedOut => AccountStatus::SignedOut,
+        AccountPhase::SigningIn => AccountStatus::SigningIn,
+        AccountPhase::SignedIn => AccountStatus::SignedIn,
+        AccountPhase::Failed => AccountStatus::Failed,
     };
     let provider = match view.provider {
         Some(AccountProvider::Github) => "github",
@@ -932,7 +933,7 @@ fn build_snapshot(
     };
 
     AccountSnapshot {
-        phase: phase.into(),
+        phase,
         service_origin: view.service_origin.clone(),
         server_host: view.server_host.clone(),
         official: view.official,

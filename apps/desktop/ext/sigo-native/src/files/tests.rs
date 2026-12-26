@@ -422,13 +422,13 @@ fn remember(harness: &Harness, core_id: &str) {
 /// The senders keep the controller following.
 fn follow(
     harness: &Harness,
-    phase: &str,
+    phase: AccountStatus,
 ) -> (
     watch::Sender<AccountSnapshot>,
     watch::Sender<ComputersSnapshot>,
 ) {
     let account = watch::Sender::new(AccountSnapshot {
-        phase: phase.into(),
+        phase,
         ..AccountSnapshot::default()
     });
     let computers = watch::Sender::new(ComputersSnapshot::default());
@@ -460,7 +460,7 @@ fn rail_when(harness: &Harness, reached: impl Fn(&FilesRailSlice) -> bool) -> Fi
 fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
     let harness = Harness::new(LOCAL_CORE, false);
     remember(&harness, LOCAL_CORE);
-    let (account, _computers) = follow(&harness, "signedOut");
+    let (account, _computers) = follow(&harness, AccountStatus::SignedOut);
     harness.files.restore_rail();
     let rail = rail_when(&harness, |rail| !rail.entries.is_empty());
     assert!(rail.offline && !rail.loading);
@@ -468,7 +468,7 @@ fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
     assert_eq!(rail.entries[0].name, "old.txt");
 
     // Another account sees nothing of it.
-    account.send_modify(|account| account.phase = String::from("signedIn"));
+    account.send_modify(|account| account.phase = AccountStatus::SignedIn);
     rail_when(&harness, |rail| rail.entries.is_empty());
 }
 
@@ -476,7 +476,7 @@ fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
 fn a_remote_machine_never_shows_the_tree_of_its_computer() {
     let harness = Harness::new(REMOTE_CORE, true);
     remember(&harness, LOCAL_CORE);
-    let _followed = follow(&harness, "signedOut");
+    let _followed = follow(&harness, AccountStatus::SignedOut);
     harness.files.set_rail_open(true, None);
     std::thread::sleep(Duration::from_millis(300));
     let rail = harness.files.files_rail();

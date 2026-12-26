@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Instant;
 
-use nsh_core::prelude::{SharedString, Signal, signal, spawn};
+use crate::bindings::chat::snapshot::{ChatViewVm, PaneViewMode};
+use nsh_core::prelude::{Signal, signal, spawn};
 use serde::{Deserialize, Serialize};
 use sigo_chat_client::{
     ChatConnect, ChatPort, ChatRow, ChatTarget, ChatTerminal, ChatTerminals, ChatWatch,
@@ -33,10 +34,13 @@ struct PersistedViewPrefs {
 
 impl From<&ChatRow> for ChatRowVm {
     fn from(row: &ChatRow) -> Self {
-        Self {
-            id: row.id.as_arc().into(),
-            json: Arc::clone(&row.json).into(),
-        }
+        serde_json::from_str(&row.json).unwrap_or_else(|err| {
+            tracing::warn!(%err, "cannot display a chat row");
+            Self {
+                id: row.id.to_string(),
+                ..Self::default()
+            }
+        })
     }
 }
 
@@ -348,11 +352,14 @@ impl ChatController {
         })
     }
 
-    /// Everything else of an open view as JSON, until it closes.
-    pub fn view(&self, view_id: &ChatViewId) -> Result<Signal<SharedString>, ShellError> {
+    /// Everything else of an open view until it closes.
+    pub fn view(&self, view_id: &ChatViewId) -> Result<Signal<ChatViewVm>, ShellError> {
         self.find(view_id, |view| {
             show_while_open(view.chat.view(), view.closed.clone(), |json| {
-                Arc::clone(json).into()
+                serde_json::from_str(json).unwrap_or_else(|err| {
+                    tracing::warn!(%err, "cannot display the chat view");
+                    ChatViewVm::default()
+                })
             })
         })
     }
@@ -426,10 +433,22 @@ fn build_view_modes_snapshot(
     terminal_prefs: &BTreeMap<TerminalId, String>,
     revision: u64,
 ) -> ChatViewModesSnapshot {
+    fn mode(value: &str) -> PaneViewMode {
+        if value == "chat" {
+            PaneViewMode::Chat
+        } else {
+            PaneViewMode::Terminal
+        }
+    }
     ChatViewModesSnapshot {
-        pane_modes_json: serde_json::to_string(pane_modes).unwrap_or_else(|_| String::from("{}")),
-        terminal_prefs_json: serde_json::to_string(terminal_prefs)
-            .unwrap_or_else(|_| String::from("{}")),
+        pane_modes: pane_modes
+            .iter()
+            .map(|(id, value)| (id.to_string(), mode(value)))
+            .collect(),
+        terminal_prefs: terminal_prefs
+            .iter()
+            .map(|(id, value)| (id.to_string(), mode(value)))
+            .collect(),
         revision,
     }
 }

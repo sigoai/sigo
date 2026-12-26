@@ -256,8 +256,6 @@ pub struct LayoutShellSnapshot {
     pub spaces: Vec<SpaceSummaryVm>,
     pub tabs: Vec<TabSummaryVm>,
     pub panes: Vec<PaneChromeVm>,
-    /// Compact JSON representation of the active Tab's recursive split tree (including live divider weights).
-    pub active_tree_json: String,
     /// Flat Rust-solved pane rectangles for the active Tab (`SIGO-1117`).
     #[serde(default)]
     pub stage_panes: Vec<StagePaneRectVm>,

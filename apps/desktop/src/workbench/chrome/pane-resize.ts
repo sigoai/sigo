@@ -1,3 +1,4 @@
+import type { LayoutCommand } from "sigo-native";
 import { type Accessor, computed, effect } from "nsh";
 import { type LayoutShellSnapshot, SigoLayout } from "sigo-native";
 
@@ -15,8 +16,8 @@ export interface PaneResize {
   readonly cancel: () => void;
 }
 
-function dispatch(intent: Record<string, unknown>) {
-  void SigoLayout.dispatch(JSON.stringify(intent)).catch(() => {
+function dispatch(intent: LayoutCommand) {
+  void SigoLayout.dispatch(intent).catch(() => {
     // Non-fatal in standalone fixtures without a connected core.
   });
 }

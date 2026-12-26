@@ -4,6 +4,7 @@
 //! commits), tray projection fetches, supervisor projection/refresh ticks, and periodic liveness
 //! probes. Downstream tickets drive the deltas to zero; no optimization policy lives here.
 
+use crate::TrayProjection;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -58,7 +59,7 @@ struct RuntimeMetricsInner {
     tray_projection_syncs: AtomicU64,
     daemon_liveness_polls: AtomicU64,
     local_connect_probes: AtomicU64,
-    last_tray_signature: Mutex<Option<String>>,
+    last_tray_projection: Mutex<Option<TrayProjection>>,
 }
 
 /// Process-wide thread-safe runtime metrics controller.
@@ -86,27 +87,27 @@ impl RuntimeMetrics {
                 tray_projection_syncs: AtomicU64::new(0),
                 daemon_liveness_polls: AtomicU64::new(0),
                 local_connect_probes: AtomicU64::new(0),
-                last_tray_signature: Mutex::new(None),
+                last_tray_projection: Mutex::new(None),
             },
         }
     }
 
     /// Records a native tray commit and returns whether its displayed projection was unchanged.
-    pub fn record_tray_commit(&self, signature: &str) -> bool {
+    pub fn record_tray_commit(&self, projection: TrayProjection) -> bool {
         let _ = self.inner.tray_commits.fetch_add(1, Ordering::Relaxed);
         let mut last = self
             .inner
-            .last_tray_signature
+            .last_tray_projection
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let equivalent = last.as_deref() == Some(signature);
+        let equivalent = last.as_ref() == Some(&projection);
         if equivalent {
             let _ = self
                 .inner
                 .tray_equivalent_commits
                 .fetch_add(1, Ordering::Relaxed);
         }
-        *last = Some(signature.to_owned());
+        *last = Some(projection);
         equivalent
     }
 
@@ -194,9 +195,11 @@ mod tests {
     #[test]
     fn counts_equal_projection_commits_separately_from_changes() {
         let metrics = RuntimeMetrics::new();
-        assert!(!metrics.record_tray_commit("menu:online"));
-        assert!(metrics.record_tray_commit("menu:online"));
-        assert!(!metrics.record_tray_commit("menu:offline"));
+        let mut projection = TrayProjection::default();
+        assert!(!metrics.record_tray_commit(projection.clone()));
+        assert!(metrics.record_tray_commit(projection.clone()));
+        projection.dimmed = false;
+        assert!(!metrics.record_tray_commit(projection));
         let snap = metrics.snapshot();
         assert_eq!(snap.tray.commits, 3);
         assert_eq!(snap.tray.equivalent_commits, 1);

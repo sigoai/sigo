@@ -1,4 +1,6 @@
+mod command;
 pub(crate) mod snapshot;
+use command::ShellCommand;
 
 use super::signals::root_signal;
 use crate::composition::root;
@@ -23,11 +25,10 @@ impl SigoShell {
         })
     }
 
-    /// Dispatches a JSON-encoded typed `ShellIntent` and returns the updated view-model snapshot.
-    pub async fn dispatch(intent_json: String) -> Result<ShellSnapshot, ShellError> {
+    /// Dispatches a typed `ShellIntent` and returns the updated view-model snapshot.
+    pub async fn dispatch(command: ShellCommand) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
-        let intent: ShellIntent = serde_json::from_str(&intent_json)
-            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let intent = command.try_into()?;
         active
             .runtime
             .run_tracked(active.workbench.dispatch_intent_async(intent))

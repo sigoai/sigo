@@ -1,6 +1,6 @@
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::projection::InboxTargetVm;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, TerminalId};
 
@@ -9,7 +9,7 @@ use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, TerminalId};
 #[serde(rename_all = "camelCase")]
 pub struct HandoffStateVm {
     /// Current machine phase (`"idle"`, `"focusing"`, `"away_no_handoff"`, `"surfaced"`).
-    pub phase: String,
+    pub phase: HandoffStatus,
     /// True when the computer is currently locked/away.
     pub away: bool,
     /// Currently focused terminal's core ID (empty when unfocused).
@@ -54,4 +54,16 @@ pub struct InboxDeviceApproval {
     pub name: String,
     pub code: String,
     pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum HandoffStatus {
+    #[default]
+    Idle,
+    Focusing,
+    #[serde(rename = "away_no_handoff")]
+    #[prop(rename = "away_no_handoff")]
+    AwayNoHandoff,
+    Surfaced,
 }

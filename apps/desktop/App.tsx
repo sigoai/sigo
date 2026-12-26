@@ -153,7 +153,7 @@ mount(() => (
         const nextFullScreen = event.mode === "fullScreen";
         isFullScreen.set(nextFullScreen);
         void SigoLayout.dispatch(
-          JSON.stringify({ type: "setFullScreen", fullScreen: nextFullScreen }),
+          { type: "setFullScreen", fullScreen: nextFullScreen },
         );
       }}
     >

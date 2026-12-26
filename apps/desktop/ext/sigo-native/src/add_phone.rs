@@ -1,5 +1,6 @@
 //! Rust-owned coordination between the Account Service and this Computer's Access authority.
 
+use crate::bindings::account::snapshot::AccountStatus;
 pub(crate) use crate::bindings::add_phone::snapshot::{PhonePairingSnapshot, PhonePairingTarget};
 use sigo_types::id::{AccountId, DeviceId, EnvironmentId};
 use std::path::PathBuf;
@@ -303,7 +304,7 @@ impl PhonePairing {
 
     async fn session(&self) -> Result<AccountSession, PairingFailure> {
         let snapshot = self.account.snapshot();
-        if snapshot.phase != "signedIn" {
+        if snapshot.phase != AccountStatus::SignedIn {
             return Err(PairingFailure::SignedOut);
         }
         let origin = ServiceOrigin::parse(&snapshot.service_origin)
@@ -391,7 +392,7 @@ impl PhonePairing {
 
     fn is_current(&self, scope: &Scope) -> bool {
         let active = self.account.snapshot();
-        active.phase == "signedIn"
+        active.phase == AccountStatus::SignedIn
             && active.account_id.as_ref() == Some(&scope.account_id)
             && active.service_origin == scope.origin.as_str()
             && self.workbench.state_dir() == scope.state_dir
