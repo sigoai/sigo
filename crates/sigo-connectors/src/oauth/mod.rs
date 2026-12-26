@@ -20,7 +20,7 @@ mod token;
 pub(crate) use authorize::{Authorization, generate_secret};
 pub(crate) use client::{Registration, register};
 pub(crate) use device::{DeviceAnswer, DeviceAuthorization, DeviceCode, request_device_code};
-pub(crate) use discovery::{AuthorizationServer, SignInOffer, discover};
+pub(crate) use discovery::{AuthorizationServer, SignInOffer, discover, discover_unasked};
 pub(crate) use token::{IssuedTokens, exchange_code, refresh, revoke};
 
 #[derive(Debug, Error)]

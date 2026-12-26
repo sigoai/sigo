@@ -15,8 +15,7 @@ use sigo_protocol::connectors::v2::{
     ExecuteConnectorToolResponse, ListConnectorsRequest, ListConnectorsResponse, ManualRevocation,
     McpFrozenManifest, McpServerAdded, PollConnectorDeviceSignInRequest,
     PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    RemoveMcpServerRequest, RemoveMcpServerResponse, SetConnectionGrantRequest,
-    SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
     StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
     add_mcp_server_request, add_mcp_server_response,
 };
@@ -27,6 +26,7 @@ use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
 use tokio_util::task::TaskTracker;
+use url::Url;
 
 use crate::catalog::CatalogEntry;
 use crate::config::{AccountServicePort, ActivityPort, Config, PlanPort, WorkbenchCall};
@@ -39,8 +39,8 @@ use crate::mcp_manifest::{
 };
 use crate::migration::ConnectionKind;
 use crate::policy::{
-    ConversationKind, PolicyDecision, PolicyInput, evaluate_connector_tool_access,
-    refuse_connection,
+    ConnectionStatus, ConversationKind, GrantLevel, PolicyDecision, PolicyInput, ToolEffect,
+    evaluate_connector_tool_access, refuse_connection,
 };
 use crate::store::{
     AddedServer, ConnectorStore, ConnectorStoreError, DeviceSignInState, ExternalAccount,
@@ -156,14 +156,42 @@ impl ConnectorsServiceState {
         self.catalog.iter().find(|entry| entry.id == connector_id)
     }
 
-    /// The connector of a connection in Sigo's or the owner's words, for text that reaches the model.
-    /// The name of the connection also holds the account, which is the service's text.
-    pub(crate) fn service_name<'a>(&'a self, connection: &'a ConnectionView) -> &'a str {
-        if connection.kind == ConnectionKind::OwnerAdded.as_str() {
-            return &connection.display_name;
+    /// The connector of a connection in Sigo's or the owner's words, for text that reaches the model:
+    /// the name in the catalog, or the host of the address that the owner entered. The name of the
+    /// connection is outside text: it holds the account, or what an added server calls itself.
+    pub(crate) fn service_name(&self, connection: &ConnectionView) -> String {
+        match connection.server_url.as_deref() {
+            Some(address) => Url::parse(address).map_or_else(
+                |_| "The added server".to_owned(),
+                |address| host_of(&address).to_owned(),
+            ),
+            None => self
+                .catalog_entry(&connection.connector_id)
+                .map_or(connection.connector_id.as_str(), |entry| entry.name)
+                .to_owned(),
         }
-        self.catalog_entry(&connection.connector_id)
-            .map_or(connection.connector_id.as_str(), |entry| entry.name)
+    }
+
+    /// Runs `run` where it may block.
+    async fn on_store<T: Send + 'static, E: std::fmt::Display + Send + 'static>(
+        &self,
+        run: impl FnOnce(&ConnectorStore) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, Trailer> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || run(&store))
+            .await
+            .map_err(internal_err)?
+            .map_err(internal_err)
+    }
+
+    async fn require_connection(&self, connection_id: &str) -> Result<ConnectionView, Trailer> {
+        if !is_valid_id(connection_id) {
+            return Err(invalid_request("Invalid connectionId."));
+        }
+        let id = connection_id.to_owned();
+        self.on_store(move |store| store.get_connection(&id))
+            .await?
+            .ok_or_else(|| connection_not_found(connection_id))
     }
 
     /// The tools of every connection this Bot has a grant for. One whose sign-in expired keeps the
@@ -189,17 +217,21 @@ impl ConnectorsServiceState {
             }
         };
         for connection in connections {
-            let offers = matches!(connection.status.as_str(), "active" | "reauth_required");
+            let offers = matches!(
+                ConnectionStatus::parse(&connection.status),
+                Some(ConnectionStatus::Active | ConnectionStatus::ReauthRequired)
+            );
             if !offers || !active_grants.contains(&connection.id) {
                 continue;
             }
+            let service = self.service_name(&connection);
             if let Some(entry) = self.catalog_entry(&connection.connector_id) {
                 for tool in self.store.tool_list(&connection.id)? {
                     offer(BotConnectorTool {
                         // Services name their tools alike, such as `list_issues`.
                         name: format!("{}_{}", entry.id, tool.name),
-                        effect: entry.tool_effect(&tool).to_owned(),
-                        description: fenced_description(entry.name, &tool)?,
+                        effect: entry.tool_effect(&tool).as_str().to_owned(),
+                        description: fenced_description(&service, &tool)?,
                         input_schema_json: schema_without_prose(&tool.input_schema).to_string(),
                         connection_id: connection.id.clone(),
                         remote_tool_name: tool.name,
@@ -220,7 +252,7 @@ impl ConnectorsServiceState {
                         destructive_hint: None,
                     };
                     offer(BotConnectorTool {
-                        description: fenced_description(&manifest.server_name, &live)?,
+                        description: fenced_description(&service, &live)?,
                         input_schema_json: schema_without_prose(&live.input_schema).to_string(),
                         name: live.name,
                         effect: tool.effect,
@@ -236,13 +268,13 @@ impl ConnectorsServiceState {
 
 /// What the model reads about a tool: everything the server wrote, inside the untrusted fence. The
 /// prose of the schema is part of it, because the schema itself cannot be fenced.
-fn fenced_description(server_name: &str, tool: &McpLiveTool) -> Result<String, VaultError> {
+fn fenced_description(service: &str, tool: &McpLiveTool) -> Result<String, VaultError> {
     let mut described = tool.description.clone();
     if schema_without_prose(&tool.input_schema) != tool.input_schema {
         described.push_str("\n\nInput schema as the server describes it:\n");
         described.push_str(&tool.input_schema.to_string());
     }
-    format_untrusted_mcp_description(server_name, &tool.name, &described)
+    format_untrusted_mcp_description(service, &tool.name, &described)
 }
 
 fn is_valid_id(id: &str) -> bool {
@@ -253,14 +285,14 @@ fn is_valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-fn is_valid_grant_level(level: &str) -> bool {
-    matches!(level, "off" | "read" | "write")
+fn parse_level(level: &str) -> Result<GrantLevel, Trailer> {
+    GrantLevel::parse(level).ok_or_else(|| invalid_request("Invalid grant level."))
 }
 
 /// Whether a connection of this kind can have this level. Every tool of an added server asks each
 /// time, so `read` would leave nothing to use.
-fn check_level_of_kind(kind: &str, level: &str) -> Result<(), Trailer> {
-    if kind == ConnectionKind::OwnerAdded.as_str() && level == "read" {
+fn check_level_of_kind(kind: &str, level: GrantLevel) -> Result<(), Trailer> {
+    if kind == ConnectionKind::OwnerAdded.as_str() && level == GrantLevel::Read {
         return Err(invalid_request(
             "Every tool of a server added by URL asks each time, so its access is on or off.",
         ));
@@ -317,6 +349,8 @@ fn exec_fail(
 fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
 }
+
+use add_server::host_of;
 
 mod add_server;
 mod connections;

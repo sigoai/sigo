@@ -2,11 +2,12 @@
 
 use super::credentials::SignedInError;
 use super::{
-    CatalogEntry, ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorsServiceState,
-    ConversationKind, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, FenceNonce,
-    McpFrozenManifest, McpLiveTool, PolicyDecision, PolicyInput, SecretString, Trailer, Value,
-    diff_mcp_manifest, evaluate_connector_tool_access, exec_fail, format_untrusted_mcp_output,
-    internal_err, invalid_request, is_valid_id, json, refuse_connection, wrap_untrusted_content,
+    CatalogEntry, ConnectionKind, ConnectionStatus, ConnectionView, ConnectorHttpError,
+    ConnectorsServiceState, ConversationKind, ExecuteConnectorToolRequest,
+    ExecuteConnectorToolResponse, FenceNonce, GrantLevel, McpFrozenManifest, McpLiveTool,
+    PolicyDecision, PolicyInput, SecretString, ToolEffect, Trailer, Value, diff_mcp_manifest,
+    evaluate_connector_tool_access, exec_fail, format_untrusted_mcp_output, internal_err,
+    invalid_request, is_valid_id, json, refuse_connection, wrap_untrusted_content,
 };
 
 impl ConnectorsServiceState {
@@ -23,35 +24,29 @@ impl ConnectorsServiceState {
         {
             return Err(invalid_request("Invalid execute tool request."));
         }
-        let args: Value = if req.args_json.trim().is_empty() {
-            json!({})
-        } else {
-            let parsed: Value = serde_json::from_str(&req.args_json)
-                .map_err(|_| invalid_request("Invalid args_json."))?;
-            if !parsed.is_object() {
-                return Err(invalid_request("args_json must be a JSON object."));
-            }
-            parsed
-        };
+        let args = parse_args(&req.args_json)?;
 
-        let store = self.store.clone();
         let bot_id = req.bot_id.clone();
         let conn_id = req.connection_id.clone();
-        let (connection, grant) = tokio::task::spawn_blocking(move || {
-            let conn = store.get_connection(&conn_id)?;
-            let grant = store.get_grant(&bot_id, &conn_id)?;
-            Ok::<_, sigo_store::StoreError>((conn, grant))
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+        let (connection, grant) = self
+            .on_store(move |store| {
+                let conn = store.get_connection(&conn_id)?;
+                let grant = store.get_grant(&bot_id, &conn_id)?;
+                Ok::<_, sigo_store::StoreError>((conn, grant))
+            })
+            .await?;
 
         let Some(connection) = connection else {
             return Ok(connection_gone(&req.connection_id));
         };
 
-        let service = self.service_name(&connection);
-        if let Some((code, reason)) = refuse_connection(&connection, service, grant.as_ref()) {
+        let service = &self.service_name(&connection);
+        let status = ConnectionStatus::parse(&connection.status)
+            .ok_or_else(|| internal_err("unknown connection status"))?;
+        let level = grant
+            .and_then(|grant| GrantLevel::parse(&grant.level))
+            .unwrap_or(GrantLevel::Off);
+        if let Some((code, reason)) = refuse_connection(status, service, level) {
             return Ok(exec_fail("denied", code, reason));
         }
 
@@ -84,7 +79,13 @@ impl ConnectorsServiceState {
         };
         let session_id = listing.session_id.clone();
         let effect = match self
-            .current_effect(&connection.id, &target, listing.tools, &req.tool_name)
+            .current_effect(
+                &connection.id,
+                service,
+                &target,
+                listing.tools,
+                &req.tool_name,
+            )
             .await?
         {
             Ok(effect) => effect,
@@ -94,11 +95,12 @@ impl ConnectorsServiceState {
         let decision = evaluate_connector_tool_access(&PolicyInput {
             conversation,
             bot_id: &req.bot_id,
-            connection: &connection,
+            connection_id: &connection.id,
+            status,
             service,
-            grant: grant.as_ref(),
+            level,
             tool_name: &req.tool_name,
-            effect: &effect,
+            effect,
             args: &args,
             tainted: req.tainted.unwrap_or(false),
             guardrail_approved: req.guardrail_approved.unwrap_or(false),
@@ -137,14 +139,9 @@ impl ConnectorsServiceState {
         match called {
             Ok(result) => Ok(ExecuteConnectorToolResponse {
                 ok: true,
-                text: format_untrusted_mcp_output(
-                    nonce,
-                    &target.server_name,
-                    &req.tool_name,
-                    &result.text,
-                ),
+                text: format_untrusted_mcp_output(nonce, service, &req.tool_name, &result.text),
                 tainted: true,
-                effect,
+                effect: effect.as_str().to_owned(),
                 data_json: serde_json::to_string(&result.data).ok(),
                 ..ExecuteConnectorToolResponse::default()
             }),
@@ -152,8 +149,8 @@ impl ConnectorsServiceState {
                 &connection.id,
                 service,
                 "mcp_call_failed",
-                &format!("{} returned an error.", target.server_name),
-                &format!("mcp:{}:error:{}", target.server_name, req.tool_name),
+                &format!("{service} returned an error."),
+                &format!("mcp:{service}:error:{}", req.tool_name),
                 error,
             ),
         }
@@ -174,7 +171,6 @@ impl ConnectorsServiceState {
             };
             return Ok(RemoteTarget {
                 server_url: entry.server_url.clone().into_owned(),
-                server_name: entry.name.to_owned(),
                 tools: ToolRule::Catalog(Box::new(entry.clone())),
             });
         }
@@ -187,7 +183,6 @@ impl ConnectorsServiceState {
         };
         Ok(RemoteTarget {
             server_url: manifest.server_url.clone(),
-            server_name: manifest.server_name.clone(),
             tools: ToolRule::Frozen(Box::new(manifest)),
         })
     }
@@ -196,39 +191,36 @@ impl ConnectorsServiceState {
     async fn current_effect(
         &self,
         connection_id: &str,
+        service: &str,
         target: &RemoteTarget,
         live: Vec<McpLiveTool>,
         tool_name: &str,
-    ) -> Result<Result<String, Refusal>, Trailer> {
+    ) -> Result<Result<ToolEffect, Refusal>, Trailer> {
         let now_ms = self.clock.now().0;
-        let store = self.store.clone();
+        let unknown_tool = || {
+            Box::new(after_remote_contact(exec_fail(
+                "denied",
+                "unknown_tool",
+                format!("{service} has no tool \"{tool_name}\"."),
+            )))
+        };
         match &target.tools {
             ToolRule::Catalog(entry) => {
                 let effect = live
                     .iter()
                     .find(|tool| tool.name == tool_name)
-                    .map(|tool| entry.tool_effect(tool).to_owned());
+                    .map(|tool| entry.tool_effect(tool));
                 let id = connection_id.to_owned();
-                tokio::task::spawn_blocking(move || store.save_tool_list(&id, live, now_ms))
-                    .await
-                    .map_err(internal_err)?
-                    .map_err(internal_err)?;
-                Ok(effect.ok_or_else(|| {
-                    Box::new(after_remote_contact(exec_fail(
-                        "denied",
-                        "unknown_tool",
-                        format!("{} has no tool \"{tool_name}\".", entry.name),
-                    )))
-                }))
+                self.on_store(move |store| store.save_tool_list(&id, live, now_ms))
+                    .await?;
+                Ok(effect.ok_or_else(unknown_tool))
             }
             ToolRule::Frozen(manifest) => {
                 let (compared, diff) = diff_mcp_manifest(manifest, &live, now_ms);
                 if diff.has_drift || manifest.has_drift {
                     let to_save = compared.clone();
-                    tokio::task::spawn_blocking(move || store.save_mcp_manifest(to_save, now_ms))
-                        .await
-                        .map_err(internal_err)?
-                        .map_err(internal_err)?;
+                    self.on_store(move |store| store.save_manifest_check(to_save, now_ms))
+                        .await?;
                 }
                 if diff.has_drift {
                     return Ok(Err(Box::new(ExecuteConnectorToolResponse {
@@ -237,8 +229,7 @@ impl ConnectorsServiceState {
                             "drift_blocked",
                             "mcp_manifest_drifted",
                             format!(
-                                "{} changed its tools. None of them runs until the owner reviews them in Connectors.",
-                                manifest.server_name
+                                "{service} changed its tools. None of them runs until the owner reviews them in Connectors."
                             ),
                         ))
                     })));
@@ -247,16 +238,23 @@ impl ConnectorsServiceState {
                     .tools
                     .iter()
                     .find(|tool| tool.name == tool_name)
-                    .map(|tool| tool.effect.clone())
-                    .ok_or_else(|| {
-                        Box::new(after_remote_contact(exec_fail(
-                            "denied",
-                            "unknown_tool",
-                            format!("{} has no tool \"{tool_name}\".", manifest.server_name),
-                        )))
-                    }))
+                    .map(|tool| ToolEffect::parse(&tool.effect))
+                    .ok_or_else(unknown_tool))
             }
         }
+    }
+}
+
+fn parse_args(args_json: &str) -> Result<Value, Trailer> {
+    if args_json.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    let args: Value =
+        serde_json::from_str(args_json).map_err(|_| invalid_request("Invalid args_json."))?;
+    if args.is_object() {
+        Ok(args)
+    } else {
+        Err(invalid_request("args_json must be a JSON object."))
     }
 }
 
@@ -265,7 +263,6 @@ type Refusal = Box<ExecuteConnectorToolResponse>;
 /// The remote MCP server that one call goes to.
 struct RemoteTarget {
     server_url: String,
-    server_name: String,
     tools: ToolRule,
 }
 

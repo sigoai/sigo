@@ -18,6 +18,7 @@ use crate::mcp_manifest::{
 };
 use crate::migration::ConnectionKind;
 use crate::oauth::OAuthSession;
+use crate::policy::GrantLevel;
 use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, VaultError, build_aad};
 
 pub(crate) const UNREADABLE_CREDENTIAL: &str =
@@ -413,7 +414,8 @@ pub(crate) struct SignedInConnection {
     pub connector_id: String,
     pub kind: ConnectionKind,
     pub display_name: String,
-    /// `None` when the service did not say. A connection that is signed in again keeps what it had.
+    /// `None` when the service has no way to say. Nothing is kept from an earlier sign-in then: it
+    /// may have been somebody else's.
     pub account: Option<ExternalAccount>,
     /// Set for a server that the owner added.
     pub server_url: Option<String>,
@@ -441,16 +443,26 @@ pub(crate) struct AddedServer {
 pub(crate) struct SignInGrant {
     pub bot_id: String,
     /// `None` keeps the level the Bot has on this connection, and otherwise gives `default_level`.
-    pub level: Option<String>,
-    pub default_level: &'static str,
+    pub level: Option<GrantLevel>,
+    pub default_level: GrantLevel,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SetGrantInput {
     pub bot_id: String,
     pub connection_id: String,
-    pub level: String,
+    pub level: GrantLevel,
     pub now_ms: i64,
+}
+
+/// What was deleted with a connection.
+#[derive(Debug)]
+pub(crate) struct RemovedConnection {
+    pub connection: ConnectionView,
+    /// `None` when it could not be read.
+    pub secret: Option<StoredConnectionSecret>,
+    /// The grants that were not `off`.
+    pub ended_grants: Vec<ConnectionGrant>,
 }
 
 #[derive(Debug, Error)]
@@ -718,6 +730,23 @@ impl ConnectorStore {
             .map(|id| id.is_some())
     }
 
+    /// Whether the server at this address let Sigo in once and then refused a request. A connection
+    /// that a moved Bot brought was never let in.
+    pub(crate) fn was_refused_by(&self, server_url: &str) -> Result<bool, StoreError> {
+        self.sqlite.read(|conn| {
+            conn.query_row(
+                "SELECT EXISTS (
+                    SELECT 1 FROM conn_connections
+                    WHERE environment_id = ?1 AND server_url = ?2
+                      AND status = 'reauth_required' AND authorized_at IS NOT NULL
+                 )",
+                params![self.environment_id, server_url],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)
+        })
+    }
+
     /// Saves a server that the owner added, for the owner to review. The same address is the same
     /// connection: it keeps its grants, and a review as long as the tools are the same. `None` when
     /// all `places` are taken.
@@ -811,6 +840,27 @@ impl ConnectorStore {
         })
     }
 
+    /// Saves what a check found out about the tools of a server. Returns `None` and changes nothing
+    /// when the owner reviewed or disconnected the server since `checked` was read: the check was
+    /// about an earlier review then.
+    pub(crate) fn save_manifest_check(
+        &self,
+        checked: McpFrozenManifest,
+        now_ms: i64,
+    ) -> Result<Option<ConnectionView>, StoreError> {
+        let env_id = self.environment_id.clone();
+        self.sqlite.write(move |conn| {
+            let tx = conn.transaction()?;
+            if !save_manifest_check_tx(&tx, &checked, now_ms)? {
+                return Ok(None);
+            }
+            let updated = query_connection_by_id(&tx, &env_id, &checked.connection_id)?;
+            tx.commit()?;
+            Ok(updated)
+        })
+    }
+
+    /// Saves what the owner approved.
     pub(crate) fn save_mcp_manifest(
         &self,
         manifest: McpFrozenManifest,
@@ -835,11 +885,10 @@ impl ConnectorStore {
     ) -> Result<Option<Credential>, ConnectorStoreError> {
         let row = self.sqlite.read(|conn| {
             conn.query_row(
-                "SELECT id, environment_id, connector_id,
-                        key_version, wrapped_dek, dek_iv, dek_tag,
-                        secret_ciphertext, secret_iv, secret_tag
-                 FROM conn_connections
-                 WHERE id = ?1 AND environment_id = ?2",
+                &format!(
+                    "SELECT {SECRET_COLUMNS} FROM conn_connections
+                 WHERE id = ?1 AND environment_id = ?2"
+                ),
                 params![connection_id, self.environment_id],
                 read_secret_columns,
             )
@@ -946,17 +995,14 @@ impl ConnectorStore {
     ) -> Result<usize, StoreError> {
         let env_id = self.environment_id.clone();
         let rows: Vec<SecretRow> = self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, environment_id, connector_id,
-                        key_version, wrapped_dek, dek_iv, dek_tag,
-                        secret_ciphertext, secret_iv, secret_tag
-                 FROM conn_connections
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {SECRET_COLUMNS} FROM conn_connections
                  WHERE environment_id = ?1
                    AND status != 'reauth_required'
                    AND (key_version IS NOT NULL OR wrapped_dek IS NOT NULL OR dek_iv IS NOT NULL
                         OR dek_tag IS NOT NULL OR secret_ciphertext IS NOT NULL
-                        OR secret_iv IS NOT NULL OR secret_tag IS NOT NULL)",
-            )?;
+                        OR secret_iv IS NOT NULL OR secret_tag IS NOT NULL)"
+            ))?;
             let mapped = stmt.query_map(params![env_id], read_secret_columns)?;
             let mut out = Vec::new();
             for row in mapped {
@@ -977,17 +1023,26 @@ impl ConnectorStore {
         Ok(quarantined)
     }
 
-    /// Deletes a connection with its credential, its tools and its grants. Returns the grants that
-    /// were not `off`, or `None` when there is no such connection.
+    /// Deletes a connection with its credential, its tools and its grants, and returns what it was.
+    /// `None` when there is no such connection.
     pub(crate) fn delete_connection(
         &self,
         connection_id: &str,
-    ) -> Result<Option<Vec<ConnectionGrant>>, StoreError> {
+    ) -> Result<Option<RemovedConnection>, StoreError> {
         let env_id = self.environment_id.clone();
         let conn_id = connection_id.to_owned();
+        let vault = self.vault.clone();
         self.sqlite.write(move |conn| {
             let tx = conn.transaction()?;
-            let ended = tx
+            let Some(connection) = query_connection_by_id(&tx, &env_id, &conn_id)? else {
+                return Ok(None);
+            };
+            let row = tx.query_row(
+                &format!("SELECT {SECRET_COLUMNS} FROM conn_connections WHERE id = ?1"),
+                params![conn_id],
+                read_secret_columns,
+            )?;
+            let ended_grants = tx
                 .prepare(
                     "SELECT bot_id, connection_id, level, updated_at FROM conn_grants
                      WHERE connection_id = ?1 AND level != 'off'
@@ -1002,12 +1057,18 @@ impl ConnectorStore {
                     params![conn_id],
                 )?;
             }
-            let changed = tx.execute(
-                "DELETE FROM conn_connections WHERE id = ?1 AND environment_id = ?2",
-                params![conn_id, env_id],
+            tx.execute(
+                "DELETE FROM conn_connections WHERE id = ?1",
+                params![conn_id],
             )?;
             tx.commit()?;
-            Ok((changed > 0).then_some(ended))
+            Ok(Some(RemovedConnection {
+                connection,
+                secret: decrypt_secret_row(vault.as_ref(), &row)
+                    .ok()
+                    .map(Option::unwrap_or_default),
+                ended_grants,
+            }))
         })
     }
 }
@@ -1016,10 +1077,10 @@ mod rows;
 mod sign_in;
 pub(crate) use rows::upsert_grant_tx;
 use rows::{
-    SecretRow, count_added_servers, decrypt_secret_row, encrypt_secret, find_added_server,
-    grant_sign_in_tx, load_all_manifests, map_connection_row, map_grant_row,
+    SECRET_COLUMNS, SecretRow, count_added_servers, decrypt_secret_row, encrypt_secret,
+    find_added_server, grant_sign_in_tx, load_all_manifests, map_connection_row, map_grant_row,
     query_connection_by_id, query_manifest_by_id, read_secret_columns, require_connection,
-    save_connection_tx, save_mcp_manifest_tx, save_tool_list_tx,
+    save_connection_tx, save_manifest_check_tx, save_mcp_manifest_tx, save_tool_list_tx,
 };
 pub(crate) use sign_in::{
     DeviceSignInState, PendingDeviceSignIn, PendingSignIn, ServerToAdd, SignInRequest, SignInTarget,
@@ -1093,7 +1154,7 @@ mod tests {
             SqliteStore::open(dir.join("bots.sqlite"), None, StoreConfig::default()).unwrap();
         let store = ConnectorStore::open(sqlite.clone(), &dir, "env-test".to_owned()).unwrap();
 
-        let connect = |connector_id: &str, token: &str, level: &str| {
+        let connect = |connector_id: &str, token: &str, level: GrantLevel| {
             let input = SignedInConnection {
                 reconnect: None,
                 connector_id: connector_id.to_owned(),
@@ -1110,16 +1171,16 @@ mod tests {
             };
             let grant = SignInGrant {
                 bot_id: "bot_1".to_owned(),
-                level: Some(level.to_owned()),
-                default_level: "write",
+                level: Some(level),
+                default_level: GrantLevel::Write,
             };
             store
                 .save_catalog_connection(input, Vec::new(), Some(grant))
                 .unwrap()
                 .0
         };
-        let gh = connect("github", "gho_secret_alice", "write");
-        let lin = connect("linear", "lin_secret_alice", "read");
+        let gh = connect("github", "gho_secret_alice", GrantLevel::Write);
+        let lin = connect("linear", "lin_secret_alice", GrantLevel::Read);
 
         // Corrupt ONLY GitHub's secret_ciphertext directly in SQLite.
         let gh_id = gh.id.clone();
@@ -1156,12 +1217,19 @@ mod tests {
 
         // Deleting a connection cascades and removes all its grants.
         assert_eq!(store.list_grants(Some("bot_1")).unwrap().len(), 2);
-        let ended = store.delete_connection(&lin.id).unwrap().unwrap();
-        assert_eq!(ended[0].level, "read");
-        assert_eq!(store.delete_connection(&lin.id).unwrap(), None);
+        let removed = store.delete_connection(&lin.id).unwrap().unwrap();
+        assert_eq!(removed.ended_grants[0].level, "read");
+        let secret = removed.secret.unwrap();
+        assert_eq!(secret.token().unwrap().expose_secret(), "lin_secret_alice");
+        assert!(store.delete_connection(&lin.id).unwrap().is_none());
         // A call that was on its way still brings its list.
         store.save_tool_list(&lin.id, Vec::new(), 3000).unwrap();
         assert_eq!(store.list_grants(Some("bot_1")).unwrap().len(), 1);
+
+        // One that cannot be read is deleted all the same.
+        let removed = store.delete_connection(&gh.id).unwrap().unwrap();
+        assert!(removed.secret.is_none());
+        assert_eq!(store.list_connections().unwrap().len(), 0);
 
         sqlite.close();
         let _ = fs::remove_dir_all(&dir);

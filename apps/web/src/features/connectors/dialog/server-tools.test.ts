@@ -1,7 +1,12 @@
-import type { McpFrozenManifest, McpFrozenTool } from "@sigo/connectors/contract";
-import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { reviewChange, reviewTool } from "./server-tools.ts";
+import type { McpFrozenManifest, McpFrozenTool } from "@sigo/connectors/contract";
+import { VECTORS_DIRECTORY } from "@sigo/golden-vectors/io";
+import { expect, test } from "vitest";
+import { z } from "zod";
+
+import { DROPPED, DROPPED_PREFIX, reviewChange, reviewTool } from "./server-tools.ts";
 
 const schema = (properties: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({
   type: "object",
@@ -69,6 +74,16 @@ test.each([
   const { fields } = reviewTool({ name: "search", description: "Search.", inputSchema });
   expect(fields.map(({ label }) => label)).toEqual(["", "Input"]);
   expect(fields[1]?.value).toBe(JSON.stringify(inputSchema, null, 2));
+});
+
+test("leaves out exactly what the Host daemon keeps from a Bot", () => {
+  const { keywords, prefix } = z
+    .object({ keywords: z.array(z.string()), prefix: z.string() })
+    .parse(
+      JSON.parse(readFileSync(join(VECTORS_DIRECTORY, "connectors/schema-prose.json"), "utf8")),
+    );
+  expect([...DROPPED]).toEqual(keywords);
+  expect(DROPPED_PREFIX).toBe(prefix);
 });
 
 test("a change shows only what differs, before and now", () => {

@@ -12,6 +12,7 @@ use sigo_protocol::connectors::v2::{
     McpFrozenManifest, McpFrozenTool, McpManifestDiff, McpToolDriftItem,
 };
 
+use crate::policy::ToolEffect;
 use crate::vault::VaultError;
 
 /// Raw tool definition returned by a remote MCP server's `tools/list` JSON-RPC call.
@@ -64,7 +65,7 @@ pub(crate) fn canonical_json(value: &Value) -> String {
 
 /// What every tool of a server that the owner added may do. Nothing the server says about a tool is
 /// believed (ADR-0107), so its hints are neither shown nor compared.
-pub(crate) const OWNER_ADDED_EFFECT: &str = "external_send";
+pub(crate) const OWNER_ADDED_EFFECT: &str = ToolEffect::ExternalSend.as_str();
 
 /// Computes SHA-256 lowercase hex digest of a single MCP tool's canonical input schema.
 pub(crate) fn hash_mcp_tool_schema(input_schema: &Value) -> String {
@@ -139,7 +140,9 @@ pub(crate) fn live_manifest_hash(tools: &[McpFrozenTool]) -> Option<String> {
     Some(hash_mcp_manifest_tools(live))
 }
 
-/// Keywords of a JSON Schema that only carry prose or sample values.
+/// Keywords of a JSON Schema that only carry prose or sample values. The review of an added server
+/// leaves them out as well, so both take them from
+/// `packages/golden-vectors/vectors/connectors/schema-prose.json`.
 const SCHEMA_PROSE: &[&str] = &[
     "title",
     "description",
@@ -148,6 +151,7 @@ const SCHEMA_PROSE: &[&str] = &[
     "examples",
     "default",
 ];
+const SCHEMA_PROSE_PREFIX: &str = "x-";
 /// Keywords whose value maps names chosen by the server to schemas.
 const SCHEMA_MAPS: &[&str] = &[
     "properties",
@@ -163,7 +167,9 @@ pub(crate) fn schema_without_prose(schema: &Value) -> Value {
         Value::Array(items) => Value::Array(items.iter().map(schema_without_prose).collect()),
         Value::Object(map) => Value::Object(
             map.iter()
-                .filter(|(key, _)| !SCHEMA_PROSE.contains(&key.as_str()) && !key.starts_with("x-"))
+                .filter(|(key, _)| {
+                    !SCHEMA_PROSE.contains(&key.as_str()) && !key.starts_with(SCHEMA_PROSE_PREFIX)
+                })
                 .map(|(key, value)| {
                     let next = match value {
                         Value::Object(named) if SCHEMA_MAPS.contains(&key.as_str()) => {
@@ -596,6 +602,16 @@ mod tests {
         let b = json!({ "a": { "y": "ok", "z": true }, "b": 1 });
         assert_eq!(canonical_json(&a), canonical_json(&b));
         assert_eq!(hash_mcp_tool_schema(&a), hash_mcp_tool_schema(&b));
+    }
+
+    #[test]
+    fn a_bot_reads_no_keyword_that_the_review_leaves_out() {
+        let shared: Value = serde_json::from_str(include_str!(
+            "../../../packages/golden-vectors/vectors/connectors/schema-prose.json"
+        ))
+        .unwrap();
+        assert_eq!(shared["keywords"], json!(SCHEMA_PROSE));
+        assert_eq!(shared["prefix"], json!(SCHEMA_PROSE_PREFIX));
     }
 
     #[test]

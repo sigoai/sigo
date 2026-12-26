@@ -80,6 +80,8 @@ async fn the_owner_signs_in_and_the_bot_reads_and_writes() {
 
     let started = start(&fixture, request()).await.unwrap();
     assert_eq!(started.redirect_uri, format!("{SERVICE}/oauth/callback"));
+    // What the server asks for when it refuses, and not the scopes in its metadata.
+    assert!(started.authorize_url.contains("scope=read+write"));
     assert!(started.expires_at > fixture.clock.now().0);
     assert_eq!(fixture.list().await.connections, []);
 

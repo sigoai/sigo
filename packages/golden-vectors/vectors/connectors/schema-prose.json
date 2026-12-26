@@ -1,0 +1,4 @@
+{
+  "keywords": ["title", "description", "markdownDescription", "$comment", "examples", "default"],
+  "prefix": "x-"
+}

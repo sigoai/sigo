@@ -130,8 +130,12 @@ function namesIn(node: unknown, path = ""): string[] {
   });
 }
 
-/** Keywords that the Host daemon drops before a Bot reads the schema: `SCHEMA_PROSE` there. */
-const DROPPED = new Set([
+/**
+ * Keywords that the Host daemon drops before a Bot reads the schema, by name and by how they begin.
+ * `packages/golden-vectors/vectors/connectors/schema-prose.json` keeps both sides the same: one that
+ * is only here would hide text from the owner that a Bot reads.
+ */
+export const DROPPED: ReadonlySet<string> = new Set([
   "title",
   "description",
   "markdownDescription",
@@ -139,6 +143,7 @@ const DROPPED = new Set([
   "examples",
   "default",
 ]);
+export const DROPPED_PREFIX = "x-";
 const TYPES = new Set(["string", "number", "integer", "boolean", "array", "object", "null"]);
 /** Keywords that hold numbers, values or other schemas, and no text of their own. */
 const STRUCTURE = new Set([
@@ -171,7 +176,7 @@ function isPlain(node: unknown): boolean {
   if (Array.isArray(node)) return node.every(isPlain);
   if (!isRecord(node)) return true;
   return Object.entries(node).every(([keyword, value]) => {
-    if (DROPPED.has(keyword) || keyword.startsWith("x-")) return true;
+    if (DROPPED.has(keyword) || keyword.startsWith(DROPPED_PREFIX)) return true;
     if (keyword === "properties") return isRecord(value) && Object.values(value).every(isPlain);
     if (keyword === "type") return [value].flat().every((type) => TYPES.has(String(type)));
     if (keyword === "required") {

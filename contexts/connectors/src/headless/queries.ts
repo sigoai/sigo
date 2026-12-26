@@ -16,7 +16,6 @@ import {
   disconnectConnector,
   listConnectors,
   refreshMcpServer,
-  removeMcpServer,
   setConnectionGrant,
   type AddMcpServerRequest,
   type ApproveMcpDriftRequest,
@@ -67,7 +66,6 @@ export interface BotConnectors {
   readonly addMcp: Mutation<typeof addMcpServer, Omit<AddMcpServerRequest, "botId">>;
   readonly refreshMcp: Mutation<typeof refreshMcpServer, string>;
   readonly approveDrift: Mutation<typeof approveMcpDrift, ApproveMcpDriftRequest>;
-  readonly removeMcp: Mutation<typeof removeMcpServer, string>;
 }
 
 export function useBotConnectors(
@@ -142,12 +140,6 @@ export function useBotConnectors(
     onSuccess: invalidate,
   });
 
-  const removeMcp = useMutation({
-    ...policy,
-    mutationFn: (connectionId: string) => removeMcpServer(rpc, { connectionId }),
-    onSuccess: invalidate,
-  });
-
   return {
     data: query.data,
     isLoading: query.isLoading,
@@ -159,6 +151,5 @@ export function useBotConnectors(
     addMcp,
     refreshMcp,
     approveDrift,
-    removeMcp,
   };
 }

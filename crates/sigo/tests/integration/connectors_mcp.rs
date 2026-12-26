@@ -21,8 +21,8 @@ use sigo_protocol::connectors::v2::{
     ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, DisconnectConnectorRequest,
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
     ListConnectorsRequest, ListConnectorsResponse, McpNoSignIn, RefreshMcpServerRequest,
-    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, connectors_service,
+    RefreshMcpServerResponse, SetConnectionGrantRequest, SetConnectionGrantResponse,
+    connectors_service,
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
@@ -564,19 +564,19 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         .unwrap();
     assert!(!approved.manifest.unwrap().has_drift);
 
-    // 7. Remove MCP server -> connection AND its Bot grant both disappear!
-    let removed: RemoveMcpServerResponse = client
+    // 7. Disconnect the MCP server -> connection AND its Bot grant both disappear!
+    let removed: DisconnectConnectorResponse = client
         .rpc()
         .unary(
-            connectors_service::methods::REMOVE_MCP_SERVER,
-            &RemoveMcpServerRequest {
+            connectors_service::methods::DISCONNECT_CONNECTOR,
+            &DisconnectConnectorRequest {
                 connection_id: mcp_conn_id.clone(),
             },
             RpcCallOptions::default(),
         )
         .await
         .unwrap();
-    assert!(removed.removed);
+    assert_eq!(removed.connection_id, mcp_conn_id);
 
     let listed: ListConnectorsResponse = client
         .rpc()

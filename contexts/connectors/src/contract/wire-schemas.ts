@@ -319,22 +319,6 @@ export const approveMcpDriftResponseSchema: z.ZodType<ApproveMcpDriftResponse> =
   manifest: mcpFrozenManifestSchema,
 });
 
-export interface RemoveMcpServerRequest {
-  readonly connectionId: string;
-}
-export const removeMcpServerRequestSchema: z.ZodType<RemoveMcpServerRequest> = z.object({
-  connectionId: z.string().regex(idPattern),
-});
-
-export interface RemoveMcpServerResponse {
-  readonly removed: true;
-  readonly connectionId: string;
-}
-export const removeMcpServerResponseSchema: z.ZodType<RemoveMcpServerResponse> = z.object({
-  removed: z.literal(true),
-  connectionId: z.string().regex(idPattern),
-});
-
 export interface ExecuteConnectorToolRequest {
   readonly botId: string;
   readonly connectionId: string;

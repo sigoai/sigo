@@ -1,27 +1,34 @@
 //! Connection list, pasted tokens, and grant handlers.
 
+use super::sign_in::sign_in_failed;
 use super::{
     AddedServerLimit, CatalogEntry, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
     ConnectionGrant, ConnectionKind, ConnectionView, ConnectorsServiceState, ExternalAccount,
-    ListConnectorsRequest, ListConnectorsResponse, McpListing, SecretString,
+    GrantLevel, ListConnectorsRequest, ListConnectorsResponse, McpListing, SecretString,
     SetConnectionGrantRequest, SetConnectionGrantResponse, SetGrantInput, SignInGrant,
     SignInRequest, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer, Value,
-    check_level_of_kind, codes, connection_not_found, internal_err, invalid_request,
-    is_valid_grant_level, is_valid_id, json, map_http_err,
+    check_level_of_kind, codes, connection_not_found, internal_err, invalid_request, is_valid_id,
+    json, map_http_err, parse_level,
 };
+use crate::catalog::AccountTool;
+use crate::http::McpToolResult;
 
-pub(super) fn check_sign_in_request(request: &SignInRequest) -> Result<(), Trailer> {
-    if request.bot_id.as_deref().is_some_and(|id| !is_valid_id(id)) {
+/// What the owner asks for, checked, when a sign-in to a catalog service starts.
+pub(super) fn sign_in_request(
+    connector_id: String,
+    bot_id: Option<String>,
+    grant_level: Option<&str>,
+    reconnect: Option<String>,
+) -> Result<SignInRequest, Trailer> {
+    if bot_id.as_deref().is_some_and(|id| !is_valid_id(id)) {
         return Err(invalid_request("Invalid botId."));
     }
-    if request
-        .grant_level
-        .as_deref()
-        .is_some_and(|level| !is_valid_grant_level(level))
-    {
-        return Err(invalid_request("Invalid grantLevel."));
-    }
-    Ok(())
+    Ok(SignInRequest {
+        connector_id,
+        bot_id,
+        grant_level: grant_level.map(parse_level).transpose()?,
+        reconnect,
+    })
 }
 
 /// Longest account name kept from a service.
@@ -87,13 +94,12 @@ impl ConnectorsServiceState {
         if !(1..=4096).contains(&token.expose_secret().len()) {
             return Err(invalid_request("Token must be 1..=4096 characters."));
         }
-        let request = SignInRequest {
-            connector_id: req.connector_id,
-            bot_id: req.bot_id,
-            grant_level: req.grant_level,
-            reconnect: req.reconnect_connection_id,
-        };
-        check_sign_in_request(&request)?;
+        let request = sign_in_request(
+            req.connector_id,
+            req.bot_id,
+            req.grant_level.as_deref(),
+            req.reconnect_connection_id,
+        )?;
         let secret = StoredConnectionSecret {
             access_token: Some(token),
             token_type: Some("Bearer".to_owned()),
@@ -127,7 +133,7 @@ impl ConnectorsServiceState {
             .list_tools(&entry.server_url, Some(token))
             .await
             .map_err(map_http_err)?;
-        let account = self.read_account(entry, token, &listing).await;
+        let account = self.read_account(entry, token, &listing).await?;
         if let Some(ref connection_id) = request.reconnect {
             self.require_same_account(entry, connection_id, account.as_ref())
                 .await?;
@@ -150,31 +156,31 @@ impl ConnectorsServiceState {
         let grant = request.bot_id.map(|bot_id| SignInGrant {
             bot_id,
             level: request.grant_level,
-            default_level: "write",
+            default_level: GrantLevel::Write,
         });
-        let store = self.store.clone();
-        let saved = tokio::task::spawn_blocking(move || {
-            store.save_catalog_connection(input, listing.tools, grant)
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+        let saved = self
+            .on_store(move |store| store.save_catalog_connection(input, listing.tools, grant))
+            .await?;
         self.notify_changed();
         Ok(saved)
     }
 
-    /// Asks the server whose account the token is. A server that does not say still works: the
-    /// connection then has no account name.
+    /// Asks the server whose account the token is. `None` for a server that has no way to say: the
+    /// connection then has no account name. One that has a way and does not say it now is not signed
+    /// in to, because nobody would notice that the account is another one.
     async fn read_account(
         &self,
         entry: &CatalogEntry,
         token: &str,
         listing: &McpListing,
-    ) -> Option<ExternalAccount> {
-        let account = entry
+    ) -> Result<Option<ExternalAccount>, Trailer> {
+        let Some(account) = entry
             .account
-            .filter(|account| listing.tools.iter().any(|tool| tool.name == account.tool))?;
-        let result = self
+            .filter(|account| listing.tools.iter().any(|tool| tool.name == account.tool))
+        else {
+            return Ok(None);
+        };
+        let answer = self
             .http
             .call_tool(
                 &entry.server_url,
@@ -184,21 +190,13 @@ impl ConnectorsServiceState {
                 &json!({}),
             )
             .await
-            .ok()?;
-        let fields = match result.data.get("structuredContent") {
-            Some(structured) => structured.clone(),
-            None => serde_json::from_str(&result.text).ok()?,
-        };
-        let text = |field: &str| match fields.get(field)? {
-            Value::String(text) if !text.is_empty() => {
-                Some(text.chars().take(MAX_ACCOUNT_CHARS).collect::<String>())
-            }
-            Value::Number(number) => Some(number.to_string()),
-            _ => None,
-        };
-        Some(ExternalAccount {
-            id: format!("{}:{}", entry.id, text(account.id_field)?),
-            label: text(account.label_field)?,
+            .ok();
+        let said = answer.and_then(|answer| account_in(entry, account, &answer));
+        said.map(Some).ok_or_else(|| {
+            sign_in_failed(format!(
+                "{} did not say whose account this is. Nothing was changed. Try again.",
+                entry.name
+            ))
         })
     }
 
@@ -207,12 +205,9 @@ impl ConnectorsServiceState {
         entry: &CatalogEntry,
         connection_id: &str,
     ) -> Result<ConnectionView, Trailer> {
-        let store = self.store.clone();
         let id = connection_id.to_owned();
-        tokio::task::spawn_blocking(move || store.get_connection(&id))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?
+        self.on_store(move |store| store.get_connection(&id))
+            .await?
             .filter(|connection| connection.connector_id == entry.id)
             .ok_or_else(|| connection_not_found(connection_id))
     }
@@ -249,12 +244,10 @@ impl ConnectorsServiceState {
         &self,
         req: SetConnectionGrantRequest,
     ) -> Result<SetConnectionGrantResponse, Trailer> {
-        if !is_valid_id(&req.bot_id)
-            || !is_valid_id(&req.connection_id)
-            || !is_valid_grant_level(&req.level)
-        {
+        if !is_valid_id(&req.bot_id) || !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid grant request."));
         }
+        let level = parse_level(&req.level)?;
         let Some(connection) = self
             .store
             .get_connection(&req.connection_id)
@@ -262,16 +255,39 @@ impl ConnectorsServiceState {
         else {
             return Err(connection_not_found(&req.connection_id));
         };
-        check_level_of_kind(&connection.kind, &req.level)?;
+        check_level_of_kind(&connection.kind, level)?;
         let grant = self
             .store
             .set_grant(SetGrantInput {
                 bot_id: req.bot_id,
                 connection_id: req.connection_id,
-                level: req.level,
+                level,
                 now_ms: self.clock.now().0,
             })
             .map_err(internal_err)?;
         Ok(SetConnectionGrantResponse { grant: Some(grant) })
     }
+}
+
+/// The account in the answer of the tool that says it.
+fn account_in(
+    entry: &CatalogEntry,
+    account: AccountTool,
+    answer: &McpToolResult,
+) -> Option<ExternalAccount> {
+    let fields = match answer.data.get("structuredContent") {
+        Some(structured) => structured.clone(),
+        None => serde_json::from_str(&answer.text).ok()?,
+    };
+    let text = |field: &str| match fields.get(field)? {
+        Value::String(text) if !text.is_empty() => {
+            Some(text.chars().take(MAX_ACCOUNT_CHARS).collect::<String>())
+        }
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    };
+    Some(ExternalAccount {
+        id: format!("{}:{}", entry.id, text(account.id_field)?),
+        label: text(account.label_field)?,
+    })
 }

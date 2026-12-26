@@ -186,8 +186,8 @@ async fn an_upgraded_connection_is_signed_in_again_with_its_grants() {
         .unwrap();
     assert_eq!(connection.id, "conn_lin");
     assert_eq!(connection.status, "active");
-    // The service did not say whose account it is, so the known name stays.
-    assert_eq!(connection.external_account_label, "@alice");
+    // The service did not say whose account it is, so the name from before is not kept.
+    assert_eq!(connection.external_account_label, "");
     assert_eq!(fixture.grants("conn_lin").await, grants());
 }
 

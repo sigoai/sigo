@@ -241,6 +241,35 @@ async fn an_expired_sign_in_is_repaired_in_place_and_keeps_every_grant() {
     assert!(fixture.execute(&id, "list_issues", json!({})).await.ok);
 }
 
+/// `Reconnect` keeps the grants, so it must not leave the name of an account that nobody confirmed.
+#[tokio::test]
+async fn an_account_that_is_not_confirmed_is_not_shown() {
+    let service = github().await;
+    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let id = connect_github(&fixture).await;
+    let mut request = paste_token("github", "gh-token");
+    request.reconnect_connection_id = Some(id.clone());
+
+    // It can say whose account it is, and does not.
+    service.set_tools(vec![FakeTool::read("get_me", "").failing("down")]);
+    for request in [request.clone(), paste_token("github", "gh-token")] {
+        let refused = fixture.connect_token(request).await.unwrap_err();
+        assert_eq!(refused.domain_code, codes::SIGN_IN_FAILED);
+        assert!(refused.message.contains("Try again"), "{}", refused.message);
+    }
+    let kept = fixture.list().await.connections.remove(0);
+    assert_eq!(kept.external_account_label, "octocat");
+
+    // It has no way to say it any more.
+    service.set_tools(vec![FakeTool::read("list_issues", "ok")]);
+    let connected = fixture.connect_token(request).await.unwrap();
+    let connection = connected.connection.unwrap();
+    assert_eq!(connection.id, id);
+    assert_eq!(connection.external_account_label, "");
+    assert_eq!(connection.external_account_id, "");
+    assert_eq!(connection.display_name, "GitHub");
+}
+
 #[tokio::test]
 async fn linear_connects_without_saying_whose_account_it_is() {
     let tools = (0..150)

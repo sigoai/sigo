@@ -28,8 +28,6 @@ import type {
   PollConnectorDeviceSignInResponse,
   RefreshMcpServerRequest,
   RefreshMcpServerResponse,
-  RemoveMcpServerRequest,
-  RemoveMcpServerResponse,
   SetConnectionGrantRequest,
   SetConnectionGrantResponse,
   StartConnectorDeviceSignInRequest,
@@ -47,7 +45,6 @@ import {
   decodeProtoListConnectorsResponse,
   decodeProtoPollDeviceSignInResponse,
   decodeProtoRefreshMcpResponse,
-  decodeProtoRemoveMcpResponse,
   decodeProtoSetGrantResponse,
   decodeProtoStartDeviceSignInResponse,
   decodeProtoStartOAuthResponse,
@@ -249,19 +246,6 @@ export async function approveMcpDrift(
     signal && { signal },
   );
   return decodeProtoApproveMcpDriftResponse(resp);
-}
-
-export async function removeMcpServer(
-  rpc: DaemonRpcClient,
-  input: RemoveMcpServerRequest,
-  signal?: AbortSignal,
-): Promise<RemoveMcpServerResponse> {
-  const resp = await rpc.unary(
-    ConnectorsService.method.removeMcpServer,
-    { connectionId: input.connectionId },
-    signal && { signal },
-  );
-  return decodeProtoRemoveMcpResponse(resp);
 }
 
 export async function executeConnectorTool(

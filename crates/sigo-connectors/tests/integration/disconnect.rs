@@ -1,5 +1,7 @@
 //! `Disconnect`: the service is asked to end the sign-in, and nothing of it stays on the computer.
 
+use std::time::Duration;
+
 use serde_json::json;
 use sigo_connectors::test_support::{FakeOutage, FakeService, FakeSignIn, FakeTool, catalog_at};
 use sigo_types::error::codes;
@@ -14,6 +16,15 @@ async fn used_by_two_bots(service: &FakeService) -> (Fixture, String) {
     fixture.set_level("bot_beta", &id, "read").await;
     fixture.set_level("bot_gamma", &id, "off").await;
     (fixture, id)
+}
+
+/// Every token that the service was asked to end.
+fn revoked(service: &FakeService) -> Vec<String> {
+    let forms = service.revocations();
+    forms
+        .into_iter()
+        .map(|form| form["token"].clone())
+        .collect()
 }
 
 #[tokio::test]
@@ -31,12 +42,7 @@ async fn disconnecting_ends_the_sign_in_at_the_service_and_for_every_bot() {
         .collect();
     assert_eq!(bots, [(BOT, "write"), ("bot_beta", "read")]);
     assert_eq!(ended.manual_revocation, None);
-    let revoked: Vec<_> = service
-        .revocations()
-        .into_iter()
-        .map(|form| form["token"].clone())
-        .collect();
-    assert_eq!(revoked, ["refresh-token-1", "access-token-1"]);
+    assert_eq!(revoked(&service), ["refresh-token-1", "access-token-1"]);
 
     let left = fixture.list().await;
     assert_eq!((left.connections, left.grants), (Vec::new(), Vec::new()));
@@ -115,4 +121,44 @@ async fn turning_a_bot_off_leaves_the_connection_and_the_other_bots() {
     assert_eq!(fixture.status().await, "active");
     assert!(fixture.execute(&id, "list_issues", json!({})).await.ok);
     assert_eq!(service.revocations().len(), 0);
+}
+
+/// What the owner ends is gone from the computer whatever the network does, also when the app that
+/// asked is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_waits_for_the_service_before_the_sign_in_is_deleted() {
+    // The service never answers.
+    let service = linear(FakeSignIn::registering()).await;
+    let (fixture, id) = used_by_two_bots(&service).await;
+    service.break_revocation(Some(FakeOutage::Hanging));
+    leave_during(&fixture, &id).await;
+    assert_eq!(service.revocations().len(), 1);
+
+    // A refresh is on its way.
+    let service = linear(FakeSignIn::registering()).await;
+    let (fixture, id) = used_by_two_bots(&service).await;
+    let held = service.hold_next("/token");
+    fixture.clock.advance(Duration::from_hours(2));
+    let refreshing = async {
+        held.arrived().await;
+        leave_during(&fixture, &id).await;
+        assert_eq!(service.revocations().len(), 0);
+        held.release();
+    };
+    let (refused, ()) = tokio::join!(fixture.execute(&id, "list_issues", json!({})), refreshing);
+    assert_eq!(refused.code, "connection_not_found");
+    // The tokens that the refresh brought are ended, and not saved.
+    while service.revocations().len() < 2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(revoked(&service), ["refresh-token-2", "access-token-2"]);
+    assert_eq!(fixture.list().await.connections, []);
+}
+
+/// Asks for the end of a sign-in and does not wait for the answer.
+async fn leave_during(fixture: &Fixture, id: &str) {
+    let asked = tokio::time::timeout(Duration::from_millis(500), fixture.disconnect(id)).await;
+    assert!(asked.is_err(), "{asked:?}");
+    let left = fixture.list().await;
+    assert_eq!((left.connections, left.grants), (Vec::new(), Vec::new()));
 }

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::catalog::{self, CatalogEntry};
@@ -85,11 +85,47 @@ pub struct FakeCall {
     pub args: Value,
 }
 
+/// What a [`FakeService`] answers to a caller without a token, when it does not take every caller.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FakeGuard {
+    /// Nothing.
+    #[default]
+    Everything,
+    /// `initialize`, and no more.
+    Tools,
+    /// All but a call.
+    Calls,
+    /// All but a call of a tool it has. It looks for the tool before it asks who calls.
+    KnownTools,
+}
+
+impl FakeGuard {
+    fn covers(self, method: &str, has_tool: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Tools => method.starts_with("tools/"),
+            Self::Calls => method == "tools/call",
+            Self::KnownTools => method == "tools/call" && has_tool(),
+        }
+    }
+}
+
+/// One request that is held on its way.
+struct Hold {
+    /// Its JSON-RPC method, or its path outside the MCP endpoint.
+    what: &'static str,
+    arrived: Arc<Notify>,
+    released: Arc<Notify>,
+}
+
 #[derive(Default)]
 struct State {
+    name: Option<&'static str>,
     tools: Vec<FakeTool>,
     /// `None` takes every caller, with a token or without.
     tokens: Option<BTreeSet<String>>,
+    guard: FakeGuard,
+    hold: Option<Hold>,
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
     sign_in: Option<AuthorizationServer>,
@@ -151,6 +187,16 @@ impl FakeService {
     pub fn accept_only(&self, tokens: &[&str]) {
         self.state.lock_unpoisoned().tokens =
             Some(tokens.iter().map(|token| (*token).to_owned()).collect());
+    }
+
+    /// Changes the name that the service gives itself.
+    pub fn call_itself(&self, name: &'static str) {
+        self.state.lock_unpoisoned().name = Some(name);
+    }
+
+    /// Lets callers without a token do what `guard` leaves open.
+    pub fn guard_only(&self, guard: FakeGuard) {
+        self.state.lock_unpoisoned().guard = guard;
     }
 
     /// Answers `401` to every caller without a token that a sign-in here issued.
@@ -361,6 +407,22 @@ impl FakeService {
         }
     }
 
+    /// Holds the next request of this kind, before anything is looked at: a JSON-RPC method, or the
+    /// path of a request outside the MCP endpoint. The ones after it pass.
+    pub fn hold_next(&self, what: &'static str) -> HeldRequest {
+        let (arrived, released) = (Arc::default(), Arc::default());
+        let held = HeldRequest {
+            arrived: Arc::clone(&arrived),
+            released: Arc::clone(&released),
+        };
+        self.state.lock_unpoisoned().hold = Some(Hold {
+            what,
+            arrived,
+            released,
+        });
+        held
+    }
+
     pub fn set_tools(&self, tools: Vec<FakeTool>) {
         self.state.lock_unpoisoned().tools = tools;
     }
@@ -370,9 +432,27 @@ impl FakeService {
         self.state.lock_unpoisoned().page_size = Some(size);
     }
 
-    /// Every tool call so far, oldest first.
+    /// Every call of a tool that the service has, oldest first.
     pub fn calls(&self) -> Vec<FakeCall> {
         self.state.lock_unpoisoned().calls.clone()
+    }
+}
+
+/// A request that a [`FakeService`] holds.
+pub struct HeldRequest {
+    arrived: Arc<Notify>,
+    released: Arc<Notify>,
+}
+
+impl HeldRequest {
+    /// Waits until the request is there.
+    pub async fn arrived(&self) {
+        self.arrived.notified().await;
+    }
+
+    /// Lets the service answer it.
+    pub fn release(&self) {
+        self.released.notify_one();
     }
 }
 
@@ -443,6 +523,15 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         let mut paused = state.lock_unpoisoned().paused.subscribe();
         let _ = paused.wait_for(|paused| !paused).await;
     }
+    let kind = method_of(&request).unwrap_or_else(|| request.path.clone());
+    let hold = {
+        let hold = &mut state.lock_unpoisoned().hold;
+        hold.take_if(|hold| hold.what == kind)
+    };
+    if let Some(hold) = hold {
+        hold.arrived.notify_one();
+        hold.released.notified().await;
+    }
     let (status, challenge, content_type, body) = match answer(&state, &request) {
         HttpReply::Answer {
             status,
@@ -502,9 +591,13 @@ async fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
     }
 }
 
+fn method_of(request: &HttpRequest) -> Option<String> {
+    let message: Value = serde_json::from_slice(&request.body).ok()?;
+    message["method"].as_str().map(ToOwned::to_owned)
+}
+
 fn is_tool_call(request: &HttpRequest) -> bool {
-    serde_json::from_slice::<Value>(&request.body)
-        .is_ok_and(|message| message["method"] == "tools/call")
+    method_of(request).as_deref() == Some("tools/call")
 }
 
 fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
@@ -531,7 +624,16 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     let token = request
         .header("authorization")
         .and_then(|value| value.strip_prefix("Bearer ").map(ToOwned::to_owned));
+    let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let called = message["params"]["name"].as_str().unwrap_or_default();
+    let has_tool = || {
+        let mut tools = state.tools.iter();
+        tools.any(|tool| tool.definition["name"] == called)
+    };
     if let Some(tokens) = &state.tokens
+        && state
+            .guard
+            .covers(message["method"].as_str().unwrap_or_default(), has_tool)
         && !token.as_ref().is_some_and(|token| tokens.contains(token))
     {
         return HttpReply::Answer {
@@ -546,36 +648,37 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     {
         return HttpReply::error(status, "insufficient_scope");
     }
-    let request: Value = serde_json::from_slice(&request.body).unwrap_or_default();
-    let params = &request["params"];
-    let outcome = match request["method"].as_str() {
-        Some("initialize") => Reply::Result(json!({ "serverInfo": { "name": "Fake MCP" } })),
+    let params = &message["params"];
+    let outcome = match message["method"].as_str() {
+        Some("initialize") => {
+            Reply::Result(json!({ "serverInfo": { "name": state.name.unwrap_or("Fake MCP") } }))
+        }
         Some("tools/list") => Reply::Result(list_page(state, params)),
         Some("tools/call") => {
             let tool = params["name"].as_str().unwrap_or_default().to_owned();
-            let reply = state
+            let found = state
                 .tools
                 .iter()
                 .find(|candidate| candidate.definition["name"] == tool.as_str())
-                .map_or_else(
-                    || Reply::Error("unknown tool".to_owned()),
-                    |found| found.reply.clone(),
-                );
-            state.calls.push(FakeCall {
-                token,
-                tool,
-                args: params["arguments"].clone(),
-            });
-            match reply {
-                Reply::Result(text) => {
+                .map(|found| found.reply.clone());
+            if found.is_some() {
+                state.calls.push(FakeCall {
+                    token,
+                    tool,
+                    args: params["arguments"].clone(),
+                });
+            }
+            match found {
+                Some(Reply::Result(text)) => {
                     Reply::Result(json!({ "content": [{ "type": "text", "text": text }] }))
                 }
-                Reply::Error(message) => Reply::Error(message),
+                Some(Reply::Error(message)) => Reply::Error(message),
+                None => Reply::Error("unknown tool".to_owned()),
             }
         }
         _ => Reply::Error("unknown method".to_owned()),
     };
-    let mut reply = json!({ "jsonrpc": "2.0", "id": request["id"] });
+    let mut reply = json!({ "jsonrpc": "2.0", "id": message["id"] });
     match outcome {
         Reply::Result(result) => reply["result"] = result,
         Reply::Error(message) => reply["error"] = json!({ "code": -32603, "message": message }),

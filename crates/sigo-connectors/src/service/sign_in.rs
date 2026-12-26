@@ -6,12 +6,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use url::Url;
 
 use super::add_server::{AddError, host_of, token_required};
-use super::connections::check_sign_in_request;
+use super::connections::sign_in_request;
 use super::{
     CatalogEntry, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectionGrant,
-    ConnectionView, ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInRequest,
-    SignInTarget, StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode,
-    StoredConnectionSecret, Trailer, codes, internal_err, invalid_request,
+    ConnectionView, ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInTarget,
+    StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode, StoredConnectionSecret,
+    Trailer, codes, internal_err, invalid_request,
 };
 use crate::config::AccountService;
 use crate::oauth::{
@@ -66,13 +66,12 @@ impl ConnectorsServiceState {
         req: StartConnectorOAuthRequest,
     ) -> Result<StartConnectorOAuthResponse, Trailer> {
         let entry = self.require_catalog_entry(&req.connector_id)?;
-        let request = SignInRequest {
-            connector_id: req.connector_id,
-            bot_id: req.bot_id,
-            grant_level: req.grant_level,
-            reconnect: req.reconnect_connection_id,
-        };
-        check_sign_in_request(&request)?;
+        let request = sign_in_request(
+            req.connector_id,
+            req.bot_id,
+            req.grant_level.as_deref(),
+            req.reconnect_connection_id,
+        )?;
         let return_to = parse_return_address(&req.return_to)?;
         let named = Service::Catalog(entry);
         if !entry.signs_in() {
@@ -126,14 +125,11 @@ impl ConnectorsServiceState {
             authorization,
             expires_at,
         };
-        let store = self.store.clone();
         let key = state.clone();
-        tokio::task::spawn_blocking(move || {
+        self.on_store(move |store| {
             store.save_pending_sign_in(&key, &pending, registration, now_ms)
         })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
+        .await?;
         Ok(StartConnectorOAuthResponse {
             state,
             authorize_url,
@@ -159,26 +155,21 @@ impl ConnectorsServiceState {
         }
         let now_ms = self.clock.now().0;
         let issuer = offer.server.issuer.clone();
-        let store = self.store.clone();
         let (key, address) = (issuer.clone(), redirect_uri.to_owned());
-        let saved = tokio::task::spawn_blocking(move || store.oauth_client(&key, &address, now_ms))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
+        let saved = self
+            .on_store(move |store| store.oauth_client(&key, &address, now_ms))
+            .await?;
         let saved = if let Some(saved) = saved {
             saved
         } else {
             let registered = register(&self.http, &offer.server, redirect_uri)
                 .await
                 .map_err(|error| begin_failed(named, &error))?;
-            let store = self.store.clone();
             let address = redirect_uri.to_owned();
-            tokio::task::spawn_blocking(move || {
+            self.on_store(move |store| {
                 store.save_oauth_client(&issuer, &address, registered, now_ms)
             })
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?
+            .await?
         };
         Ok(NamedClient {
             client: saved.client,
@@ -190,12 +181,10 @@ impl ConnectorsServiceState {
         &self,
         req: CompleteConnectorOAuthRequest,
     ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
-        let store = self.store.clone();
         let state = req.state;
-        let pending = tokio::task::spawn_blocking(move || store.take_pending_sign_in(&state))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?
+        let pending = self
+            .on_store(move |store| store.take_pending_sign_in(&state))
+            .await?
             .ok_or_else(|| {
                 invalid_state(
                     "This sign-in has ended. Nothing was changed. Start it again from Connectors.",
@@ -246,11 +235,9 @@ impl ConnectorsServiceState {
             Ok(tokens) => tokens,
             Err(error) => {
                 if error.is_unknown_client() {
-                    let store = self.store.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.forget_oauth_client(&authorization.issuer)
-                    })
-                    .await;
+                    let _ = self
+                        .on_store(move |store| store.forget_oauth_client(&authorization.issuer))
+                        .await;
                 }
                 return Err(sign_in_failed(format!(
                     "{name} did not finish the sign-in. {error} Nothing was changed. Try again."

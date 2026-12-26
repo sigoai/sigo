@@ -6,6 +6,7 @@ use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
+use crate::policy::GrantLevel;
 use crate::store::{SetGrantInput, upsert_grant_tx};
 
 /// Where a connection's server comes from. The aliases are the names in bundles written before
@@ -29,9 +30,9 @@ impl ConnectionKind {
 
     /// The level a Bot moved from another computer gets. Bundles written before every tool of an
     /// added server asked each time can hold `read` for one, which would leave nothing to use.
-    fn level(self, moved: &str) -> &str {
+    fn level(self, moved: GrantLevel) -> GrantLevel {
         match (self, moved) {
-            (Self::OwnerAdded, "read") => "write",
+            (Self::OwnerAdded, GrantLevel::Read) => GrantLevel::Write,
             _ => moved,
         }
     }
@@ -121,6 +122,11 @@ pub(crate) fn import_bot_grants(
         if RETIRED_CONNECTORS.contains(&record.connector_id.as_str()) {
             continue;
         }
+        let level = GrantLevel::parse(&record.level).ok_or_else(|| {
+            StoreError::Io(std::io::Error::other(
+                "The bundle has an unknown grant level.",
+            ))
+        })?;
         // Two sign-ins whose account nobody knows are not known to be the same one.
         let existing: Option<String> = conn
             .query_row(
@@ -150,7 +156,7 @@ pub(crate) fn import_bot_grants(
             SetGrantInput {
                 bot_id: bot_id.to_owned(),
                 connection_id,
-                level: record.kind.level(&record.level).to_owned(),
+                level: record.kind.level(level),
                 now_ms: timestamp,
             },
         )?;
