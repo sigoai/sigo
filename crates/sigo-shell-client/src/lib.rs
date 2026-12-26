@@ -35,8 +35,8 @@ pub use inbox::{
 pub use palette::{
     PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
     PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead, PaletteScope,
-    PaletteScopeChip, PaletteTextSpan, query_palette, split_highlight, tile_initial,
-    tile_tone_for_key,
+    PaletteScopeChip, PaletteTargetId, PaletteTextSpan, query_palette, split_highlight,
+    tile_initial, tile_tone_for_key,
 };
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
