@@ -26,7 +26,7 @@ use crate::layout::LayoutController;
 use crate::runtime::ShellRuntime;
 use crate::sidebar_chrome::SidebarChromeController;
 use crate::state::ShellStore;
-use crate::window::WindowWorkGate;
+use sigo_environment_client::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
 
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);

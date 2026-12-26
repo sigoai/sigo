@@ -11,7 +11,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{NSNotification, NSOperationQueue};
 use sigo_environment_client::CorePowerEvent;
 
-use crate::power::PowerEvents;
+use sigo_environment_client::PowerEvents;
 
 static OBSERVER_INSTALLED: AtomicBool = AtomicBool::new(false);
 

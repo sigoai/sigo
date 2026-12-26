@@ -7,13 +7,22 @@
 //! Controllers record their currently held window-scoped work with [`WindowWorkLease`] so tests
 //! and diagnostics can observe that the release completed.
 
-pub use crate::bindings::window::snapshot::WindowLifecycleSnapshot;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowLifecycleState {
+    pub open: bool,
+    pub releases: u64,
+    pub reopens: u64,
+    pub active_work: Vec<String>,
+}
 
 #[derive(Debug)]
 struct WindowDemandInner {
@@ -36,7 +45,7 @@ pub struct WindowDemand {
 pub struct WindowForeground {
     tx: watch::Sender<bool>,
     /// A test drives the value, so the real focus of the Mac running it is ignored.
-    #[cfg(feature = "automation")]
+    #[cfg(feature = "test-support")]
     scripted: Arc<AtomicBool>,
 }
 
@@ -52,7 +61,7 @@ impl WindowForeground {
     pub fn new() -> Self {
         Self {
             tx: watch::Sender::new(false),
-            #[cfg(feature = "automation")]
+            #[cfg(feature = "test-support")]
             scripted: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -66,7 +75,7 @@ impl WindowForeground {
     /// Applies what the platform reports.
     pub fn set(&self, foreground: bool) {
         self.tx.send_if_modified(|current| {
-            #[cfg(feature = "automation")]
+            #[cfg(feature = "test-support")]
             if self.scripted.load(Ordering::Acquire) {
                 return false;
             }
@@ -75,7 +84,7 @@ impl WindowForeground {
     }
 
     /// Replaces the platform state from now on.
-    #[cfg(feature = "automation")]
+    #[cfg(feature = "test-support")]
     pub fn script(&self, foreground: bool) {
         self.tx.send_if_modified(|current| {
             self.scripted.store(true, Ordering::Release);
@@ -228,7 +237,7 @@ impl WindowDemand {
     }
 
     /// Applies a window open/closed transition and notifies window-scoped controllers.
-    pub fn set_open(&self, open: bool) -> WindowLifecycleSnapshot {
+    pub fn set_open(&self, open: bool) -> WindowLifecycleState {
         let previous = self.inner.open.swap(open, Ordering::AcqRel);
         if previous != open {
             if open {
@@ -258,8 +267,8 @@ impl WindowDemand {
 
     /// Returns the current lifecycle snapshot for diagnostics/tests.
     #[must_use]
-    pub fn snapshot(&self) -> WindowLifecycleSnapshot {
-        WindowLifecycleSnapshot {
+    pub fn snapshot(&self) -> WindowLifecycleState {
+        WindowLifecycleState {
             open: self.inner.open.load(Ordering::Acquire),
             releases: self.inner.releases.load(Ordering::Relaxed),
             reopens: self.inner.reopens.load(Ordering::Relaxed),
@@ -297,7 +306,7 @@ mod tests {
         assert!(*rx.borrow_and_update());
     }
 
-    #[cfg(feature = "automation")]
+    #[cfg(feature = "test-support")]
     #[test]
     fn a_scripted_window_foreground_ignores_the_platform() {
         let foreground = WindowForeground::new();

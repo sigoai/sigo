@@ -16,12 +16,14 @@ mod inbox_handoff;
 mod live_preview;
 mod metrics;
 mod model_access;
+mod power;
 mod proto_edge;
 mod reconnect;
 #[cfg(feature = "test-support")]
 mod test_support;
 mod transport;
 mod types;
+mod window;
 mod worktree;
 
 pub use bots::{
@@ -77,6 +79,7 @@ pub use model_access::{
     RecheckModelCredentialInfo, ReplaceModelCredentialInfo, ReplaceModelCredentialSpec,
     StartCodingPlanSignInInfo, UpdateModelSlotsInfo, UpdateModelSlotsSpec,
 };
+pub use power::{PowerEventStream, PowerEvents, PowerMonitor};
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
     BackoffConfig, Convergence, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
@@ -106,6 +109,10 @@ pub use types::{
     EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
     LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget, RevokedDeviceInfo,
     TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+};
+pub use window::{
+    WindowDemand, WindowDemandWatcher, WindowForeground, WindowLifecycleState, WindowWorkGate,
+    WindowWorkLease,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

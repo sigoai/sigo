@@ -38,7 +38,7 @@ use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::web_host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostPhase};
-use crate::window::WindowWorkGate;
+use sigo_environment_client::WindowWorkGate;
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
 pub const MAX_WEB_TABS: usize = 8;

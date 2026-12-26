@@ -29,7 +29,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 use url::Url;
 
-use crate::power::PowerEventStream;
+use sigo_environment_client::PowerEventStream;
 use crate::runtime::ShellRuntime;
 mod install;
 use crate::menu_probe::MenuItemId;
@@ -2400,7 +2400,7 @@ mod tests {
     fn a_disabled_or_keyless_updater_has_no_background_work() {
         let dir = temp_data_dir("background-off");
         let has_task = |config| {
-            let power = crate::power::PowerEvents::new().subscribe();
+            let power = sigo_environment_client::PowerEvents::new().subscribe();
             UpdaterStore::new(config, ShellStore::new())
                 .background_task(power, attendance(1), Duration::ZERO)
                 .is_some()

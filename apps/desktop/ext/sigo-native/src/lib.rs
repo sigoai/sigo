@@ -58,7 +58,6 @@ mod numeric;
 mod operation_approvals;
 pub mod owner_devices;
 pub mod page_zoom;
-pub mod power;
 pub mod presence;
 pub mod projection;
 pub mod runtime;
@@ -73,7 +72,6 @@ pub mod updater;
 mod updater_schedule;
 pub mod web_host;
 pub mod web_surface;
-pub mod window;
 pub mod workbench;
 mod worker;
 
@@ -81,6 +79,7 @@ mod worker;
 pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::bindings::window::snapshot::WindowLifecycleSnapshot;
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 pub use crate::chat::{ChatController, ChatRowVm, ChatViewModesSnapshot};
 pub use crate::computers::{
@@ -124,7 +123,6 @@ pub use crate::native_metrics::{
 pub use crate::owner_devices::{
     OwnerDevice, OwnerDeviceApproval, OwnerDevices, RevokedOwnerDevice,
 };
-pub use crate::power::{PowerEventStream, PowerEvents, PowerMonitor};
 pub use crate::presence::PresenceSources;
 pub use crate::projection::{
     BotAvatarSliceVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm,
@@ -158,7 +156,6 @@ pub use crate::updater::{
 };
 pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
-pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 pub use bindings::{
     account::SigoAccount, add_phone::SigoAddPhone, chat::SigoChat, computer::SigoComputer,
@@ -180,6 +177,8 @@ pub(crate) use composition::{
 #[cfg(target_os = "macos")]
 use nsh_core::prelude::native_components;
 use nsh_core::prelude::{Registry, native_module};
+pub use sigo_environment_client::{PowerEventStream, PowerEvents, PowerMonitor};
+pub use sigo_environment_client::{WindowDemand, WindowWorkLease};
 
 /// What `apps/desktop/src` imports from `sigo-native`.
 #[native_module("sigo-native")]

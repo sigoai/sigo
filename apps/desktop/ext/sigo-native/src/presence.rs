@@ -9,7 +9,7 @@ use sigo_environment_client::CorePowerEvent;
 use sigo_terminal_client::HANDOFF_IDLE_MS;
 use tokio::sync::mpsc;
 
-use crate::power::PowerEventStream;
+use sigo_environment_client::PowerEventStream;
 
 /// How often the presence watch samples the system idle state.
 pub const PRESENCE_POLL: Duration = Duration::from_secs(15);

@@ -45,7 +45,7 @@ use crate::account::AccountController;
 use crate::agent_mode::agent_mode_allowed;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
-use crate::window::WindowDemandWatcher;
+use sigo_environment_client::WindowDemandWatcher;
 use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
 
 mod place;

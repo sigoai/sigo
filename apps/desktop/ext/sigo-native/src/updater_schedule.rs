@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use sigo_environment_client::CorePowerEvent;
 use tokio::time::{Instant, sleep, sleep_until};
 
-use crate::power::PowerEventStream;
+use sigo_environment_client::PowerEventStream;
 
 /// Delay of the first check, which keeps it out of the cold start. A check after waking waits as
 /// long, because the network is not back yet when macOS reports the wake.
@@ -117,7 +117,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
     use super::*;
-    use crate::power::PowerEvents;
+    use sigo_environment_client::PowerEvents;
 
     const HOUR: Duration = Duration::from_secs(3600);
 

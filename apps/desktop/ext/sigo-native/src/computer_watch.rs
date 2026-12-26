@@ -19,7 +19,7 @@ use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::LayoutController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
-use crate::window::WindowWorkGate;
+use sigo_environment_client::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
 
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);

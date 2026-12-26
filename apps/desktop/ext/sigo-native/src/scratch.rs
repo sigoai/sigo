@@ -3435,8 +3435,8 @@ mod tests {
             environment_id: "env-1".parse().unwrap(),
             core_id: "core-1".parse().unwrap(),
             space_id: "sp-1".parse().unwrap(),
-            tab_id: "tab-1".parse().unwrap(),
-            origin_pane_id: "main-pane".parse().unwrap(),
+            tab_id: Some("tab-1".parse().unwrap()),
+            origin_pane_id: Some("main-pane".parse().unwrap()),
             kind: FilesRootTargetKind::Terminal {
                 terminal_id: "term-1".parse().unwrap(),
             },

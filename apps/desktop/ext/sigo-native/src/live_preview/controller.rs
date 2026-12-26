@@ -20,7 +20,7 @@ use super::PreviewEntry;
 use super::machine::{Effect, Event, Machine, NoLink, Renewal};
 use crate::account::AccountSnapshot;
 use crate::computers::ComputersManager;
-use crate::power::PowerEventStream;
+use sigo_environment_client::PowerEventStream;
 use crate::runtime::RuntimeSpawner;
 
 /// Names a preview, and what its window says about it.

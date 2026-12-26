@@ -41,8 +41,8 @@ use crate::host_service_port::SystemHostService;
 use crate::layout::LayoutController;
 use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, TrayCommand};
-use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
+use sigo_environment_client::{PowerEventStream, PowerMonitor};
 mod login;
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::updater::UpdaterStore;
@@ -540,7 +540,7 @@ impl ComputerController {
         at_ms: Option<i64>,
     ) -> Result<CorePowerReport, ShellError> {
         let env = self.workbench.active_environment();
-        let report = self.power.dispatch(env.as_ref(), event, at_ms).await?;
+        let report = self.power.dispatch(env.as_ref(), event, at_ms).await;
         let _ = self.refresh_projection();
         Ok(report)
     }

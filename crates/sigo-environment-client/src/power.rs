@@ -7,13 +7,9 @@
 use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sigo_environment_client::{
-    CorePowerEvent, CorePowerReport, CorePowerStatus, EnvironmentClient,
-};
+use crate::{CorePowerEvent, CorePowerReport, CorePowerStatus, EnvironmentClient};
 
 use tokio::sync::broadcast;
-
-use crate::state::ShellError;
 
 /// Sleep and wake events a slow subscriber may fall behind before it loses the oldest.
 const POWER_EVENT_BACKLOG: usize = 16;
@@ -37,15 +33,6 @@ impl PowerEvents {
         Self {
             tx: broadcast::Sender::new(POWER_EVENT_BACKLOG),
         }
-    }
-
-    /// Creates the fan-out fed by this computer's sleep and wake notifications.
-    #[must_use]
-    pub fn system() -> Self {
-        let events = Self::new();
-        #[cfg(target_os = "macos")]
-        crate::appkit::power::observe_system_power(events.clone());
-        events
     }
 
     /// Subscribes to events published from now on.
@@ -127,7 +114,7 @@ impl PowerMonitor {
         env: Option<&EnvironmentClient>,
         event: CorePowerEvent,
         at_ms: Option<i64>,
-    ) -> Result<CorePowerReport, ShellError> {
+    ) -> CorePowerReport {
         let ts = at_ms.unwrap_or_else(current_unix_ms);
         let fallback_state = match event {
             CorePowerEvent::Suspend => CorePowerStatus::Suspended,
@@ -158,7 +145,7 @@ impl PowerMonitor {
             guard.state = report.state;
             guard.last_event_at_ms = ts;
         }
-        Ok(report)
+        report
     }
 
     /// Marks the monitor back to `Idle` once post-wake health verification confirms reachability.
@@ -204,15 +191,13 @@ mod tests {
 
         let s = monitor
             .dispatch(None, CorePowerEvent::Suspend, Some(1_000))
-            .await
-            .unwrap();
+            .await;
         assert_eq!(s.state, CorePowerStatus::Suspended);
         assert_eq!(monitor.current_state(), CorePowerStatus::Suspended);
 
         let r = monitor
             .dispatch(None, CorePowerEvent::Resume, Some(2_000))
-            .await
-            .unwrap();
+            .await;
         assert_eq!(r.state, CorePowerStatus::Probing);
         assert_eq!(monitor.current_state(), CorePowerStatus::Probing);
 

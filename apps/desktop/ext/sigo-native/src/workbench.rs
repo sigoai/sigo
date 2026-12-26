@@ -39,7 +39,7 @@ use crate::state::{
 use crate::terminal_interactions::{
     DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
 };
-use crate::window::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease};
+use sigo_environment_client::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease};
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 

@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 use crate::layout::{LayoutController, LayoutShellSnapshot};
 use crate::presence::{AwayTracker, PRESENCE_POLL, PresenceInput, PresenceSources};
 use crate::runtime::ShellRuntime;
-use crate::window::WindowWorkGate;
+use sigo_environment_client::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
 
 struct HandoffControllerInner {
@@ -464,7 +464,7 @@ pub(crate) mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::power::PowerEvents;
+    use sigo_environment_client::PowerEvents;
     use crate::presence::{PresenceSample, ScreenLockEvent};
     use crate::state::ShellStore;
     use sigo_types::BoxFuture;

@@ -123,7 +123,9 @@ pub(crate) fn root() -> Result<&'static CompositionRoot, ShellError> {
             &account,
             web_surface.clone(),
         );
-        let power_events = PowerEvents::system();
+        let power_events = PowerEvents::new();
+        #[cfg(target_os = "macos")]
+        appkit::power::observe_system_power(power_events.clone());
         let live_previews = LivePreviewController::new(
             DesktopPreviewPort {
                 computers: computers.clone(),
