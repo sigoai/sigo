@@ -24,7 +24,7 @@ A Bot can be reached only from Sigo's own apps. People want to message it where 
 
 ### Who owns what (P2)
 
-- A new context `chat-apps`: the crate `sigo-chat-apps`, tables with the prefix `chat_` in `bots.sqlite`, and a TypeScript context with contract, client and headless entries, as ADR-0031 lays out.
+- A new context `chat-apps`: the crate `sigo-chat-apps`, tables with the prefix `chatapp_` in `bots.sqlite` (not `chat_`: **Chat view** and **Chat state** of [ADR-0102](./0102-one-chat-state-computed-by-the-host.md) have that word), and a TypeScript context with contract, client and headless entries, as ADR-0031 lays out.
 - It owns chat accounts and their credentials, the pairing with the owner, allowed groups, which outside thread is which **Outside conversation**, who is admitted, and the messages still to be sent.
 - `sigo-bots` owns the conversations and the turns. `sigo-chat-apps` reaches them through ports wired in `sigo-runtime`: open an Outside conversation, start a turn in a conversation with the speaker's name, and learn when a turn ends or a decision is raised.
 - **A Bot has at most one chat account on each chat app,** and a chat account belongs to exactly one Bot. There is no sharing of one account between Bots and no grant.
