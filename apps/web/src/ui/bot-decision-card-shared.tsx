@@ -1,7 +1,4 @@
-import {
-  type BotDecisionCardView,
-  type ErrorDecisionPayload,
-} from "@sigo/bots/contract";
+import { type BotDecisionCardView, type ErrorDecisionPayload } from "@sigo/bots/contract";
 import { AlertTriangle, HelpCircle, Package, ShieldAlert, SlidersHorizontal } from "lucide-react";
 
 import { cn } from "./lib/utils.ts";
