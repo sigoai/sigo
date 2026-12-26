@@ -24,15 +24,14 @@ use uuid::Uuid;
 
 use crate::account::resolve_account;
 use crate::child_env::{EditorError, MAX_DOCUMENT_MARKDOWN_BYTES, launch_editor};
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::failure::{FailureContext, service_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    DocumentListData, MutationData, PickerOption, WorkspaceOperation, WorkspaceReply,
-    build_runtime, cache_text, can_choose_reference, choose_reference, open_workspace_web,
-    preferred_workspace_selector, read_catalog, sanitize_display, select_workspace,
-    workspace_request, workspace_role_text,
+    DocumentListData, MutationData, PickerOption, WorkspaceOperation, WorkspaceReply, cache_text,
+    can_choose_reference, choose_reference, open_workspace_web, preferred_workspace_selector,
+    read_catalog, sanitize_display, select_workspace, workspace_request, workspace_role_text,
 };
 
 const DOCUMENT_EDIT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -290,18 +289,7 @@ fn prompt_conflict_choice(conflict: &DocumentBlockConflict) -> Result<ConflictCh
 
 // ---- Public CLI command entrypoints ----
 
-pub fn run_list(workspace: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(list_async(workspace, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn list_async(
+pub async fn run_list(
     workspace_flag: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -344,23 +332,7 @@ async fn list_async(
     Ok(())
 }
 
-pub fn run_view(
-    document: Option<&str>,
-    workspace: Option<&str>,
-    web: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(view_async(document, workspace, web, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn view_async(
+pub async fn run_view(
     selector: Option<&str>,
     workspace_flag: Option<&str>,
     web: bool,
@@ -442,22 +414,7 @@ async fn view_async(
     Ok(())
 }
 
-pub fn run_create(
-    title: String,
-    opts: DocumentCreateOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(create_async(title, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn create_async(
+pub async fn run_create(
     title: String,
     opts: DocumentCreateOptions,
     output: &mut OutputWriter<'_>,
@@ -653,22 +610,7 @@ async fn create_with_parent_id(
     }
 }
 
-pub fn run_edit(
-    document: &str,
-    opts: DocumentEditOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(edit_async(document, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn edit_async(
+pub async fn run_edit(
     selector: &str,
     opts: DocumentEditOptions,
     output: &mut OutputWriter<'_>,

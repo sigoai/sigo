@@ -9,7 +9,7 @@ use sigo_protocol::conversations::v1::{
 use url::Url;
 use uuid::Uuid;
 
-use crate::account::{build_runtime, resolve_account};
+use crate::account::resolve_account;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::cli_state_dir;
@@ -18,7 +18,7 @@ use crate::workspace::resolve_service_web_origin;
 
 const TIMEOUT: Duration = Duration::from_secs(45);
 
-pub(crate) fn run(
+pub(crate) async fn run(
     action: NativeExplainerAction,
     reference: Option<&str>,
     version: Option<u32>,
@@ -26,70 +26,69 @@ pub(crate) fn run(
     confirmed: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
-    let result = build_runtime().and_then(|runtime| {
-        runtime.block_on(async {
-            let state_dir = cli_state_dir();
-            let account = resolve_account(&state_dir, false).await?;
-            let web = if action == NativeExplainerAction::Public
-                || reference
-                    .as_ref()
-                    .is_some_and(|value| Uuid::parse_str(value).is_err())
-            {
-                resolve_service_web_origin(&account.service)
-                    .await
-                    .and_then(|origin| Url::parse(&origin).ok())
-            } else {
-                None
-            };
-            let id = reference
-                .map(|reference| explainer_id(reference, web.as_ref(), account.service.as_str()))
-                .transpose()?;
-            let client = LocalDaemonClient::connect(&state_dir, TIMEOUT)
+    let result = async {
+        let state_dir = cli_state_dir();
+        let account = resolve_account(&state_dir, false).await?;
+        let web = if action == NativeExplainerAction::Public
+            || reference
+                .as_ref()
+                .is_some_and(|value| Uuid::parse_str(value).is_err())
+        {
+            resolve_service_web_origin(&account.service)
                 .await
-                .map_err(cli_error)?;
-            let mut request = NativeExplainerServiceExecuteRequest {
-                action: action as i32,
-                id,
-                version,
-                workspace_id,
-                confirmed,
-                account_id: account.account.id,
-                service_origin: account.service.as_str().to_owned(),
-            };
-            let operation = async {
-                let mut result = call(&client, &request).await?;
-                if result.get("confirmationRequired") == Some(&Value::Bool(true)) {
-                    if !io::stdin().is_terminal() || output.is_json() {
-                        return Err(CliError::new(
-                            ErrorCode::Usage,
-                            "Deleting this Explainer requires confirmation.",
-                            "Run sigo explainer delete with --yes.",
-                        ));
-                    }
-                    output.progress("Delete this Explainer? [y/N]");
-                    let mut confirmation = String::new();
-                    if io::stdin().read_line(&mut confirmation).is_err()
-                        || !matches!(
-                            confirmation.trim().to_ascii_lowercase().as_str(),
-                            "y" | "yes"
-                        )
-                    {
-                        return Ok(());
-                    }
-                    request.confirmed = true;
-                    request.version = result
-                        .get("version")
-                        .and_then(Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok());
-                    result = call(&client, &request).await?;
+                .and_then(|origin| Url::parse(&origin).ok())
+        } else {
+            None
+        };
+        let id = reference
+            .map(|reference| explainer_id(reference, web.as_ref(), account.service.as_str()))
+            .transpose()?;
+        let client = LocalDaemonClient::connect(&state_dir, TIMEOUT)
+            .await
+            .map_err(cli_error)?;
+        let mut request = NativeExplainerServiceExecuteRequest {
+            action: action as i32,
+            id,
+            version,
+            workspace_id,
+            confirmed,
+            account_id: account.account.id,
+            service_origin: account.service.as_str().to_owned(),
+        };
+        let operation = async {
+            let mut result = call(&client, &request).await?;
+            if result.get("confirmationRequired") == Some(&Value::Bool(true)) {
+                if !io::stdin().is_terminal() || output.is_json() {
+                    return Err(CliError::new(
+                        ErrorCode::Usage,
+                        "Deleting this Explainer requires confirmation.",
+                        "Run sigo explainer delete with --yes.",
+                    ));
                 }
-                write_result(action, &result, web, &request.service_origin, output)
+                output.progress("Delete this Explainer? [y/N]");
+                let mut confirmation = String::new();
+                if io::stdin().read_line(&mut confirmation).is_err()
+                    || !matches!(
+                        confirmation.trim().to_ascii_lowercase().as_str(),
+                        "y" | "yes"
+                    )
+                {
+                    return Ok(());
+                }
+                request.confirmed = true;
+                request.version = result
+                    .get("version")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok());
+                result = call(&client, &request).await?;
             }
-            .await;
-            client.close();
-            operation
-        })
-    });
+            write_result(action, &result, web, &request.service_origin, output)
+        }
+        .await;
+        client.close();
+        operation
+    }
+    .await;
     match result {
         Ok(()) => ExitCode::Success,
         Err(error) => output.failure(&error),

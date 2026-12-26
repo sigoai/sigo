@@ -93,19 +93,6 @@ pub struct ProjectedCatalog {
     pub context: ReferenceContext,
 }
 
-pub fn build_current_thread_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| {
-            CliError::new(
-                ErrorCode::Failed,
-                format!("Could not start async runtime: {err}"),
-                "sigo status",
-            )
-        })
-}
-
 pub fn map_daemon_connect_error(err: LocalClientError) -> CliError {
     CliError::from_domain(local_client_failure(err), FailureContext::LocalDaemon)
 }
@@ -427,13 +414,9 @@ pub fn terminal_write_error(code: &str) -> CliError {
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.
-pub fn run_list(computer_filter: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_list(computer_filter: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    let projected = match rt.block_on(fetch_local_catalog(&state_dir)) {
+    let projected = match fetch_local_catalog(&state_dir).await {
         Ok(p) => p,
         Err(err) => return output.failure(&err),
     };
@@ -487,7 +470,7 @@ pub fn run_list(computer_filter: Option<&str>, output: &mut OutputWriter<'_>) ->
 }
 
 /// Runs `sigo terminal send <reference> <text>`.
-pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) -> ExitCode {
     if text.is_empty() || text.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -497,12 +480,7 @@ pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) ->
     }
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let result = rt.block_on(async {
+    let result = async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
@@ -559,7 +537,8 @@ pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) ->
             return Err(terminal_write_error(&resp.error_code));
         }
         Ok(row.clone())
-    });
+    }
+    .await;
 
     match result {
         Ok(row) => {
@@ -577,7 +556,7 @@ pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) ->
 }
 
 /// Runs `sigo terminal exec <reference> -- <argv...>`.
-pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
     let Some((selector, rest)) = args.split_first() else {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -598,12 +577,7 @@ pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
     }
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let result = rt.block_on(async {
+    let result = async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
@@ -661,7 +635,8 @@ pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             return Err(terminal_write_error(&resp.error_code));
         }
         Ok((row.clone(), resp))
-    });
+    }
+    .await;
 
     match result {
         Ok((row, resp)) => {

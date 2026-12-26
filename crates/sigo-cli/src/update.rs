@@ -337,19 +337,6 @@ async fn download_archive_bounded(
     write_res
 }
 
-fn build_cli_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| {
-            CliError::new(
-                ErrorCode::Failed,
-                format!("Could not initialize async runtime: {err}"),
-                UPDATE_NEXT,
-            )
-        })
-}
-
 async fn perform_signed_update(
     home: &Path,
     state_dir: &Path,
@@ -571,7 +558,7 @@ fn report_progress(output: &mut OutputWriter<'_>, progress: UpdateProgress) {
 }
 
 /// Executes `sigo update [--bootstrap] [--install-command] [--bin-dir <dir>] [--computer <computer>]`.
-pub fn run_update(
+pub async fn run_update(
     bootstrap: bool,
     install_command: bool,
     bin_dir: Option<String>,
@@ -586,7 +573,8 @@ pub fn run_update(
                 "sigo computer update --help",
             ));
         }
-        return crate::computer::run_update_remote(&target_computer, output);
+        let result = crate::computer::run_update_remote(&target_computer, output).await;
+        return output.finish(result);
     }
     if bin_dir.is_some() && !install_command {
         return output.failure(&CliError::new(
@@ -610,11 +598,6 @@ pub fn run_update(
         Err(err) => return output.failure(&err),
     };
     let state_dir = cli_state_dir();
-    let rt = match build_cli_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
     let result = if bootstrap {
         let exe = match std::env::current_exe() {
             Ok(path) => path,
@@ -643,19 +626,17 @@ pub fn run_update(
             owner,
             ..CutoverOptions::default()
         };
-        let res = rt.block_on(async {
-            install_bundled_runtime(
-                &home,
-                &state_dir,
-                &version,
-                &exe,
-                None,
-                &verifier,
-                &cutover_options,
-                &mut |progress| report_progress(output, progress),
-            )
-            .await
-        });
+        let res = install_bundled_runtime(
+            &home,
+            &state_dir,
+            &version,
+            &exe,
+            None,
+            &verifier,
+            &cutover_options,
+            &mut |progress| report_progress(output, progress),
+        )
+        .await;
         match res {
             Ok(installed) => installed,
             Err(err) => {
@@ -671,12 +652,10 @@ pub fn run_update(
             ));
         };
         let mut progress_msgs = Vec::<String>::new();
-        let res = rt.block_on(async {
-            perform_signed_update(&home, &state_dir, &cfg, |msg| {
-                progress_msgs.push(msg.to_owned());
-            })
-            .await
-        });
+        let res = perform_signed_update(&home, &state_dir, &cfg, |msg| {
+            progress_msgs.push(msg.to_owned());
+        })
+        .await;
         for msg in progress_msgs {
             output.progress(&msg);
         }
@@ -758,7 +737,7 @@ pub fn run_update(
 
 /// Automatically updates an older running local CLI daemon when a newer signed CLI invokes `status`
 /// (parity with `apps/cli/src/update-command.ts#updateOlderLocalDaemon`).
-pub fn maybe_update_older_local_daemon(
+pub async fn maybe_update_older_local_daemon(
     state_dir: &Path,
     daemon_version: &str,
     output: &mut OutputWriter<'_>,
@@ -777,14 +756,11 @@ pub fn maybe_update_older_local_daemon(
     }
     let home = home_dir()?;
     output.progress("Updating the Host daemon.");
-    let rt = build_cli_runtime()?;
     let mut progress_msgs = Vec::<String>::new();
-    let res = rt.block_on(async {
-        perform_signed_update(&home, state_dir, &cfg, |msg| {
-            progress_msgs.push(msg.to_owned());
-        })
-        .await
-    });
+    let res = perform_signed_update(&home, state_dir, &cfg, |msg| {
+        progress_msgs.push(msg.to_owned());
+    })
+    .await;
     for msg in progress_msgs {
         output.progress(&msg);
     }
@@ -793,7 +769,7 @@ pub fn maybe_update_older_local_daemon(
 
 /// Probes a running local CLI-hosted daemon over its Unix socket and automatically triggers a
 /// signed update when this CLI is newer (parity with `apps/cli/src/update-command.ts#updateOlderLocalDaemon`).
-pub fn maybe_update_older_local_daemon_if_running(
+pub async fn maybe_update_older_local_daemon_if_running(
     state_dir: &Path,
     output: &mut OutputWriter<'_>,
 ) -> Result<bool, CliError> {
@@ -810,8 +786,7 @@ pub fn maybe_update_older_local_daemon_if_running(
         return Ok(false);
     }
 
-    let rt = build_cli_runtime()?;
-    let probe: Result<Option<String>, ()> = rt.block_on(async {
+    let probe: Result<Option<String>, ()> = async {
         let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
             return Err(());
         };
@@ -844,7 +819,8 @@ pub fn maybe_update_older_local_daemon_if_running(
             Err(LocalClientError::UpdateDaemon { .. }) => Ok(None),
             Err(_) => Err(()),
         }
-    });
+    }
+    .await;
 
     let should_update = match probe {
         Ok(Some(daemon_version)) => SemVer::parse(&daemon_version).is_ok_and(|v| v < cli_ver),
@@ -858,12 +834,10 @@ pub fn maybe_update_older_local_daemon_if_running(
     let home = home_dir()?;
     output.progress("Updating the Host daemon.");
     let mut progress_msgs = Vec::<String>::new();
-    let res = rt.block_on(async {
-        perform_signed_update(&home, state_dir, &cfg, |msg| {
-            progress_msgs.push(msg.to_owned());
-        })
-        .await
-    });
+    let res = perform_signed_update(&home, state_dir, &cfg, |msg| {
+        progress_msgs.push(msg.to_owned());
+    })
+    .await;
     for msg in progress_msgs {
         output.progress(&msg);
     }
@@ -906,23 +880,19 @@ pub fn run_internal_runtime_cutover(args: &[String]) -> i32 {
         return 1;
     };
     let state_dir = cli_state_dir();
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        crate::output::error_line("Could not initialize async runtime for cutover.");
-        return 1;
-    };
-
-    match rt.block_on(execute_internal_cutover(
+    match crate::run_async(execute_internal_cutover(
         &home,
         &state_dir,
         version,
         previous,
         &CutoverOptions::default(),
     )) {
-        Ok(_) => 0,
+        Ok(Ok(_)) => 0,
         Err(err) => {
+            crate::output::error_line(format!("{}\nNext: {}", err.message, err.next));
+            1
+        }
+        Ok(Err(err)) => {
             crate::output::error_line(err);
             1
         }
