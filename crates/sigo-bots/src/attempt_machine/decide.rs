@@ -1,0 +1,535 @@
+use super::types::{
+    AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
+    AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BotAnswer,
+    BotCommand, BotTerminal, BotWake, CannotLend, DeliveryRevision, FailureQuestion, Feedback,
+    Judge, LossReason, MAX_SEND_BACKS, OwnerCommand, OwnerDecision, RequestClass, RequestId,
+    ReviewStatus, RevisionNumber, SystemEvent, TaskOutcome, TaskWork, TerminalHold, WorkDirectory,
+};
+
+type Decided = Result<Vec<AttemptEffect>, AttemptRefused>;
+
+/// Changes `work` in place. The caller drops `work` when the input is refused.
+pub(super) fn decide(work: &mut TaskWork, input: AttemptInput) -> Decided {
+    if work.outcome != TaskOutcome::Open {
+        return Err(AttemptRefused::TaskClosed);
+    }
+    match input {
+        AttemptInput::Bot(command) => decide_bot(work, command),
+        AttemptInput::Owner(command) => decide_owner(work, command),
+        AttemptInput::System(event) => decide_system(work, event),
+    }
+}
+
+fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
+    match command {
+        BotCommand::Dispatch { attempt, directory } => {
+            no_unfinished(work)?;
+            // Work that leaves something to follow up has its own command, with its own limit.
+            if work.has_waiting_result() {
+                return Err(AttemptRefused::ResultWaiting);
+            }
+            if work.last_failed().is_some() {
+                return Err(AttemptRefused::RestartInstead);
+            }
+            start_terminal(work, attempt, AttemptOrigin::Dispatched, directory)
+        }
+        BotCommand::Answer { request, answer } => {
+            let request = open_request(work, &request, AskedOf::Bot)?;
+            Ok(vec![match answer {
+                BotAnswer::Reply(reply) => {
+                    request.status = AnswerStatus::Answered;
+                    send_reply(request, reply)
+                }
+                BotAnswer::PassToOwner => {
+                    request.asked_of = AskedOf::OwnerQuestion;
+                    AttemptEffect::AskOwner(OwnerDecision::Question(request.id.clone()))
+                }
+            }])
+        }
+        BotCommand::SendBack {
+            result,
+            attempt,
+            feedback,
+        } => {
+            let terminal = undecided_result(work, &result)?.terminal.clone();
+            if work.send_backs() >= MAX_SEND_BACKS {
+                return Err(AttemptRefused::SendBacksUsed);
+            }
+            continue_in(
+                work,
+                terminal,
+                attempt,
+                AttemptOrigin::SentBack(result),
+                feedback,
+            )
+        }
+        BotCommand::Present { result } => {
+            undecided_result(work, &result)?;
+            let number = RevisionNumber(work.revisions.len() + 1);
+            close_reviews(work, ReviewStatus::Superseded { by: number });
+            work.revisions.push(DeliveryRevision {
+                number,
+                attempt: result,
+                review: ReviewStatus::Open,
+            });
+            Ok(vec![AttemptEffect::AskOwner(OwnerDecision::Review(number))])
+        }
+        BotCommand::Restart { attempt, directory } => {
+            no_unfinished(work)?;
+            let failed = work
+                .last_failed()
+                .ok_or(AttemptRefused::NothingFailed)?
+                .terminal
+                .clone();
+            if work.restart_used() {
+                return Err(AttemptRefused::RestartUsed);
+            }
+            // An agent that gave up may still be running, and two must not work one Task.
+            let mut effects: Vec<_> = let_go(work, failed).into_iter().collect();
+            effects.extend(start_terminal(
+                work,
+                attempt,
+                AttemptOrigin::Restarted,
+                directory,
+            )?);
+            Ok(effects)
+        }
+        BotCommand::Stop { terminal } => {
+            let terminal = AttemptTerminal::Bot(terminal);
+            if !cancel_attempt_in(work, &terminal) {
+                return Err(AttemptRefused::TerminalIdle);
+            }
+            Ok(let_go(work, terminal).into_iter().collect())
+        }
+    }
+}
+
+fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
+    match command {
+        OwnerCommand::Lend {
+            attempt,
+            terminal,
+            lendable,
+        } => {
+            lendable?;
+            let terminal = AttemptTerminal::Lent(terminal);
+            if work.holds(&terminal) {
+                return Err(CannotLend::AlreadyLent.into());
+            }
+            begin(
+                work,
+                Attempt {
+                    id: attempt.clone(),
+                    terminal,
+                    origin: AttemptOrigin::Lent,
+                    status: AttemptStatus::Running,
+                },
+            )?;
+            Ok(vec![AttemptEffect::GiveRequirements { attempt }])
+        }
+        OwnerCommand::AnswerQuestion { request, reply } => {
+            let request = open_request(work, &request, AskedOf::OwnerQuestion)?;
+            request.status = AnswerStatus::Answered;
+            Ok(vec![send_reply(request, reply)])
+        }
+        OwnerCommand::DecideGuardrail { request, decision } => {
+            let request = open_request(work, &request, AskedOf::OwnerGuardrail)?;
+            request.status = AnswerStatus::Answered;
+            Ok(vec![AttemptEffect::SendGuardrailDecision {
+                attempt: request.attempt.clone(),
+                request: request.id.clone(),
+                decision,
+            }])
+        }
+        OwnerCommand::TakeBack { terminal } => {
+            let held = AttemptTerminal::Lent(terminal.clone());
+            if !work.holds(&held) {
+                return Err(AttemptRefused::NotLent { terminal });
+            }
+            cancel_attempt_in(work, &held);
+            Ok(let_go(work, held).into_iter().collect())
+        }
+        OwnerCommand::AnswerFailure { attempt, text } => {
+            let question = work
+                .failure_questions
+                .iter_mut()
+                .find(|question| question.attempt == attempt)
+                .ok_or_else(|| AttemptRefused::NotFound {
+                    id: attempt.as_str().to_owned(),
+                })?;
+            if question.status != AnswerStatus::Open {
+                return Err(AttemptRefused::DecisionClosed);
+            }
+            question.status = AnswerStatus::Answered;
+            Ok(vec![AttemptEffect::WakeBot(
+                BotWake::OwnerAnsweredFailure { attempt, text },
+            )])
+        }
+        OwnerCommand::Accept { revision } => {
+            open_review(work, revision)?.review = ReviewStatus::Accepted;
+            Ok(close(work, TaskOutcome::Accepted(revision)))
+        }
+        OwnerCommand::RequestChanges {
+            revision,
+            attempt,
+            feedback,
+        } => {
+            let reviewed = open_review(work, revision)?;
+            reviewed.review = ReviewStatus::ChangesRequested;
+            let result = reviewed.attempt.clone();
+            let terminal = find(work, &result)?.terminal.clone();
+            continue_in(
+                work,
+                terminal,
+                attempt,
+                AttemptOrigin::ChangesRequested(revision),
+                feedback,
+            )
+        }
+        OwnerCommand::CancelTask => Ok(close(work, TaskOutcome::Canceled)),
+    }
+}
+
+fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
+    match event {
+        SystemEvent::Started { attempt } => {
+            queued(work, &attempt)?.status = AttemptStatus::Running;
+            Ok(Vec::new())
+        }
+        SystemEvent::StartFailed { attempt, reason } => {
+            queued(work, &attempt)?;
+            Ok(end_and_wake(
+                work,
+                &attempt,
+                AttemptEnd::Lost(LossReason::StartFailed(reason)),
+            ))
+        }
+        SystemEvent::WentQuiet { attempt } => {
+            running(work, &attempt)?;
+            Ok(vec![AttemptEffect::WakeBot(BotWake::WentQuiet(attempt))])
+        }
+        SystemEvent::RanLong { attempt } => {
+            running(work, &attempt)?;
+            Ok(vec![AttemptEffect::WakeBot(BotWake::RanLong(attempt))])
+        }
+        SystemEvent::ReportedDone { attempt, evidence } => {
+            running(work, &attempt)?;
+            Ok(end_and_wake(
+                work,
+                &attempt,
+                AttemptEnd::Delivered(evidence),
+            ))
+        }
+        SystemEvent::ReportedGaveUp { attempt, summary } => {
+            running(work, &attempt)?;
+            Ok(end_and_wake(work, &attempt, AttemptEnd::GaveUp { summary }))
+        }
+        SystemEvent::TerminalLost { attempt } => {
+            let terminal = running(work, &attempt)?.terminal.clone();
+            work.terminals.insert(terminal, TerminalHold::LetGo);
+            Ok(end_and_wake(
+                work,
+                &attempt,
+                AttemptEnd::Lost(LossReason::TerminalGone),
+            ))
+        }
+        SystemEvent::Asked {
+            attempt,
+            request,
+            class,
+            judge,
+        } => {
+            running(work, &attempt)?;
+            decide_asked(work, attempt, request, class, judge)
+        }
+    }
+}
+
+fn decide_asked(
+    work: &mut TaskWork,
+    attempt: AttemptId,
+    id: RequestId,
+    class: RequestClass,
+    judge: Judge,
+) -> Decided {
+    if work.requests.iter().any(|request| request.id == id) {
+        return Err(AttemptRefused::IdTaken {
+            id: id.as_str().to_owned(),
+        });
+    }
+    let (asked_of, effect) = match (class, judge) {
+        (RequestClass::ReportCommand, _) => {
+            return Ok(vec![AttemptEffect::AllowReport {
+                attempt,
+                request: id,
+            }]);
+        }
+        (RequestClass::Guardrail, _) => (
+            AskedOf::OwnerGuardrail,
+            AttemptEffect::AskOwner(OwnerDecision::Guardrail(id.clone())),
+        ),
+        (RequestClass::Judgeable, Judge::Bot) => (
+            AskedOf::Bot,
+            AttemptEffect::WakeBot(BotWake::Asked(id.clone())),
+        ),
+        (RequestClass::Unreadable | RequestClass::SeveralQuestions, _)
+        | (RequestClass::Judgeable, Judge::Owner) => (
+            AskedOf::OwnerQuestion,
+            AttemptEffect::AskOwner(OwnerDecision::Question(id.clone())),
+        ),
+    };
+    work.requests.push(AgentRequest {
+        id,
+        attempt,
+        asked_of,
+        status: AnswerStatus::Open,
+    });
+    Ok(vec![effect])
+}
+
+fn open_request<'a>(
+    work: &'a mut TaskWork,
+    id: &RequestId,
+    asked_of: AskedOf,
+) -> Result<&'a mut AgentRequest, AttemptRefused> {
+    let request = work
+        .requests
+        .iter_mut()
+        .find(|request| request.id == *id)
+        .ok_or_else(|| AttemptRefused::NotFound {
+            id: id.as_str().to_owned(),
+        })?;
+    if request.asked_of != asked_of {
+        return Err(AttemptRefused::NotAskedOfYou);
+    }
+    if request.status != AnswerStatus::Open {
+        return Err(AttemptRefused::DecisionClosed);
+    }
+    Ok(request)
+}
+
+fn send_reply(request: &AgentRequest, reply: AgentReply) -> AttemptEffect {
+    AttemptEffect::SendReply {
+        attempt: request.attempt.clone(),
+        request: request.id.clone(),
+        reply,
+    }
+}
+
+/// Ends the Bot's use of a terminal: its own is stopped, a lent one goes back and keeps running.
+/// Does nothing for one the Bot no longer has.
+fn let_go(work: &mut TaskWork, terminal: AttemptTerminal) -> Option<AttemptEffect> {
+    let hold = work.terminals.get_mut(&terminal)?;
+    if *hold == TerminalHold::LetGo {
+        return None;
+    }
+    *hold = TerminalHold::LetGo;
+    Some(match terminal {
+        AttemptTerminal::Bot(terminal) => AttemptEffect::StopTerminal(terminal),
+        AttemptTerminal::Lent(terminal) => AttemptEffect::ReturnTerminal(terminal),
+    })
+}
+
+/// Starts an Attempt in the terminal and Conversation of an earlier one. The agent is there and may
+/// ask at once, so the Attempt is `Running` from the start.
+fn continue_in(
+    work: &mut TaskWork,
+    terminal: AttemptTerminal,
+    attempt: AttemptId,
+    origin: AttemptOrigin,
+    feedback: Feedback,
+) -> Decided {
+    if !work.holds(&terminal) {
+        return Err(match terminal {
+            AttemptTerminal::Bot(_) => AttemptRefused::TerminalLetGo,
+            AttemptTerminal::Lent(terminal) => AttemptRefused::NotLent { terminal },
+        });
+    }
+    begin(
+        work,
+        Attempt {
+            id: attempt.clone(),
+            terminal,
+            origin,
+            status: AttemptStatus::Running,
+        },
+    )?;
+    Ok(vec![AttemptEffect::SendFeedback { attempt, feedback }])
+}
+
+/// The latest result, when it was neither sent back nor presented.
+fn undecided_result<'a>(work: &'a TaskWork, id: &AttemptId) -> Result<&'a Attempt, AttemptRefused> {
+    let result = work
+        .latest_result()
+        .filter(|result| result.id == *id)
+        .ok_or_else(|| AttemptRefused::NotLatestResult {
+            attempt: id.clone(),
+        })?;
+    if work.was_sent_back(id) {
+        return Err(AttemptRefused::AlreadySentBack);
+    }
+    if work.was_presented(id) {
+        return Err(AttemptRefused::AlreadyPresented);
+    }
+    Ok(result)
+}
+
+fn open_review(
+    work: &mut TaskWork,
+    number: RevisionNumber,
+) -> Result<&mut DeliveryRevision, AttemptRefused> {
+    let revision = work
+        .revisions
+        .iter_mut()
+        .find(|revision| revision.number == number)
+        .ok_or_else(|| AttemptRefused::NotFound {
+            id: format!("r{}", number.0),
+        })?;
+    if revision.review != ReviewStatus::Open {
+        return Err(AttemptRefused::DecisionClosed);
+    }
+    Ok(revision)
+}
+
+fn close_reviews(work: &mut TaskWork, status: ReviewStatus) {
+    for revision in &mut work.revisions {
+        if revision.review == ReviewStatus::Open {
+            revision.review = status;
+        }
+    }
+}
+
+fn expire_failure_questions(work: &mut TaskWork) {
+    for question in &mut work.failure_questions {
+        if question.status == AnswerStatus::Open {
+            question.status = AnswerStatus::Expired;
+        }
+    }
+}
+
+/// Finishes the Task: nothing stays unfinished, open or held.
+fn close(work: &mut TaskWork, outcome: TaskOutcome) -> Vec<AttemptEffect> {
+    let unfinished = work.unfinished_attempt().map(|attempt| attempt.id.clone());
+    if let Some(attempt) = unfinished {
+        end(work, &attempt, AttemptEnd::Canceled);
+    }
+    expire_failure_questions(work);
+    close_reviews(work, ReviewStatus::Expired);
+    work.outcome = outcome;
+    let terminals: Vec<_> = work.terminals.keys().cloned().collect();
+    terminals
+        .into_iter()
+        .filter_map(|terminal| let_go(work, terminal))
+        .collect()
+}
+
+/// Cancels the unfinished Attempt in `terminal`, if there is one.
+fn cancel_attempt_in(work: &mut TaskWork, terminal: &AttemptTerminal) -> bool {
+    let unfinished = work
+        .unfinished_attempt()
+        .filter(|attempt| attempt.terminal == *terminal)
+        .map(|attempt| attempt.id.clone());
+    if let Some(attempt) = &unfinished {
+        end(work, attempt, AttemptEnd::Canceled);
+    }
+    unfinished.is_some()
+}
+
+/// Opens a new Bot terminal for `attempt`, which stays `Queued` until the agent started.
+fn start_terminal(
+    work: &mut TaskWork,
+    attempt: AttemptId,
+    origin: AttemptOrigin,
+    directory: WorkDirectory,
+) -> Decided {
+    let terminal = BotTerminal::started_for(attempt.clone());
+    begin(
+        work,
+        Attempt {
+            id: attempt,
+            terminal: AttemptTerminal::Bot(terminal.clone()),
+            origin,
+            status: AttemptStatus::Queued,
+        },
+    )?;
+    Ok(vec![AttemptEffect::StartTerminal {
+        terminal,
+        directory,
+    }])
+}
+
+fn begin(work: &mut TaskWork, attempt: Attempt) -> Result<(), AttemptRefused> {
+    no_unfinished(work)?;
+    if work.attempt(&attempt.id).is_some() {
+        return Err(AttemptRefused::IdTaken {
+            id: attempt.id.as_str().to_owned(),
+        });
+    }
+    expire_failure_questions(work);
+    work.terminals
+        .insert(attempt.terminal.clone(), TerminalHold::Held);
+    work.attempts.push(attempt);
+    Ok(())
+}
+
+fn end_and_wake(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) -> Vec<AttemptEffect> {
+    end(work, id, how);
+    let mut effects = vec![AttemptEffect::WakeBot(BotWake::AttemptEnded(id.clone()))];
+    // The Bot may not start over again, so without a question nobody could move the Task on.
+    if work.last_failed().is_some() && work.restart_used() {
+        work.failure_questions.push(FailureQuestion {
+            attempt: id.clone(),
+            status: AnswerStatus::Open,
+        });
+        effects.push(AttemptEffect::AskOwner(OwnerDecision::Failure(id.clone())));
+    }
+    effects
+}
+
+fn end(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) {
+    if let Some(attempt) = work.attempts.iter_mut().find(|attempt| attempt.id == *id) {
+        attempt.status = AttemptStatus::Ended(how);
+    }
+    for request in &mut work.requests {
+        if request.attempt == *id && request.status == AnswerStatus::Open {
+            request.status = AnswerStatus::Expired;
+        }
+    }
+}
+
+fn no_unfinished(work: &TaskWork) -> Result<(), AttemptRefused> {
+    work.unfinished_attempt().map_or(Ok(()), |attempt| {
+        Err(AttemptRefused::AttemptUnfinished {
+            attempt: attempt.id.clone(),
+        })
+    })
+}
+
+fn find<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt, AttemptRefused> {
+    work.attempts
+        .iter_mut()
+        .find(|attempt| attempt.id == *id)
+        .ok_or_else(|| AttemptRefused::NotFound {
+            id: id.as_str().to_owned(),
+        })
+}
+
+fn queued<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt, AttemptRefused> {
+    let attempt = find(work, id)?;
+    if attempt.status != AttemptStatus::Queued {
+        return Err(AttemptRefused::AttemptNotQueued {
+            attempt: id.clone(),
+        });
+    }
+    Ok(attempt)
+}
+
+fn running<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt, AttemptRefused> {
+    let attempt = find(work, id)?;
+    if attempt.status != AttemptStatus::Running {
+        return Err(AttemptRefused::AttemptNotRunning {
+            attempt: id.clone(),
+        });
+    }
+    Ok(attempt)
+}

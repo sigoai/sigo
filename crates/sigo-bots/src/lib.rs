@@ -6,6 +6,7 @@
 //! trait implementations.
 
 mod approval_text;
+mod attempt_machine;
 mod bots_rpc;
 mod bots_service;
 mod config;
@@ -22,6 +23,14 @@ mod tasks;
 mod turn_machine;
 mod turns;
 
+pub use attempt_machine::{
+    AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
+    AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BlankFeedback,
+    BotAnswer, BotCommand, BotTerminal, BotWake, CannotLend, DeliveryRevision, EventId, EvidenceId,
+    FailureQuestion, Feedback, GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS,
+    OwnerCommand, OwnerDecision, RequestClass, RequestId, ReviewStatus, RevisionNumber,
+    SystemEvent, TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
+};
 pub use bots_rpc::BotsRpc;
 pub use bots_service::BotsServiceState;
 pub use config::{
