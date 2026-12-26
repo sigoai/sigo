@@ -9,7 +9,7 @@ use sigo_protocol::runtime::v1::{
 use sigo_protocol::runtime_state::{merge_runtime_state_update, read_runtime_state};
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, ServerResponseStream, StatusCode, Trailer};
 use sigo_types::error::codes;
-use sigo_types::id::{BotId, ProofId};
+use sigo_types::id::{BotId, ProofId, WebhookDeliveryId};
 use std::path::Path;
 
 #[derive(Clone)]
@@ -27,7 +27,7 @@ pub struct IdleStatus {
 
 pub struct WebhookResult {
     pub ack: bool,
-    pub delivery_id: String,
+    pub delivery_id: WebhookDeliveryId,
     pub next_wake_at_ms: Option<i64>,
 }
 
@@ -122,7 +122,9 @@ impl RuntimeClient {
             .await?;
         Ok(WebhookResult {
             ack: response.ack,
-            delivery_id: response.delivery_id,
+            delivery_id: response.delivery_id.parse().map_err(|error| {
+                RpcError::Protocol(format!("Invalid Runtime webhook delivery ID: {error}"))
+            })?,
             next_wake_at_ms: response.next_wake_at_ms,
         })
     }

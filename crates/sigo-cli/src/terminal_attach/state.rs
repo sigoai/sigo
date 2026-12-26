@@ -11,7 +11,7 @@ struct AttachStatusRecord<'a> {
     record_type: &'static str,
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    request_id: Option<&'a str>,
+    request_id: Option<&'a sigo_types::id::ApprovalRequestId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<&'a str>,
 }
@@ -92,7 +92,7 @@ impl AttachState {
     pub(super) fn report_with_request(
         output: &mut OutputWriter<'_>,
         state: &'static str,
-        request_id: Option<&str>,
+        request_id: Option<&sigo_types::id::ApprovalRequestId>,
         message: Option<&str>,
     ) {
         if output.is_json() {

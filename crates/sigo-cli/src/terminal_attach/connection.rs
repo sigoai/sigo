@@ -9,6 +9,7 @@ use super::{
     reported_failure,
 };
 use base64::Engine as _;
+use sigo_types::id::ApprovalRequestId;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,7 +25,7 @@ struct AttachDataRecord<'a> {
 struct AttachDaemonNotice {
     kind: String,
     #[serde(default)]
-    request_id: Option<String>,
+    request_id: Option<ApprovalRequestId>,
     #[serde(default)]
     code: Option<String>,
 }
@@ -259,7 +260,7 @@ impl Connection<'_> {
             };
             match notice.kind.as_str() {
                 "approval_required" => {
-                    let req_id = notice.request_id.as_deref();
+                    let req_id = notice.request_id.as_ref();
                     self.state.queue_expires = Some(Instant::now() + Duration::from_secs(125));
                     AttachState::report_with_request(
                         output,
@@ -277,7 +278,7 @@ impl Connection<'_> {
                     let code = notice.code.as_deref().unwrap_or("");
                     let mut failure = reported_failure(code);
                     if let Some(id) = notice.request_id {
-                        failure = failure.with_detail(DETAIL_REQUEST_ID, id);
+                        failure = failure.with_detail(DETAIL_REQUEST_ID, id.into_inner());
                     }
                     let err = CliError::from_domain(failure, FailureContext::TerminalControl);
                     return Some(AttemptOutcome::Fatal(err));

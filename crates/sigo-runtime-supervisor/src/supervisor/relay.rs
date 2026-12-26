@@ -33,7 +33,7 @@ impl RelayRuntime for RuntimeSupervisor {
     fn deliver_webhook<'a>(&'a self, payload: &'a str) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             match self.deliver_relay_webhook(payload).await {
-                Ok(result) => result.ack.then_some(result.delivery_id),
+                Ok(result) => result.ack.then(|| result.delivery_id.into_inner()),
                 Err(err) => {
                     tracing::warn!(error = %err, "Relay webhook delivery deferred; leaving unacked for retry");
                     None
