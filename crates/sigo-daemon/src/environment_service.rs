@@ -7,14 +7,15 @@ use std::sync::Arc;
 use crate::runtime_supervisor::HostActivity;
 use tokio::sync::watch;
 
-use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_server::RestartRequest;
 use crate::streams::TerminalStreamManager;
 use sigo_environment_store::LinkEnd;
 use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{AgentProjectionManager, OperationApprovals};
+use sigo_relay_host::RelayState;
 
 mod rpc;
+pub(crate) use rpc::relay_health;
 
 /// Constructor-injected host dependencies of the `EnvironmentService` and
 /// `EnvironmentStreamService` implementations.
@@ -65,7 +66,11 @@ impl EnvironmentStream {
 
 /// Whether the user has to take the place of this computer back (ADR-0100).
 async fn is_superseded(state_dir: &Path) -> bool {
-    let link = read_environment_snapshot(state_dir).await.ok().flatten();
+    let link = sigo_environment_store::EnvironmentStore::new(state_dir)
+        .read_link_snapshot()
+        .await
+        .ok()
+        .flatten();
     link.and_then(|link| link.ended)
         .is_some_and(|ended| ended.reason == LinkEnd::Superseded)
 }

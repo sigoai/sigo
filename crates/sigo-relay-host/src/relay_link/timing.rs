@@ -1,7 +1,7 @@
 use std::time::Duration;
 /// Configurable timing knobs for Relay heartbeat, wake detection, and fast reconnect.
 #[derive(Debug, Clone)]
-pub(crate) struct RelayTimingConfig {
+pub(super) struct RelayTimingConfig {
     pub heartbeat_interval: Duration,
     pub pong_timeout: Duration,
     pub wake_probe_timeout: Duration,

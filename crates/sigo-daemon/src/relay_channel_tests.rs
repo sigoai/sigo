@@ -13,9 +13,6 @@ use std::time::{Duration, Instant};
 use crate::account_link::AccountLinker;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
-use crate::relay_channel_keys::load_or_rotate_channel_keys;
-use crate::relay_link::{RelayState, read_environment_snapshot};
-use crate::relay_responder::relay_data_channel_to_carrier;
 use serde::Deserialize;
 use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
@@ -29,6 +26,9 @@ use sigo_protocol::environment::v1::{
     CoreManagementServiceClient, CoreSourceKind, HelloRequest, HelloResponse, LinkAccountRequest,
     PingRequest, PingResponse, RelayHealthState, StatusRequest, StatusResponse,
 };
+use sigo_relay_host::RelayState;
+use sigo_relay_host::load_or_rotate_channel_keys;
+use sigo_relay_host::relay_data_channel_to_carrier;
 use sigo_rpc::RpcClient;
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_service_client::EnvironmentSigner;
@@ -172,7 +172,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         &signer,
     )
     .await;
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &signer)
+    let keys = load_or_rotate_channel_keys(&EnvironmentStore::new(&state_dir), &env_id, &signer)
         .await
         .unwrap();
 
@@ -474,7 +474,8 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let snap = read_environment_snapshot(&state_dir)
+    let snap = EnvironmentStore::new(&state_dir)
+        .read_link_snapshot()
         .await
         .unwrap()
         .unwrap();

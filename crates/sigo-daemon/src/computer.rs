@@ -9,8 +9,8 @@ use sigo_types::error::codes;
 use sigo_types::id::EnvironmentId;
 use sigo_types::secret::SecretString;
 
-use crate::relay_link::{RelayState, read_environment_snapshot};
 use sigo_environment_store::{EndedLink, EnvironmentStore, LinkEnd};
+use sigo_relay_host::RelayState;
 
 const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -50,7 +50,12 @@ pub(crate) async fn handle_mutate_environment(
     relay_state: &RelayState,
     req: Mutation,
 ) -> Outcome {
-    let Some(link) = read_environment_snapshot(state_dir).await.ok().flatten() else {
+    let Some(link) = EnvironmentStore::new(state_dir)
+        .read_link_snapshot()
+        .await
+        .ok()
+        .flatten()
+    else {
         return Outcome::Error(codes::ACCOUNT_MISMATCH.to_owned());
     };
     if link.ended.is_some() || link.service_origin != req.service_origin {
@@ -94,7 +99,12 @@ pub(crate) async fn handle_mutate_environment(
     };
 
     // Re-check local account link under lock (CAS fence).
-    let Some(current) = read_environment_snapshot(state_dir).await.ok().flatten() else {
+    let Some(current) = EnvironmentStore::new(state_dir)
+        .read_link_snapshot()
+        .await
+        .ok()
+        .flatten()
+    else {
         return Outcome::Error(codes::LINK_CHANGED.to_owned());
     };
     if current.ended.is_some()
@@ -174,7 +184,12 @@ pub(crate) async fn handle_mutate_environment(
 /// Executes `EnvironmentService/RefreshLink`: wakes the Relay supervisor to re-read `environment.sqlite`.
 pub(crate) async fn handle_refresh_link(state_dir: &Path, relay_state: &RelayState) -> LinkStatus {
     relay_state.notify_link_changed();
-    match read_environment_snapshot(state_dir).await.ok().flatten() {
+    match EnvironmentStore::new(state_dir)
+        .read_link_snapshot()
+        .await
+        .ok()
+        .flatten()
+    {
         None => LinkStatus {
             link_state: "not_linked".to_owned(),
             environment_id: None,

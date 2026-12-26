@@ -21,7 +21,6 @@ use sigo_types::id::{CoreId, DeviceId, TerminalId};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::task::TaskTracker;
 
-use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 
 /// Inbox port backed by daemon-owned `sigo-inbox` handles.
@@ -272,7 +271,10 @@ impl DaemonLinkedEnvironmentPort {
 impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
     fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
         Box::pin(async move {
-            let snapshot = read_environment_snapshot(&self.state_dir).await.ok()??;
+            let snapshot = sigo_environment_store::EnvironmentStore::new(&self.state_dir)
+                .read_link_snapshot()
+                .await
+                .ok()??;
 
             Some(LinkedEnvironment {
                 environment_id: snapshot.environment_id,

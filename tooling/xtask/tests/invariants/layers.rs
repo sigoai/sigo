@@ -101,6 +101,8 @@ fn disallowed_edges_are_reported() {
         ("sigo-access", "sigo-daemon"),
         ("sigo-explainers", "sigo-daemon"),
         ("sigo-explainers", "sigo-runtime-supervisor"),
+        ("sigo-live-preview", "sigo-relay-host"),
+        ("sigo-relay-host", "sigo-runtime-supervisor"),
         ("sigo-daemon", "sigo-runtime"),
         ("sigo-daemon", "sigo-bots"),
         ("sigo-daemon", "sigo-updater"),

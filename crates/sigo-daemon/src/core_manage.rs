@@ -760,7 +760,7 @@ mod tests {
             sockets: vec![dir.join("missing.sock")],
         };
         let supervision = SupervisionRegistry::new();
-        let relay_state = crate::relay_link::RelayState::new();
+        let relay_state = sigo_relay_host::RelayState::new();
         let (_tx, shutdown_rx) = watch::channel(false);
         let core_manager = CoreManager::new(dir.clone(), &core_config, supervision.clone());
         let account_linker =

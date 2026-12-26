@@ -8,10 +8,10 @@ use sigo_types::secret::SecretString;
 use super::{LivePreviewBroker, json_error_outcome};
 
 /// Relay control-frame prefix for incoming Remote Live Preview requests (matches `@sigo/cloud-environments/contract`).
-pub(crate) const RELAY_PREVIEW_REQUEST: &str = "preview:req ";
+pub const RELAY_PREVIEW_REQUEST: &str = "preview:req ";
 
 /// Relay control-frame prefix for outgoing Remote Live Preview responses (matches `@sigo/cloud-environments/contract`).
-pub(crate) const RELAY_PREVIEW_RESPONSE: &str = "preview:res ";
+pub const RELAY_PREVIEW_RESPONSE: &str = "preview:res ";
 
 const MAX_TUNNELED_PREVIEW_BODY_BYTES: usize = 4 * 1024 * 1024;
 
@@ -30,7 +30,7 @@ impl PreviewRequestId {
 // No `Debug`: the path and cookie carry preview grants and session secrets.
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PreviewProxyRequest {
+pub struct PreviewProxyRequest {
     pub(super) request_id: PreviewRequestId,
     pub method: String,
     pub path: String,
@@ -44,7 +44,7 @@ pub(crate) struct PreviewProxyRequest {
 // No `Debug`: the headers can carry a preview session cookie.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PreviewProxyResponse {
+pub struct PreviewProxyResponse {
     request_id: PreviewRequestId,
     pub status: u16,
     pub headers: BTreeMap<String, String>,
@@ -53,7 +53,7 @@ pub(crate) struct PreviewProxyResponse {
 
 impl LivePreviewBroker {
     /// Handles a remote Live Preview request tunneled over the authenticated Relay control socket.
-    pub(crate) async fn handle_tunneled_request(
+    pub async fn handle_tunneled_request(
         &self,
         request: PreviewProxyRequest,
     ) -> PreviewProxyResponse {
@@ -64,14 +64,15 @@ impl LivePreviewBroker {
         {
             json_error_outcome(400, "invalid_request", &[])
         } else {
-            self.process_request(
-                &request.method,
-                &request.path,
-                request.cookie.as_ref().map(SecretString::expose_secret),
-                request.accept.as_deref(),
-                MAX_TUNNELED_PREVIEW_BODY_BYTES,
-            )
-            .await
+            self.proxy
+                .process_request(
+                    &request.method,
+                    &request.path,
+                    request.cookie.as_ref().map(SecretString::expose_secret),
+                    request.accept.as_deref(),
+                    MAX_TUNNELED_PREVIEW_BODY_BYTES,
+                )
+                .await
         };
         PreviewProxyResponse {
             request_id: request.request_id,

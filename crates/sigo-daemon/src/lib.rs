@@ -2,6 +2,7 @@
 
 mod access_ports;
 mod account_link;
+#[cfg(test)]
 mod cloud_host;
 mod computer;
 mod conversations_port;
@@ -15,12 +16,11 @@ mod files_wiring;
 mod foreground;
 mod handoff;
 mod inbox_wiring;
-mod live_preview;
 mod notifications_wiring;
 mod peer;
 mod peer_environment_wiring;
-mod relay_channel_keys;
-mod relay_link;
+mod relay;
+#[cfg(test)]
 mod relay_responder;
 mod rpc_auth;
 mod rpc_router;
@@ -104,12 +104,12 @@ mod tests {
     use crate::core_probe::CoreConfig;
     use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon, start_daemon_speaking};
     use crate::peer::PeerCredentials;
-    use crate::relay_link::RelayState;
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_router::DaemonWiring;
     use sigo_daemon_client::{LocalClientError, LocalDaemonClient, LocalHost};
     use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
+    use sigo_relay_host::RelayState;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(

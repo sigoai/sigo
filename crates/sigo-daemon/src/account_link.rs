@@ -25,7 +25,7 @@ use tokio_util::task::TaskTracker;
 #[cfg(test)]
 use uuid::Uuid;
 
-use crate::relay_link::RelayState;
+use sigo_relay_host::RelayState;
 
 const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 const LINK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -687,7 +687,8 @@ mod tests {
             .save_account_link(&origin, &"acct-1".parse().unwrap(), None)
             .await
             .unwrap();
-        let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+        let snapshot = EnvironmentStore::new(&dir)
+            .read_link_snapshot()
             .await
             .unwrap()
             .unwrap();
@@ -695,8 +696,8 @@ mod tests {
 
         let relay_state = RelayState::new();
         let stop = tokio_util::sync::CancellationToken::new();
-        let follower = tokio::spawn(crate::relay_link::follow_listed_name(
-            dir.clone(),
+        let follower = tokio::spawn(sigo_relay_host::follow_listed_name(
+            EnvironmentStore::new(&dir),
             snapshot,
             Arc::new(signer),
             ServiceClient::with_timeout(service, LINK_TIMEOUT).unwrap(),
@@ -749,15 +750,16 @@ mod tests {
             .save_account_link(&origin, &"acct-1".parse().unwrap(), None)
             .await
             .unwrap();
-        let snapshot = crate::relay_link::read_environment_snapshot(&dir)
+        let snapshot = EnvironmentStore::new(&dir)
+            .read_link_snapshot()
             .await
             .unwrap()
             .unwrap();
         let id = snapshot.environment_id.clone();
 
         // A computer that was linked before origins: it reports with its identity key alone.
-        crate::relay_link::report_origin(
-            dir.clone(),
+        sigo_relay_host::report_origin(
+            EnvironmentStore::new(&dir),
             service.clone(),
             snapshot,
             Arc::new(signer),

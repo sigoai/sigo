@@ -13,6 +13,6 @@ impl RunningDaemon {
 
     /// Current Relay health snapshot (host status).
     pub fn relay_health(&self) -> sigo_protocol::environment::v1::RelayHealthState {
-        self.relay_state.get().into()
+        crate::environment_service::relay_health(self.relay_state.get())
     }
 }

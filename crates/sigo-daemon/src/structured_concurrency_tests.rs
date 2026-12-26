@@ -11,8 +11,6 @@ use crate::account_link::load_or_create_environment_id;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
 use crate::peer::PeerCredentials;
-use crate::relay_channel_keys::load_or_rotate_channel_keys;
-use crate::relay_responder::accept_relay_channel_with_token;
 use crate::rpc_server::serve_authenticated_mux_session_with_token;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
@@ -26,6 +24,8 @@ use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, environment_service,
 };
 use sigo_records::records::{ChannelEndReason, DownstreamRecord, RecordDecoder};
+use sigo_relay_host::accept_relay_channel_with_token;
+use sigo_relay_host::load_or_rotate_channel_keys;
 use sigo_rpc::{OpenHeader, RpcCallOptions, RpcClient, encode_open_header};
 use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::RELAY_V2_MAX_FRAME;
@@ -266,9 +266,13 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
     let router = daemon.router();
     let env_id = load_or_create_environment_id(&state_dir).await.unwrap();
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
-        .await
-        .unwrap();
+    let keys = load_or_rotate_channel_keys(
+        &sigo_environment_store::EnvironmentStore::new(&state_dir),
+        &env_id,
+        &identity,
+    )
+    .await
+    .unwrap();
 
     let access = &router.host().access;
     let device_a = AwsLcDeviceSigner::generate().unwrap();
@@ -294,8 +298,14 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
         let identity = Arc::clone(&identity);
         let token = session_a_token.clone();
         tracker_a.spawn(async move {
-            accept_relay_channel_with_token(server_a_carrier, router, env_id, identity, token)
-                .await;
+            accept_relay_channel_with_token(
+                server_a_carrier,
+                crate::relay::host(router),
+                env_id,
+                identity,
+                token,
+            )
+            .await;
         });
     }
     {
@@ -304,8 +314,14 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
         let identity = Arc::clone(&identity);
         let token = session_b_token.clone();
         tracker_b.spawn(async move {
-            accept_relay_channel_with_token(server_b_carrier, router, env_id, identity, token)
-                .await;
+            accept_relay_channel_with_token(
+                server_b_carrier,
+                crate::relay::host(router),
+                env_id,
+                identity,
+                token,
+            )
+            .await;
         });
     }
 
@@ -389,4 +405,124 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
 
     drop(raw_b);
     let _ = fs::remove_dir_all(&state_dir);
+}
+
+// A carrier can pause after the device has logged out but before its response leaves the Host.
+struct PausedCarrier {
+    sender: Box<dyn sigo_channel::carrier::CarrierSender>,
+    pause: Arc<tokio::sync::Semaphore>,
+    blocked: Arc<tokio::sync::Notify>,
+    armed: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl sigo_channel::carrier::CarrierSender for PausedCarrier {
+    fn max_frame_size(&self) -> usize {
+        self.sender.max_frame_size()
+    }
+
+    fn send(
+        &mut self,
+        frame: Vec<u8>,
+    ) -> sigo_types::BoxFuture<'_, Result<(), sigo_channel::error::MuxError>> {
+        Box::pin(async move {
+            if self.armed.load(std::sync::atomic::Ordering::Acquire) {
+                self.blocked.notify_one();
+                let _permit = self.pause.acquire().await.unwrap();
+            }
+            self.sender.send(frame).await
+        })
+    }
+}
+
+#[tokio::test]
+async fn logout_waits_for_the_carrier_to_flush_the_response() {
+    use sigo_protocol::access::v1::{LogoutRequest, LogoutResponse, device_access_service};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let (state_dir, daemon) = start_test_daemon("sigo-daemon-relay-logout").await;
+    let router = daemon.router();
+    let environment_id = load_or_create_environment_id(&state_dir).await.unwrap();
+    let identity = Arc::new(EnvironmentSigner::generate().unwrap());
+    let keys = load_or_rotate_channel_keys(
+        &sigo_environment_store::EnvironmentStore::new(&state_dir),
+        &environment_id,
+        &identity,
+    )
+    .await
+    .unwrap();
+    let device = AwsLcDeviceSigner::generate().unwrap();
+    let id = sigo_access::identify_channel_device(&device.public_key()).unwrap();
+    crate::test_support::trust_device(&state_dir, &router.host().access, &id).await;
+
+    let (client, mut host) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+    let pause = Arc::new(tokio::sync::Semaphore::new(0));
+    let blocked = Arc::new(tokio::sync::Notify::new());
+    let armed = Arc::new(AtomicBool::new(false));
+    host.sender = Box::new(PausedCarrier {
+        sender: host.sender,
+        pause: pause.clone(),
+        blocked: blocked.clone(),
+        armed: armed.clone(),
+    });
+    let token = daemon.daemon_token().child_token();
+    let server = tokio::spawn(accept_relay_channel_with_token(
+        host,
+        crate::relay::host(router),
+        environment_id.clone(),
+        identity,
+        token.clone(),
+    ));
+    let mut config = InitiatorConfig::new(
+        EnvironmentKey {
+            environment_id,
+            public_key: keys.current.static_key.public_key,
+        },
+        device,
+    );
+    config.request_certificate_refresh = true;
+    let session = MuxSession::open_initiator(client, config, SessionOptions::default())
+        .await
+        .unwrap();
+    session.authenticated().await.unwrap();
+    let rpc = RpcClient::new(session.clone());
+    let _: PingResponse = rpc
+        .unary(
+            environment_service::methods::PING,
+            &PingRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    armed.store(true, Ordering::Release);
+    let logout = tokio::spawn(async move {
+        rpc.unary::<_, LogoutResponse>(
+            device_access_service::methods::LOGOUT,
+            &LogoutRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), blocked.notified())
+        .await
+        .unwrap();
+    // Hold the real outbound carrier past the old 50 ms guess.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(125), token.cancelled())
+            .await
+            .is_err()
+    );
+    armed.store(false, Ordering::Release);
+    pause.add_permits(1);
+    let response = tokio::time::timeout(Duration::from_secs(2), logout)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(response.disconnected);
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .unwrap()
+        .unwrap();
+    daemon.stop().await;
+    let _ = fs::remove_dir_all(state_dir);
 }
