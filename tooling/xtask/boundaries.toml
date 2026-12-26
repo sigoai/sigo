@@ -200,10 +200,6 @@ ticket = "SIGO-1246"
 "src/target.rs" = 38
 "src/writes.rs" = 38
 
-[wire.sigo-runtime]
-ticket = "SIGO-1245"
-"src/state_publisher.rs" = 26
-
 [wire.sigo-terminal-streams]
 ticket = "SIGO-1246"
 "src/commands.rs" = 9

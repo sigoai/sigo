@@ -24,6 +24,7 @@ use sigo_rpc::{
     ResponseSink, RpcCall, RpcHandlerFuture, RpcRouter, ServiceDispatcher, StatusCode, Trailer,
 };
 use sigo_skills::{SkillsRpc, SkillsServiceState};
+use sigo_store::MigrationDrift;
 use sigo_types::error::{DomainError, IntoDomainError, codes};
 use tokio::sync::{Notify, broadcast, watch};
 
