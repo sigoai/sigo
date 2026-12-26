@@ -3375,12 +3375,14 @@ dependencies = [
  "sigo-files",
  "sigo-host-state",
  "sigo-inbox",
+ "sigo-live-preview",
  "sigo-logging",
  "sigo-notifications",
  "sigo-peer-environment",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
+ "sigo-relay-host",
  "sigo-rpc",
  "sigo-runtime-supervisor",
  "sigo-service-client",
@@ -3614,6 +3616,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-live-preview"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-access",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "sigo-logging"
 version = "0.1.0"
 dependencies = [
@@ -3815,6 +3836,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-relay-host"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "prost",
+ "serde",
+ "serde_json",
+ "sigo-access",
+ "sigo-channel",
+ "sigo-environment-store",
+ "sigo-host-state",
+ "sigo-live-preview",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-relay-initiator"
 version = "0.1.0"
 dependencies = [
@@ -3930,6 +3976,7 @@ dependencies = [
  "sigo-channel",
  "sigo-environment-store",
  "sigo-host-state",
+ "sigo-live-preview",
  "sigo-notifications",
  "sigo-platform",
  "sigo-protocol",

@@ -38,11 +38,17 @@ pub struct RpcContext {
     pub method: String,
     pub deadline_ms: u64,
     pub trace_id: TraceId,
+    reply: sigo_channel::session::CloseReceipt,
     cancel: CancellationToken,
     revoked: Arc<AtomicBool>,
 }
 
 impl RpcContext {
+    /// A receipt for the response trailer and its outbound half-close.
+    pub fn reply_receipt(&self) -> sigo_channel::session::CloseReceipt {
+        self.reply.clone()
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
@@ -457,6 +463,7 @@ async fn serve_call(
             method: header.method.clone(),
             deadline_ms,
             trace_id,
+            reply: frames.stream.close_receipt(),
             cancel: cancel.clone(),
             revoked: Arc::clone(&revoked),
         },

@@ -1,7 +1,5 @@
 //! Restore the active Relay channel keys from the Environment store on demand.
 
-use std::path::Path;
-
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sigo_channel::crypto::{AwsLcCryptoProvider, CryptoProvider};
@@ -16,21 +14,21 @@ use sigo_environment_store::{EnvironmentStore, EnvironmentStoreError};
 
 /// Loaded static P-256 channel key pair and its Environment-signed certificate.
 #[derive(Debug, Clone)]
-pub(crate) struct EnvironmentChannelKey {
-    pub(crate) static_key: StaticEnvironmentKey,
-    pub(crate) certificate: ChannelKeyCertificate,
+pub struct EnvironmentChannelKey {
+    pub static_key: StaticEnvironmentKey,
+    pub certificate: ChannelKeyCertificate,
 }
 
 /// Active current (and optional previous) certified channel keys for Noise NK responder termination.
 #[derive(Debug, Clone)]
-pub(crate) struct ChannelKeySet {
-    pub(crate) current: EnvironmentChannelKey,
-    pub(crate) previous: Option<EnvironmentChannelKey>,
+pub struct ChannelKeySet {
+    pub current: EnvironmentChannelKey,
+    pub previous: Option<EnvironmentChannelKey>,
 }
 
 /// Why this Computer's channel keys could not be loaded or rotated.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum ChannelKeyError {
+pub enum ChannelKeyError {
     #[error(transparent)]
     Store(#[from] EnvironmentStoreError),
 
@@ -167,12 +165,12 @@ fn restore_channel_key(
 
 /// Loads (and rotates if missing or expiring within 24 hours) the `[current, previous]`
 /// static channel keys from `environment.sqlite`.
-pub(crate) async fn load_or_rotate_channel_keys(
-    state_dir: &Path,
+pub async fn load_or_rotate_channel_keys(
+    store: &EnvironmentStore,
     environment_id: &EnvironmentId,
     identity: &EnvironmentSigner,
 ) -> Result<ChannelKeySet, ChannelKeyError> {
-    let pair = EnvironmentStore::new(state_dir)
+    let pair = store
         .load_or_rotate_channel_keys(environment_id, identity)
         .await?;
     let current = restore_channel_key(

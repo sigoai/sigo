@@ -48,6 +48,7 @@ struct RelayDeviceMutable {
     pending_receipt: Option<SecretString>,
     approval_granted: bool,
     session_watch: Option<DeviceSessionWatch>,
+    closing_reply: Option<sigo_channel::session::CloseReceipt>,
     session_attachment: Option<SessionAttachment>,
 }
 
@@ -98,6 +99,7 @@ impl RelayDeviceContext {
                 pending_receipt: None,
                 approval_granted: false,
                 session_watch,
+                closing_reply: None,
                 session_attachment: None,
             }),
             logout_tx,
@@ -272,12 +274,29 @@ impl RelayDeviceContext {
         status
     }
 
-    pub fn logout(&self, access: &AccessManager) -> bool {
+    /// The reply that ends this session, if it was initiated by this device.
+    pub fn closing_reply(&self) -> Option<sigo_channel::session::CloseReceipt> {
+        self.state.lock_unpoisoned().closing_reply.clone()
+    }
+
+    pub(crate) fn preserve_sign_out_reply(&self, reply: sigo_channel::session::CloseReceipt) {
+        self.state.lock_unpoisoned().closing_reply = Some(reply);
+    }
+
+    pub fn logout(
+        &self,
+        access: &AccessManager,
+        reply: Option<sigo_channel::session::CloseReceipt>,
+    ) -> bool {
         let is_trusted = self.is_active_trusted(access);
         if is_trusted {
             {
                 let mut guard = self.state.lock_unpoisoned();
+                if guard.trust != DeviceTrust::Trusted {
+                    return false;
+                }
                 guard.trust = DeviceTrust::LoggedOut;
+                guard.closing_reply = reply;
                 guard.session_watch = None;
             }
             let _ = self.logout_tx.send(true);

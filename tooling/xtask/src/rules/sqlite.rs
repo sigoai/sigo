@@ -28,7 +28,7 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
             let allowed = match dep.name.as_str() {
                 "sigo-environment-store" => {
                     environment_host(krate)
-                        || matches!(krate, "sigo" | "sigo-terminal-streams" | "sigo-explainers")
+                        || matches!(krate, "sigo" | "sigo-terminal-streams" | "sigo-explainers" | "sigo-relay-host")
                 }
                 "rusqlite" => matches!(
                     krate,
