@@ -1349,7 +1349,7 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
         .unwrap();
     crate::test_support::trust_device(&daemon.state_dir, access, &device_id).await;
     let watch = access.watch_device(&device_id);
-    let added_at = access.device_enrollment(&device_id).unwrap();
+    let added_at = access.device_enrollment(&device_id).await.unwrap();
     let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
         device_id.clone(),
         [9u8; sigo_channel::limits::POINT_SIZE],

@@ -257,17 +257,17 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     ) -> BoxFuture<'static, ()> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
-            let device = device_id
-                .as_deref()
-                .and_then(|raw| raw.parse::<DeviceId>().ok())
-                .map(|device_id| {
-                    let enrollment = state
-                        .access
-                        .device_enrollment(&device_id)
-                        .flatten()
-                        .map_or(0, |time| time.0);
-                    (device_id, enrollment)
-                });
+            let device = if let Some(id) = device_id.and_then(|raw| raw.parse::<DeviceId>().ok()) {
+                let enrollment = state
+                    .access
+                    .device_enrollment(&id)
+                    .await
+                    .flatten()
+                    .map_or(0, |time| time.0);
+                Some((id, enrollment))
+            } else {
+                None
+            };
             let caller = RecordsCaller {
                 holder: ControlHolder::Computer,
                 resume_scope: device.as_ref().map_or_else(

@@ -383,12 +383,13 @@ impl AccessPort for ConversationsPort {
 
     fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String> {
         Box::pin(async move {
-            match self.holder(session_id) {
-                HandlerHolder::Computer => {
-                    EnvironmentStore::new(&self.state_dir).computer_name().await
-                }
-                HandlerHolder::Device { name } => name.unwrap_or_default(),
-            }
+            let Some(device_id) = device_of(session_id).and_then(|id| id.parse().ok()) else {
+                return EnvironmentStore::new(&self.state_dir).computer_name().await;
+            };
+            self.access
+                .device_name(&device_id)
+                .await
+                .unwrap_or_default()
         })
     }
 }
