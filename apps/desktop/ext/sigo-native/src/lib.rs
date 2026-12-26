@@ -18,6 +18,7 @@ mod appkit;
 pub mod automation;
 #[cfg(feature = "automation")]
 mod automation_terminal;
+pub mod binding_id;
 mod bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
