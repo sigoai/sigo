@@ -315,6 +315,7 @@ mod tests {
                     "line": "",
                     "usedPercent": 28,
                     "usedUp": false,
+                    "own": false,
                 },
                 "answered": null,
             })
