@@ -1,6 +1,7 @@
 use sigo_vt::{
-    CursorVisibility, KeyMods, MouseAction, MouseButton, MouseEncoder, MouseFormat, MouseInput,
-    MouseModes, MouseTracking, ScrollViewport, ScrollbackConfig, Terminal, TerminalEvent,
+    CursorVisibility, KeyMods, KittyPlacement, MouseAction, MouseButton, MouseEncoder, MouseFormat,
+    MouseInput, MouseModes, MouseTracking, ScrollViewport, ScrollbackConfig, Terminal,
+    TerminalEvent,
 };
 
 #[test]
@@ -191,6 +192,139 @@ fn handles_kitty_graphics_placements_rgba_readback_and_query_answers() {
     let image = term.kitty_image(42, 64, 4096).expect("kitty image pixels");
     assert_eq!((image.width, image.height), (1, 1));
     assert_eq!(image.rgba, vec![255, 0, 0, 255]);
+}
+
+/// Kitty's first row and column diacritics (rowcolumn-diacritics.txt): the index is the encoded number.
+const PLACEHOLDER_DIACRITICS: [char; 4] = ['\u{305}', '\u{30d}', '\u{30e}', '\u{310}'];
+
+/// Unicode placeholders for one line of image `id`: image row `row` and the columns in `cols`.
+fn placeholders(id: u8, row: usize, cols: std::ops::Range<usize>) -> String {
+    let cells: String = cols
+        .flat_map(|col| {
+            [
+                '\u{10eeee}',
+                PLACEHOLDER_DIACRITICS[row],
+                PLACEHOLDER_DIACRITICS[col],
+            ]
+        })
+        .collect();
+    format!("\x1b[38;2;0;0;{id}m{cells}\x1b[39m")
+}
+
+/// A 20 x 6 terminal with 10 x 20 px cells and a 20 x 10 px gray image `id` for each of `ids`, sent the way Claude Code sends
+/// its previews: a virtual placement of 4 columns x 2 rows that shows nothing until placeholders are printed.
+fn terminal_with_virtual_images(ids: &[u8]) -> Terminal {
+    let mut term = Terminal::new(20, 6, ScrollbackConfig::default()).expect("terminal init");
+    assert!(term.resize(20, 6, 10, 20));
+    // 20 * 10 RGB pixels are 600 zero bytes: 800 base64 characters.
+    let pixels = "A".repeat(800);
+    for id in ids {
+        term.feed(
+            format!("\x1b_Ga=T,U=1,f=24,s=20,v=10,i={id},c=4,r=2,q=2;{pixels}\x1b\\").as_bytes(),
+        );
+    }
+    term
+}
+
+fn boxes(term: &mut Terminal) -> Vec<(u32, i32, i32, u32, u32)> {
+    let cap = term.capture(false).expect("capture placements");
+    let mut boxes: Vec<_> = cap
+        .placements
+        .iter()
+        .map(|p| (p.image_id, p.col, p.row, p.width, p.height))
+        .collect();
+    boxes.sort_unstable();
+    boxes
+}
+
+#[test]
+fn placeholder_block_draws_one_centered_image_and_no_text() {
+    let mut term = terminal_with_virtual_images(&[7]);
+    assert_eq!(boxes(&mut term), []);
+
+    // Underline color carries a placement id (0 here: any) and SGR 4 and 9 must not leave lines behind.
+    let (first, second) = (placeholders(7, 0, 0..4), placeholders(7, 1, 0..4));
+    term.feed(format!("\x1b[2;3Ha\x1b[4;9m{first}\x1b[0mb\x1b[3;4H{second}").as_bytes());
+
+    let cap = term.capture(true).expect("capture");
+    assert_eq!(cap.row_text(1), "  a    b");
+    assert_eq!(cap.row_text(2), "");
+    // The 40 x 40 px block fits the 20 x 10 image at scale 2: 40 x 20 px with 10 px free above and below.
+    let [placement] = cap.placements[..] else {
+        panic!("expected one placement, got {:?}", cap.placements);
+    };
+    assert_eq!(
+        placement,
+        KittyPlacement {
+            image_id: 7,
+            generation: placement.generation,
+            col: 3,
+            row: 1,
+            x_offset: 0,
+            y_offset: 10,
+            width: 40,
+            height: 20,
+            source_x: 0,
+            source_y: 0,
+            source_width: 20,
+            source_height: 10,
+            z: -1,
+            cell_scaled: true,
+            image_width: 20,
+            image_height: 10,
+        }
+    );
+    assert!(term.kitty_image(7, 64, 4096).is_some());
+}
+
+#[test]
+fn placeholder_images_side_by_side_follow_scrolled_and_erased_cells() {
+    let mut term = terminal_with_virtual_images(&[7, 8]);
+    for row in 0..2 {
+        let line = format!(
+            "\x1b[{};1H{}{}",
+            row + 1,
+            placeholders(7, row, 0..4),
+            placeholders(8, row, 0..4)
+        );
+        term.feed(line.as_bytes());
+    }
+    assert_eq!(boxes(&mut term), [(7, 0, 0, 40, 20), (8, 4, 0, 40, 20)]);
+
+    // From row 1, four line feeds reach the last row and one more scrolls the block into history by a row.
+    term.feed(b"\n\n\n\n\n");
+    assert_eq!(boxes(&mut term), [(7, 0, -1, 40, 20), (8, 4, -1, 40, 20)]);
+
+    // Erasing the lower line leaves the upper half of each image.
+    term.feed(b"\x1b[1;1H\x1b[2K");
+    assert_eq!(boxes(&mut term), [(7, 0, -1, 40, 10), (8, 4, -1, 40, 10)]);
+}
+
+#[test]
+fn placeholders_show_the_part_of_the_image_they_name() {
+    let mut term = terminal_with_virtual_images(&[7]);
+    term.feed(placeholders(7, 1, 2..4).as_bytes());
+    let cap = term.capture(true).expect("capture");
+    let [p] = cap.placements[..] else {
+        panic!("expected one placement, got {:?}", cap.placements);
+    };
+    // Lower right quarter of the block: 10 px of image, then the free band.
+    assert_eq!((p.col, p.row, p.x_offset, p.y_offset), (0, 0, 0, 0));
+    assert_eq!((p.width, p.height), (20, 10));
+    assert_eq!(
+        (p.source_x, p.source_y, p.source_width, p.source_height),
+        (10, 5, 10, 5)
+    );
+}
+
+#[test]
+fn placeholders_without_their_image_stay_blank() {
+    let mut term = Terminal::new(20, 6, ScrollbackConfig::default()).expect("terminal init");
+    assert!(term.resize(20, 6, 10, 20));
+    term.feed(format!("a{}b", placeholders(9, 0, 0..2)).as_bytes());
+    let cap = term.capture(true).expect("capture");
+    assert_eq!(cap.row_text(0), "a  b");
+    assert_eq!(cap.placements, []);
 }
 
 #[test]

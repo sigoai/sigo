@@ -19,6 +19,7 @@ import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native
 import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
+import { placeholderPreview } from "./kitty-fixture.ts";
 
 // Native NSH Desktop terminal interaction parity suite (SIGO-1068, ADR-0087 section 4).
 // Verifies all 21 SIGO-1068 DP items (DP-080..087, DP-089, DP-092..103) and all 11 Native Terminal
@@ -294,13 +295,19 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     await ux.filePeek("close");
 
     // NT-07 clear: alt-screen switch clears Kitty placements cleanly.
-    writeFileSync(outputFile, "\x1b[?1049hALT_ACTIVE\r\n");
+    // A preview placed with Unicode placeholders (Claude Code) is one image there, and its cells are not text.
+    writeFileSync(outputFile, `\x1b[?1049h\x1b[HALT_ACTIVE\r\n${placeholderPreview(7, 8, 4)}`);
+    await expect
+      .poll(async () => (await ux.kittyState("pane-0")).placements, { timeout: 10_000 })
+      .toEqual([expect.objectContaining({ imageId: 7, col: 0, row: 1 })]);
+    expect((await session.client.paneGridText("pane-0")).text).not.toContain("\u{10EEEE}");
+    writeFileSync(outputFile, "\x1b[2J");
     await expect
       .poll(async () => (await ux.kittyState("pane-0")).altScreen, {
         timeout: 10_000,
       })
       .toBe(true);
-    expect((await ux.kittyState("pane-0")).placementCount).toBe(0);
+    await expect.poll(async () => (await ux.kittyState("pane-0")).placementCount).toBe(0);
 
     // NT-10: Secure Keyboard Entry enables on manual/password prompt and disables on focus loss.
     const secOn = await ux.secureInput({

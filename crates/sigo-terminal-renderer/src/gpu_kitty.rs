@@ -29,6 +29,8 @@ pub struct KittyPlacement {
     pub source_width: u32,
     pub source_height: u32,
     pub z: i32,
+    /// Shown by Unicode placeholder cells: the pixel fields stretch with the painted cell.
+    pub cell_scaled: bool,
     pub image_width: u32,
     pub image_height: u32,
 }
@@ -53,6 +55,7 @@ pub fn parse_placements(words: &[u32]) -> Vec<KittyPlacement> {
             source_width: w[10],
             source_height: w[11],
             z: w[12].cast_signed(),
+            cell_scaled: w[13] != 0,
             image_width: w[14],
             image_height: w[15],
         })
@@ -68,6 +71,8 @@ pub struct KittyInstance {
 }
 
 /// Geometry of a placement: top-left on the renderer's own cell edges plus the cell offset, size as the VT computed it.
+/// The VT sizes placements for whole-pixel cells; `cell_scaled` ones follow the painted cell, so they stay inside their
+/// placeholder cells at a fractional display scale.
 /// `None` when the placement or its source is empty.
 pub fn instance(
     placement: &KittyPlacement,
@@ -85,12 +90,27 @@ pub fn instance(
         return None;
     }
     let edge = |index: i64, size: f32| (f32_from_i64(index) * size * metrics.dpr).round();
-    let x = edge(i64::from(p.col), metrics.cell_width) + f32_from_u32(p.x_offset);
-    let y =
-        edge(i64::from(p.row) + i64::from(offset), metrics.cell_height) + f32_from_u32(p.y_offset);
+    let stretch = |size: f32| {
+        let painted = size * metrics.dpr;
+        let whole = painted.round();
+        if p.cell_scaled && whole > 0.0 {
+            painted / whole
+        } else {
+            1.0
+        }
+    };
+    let (sx, sy) = (stretch(metrics.cell_width), stretch(metrics.cell_height));
+    let x = edge(i64::from(p.col), metrics.cell_width) + f32_from_u32(p.x_offset) * sx;
+    let y = edge(i64::from(p.row) + i64::from(offset), metrics.cell_height)
+        + f32_from_u32(p.y_offset) * sy;
     let (iw, ih) = (f32_from_u32(p.image_width), f32_from_u32(p.image_height));
     Some(KittyInstance {
-        rect: [x, y, f32_from_u32(p.width), f32_from_u32(p.height)],
+        rect: [
+            x,
+            y,
+            f32_from_u32(p.width) * sx,
+            f32_from_u32(p.height) * sy,
+        ],
         uv: [
             f32_from_u32(p.source_x) / iw,
             f32_from_u32(p.source_y) / ih,
