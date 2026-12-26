@@ -1363,7 +1363,7 @@ async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmat
         tokio::spawn(async move {
             client
                 .complete_desktop_sign_in_request(&reference.parse().unwrap())
-                .await
+                .await;
         })
     };
     drop(service.action(&reference, "claim").await);
@@ -1465,7 +1465,7 @@ async fn service_switch_retires_an_in_flight_attempt_before_its_confirmation_ret
         tokio::spawn(async move {
             client
                 .complete_desktop_sign_in_request(&reference.parse().unwrap())
-                .await
+                .await;
         })
     };
     send_desktop_response(

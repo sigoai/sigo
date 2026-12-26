@@ -1306,7 +1306,7 @@ impl CarrierStreamPort for LocalCarrierStream {
 mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
-    use std::{sync::Mutex, time::Duration};
+    use std::time::Duration;
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_rpc::{StatusCode, Trailer, encode_trailer_frame};
