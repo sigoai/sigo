@@ -14,6 +14,7 @@ import {
   MACOS_DESKTOP_ENVIRONMENT,
   desktopPreferences,
   parseDesktopKeyboardPreferences,
+  sameShortcutValues,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 import { ShortcutBindingEditor } from "./ShortcutBindingEditor.tsx";
@@ -50,7 +51,9 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
 
   // The snapshot also changes while a key is recorded. Following only the saved bindings keeps the list,
   // and the open editor in it, from being built again each time.
-  const saved = computed(() => props.shortcuts().preferences);
+  const saved = computed(() => props.shortcuts().preferences, {
+    equals: sameShortcutValues,
+  });
   const preferences = computed(() => parseDesktopKeyboardPreferences(saved()));
   const effective = computed(() => resolveDesktopBindings(preferences()));
 
