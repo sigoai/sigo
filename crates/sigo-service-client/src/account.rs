@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
-    AccountId, OAuthClientId, PersonalAccessTokenId, WorkspaceId, WorkspaceTransferId,
+    AccountId, OAuthClientId, PersonalAccessTokenId, ServiceSigningKeyId, WorkspaceId,
+    WorkspaceTransferId,
 };
 use sigo_types::secret::SecretString;
 use url::Url;
@@ -74,7 +75,7 @@ pub struct ServiceMetadata {
 /// Ed25519 public signing key published in a Service's JWKS document.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ServiceSigningKey {
-    pub kid: String,
+    pub kid: ServiceSigningKeyId,
     pub kty: String,
     pub crv: String,
     pub x: String,
@@ -328,7 +329,6 @@ impl ServiceClient {
         let mut keys = Vec::new();
         for raw in doc.keys {
             if let Ok(key) = serde_json::from_value::<ServiceSigningKey>(raw)
-                && !key.kid.is_empty()
                 && key.kty == "OKP"
                 && key.crv == "Ed25519"
                 && key.x.len() == 43

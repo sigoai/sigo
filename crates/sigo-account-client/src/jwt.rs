@@ -3,7 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
-use sigo_types::id::AccountId;
+use sigo_types::id::{AccountId, ServiceSigningKeyId};
 use sigo_types::secret::SecretString;
 
 use crate::error::AccountError;
@@ -39,7 +39,7 @@ impl AccountJwt {
 #[derive(Deserialize)]
 struct JwtHeader {
     #[serde(default)]
-    kid: Option<String>,
+    kid: Option<ServiceSigningKeyId>,
     #[serde(default)]
     typ: Option<String>,
 }
@@ -95,7 +95,7 @@ pub fn parse_and_validate_account_jwt(
         .map_err(|_| AccountError::InvalidJwt("invalid base64url JWS header".into()))?;
     let header: JwtHeader = serde_json::from_slice(&header_bytes)
         .map_err(|_| AccountError::InvalidJwt("invalid JSON in JWS header".into()))?;
-    if header.kid.as_deref().unwrap_or("").is_empty() {
+    if header.kid.is_none() {
         return Err(AccountError::InvalidJwt("missing JWS kid header".into()));
     }
     if let Some(typ) = header.typ.as_deref()

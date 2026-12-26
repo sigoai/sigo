@@ -241,6 +241,8 @@ define_ids! {
     RoutineOutputId: 128, is_opaque;
     SkillVersionId: 128, is_opaque;
     SnapshotKeyId: 128, is_opaque;
+    /// The JWS key identifier in a Service's public signing-key set.
+    ServiceSigningKeyId: 256, is_opaque;
     ArchivePageId: 128, is_opaque;
     MigrationId: 128, is_opaque;
     CredentialId: 128, is_opaque;
