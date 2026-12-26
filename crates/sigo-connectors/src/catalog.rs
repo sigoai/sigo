@@ -2,7 +2,30 @@
 //! `contexts/connectors/src/contract/first-party-manifests.ts`.
 use sigo_types::id::ConnectorId;
 
-use sigo_protocol::connectors::v1::{ConnectorManifest, ConnectorToolManifest};
+pub(crate) struct ConnectorManifest {
+    pub id: ConnectorId,
+    pub name: String,
+    pub short_code: String,
+    pub summary: String,
+    pub kind: String,
+    pub supports_oauth: bool,
+    pub supports_token: bool,
+    pub default_api_base_url: String,
+    pub oauth_authorize_url: String,
+    pub oauth_token_url: String,
+    pub default_scopes: Vec<String>,
+    pub tools: Vec<ConnectorToolManifest>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ConnectorToolManifest {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub effect: String,
+    pub provider_action: String,
+    pub input_schema_json: String,
+}
 
 /// Built-in first-party connector catalog returned by `ConnectorsService/ListConnectors`.
 pub(crate) fn first_party_manifests() -> Vec<ConnectorManifest> {
@@ -57,7 +80,7 @@ fn tool(
 
 fn github_manifest() -> ConnectorManifest {
     ConnectorManifest {
-        id: "github".to_owned(),
+        id: ConnectorId::from_static("github"),
         name: "GitHub".to_owned(),
         short_code: "G".to_owned(),
         summary: "Issues, pull requests, CI checks, and review comments".to_owned(),
@@ -131,7 +154,7 @@ fn github_manifest() -> ConnectorManifest {
 
 fn linear_manifest() -> ConnectorManifest {
     ConnectorManifest {
-        id: "linear".to_owned(),
+        id: ConnectorId::from_static("linear"),
         name: "Linear".to_owned(),
         short_code: "L".to_owned(),
         summary: "Assigned issues, triage states, and team updates".to_owned(),
@@ -181,7 +204,7 @@ fn linear_manifest() -> ConnectorManifest {
 
 fn sentry_manifest() -> ConnectorManifest {
     ConnectorManifest {
-        id: "sentry".to_owned(),
+        id: ConnectorId::from_static("sentry"),
         name: "Sentry".to_owned(),
         short_code: "S".to_owned(),
         summary: "Production error alerts, stack traces, and triage status".to_owned(),
@@ -236,7 +259,7 @@ fn sentry_manifest() -> ConnectorManifest {
 
 fn slack_manifest() -> ConnectorManifest {
     ConnectorManifest {
-        id: "slack".to_owned(),
+        id: ConnectorId::from_static("slack"),
         name: "Slack".to_owned(),
         short_code: "K".to_owned(),
         summary: "Channel context and team notifications".to_owned(),

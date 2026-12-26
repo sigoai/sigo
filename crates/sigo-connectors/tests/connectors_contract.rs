@@ -1,12 +1,15 @@
 //! Black-box contract tests for the `sigo-connectors` Layer 3 crate public facade.
 
+use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use prost::Message;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sigo_connectors::{
     ActivityLease, ActivityPort, BotConnectorToolRoute, Config, ConnectorsError, ConnectorsRpc,
     ConnectorsServiceState, WorkbenchCall,
@@ -370,6 +373,13 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     .unwrap();
     assert_eq!(listed.environment_id, "env-connectors");
     assert_eq!(listed.catalog.len(), 4);
+    assert_eq!(
+        Sha256::digest(listed.encode_to_vec()).as_slice(),
+        &[
+            76, 202, 95, 139, 117, 154, 141, 148, 218, 102, 165, 246, 63, 82, 167, 149, 219, 166,
+            50, 34, 204, 162, 170, 64, 9, 203, 18, 134, 203, 184, 202, 126
+        ]
+    );
     assert!(
         fixture.max_leases.load(Ordering::SeqCst) >= 1,
         "RPC handlers must acquire an activity lease through the injected port"
@@ -521,6 +531,11 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     .unwrap_err();
     assert_eq!(mismatch.status, StatusCode::FailedPrecondition as i32);
     assert_eq!(mismatch.domain_code, codes::MANIFEST_CHANGED_DURING_REVIEW);
+    assert_eq!(
+        mismatch.message,
+        "Remote MCP tool manifest changed while under review. Please inspect again."
+    );
+    assert!(mismatch.details.is_empty());
 
     let saved = ConnectorsService::<TestAuthorizer>::save_mcp_server(
         rpc,
@@ -702,11 +717,38 @@ async fn an_mcp_drift_is_approved_only_with_the_hash_of_what_was_reviewed() {
     )
     .await
     .unwrap();
+    let diff = refreshed.diff.unwrap();
+    assert_eq!(diff.items.len(), 1);
+    assert_eq!(diff.items[0].kind, "effect_changed");
+    assert_eq!(
+        diff.items[0].frozen_effect.as_deref(),
+        Some("external_send")
+    );
+    assert_eq!(diff.items[0].live_effect.as_deref(), Some("read"));
     let manifest = refreshed.manifest.unwrap();
     assert!(manifest.has_drift);
     let reviewed = manifest.live_manifest_hash.expect("live hash");
     let listed = refreshed.connection.unwrap().mcp_manifest.unwrap();
     assert_eq!(listed.live_manifest_hash.as_ref(), Some(&reviewed));
+    let stored_id = id.clone();
+    let stored: String = fixture
+        .sqlite
+        .read_async(move |conn| {
+            Ok(conn.query_row(
+                "SELECT tools_json FROM conn_mcp_manifests WHERE connection_id = ?1",
+                [&stored_id],
+                |row| row.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    let schema_hash = &listed.tools[0].schema_hash;
+    assert_eq!(
+        stored,
+        format!(
+            r#"[{{"name":"delete_page","description":"Delete a page","inputSchema":{{"properties":{{}},"type":"object"}},"schemaHash":"{schema_hash}","effect":"external_send","enabled":false,"drifted":true,"driftKind":"changed","driftSummary":"Disabled automatically: effect changed.","liveDescription":"Delete a page","liveInputSchema":{{"properties":{{}},"type":"object"}},"liveSchemaHash":"{schema_hash}","liveEffect":"read"}}]"#
+        )
+    );
 
     let refused = approve_drift(&fixture.rpc, &id, None).await.unwrap_err();
     assert_eq!(refused.status, StatusCode::InvalidArgument as i32);
@@ -775,6 +817,50 @@ async fn mcp_schema_prose_reaches_the_model_only_inside_the_fence() {
 #[test]
 fn connectors_errors_project_to_domain_error() {
     let err = ConnectorsError::from(sigo_store::StoreError::Io(std::io::Error::other("boom")));
+    assert!(err.source().unwrap().is::<sigo_store::StoreError>());
     let domain = err.into_domain_error();
     assert_eq!(domain.kind, ErrorKind::Internal);
+    assert_eq!(
+        Trailer::from(domain),
+        Trailer::error(StatusCode::Internal, "", "store I/O error: boom")
+    );
+}
+
+#[tokio::test]
+async fn invalid_ids_and_missing_connections_preserve_wire_errors() {
+    let fixture = Fixture::new().await;
+    let invalid = ConnectorsService::<TestAuthorizer>::execute_connector_tool(
+        &fixture.rpc,
+        TestCaller,
+        ExecuteConnectorToolRequest::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        invalid,
+        Trailer::error(
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "Invalid botId."
+        )
+    );
+
+    let missing = ConnectorsService::<TestAuthorizer>::disconnect_connector(
+        &fixture.rpc,
+        TestCaller,
+        sigo_protocol::connectors::v1::DisconnectConnectorRequest {
+            connection_id: "missing".to_owned(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        missing,
+        Trailer::error(
+            StatusCode::NotFound,
+            codes::CONNECTION_NOT_FOUND,
+            "Connection \"missing\" not found."
+        )
+    );
+    fixture.cleanup();
 }
