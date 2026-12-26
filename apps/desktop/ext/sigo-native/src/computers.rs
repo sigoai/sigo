@@ -52,7 +52,7 @@ mod place;
 mod sign_out_trust;
 
 use place::TakePlaceOutcome;
-use place::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
+use sigo_shell_client::{AccountPlace, LinkAnswer, LocalLink, PlaceConflict, PlaceStep};
 pub use place::{ComputerConflictSnapshot, TakePlaceResult};
 use sign_out_trust::SignOutTrust;
 
@@ -474,7 +474,7 @@ impl ComputersState {
             computers: entries,
             settings_only,
             inbox,
-            conflict: self.place.to_snapshot(),
+            conflict: self.place.to_snapshot().map(Into::into),
             revision,
         }
     }
