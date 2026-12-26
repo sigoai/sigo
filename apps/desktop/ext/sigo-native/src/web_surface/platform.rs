@@ -49,7 +49,7 @@ impl WebSession for WebSurfaceController {
     }
 
     fn after(&self, delay: Duration, task: Box<dyn FnOnce() + Send>) {
-        let Some(spawner) = self.spawner.get() else {
+        let Some(spawner) = self.spawner.as_ref() else {
             return;
         };
         let shutdown = spawner.shutdown_token();

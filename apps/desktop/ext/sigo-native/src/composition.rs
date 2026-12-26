@@ -49,18 +49,18 @@ pub(crate) struct CompositionRoot {
 
 /// Owned by the NSH engine. A second engine receives a fresh application and its own lifetime.
 #[derive(Clone, Default)]
-struct Application(Option<Result<Arc<CompositionRoot>, String>>);
+struct Application(Option<Result<Arc<CompositionRoot>, Arc<ShellError>>>);
 
 pub(crate) fn root() -> Result<Arc<CompositionRoot>, ShellError> {
     let slot = nsh_core::element::try_global::<Application>().ok_or_else(|| {
         ShellError::RuntimeInit(String::from("Open the Desktop workbench to start Sigo."))
     })?;
     if let Some(entry) = slot.get().0 {
-        return entry.map_err(ShellError::RuntimeInit);
+        return entry.map_err(|error| ShellError::RuntimeInit(error.to_string()));
     }
-    let entry = build_application().map_err(|error| error.to_string());
+    let entry = build_application().map_err(Arc::new);
     slot.set(Application(Some(entry.clone())));
-    let active = entry.map_err(ShellError::RuntimeInit)?;
+    let active = entry.map_err(|error| ShellError::RuntimeInit(error.to_string()))?;
     start_lifecycle(&active);
     Ok(active)
 }
