@@ -121,3 +121,72 @@ impl Snapshot {
         self.service = service;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::login_item::LoginItemIssue;
+    use sigo_environment_client::LoginItemPolicy;
+
+    fn snapshot() -> Snapshot {
+        Snapshot::new(Surface {
+            login: LoginItemSnapshot {
+                open_at_login: false,
+                policy: LoginItemPolicy::AutoFollow,
+                issue: LoginItemIssue::None,
+                started_hidden: false,
+                window_open: true,
+                stubbed: true,
+            },
+            window_open: true,
+            tray_status: String::new(),
+        })
+    }
+
+    #[test]
+    fn a_planned_restart_keeps_input_allowed_without_recording_an_interruption() {
+        let mut state = snapshot();
+        let lost = EnvironmentConnectionSnapshot {
+            state_label: "reconnecting",
+            ..EnvironmentConnectionSnapshot::default()
+        };
+        state.project(HostService::Running, Some(&lost), true);
+        assert_eq!(state.connection, ConnectionState::PlannedRestart);
+        assert!(state.input_allowed);
+        assert!(state.notices.is_empty());
+        state.project(HostService::Running, Some(&lost), false);
+        assert_eq!(state.connection, ConnectionState::Reconnecting);
+        assert!(!state.input_allowed);
+        state.project(HostService::Running, Some(&lost), false);
+        assert_eq!(state.notices.len(), 1);
+        let recovered = EnvironmentConnectionSnapshot {
+            connected: true,
+            state_label: "connected",
+            ..lost
+        };
+        state.project(HostService::Running, Some(&recovered), false);
+        assert_eq!(state.connection, ConnectionState::Normal);
+        assert!(state.input_allowed);
+    }
+
+    #[test]
+    fn a_core_warning_gates_input_even_after_transport_recovers() {
+        let mut state = snapshot();
+        let connected = EnvironmentConnectionSnapshot {
+            connected: true,
+            state_label: "connected",
+            ..EnvironmentConnectionSnapshot::default()
+        };
+        state.apply_health(&CoreHealthSnapshot {
+            phase: CoreHealthKind::Warning,
+            directory_freshness: "stale",
+            ..CoreHealthSnapshot::default()
+        });
+        state.project(HostService::Running, Some(&connected), false);
+        assert!(!state.input_allowed);
+        assert_eq!(state.directory_freshness, "stale");
+        state.apply_health(&CoreHealthSnapshot::default());
+        state.project(HostService::Running, Some(&connected), false);
+        assert!(state.input_allowed);
+    }
+}
