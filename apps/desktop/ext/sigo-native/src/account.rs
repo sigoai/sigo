@@ -1114,10 +1114,16 @@ fn map_account_error(err: AccountError) -> ShellError {
 mod tests {
     use super::*;
 
+    fn test_state_dir() -> PathBuf {
+        // The macOS temporary path can exceed the Unix socket length limit.
+        let dir = PathBuf::from("/tmp").join(format!("sigo-account-{}", uuid::Uuid::new_v4()));
+        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
+        dir
+    }
+
     #[tokio::test]
     async fn offline_link_notice_leaves_the_state_directory_empty() {
-        let dir = std::env::temp_dir().join(format!("sigo-account-{}", uuid::Uuid::new_v4()));
-        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
+        let dir = test_state_dir();
         let origin = ServiceOrigin::parse("https://api.sigo.test").unwrap();
         assert!(read_cli_linked_notice(Some(&dir), &origin).await.is_none());
         assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
@@ -1128,8 +1134,7 @@ mod tests {
     async fn an_unresponsive_daemon_does_not_hold_the_link_notice_open() {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!("sigo-account-{}", uuid::Uuid::new_v4()));
-        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
+        let dir = test_state_dir();
         let socket = dir.join(sigo_host_state::DAEMON_SOCKET_FILE);
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
