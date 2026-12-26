@@ -56,7 +56,8 @@ type Mutation<F extends (...args: never[]) => Promise<unknown>, Input> = UseMuta
   Input
 >;
 
-export interface BotConnectors {
+/** The Connectors of a computer, for all of its Bots. */
+export interface ComputerConnectors {
   readonly data: ListConnectorsResponse | undefined;
   readonly isLoading: boolean;
   /** Why the last read failed. */
@@ -65,7 +66,6 @@ export interface BotConnectors {
   readonly refresh: () => Promise<unknown>;
   readonly connectToken: Mutation<typeof connectConnectorToken, ConnectConnectorTokenRequest>;
   readonly disconnect: Mutation<typeof disconnectConnector, string>;
-  readonly setGrant: Mutation<typeof setConnectionGrant, Omit<SetConnectionGrantRequest, "botId">>;
   readonly inspectMcp: Mutation<typeof inspectMcpServer, InspectMcpServerRequest>;
   readonly saveMcp: Mutation<typeof saveMcpServer, SaveMcpServerRequest>;
   readonly refreshMcp: Mutation<typeof refreshMcpServer, string>;
@@ -73,20 +73,28 @@ export interface BotConnectors {
   readonly removeMcp: Mutation<typeof removeMcpServer, string>;
 }
 
-export function useBotConnectors(
-  key: string,
-  rpc: DaemonRpcClient,
-  botId: string,
-  enabled = true,
-): BotConnectors {
-  const queryClient = useQueryClient();
-  const options = connectorsQueryOptions(key, rpc, enabled);
-  const query = useQuery(options);
-  const policy = {
+/** The same list with what one Bot may do. */
+export interface BotConnectors extends ComputerConnectors {
+  readonly setGrant: Mutation<typeof setConnectionGrant, Omit<SetConnectionGrantRequest, "botId">>;
+}
+
+function mutationPolicy(key: string) {
+  return {
     mutationKey: queryKeys.environment(key, "connectors"),
     retry: false,
     networkMode: "always",
   } as const;
+}
+
+export function useComputerConnectors(
+  key: string,
+  rpc: DaemonRpcClient,
+  enabled = true,
+): ComputerConnectors {
+  const queryClient = useQueryClient();
+  const options = connectorsQueryOptions(key, rpc, enabled);
+  const query = useQuery(options);
+  const policy = mutationPolicy(key);
   const invalidate = () => invalidateConnectors(queryClient, key);
 
   const connectToken = useMutation({
@@ -98,27 +106,7 @@ export function useBotConnectors(
   const disconnect = useMutation({
     ...policy,
     mutationFn: (connectionId: string) => disconnectConnector(rpc, { connectionId }),
-    onSuccess: invalidate,
-  });
-
-  const setGrant = useMutation({
-    ...policy,
-    mutationFn: (input: Omit<SetConnectionGrantRequest, "botId">) =>
-      setConnectionGrant(rpc, { ...input, botId }),
-    // The row answers at once; the read that follows says what the computer kept.
-    async onMutate({ connectionId, level }) {
-      await queryClient.cancelQueries({ queryKey: connectorsListKey(key) });
-      const before = queryClient.getQueryData<ListConnectorsResponse>(connectorsListKey(key));
-      if (before)
-        queryClient.setQueryData(
-          connectorsListKey(key),
-          withGrant(before, botId, connectionId, level),
-        );
-      return before;
-    },
-    onError(_error, _input, before) {
-      if (before) queryClient.setQueryData(connectorsListKey(key), before);
-    },
+    // An answer that got lost may have ended the sign-in all the same.
     onSettled: invalidate,
   });
 
@@ -158,11 +146,42 @@ export function useBotConnectors(
     refresh: () => query.refetch(),
     connectToken,
     disconnect,
-    setGrant,
     inspectMcp,
     saveMcp,
     refreshMcp,
     approveDrift,
     removeMcp,
   };
+}
+
+export function useBotConnectors(
+  key: string,
+  rpc: DaemonRpcClient,
+  botId: string,
+  enabled = true,
+): BotConnectors {
+  const queryClient = useQueryClient();
+  const connectors = useComputerConnectors(key, rpc, enabled);
+  const setGrant = useMutation({
+    ...mutationPolicy(key),
+    mutationFn: (input: Omit<SetConnectionGrantRequest, "botId">) =>
+      setConnectionGrant(rpc, { ...input, botId }),
+    // The row answers at once; the read that follows says what the computer kept.
+    async onMutate({ connectionId, level }) {
+      await queryClient.cancelQueries({ queryKey: connectorsListKey(key) });
+      const before = queryClient.getQueryData<ListConnectorsResponse>(connectorsListKey(key));
+      if (before)
+        queryClient.setQueryData(
+          connectorsListKey(key),
+          withGrant(before, botId, connectionId, level),
+        );
+      return before;
+    },
+    onError(_error, _input, before) {
+      if (before) queryClient.setQueryData(connectorsListKey(key), before);
+    },
+    onSettled: () => invalidateConnectors(queryClient, key),
+  });
+
+  return { ...connectors, setGrant };
 }

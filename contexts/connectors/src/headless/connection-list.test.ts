@@ -57,7 +57,6 @@ const data: ListConnectorsResponse = {
     connection("conn_linear", "linear", "Payments", { status: "reauth_required" }),
     connection("conn_work", "github", "acme-bot"),
     connection("conn_own", "github", "zio-314"),
-    connection("conn_gone", "github", "old", { status: "disconnected" }),
   ],
   grants: [
     grant(IRIS, "conn_own", "write"),

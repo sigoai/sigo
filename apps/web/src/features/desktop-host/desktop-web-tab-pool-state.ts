@@ -1,6 +1,8 @@
 import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
 import type { WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 
+import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
+import { botSearchSchema } from "../bots/bot-links.ts";
 import {
   linkedWorkspaceResource,
   workspaceBrowserSearchSchema,
@@ -144,7 +146,13 @@ export function closeWebTabPool(state: WebTabPoolState, tabId: string): WebTabPo
 }
 
 export type ParsedDesktopWebRoute =
-  | { readonly kind: "bot"; readonly botId: string; readonly environmentId: string | undefined }
+  | {
+      readonly kind: "bot";
+      readonly botId: string;
+      readonly environmentId: string | undefined;
+      /** Set while the page has not opened the Connectors of the Bot yet. */
+      readonly connectors?: BotConnectorsRequest;
+    }
   | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
   | {
       readonly kind: "explainers";
@@ -187,7 +195,8 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
   const botId = params.get("bot");
   if (botId === NEW_BOT) return { kind: "new-bot", environmentId };
   if (botId) {
-    return { kind: "bot", botId, environmentId };
+    const { connectors } = botSearchSchema.parse(Object.fromEntries(params));
+    return { kind: "bot", botId, environmentId, ...(connectors && { connectors }) };
   }
 
   const explainers = params.get("explainers");

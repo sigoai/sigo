@@ -22,7 +22,7 @@ export interface ConnectionRow {
   readonly entry: ConnectorCatalogEntry | undefined;
   /** Whose account it is. Empty where the service has not said it and there is only one. */
   readonly account: string;
-  readonly status: Exclude<ConnectionStatus, "disconnected">;
+  readonly status: ConnectionStatus;
 }
 
 /** A connection, and what one Bot may do with it. */
@@ -64,18 +64,14 @@ export function connectorKeyOf(connection: ConnectionView): string {
  */
 export function listConnectionRows(data: ListConnectorsResponse): readonly ConnectionRow[] {
   const entries = new Map(data.catalog.map((entry, index) => [entry.id, { entry, index }]));
-  const live = data.connections.flatMap((connection) =>
-    connection.status === "disconnected" ? [] : [{ connection, status: connection.status }],
-  );
-  const connections = live.map((item) => item.connection);
-  const rows = live.map(({ connection, status }) => {
+  const rows = data.connections.map((connection) => {
     const listed = connection.kind === "catalog" ? entries.get(connection.connectorId) : undefined;
     const row: ConnectionRow = {
       connection,
-      status,
+      status: connection.status,
       entry: listed?.entry,
       name: listed?.entry.name ?? revealHiddenCharacters(connection.displayName),
-      account: accountOf(connection, connections),
+      account: accountOf(connection, data.connections),
     };
     return { row, index: listed?.index ?? data.catalog.length };
   });

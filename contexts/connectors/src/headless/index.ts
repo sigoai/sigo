@@ -126,4 +126,5 @@ export function connectorErrorText(error: unknown, fallback: string): string {
 
 export * from "./catalog-list.ts";
 export * from "./connection-list.ts";
+export * from "./disconnect.ts";
 export * from "./queries.ts";

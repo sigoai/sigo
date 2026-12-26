@@ -17,6 +17,7 @@ import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { ConnectorsSettingsPage } from "../connectors/settings/connectors-settings-page.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { formatPendingDeviceNotices, useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
 import { useNewDevices } from "../devices/use-devices.ts";
@@ -192,6 +193,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
   if (section === "keyboard") return <KeyboardSettings />;
   if (section === "plan") return <PlanAndUsagePanel />;
   if (section === "models" && hasEnvironment) return <ModelsSettingsPage />;
+  if (section === "connectors" && service) return <ConnectorsSettingsPage service={service} />;
   if (section === "tokens") return <AccessTokensSection />;
   if (service) return <WebSettingsAccount service={service} />;
   return (

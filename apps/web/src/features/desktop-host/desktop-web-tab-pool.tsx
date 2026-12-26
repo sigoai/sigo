@@ -71,6 +71,10 @@ function DesktopWebTabContent({
         botId={target.botId}
         environmentId={target.environmentId}
         panelHost={panelHost}
+        connectors={target.connectors}
+        onConnectorsShown={() =>
+          onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? ""))
+        }
       />
     );
   }

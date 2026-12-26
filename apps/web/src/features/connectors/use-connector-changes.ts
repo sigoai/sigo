@@ -6,7 +6,7 @@ import {
 } from "@sigo/connectors/headless";
 import { useState } from "react";
 
-import type { ConnectorsApi } from "./connectors-api.ts";
+import type { BotConnectorsApi } from "./connectors-api.ts";
 import type { MadeConnection } from "./dialog/use-connector-dialog.ts";
 
 /** What was just changed on a row. It can be taken back until the page is left. */
@@ -34,7 +34,7 @@ const FRESH_MS = 2_000;
  * row offers `Undo` (decision 0209).
  */
 export function useConnectorChanges(
-  api: ConnectorsApi,
+  api: BotConnectorsApi,
   rows: readonly BotConnectionRow[],
   botName: string,
 ) {

@@ -7,9 +7,10 @@ import {
   type BotConnectionRow,
 } from "@sigo/connectors/headless";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { cn, Skeleton } from "../../ui/index.ts";
+import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
@@ -37,6 +38,8 @@ export function ConnectorsSection({
   bot,
   offlineComputer,
   onTryAgain,
+  request,
+  onRequestDone,
 }: {
   readonly environmentId: string;
   readonly bot: { readonly id: string; readonly name: string };
@@ -44,6 +47,9 @@ export function ConnectorsSection({
   readonly offlineComputer?: string | undefined;
   /** Reaches for the offline computer again. */
   readonly onTryAgain: () => void;
+  /** What the link to this Bot asked for. It is done once. */
+  readonly request?: BotConnectorsRequest | undefined;
+  readonly onRequestDone?: (() => void) | undefined;
 }) {
   const offline = offlineComputer !== undefined;
   const api = useBotConnectors(environmentId, bot.id, !offline);
@@ -61,8 +67,20 @@ export function ConnectorsSection({
     },
   });
 
+  const section = useRef<HTMLDivElement>(null);
+  const answer = useEffectEvent(() => {
+    section.current?.scrollIntoView({ block: "nearest" });
+    if (request === "add" && !offline) dialog.openCatalog();
+    onRequestDone?.();
+  });
+  // The dialog offers what the computer has, so it waits for the list.
+  const ready = request !== undefined && (rows !== undefined || offline);
+  useEffect(() => {
+    if (ready) answer();
+  }, [ready]);
+
   return (
-    <>
+    <div ref={section}>
       <ConnectorsView
         botName={bot.name}
         computerName={computerName}
@@ -94,7 +112,7 @@ export function ConnectorsSection({
           if (row) changes.changeLevel(row, "off");
         }}
       />
-    </>
+    </div>
   );
 }
 
