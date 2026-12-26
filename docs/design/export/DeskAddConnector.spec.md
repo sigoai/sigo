@@ -23,13 +23,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, step=catalog / first / kind / search / noMatch | desktop | partial | 0 |
+| platform=desktop, step=catalog / first / kind / search / noMatch | desktop | partial | 1 |
 | platform=desktop, step=waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline | desktop | partial | 1 |
 | platform=desktop, step=code / codeOpened / codeExpired / repositories | desktop | partial | 0 |
 | platform=desktop, step=token / tokenRejected | desktop | partial | 0 |
 | platform=desktop, step=url / urlToken / urlOpen / urlChecking / urlNotFound / urlNoServer / urlNeedsToken / urlCommand / urlLimit | desktop | partial | 0 |
 | platform=desktop, step=review / reviewLong / reviewChanged | desktop | partial | 1 |
-| platform=web, step=catalog / first / kind / search / noMatch | web | partial | 0 |
+| platform=web, step=catalog / first / kind / search / noMatch | web | partial | 1 |
 | platform=web, step=waiting / waitingLong / another / saving / reconnect / cancelled / failed / offline | web | partial | 1 |
 | platform=web, step=code / codeOpened / codeExpired / repositories | web | partial | 0 |
 | platform=web, step=token / tokenRejected | web | partial | 0 |

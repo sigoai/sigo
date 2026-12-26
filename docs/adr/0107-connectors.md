@@ -182,7 +182,9 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 
 - **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
 - **Tried with the owner on 2026-12-26 (SIGO-1367):** GitHub's MCP server takes a token from the device flow of a GitHub App, also after a refresh without a client secret. A refresh ends the old access token at once.
-- **Not tried yet:** naming the client by a metadata document, a sign-in with any server but Linear and GitHub, and what a GitHub token reads before the owner installs the app on repositories. Each is tried before its part is built.
-- **Which tools of each service are `own write`.** Without a list, every change a Bot makes in Linear asks first, 101 tools of 150. The list is written with each catalog entry.
+- **Tried with the owner on 2026-12-26 (SIGO-1366):** Sentry, Notion, Vercel and Cloudflare sign in through the account service with a registration of their own and no code for one service. Each listed its tools and answered one read-only call.
+- **Not tried yet:** naming the client by a metadata document, a refresh and an end of the sign-in with those four, and what a GitHub token reads before the owner installs the app on repositories. Each is tried before its part is built.
+- **Which tools of each service are `own write`.** The list is written with each catalog entry, with its reason. Vercel has none, so each of its 147 changes asks. Cloudflare marks neither of its two lookups as read-only, so its list names them.
+- **Some read-only tools show secrets.** Vercel marks tools as read-only that return the values of environment variables, so `Read only` lets a Bot read them.
 - **Not measured:** how well a model finds the right tool through search, by driver.
 - **Later:** servers started as a local command, request headers for owner-added servers, and adding a connector from a phone.

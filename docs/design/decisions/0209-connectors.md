@@ -92,4 +92,5 @@ A connection is kept on an ordinary computer. Connections on a Cloud computer ar
 
 - `design:check` draws every state of these boards; `plain-words`, `sample-data` and `answer-one-shortcut` read them.
 - The marks of Notion, Vercel and Cloudflare are the paths of the vendors' own files (2026-12-26). Pending check: the same for GitHub, Linear and Sentry.
-- Pending check before release: Cloudflare asks for written permission to use its logos, Vercel asks to keep the colors of its files (black or white), and Notion allows its one-color mark, in pure black or white, only where color is limited.
+- Cloudflare asks for written permission to use its logos. Until the owner has it, its entry in the catalog has the plug (`"mark": "plug"`), and the boards keep the mark (SIGO-1366).
+- Pending check before release: Vercel asks to keep the colors of its files (black or white), and Notion allows its one-color mark, in pure black or white, only where color is limited.

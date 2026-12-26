@@ -3,13 +3,15 @@
 use std::sync::atomic::Ordering;
 
 use serde_json::json;
-use sigo_connectors::test_support::{FakeCall, FakeService, FakeTool, catalog_at};
+use sigo_connectors::catalog_ids;
+use sigo_connectors::test_support::{FakeCall, FakeService, FakeSignIn, FakeTool, catalog_at};
 use sigo_protocol::connectors::v2::{
     ConnectorsService, ExecuteConnectorToolRequest, SetConnectionGrantRequest,
 };
 use sigo_types::error::codes;
 use sigo_types::time::Clock;
 
+use crate::sign_in::sign_in_to;
 use crate::support::{BOT, Fixture, TestAuthorizer, TestCaller, paste_token};
 
 fn account(id: u32, login: &str) -> FakeTool {
@@ -40,26 +42,12 @@ async fn connect_github(fixture: &Fixture) -> String {
 async fn the_catalog_lists_the_services_that_ship_with_this_release() {
     let fixture = Fixture::new(catalog_at(&[]));
     let listed = fixture.list().await;
-    let entries: Vec<(&str, &str, &[String])> = listed
-        .catalog
-        .iter()
-        .map(|entry| (&*entry.id, &*entry.server_url, &*entry.sign_in))
-        .collect();
-    assert_eq!(
-        entries,
-        [
-            (
-                "github",
-                "https://api.githubcopilot.com/mcp/",
-                &["device_code".to_owned(), "token".to_owned()][..]
-            ),
-            (
-                "linear",
-                "https://mcp.linear.app/mcp",
-                &["oauth".to_owned(), "token".to_owned()][..]
-            ),
-        ]
-    );
+    let ids: Vec<&str> = listed.catalog.iter().map(|entry| &*entry.id).collect();
+    assert_eq!(ids, catalog_ids().collect::<Vec<_>>());
+    let github = &listed.catalog[0];
+    assert_eq!(github.id, "github");
+    assert_eq!(github.server_url, "https://api.githubcopilot.com/mcp/");
+    assert_eq!(github.sign_in, ["device_code", "token"]);
     assert!(fixture.max_leases.load(Ordering::SeqCst) >= 1);
 }
 
@@ -289,4 +277,80 @@ async fn linear_says_whose_account_it_is_inside_the_user() {
     assert_eq!(connected.external_account_label, "Ada");
     assert_eq!(connected.external_account_id, "linear:u-1");
     assert_eq!(fixture.tools(BOT).len(), 150);
+}
+
+/// The shapes that the services answered on 2026-12-26, with made-up values.
+#[tokio::test]
+async fn a_signed_in_service_says_whose_account_it_is() {
+    for (id, tool, account) in [
+        (
+            "sentry",
+            FakeTool::read(
+                "whoami",
+                json!({ "user": { "id": "42", "name": "Ada", "email": "ada@example.com" } })
+                    .to_string(),
+            ),
+            ("sentry:42", "Ada"),
+        ),
+        (
+            "notion",
+            FakeTool::read(
+                "notion-get-self",
+                json!({
+                    "workspace": { "id": "w-1", "name": "Payments wiki" },
+                    "user": { "id": "u-1", "name": "Ada" }
+                })
+                .to_string(),
+            ),
+            ("notion:w-1", "Payments wiki"),
+        ),
+        (
+            "vercel",
+            FakeTool::read(
+                "get_auth_user",
+                json!({ "result": { "user": { "id": "v-1", "username": "ada" } } }).to_string(),
+            )
+            .with_null_structure(),
+            ("vercel:v-1", "ada"),
+        ),
+        (
+            "cloudflare",
+            FakeTool::read(
+                "whoami",
+                json!({ "id": "c-1", "email": "ada@example.com" }).to_string(),
+            ),
+            ("cloudflare:c-1", "ada@example.com"),
+        ),
+    ] {
+        let service = FakeService::start(vec![tool]).await;
+        service.offer_sign_in(FakeSignIn::registering());
+        let fixture = Fixture::new(catalog_at(&[(id, &service)]));
+        let connection = sign_in_to(&fixture, &service, id, None).await;
+        assert_eq!(
+            (
+                &*connection.external_account_id,
+                &*connection.external_account_label
+            ),
+            account
+        );
+    }
+}
+
+/// Cloudflare does not mark its lookups as read-only, and `execute` can change anything.
+#[tokio::test]
+async fn cloudflare_looks_things_up_without_a_question_and_asks_before_it_executes() {
+    let service = FakeService::start(vec![
+        FakeTool::write("docs", "Workers KV"),
+        FakeTool::write("search", "GET /zones"),
+        FakeTool::write("execute", "done"),
+    ])
+    .await;
+    service.offer_sign_in(FakeSignIn::registering());
+    let fixture = Fixture::new(catalog_at(&[("cloudflare", &service)]));
+    let id = sign_in_to(&fixture, &service, "cloudflare", None).await.id;
+    for tool in ["docs", "search"] {
+        assert!(fixture.execute(&id, tool, json!({})).await.ok, "{tool}");
+    }
+    let asked = fixture.execute(&id, "execute", json!({})).await;
+    assert_eq!(asked.code, "external_send");
 }

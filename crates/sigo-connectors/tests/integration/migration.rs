@@ -1,10 +1,12 @@
 //! Upgrading a `bots.sqlite` from before the catalog of remote MCP servers (ADR-0107).
 
 use rusqlite::{Connection, params};
+use serde_json::json;
 use sigo_connectors::ConnectorsServiceState;
-use sigo_connectors::test_support::{FakeService, FakeTool, catalog_at};
+use sigo_connectors::test_support::{FakeService, FakeSignIn, FakeTool, catalog_at};
 use sigo_store::{SchemaPlan, SqliteStore, StoreConfig};
 
+use crate::sign_in::sign_in_to;
 use crate::support::{ENVIRONMENT, Fixture, StateDir, paste_token};
 
 const CREDENTIAL: &str = "c2VhbGVkLXRva2Vu";
@@ -189,6 +191,30 @@ async fn an_upgraded_connection_is_signed_in_again_with_its_grants() {
     // The service did not say whose account it is, so the name from before is not kept.
     assert_eq!(connection.external_account_label, "");
     assert_eq!(fixture.grants("conn_lin").await, grants());
+}
+
+/// It is signed in again in the browser. The account keeps the id that the REST API gave it.
+#[tokio::test]
+async fn an_upgraded_sentry_connection_reconnects_and_keeps_its_grants() {
+    let whoami = json!({ "user": { "id": "1", "name": "Alice" } }).to_string();
+    let service = FakeService::start(vec![FakeTool::read("whoami", whoami)]).await;
+    service.offer_sign_in(FakeSignIn::registering());
+    let dir = StateDir::new();
+    let conn = database_before_the_catalog(&dir);
+    conn.execute(
+        "UPDATE conn_connections SET external_account_id = 'sentry:1' WHERE id = 'conn_sen'",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let fixture = Fixture::open(dir, catalog_at(&[("sentry", &service)])).unwrap();
+
+    let connection = sign_in_to(&fixture, &service, "sentry", Some("conn_sen")).await;
+    assert_eq!(connection.id, "conn_sen");
+    assert_eq!(connection.status, "active");
+    assert_eq!(connection.external_account_id, "sentry:1");
+    assert_eq!(connection.external_account_label, "Alice");
+    assert_eq!(fixture.grants("conn_sen").await, grants());
 }
 
 #[test]

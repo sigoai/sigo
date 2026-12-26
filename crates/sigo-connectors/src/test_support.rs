@@ -32,7 +32,8 @@ enum Reply<T> {
 #[derive(Debug, Clone)]
 pub struct FakeTool {
     definition: Value,
-    reply: Reply<String>,
+    /// The whole result of `tools/call`.
+    reply: Reply<Value>,
 }
 
 impl FakeTool {
@@ -54,8 +55,16 @@ impl FakeTool {
                 "inputSchema": { "type": "object", "properties": {} },
                 "annotations": { "readOnlyHint": read_only }
             }),
-            reply: Reply::Result(reply.into()),
+            reply: Reply::Result(json!({ "content": [{ "type": "text", "text": reply.into() }] })),
         }
+    }
+
+    /// Says `structuredContent: null` beside the text, as Vercel does.
+    pub fn with_null_structure(mut self) -> Self {
+        if let Reply::Result(result) = &mut self.reply {
+            result["structuredContent"] = Value::Null;
+        }
+        self
     }
 
     /// Replaces the description the service gives.
@@ -668,13 +677,7 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
                     args: params["arguments"].clone(),
                 });
             }
-            match found {
-                Some(Reply::Result(text)) => {
-                    Reply::Result(json!({ "content": [{ "type": "text", "text": text }] }))
-                }
-                Some(Reply::Error(message)) => Reply::Error(message),
-                None => Reply::Error("unknown tool".to_owned()),
-            }
+            found.unwrap_or_else(|| Reply::Error("unknown tool".to_owned()))
         }
         _ => Reply::Error("unknown method".to_owned()),
     };

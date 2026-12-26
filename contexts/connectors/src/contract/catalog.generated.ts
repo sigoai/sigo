@@ -49,5 +49,67 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = [
       "UpdateProject",
       "UpdateProjectMilestone"
     ]
+  },
+  {
+    "id": "sentry",
+    "name": "Sentry",
+    "description": "Look into errors and settle them",
+    "category": "monitoring",
+    "mark": "sentry",
+    "serverUrl": "https://mcp.sentry.dev/mcp",
+    "signIn": [
+      "oauth"
+    ],
+    "ownWriteTools": [
+      "add_issue_note",
+      "update_issue"
+    ]
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "description": "Read and write pages and databases",
+    "category": "knowledge",
+    "mark": "notion",
+    "serverUrl": "https://mcp.notion.com/mcp",
+    "signIn": [
+      "oauth"
+    ],
+    "ownWriteTools": [
+      "notion-create-pages",
+      "notion-update-page",
+      "notion-create-comment",
+      "notion-update-comment",
+      "notion-create-database",
+      "notion-create-view",
+      "notion-update-view"
+    ]
+  },
+  {
+    "id": "vercel",
+    "name": "Vercel",
+    "description": "Follow deployments and read their logs",
+    "category": "infrastructure",
+    "mark": "vercel",
+    "serverUrl": "https://mcp.vercel.com",
+    "signIn": [
+      "oauth"
+    ],
+    "ownWriteTools": []
+  },
+  {
+    "id": "cloudflare",
+    "name": "Cloudflare",
+    "description": "Look after Workers, domains and storage",
+    "category": "infrastructure",
+    "mark": "plug",
+    "serverUrl": "https://mcp.cloudflare.com/mcp",
+    "signIn": [
+      "oauth"
+    ],
+    "ownWriteTools": [
+      "docs",
+      "search"
+    ]
   }
 ];

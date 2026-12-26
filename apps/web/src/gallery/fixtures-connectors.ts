@@ -29,12 +29,13 @@ const service = (
   name: string,
   description: string,
   category: string,
+  mark = id,
 ): ConnectorCatalogEntry => ({
   id,
   name,
   description,
   category,
-  mark: id,
+  mark,
   serverUrl: `https://mcp.${id}.example/mcp`,
   signIn: ["oauth", "token"],
   ownWriteTools: [],
@@ -46,7 +47,14 @@ const CATALOG = [
   service("notion", "Notion", "Read and write pages and databases", "knowledge"),
   service("sentry", "Sentry", "Look into errors and settle them", "monitoring"),
   service("vercel", "Vercel", "Follow deployments and read their logs", "infrastructure"),
-  service("cloudflare", "Cloudflare", "Look after Workers, domains and storage", "infrastructure"),
+  service(
+    "cloudflare",
+    "Cloudflare",
+    "Look after Workers, domains and storage",
+    "infrastructure",
+    // Its own mark needs written permission (decision 0209).
+    "plug",
+  ),
 ] as const;
 
 function connection(
