@@ -36,7 +36,7 @@
 
 [shells]
 sigo-daemon = { lines = 16121, ticket = "SIGO-1253" }
-sigo-native = { lines = 41254, ticket = "SIGO-1257" }
+sigo-native = { lines = 41268, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
