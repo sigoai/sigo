@@ -167,6 +167,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         &runtime,
         power_events.subscribe(),
         desktop_attendance(&workbench, &shortcuts, &live_previews),
+        workbench.subscribe_environment(),
     );
     let handoff = HandoffController::start(
         &runtime,
@@ -214,7 +215,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         }));
     }
 
-    let root = CompositionRoot {
+    let root = Arc::new(CompositionRoot {
         add_phone: add_phone::start(account.clone(), workbench.clone(), &runtime.spawner()),
         runtime,
         store,
@@ -236,8 +237,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         projection,
         files,
         snapshots,
-    };
-    let root = Arc::new(root);
+    });
     #[cfg(target_os = "macos")]
     platform::install(&root);
     #[cfg(feature = "automation")]

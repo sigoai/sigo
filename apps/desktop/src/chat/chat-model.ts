@@ -68,9 +68,6 @@ export function createChatModel(options: ChatModelOptions): ChatModel {
   const unavailable = phaseOf(status, "unavailable");
   const panel = computed(() => onCard() ?? unavailable()?.panel ?? null);
   const sentence = computed(() => {
-    if (connection() === "unsupported") {
-      return `Update Sigo on ${options.computer()} to read this conversation.`;
-    }
     if (connection() === "ended") return `This device can no longer open ${options.computer()}.`;
     return unavailable()?.text ?? "";
   });
@@ -128,7 +125,7 @@ export function createChatModel(options: ChatModelOptions): ChatModel {
 
   const place = computed<ChatPlace>(() => {
     const { state, sent } = session.view();
-    if (connection() === "unsupported" || connection() === "ended") return "sentence";
+    if (connection() === "ended") return "sentence";
     if (unavailable()?.panel) return "screen";
     if (sent.length > 0 || session.rows().length > 0) return "rows";
     if (!state) return connection() === "failed" ? "nothing" : "loading";
@@ -147,7 +144,7 @@ export function createChatModel(options: ChatModelOptions): ChatModel {
   });
 
   const hasField = computed(() => {
-    if (connection() === "unsupported" || connection() === "ended") return false;
+    if (connection() === "ended") return false;
     if (!session.view().state) return true;
     return mayType() && (unavailable() === null || panel() !== null);
   });

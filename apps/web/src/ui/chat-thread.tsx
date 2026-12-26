@@ -87,8 +87,6 @@ export function ChatThread({
 
   if (connection === "ended")
     return <ChatSentence>This computer no longer trusts this browser.</ChatSentence>;
-  if (connection === "unsupported")
-    return <ChatSentence>{`Update Sigo on ${computer} to use Chat.`}</ChatSentence>;
   const unavailable = phase?.case === "unavailable" ? phase.value : undefined;
   if (unavailable && !unavailable.panel) return <ChatSentence>{unavailable.text}</ChatSentence>;
 

@@ -7,7 +7,9 @@ mod tests;
 use std::time::Duration;
 
 use self::streams::InboxStream;
-pub use self::streams::{ActivityStream, EnvironmentStream, InboxDisplayStream};
+pub use self::streams::{
+    ActivityStream, EnvironmentStream, InboxDisplayStream, UpdateRequestStream,
+};
 use super::{EnvironmentConnectionPort, RpcResponseStreamPort};
 use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
@@ -35,7 +37,7 @@ use crate::proto_edge::{
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult,
+    LinkAccountResult, UpdateStage,
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
@@ -47,6 +49,7 @@ use crate::worktree::{
     map_remove_worktree_response, map_summon_scratch_response,
 };
 use prost::Message;
+use sigo_protocol::environment::v1 as wire;
 use sigo_protocol::{
     access::v1::{
         ApproveDeviceRequest, ApproveDeviceResponse, ApproveOwnerDeviceRequest,
@@ -63,8 +66,9 @@ use sigo_protocol::{
         GetHostDaemonStatusRequest, GetHostDaemonStatusResponse, GetLocalEnvironmentRequest,
         GetLocalEnvironmentResponse, HelloRequest, LinkAccountRequest, LinkAccountResponse,
         PingRequest, PingResponse, PrepareRestartRequest, PrepareRestartResponse,
-        ReportCorePowerRequest, ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
-        StatusRequest, StreamEnvironmentRequest, WatchActivityRequest, core_management_service,
+        ReportCorePowerRequest, ReportCorePowerResponse, ReportUpdateRequest, ReportUpdateResponse,
+        SelectCoreRequest, SelectCoreResponse, StatusRequest, StreamEnvironmentRequest,
+        WatchActivityRequest, WatchUpdateRequestsRequest, core_management_service,
         environment_service, environment_stream_service,
     },
     layout::v1::{EditLayoutResponse, ReadLayoutRequest, ReadLayoutResponse, layout_service},
@@ -127,6 +131,15 @@ impl EnvironmentConnection {
 
 fn decode<T: Message + Default>(bytes: &[u8]) -> Result<T, EnvironmentClientError> {
     T::decode(bytes).map_err(|error| map_rpc_error(sigo_rpc::RpcError::Decode(error)))
+}
+
+const fn wire_update_stage(stage: UpdateStage) -> wire::UpdateStage {
+    match stage {
+        UpdateStage::Downloading => wire::UpdateStage::Downloading,
+        UpdateStage::Installing => wire::UpdateStage::Installing,
+        UpdateStage::UpToDate => wire::UpdateStage::UpToDate,
+        UpdateStage::Failed => wire::UpdateStage::Failed,
+    }
 }
 
 fn owner_only(call: &str) -> EnvironmentClientError {
@@ -646,6 +659,43 @@ impl EnvironmentConnection {
             )
             .await?;
         Ok(ActivityStream(stream))
+    }
+
+    pub(crate) async fn watch_update_requests(
+        &self,
+    ) -> Result<UpdateRequestStream, EnvironmentClientError> {
+        if !self.local {
+            return Err(CallError::unsupported("watch_update_requests").into());
+        }
+        let stream = self
+            .stream(
+                environment_service::methods::WATCH_UPDATE_REQUESTS,
+                &WatchUpdateRequestsRequest {},
+                None,
+            )
+            .await?;
+        Ok(UpdateRequestStream(stream))
+    }
+
+    pub(crate) async fn report_update(
+        &self,
+        stage: UpdateStage,
+        timeout: Duration,
+    ) -> Result<(), EnvironmentClientError> {
+        if !self.local {
+            return Err(CallError::unsupported("report_update").into());
+        }
+        let request = ReportUpdateRequest {
+            stage: wire_update_stage(stage) as i32,
+        };
+        let _: ReportUpdateResponse = self
+            .unary(
+                environment_service::methods::REPORT_UPDATE,
+                &request,
+                timeout,
+            )
+            .await?;
+        Ok(())
     }
 
     pub(crate) async fn stream_environment(

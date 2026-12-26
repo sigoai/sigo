@@ -7,7 +7,7 @@ use std::sync::Arc;
 use sigo_host_state::HostActivity;
 use tokio::sync::watch;
 
-use crate::RestartRequest;
+use crate::{ComputerUpdates, RestartRequest};
 use sigo_environment_store::LinkEnd;
 use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{AgentProjectionManager, OperationApprovals};
@@ -38,6 +38,7 @@ pub struct EnvironmentDeps {
     pub allow_remote_writes: bool,
     pub agents: AgentProjectionManager,
     pub activity: watch::Receiver<HostActivity>,
+    pub updates: ComputerUpdates,
 }
 
 impl EnvironmentDeps {

@@ -24,7 +24,7 @@ const RUN_UNIT_TESTS = fileURLToPath(new URL("run-unit-tests.mjs", import.meta.u
 export const RUST_CHECK_NOTICES = /^(?:\[(?:WARNING|SKIP)\]| {2}Install:) /;
 
 const PROTO_INPUT =
-  /^(?:proto\/|buf(?:\.gen(?:\.[^/]+)?)?\.yaml$|packages\/daemon-protocol\/scripts\/)/;
+  /^(?:proto\/|buf(?:\.gen(?:\.[^/]+)?)?\.yaml$|packages\/daemon-protocol\/scripts\/|crates\/sigo-protocol\/src\/lib\.rs$|contexts\/environment\/src\/protocol\.ts$)/;
 
 /** Sources of the exported Workspace sync contract and its generated outputs. */
 const SYNC_CONTRACT_INPUT =

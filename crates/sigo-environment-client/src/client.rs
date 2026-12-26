@@ -26,7 +26,7 @@ use crate::error::{ChannelError, EnvironmentClientError};
 use crate::reconnect::ReconnectTracker;
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
-use crate::transport::rpc::{ActivityStream, EnvironmentConnection};
+use crate::transport::rpc::{ActivityStream, EnvironmentConnection, UpdateRequestStream};
 use crate::transport::{
     CarrierStreamPort, EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
 };
@@ -34,7 +34,7 @@ use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo, HelloInfo,
     LayoutEditOutcome, LayoutSnapshot, LinkAccountResult, RelayAccessInfo, RelayTarget,
-    TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+    TerminalStreamPriority, TransportTarget, UpdateStage, VersionMismatchInfo,
 };
 
 /// Ending a program waits until it is gone.
@@ -366,6 +366,26 @@ impl EnvironmentClient {
             .ok_or(ChannelError::NotConnected)?;
         let opened = conn.watch_activity().await;
         self.heed_access_verdict(&conn, opened).await
+    }
+
+    /// Watches for updates that another device asks for, like [`Self::watch_activity`].
+    pub async fn watch_update_requests(
+        &self,
+    ) -> Result<UpdateRequestStream, EnvironmentClientError> {
+        let conn = self
+            .current_connection()
+            .await
+            .ok_or(ChannelError::NotConnected)?;
+        let opened = conn.watch_update_requests().await;
+        self.heed_access_verdict(&conn, opened).await
+    }
+
+    /// Executes `EnvironmentService/ReportUpdate` (repeated once if its channel closed).
+    pub async fn report_update(&self, stage: UpdateStage) -> Result<(), EnvironmentClientError> {
+        self.call_replayable(|conn, options| {
+            Box::pin(async move { conn.report_update(stage, options.rpc_timeout).await })
+        })
+        .await
     }
 
     /// Executes `EnvironmentService/Diagnostics` (retries once after silent reconnect on drop).

@@ -16,7 +16,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ComputerUpdateCallout } from "../account/computer-screen.tsx";
+import { ComputerUpdateCallout } from "../account/computer-update-callout.tsx";
+import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
 
 vi.mock("react-native", () => ({
@@ -145,7 +146,7 @@ describe("mobile Protobuf daemon protocol", () => {
       {
         domainCode: DOMAIN_CODES.UPDATE_DAEMON,
         action: "update_daemon",
-        expectedTitle: "Update this computer",
+        expectedTitle: "Update Sigo on the computer",
         expectedBody: "sigo update",
       },
     ] as const) {
@@ -176,7 +177,11 @@ describe("mobile Protobuf daemon protocol", () => {
       root = createRoot({ textComponentTypes: ["Text"] });
       act(() => {
         root?.render(
-          <ComputerUpdateCallout action={update.action} testID="computer-update-required" />,
+          <ComputerUpdateCallout
+            environment={fakeEnvironmentConnection()}
+            update={update}
+            testID="computer-update-required"
+          />,
         );
       });
       const textOf = (node: TestInstance): string =>

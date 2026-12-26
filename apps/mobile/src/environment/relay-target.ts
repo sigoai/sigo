@@ -1,6 +1,6 @@
 import { type AddDeviceCodeRedemption, type ApprovalStatus } from "@sigo/access/contract";
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { EnvironmentUpdateRequired, type ComputerUpdateProgress } from "@sigo/environment/client";
 import {
   ChannelCertificateRejected,
   RelayCloseError,
@@ -84,7 +84,12 @@ export function makeTarget(
   service: URL,
   environmentId: string,
   enrollmentOnly: boolean,
-  deps: { targets: Map<string, Target>; speculative: ReadonlySet<string>; manager: ChannelManager },
+  deps: {
+    targets: Map<string, Target>;
+    speculative: ReadonlySet<string>;
+    manager: ChannelManager;
+    requestUpdate(target: Target, signal: AbortSignal): AsyncIterable<ComputerUpdateProgress>;
+  },
 ): Target {
   const { targets, speculative, manager } = deps;
   const id = channelKey(service, environmentId);
@@ -131,9 +136,10 @@ export function makeTarget(
     if (failure === "certificate") return new ChannelCertificateRejected();
   }
 
-  /** An outdated side also stops a subscription, though a new call retries the handshake. */
+  /** An outdated side also stops a subscription, though a new one retries the handshake. */
   function topicRefusal(state: ChannelState): Error | undefined {
-    if (target.updateRequired) return target.updateRequired;
+    // While it connects, only the attempt before this one is known to have failed.
+    if (target.updateRequired && state.status !== "connecting") return target.updateRequired;
     const blocked = blockedBy(state);
     if (blocked) return blocked;
     if (state.status === "update-required") return new EnvironmentUpdateRequired("update_daemon");
@@ -194,6 +200,7 @@ export function makeTarget(
         if (status === "live") listener();
       });
     },
+    requestUpdate: (signal) => deps.requestUpdate(target, AbortSignal.any([signal, access.signal])),
     enableEnrollment() {
       if (!target.trusted && !speculative.has(id)) target.enroll = true;
     },

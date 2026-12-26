@@ -272,7 +272,7 @@ export interface ChatSent {
 }
 
 export interface ChatView {
-  readonly connection: "idle" | "waiting" | "live" | "failed" | "ended" | "unsupported";
+  readonly connection: "idle" | "waiting" | "live" | "failed" | "ended";
   readonly state: {
     readonly agent: string;
     readonly agentName: string;
