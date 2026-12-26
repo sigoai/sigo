@@ -158,7 +158,6 @@ export function BotHomePanel({
   onWrite,
   triggersAndAutomationsSlot,
   connectorsSlot,
-  remoteMcpServersSlot,
   modelReadiness,
 }: {
   environmentId: string;
@@ -190,7 +189,6 @@ export function BotHomePanel({
   cloudUsage?: CloudUsageSummary | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectorsSlot?: ReactNode | undefined;
-  remoteMcpServersSlot?: ReactNode | undefined;
 }) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const revealConversation = use(RevealConversationContext);
@@ -324,7 +322,6 @@ export function BotHomePanel({
                 cloudUsage={cloudUsage}
                 triggersAndAutomationsSlot={triggersAndAutomationsSlot}
                 connectorsSlot={connectorsSlot}
-                remoteMcpServersSlot={remoteMcpServersSlot}
               />
             )}
           </BotHomeCardBody>

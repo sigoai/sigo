@@ -87,13 +87,13 @@ export function grantLevelsOf(kind: ConnectionKind): readonly ConnectionGrantLev
   return kind === "owner_added" ? ["off", "write"] : CONNECTION_GRANT_LEVELS;
 }
 
-/** Human-readable label for a per-Bot ConnectionGrant level (Design Decision 0137). */
+/** What a Bot may do with a connection, as the owner reads it (decision 0209). */
 export function formatGrantLevelLabel(level: ConnectionGrantLevel): string {
   switch (level) {
     case "off":
-      return "No access";
+      return "Off";
     case "read":
-      return "Read";
+      return "Read only";
     case "write":
       return "Read and write";
   }
@@ -128,4 +128,6 @@ export function connectorErrorText(error: unknown, fallback: string): string {
   return explained ? error.rpcMessage : fallback;
 }
 
+export * from "./catalog-list.ts";
+export * from "./connection-list.ts";
 export * from "./queries.ts";

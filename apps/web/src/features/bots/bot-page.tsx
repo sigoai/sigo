@@ -285,6 +285,8 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
               modelReadiness={view.modelReadiness}
               cloudUsage={cloudUsage.data}
               canReadLive={canReadLive}
+              offlineComputer={isLocalOffline ? computerName : undefined}
+              onTryAgain={retry}
               savingDocument={saveDocument.isPending}
               updatingBot={updateBot.isPending}
               updatingPolicy={updatePolicy.isPending}
