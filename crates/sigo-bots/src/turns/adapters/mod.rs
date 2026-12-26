@@ -286,7 +286,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     effort: Option<&str>,
     deadlines: CliTurnDeadlines,
     mcp_executor: Option<Arc<dyn McpToolExecutor>>,
-    event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
+    event_tx: mpsc::Sender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
     let agent_name = agent_display_name(adapter).to_owned();
@@ -470,7 +470,9 @@ pub(crate) async fn invoke_coding_plan_cli(
                 }
                 saw_first_content_event = true;
                 accumulated_text.push_str(trimmed);
-                let _ = event_tx.send(ProviderStreamEvent::TextDelta(trimmed.to_owned()));
+                let _ = event_tx
+                    .send(ProviderStreamEvent::TextDelta(trimmed.to_owned()))
+                    .await;
                 continue;
             };
 
@@ -496,10 +498,12 @@ pub(crate) async fn invoke_coding_plan_cli(
                         {
                             saw_first_content_event = true;
                             accumulated_text.push_str(delta);
-                            let _ = event_tx.send(ProviderStreamEvent::TextDelta(delta.to_owned()));
+                            let _ = event_tx
+                                .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
+                                .await;
                         } else if step_type == "thinking" {
                             saw_first_content_event = true;
-                            let _ = event_tx.send(ProviderStreamEvent::Thinking);
+                            let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
                         }
                     }
                     continue;
@@ -522,7 +526,8 @@ pub(crate) async fn invoke_coding_plan_cli(
                             {
                                 accumulated_text.push_str(resp_text);
                                 let _ = event_tx
-                                    .send(ProviderStreamEvent::TextDelta(resp_text.to_owned()));
+                                    .send(ProviderStreamEvent::TextDelta(resp_text.to_owned()))
+                                    .await;
                             }
                             if let Some(usage) = parse_usage_object(res.get("usage")) {
                                 captured_usage = Some(usage);
@@ -576,14 +581,14 @@ pub(crate) async fn invoke_coding_plan_cli(
                     if let ProviderStreamEvent::TextDelta(ref d) = ev {
                         accumulated_text.push_str(d);
                     }
-                    let _ = event_tx.send(ev);
+                    let _ = event_tx.send(ev).await;
                 }
                 continue;
             }
             if is_claude && ev_type == "user" {
                 for ev in claude.take_user(&obj) {
                     saw_first_content_event = true;
-                    let _ = event_tx.send(ev);
+                    let _ = event_tx.send(ev).await;
                 }
                 continue;
             }
@@ -595,7 +600,9 @@ pub(crate) async fn invoke_coding_plan_cli(
                     {
                         saw_first_content_event = true;
                         accumulated_text.push_str(delta);
-                        let _ = event_tx.send(ProviderStreamEvent::TextDelta(delta.to_owned()));
+                        let _ = event_tx
+                            .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
+                            .await;
                     }
                 }
                 "assistant" => {
@@ -619,14 +626,14 @@ pub(crate) async fn invoke_coding_plan_cli(
                             if let ProviderStreamEvent::TextDelta(ref d) = ev {
                                 accumulated_text.push_str(d);
                             }
-                            let _ = event_tx.send(ev);
+                            let _ = event_tx.send(ev).await;
                         }
                     } else if let Some(text) = extract_claude_assistant_text(&obj)
                         && !text.is_empty()
                     {
                         saw_first_content_event = true;
                         accumulated_text.push_str(&text);
-                        let _ = event_tx.send(ProviderStreamEvent::TextDelta(text));
+                        let _ = event_tx.send(ProviderStreamEvent::TextDelta(text)).await;
                     }
                 }
                 "item.started" => {
@@ -634,7 +641,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                         && item.get("type").and_then(Value::as_str) == Some("reasoning")
                     {
                         saw_first_content_event = true;
-                        let _ = event_tx.send(ProviderStreamEvent::Thinking);
+                        let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
                     }
                 }
                 "item.completed" => {
@@ -645,10 +652,12 @@ pub(crate) async fn invoke_coding_plan_cli(
                         {
                             saw_first_content_event = true;
                             accumulated_text.push_str(text);
-                            let _ = event_tx.send(ProviderStreamEvent::TextDelta(text.to_owned()));
+                            let _ = event_tx
+                                .send(ProviderStreamEvent::TextDelta(text.to_owned()))
+                                .await;
                         } else if item_type == "reasoning" {
                             saw_first_content_event = true;
-                            let _ = event_tx.send(ProviderStreamEvent::Thinking);
+                            let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
                         }
                     }
                 }
@@ -724,8 +733,9 @@ pub(crate) async fn invoke_coding_plan_cli(
                             && !res_text.is_empty()
                         {
                             accumulated_text.push_str(res_text);
-                            let _ =
-                                event_tx.send(ProviderStreamEvent::TextDelta(res_text.to_owned()));
+                            let _ = event_tx
+                                .send(ProviderStreamEvent::TextDelta(res_text.to_owned()))
+                                .await;
                         }
                         if let Some(usage) = parse_usage_object(obj.get("usage")) {
                             captured_usage = Some(usage);
@@ -751,7 +761,7 @@ pub(crate) async fn invoke_coding_plan_cli(
 
     if is_claude {
         for ev in claude.finish_tools() {
-            let _ = event_tx.send(ev);
+            let _ = event_tx.send(ev).await;
         }
     }
 

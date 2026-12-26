@@ -205,7 +205,7 @@ impl TurnEngine {
     }
 
     pub async fn emit_bot_deleted(&self, bot_id: &BotId) {
-        self.supervisor.cancel_bot(bot_id);
+        self.supervisor.cancel_bot(bot_id).await;
         self.core.emit_bot_deleted(bot_id).await;
     }
 
@@ -435,18 +435,19 @@ impl TurnEngine {
         })
     }
 
-    pub(super) fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
-        self.supervisor.push_live_activity(bot_id, entry);
+    pub(super) async fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
+        self.supervisor.push_live_activity(bot_id, entry).await;
     }
 
-    pub(super) fn apply_provider_stream_event(
+    pub(super) async fn apply_provider_stream_event(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         evt: ProviderStreamEvent,
     ) {
         self.supervisor
-            .apply_provider_stream_event(bot_id, turn_id, evt);
+            .apply_provider_stream_event(bot_id, turn_id, evt)
+            .await;
     }
 
     pub(super) async fn release_active_turn_for_park(&self, bot_id: &BotId, turn_id: &TurnId) {

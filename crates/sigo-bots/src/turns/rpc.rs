@@ -160,7 +160,7 @@ impl TurnEngine {
                 "summary": format!("Steered active turn with: {}", truncate_preview(text, 80)),
                 "createdAt": now_ms,
             });
-            self.push_live_activity(&bot_id, steer_entry);
+            self.push_live_activity(&bot_id, steer_entry).await;
         }
 
         // Spawn the durable turn execution loop (holding an active lease until completion or park).

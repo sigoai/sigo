@@ -103,7 +103,6 @@ enum SupervisorCommand {
         core_id: CoreId,
         reply: oneshot::Sender<Option<CoreSession>>,
     },
-    Shutdown,
 }
 
 /// Long-lived single-owner `herdr-core` Run supervisor shared by `TaskCoordinator`.
@@ -111,8 +110,8 @@ pub(crate) struct RunSupervisor {
     state_dir: PathBuf,
     worktrees: Arc<BotWorktreeRegistry>,
     shutdown_token: CancellationToken,
-    commands: mpsc::UnboundedSender<SupervisorCommand>,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
+    commands: mpsc::Sender<SupervisorCommand>,
+    events: mpsc::Sender<RunSupervisorEvent>,
 }
 
 impl RunSupervisor {
@@ -120,11 +119,12 @@ impl RunSupervisor {
         state_dir: PathBuf,
         shutdown_token: CancellationToken,
         tracker: &TaskTracker,
-        events: mpsc::UnboundedSender<RunSupervisorEvent>,
+        events: mpsc::Sender<RunSupervisorEvent>,
         saved_core: Arc<dyn SavedCoreSelectionPort>,
     ) -> Arc<Self> {
         let worktrees = Arc::new(BotWorktreeRegistry::new(state_dir.clone()));
-        let (commands, command_rx) = mpsc::unbounded_channel();
+        // Backpressure callers during slow core discovery. Shutdown bypasses the queue.
+        let (commands, command_rx) = mpsc::channel(64);
         let actor = RunSupervisorActor {
             saved_core,
             sessions: HashMap::new(),
@@ -160,7 +160,6 @@ impl RunSupervisor {
     /// Shuts down all background core event monitors and closes cached `CoreSession`s.
     pub(crate) fn shutdown(&self) {
         self.shutdown_token.cancel();
-        let _ = self.commands.send(SupervisorCommand::Shutdown);
     }
 
     /// Connects to a reachable local `herdr-core` and ensures its event monitor is active.
@@ -170,7 +169,8 @@ impl RunSupervisor {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self
             .commands
-            .send(SupervisorCommand::EnsureConnectedLocalCore { reply: reply_tx });
+            .send(SupervisorCommand::EnsureConnectedLocalCore { reply: reply_tx })
+            .await;
         match reply_rx.await {
             Ok(result) => result,
             Err(_) => Err(SpawnRunError::NoCore),
@@ -183,10 +183,13 @@ impl RunSupervisor {
         core_id: &CoreId,
     ) -> Option<CoreSession> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.commands.send(SupervisorCommand::FindCoreSession {
-            core_id: core_id.to_owned(),
-            reply: reply_tx,
-        });
+        let _ = self
+            .commands
+            .send(SupervisorCommand::FindCoreSession {
+                core_id: core_id.to_owned(),
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok().flatten()
     }
 
@@ -430,18 +433,24 @@ impl RunSupervisor {
             if let Some(session) = self.find_core_session(core_id).await {
                 match tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_get(address)).await {
                     Ok(Ok(terminal)) => {
-                        let _ = self.events.send(RunSupervisorEvent::Fact {
-                            core_id: core_id.clone(),
-                            terminal: Box::new(terminal),
-                        });
+                        let _ = self
+                            .events
+                            .send(RunSupervisorEvent::Fact {
+                                core_id: core_id.clone(),
+                                terminal: Box::new(terminal),
+                            })
+                            .await;
                     }
                     Ok(Err(CoreError::Rpc(rpc)))
                         if rpc.kind == herdr_client::types::CoreErrorKind::NotFound =>
                     {
-                        let _ = self.events.send(RunSupervisorEvent::Lost {
-                            core_id: core_id.clone(),
-                            address: address.clone(),
-                        });
+                        let _ = self
+                            .events
+                            .send(RunSupervisorEvent::Lost {
+                                core_id: core_id.clone(),
+                                address: address.clone(),
+                            })
+                            .await;
                     }
                     _ => {}
                 }
@@ -458,17 +467,19 @@ async fn fetch_and_emit(
     core_id: CoreId,
     address: String,
     session: CoreSession,
-    events: &mpsc::UnboundedSender<RunSupervisorEvent>,
+    events: &mpsc::Sender<RunSupervisorEvent>,
 ) {
     let Ok(Ok(terminal)) =
         tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_get(&address)).await
     else {
         return;
     };
-    let _ = events.send(RunSupervisorEvent::Fact {
-        core_id,
-        terminal: Box::new(terminal),
-    });
+    let _ = events
+        .send(RunSupervisorEvent::Fact {
+            core_id,
+            terminal: Box::new(terminal),
+        })
+        .await;
 }
 
 fn spawn_fact_fetch(
@@ -476,7 +487,7 @@ fn spawn_fact_fetch(
     core_id: CoreId,
     address: String,
     session: CoreSession,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
+    events: mpsc::Sender<RunSupervisorEvent>,
 ) {
     tracker.spawn(async move {
         fetch_and_emit(core_id, address, session, &events).await;
@@ -490,8 +501,8 @@ struct RunSupervisorActor {
     monitors: JoinSet<CoreId>,
     shutdown_token: CancellationToken,
     tracker: TaskTracker,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
-    commands: mpsc::UnboundedReceiver<SupervisorCommand>,
+    events: mpsc::Sender<RunSupervisorEvent>,
+    commands: mpsc::Receiver<SupervisorCommand>,
 }
 
 impl RunSupervisorActor {
@@ -521,10 +532,6 @@ impl RunSupervisorActor {
                         SupervisorCommand::FindCoreSession { core_id, reply } => {
                             let session = self.find_core_session(&core_id).await;
                             let _ = reply.send(session);
-                        }
-                        SupervisorCommand::Shutdown => {
-                            self.close_all();
-                            return Ok(());
                         }
                     }
                 }
@@ -619,7 +626,7 @@ async fn run_core_event_loop(
     core_id: CoreId,
     session: CoreSession,
     shutdown_token: CancellationToken,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
+    events: mpsc::Sender<RunSupervisorEvent>,
     tracker: TaskTracker,
 ) {
     let sub_res = tokio::select! {
@@ -669,7 +676,7 @@ async fn run_core_event_loop(
                             let _ = events.send(RunSupervisorEvent::Lost {
                                 core_id: core_id.clone(),
                                 address: terminal,
-                            });
+                            }).await;
                             continue;
                         }
                         spawn_fact_fetch(
@@ -944,7 +951,7 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_reaches_a_monitor_that_starts_afterwards() {
-        let (events, _rx) = mpsc::unbounded_channel();
+        let (events, _rx) = mpsc::channel(1);
         let supervisor = RunSupervisor::new_with_lifecycle(
             PathBuf::from("unused-state-dir"),
             CancellationToken::new(),

@@ -204,7 +204,9 @@ impl TaskCoordinator {
     ) -> Arc<Self> {
         let task_store = core.task_store.clone();
         let state_dir = core.state_dir.clone();
-        let (events_tx, events_rx) = mpsc::unbounded_channel();
+        // Facts and terminal losses must reach the coordinator in order. A full queue
+        // pauses producers until the coordinator catches up or its receiver closes.
+        let (events_tx, events_rx) = mpsc::channel(128);
         let supervisor = RunSupervisor::new_with_lifecycle(
             state_dir,
             run_supervisor_token.clone(),
@@ -233,7 +235,7 @@ impl TaskCoordinator {
 
     async fn run_supervisor_events(
         self: Arc<Self>,
-        mut events_rx: mpsc::UnboundedReceiver<RunSupervisorEvent>,
+        mut events_rx: mpsc::Receiver<RunSupervisorEvent>,
         token: CancellationToken,
     ) {
         loop {
