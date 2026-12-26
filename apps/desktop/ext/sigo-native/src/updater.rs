@@ -18,6 +18,7 @@ use nsh_core::prelude::JsObject;
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use sigo_environment_client::UpdateStage;
 use sigo_release::{
     DesktopMinimumVersion, DesktopVerifyOptions, NSH_DESKTOP_APP_ID, NshManifest, SemVer,
     SignedManifestEnvelope, verify_minimum_version, verify_nsh_manifest,
@@ -1044,6 +1045,66 @@ impl UpdaterStore {
         self.install_locked(silent, relaunch, &|| true)
     }
 
+    /// Checks, downloads and installs without waiting for a moment when nobody uses Sigo, because
+    /// another device asked for it (ADR-0108). `report` gets each stage. Terminals go on in
+    /// `herdr-core` while Sigo restarts.
+    pub(crate) async fn update_for_device(
+        &self,
+        has_window: bool,
+        report: impl Fn(UpdateStage) + Send + Sync,
+    ) {
+        let operation = Arc::clone(&self.operation).lock_owned().await;
+        let checked_before = self.last_check();
+        if self.snapshot_or_fallback().kind() != UpdaterStateKind::ReadyToRestart {
+            let _ = self.begin_check(false);
+            let mut snapshots = self.subscribe_snapshots();
+            let mut check = std::pin::pin!(self.run_check_locked(false, true));
+            // Without the snapshot, which must not be held while the check goes on.
+            let downloads = async {
+                let _ = snapshots
+                    .wait_for(|now| now.kind() == UpdaterStateKind::Downloading)
+                    .await;
+            };
+            tokio::select! {
+                _ = &mut check => {}
+                () = downloads => {
+                    report(UpdateStage::Downloading);
+                    check.await;
+                }
+            }
+        }
+        match self.snapshot_or_fallback().kind() {
+            UpdaterStateKind::ReadyToRestart => {}
+            // A silent check that failed looks the same, but the feed did not answer it.
+            UpdaterStateKind::UpToDate | UpdaterStateKind::UpdateComplete
+                if self.last_check() != checked_before =>
+            {
+                return report(UpdateStage::UpToDate);
+            }
+            _ => return report(UpdateStage::Failed),
+        }
+        report(UpdateStage::Installing);
+        let relaunch = if has_window {
+            Relaunch::Behind
+        } else {
+            Relaunch::Hidden
+        };
+        let store = self.clone();
+        let installed = tokio::task::spawn_blocking(move || {
+            let _operation = operation;
+            store.install_locked(true, relaunch, &|| true)
+        })
+        .await;
+        if !matches!(installed, Ok(Ok(_))) {
+            report(UpdateStage::Failed);
+        }
+    }
+
+    /// When the update feed last answered.
+    fn last_check(&self) -> Option<SystemTime> {
+        self.inner.read().ok()?.last_check
+    }
+
     /// Applies a ready update while the user quits, without starting Sigo again. A failure only
     /// leaves the update for later: it never keeps the user from quitting.
     pub async fn apply_on_quit(&self) {
@@ -1570,7 +1631,7 @@ impl UpdateWork for BackgroundUpdates {
     }
 
     fn last_check(&self) -> Option<SystemTime> {
-        self.store.inner.read().ok()?.last_check
+        self.store.last_check()
     }
 
     async fn check(&self) {
@@ -2190,11 +2251,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn anonymous_check_downloads_verifies_archive_and_transitions_to_ready() {
-        let rt = ShellRuntime::new().unwrap();
-        let dir = temp_data_dir("auto-download");
-        let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+    /// A feed that offers 0.2.0.
+    fn spawn_release_server(keypair: &ReleaseKeyPair) -> TestFeedServer {
         let archive_bytes = b"fake-signed-complete-app-tar-gz-payload".to_vec();
         let archive_sha = sha256_hex(&archive_bytes);
 
@@ -2218,7 +2276,7 @@ mod tests {
             package: None,
         };
         let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
-        let sig = sign_nsh_manifest(&manifest_bytes, &keypair);
+        let sig = sign_nsh_manifest(&manifest_bytes, keypair);
 
         let mut routes = BTreeMap::new();
         routes.insert(
@@ -2233,7 +2291,53 @@ mod tests {
             "/releases/v0.2.0/Sigo-0.2.0-macos-aarch64.tar.gz".to_owned(),
             (200, "application/gzip".to_owned(), archive_bytes),
         );
-        let server = spawn_test_server(routes);
+        spawn_test_server(routes)
+    }
+
+    #[test]
+    fn a_device_gets_every_stage_of_the_update_it_asked_for() {
+        let rt = ShellRuntime::new().unwrap();
+        let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+        let server = spawn_release_server(&keypair);
+        let ask = |current: &str, feed: &str| {
+            let dir = temp_data_dir("for-device");
+            let store = UpdaterStore::new(
+                UpdaterConfig {
+                    current_version: current.to_owned(),
+                    feed_url: format!("{}/{feed}", server.origin),
+                    public_key: Some(keypair.public_key_base64url()),
+                    data_dir: dir.clone(),
+                    disabled: false,
+                    allow_loopback_http: true,
+                },
+                ShellStore::new(),
+            );
+            // The person chose to be asked, and the device asks on purpose.
+            store.set_auto_check_preference(false).unwrap();
+            let stages = std::sync::Mutex::new(Vec::new());
+            rt.handle()
+                .block_on(store.update_for_device(false, |stage| {
+                    stages.lock().unwrap().push(stage);
+                }));
+            let _ = fs::remove_dir_all(&dir);
+            stages.into_inner().unwrap()
+        };
+        assert_eq!(ask("0.2.0", "latest.json"), [UpdateStage::UpToDate]);
+        assert_eq!(ask("0.1.0", "missing.json"), [UpdateStage::Failed]);
+        let mut updated = vec![UpdateStage::Downloading, UpdateStage::Installing];
+        // The test program is not an app bundle, so only the scripted install succeeds.
+        if cfg!(not(feature = "automation")) {
+            updated.push(UpdateStage::Failed);
+        }
+        assert_eq!(ask("0.1.0", "latest.json"), updated);
+    }
+
+    #[test]
+    fn anonymous_check_downloads_verifies_archive_and_transitions_to_ready() {
+        let rt = ShellRuntime::new().unwrap();
+        let dir = temp_data_dir("auto-download");
+        let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+        let server = spawn_release_server(&keypair);
 
         let shell = ShellStore::new();
         let store = UpdaterStore::new(

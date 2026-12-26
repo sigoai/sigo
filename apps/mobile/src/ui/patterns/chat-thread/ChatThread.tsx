@@ -160,10 +160,6 @@ export function ChatThread({
           onIdea={state.mayType && draft === "" ? onDraftChange : undefined}
         />
       );
-    if (connection === "unsupported")
-      return (
-        <ChatPage layout={layout} text={`Update Sigo on ${computer} to read this conversation.`} />
-      );
     if (connection === "ended")
       return <ChatPage layout={layout} text={`This device can no longer open ${computer}.`} />;
     return <ChatLoading layout={layout} />;

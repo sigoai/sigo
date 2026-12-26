@@ -527,6 +527,8 @@ async fn environment_and_workspace_replica_reject_non_owners_before_reading_requ
     let daemon = Daemon::start(true);
     let paths = [
         environment_service::methods::WATCH_ACTIVITY,
+        environment_service::methods::WATCH_UPDATE_REQUESTS,
+        environment_service::methods::REPORT_UPDATE,
         environment_service::methods::PREPARE_RESTART,
         environment_service::methods::MUTATE_ENVIRONMENT,
         environment_service::methods::REFRESH_LINK,
@@ -1598,4 +1600,81 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     client_session.close("done");
     let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_trusted_device_of_another_protocol_updates_the_computer_through_its_app() {
+    use sigo_protocol::environment::v1::{
+        EnvironmentServiceClient, HelloRequest, ReportUpdateRequest, RequestUpdateRequest,
+        UpdateStage, WatchUpdateRequestsRequest, environment_service,
+    };
+
+    let newer = HelloRequest {
+        protocol_versions: vec![u32::from(u16::MAX)],
+        ..HelloRequest::default()
+    };
+    let can_update = async |client: &RpcClient| {
+        let refused = EnvironmentServiceClient::new(client.clone())
+            .hello(&newer, RpcCallOptions::default())
+            .await;
+        match refused {
+            Err(RpcError::Status {
+                domain_code,
+                details,
+                ..
+            }) => {
+                assert_eq!(domain_code, "update_daemon");
+                details.get("can_update").map(String::as_str) == Some("true")
+            }
+            other => panic!("unexpected hello {other:?}"),
+        }
+    };
+
+    let daemon = Daemon::start(true);
+    let (phone, _phone_session) = daemon.connect(Caller::TrustedDevice).await;
+    let (stranger, _stranger_session) = daemon.connect(Caller::UntrustedDevice).await;
+    let (app, _app_session) = daemon.connect(Caller::UnixOwner).await;
+    assert!(!can_update(&phone).await, "no app is there to update");
+
+    let app = EnvironmentServiceClient::new(app);
+    let mut requests = app
+        .watch_update_requests(&WatchUpdateRequestsRequest {}, RpcCallOptions::default())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !can_update(&phone).await {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!can_update(&stranger).await);
+
+    let mut stages = EnvironmentServiceClient::new(phone)
+        .request_update(&RequestUpdateRequest {}, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert!(requests.recv().await.unwrap().is_some());
+    for stage in [
+        UpdateStage::Checking,
+        UpdateStage::Downloading,
+        UpdateStage::Failed,
+    ] {
+        if stage != UpdateStage::Checking {
+            let report = ReportUpdateRequest {
+                stage: stage as i32,
+            };
+            app.report_update(&report, RpcCallOptions::default())
+                .await
+                .unwrap();
+        }
+        assert_eq!(stages.recv().await.unwrap().unwrap().stage(), stage);
+    }
+    assert!(stages.recv().await.unwrap().is_none());
+
+    let refused = environment_service::methods::REQUEST_UPDATE;
+    assert_eq!(call(&stranger, refused).await.1, "session_required");
+    let guarded = Daemon::start(false);
+    let (phone, _session) = guarded.connect(Caller::TrustedDevice).await;
+    assert_eq!(call(&phone, refused).await.1, "remote_write_disabled");
 }

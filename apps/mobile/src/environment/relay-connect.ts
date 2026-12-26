@@ -1,7 +1,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { AccountApi } from "@sigo/accounts/client";
 import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { createDaemonRpcClient } from "@sigo/daemon-protocol";
+import {
+  EnvironmentUpdateRequired,
+  requestComputerUpdate,
+  type ComputerUpdateProgress,
+} from "@sigo/environment/client";
 import {
   ChannelCertificateRejected,
   ChannelPendingTrust,
@@ -55,6 +60,8 @@ export interface PhoneConnectionOptions {
 export type RelayTarget = Omit<Target, "connection"> & {
   connection?: Target["connection"];
   attempt?: PhoneConnectionOptions;
+  /** Opens a computer whose protocol this app does not speak. */
+  forUpdate?: true;
 };
 
 function revoked(target: RelayTarget): never {
@@ -63,6 +70,24 @@ function revoked(target: RelayTarget): never {
   if (access?.scope.environmentId)
     void clearMobileEnvironment(access, error).catch(() => undefined);
   throw error;
+}
+
+/** Asks an outdated computer to update itself, on a channel of its own that skips the refused hello. */
+export async function* requestMobileComputerUpdate(
+  target: Target,
+  signal: AbortSignal,
+): AsyncGenerator<ComputerUpdateProgress> {
+  const { id } = target.connection;
+  const once: RelayTarget = { ...target, enroll: false, forUpdate: true };
+  const connect = createMobileConnector(new Map([[id, once]]), new Set());
+  const { session } = await connect(id, undefined, signal);
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  try {
+    yield* requestComputerUpdate(rpc, signal);
+  } finally {
+    rpc.dispose();
+    session.close();
+  }
 }
 
 export function createMobileConnector(
@@ -214,6 +239,7 @@ export function createMobileConnector(
     try {
       delete target.updateRequired;
       connected = await connector(early, active);
+      if (target.forUpdate) return connected;
       if (target.attempt) {
         await connected.approval;
         if (target.attempt.cancelPendingFor) return connected;

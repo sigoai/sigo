@@ -1,6 +1,0 @@
-{
-  "adr": "0107",
-  "ticket": "SIGO-1351",
-  "reason": "sigo.connectors.v2 replaces v1, which answers that the client needs an update. A Routine condition reads a repository only: connection_id, tool_name and args_json leave ConditionSource. That source never ran, and the Host daemon refuses it from an older app.",
-  "removeIn": "the first change after it is on main"
-}

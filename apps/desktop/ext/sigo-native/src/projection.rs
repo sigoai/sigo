@@ -4,6 +4,7 @@
 //! Adapts `sigo-shell-client`'s `PartialEq` slices into `JsObject` view models published via
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -1059,8 +1060,8 @@ fn now_unix_ms() -> u64 {
 
 /// Ends the pause between two tries of one feature of this Computer.
 #[derive(Debug, Default)]
-struct FeatureRetries {
-    bots: Notify,
+pub(crate) struct FeatureRetries {
+    pub(crate) bots: Notify,
     inbox: Notify,
 }
 
@@ -1125,13 +1126,14 @@ impl ShellProjectionController {
         self.spawn_shell_and_account_watcher(runtime);
         self.spawn_computers_watcher(runtime);
         self.spawn_layout_scene_watcher(runtime);
-        self.spawn_local_streams_watcher(runtime);
+        self.spawn_local_inbox_watcher(runtime);
         ComputerWatch {
             projection: self.projection.clone(),
             workbench: self.workbench.clone(),
             layout: self.layout.clone(),
             computers: self.computers.clone(),
             explainers,
+            retries: Arc::clone(&self.retries),
         }
         .start(runtime);
         self.spawn_coalesce_ticker(runtime);
@@ -1370,6 +1372,7 @@ impl ShellProjectionController {
         let shutdown = runtime.shutdown_token();
         let mut rx = self.computers.subscribe();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.computers");
+        let mut listed = BTreeSet::new();
 
         runtime.spawn_tracked(async move {
             'outer: loop {
@@ -1378,6 +1381,15 @@ impl ShellProjectionController {
                 }
                 loop {
                     let snap = rx.borrow_and_update().clone();
+                    let now_listed: BTreeSet<String> = snap
+                        .computers
+                        .iter()
+                        .map(|computer| computer.environment_id.clone())
+                        .collect();
+                    for gone in listed.difference(&now_listed) {
+                        projection.remove_computer(gone);
+                    }
+                    listed = now_listed;
                     let mut footer_attention = false;
                     for comp in snap.computers {
                         if comp.status == "pending_approval" || comp.status == "refused" {
@@ -1461,9 +1473,9 @@ impl ShellProjectionController {
         });
     }
 
-    /// Inbox and Bots of this Computer, whichever target is in front. Each has a watcher of its
-    /// own, so one that fails does not hold up the other (ADR-0095).
-    fn spawn_local_streams_watcher(&self, runtime: &ShellRuntime) {
+    /// Inbox of this Computer, whichever target is in front. [`ComputerWatch`] follows the Bots, so
+    /// one that fails does not hold up the other (ADR-0095).
+    fn spawn_local_inbox_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
         let retries = Arc::clone(&self.retries);
         let demand = self.workbench.window_demand();
@@ -1478,23 +1490,13 @@ impl ShellProjectionController {
                     let Some(env) = local else {
                         return std::future::pending().await;
                     };
-                    // Only a connected local client knows its Environment ID, so watchers that
-                    // start again after a loss wait for it.
-                    let inbox = async {
-                        loop {
-                            let id = connected(&env).await;
-                            projection.watch_inbox(&id, &env, &retries.inbox).await;
-                            tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
-                        }
-                    };
-                    let bots = async {
-                        loop {
-                            let id = connected(&env).await;
-                            projection.watch_bots(&id, &env, &retries.bots).await;
-                            tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
-                        }
-                    };
-                    tokio::join!(inbox, bots);
+                    // Only a connected local client knows its Environment ID, so a watcher that
+                    // starts again after a loss waits for it.
+                    loop {
+                        let id = connected(&env).await;
+                        projection.watch_inbox(&id, &env, &retries.inbox).await;
+                        tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
+                    }
                 };
                 tokio::select! {
                     () = shutdown.cancelled() => break,

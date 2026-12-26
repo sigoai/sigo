@@ -28,6 +28,8 @@ Extend the existing Desktop benchmark harness and require passing evidence for t
 
 **One-time waiver for 0.1.30.** Amended 2026-12-25. The maintainer chose to publish Desktop 0.1.30 before the reference runs exist: the reference runner was offline and too noisy to measure, and the numeric limits were not signed off. Only this version skips the evidence. Its idle CPU, sleep and wake recovery, and Core and Host daemon restart recovery are unmeasured. Signing, notarization, package integrity, and update feed verification still apply. Every later version requires passing evidence and signed-off limits. Record the reference runs before the next release, then remove `release-waiver.ts` and the version conditions in `desktop-nsh-package.yml`.
 
+**Second one-time waiver, for 0.1.31.** Amended 2026-12-26. The maintainer chose to publish Desktop 0.1.31 before the reference runs exist: the reference runner is still offline and the numeric limits are still not signed off. This waiver replaces the one for 0.1.30, which is published. Only 0.1.31 skips the evidence, on the same terms, so the same behaviors ship unmeasured for a second release. The upgrade gate of [ADR-0101](./0101-one-os-managed-daemon-that-follows-desktop.md) still applies. Every later version requires passing evidence and signed-off limits.
+
 ## Delivery
 
 Land the connection lifecycle, typed tray projection, and idle gate together. Then remove window and WebKit work from terminal-only and menu-only sessions and profile any remaining daemon or core hotspots by owner. Keep one implementation for each lifecycle and projection after each cutover.

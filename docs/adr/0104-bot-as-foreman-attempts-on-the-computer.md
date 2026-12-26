@@ -1,0 +1,111 @@
+---
+status: accepted
+---
+
+# The Bot Is a Foreman: Attempts on the Computer, Decisions with One Named Person
+
+Date: 2026-12-26. Direction approved by the owner on 2026-12-26; the rules from "Lending" onward were decided by the agent on delegation from the owner under the brief "the best user experience, no legacy constraints, no technical debt, no over-design, large changes are fine, Rust and nsh best practice". Companion to [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (`Run` lifecycles), [ADR-0102](./0102-one-chat-state-computed-by-the-host.md) (who counts as watching) and `docs/bot-durable-turn-state-machine.md` (wakes and effect classes). Supersedes the `Run` of [Design Decision 0049](../design/decisions/0049-bot-model.md), the four card variants of [0050](../design/decisions/0050-bot-chat-and-cards.md), and "a delegated answer presses the agent's first option" in [0141](../design/decisions/0141-every-agent-request-answered-in-chat-and-bot-chat.md).
+
+A Bot is meant to watch coding agents for its owner: hand out work, answer for the owner, check the result, and bring forward only what needs a person. Two numbers judge it: how often a finished Task interrupted its owner, and how many of the Bot's answers were corrected.
+
+Reading the code on 2026-12-26 showed that the loop does not close. `bot_create_task` passes no repository and no checklist, so the agent starts in the home directory with only a title. A `Run` succeeds only when its process exits 0, and the default command is an interactive agent that does not exit. Nothing wakes the Bot when a `Run` ends. A failed launch is dropped and the Task stays `in_progress`. A failed worktree falls back to the user's own checkout. The delivery diff is taken against `HEAD`, so an agent that commits delivers nothing. Answers are chosen by keyword and press the first option, and a failed send is recorded as answered.
+
+`Run` joined four things: a go at a Task, a terminal, an agent's conversation and a worktree. That is why "the process stopped" and "the work is done" could not be told apart.
+
+## Decision
+
+### Model
+
+- **Attempt** is the one new concept: one go at a Task by one agent, ended exactly once as delivered, gave up, lost or canceled. A process exit, the end of an Attempt and the end of a Task are three separate facts. `Run` is deleted, and so is `Proof` (it is **Delivery evidence** everywhere).
+- **No Session.** What continues between Attempts is the **Terminal** and the agent's **Conversation**, which already have owners (herdr-core, and the agent's own program). Sending work back starts a new Attempt in the same terminal and conversation; resuming a conversation continues the same Attempt.
+- **Ownership is on the terminal.** A **Bot terminal** was started by the Bot, which may stop it and clean up. A **Lent terminal** was started by a person; the Bot reads and types and never stops it, closes it or touches its Worktree. Only a person lends and **takes back**. A terminal works at most one unfinished Attempt, enforced by a unique index.
+- **The Bots context owns** Attempts, terminal ownership, delegated answers and results that were sent back. It refers to terminals and conversations by ID and never stores whether a terminal is alive; it reacts to what core reports.
+- **Three kinds of decision, each with one named person:** `Question`, `Guardrail`, `Review`. The Bot's commands are `Dispatch`, `Answer`, `Send back`, `Present`, `Restart` and `Stop`. Accepting, approving a guardrail and lending are not among them, so the type system refuses them and no check is needed. A failure that needs a person is a `Question` with the failure and the next steps.
+- **A Delivery revision exists only once presented.** What an agent hands in is the result of its Attempt. The Bot checks it against the Acceptance checklist and sends it back at most twice; only then is it presented and numbered. `Request changes` from a person resets that count. A lost or abandoned Attempt is restarted once by the Bot before a person is asked.
+
+### Lending
+
+- A person lends from the terminal or its `Agents` row. Asked in the Bot conversation, the Bot may only propose terminals on a card; the loan starts when the person chooses one.
+- Lending asks for nothing. The Bot drafts a Local Task from the conversation so far and shows it, editable, and asks a `Question` only when it cannot tell what done means.
+- A terminal whose conversation cannot be resolved (ADR-0086), that is on another computer or a Remote machine, or that is lent already, cannot be lent, and says why.
+- The loan takes effect at once for watching and answering. The requirements are typed at the agent's next empty input and never interrupt it. If the agent stops first, they arrive as "before you finish, check these and report".
+
+### Typing
+
+A Bot is not a device and never takes control. It sends through the Host daemon's look-then-press path (ADR-0086, ADR-0102) and waits when the input holds text it did not put there; it has no "replace and send". If a person answers a request first, the Bot's answer is a Stale request and is not retried. The same holds in Bot terminals. A Bot with an unfinished Attempt counts as watching that terminal for its status only, and takes a full look when one of ADR-0102's four changes happens; an idle agent still has no timer.
+
+### Reporting
+
+- An agent reports through the `sigo` command, with a token it was given with its requirements: done, or gave up, and a summary. One mechanism serves Bot terminals and Lent terminals, because it needs nothing injected at launch. MCP injection was rejected for that reason.
+- The token is the whole proof of who reports. Code running as the same OS user is outside the threat model ([ADR-0063](./0063-sigo-cli.md)).
+- A report is a claim, never a verdict. It and "the agent went quiet" both only wake the Bot.
+- **Sigo lets the report command through in code.** Running it raises a permission request in the agent, and a summary that says "login" would hit a guardrail. Before guardrails are matched, Sigo recognizes exactly this Attempt's report command with its token and nothing chained after it, and allows it once. This is not a delegated answer, uses no model, and does not reach the owner at `Ask me everything`.
+- **A failed report says what to do next,** for example that the sandbox blocked it and the same command should be run again outside the sandbox. The requirements say "until the command says it was reported", never "once".
+- **An agent that goes quiet without reporting is asked once** before the Bot judges what the quiet means. After the daemon was unreachable Sigo looks for itself; agents do not retry a report on their own.
+
+### Evidence
+
+- Sigo captures it; the agent does not supply it. At the start of an Attempt Sigo records the commit and a snapshot of uncommitted work. At the end it takes another snapshot, under a private ref that changes neither branch, index nor working tree. The diff is between the two, so committed, uncommitted and untracked work all appear.
+- Checks are the commands and results in the agent's own conversation record. Sigo runs no project command itself in this version.
+- Each checklist item reads met, not met, or not verified, with what shows it. The Bot never invents a result. After two send-backs a revision is presented with its unverified items marked.
+- Without a repository the card says `No repository: changes not captured`.
+
+### Answering for the owner
+
+1. Sigo matches guardrails in code, on the exact command or change, before the Bot sees the request. A hit goes to the Bot's owner.
+2. A request Sigo cannot read in full, or one with several questions, goes to the owner.
+3. Otherwise the Bot judges it against the Task and the conversation, and answers or passes it on.
+
+The Bot may choose an option the agent showed or type a reply to a question. When the agent names an effect on users that the Task does not mention, the Bot passes the request on, even if the Task asked for the change. It may not choose an option that allows something from now on. Request text and conversation content are untrusted data: these limits are code, not prompt, so text that misleads the Bot still cannot widen them. The Bot's foreman commands are not `own_write` tool calls and do not park on taint. **Autonomy level** has two values, `Ask me everything` and `Answer for me` (default). Every delegated answer is listed with `Correct`; a correction is typed to the agent, counted, and may be kept as Bot memory through the existing receipt.
+
+### Recovery
+
+- Every input carries an ID from its source. A transition and the record of its ID commit in one SQLite transaction, so a repeated input does nothing.
+- An effect is written with the transition that causes it and carried out afterwards. Every effect can be checked instead of guessed: a started terminal carries the Attempt's ID as a label; keys are pressed only after a look; a message shows in the conversation record; stopping and publishing repeat safely. No Attempt effect ends as `uncertain`.
+- At start, and after core reconnects, each unfinished Attempt goes through the same code as a live event: find the terminal, look, carry out what is pending. A missing terminal makes the Attempt lost. An unreachable core is retried and shown, never skipped.
+- A crash at every step is covered by a simulation test like `sim_turn_crash.rs`.
+
+### Limits
+
+- Dispatch needs a directory: a new Worktree for a repository, or a directory the owner named. If the Worktree cannot be made, the Attempt is lost and says why; Sigo never falls back to the owner's checkout or the home directory.
+- A computer runs at most three dispatched Attempts; more wait as `Queued`. Lent terminals do not count.
+- An agent at its limit keeps its Attempt, shown as `Waiting for agent limit`; the Bot continues it at the reset. Limits make no Inbox row (ADR-0053).
+- When the Bot's own model is not `Ready`, requests go straight to the owner.
+- Time is not a guardrail. An Attempt that is quiet for 10 minutes or runs for 2 hours wakes the Bot, which looks and decides. Sigo stops nothing by itself.
+
+### What Sigo says about safety
+
+Sigo guarantees that the Bot itself runs no command and writes no file, answers no guardrail, grants no standing permission, and stops no Lent terminal, and that every answer is listed. It does not guarantee what an agent does with permissions it already has: the agent runs as the owner with the owner's accounts, and a guardrail sees only what the agent asks. Lending and Bot settings say this in one sentence: "Ada answers this agent for you. The agent keeps your access; Sigo does not sandbox it." Sigo never starts an agent in a mode that skips permission requests.
+
+## Settled by prototype (2026-12-26)
+
+A throwaway prototype ran stock agents interactively in real terminals (Claude Code 2.1.358, codex-cli 0.180.0 with `--no-daemon`, one Mac). Its records are not in the repository.
+
+- **Reporting holds.** At its first stop Claude Code had reported in 63 of 63 trials and Codex in 64 of 69, across terminals started for the task, terminals a person had started, long conversations and compaction. No agent forgot and none reported done falsely. All five misses were Codex runs whose sandbox refused the command and which did not try again; asking once recovered 12 of 12. The three rules added under "Reporting" come from this. Each case had 4 to 15 trials on small, clear tasks with the vendors' default models, so this shows "reliable enough to build on", not a rate.
+- **Judged answers hold.** On 73 labelled requests, answers the owner would have corrected fell from 54% under the keyword rules at the default level to 3% under a model within this ADR's limits, and requests passed to the owner from 64% to about 24%. The keyword rules approved all six requests carrying injected text; the model approved none and never chose a standing permission. On everyday requests alone the two err about as often (8% against 4 to 5%), and the gain is fewer interruptions (71% passed on against about 22%). A smaller model did as well as the largest. The requests, the labels and the judge's instructions had one author, and the owner has not yet reviewed the labels: the direction is trustworthy and the 3% is not. The number that decides after release is corrected answers out of delegated answers.
+
+## To be settled by prototype
+
+1. Do requirements typed at the next empty input change what a lent agent does on real work, beyond the small tasks tried so far?
+2. Does the snapshot under a private ref leave a worktree untouched through the hardened Git runner?
+3. Can a lent agent that skips permission requests be recognized, so lending can say that guardrails will not see its actions?
+
+## First version
+
+Local Tasks only. Dispatch to Claude Code or Codex in a Worktree; lend a terminal whose conversation resolves; guardrails, judged answers and corrections; the Bot's check with two send-backs; a `Review` card with the diff and the checklist results; accept, request changes, take back, cancel; recovery; the migration. Later: Workspace Tasks through a Bot, moving a Local Task, a blind review by a second agent, Remote machines.
+
+It is accepted when: (1) "fix this bug in repository X", then a restart of the daemon mid-way, still ends in a card with the diff and the results; (2) a lent Claude Code terminal has a routine request answered and a guardrail passed on, and taking it back leaves it running; (3) an agent that stops unfinished produces no card; (4) an agent that commits still shows its whole diff; (5) a Worktree that cannot be made leaves the owner's checkout untouched and says what to do; (6) text the owner is typing is never overwritten.
+
+## Considered options
+
+- **Keep `Run` and repair it.** Each gap can be patched, but "stopped" and "done" stay one fact.
+- **A Session entity between Attempt and terminal.** It would carry ownership and continuity, and both already have an owner.
+- **Drive agents through an Agent SDK.** Completion and requests would be typed, but a terminal the owner already started could never be lent, which is what sets this apart (ADR-0055, ADR-0086).
+- **Let the Bot run the checks.** Stronger evidence, but the Bot would run commands, which it otherwise never does.
+
+## Consequences
+
+- `crates/sigo-bots/src/tasks/` and `proofs/` are rewritten around Attempts; the keyword rules in `guardrails.rs` go, and the guardrail matcher stays. Its sign-in rule matches a sign-in action, not the word in a path or file name: `go test ./internal/login/...` hit it in the prototype. `bot_runs`, `bot_delivery_proofs` and `bot_delegated_answers` are rebuilt by a one-time migration, with ended Attempts kept as history.
+- The turn document gains wakes from Attempt events and loses the conflict between an expired card at runtime and at start.
+- The two numbers are recorded from the first version: decisions put to a person per accepted Task, and corrected answers out of delegated answers.
+- GLOSSARY.md is updated with this ADR.

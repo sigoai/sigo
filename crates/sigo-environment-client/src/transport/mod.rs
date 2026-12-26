@@ -24,7 +24,7 @@ use crate::inbox_handoff::{
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult, TerminalStreamPriority, TransportTarget,
+    LinkAccountResult, TerminalStreamPriority, TransportTarget, UpdateStage,
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
@@ -61,6 +61,13 @@ pub trait RpcResponseStreamPort: Send {
 pub trait ActivityStreamPort: Send {
     /// Receives the current activity first, then each change; `None` when the daemon ends it.
     fn next(&mut self) -> BoxFuture<'_, Result<Option<HostActivity>, EnvironmentClientError>>;
+}
+
+/// Updates of this computer that another device asks for (`EnvironmentService/WatchUpdateRequests`).
+/// Dropping it cancels.
+pub trait UpdateRequestStreamPort: Send {
+    /// Returns `true` for one update to run, and `false` when the daemon ends the stream.
+    fn next(&mut self) -> BoxFuture<'_, Result<bool, EnvironmentClientError>>;
 }
 
 /// Bidirectional raw mux stream port used by the Web surface Environment carrier (`ADR-0087 §5`).
@@ -339,6 +346,22 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
     ) -> BoxFuture<'_, Result<Box<dyn ActivityStreamPort>, EnvironmentClientError>> {
         Box::pin(async { Err(CallError::unsupported("watch_activity").into()) })
+    }
+
+    /// Opens an `EnvironmentService/WatchUpdateRequests` stream, which only the owner may use.
+    fn watch_update_requests(
+        &self,
+    ) -> BoxFuture<'_, Result<Box<dyn UpdateRequestStreamPort>, EnvironmentClientError>> {
+        Box::pin(async { Err(CallError::unsupported("watch_update_requests").into()) })
+    }
+
+    /// Executes `EnvironmentService/ReportUpdate`.
+    fn report_update(
+        &self,
+        _stage: UpdateStage,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+        Box::pin(async { Err(CallError::unsupported("report_update").into()) })
     }
 
     /// Opens an `EnvironmentStreamService/StreamEnvironment` server stream.

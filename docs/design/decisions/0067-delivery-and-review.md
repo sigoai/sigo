@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0067 Delivery and review: accept a revision, merge stays on GitHub, one Inbox
 
+> **Amended 2026-12-26 by [ADR-0103](../../adr/0103-one-task-kept-on-a-computer-or-a-workspace.md).** A revision exists only once it is presented for review. A Bot names the delegator, or else the Task owner. An accepted Task takes no further revisions.
+
 > **Amended 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** `Reviews` is a personal page across all Workspaces with a Workspace filter. PR state and checks come from published evidence captured through the bot owner's connection.
 
 > **Revised 2026-12-06 by [0069](./0069-workspaces-entry-in-sidebar-footer.md).** The `Reviews` page and sidebar row are removed. Review requests live only in `Inbox` under `Needs you` and in the Task timeline.

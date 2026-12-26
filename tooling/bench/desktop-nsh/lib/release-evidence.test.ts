@@ -651,8 +651,8 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
     }
   });
 
-  it("waives missing evidence for 0.1.30 and no other version", () => {
-    for (const version of ["0.1.29", "0.1.31", "0.1.300", "0.2.0", ""]) {
+  it("waives missing evidence for 0.1.31 and no other version", () => {
+    for (const version of ["0.1.30", "0.1.32", "0.1.310", "0.2.0", ""]) {
       expect(isDesktopIdleReleaseWaived(version)).toBe(false);
     }
     const verifyMissing = (version: string) =>
@@ -672,10 +672,10 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
         ],
         { encoding: "utf8" },
       );
-    const waived = verifyMissing("0.1.30");
+    const waived = verifyMissing("0.1.31");
     expect(waived.status).toBe(0);
     expect(JSON.parse(waived.stdout).state).toBe("waived");
-    const next = verifyMissing("0.1.31");
+    const next = verifyMissing("0.1.32");
     expect(next.status).toBe(1);
     expect(JSON.parse(next.stdout).state).toBe("missing-evidence");
   });
