@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::{Value, json};
-use sigo_bots::{AttemptId, AttemptInput, BotsServiceState, EventId, SystemEvent};
+use sigo_bots::BotsServiceState;
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerDecisionCardRequest, AnswerTaskFailureRequest,
     AttemptReportOutcome, BotAvatar, BotsServiceClient, ChangedFileKind, CreateBotRequest,
@@ -549,6 +549,16 @@ fn a_bot_restarts_failed_work_once_and_then_the_owner_is_asked() {
 }
 
 /// SIGO-1329 notices that a terminal is gone. Here the event says so.
+/// Ends the agent of `attempt` as a person can, without a word to Sigo.
+fn end_terminal(bench: &TestBench, attempt: &str) {
+    let terminals = bench.terminals();
+    let terminal = terminals
+        .iter()
+        .find(|it| it["labels"]["sigo.bot_attempt"] == attempt)
+        .unwrap();
+    bench.hc(&["kill", terminal["address"].as_str().unwrap()]);
+}
+
 #[test]
 fn a_lost_terminal_is_restarted_once_and_then_the_owner_is_asked() {
     isolated(
@@ -573,14 +583,7 @@ fn a_lost_terminal_is_restarted_once_and_then_the_owner_is_asked() {
                             && task.attempts[count - 1].state() == TaskAttemptState::Running
                     })
                     .await;
-                let gone = AttemptInput::System(SystemEvent::TerminalLost {
-                    attempt: AttemptId::new(task.attempts[count - 1].id.clone()),
-                });
-                let work = office.state.local_tasks().unwrap();
-                let event = EventId::new(format!("lost:{count}"));
-                work.attempts
-                    .apply(&task.id.parse().unwrap(), event, gone)
-                    .unwrap();
+                end_terminal(&bench, &task.attempts[count - 1].id);
             };
             lose(&first, 1).await;
             lose(&second, 2).await;
@@ -877,14 +880,14 @@ fn a_directory_the_owner_named_is_never_deleted() {
 }
 
 #[test]
-fn a_fourth_agent_starts_by_itself_when_another_one_ends() {
+fn a_queued_agent_starts_by_itself_when_another_one_ends() {
     isolated(
-        a_fourth_agent_starts_by_itself_when_another_one_ends,
+        a_queued_agent_starts_by_itself_when_another_one_ends,
         async |bench| {
             let office = Office::new(&bench).await;
-            let agents: Vec<_> = (0..4).map(|_| bench.next_agent([Step::Stop])).collect();
-            let mut creates = Reply::when("all four pages");
-            for page in ["one", "two", "three", "four"] {
+            let agents: Vec<_> = (0..5).map(|_| bench.next_agent([Step::Stop])).collect();
+            let mut creates = Reply::when("all five pages");
+            for page in ["one", "two", "three", "four", "five"] {
                 creates = creates.call(
                     "bot_create_task",
                     json!({ "title": page, "description": "", "repository": bench.repo(page) }),
@@ -892,7 +895,7 @@ fn a_fourth_agent_starts_by_itself_when_another_one_ends() {
             }
             bench.brain_replies(&creates.say("On it."));
             bench.brain_replies(&Reply::when("its agent gave up").say("One stopped."));
-            office.says("Fix all four pages").await;
+            office.says("Fix all five pages").await;
             for agent in &agents[..3] {
                 agent.event("started").await;
             }
@@ -906,12 +909,24 @@ fn a_fourth_agent_starts_by_itself_when_another_one_ends() {
             })
             .await;
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            assert_eq!(count(TaskAttemptState::Queued).await, 1);
+            assert_eq!(count(TaskAttemptState::Queued).await, 2);
             assert_eq!(bench.terminals().len(), 3);
 
             office.report(&agents[0], GAVE_UP, "No access.").await;
             agents[3].event("started").await;
             eventually("the fourth at work", async || {
+                (count(TaskAttemptState::Queued).await == 1).then_some(())
+            })
+            .await;
+
+            // Nobody reports the end of the next one.
+            bench.brain_replies(&Reply::when("it was lost").say("One is gone."));
+            let tasks = office.tasks().await;
+            let mut attempts = tasks.iter().flat_map(|task| &task.attempts);
+            let running = attempts.find(|it| it.state() == TaskAttemptState::Running);
+            end_terminal(&bench, &running.unwrap().id);
+            agents[4].event("started").await;
+            eventually("the fifth at work", async || {
                 (count(TaskAttemptState::Queued).await == 0).then_some(())
             })
             .await;
