@@ -72,11 +72,8 @@ pub fn scratch_pane_id_for_root(
     hasher.update([0]);
     hasher.update(root.as_bytes());
     let digest = hasher.finalize();
-    let mut hex = String::with_capacity(16);
-    for byte in digest.iter().take(8) {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
+    let (prefix, _) = digest.split_at(8);
+    let hex = sigo_types::hex_lower(prefix);
     format!("{SCRATCH_PANE_ID}:{hex}")
         .parse()
         .expect("valid Scratch pane prefix and digest")
@@ -486,24 +483,8 @@ fn save_sheet_height(path: &Path, height_px: f32) {
     if std::fs::create_dir_all(parent).is_err() {
         return;
     }
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, format!("{content}\n")).is_err() {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    if std::fs::rename(&tmp, path).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
+    let _ =
+        sigo_platform::private_file::write_private_file(path, format!("{content}\n").as_bytes());
 }
 
 #[expect(

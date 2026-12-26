@@ -29,7 +29,7 @@ use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::RelayState;
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
-use sigo_host_core::{
+use sigo_host_state::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
 use sigo_inbox::InboxService;

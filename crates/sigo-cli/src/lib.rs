@@ -1,6 +1,6 @@
 //! Pure Sigo CLI subcommand library (ADR-0082).
 //!
-//! Communicates through [`sigo_host_core::LocalDaemonClient`], [`sigo_service_client`], and the
+//! Communicates through [`sigo_daemon_client::LocalDaemonClient`], [`sigo_service_client`], and the
 //! public facades of the Layer 2/3 crates. Process personalities that need the Host daemon or
 //! Runtime crates live in the multi-personality `sigo` binary (ADR-0082).
 
@@ -16,6 +16,7 @@ pub mod completion_scripts;
 pub mod computer;
 pub mod credential_store;
 pub mod daemon;
+pub mod daemon_rpc;
 pub mod device;
 pub mod doctor;
 pub mod document;

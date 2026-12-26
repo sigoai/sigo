@@ -8,9 +8,7 @@ use std::sync::{Arc, OnceLock};
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
 use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
-use sigo_protocol::environment::v1::{
-    CoreDiagnostics, DegradedCapabilityCode, PrepareRestartResponse,
-};
+use sigo_protocol::environment::v1::{CoreDiagnostics, PrepareRestartResponse};
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, SchemaPlan};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::{Clock, SystemClock};
@@ -46,7 +44,7 @@ pub type ReplicaCredentialReader = Arc<
     dyn Fn(&str) -> sigo_types::BoxFuture<'static, Option<StoredReplicaCredential>> + Send + Sync,
 >;
 use sigo_conversations::resolve_claude_home;
-use sigo_host_core::{DaemonExitClass, SupervisionRegistry, record_startup_serving};
+use sigo_host_state::{DaemonExitClass, DegradedCode, SupervisionRegistry, record_startup_serving};
 use sigo_inbox::{AgentProjectionManager, InboxService};
 
 /// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
@@ -70,7 +68,7 @@ impl ReplicaCredentialPort for ReplicaCredentialProvider {
 
 /// Non-core SQLite stores checked under per-module supervision at daemon startup.
 ///
-/// A corrupt non-core store degrades ONLY its module (`DegradedCapabilityCode::StoreDegraded`)
+/// A corrupt non-core store degrades ONLY its module (`DegradedCode::StoreDegraded`)
 /// and never terminates the Host daemon (ADR-0068, ADR-0072).
 pub(crate) const SUPERVISED_NON_CORE_STORES: &[(&str, &str)] = &[
     ("bots_store", "bots.sqlite"),
@@ -92,8 +90,8 @@ pub(crate) fn owned_stores() -> [OwnedStore; 6] {
         store("access_store", "access.sqlite", *sigo_access::schema_plan()),
         store(
             "environment_store",
-            sigo_host_core::ENVIRONMENT_DB_FILE,
-            sigo_host_core::ENVIRONMENT_SCHEMA_PLAN,
+            sigo_environment_store::ENVIRONMENT_DB_FILE,
+            sigo_environment_store::ENVIRONMENT_SCHEMA_PLAN,
         ),
         store(
             "explainer_outbox",
@@ -132,6 +130,7 @@ pub struct DaemonOptions {
     pub inbox_snooze_ms: u64,
     /// Optional callback reading stored account credentials for Workspace replica requests.
     pub replica_credential_reader: Option<ReplicaCredentialProvider>,
+    pub remote_updater: Option<sigo_peer_environment::RemoteUpdater>,
 }
 
 /// Live handle to a started in-process or foreground Host daemon.
@@ -669,7 +668,6 @@ pub async fn start_daemon_speaking(
     let listener_mode = ListenerStartMode::Fresh;
 
     // 3. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
-    let features = daemon_features(&options.state_dir);
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, environment_id, tracker.clone());
     let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
@@ -680,7 +678,8 @@ pub async fn start_daemon_speaking(
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
         protocol_versions,
-        features,
+        features: daemon_features(options.remote_updater.is_some()),
+        remote_updater: options.remote_updater,
         workbench_origin: String::new(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
@@ -816,7 +815,7 @@ pub async fn start_daemon_speaking(
     }))
 }
 
-fn daemon_features(state_dir: &Path) -> Vec<String> {
+fn daemon_features(has_remote_updater: bool) -> Vec<String> {
     let mut features = vec![
         "access".to_owned(),
         "bots".to_owned(),
@@ -836,14 +835,14 @@ fn daemon_features(state_dir: &Path) -> Vec<String> {
         "workspace-replica".to_owned(),
         "worktree".to_owned(),
     ];
-    if sigo_host_core::has_remote_updater(state_dir) {
-        features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
+    if has_remote_updater {
+        features.push(sigo_peer_environment::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
     }
     features
 }
 
 async fn inbox_origin(state_dir: &Path) -> String {
-    sigo_host_core::EnvironmentStore::new(state_dir)
+    sigo_environment_store::EnvironmentStore::new(state_dir)
         .computer_name()
         .await
 }
@@ -878,14 +877,14 @@ async fn start_outbox(
 /// terminating the daemon.
 pub(crate) async fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
     let stores = owned_stores().map(|store| (store.module, store.file, store.plan));
-    supervision
-        .verify_stores(
-            DegradedCapabilityCode::StoreDegraded,
-            state_dir,
-            SUPERVISED_NON_CORE_STORES,
-            stores,
-        )
-        .await;
+    crate::supervision::verify_stores(
+        supervision,
+        DegradedCode::StoreDegraded,
+        state_dir,
+        SUPERVISED_NON_CORE_STORES,
+        stores,
+    )
+    .await;
 }
 
 #[cfg(test)]

@@ -12,10 +12,9 @@ use std::time::{Duration, Instant};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use rusqlite::Connection;
-use sigo_host_core::{
-    EnvironmentStore, INTERNAL_MIGRATE_ARGUMENT, LocalDaemonClient, STARTUP_HEALTH_FILE,
-    StartupHealth, read_startup_health, runtime_store_dir,
-};
+use sigo_cli::daemon_rpc::CliDaemonClient;
+use sigo_environment_store::EnvironmentStore;
+use sigo_host_state::{STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, runtime_store_dir};
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
@@ -27,6 +26,7 @@ use sigo_release::{
     sign_manifest,
 };
 use sigo_store::read_instance_holder;
+use sigo_updater::INTERNAL_MIGRATE_ARGUMENT;
 use tar::{Builder, EntryType, Header};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -369,7 +369,7 @@ fn start_daemon_child(
 async fn wait_daemon_ready(state_dir: &Path, timeout: Duration) -> (u32, String) {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        if let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_millis(400)).await
+        if let Ok(client) = CliDaemonClient::connect(state_dir, Duration::from_millis(400)).await
             && let Ok(hello) = client
                 .hello(
                     "0.0.0",
@@ -929,8 +929,8 @@ while True:
     let (old_pid, old_ver) = wait_daemon_ready(&state_dir, Duration::from_secs(5)).await;
     assert_eq!(old_ver, "1.0.0");
 
-    // Discover terminal reference via LocalDaemonClient.
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(2))
+    // Discover terminal reference via CliDaemonClient.
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(2))
         .await
         .expect("connect to v1.0.0 daemon");
     let mut target_ref = None;
@@ -1077,7 +1077,7 @@ while True:
     let mut resumed_client = None;
     let reconnect_deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < reconnect_deadline {
-        if let Ok(c) = LocalDaemonClient::connect(&state_dir, Duration::from_millis(200)).await {
+        if let Ok(c) = CliDaemonClient::connect(&state_dir, Duration::from_millis(200)).await {
             resumed_client = Some(c);
             break;
         }
@@ -1446,7 +1446,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     write_executable_script(&cutover_broken_dir.join("sigo"), "#!/bin/sh\nexit 23\n");
     let cutover_out = Command::new(sigo_exe())
         .args([
-            sigo_host_core::INTERNAL_CUTOVER_ARGUMENT,
+            sigo_updater::INTERNAL_CUTOVER_ARGUMENT,
             "1.3.0",
             "versions/1.2.0",
         ])

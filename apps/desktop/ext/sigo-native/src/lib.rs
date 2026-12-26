@@ -74,7 +74,7 @@ pub mod web_surface;
 pub mod window;
 pub mod workbench;
 mod worker {
-    pub(crate) use sigo_host_core::OwnedWorker as Worker;
+    pub(crate) use sigo_platform::worker::OwnedWorker as Worker;
 }
 
 #[cfg(all(target_os = "macos", feature = "test-support"))]

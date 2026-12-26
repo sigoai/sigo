@@ -15,7 +15,7 @@ use herdr_client::types::TerminalRunParams;
 use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::ensure_private_socket_dir;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     EndTerminalRequest, EndTerminalResponse, ListDirectoryRequest, ListDirectoryResponse,
@@ -223,6 +223,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -598,6 +599,7 @@ async fn ends_a_program_and_reconnects_and_forgets_a_machine_on_real_cores() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {

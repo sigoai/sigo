@@ -24,7 +24,7 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_platform::fd::InheritableFd;
 #[cfg(unix)]
 use sigo_platform::process::{Signal, signal_process};
-use sigo_protocol::environment::v1::{DegradedCapabilityCode, HostActivity};
+use sigo_protocol::environment::v1::HostActivity;
 use sigo_protocol::runtime::v1::{
     DrainRequest, FlushSnapshotsRequest, IdleCheckRequest, PrepareLivePreviewRequest,
     PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalServiceClient,
@@ -36,7 +36,6 @@ use sigo_rpc::{
     FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, RpcError, ServerResponseStream,
     StatusCode, Trailer, encode_open_header, encode_trailer_frame, in_rpc_span, new_trace_id,
 };
-use sigo_store::StoreError;
 use sigo_types::error::{DomainError, codes};
 use sigo_types::id::{BotId, EnvironmentId, ProofId};
 use sigo_types::sync::MutexExt;
@@ -50,8 +49,8 @@ use tokio_util::task::TaskTracker;
 
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
-use sigo_host_core::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, EnvironmentStoreError, SupervisionRegistry,
+use sigo_host_state::{
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DegradedCode, SupervisionRegistry,
     startup_retry_delay_ms_with_bounds,
 };
 
@@ -1185,12 +1184,13 @@ impl RuntimeSupervisorActor {
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
         // The Runtime writes the Environment ID into its rows. While the store that holds the ID
         // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
-        let snapshot = match read_environment_snapshot(&self.config.state_dir).await {
-            Err(EnvironmentStoreError::Store(StoreError::MigrationDrift(drift))) => {
-                return Err(RuntimeUnavailable::Refused((*drift).into()));
-            }
-            outcome => outcome.ok().flatten(),
-        };
+        let snapshot = read_environment_snapshot(&self.config.state_dir).await;
+        if let Err(err) = &snapshot
+            && let Some(drift) = err.migration_drift()
+        {
+            return Err(RuntimeUnavailable::Refused(drift.clone().into()));
+        }
+        let snapshot = snapshot.ok().flatten();
         let exe = match &self.config.executable {
             Some(path) => path.clone(),
             None => std::env::current_exe().map_err(|err| {
@@ -1357,7 +1357,7 @@ impl RuntimeSupervisorActor {
                     Some(SystemClock.now().0.saturating_add_unsigned(delay_ms));
                 self.supervision.degrade(
                     RUNTIME_MODULE_NAME,
-                    DegradedCapabilityCode::RuntimeUnavailable,
+                    DegradedCode::RuntimeUnavailable,
                     format!(
                         "Runtime process (pid {pid}) exited with configuration error (code 2)."
                     ),
@@ -1376,7 +1376,7 @@ impl RuntimeSupervisorActor {
                     (delay_ms > 0).then(|| SystemClock.now().0.saturating_add_unsigned(delay_ms));
                 self.supervision.degrade(
                     RUNTIME_MODULE_NAME,
-                    DegradedCapabilityCode::RuntimeUnavailable,
+                    DegradedCode::RuntimeUnavailable,
                     format!(
                         "Runtime process (pid {pid}) exited unexpectedly (code: {exit_code:?}, consecutive failures: {failures})."
                     ),
@@ -1412,7 +1412,7 @@ impl RuntimeSupervisorActor {
         }
         self.supervision.degrade(
             RUNTIME_MODULE_NAME,
-            DegradedCapabilityCode::RuntimeUnavailable,
+            DegradedCode::RuntimeUnavailable,
             message.clone(),
             "sigo daemon logs",
         );
@@ -1936,10 +1936,7 @@ mod tests {
         let degraded = supervision.snapshot();
         assert_eq!(degraded.len(), 1);
         assert_eq!(degraded[0].module, "runtime_host");
-        assert_eq!(
-            degraded[0].code,
-            DegradedCapabilityCode::RuntimeUnavailable as i32
-        );
+        assert_eq!(degraded[0].code, DegradedCode::RuntimeUnavailable);
 
         let err2 = sup
             .wake(RuntimeWakeSource::Request, None)

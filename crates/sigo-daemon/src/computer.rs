@@ -12,7 +12,7 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
 
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use sigo_host_core::{EndedLink, EnvironmentStore, LinkEnd};
+use sigo_environment_store::{EndedLink, EnvironmentStore, LinkEnd};
 
 const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 

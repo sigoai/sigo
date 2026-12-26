@@ -7,7 +7,7 @@ use prost::Message as _;
 use serde_json::{Value, json};
 use sigo_environment_client::transport::RpcResponseStreamPort;
 use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError};
-use sigo_host_core::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
+use sigo_logging::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
 use sigo_protocol::chat::v1 as pb;
 use sigo_protocol::chat::v1::chat_service::methods;
 use sigo_protocol::chat::v1::chat_service_watch_response::Update;

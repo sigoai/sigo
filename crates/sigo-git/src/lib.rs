@@ -1,0 +1,11 @@
+//! Scoped Git commands for Files, Workbench, Explainers and the Runtime.
+
+mod files_root;
+mod git_support;
+
+pub use files_root::{ResolvedFilesRootPath, resolve_local_root_path};
+pub use git_support::{
+    CONFIG_LISTING_ARGS, GitArgsError, GitReadScope, GitRunOutcome, NO_FETCH_ENV,
+    UNSCOPED_CONFIG_LISTING_ARGS, build_hardened_readonly_git_args, reads_file_content,
+    repository_command_overrides, run_readonly_git_full, run_scoped_readonly_git, run_worktree_git,
+};

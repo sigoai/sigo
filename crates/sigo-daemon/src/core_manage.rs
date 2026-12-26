@@ -1,33 +1,34 @@
 //! Multi-source `herdr-core` discovery, persisted selection, structured connection log ring,
 //! and power suspend/resume recovery for `CoreManagementService` (ADR-0072, SIGO-840).
 
-use std::collections::{BTreeMap, VecDeque};
+#[cfg(any(test, target_os = "linux"))]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
-use std::os::unix::fs::FileTypeExt;
-
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalListParams;
-use sigo_host_core::{EnvironmentStore, EnvironmentStoreError, SupervisionRegistry};
+use sigo_environment_store::{EnvironmentStore, EnvironmentStoreError};
+use sigo_host_state::SupervisionRegistry;
+use sigo_host_state::{DegradedCode, scan_local_core_sockets};
+#[cfg(test)]
+use sigo_logging::MAX_LOG_ENTRIES;
+use sigo_logging::{CoreLog, CoreLogRecord};
 use sigo_protocol::environment::v1::{
-    CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CoreManagementService,
-    CorePowerEventKind, CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
-    DegradedCapabilityCode, GetAccountLinkStatusRequest, GetAccountLinkStatusResponse,
-    GetCoreLogRequest, GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse,
-    GetHostDaemonStatusRequest, GetHostDaemonStatusResponse, GetLocalEnvironmentRequest,
-    GetLocalEnvironmentResponse, LinkAccountRequest, LinkAccountResponse, ReportCorePowerRequest,
-    ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
+    CoreCandidate, CoreDiagnostics, CoreHealthState, CoreManagementService, CorePowerEventKind,
+    CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
+    GetAccountLinkStatusRequest, GetAccountLinkStatusResponse, GetCoreLogRequest,
+    GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse, GetHostDaemonStatusRequest,
+    GetHostDaemonStatusResponse, GetLocalEnvironmentRequest, GetLocalEnvironmentResponse,
+    LinkAccountRequest, LinkAccountResponse, ReportCorePowerRequest, ReportCorePowerResponse,
+    SelectCoreRequest, SelectCoreResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
-use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -38,76 +39,10 @@ use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::streams::TerminalStreamManager;
 
 const MAX_CORE_SOCKET_PATH: usize = 4096;
-const MAX_LOG_ENTRIES: usize = 200;
-const MAX_LOG_SOCKET_LEN: usize = 256;
-const MAX_LOG_DETAIL_LEN: usize = 512;
 const CORE_CONNECT_TIMEOUT: Duration = Duration::from_millis(2_000);
-
-fn is_sensitive_token(raw: &str) -> bool {
-    let lower = raw.to_ascii_lowercase();
-    lower.contains("bearer")
-        || lower.contains("token")
-        || lower.contains("secret")
-        || lower.contains("password")
-        || lower.contains("cookie")
-        || lower.contains("authorization")
-        || lower.contains("private_key")
-        || lower.contains("private-key")
-        || lower.contains("privatekey")
-}
 
 fn has_control_char(raw: &str) -> bool {
     raw.bytes().any(|b| b <= 0x1f || b == 0x7f)
-}
-
-fn sanitize_code(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 64
-        || !trimmed
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-        || is_sensitive_token(trimmed)
-    {
-        return "unknown_error".to_owned();
-    }
-    trimmed.to_owned()
-}
-
-fn sanitize_socket(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    let cleaned = trimmed
-        .split(['?', '#', ' ', '\t', '\r', '\n'])
-        .next()
-        .unwrap_or("");
-    if cleaned.is_empty() || is_sensitive_token(cleaned) || has_control_char(cleaned) {
-        return "<redacted>".to_owned();
-    }
-    if cleaned.len() > MAX_LOG_SOCKET_LEN {
-        cleaned.chars().take(MAX_LOG_SOCKET_LEN).collect()
-    } else {
-        cleaned.to_owned()
-    }
-}
-
-fn format_safe_detail(sockets: &[String]) -> String {
-    let safe: Vec<String> = sockets
-        .iter()
-        .map(|s| sanitize_socket(s))
-        .filter(|s| !s.is_empty())
-        .collect();
-    if safe.is_empty() {
-        return String::new();
-    }
-    let joined = safe.join(", ");
-    if joined.len() > MAX_LOG_DETAIL_LEN {
-        joined.chars().take(MAX_LOG_DETAIL_LEN).collect()
-    } else {
-        joined
-    }
 }
 
 /// Validates a user-provided core socket path (absolute POSIX path, no control characters).
@@ -119,125 +54,6 @@ pub(crate) fn validate_core_socket_path(socket: &str) -> Result<String, &'static
         return Err("Core socket path must be absolute.");
     }
     Ok(socket.to_owned())
-}
-
-/// Scans local `herdr-core` Unix domain sockets matching `local-core-sockets.ts`:
-/// - `$XDG_RUNTIME_DIR/herdr-core/*.sock` (plus `/run/user/<uid>/herdr-core` on Linux)
-/// - `$XDG_STATE_HOME/herdr-core/<name>/<name>.sock` (or `~/.local/state/herdr-core/<name>/<name>.sock`)
-///
-/// Excludes `.holder.` sockets, honors `HC_SESSION`, deduplicates by canonical path keeping the
-/// shortest path, and returns sorted paths.
-pub(crate) fn scan_local_core_sockets() -> Vec<PathBuf> {
-    let mut runtime_roots = Vec::new();
-    if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
-        && !xdg.is_empty()
-        && Path::new(&xdg).is_absolute()
-    {
-        runtime_roots.push(PathBuf::from(xdg));
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let run_user = PathBuf::from(format!("/run/user/{}", sigo_host_core::current_euid()));
-        if !runtime_roots.contains(&run_user) {
-            runtime_roots.push(run_user);
-        }
-    }
-
-    let state_base = std::env::var("XDG_STATE_HOME")
-        .ok()
-        .filter(|v| !v.is_empty() && Path::new(v).is_absolute())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .map(|home| PathBuf::from(home).join(".local").join("state"))
-        });
-
-    let mut raw_paths = Vec::new();
-
-    for root in runtime_roots {
-        let dir = root.join("herdr-core");
-        if let Ok(entries) = fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if is_candidate_socket(&path) {
-                    raw_paths.push(path);
-                }
-            }
-        }
-    }
-
-    if let Some(base) = state_base {
-        let state_dir = base.join("herdr-core");
-        if let Ok(entries) = fs::read_dir(&state_dir) {
-            for entry in entries.flatten() {
-                let Ok(file_type) = entry.file_type() else {
-                    continue;
-                };
-                if !file_type.is_dir() {
-                    continue;
-                }
-                let name = entry.file_name();
-                let Some(name_str) = name.to_str() else {
-                    continue;
-                };
-                let candidate = entry.path().join(format!("{name_str}.sock"));
-                if is_candidate_socket(&candidate) {
-                    raw_paths.push(candidate);
-                }
-            }
-        }
-    }
-
-    let session_filter = std::env::var("HC_SESSION")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(|s| format!("{s}.sock"));
-
-    let mut by_canonical: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-    for path in raw_paths {
-        if let Some(ref wanted) = session_filter
-            && path.file_name().and_then(|n| n.to_str()) != Some(wanted.as_str())
-        {
-            continue;
-        }
-        let identity = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        match by_canonical.get(&identity) {
-            Some(existing) if existing.as_os_str().len() <= path.as_os_str().len() => {}
-            _ => {
-                by_canonical.insert(identity, path);
-            }
-        }
-    }
-
-    let mut sockets: Vec<PathBuf> = by_canonical.into_values().collect();
-    sockets.sort();
-    sockets
-}
-
-fn is_candidate_socket(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    let is_sock = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("sock"));
-    if !is_sock || name.contains(".holder.") {
-        return false;
-    }
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        meta.file_type().is_socket()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        false
-    }
 }
 
 /// Reads the persisted core selection from `<state_dir>/environment.sqlite` without mutating disk.
@@ -260,178 +76,6 @@ pub(crate) async fn save_core_selection(
         .save_core_selection(&validated)
         .await?;
     Ok(())
-}
-
-/// Input for recording a structured core connection log entry.
-#[derive(Debug, Clone)]
-pub struct CoreLogRecord {
-    pub kind: &'static str,
-    pub scope: &'static str,
-    pub stage: &'static str,
-    pub code: String,
-    pub outcome: &'static str,
-    pub sockets: Vec<String>,
-    pub duration_ms: Option<u32>,
-    pub attempt: Option<u32>,
-    pub generation: Option<u32>,
-}
-
-struct CoreLogInner {
-    entries: VecDeque<CoreLogEntry>,
-    had_failure: bool,
-}
-
-/// Bounded in-memory ring buffer of structured core connection log entries (max 200 entries).
-#[derive(Clone)]
-pub struct CoreLog {
-    inner: Arc<Mutex<CoreLogInner>>,
-}
-
-impl Default for CoreLog {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl CoreLog {
-    pub fn new() -> Self {
-        Self {
-            inner: Arc::new(Mutex::new(CoreLogInner {
-                entries: VecDeque::with_capacity(64),
-                had_failure: false,
-            })),
-        }
-    }
-
-    pub fn record(&self, input: &CoreLogRecord) {
-        let code = sanitize_code(&input.code);
-        let detail = format_safe_detail(&input.sockets);
-        let mut guard = self.inner.lock_unpoisoned();
-
-        if input.kind == "unreachable" || input.kind == "reconnecting" {
-            guard.had_failure = true;
-        } else if input.kind == "connected" {
-            guard.had_failure = false;
-        }
-
-        if let Some(last) = guard.entries.back()
-            && last.kind == input.kind
-            && last.scope.as_deref() == Some(input.scope)
-            && last.stage.as_deref() == Some(input.stage)
-            && last.code.as_deref() == Some(code.as_str())
-            && last.outcome.as_deref() == Some(input.outcome)
-            && last.attempt == input.attempt
-            && last.detail == detail
-        {
-            return;
-        }
-
-        let entry = CoreLogEntry {
-            at_ms: SystemClock.now().0,
-            kind: input.kind.to_owned(),
-            detail,
-            scope: Some(input.scope.to_owned()),
-            stage: Some(input.stage.to_owned()),
-            code: Some(code),
-            duration_ms: input.duration_ms,
-            attempt: input.attempt,
-            generation: input.generation,
-            outcome: Some(input.outcome.to_owned()),
-        };
-
-        guard.entries.push_back(entry);
-        while guard.entries.len() > MAX_LOG_ENTRIES {
-            guard.entries.pop_front();
-        }
-    }
-
-    pub fn record_connected(&self, sockets: &[PathBuf]) {
-        let mut guard = self.inner.lock_unpoisoned();
-        if guard
-            .entries
-            .back()
-            .is_some_and(|last| last.kind == "connected")
-        {
-            return;
-        }
-        let outcome = if guard.had_failure { "recovered" } else { "ok" };
-        guard.had_failure = false;
-        let detail = format_safe_detail(
-            &sockets
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect::<Vec<_>>(),
-        );
-        let entry = CoreLogEntry {
-            at_ms: SystemClock.now().0,
-            kind: "connected".to_owned(),
-            detail,
-            scope: Some("local_core".to_owned()),
-            stage: Some("rpc".to_owned()),
-            code: Some("ok".to_owned()),
-            duration_ms: None,
-            attempt: None,
-            generation: None,
-            outcome: Some(outcome.to_owned()),
-        };
-        guard.entries.push_back(entry);
-        while guard.entries.len() > MAX_LOG_ENTRIES {
-            guard.entries.pop_front();
-        }
-    }
-
-    pub fn record_unreachable(
-        &self,
-        sockets: &[PathBuf],
-        stage: &'static str,
-        code: &str,
-        duration_ms: Option<u32>,
-    ) {
-        let socket_strings: Vec<String> = sockets
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
-        let (resolved_stage, resolved_code) = if socket_strings.is_empty() {
-            ("connect", "no_socket".to_owned())
-        } else {
-            (stage, code.to_owned())
-        };
-        let outcome = if resolved_stage == "identity" {
-            "identity_changed"
-        } else {
-            "failed"
-        };
-        self.record(&CoreLogRecord {
-            kind: "unreachable",
-            scope: "local_core",
-            stage: resolved_stage,
-            code: resolved_code,
-            outcome,
-            sockets: socket_strings,
-            duration_ms,
-            attempt: None,
-            generation: None,
-        });
-    }
-
-    pub fn record_selected(&self, socket: &str) {
-        self.record(&CoreLogRecord {
-            kind: "selected",
-            scope: "local_core",
-            stage: "select",
-            code: "selected".to_owned(),
-            outcome: "selected",
-            sockets: vec![socket.to_owned()],
-            duration_ms: None,
-            attempt: None,
-            generation: None,
-        });
-    }
-
-    pub fn entries(&self) -> Vec<CoreLogEntry> {
-        let guard = self.inner.lock_unpoisoned();
-        guard.entries.iter().cloned().collect()
-    }
 }
 
 /// Resolved core socket source with its precedence kind.
@@ -630,35 +274,8 @@ impl CoreManager {
             return roots.into_iter().collect();
         }
 
-        let mut runtime_roots = Vec::new();
-        if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
-            && !xdg.is_empty()
-            && Path::new(&xdg).is_absolute()
-        {
-            runtime_roots.push(PathBuf::from(xdg));
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let run_user = PathBuf::from(format!("/run/user/{}", sigo_host_core::current_euid()));
-            if !runtime_roots.contains(&run_user) {
-                runtime_roots.push(run_user);
-            }
-        }
-        for root in runtime_roots {
-            push_dir(root.join("herdr-core"), &mut roots);
-        }
-        let state_base = std::env::var("XDG_STATE_HOME")
-            .ok()
-            .filter(|v| !v.is_empty() && Path::new(v).is_absolute())
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var("HOME")
-                    .ok()
-                    .filter(|v| !v.is_empty())
-                    .map(|home| PathBuf::from(home).join(".local").join("state"))
-            });
-        if let Some(base) = state_base {
-            push_dir(base.join("herdr-core"), &mut roots);
+        for dir in sigo_host_state::local_core_directories() {
+            push_dir(dir, &mut roots);
         }
         roots.into_iter().collect()
     }
@@ -735,7 +352,13 @@ impl CoreManager {
     /// Returns the chronological core connection log ring buffer.
     pub fn get_core_log(&self) -> GetCoreLogResponse {
         GetCoreLogResponse {
-            entries: self.inner.log.entries(),
+            entries: self
+                .inner
+                .log
+                .entries()
+                .into_iter()
+                .map(crate::core_log_rpc::wire_entry)
+                .collect(),
         }
     }
 
@@ -832,7 +455,7 @@ impl CoreManager {
         if source.sockets.is_empty() {
             self.inner.supervision.degrade(
                 "core",
-                DegradedCapabilityCode::CoreUnavailable,
+                DegradedCode::CoreUnavailable,
                 "No herdr-core socket was found.",
                 "hc server start",
             );
@@ -857,7 +480,7 @@ impl CoreManager {
             };
             self.inner.supervision.degrade(
                 "core",
-                DegradedCapabilityCode::CoreUnavailable,
+                DegradedCode::CoreUnavailable,
                 "Could not connect to herdr-core.",
                 recovery,
             );
@@ -1109,7 +732,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::ensure_private_socket_dir;
 
     fn temp_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -1391,6 +1014,7 @@ mod tests {
             runtime,
             restart_tx: None,
             allow_remote_writes: false,
+            remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
             follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
@@ -1519,7 +1143,7 @@ mod tests {
                 SessionOptions::default(),
             );
             let local_peer = crate::peer::PeerCredentials {
-                uid: sigo_host_core::current_euid(),
+                uid: sigo_platform::host::effective_user_id(),
                 pid: std::process::id(),
                 start_time_us: 1,
                 is_local_owner: true,

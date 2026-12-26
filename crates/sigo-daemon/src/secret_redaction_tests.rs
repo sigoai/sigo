@@ -2,7 +2,7 @@ use std::fs;
 
 use crate::live_preview::IssuedPreviewGrant;
 use crate::relay_link::LinkedEnvironmentSnapshot;
-use sigo_host_core::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
+use sigo_logging::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 use sigo_notifications::{
     GatewayCredentialInput, LiveActivityKeyInput, PushPlatform, PushRegistrationInput, Recipient,
 };

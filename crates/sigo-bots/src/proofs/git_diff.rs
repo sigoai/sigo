@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use sigo_host_core::git_support::{GitReadScope, GitRunOutcome, run_scoped_readonly_git};
+use sigo_git::{GitReadScope, GitRunOutcome, run_scoped_readonly_git};
 use tokio::sync::watch;
 
 use super::BotProofFileChange;

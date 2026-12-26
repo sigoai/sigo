@@ -44,7 +44,7 @@ pub(crate) async fn execute_update_remote_computer(
                 .status
                 .features
                 .iter()
-                .any(|f| f == sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE)
+                .any(|f| f == crate::REMOTE_RUNTIME_UPDATE_FEATURE)
             {
                 UpdatePeerEnvironmentResponse {
                     outcome: PeerEnvironmentOutcome::Error as i32,

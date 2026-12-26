@@ -11,7 +11,8 @@ use std::time::Duration;
 use crate::cloud_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use serde::Deserialize;
-use sigo_host_core::{EnvironmentStore, SupervisionRegistry, ensure_private_socket_dir};
+use sigo_environment_store::EnvironmentStore;
+use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::runtime::v1::{RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot};
 use sigo_protocol::runtime_state::write_runtime_state;
 use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
@@ -221,7 +222,7 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
     assert_eq!(runtime.active_pid(), None);
     assert_eq!(
         supervision.snapshot(),
-        Vec::<sigo_protocol::environment::v1::DegradedCapability>::new()
+        Vec::<sigo_host_state::DegradedCapability>::new()
     );
 
     let _ = fs::remove_dir_all(&state);

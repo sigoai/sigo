@@ -6,8 +6,10 @@ use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_host_core::{LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_daemon_client::LocalClientError;
+use sigo_host_state::now_ms_u64;
 use sigo_inbox::{
     AgentState, InboxEntry, InboxGroup, InboxRequest, effective_agent_state_label, entry_from_proto,
 };
@@ -18,8 +20,8 @@ use sigo_protocol::terminals::v1::{
     TerminalRef, WaitAgentEventKind, WaitAgentRequest,
 };
 use sigo_records::reference::{
-    ReferenceComputer, ReferenceLocation, ReferenceResolution, ResourceKind,
-    is_reference_control_char, parse_reference, resolve_reference,
+    ReferenceComputer, ReferenceLocation, ReferenceResolution, ResourceKind, parse_reference,
+    resolve_reference,
 };
 
 use crate::codes::{ErrorCode, ExitCode};
@@ -115,19 +117,7 @@ struct LoadedAgents {
     selected_order: Vec<SelectedAgent>,
 }
 
-/// Replaces control characters with spaces for safe terminal display.
-pub fn sanitize_display(value: &str) -> String {
-    value
-        .chars()
-        .map(|ch| {
-            if is_reference_control_char(ch) {
-                ' '
-            } else {
-                ch
-            }
-        })
-        .collect()
-}
+pub use crate::workspace::sanitize_display;
 
 /// Maps daemon `AgentService` error codes to ADR-0063 `CliError`s (`apps/cli/src/agent-transport.ts`).
 pub fn agent_failure(code: &str) -> CliError {
@@ -165,7 +155,7 @@ async fn load_agents(
             continue;
         }
         let list_res = if comp.local {
-            match LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT).await {
+            match CliDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT).await {
                 Ok(client) => {
                     let resp = client
                         .list_agents(AGENT_REQUEST_TIMEOUT)
@@ -659,7 +649,7 @@ pub async fn run_reply(
             .iter()
             .find(|c| c.id == selected.row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client
@@ -794,7 +784,7 @@ pub async fn run_stop(
             .iter()
             .find(|c| c.id == selected.row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client
@@ -909,7 +899,7 @@ pub async fn run_wait(
         .find(|c| c.id == row.computer_id);
 
     if comp.is_some_and(|c| c.local) {
-        let client = match LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT).await {
+        let client = match CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT).await {
             Ok(c) => c,
             Err(err) => return output.failure(&map_daemon_connect_error(err)),
         };

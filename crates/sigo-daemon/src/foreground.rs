@@ -1,11 +1,14 @@
 //! Foreground `sigo daemon run` / `sigo start` personality (ADR-0072, ADR-0082).
 
+use sigo_host_state::{StartupHealth, record_startup_failure, startup_retry_delay_ms};
+use sigo_types::time::{Clock, SystemClock};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{ENV_HANDOFF_PATH, default_state_dir};
-use sigo_protocol::environment::v1::DegradedCapability;
+use sigo_host_state::DegradedCapability;
+use sigo_host_state::{ENV_HANDOFF_PATH, default_state_dir};
 use sigo_store::HolderRecord;
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
 use tokio::sync::watch;
@@ -58,10 +61,7 @@ pub trait ForegroundOutput {
     fn is_json(&self) -> bool;
     fn app_version(&self) -> String;
     fn replica_credential_provider(&self, state_dir: &Path) -> Option<ReplicaCredentialProvider>;
-    fn register_remote_updater(
-        &self,
-        state_dir: &Path,
-    ) -> Option<sigo_host_core::RemoteUpdaterGuard>;
+    fn remote_updater(&self, state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback>;
     fn degraded_probe(&self) -> DegradedProbe;
     fn write_stdout_line(&mut self, line: &str);
     fn progress(&mut self, message: &str);
@@ -161,7 +161,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
     }
 
     let state_dir = default_state_dir();
-    let _ = sigo_host_core::init_daemon_logging(&state_dir);
+    let _ = sigo_logging::init_daemon_logging(&state_dir);
     let managed = std::env::var("SIGO_DAEMON_MANAGED").as_deref() == Ok("1");
     let handoff_path = std::env::var_os(ENV_HANDOFF_PATH)
         .filter(|v| !v.is_empty())
@@ -197,7 +197,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
             Ok("service") => "service".to_owned(),
             _ => "cli".to_owned(),
         };
-        let _remote_updater_guard = output.register_remote_updater(&state_dir);
+        let remote_updater = output.remote_updater(&state_dir).map(sigo_peer_environment::RemoteUpdater::new);
         match start_daemon(DaemonOptions {
             state_dir: state_dir.clone(),
             app_version: app_version.clone(),
@@ -207,6 +207,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
             handoff_path,
             inbox_snooze_ms: sigo_inbox::snooze_ms_from_env(),
             replica_credential_reader,
+            remote_updater,
         })
         .await
         {
@@ -224,7 +225,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 exit_class,
             } => {
                 if managed {
-                    sigo_host_core::record_failure_and_backoff(
+                    record_failure_and_backoff(
                         &state_dir,
                         &app_version,
                         code,
@@ -354,4 +355,29 @@ fn spawn_signal_watcher(stop_tx: watch::Sender<bool>) {
         }
         let _ = stop_tx.send(true);
     });
+}
+
+/// Records a managed startup failure and waits the ADR-0068 exponential backoff delay
+/// (interruptible immediately by `shutdown`).
+async fn record_failure_and_backoff(
+    state_dir: &Path,
+    version: &str,
+    code: &str,
+    message: &str,
+    mut shutdown: watch::Receiver<bool>,
+    on_backoff: impl FnOnce(u32, u64),
+) {
+    let Ok(StartupHealth::Failed {
+        consecutive_failures,
+        ..
+    }) = record_startup_failure(state_dir, version, Some(code), message, SystemClock.now().0)
+    else {
+        return;
+    };
+    let wait_ms = startup_retry_delay_ms(consecutive_failures);
+    if wait_ms == 0 {
+        return;
+    }
+    on_backoff(consecutive_failures, wait_ms);
+    let _ = tokio::time::timeout(Duration::from_millis(wait_ms), shutdown.wait_for(|&v| v)).await;
 }

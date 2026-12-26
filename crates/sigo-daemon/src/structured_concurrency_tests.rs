@@ -11,6 +11,7 @@ use crate::account_link::load_or_create_environment_id;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
 use crate::peer::PeerCredentials;
+use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use crate::relay_responder::{accept_relay_channel_with_token, identify_channel_device};
 use crate::rpc_server::serve_authenticated_mux_session_with_token;
 use sigo_channel::carrier::memory_carrier_pair;
@@ -18,8 +19,8 @@ use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_host_core::load_or_rotate_channel_keys;
-use sigo_host_core::{LocalDaemonClient, ensure_private_socket_dir};
+use sigo_daemon_client::LocalDaemonClient;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, environment_service,
@@ -55,6 +56,7 @@ async fn start_test_daemon(prefix: &str) -> (PathBuf, RunningDaemon) {
         handoff_path: None,
         inbox_snooze_ms: 60_000,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await;
     let DaemonRestartOutcome::Started(daemon) = outcome else {

@@ -15,7 +15,7 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{
     CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget,
     HandoffTitlePort, InboxEntry, InboxEntryIdentity, InboxMarksStore, PersistedMarkAction,

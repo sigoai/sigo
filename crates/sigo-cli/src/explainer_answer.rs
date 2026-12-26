@@ -5,7 +5,7 @@ use serde::Serialize;
 use sigo_records::WireId;
 
 enum FollowUp {}
-use sigo_host_core::LocalDaemonClient;
+use crate::daemon_rpc::CliDaemonClient;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;
@@ -89,7 +89,7 @@ async fn save(
         choices.push(label.to_owned());
     }
     let result = async {
-        let client = LocalDaemonClient::connect(&cli_state_dir(), TIMEOUT).await?;
+        let client = CliDaemonClient::connect(&cli_state_dir(), TIMEOUT).await?;
         let receipt = client
             .answer_explainer(trimmed.to_owned(), needs_you, choices, checked, TIMEOUT)
             .await;

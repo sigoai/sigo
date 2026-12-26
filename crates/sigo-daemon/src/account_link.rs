@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sigo_host_core::{
+use sigo_environment_store::{
     EnvironmentStore, EnvironmentStoreError, OriginHost, default_environment_name_on,
     resolve_environment_origin_on,
 };
@@ -172,7 +172,7 @@ impl AccountLinker {
     pub async fn local_environment(&self) -> sigo_workbench::LocalEnvironment {
         let id = load_or_create_environment_id(&self.inner.state_dir)
             .await
-            .unwrap_or_else(|_| sigo_host_core::new_environment_id());
+            .unwrap_or_else(|_| sigo_environment_store::new_environment_id());
         let name = EnvironmentStore::new(&self.inner.state_dir)
             .computer_name()
             .await;
@@ -517,7 +517,8 @@ mod tests {
     use tokio::net::{TcpListener, TcpStream};
 
     use super::*;
-    use sigo_host_core::{ensure_private_socket_dir, resolve_environment_origin};
+    use sigo_environment_store::resolve_environment_origin;
+    use sigo_host_state::ensure_private_socket_dir;
 
     const LOCAL_ENV_ID_FILE: &str = "local-environment-id";
 

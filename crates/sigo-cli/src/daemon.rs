@@ -4,10 +4,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
-use sigo_host_core::{
-    ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState, daemon_registration,
-    install_service, query_service_status, read_service_logs, restart_service, start_service,
-    stop_service, uninstall_service,
+use sigo_os_service::{
+    ServiceController, ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState,
+    daemon_registration, query_service_status, read_service_logs,
 };
 use sigo_store::HolderRecord;
 use sigo_workspace_replica::StoredReplicaCredential;
@@ -95,15 +94,16 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
         Err(err) => return emit_service_error(&err, output),
     };
 
+    let service = ServiceController::new(&reg, sigo_store::acquire_registration_lock);
     let (status, removed_legacy) = match action {
-        DaemonServiceAction::Install => match install_service(&reg) {
+        DaemonServiceAction::Install => match service.install() {
             Ok(outcome) => (Ok(outcome.status), outcome.removed_legacy_services),
             Err(err) => (Err(err), Vec::new()),
         },
-        DaemonServiceAction::Uninstall => (uninstall_service(&reg), Vec::new()),
-        DaemonServiceAction::Start => (start_service(&reg), Vec::new()),
-        DaemonServiceAction::Stop => (stop_service(&reg), Vec::new()),
-        DaemonServiceAction::Restart => (restart_service(&reg), Vec::new()),
+        DaemonServiceAction::Uninstall => (service.uninstall(), Vec::new()),
+        DaemonServiceAction::Start => (service.start(), Vec::new()),
+        DaemonServiceAction::Stop => (service.stop(), Vec::new()),
+        DaemonServiceAction::Restart => (service.restart(), Vec::new()),
         DaemonServiceAction::Status => (query_service_status(&reg), Vec::new()),
         DaemonServiceAction::Logs => return print_service_logs(&reg, output),
     };

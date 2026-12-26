@@ -8,7 +8,6 @@ use sigo_types::id::{
     CoreId, EnvironmentId, OperationId, PaneId, SpaceId, SplitChildId, SplitId, TabId, TerminalId,
 };
 use std::collections::{BTreeMap, HashSet};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicBool;
@@ -139,29 +138,15 @@ impl ClosedHistoryStore for FileClosedHistoryStore {
         let Some(parent) = self.path.parent() else {
             return;
         };
-        let temp_path = parent.join(format!(".closed-history.{}.tmp", uuid::Uuid::new_v4()));
         let result = (|| -> std::io::Result<()> {
             std::fs::create_dir_all(parent)?;
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options.open(&temp_path)?;
-            serde_json::to_writer(
-                &mut file,
-                &ClosedHistoryFile {
-                    version: CLOSED_HISTORY_VERSION,
-                    entries,
-                },
-            )?;
-            file.flush()?;
-            std::fs::rename(&temp_path, &self.path)
+            let bytes = serde_json::to_vec(&ClosedHistoryFile {
+                version: CLOSED_HISTORY_VERSION,
+                entries,
+            })?;
+            sigo_platform::private_file::write_private_file(&self.path, &bytes)
         })();
         if let Err(error) = result {
-            let _ = std::fs::remove_file(&temp_path);
             tracing::warn!(%error, "could not save Reopen Closed history");
         }
     }

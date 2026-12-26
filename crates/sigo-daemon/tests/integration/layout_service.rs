@@ -10,7 +10,7 @@ use herdr_client::session::{CoreSession, CoreSessionOptions};
 use serde_json::{Value, json};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::ensure_private_socket_dir;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::layout::v1::{
     CloseDisposition, CloseTabIntent, CommandLaunch, CreateTerminalIntent, EditLayoutRequest,
@@ -178,6 +178,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {

@@ -60,7 +60,7 @@ use crate::streams::TerminalStreamManager;
 use crate::workbench::Workbench;
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{AgentProjectionManager, InboxService, OperationApprovals};
 use sigo_notifications::{NotificationsManager, NotificationsRpcService};
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
@@ -81,6 +81,7 @@ pub(crate) struct DaemonWiring {
     pub started_at_ms: i64,
     pub protocol_versions: &'static [u32],
     pub features: Vec<String>,
+    pub remote_updater: Option<sigo_peer_environment::RemoteUpdater>,
     pub workbench_origin: String,
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
@@ -157,6 +158,7 @@ impl DaemonRouter {
             state_dir: wiring.state_dir.clone(),
             app_version: wiring.app_version.clone(),
             features: wiring.features.clone(),
+            remote_updater: wiring.remote_updater.clone(),
             workbench_origin: wiring.workbench_origin.clone(),
             access: wiring.access.clone(),
             streams: wiring.streams.clone(),
@@ -193,6 +195,7 @@ impl DaemonRouter {
             state_dir: wiring.state_dir.clone(),
             app_version: wiring.app_version.clone(),
             features: wiring.features.clone(),
+            remote_updater: wiring.remote_updater.clone(),
             workbench_origin: wiring.workbench_origin.clone(),
             access: wiring.access.clone(),
             streams: wiring.streams.clone(),

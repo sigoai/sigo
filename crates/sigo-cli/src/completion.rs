@@ -178,7 +178,7 @@ pub(crate) fn run_in_state_dir(state: &Path, args: &[String], stdout: &mut dyn W
 }
 
 fn cli_state_dir() -> PathBuf {
-    sigo_host_core::default_state_dir()
+    sigo_host_state::default_state_dir()
 }
 
 fn parse_target(words: &[String]) -> Option<TargetRequest> {
@@ -374,7 +374,8 @@ fn active_completion_scope(state: &Path) -> Option<(CompletionScope, CompletionS
     }
 
     let (mut scope, stamp) = read_completion_scope_snapshot(state, &service)?;
-    let link = sigo_host_core::EnvironmentStore::new(state).read_account_link_snapshot_fast()?;
+    let link =
+        sigo_environment_store::EnvironmentStore::new(state).read_account_link_snapshot_fast()?;
     let Some(link) = link else {
         return Some((scope, stamp));
     };

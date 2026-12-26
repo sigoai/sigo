@@ -47,21 +47,22 @@ use uuid::Uuid;
 use super::DaemonAuthorizer;
 use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
+use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use crate::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
 };
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
 use sigo_access::{RelayDeviceContext, SessionCaller};
-use sigo_host_core::load_or_rotate_channel_keys;
-use sigo_host_core::{EnvironmentStore, ensure_private_socket_dir};
+use sigo_environment_store::EnvironmentStore;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_types::id::{DeviceId, EnvironmentId};
 
 fn make_rpc_wiring(
     state_dir: &std::path::Path,
     env_id: &EnvironmentId,
 ) -> Arc<crate::rpc_router::DaemonWiring> {
-    use sigo_host_core::SupervisionRegistry;
+    use sigo_host_state::SupervisionRegistry;
 
     let core_config = crate::core_probe::CoreConfig {
         source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -130,6 +131,7 @@ fn make_rpc_wiring(
         ),
         restart_tx: None,
         allow_remote_writes: false,
+        remote_updater: None,
         claude_home: sigo_conversations::resolve_claude_home(),
         explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         follow_ups_wake: Arc::new(tokio::sync::Notify::new()),

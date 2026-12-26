@@ -1,7 +1,6 @@
 //! Generated `PeerEnvironmentTargetService` implementation over injected local bridge ports.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use sigo_channel::session::MuxStream;
 use sigo_protocol::environment::v1::{
@@ -244,8 +243,7 @@ where
         {
             return Err(invalid_request("Invalid ApplyRemoteUpdateRequest fields."));
         }
-        let Some((updater, in_flight)) = sigo_host_core::get_remote_updater(&self.config.state_dir)
-        else {
+        let Some(updater) = &self.config.remote_updater else {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
                 codes::UPDATE_UNAVAILABLE,
@@ -274,23 +272,11 @@ where
         }
         caller.revalidate()?;
 
-        if in_flight
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            let listening_port = url::Url::parse(&self.config.workbench_origin)
-                .ok()
-                .and_then(|u| u.port())
-                .filter(|&p| p > 0);
-            let tasks = self.config.tasks.clone();
-            tasks.spawn(async move {
-                let res = updater(listening_port).await;
-                if let Err(err) = res {
-                    tracing::warn!(error = %err, "signed remote runtime update failed");
-                }
-                in_flight.store(false, Ordering::Release);
-            });
-        }
+        let listening_port = url::Url::parse(&self.config.workbench_origin)
+            .ok()
+            .and_then(|url| url.port())
+            .filter(|&port| port > 0);
+        updater.start(&self.config.tasks, listening_port);
 
         Ok(ApplyRemoteUpdateResponse { started: true })
     }

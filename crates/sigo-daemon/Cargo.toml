@@ -20,7 +20,10 @@ sigo-channel.workspace = true
 sigo-conversations.workspace = true
 sigo-explainer-capture.workspace = true
 sigo-files.workspace = true
-sigo-host-core.workspace = true
+sigo-git.workspace = true
+sigo-environment-store.workspace = true
+sigo-host-state.workspace = true
+sigo-logging.workspace = true
 sigo-inbox.workspace = true
 sigo-notifications.workspace = true
 sigo-peer-environment.workspace = true
@@ -64,7 +67,7 @@ sigo-platform = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-proptest.workspace = true
+sigo-daemon-client.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 

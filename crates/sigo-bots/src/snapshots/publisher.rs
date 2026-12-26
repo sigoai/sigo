@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use sigo_host_core::{EnvironmentStore, LinkedEnvironmentSigner};
+use sigo_environment_store::{EnvironmentStore, LinkedEnvironmentSigner};
 use sigo_protocol::bots::v1::PublishSnapshotsResponse;
 use sigo_service_client::ServiceClient;
 use sigo_service_client::cloud::{

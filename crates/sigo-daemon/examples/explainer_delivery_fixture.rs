@@ -68,6 +68,7 @@ async fn main() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: Some(credential),
+        remote_updater: None,
     })
     .await;
     let DaemonRestartOutcome::Started(daemon) = running else {

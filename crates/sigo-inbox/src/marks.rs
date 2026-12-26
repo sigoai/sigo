@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::{OptionalExtension, params};
-use sigo_protocol::environment::v1::DegradedCapabilityCode;
+use sigo_host_state::DegradedCode;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use sigo_types::error::DomainError;
 use sigo_types::sync::MutexExt;
@@ -25,7 +25,7 @@ use crate::inbox::{
     TerminalReference,
 };
 use crate::projection::AgentProjectionManager;
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 
 /// Supervision module name reported in `HelloResponse.degraded` if `inbox.sqlite` is corrupt.
 pub const INBOX_MARKS_MODULE: &str = "inbox_marks";
@@ -278,7 +278,7 @@ impl InboxMarksStore {
                 );
                 self.inner.supervision.degrade(
                     INBOX_MARKS_MODULE,
-                    DegradedCapabilityCode::StoreDegraded,
+                    DegradedCode::StoreDegraded,
                     err.to_string(),
                     recovery,
                 );
@@ -710,7 +710,7 @@ mod tests {
 
     use super::*;
     use crate::inbox::{CoreTerminals, project_inbox};
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::ensure_private_socket_dir;
 
     fn temp_dir(label: &str) -> PathBuf {
         let dir =

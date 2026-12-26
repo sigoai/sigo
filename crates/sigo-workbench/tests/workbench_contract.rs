@@ -16,7 +16,7 @@ use serde_json::json;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::layout::v1::LayoutServiceServer;
 use sigo_protocol::layout::v1::{
     EditLayoutRequest, ReadLayoutRequest, layout_service::methods as layout_methods,

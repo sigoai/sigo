@@ -1,0 +1,24 @@
+[package]
+name = "sigo-os-service"
+description = "OS user service registration, runtime verification and command installation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+sigo-host-state.workspace = true
+sigo-logging.workspace = true
+sigo-platform = { workspace = true, features = ["digest", "service", "worker"] }
+sigo-service-client.workspace = true
+sigo-types.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+sigo-platform = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

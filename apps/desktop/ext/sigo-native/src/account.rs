@@ -17,7 +17,7 @@ use sigo_account_client::{
     HttpServiceAccountPort, LinkedAccountNotice, SensitiveAction, SensitiveActionResult,
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
 };
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
 use sigo_service_client::environment_origin::ReportedEnvironmentOrigin;
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};

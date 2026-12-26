@@ -7,9 +7,8 @@
 //! plus typed intents to NSH TSX.
 
 use std::fs;
-use std::io::Write as _;
 #[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, SystemTime};
@@ -22,6 +21,7 @@ use sigo_release::{
     DesktopMinimumVersion, DesktopVerifyOptions, NSH_DESKTOP_APP_ID, NshManifest, SemVer,
     SignedManifestEnvelope, verify_minimum_version, verify_nsh_manifest,
 };
+use sigo_types::hex_lower;
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
@@ -1777,28 +1777,7 @@ fn write_private_json_atomic(dir: &Path, dest: &Path, content: &str) -> Result<(
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
     let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
-    let tmp = dir.join(format!(
-        ".{}.{}.tmp",
-        dest.file_name().and_then(|n| n.to_str()).unwrap_or("sigo"),
-        std::process::id()
-    ));
-    let mut file = create_private_file(&tmp)?;
-    file.write_all(content.as_bytes())?;
-    file.write_all(b"\n")?;
-    file.flush()?;
-    drop(file);
-    #[cfg(unix)]
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
-    fs::rename(&tmp, dest)?;
-    Ok(())
-}
-
-fn create_private_file(path: &Path) -> Result<fs::File, std::io::Error> {
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    opts.open(path)
+    sigo_platform::private_file::write_private_file(dest, format!("{content}\n").as_bytes())
 }
 
 #[cfg(not(feature = "automation"))]
@@ -1886,15 +1865,6 @@ fn apply_packaged_macos_update(
     }
 }
 
-fn hex_lower(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
-}
-
 fn is_truthy_env(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
@@ -1911,7 +1881,7 @@ fn non_empty_env(name: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
-    use std::io::Read as _;
+    use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
     use std::sync::Mutex;
 

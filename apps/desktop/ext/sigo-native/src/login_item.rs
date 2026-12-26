@@ -10,13 +10,9 @@
 mod legacy;
 mod port;
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
-
-#[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
 use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
@@ -464,20 +460,9 @@ fn write_persisted(path: &Path, record: &PersistedLoginItem) -> std::io::Result<
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
     let data = serde_json::to_vec_pretty(record)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    let mut file = opts.open(&tmp)?;
-    #[cfg(unix)]
-    file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    file.write_all(&data)?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&tmp, path)
+    sigo_platform::private_file::write_private_file(path, &data)
 }
 
 #[cfg(test)]

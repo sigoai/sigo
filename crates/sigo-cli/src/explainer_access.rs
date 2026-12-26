@@ -2,8 +2,9 @@ use sigo_types::id::{ExplainerId, WorkspaceId};
 use std::io::{self, IsTerminal};
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde_json::{Value, json};
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_protocol::conversations::v1::{
     NativeExplainerAction, NativeExplainerServiceExecuteRequest,
 };
@@ -44,7 +45,7 @@ pub(crate) async fn run(
         let id = reference
             .map(|reference| explainer_id(reference, web.as_ref(), account.service.as_str()))
             .transpose()?;
-        let client = LocalDaemonClient::connect(&state_dir, TIMEOUT)
+        let client = CliDaemonClient::connect(&state_dir, TIMEOUT)
             .await
             .map_err(cli_error)?;
         let workspace_id = workspace
@@ -107,7 +108,7 @@ pub(crate) async fn run(
 }
 
 async fn call(
-    client: &LocalDaemonClient,
+    client: &CliDaemonClient,
     request: &NativeExplainerServiceExecuteRequest,
 ) -> Result<Value, CliError> {
     let response = client

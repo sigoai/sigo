@@ -2,14 +2,19 @@
 
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
-use std::path::Path;
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_host_core::{
-    LinkEnd, LocalClientError, LocalDaemonClient, ServiceError as DaemonServiceError, ServiceState,
-    SocketPermissionError, StartupHealth, daemon_registration, degraded_code_str,
-    inspect_native_socket, query_service_status, query_systemd_linger, read_startup_health,
+use sigo_daemon_client::LocalClientError;
+use sigo_environment_store::LinkEnd;
+use sigo_host_state::{
+    SocketPermissionError, StartupHealth, degraded_code_str, inspect_native_socket,
+    read_startup_health,
+};
+use sigo_os_service::{
+    ServiceError as DaemonServiceError, ServiceState, daemon_registration, query_service_status,
+    query_systemd_linger,
 };
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapability, RelayHealthState,
@@ -466,7 +471,7 @@ async fn native_checks(
     }
 
     let probe = async {
-        let client = LocalDaemonClient::connect(state_dir, NATIVE_TIMEOUT).await?;
+        let client = CliDaemonClient::connect(state_dir, NATIVE_TIMEOUT).await?;
         let hello = client
             .hello(
                 &current_app_version(),
@@ -1025,7 +1030,7 @@ fn linger_check() -> Option<DoctorCheck> {
         return None;
     }
     #[cfg(unix)]
-    let uid = sigo_host_core::current_euid();
+    let uid = sigo_platform::host::effective_user_id();
     #[cfg(not(unix))]
     let uid = 0u32;
 

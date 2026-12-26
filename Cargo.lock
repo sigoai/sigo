@@ -3116,6 +3116,7 @@ dependencies = [
  "flate2",
  "libmimalloc-sys",
  "mimalloc",
+ "proptest",
  "prost",
  "rusqlite",
  "serde",
@@ -3125,8 +3126,11 @@ dependencies = [
  "sigo-channel",
  "sigo-cli",
  "sigo-daemon",
- "sigo-host-core",
+ "sigo-daemon-client",
+ "sigo-environment-store",
+ "sigo-host-state",
  "sigo-inbox",
+ "sigo-logging",
  "sigo-notifications",
  "sigo-platform",
  "sigo-protocol",
@@ -3136,7 +3140,9 @@ dependencies = [
  "sigo-runtime",
  "sigo-service-client",
  "sigo-store",
+ "sigo-terminal-streams",
  "sigo-types",
+ "sigo-updater",
  "sigo-workspace-replica",
  "tar",
  "tokio",
@@ -3203,7 +3209,8 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-connectors",
- "sigo-host-core",
+ "sigo-environment-store",
+ "sigo-git",
  "sigo-model-access",
  "sigo-platform",
  "sigo-protocol",
@@ -3248,7 +3255,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sigo-environment-client",
- "sigo-host-core",
+ "sigo-logging",
  "sigo-protocol",
  "sigo-types",
  "tokio",
@@ -3265,6 +3272,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "libc",
+ "prost",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -3273,8 +3281,13 @@ dependencies = [
  "sha2",
  "sigo-access",
  "sigo-channel",
- "sigo-host-core",
+ "sigo-daemon-client",
+ "sigo-environment-store",
+ "sigo-explainer-capture",
+ "sigo-git",
+ "sigo-host-state",
  "sigo-inbox",
+ "sigo-os-service",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
@@ -3283,6 +3296,7 @@ dependencies = [
  "sigo-service-client",
  "sigo-store",
  "sigo-types",
+ "sigo-updater",
  "sigo-workspace-replica",
  "thiserror",
  "tokio",
@@ -3347,7 +3361,6 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "herdr-client",
- "proptest",
  "prost",
  "rusqlite",
  "serde",
@@ -3356,10 +3369,14 @@ dependencies = [
  "sigo-access",
  "sigo-channel",
  "sigo-conversations",
+ "sigo-daemon-client",
+ "sigo-environment-store",
  "sigo-explainer-capture",
  "sigo-files",
- "sigo-host-core",
+ "sigo-git",
+ "sigo-host-state",
  "sigo-inbox",
+ "sigo-logging",
  "sigo-notifications",
  "sigo-peer-environment",
  "sigo-platform",
@@ -3382,6 +3399,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-daemon-client"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "sigo-channel",
+ "sigo-host-state",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-environment-client"
 version = "0.1.0"
 dependencies = [
@@ -3390,8 +3422,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sigo-channel",
+ "sigo-daemon-client",
  "sigo-environment-machine",
- "sigo-host-core",
+ "sigo-host-state",
+ "sigo-logging",
  "sigo-protocol",
  "sigo-relay-initiator",
  "sigo-rpc",
@@ -3413,6 +3447,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-environment-store"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "rusqlite",
+ "serde_json",
+ "sigo-host-state",
+ "sigo-platform",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-explainer-capture"
 version = "0.1.0"
 dependencies = [
@@ -3421,10 +3473,14 @@ dependencies = [
  "html5ever 0.40.1",
  "reqwest",
  "rustls",
+ "serde",
  "sha2",
+ "sigo-git",
+ "sigo-platform",
  "thiserror",
  "tokio",
  "url",
+ "uuid",
  "webpki-roots",
 ]
 
@@ -3439,7 +3495,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
- "sigo-host-core",
+ "sigo-git",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
@@ -3451,30 +3507,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "sigo-host-core"
+name = "sigo-git"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "libc",
- "prost",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "sigo-channel",
- "sigo-platform",
- "sigo-protocol",
- "sigo-release",
- "sigo-rpc",
- "sigo-service-client",
- "sigo-store",
- "sigo-types",
  "thiserror",
  "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
  "uuid",
+]
+
+[[package]]
+name = "sigo-host-state"
+version = "0.1.0"
+dependencies = [
+ "sigo-platform",
+ "sigo-types",
 ]
 
 [[package]]
@@ -3489,7 +3535,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sigo-channel",
- "sigo-host-core",
+ "sigo-environment-store",
+ "sigo-host-state",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
@@ -3530,6 +3577,18 @@ dependencies = [
  "serde_json",
  "sigo-types",
  "thiserror",
+]
+
+[[package]]
+name = "sigo-logging"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sigo-platform",
+ "sigo-types",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -3584,16 +3643,21 @@ dependencies = [
  "sha2",
  "sigo-account-client",
  "sigo-chat-client",
+ "sigo-daemon-client",
  "sigo-environment-client",
- "sigo-host-core",
+ "sigo-environment-store",
+ "sigo-host-state",
  "sigo-layout-client",
  "sigo-layout-machine",
+ "sigo-logging",
  "sigo-native",
+ "sigo-os-service",
  "sigo-platform",
  "sigo-relay-initiator",
  "sigo-release",
  "sigo-service-client",
  "sigo-shell-client",
+ "sigo-store",
  "sigo-terminal-client",
  "sigo-terminal-renderer",
  "sigo-types",
@@ -3618,7 +3682,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "sigo-host-core",
+ "sigo-host-state",
  "sigo-inbox",
  "sigo-platform",
  "sigo-protocol",
@@ -3636,6 +3700,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-os-service"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "sigo-host-state",
+ "sigo-logging",
+ "sigo-platform",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-peer-environment"
 version = "0.1.0"
 dependencies = [
@@ -3643,7 +3722,7 @@ dependencies = [
  "prost",
  "serde_json",
  "sigo-channel",
- "sigo-host-core",
+ "sigo-environment-store",
  "sigo-protocol",
  "sigo-records",
  "sigo-relay-initiator",
@@ -3665,9 +3744,11 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "secret-service",
+ "sha2",
  "sigo-platform",
  "sigo-types",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3745,7 +3826,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
- "sigo-host-core",
+ "sigo-environment-store",
+ "sigo-git",
  "sigo-protocol",
  "sigo-rpc",
  "sigo-service-client",
@@ -3788,7 +3870,8 @@ dependencies = [
  "sigo-bots",
  "sigo-channel",
  "sigo-connectors",
- "sigo-host-core",
+ "sigo-host-state",
+ "sigo-logging",
  "sigo-model-access",
  "sigo-platform",
  "sigo-protocol",
@@ -3882,7 +3965,7 @@ name = "sigo-terminal-client"
 version = "0.1.0"
 dependencies = [
  "sigo-environment-client",
- "sigo-host-core",
+ "sigo-logging",
  "sigo-records",
  "sigo-terminal-input",
  "sigo-terminal-machine",
@@ -3930,7 +4013,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sigo-channel",
- "sigo-host-core",
+ "sigo-environment-store",
+ "sigo-host-state",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
@@ -3955,6 +4039,29 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "zeroize",
+]
+
+[[package]]
+name = "sigo-updater"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sigo-channel",
+ "sigo-daemon-client",
+ "sigo-host-state",
+ "sigo-os-service",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-release",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -4001,7 +4108,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
- "sigo-host-core",
+ "sigo-environment-store",
+ "sigo-git",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",

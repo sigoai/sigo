@@ -21,7 +21,7 @@ use tokio_util::task::TaskTracker;
 use crate::peer::PeerCredentials;
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 use sigo_notifications::NotificationsManager;
 
 /// Host daemon narrow terminal-core port over `TerminalStreamManager`.

@@ -1,10 +1,7 @@
 //! Self-hosted Service origin persistence (`service-origin.json`, `0o600`) and `/.well-known/sigo`
 //! probe validation for Desktop (`DP-047`, Decision 0080, ADR-0002).
 
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
-#[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -73,23 +70,12 @@ pub fn write_service_override(path: &Path, origin: &ServiceOrigin) -> std::io::R
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
     let body = serde_json::to_vec(&StoredServiceOrigin {
         service: origin.as_str().to_owned(),
     })
     .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
 
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    let mut file = opts.open(&tmp)?;
-    #[cfg(unix)]
-    file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    file.write_all(&body)?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&tmp, path)
+    sigo_platform::private_file::write_private_file(path, &body)
 }
 
 /// Removes `service-origin.json` so Desktop falls back to the official Service origin.
@@ -274,6 +260,7 @@ mod tests {
 
         #[cfg(unix)]
         {
+            use std::os::unix::fs::PermissionsExt;
             let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
         }

@@ -125,8 +125,8 @@ pub fn install_panic_hook() {
 
 /// Starts `<state_dir>/logs/desktop.log`. Warnings and errors also go to NSH, which shows them in
 /// the `nsh run` terminal.
-fn init_logging(state_dir: &Path) -> Option<sigo_host_core::DesktopLogGuard> {
-    match sigo_host_core::init_desktop_logging(state_dir, forward_to_nsh) {
+fn init_logging(state_dir: &Path) -> Option<sigo_logging::DesktopLogGuard> {
+    match sigo_logging::init_desktop_logging(state_dir, forward_to_nsh) {
         Ok(guard) => Some(guard),
         Err(error) => {
             tracing::warn!(%error, state_dir = %state_dir.display(), "could not open desktop.log");
@@ -176,7 +176,7 @@ impl RuntimeSpawner {
 /// shutdown (ADR-0082: no detached `tokio::spawn`).
 pub struct ShellRuntime {
     runtime: Runtime,
-    log: Mutex<Option<sigo_host_core::DesktopLogGuard>>,
+    log: Mutex<Option<sigo_logging::DesktopLogGuard>>,
     tracker: TaskTracker,
     shutdown: CancellationToken,
 }

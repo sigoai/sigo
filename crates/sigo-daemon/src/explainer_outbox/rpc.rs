@@ -19,10 +19,9 @@ use uuid::Uuid;
 use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::PeerOrigin;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
+use crate::source_registry::register_checkout;
 use sigo_access::SessionCaller;
-use sigo_host_core::explainer_sources::{
-    read_repository_origin, read_source_origin, register_checkout,
-};
+use sigo_explainer_capture::explainer_sources::{read_repository_origin, read_source_origin};
 
 use super::store::{Publication, Scope};
 use super::{ExplainerOutbox, PublicationStatus};
@@ -290,7 +289,7 @@ async fn source_repository(
         }));
     }
     let (_cancel, mut receiver) = tokio::sync::watch::channel(false);
-    let mapped = |error: sigo_host_core::explainer_sources::SourceError| {
+    let mapped = |error: sigo_explainer_capture::explainer_sources::SourceError| {
         Trailer::error(
             StatusCode::InvalidArgument,
             codes::SOURCE_MANIFEST_INVALID,

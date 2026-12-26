@@ -840,7 +840,7 @@ pub(crate) async fn list_remote_dir(
 
 #[cfg(test)]
 mod tests {
-    use sigo_host_core::git_support::build_hardened_readonly_git_args;
+    use sigo_git::build_hardened_readonly_git_args;
 
     use super::*;
 

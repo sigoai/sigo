@@ -1922,6 +1922,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-types",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -5304,6 +5305,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+dependencies = [
+ "itoa",
+ "serde",
+ "serde_core",
+]
+
+[[package]]
 name = "serde_repr"
 version = "0.1.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5501,6 +5513,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-daemon-client"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "sigo-channel",
+ "sigo-host-state",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "sigo-environment-client"
 version = "0.1.0"
 dependencies = [
@@ -5508,8 +5534,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sigo-channel",
+ "sigo-daemon-client",
  "sigo-environment-machine",
- "sigo-host-core",
+ "sigo-host-state",
  "sigo-protocol",
  "sigo-relay-initiator",
  "sigo-rpc",
@@ -5529,30 +5556,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "sigo-host-core"
+name = "sigo-environment-store"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "libc",
- "prost",
  "rusqlite",
- "serde",
  "serde_json",
- "sha2",
- "sigo-channel",
+ "sigo-host-state",
  "sigo-platform",
- "sigo-protocol",
- "sigo-release",
- "sigo-rpc",
  "sigo-service-client",
  "sigo-store",
  "sigo-types",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "sigo-host-state"
+version = "0.1.0"
+dependencies = [
+ "sigo-platform",
+ "sigo-types",
 ]
 
 [[package]]
@@ -5580,7 +5606,19 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sigo-types",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sigo-logging"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sigo-platform",
+ "sigo-types",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5607,15 +5645,20 @@ dependencies = [
  "sha2",
  "sigo-account-client",
  "sigo-chat-client",
+ "sigo-daemon-client",
  "sigo-environment-client",
- "sigo-host-core",
+ "sigo-environment-store",
+ "sigo-host-state",
  "sigo-layout-client",
  "sigo-layout-machine",
+ "sigo-logging",
+ "sigo-os-service",
  "sigo-platform",
  "sigo-relay-initiator",
  "sigo-release",
  "sigo-service-client",
  "sigo-shell-client",
+ "sigo-store",
  "sigo-terminal-client",
  "sigo-terminal-renderer",
  "sigo-types",
@@ -5630,13 +5673,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-os-service"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "sigo-host-state",
+ "sigo-logging",
+ "sigo-platform",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-platform"
 version = "0.1.0"
 dependencies = [
  "libc",
  "secret-service",
+ "sha2",
  "sigo-types",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -5659,6 +5719,7 @@ name = "sigo-records"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "sigo-types",
  "thiserror 2.0.21",
 ]
 
@@ -5716,6 +5777,7 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "http",
  "reqwest",
@@ -5760,6 +5822,7 @@ dependencies = [
  "sigo-platform",
  "sigo-types",
  "thiserror 2.0.21",
+ "tokio",
  "uuid",
 ]
 
@@ -5769,17 +5832,27 @@ version = "0.1.0"
 dependencies = [
  "sigo-environment-client",
  "sigo-records",
+ "sigo-terminal-input",
  "sigo-terminal-machine",
+ "sigo-types",
  "sigo-vt",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
 ]
+
+[[package]]
+name = "sigo-terminal-input"
+version = "0.1.0"
 
 [[package]]
 name = "sigo-terminal-machine"
 version = "0.1.0"
+dependencies = [
+ "sigo-types",
+]
 
 [[package]]
 name = "sigo-terminal-renderer"
@@ -5798,6 +5871,8 @@ name = "sigo-types"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "serde_path_to_error",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -5806,6 +5881,7 @@ dependencies = [
 name = "sigo-vt"
 version = "0.1.0"
 dependencies = [
+ "sigo-terminal-input",
  "sigo-vt-sys",
  "thiserror 2.0.21",
 ]

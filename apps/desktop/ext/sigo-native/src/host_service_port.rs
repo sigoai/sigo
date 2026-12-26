@@ -11,13 +11,13 @@ use sigo_environment_client::{
     ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
     HostActivity, ServingDaemon,
 };
-use sigo_host_core::{
-    ServiceError, ServiceState, ServiceStatus, StartupHealth, UpdateErrorCode, UpdateLine,
-    daemon_registration, install_command_shim, installed_runtime_version, installed_state_dir,
-    query_service_status, read_startup_health, restart_service, start_service, stop_service,
-    uninstall_service,
+use sigo_host_state::{StartupHealth, installed_state_dir, read_startup_health};
+use sigo_os_service::{
+    ServiceController, ServiceError, ServiceState, ServiceStatus, daemon_registration,
+    install_command_shim, installed_runtime_version,
 };
 use sigo_types::BoxFuture;
+use sigo_types::update_lines::{UpdateErrorCode, UpdateLine};
 use sigo_types::version::SemVer;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::time::Instant;
@@ -172,13 +172,17 @@ impl SystemHostService {
     /// Runs one launchd request off the async threads.
     async fn service<T: Send + 'static>(
         &self,
-        request: impl FnOnce(&sigo_host_core::ServiceRegistration) -> Result<T, ServiceError>
-        + Send
-        + 'static,
+        request: impl FnOnce(&ServiceController<'_>) -> Result<T, ServiceError> + Send + 'static,
     ) -> Result<T, UpdateFailure> {
         let state_dir = self.state_dir.clone();
         self.os
-            .run(move || request(&daemon_registration(&state_dir)?))
+            .run(move || {
+                let registration = daemon_registration(&state_dir)?;
+                request(&ServiceController::new(
+                    &registration,
+                    sigo_store::acquire_registration_lock,
+                ))
+            })
             .await
             .map_err(|error| failure(&error))?
             .map_err(|error| match error {
@@ -333,7 +337,7 @@ impl HostServicePort for SystemHostService {
             let pid = answer.as_ref().and_then(|answer| answer.pid);
             let (permission, service_owned) = match self.role {
                 ServiceRole::Attach | ServiceRole::Refuse => (ServicePermission::Allowed, true),
-                ServiceRole::Converge(_) => match self.service(query_service_status).await {
+                ServiceRole::Converge(_) => match self.service(|service| service.status()).await {
                     Ok(status) => read_status(&status, pid),
                     Err(error) => {
                         // The updater would fail on the same question, so an unknown owner is no
@@ -356,7 +360,7 @@ impl HostServicePort for SystemHostService {
 
     fn permission(&self) -> BoxFuture<'_, Option<ServicePermission>> {
         Box::pin(async {
-            let status = self.service(query_service_status).await.ok()?;
+            let status = self.service(|service| service.status()).await.ok()?;
             Some(permission_of(status.state))
         })
     }
@@ -389,8 +393,8 @@ impl HostServicePort for SystemHostService {
 
     fn turn_on(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
-            if self.manages() && self.service(query_service_status).await?.installed {
-                self.service(start_service).await?;
+            if self.manages() && self.service(|service| service.status()).await?.installed {
+                self.service(|service| service.start()).await?;
                 let _ = self.serving_within(SERVE_TIMEOUT).await;
             }
             Ok(())
@@ -400,7 +404,7 @@ impl HostServicePort for SystemHostService {
     fn restart(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             if self.manages() {
-                self.service(restart_service).await?;
+                self.service(|service| service.restart()).await?;
                 let _ = self.serving_within(SERVE_TIMEOUT).await;
                 self.rejoin().await;
             }
@@ -411,7 +415,7 @@ impl HostServicePort for SystemHostService {
     fn turn_off(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             if self.manages() {
-                self.service(stop_service).await?;
+                self.service(|service| service.stop()).await?;
             }
             Ok(())
         })
@@ -419,8 +423,8 @@ impl HostServicePort for SystemHostService {
 
     fn remove(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
-            if self.manages() && self.service(query_service_status).await?.installed {
-                self.service(uninstall_service).await?;
+            if self.manages() && self.service(|service| service.status()).await?.installed {
+                self.service(|service| service.uninstall()).await?;
             }
             Ok(())
         })

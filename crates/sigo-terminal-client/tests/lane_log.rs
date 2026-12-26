@@ -13,7 +13,7 @@ use sigo_environment_client::{
     EnvironmentConnectionPort, EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
     RecordsStreamPort, TransportTarget,
 };
-use sigo_host_core::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
+use sigo_logging::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid,
     encode_downstream,

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use crate::account_link::AccountLinker;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
+use crate::relay_channel_keys::load_or_rotate_channel_keys;
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::relay_responder::relay_data_channel_to_carrier;
 use serde::Deserialize;
@@ -20,8 +21,9 @@ use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions};
-use sigo_host_core::load_or_rotate_channel_keys;
-use sigo_host_core::{EnvironmentStore, LocalDaemonClient, OriginHost, ensure_private_socket_dir};
+use sigo_daemon_client::LocalDaemonClient;
+use sigo_environment_store::{EnvironmentStore, OriginHost};
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
     CoreManagementServiceClient, CoreSourceKind, HelloRequest, HelloResponse, LinkAccountRequest,
@@ -217,6 +219,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -236,7 +239,17 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     let local_rpc = LocalDaemonClient::connect(&state_dir, Duration::from_secs(2))
         .await
         .unwrap();
-    let diag = local_rpc.diagnostics(Duration::from_secs(2)).await.unwrap();
+    let diag =
+        sigo_protocol::environment::v1::EnvironmentServiceClient::new(local_rpc.rpc().clone())
+            .diagnostics(
+                &sigo_protocol::environment::v1::DiagnosticsRequest {},
+                RpcCallOptions {
+                    deadline_ms: 2_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
     assert_eq!(diag.relay, RelayHealthState::Connected as i32);
     local_rpc.close();
 
@@ -500,6 +513,7 @@ impl Checkout {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await;
         let DaemonRestartOutcome::Started(daemon) = outcome else {
@@ -536,7 +550,17 @@ impl Checkout {
         let client = LocalDaemonClient::connect(&self.0, Duration::from_secs(2))
             .await
             .unwrap();
-        let status = client.status(Duration::from_secs(2)).await.unwrap();
+        let status =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .status(
+                    &StatusRequest {},
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         client.close();
         status.link_state
     }

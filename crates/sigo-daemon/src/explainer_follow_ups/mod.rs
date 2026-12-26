@@ -38,7 +38,7 @@ use original::{
 };
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
-use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
+use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_inbox::InboxService;
 use std::sync::OnceLock;
 
@@ -552,7 +552,7 @@ async fn deliver(
             .map_err(Into::into);
         };
         let (_cancel, mut receiver) = watch::channel(false);
-        if sigo_host_core::explainer_sources::verify_repository_checkout(
+        if sigo_explainer_capture::explainer_sources::verify_repository_checkout(
             &source.repo,
             &launch.repository_identity,
             &launch.commit,
@@ -1360,7 +1360,7 @@ mod tests {
             trusted_devices: 1,
         };
         {
-            let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+            let env_store = sigo_environment_store::EnvironmentStore::new(&state_dir);
             env_store
                 .set_environment_id(&"test-env".parse().unwrap())
                 .await
@@ -1635,7 +1635,7 @@ mod scheduler_tests {
             std::env::temp_dir().join(format!("sigo-followup-linked-park-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+        let env_store = sigo_environment_store::EnvironmentStore::new(&state_dir);
         env_store.load_or_create_environment_id().await.unwrap();
         env_store
             .save_account_link_at(
@@ -1698,7 +1698,7 @@ mod scheduler_tests {
             }
         });
 
-        let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+        let env_store = sigo_environment_store::EnvironmentStore::new(&state_dir);
         env_store.load_or_create_environment_id().await.unwrap();
         let signer = EnvironmentSigner::generate().unwrap();
         env_store.save_relay_identity(&signer).await.unwrap();

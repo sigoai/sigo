@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
+use sigo_git::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::watch;

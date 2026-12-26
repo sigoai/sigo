@@ -12,7 +12,7 @@ use herdr_client::types::TerminalRunParams;
 use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::ensure_private_socket_dir;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     EnterWorktreeRequest, EnterWorktreeResponse, GetAgentAvailabilityRequest,
@@ -284,6 +284,7 @@ async fn worktree_scratch_and_availability_end_to_end_with_zero_runtime_wakeups(
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -638,6 +639,7 @@ async fn removes_the_linked_worktree_of_a_space_and_never_the_main_checkout() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {

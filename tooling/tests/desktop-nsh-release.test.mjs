@@ -47,7 +47,7 @@ const NSH_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-nsh-package
 const ELECTRON_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-package.yml");
 const PACKAGE_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/package-nsh-mac.sh");
 const VERIFY_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/verify-nsh-bundle.sh");
-const RUNTIME_TRUST_PATH = join(REPO_ROOT, "crates/sigo-host-core/src/service.rs");
+const RUNTIME_TRUST_PATH = join(REPO_ROOT, "crates/sigo-os-service/src/service.rs");
 const PUBLISH_RELEASE_SCRIPT_PATH = join(
   REPO_ROOT,
   "apps/desktop/scripts/publish-desktop-release.sh",

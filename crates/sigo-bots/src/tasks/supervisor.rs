@@ -27,7 +27,7 @@ use herdr_client::types::{
     AgentStatusState, EventsSubscribeParams, Terminal, TerminalReadParams, TerminalRunParams,
     TerminalSendParams, TerminalState,
 };
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;

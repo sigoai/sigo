@@ -1,4 +1,4 @@
-//! The crate layer DAG with its allowlisted and forbidden edges (ADR-0082 section 1, ADR-0087 section 3).
+//! The crate layer DAG with its allowlisted and forbidden edges (ADR-0103 section 1).
 
 use std::collections::BTreeSet;
 
@@ -19,6 +19,9 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("herdr-client", 1),
     ("sigo-channel", 1),
     ("sigo-explainer-capture", 1),
+    ("sigo-git", 1),
+    ("sigo-host-state", 1),
+    ("sigo-logging", 1),
     ("sigo-records", 1),
     ("sigo-release", 1),
     ("sigo-rpc", 1),
@@ -29,7 +32,9 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-vt-sys", 1),
     // Layer 2: control-plane contract, shared host core and relay initiator, sans-IO machines.
     ("sigo-protocol", 2),
-    ("sigo-host-core", 2),
+    ("sigo-daemon-client", 2),
+    ("sigo-environment-store", 2),
+    ("sigo-os-service", 2),
     ("sigo-relay-initiator", 2),
     ("sigo-environment-machine", 2),
     ("sigo-terminal-machine", 2),
@@ -48,24 +53,25 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-connectors", 3),
     ("sigo-routines", 3),
     ("sigo-skills", 3),
-    ("sigo-bots", 3),
+    ("sigo-updater", 3),
     ("sigo-account-client", 3),
     ("sigo-environment-client", 3),
     ("sigo-terminal-client", 3),
     ("sigo-layout-client", 3),
     ("sigo-chat-client", 3),
-    ("sigo-shell-client", 3),
+    ("sigo-bots", 4),
+    ("sigo-shell-client", 4),
     // The Web workbench's binding crate (ADR-0098).
-    ("sigo-web-bindings", 3),
-    // Layer 4: process shells, the binary entrypoint and the Desktop composition root.
-    ("sigo-daemon", 4),
-    ("sigo-runtime", 4),
-    ("sigo-cli", 4),
-    ("sigo", 4),
-    ("sigo-native", 4),
+    ("sigo-web-bindings", 5),
+    // Layer 5: process shells, the binary entrypoint and the Desktop composition root.
+    ("sigo-daemon", 5),
+    ("sigo-runtime", 5),
+    ("sigo-cli", 5),
+    ("sigo", 5),
+    ("sigo-native", 5),
 ];
 
-/// On-demand Runtime domain crates that `sigo-daemon` never depends on (ADR-0082 section 1).
+/// On-demand Runtime domain crates that `sigo-daemon` never depends on (ADR-0103 section 1).
 const RUNTIME_DOMAIN_CRATES: &[&str] = &[
     "sigo-model-access",
     "sigo-connectors",
@@ -96,7 +102,7 @@ const DESKTOP_BRANCH_CRATES: &[&str] = &[
 
 /// Host daemon, Runtime and CLI crates, which stay independent of the Desktop branch.
 const DAEMON_BRANCH_CRATES: &[&str] = &[
-    "sigo-host-core",
+    "sigo-updater",
     "sigo-access",
     "sigo-workspace-replica",
     "sigo-terminal-streams",
@@ -133,28 +139,21 @@ const FORBIDDEN_EDGES: &[(&str, &str)] = &[
     ("sigo-native", "sigo-cli"),
     ("sigo-native", "sigo"),
     ("sigo-native", "sigo-protocol"),
-    ("sigo-native", "sigo-web-bindings"),
 ];
 
-/// Unidirectional same-layer edges that an ADR allows (ADR-0082 sections 1 and 5, ADR-0087 section 3).
+/// Unidirectional same-layer edges that an ADR allows (ADR-0103 section 1).
 const ALLOWED_SAME_LAYER_EDGES: &[(&str, &str)] = &[
     ("sigo-platform", "sigo-types"),
     ("sigo-rpc", "sigo-channel"),
     ("sigo-vt", "sigo-vt-sys"),
-    ("sigo-host-core", "sigo-protocol"),
+    ("sigo-daemon-client", "sigo-protocol"),
+    ("sigo-explainer-capture", "sigo-git"),
     ("sigo-relay-initiator", "sigo-protocol"),
     ("sigo-workbench", "sigo-terminal-streams"),
     ("sigo-notifications", "sigo-inbox"),
-    ("sigo-bots", "sigo-model-access"),
-    ("sigo-bots", "sigo-connectors"),
-    ("sigo-bots", "sigo-routines"),
-    ("sigo-bots", "sigo-skills"),
     ("sigo-terminal-client", "sigo-environment-client"),
     ("sigo-layout-client", "sigo-environment-client"),
     ("sigo-chat-client", "sigo-environment-client"),
-    ("sigo-shell-client", "sigo-account-client"),
-    ("sigo-shell-client", "sigo-environment-client"),
-    ("sigo-shell-client", "sigo-layout-client"),
     ("sigo", "sigo-cli"),
     ("sigo", "sigo-daemon"),
     ("sigo", "sigo-runtime"),
@@ -165,8 +164,42 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .members
         .iter()
         .filter(|member| !OUTSIDE_DAG.contains(&member.package.name.as_str()))
-        .flat_map(|member| member_violations(workspace, member))
+        .flat_map(|member| {
+            let mut violations = member_violations(workspace, member);
+            if DESKTOP_BRANCH_CRATES.contains(&member.package.name.as_str())
+                && member.package.name != "sigo-native"
+                && let Some(path) = sqlite_path(workspace, &member.package.id)
+            {
+                violations.push(Violation::new(
+                    &member.manifest.path,
+                    1,
+                    format!("Desktop and Web client crates must not link SQLite (ADR-0103 section 1): {path}"),
+                ));
+            }
+            violations
+        })
         .collect()
+}
+
+/// Follow the resolved graph, which excludes dev dependencies. The native supervisor is
+/// checked through its own crate once split out of the Desktop composition root.
+fn sqlite_path(workspace: &Workspace, start: &str) -> Option<String> {
+    let mut visited = BTreeSet::new();
+    let mut pending = vec![(start, workspace.package_name(start)?.to_owned())];
+    while let Some((id, path)) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        for dep in workspace.resolved_deps(id) {
+            let name = workspace.package_name(dep)?;
+            let next = format!("{path} -> {name}");
+            if matches!(name, "rusqlite" | "libsqlite3-sys" | "sigo-store") {
+                return Some(next);
+            }
+            pending.push((dep, next));
+        }
+    }
+    None
 }
 
 fn member_violations(workspace: &Workspace, member: &Member) -> Vec<Violation> {
@@ -177,7 +210,7 @@ fn member_violations(workspace: &Workspace, member: &Member) -> Vec<Violation> {
             manifest.path.as_str(),
             1,
             format!(
-                "crate '{from}' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0082 section 1 layer"
+                "crate '{from}' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0103 section 1 layer"
             ),
         )];
     };
@@ -213,14 +246,14 @@ fn edge_violation(from: &str, from_layer: u8, to: &str) -> Option<String> {
     let to_layer = layer(to)?;
     if forbidden(from, to) {
         return Some(format!(
-            "forbidden crate edge '{from} -> {to}' (ADR-0082 section 1, ADR-0087 section 3): remove the dependency and move the shared code into a lower-layer crate both may use"
+            "forbidden crate edge '{from} -> {to}' (ADR-0103 section 1): remove the dependency and move the shared code into a lower-layer crate both may use"
         ));
     }
     let allowed = from_layer > to_layer
         || (from_layer == to_layer && ALLOWED_SAME_LAYER_EDGES.contains(&(from, to)));
     (!allowed).then(|| {
         format!(
-            "crate edge '{from} -> {to}' goes from Layer {from_layer} to Layer {to_layer} (ADR-0082 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
+            "crate edge '{from} -> {to}' goes from Layer {from_layer} to Layer {to_layer} (ADR-0103 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
         )
     })
 }
@@ -234,6 +267,25 @@ pub(crate) fn layer(name: &str) -> Option<u8> {
 
 fn forbidden(from: &str, to: &str) -> bool {
     FORBIDDEN_EDGES.contains(&(from, to))
+        || (to == "sigo-updater" && !matches!(from, "sigo-cli" | "sigo"))
+        || (to == "sigo-os-service"
+            && !matches!(
+                from,
+                "sigo-cli" | "sigo-updater" | "sigo-native" | "sigo-desktop-supervisor"
+            ))
+        || (to == "sigo-web-bindings" && from != "sigo-web-bindings")
+        || (DESKTOP_BRANCH_CRATES.contains(&from) && DAEMON_BRANCH_CRATES.contains(&to))
+        || (from == "sigo-host-state" && !matches!(to, "sigo-types" | "sigo-platform"))
+        || (from == "sigo-git")
+        || (from == "sigo-web-bindings"
+            && !matches!(
+                to,
+                "sigo-types"
+                    | "sigo-terminal-input"
+                    | "sigo-terminal-machine"
+                    | "sigo-layout-machine"
+                    | "sigo-terminal-renderer"
+            ))
         || (from == "sigo-daemon" && RUNTIME_DOMAIN_CRATES.contains(&to))
         || (DAEMON_BRANCH_CRATES.contains(&from) && DESKTOP_BRANCH_CRATES.contains(&to))
 }

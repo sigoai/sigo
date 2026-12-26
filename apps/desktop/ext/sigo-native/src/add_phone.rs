@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use qrcodegen::{QrCode, QrCodeEcc};
-use sigo_host_core::{IssuedAddDeviceCode, LocalDaemonClient, OwnerAddDeviceStatus};
+use sigo_daemon_client::{IssuedAddDeviceCode, LocalDaemonClient, OwnerAddDeviceStatus};
 use sigo_service_client::account::AddDeviceLogin;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
@@ -143,7 +143,7 @@ pub(crate) struct PairingHost {
 impl PairingHost {
     pub(crate) async fn connect(
         state_dir: &std::path::Path,
-    ) -> Result<Self, sigo_host_core::LocalClientError> {
+    ) -> Result<Self, sigo_daemon_client::LocalClientError> {
         let host = Self {
             client: LocalDaemonClient::connect(state_dir, HOST_TIMEOUT).await?,
         };
@@ -302,7 +302,7 @@ impl PhonePairing {
             .client
             .approve_reviewed_device(&device_id, code, expires_at_ms, HOST_TIMEOUT)
             .await
-            .is_ok_and(|response| response.done)
+            .unwrap_or(false)
     }
 
     fn start(&self, runtime: &ShellRuntime, intent: Intent) {
@@ -693,19 +693,12 @@ impl PhonePairing {
                     });
                 }
                 OwnerAddDeviceStatus::Pending(approval) => {
-                    let Ok(device_id) = approval.device_id.parse() else {
-                        return Some(View::Reconnecting {
-                            target: context.target.clone(),
-                            approval_pending: true,
-                            retry_available: true,
-                        });
-                    };
                     awaiting_review = true;
                     self.publish(
                         generation,
                         View::Pending {
                             target: context.target.clone(),
-                            device_id,
+                            device_id: approval.device_id.into(),
                             device_name: display_label(&approval.name, "Your phone"),
                             code: approval.code,
                             expires_at_ms: approval.expires_at_ms,

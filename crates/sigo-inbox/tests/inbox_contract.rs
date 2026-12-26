@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
+use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_inbox::{
     AgentContext, ApprovalAuthority, ApprovalExecutionOutcome, ApprovalScope, CallerClassifierPort,
     CallerPane, Config, CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS,

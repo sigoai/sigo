@@ -6,6 +6,7 @@ mod clock;
 mod cloud_host;
 mod computer;
 mod conversations_port;
+mod core_log_rpc;
 mod core_manage;
 mod core_probe;
 mod daemon;
@@ -22,6 +23,7 @@ mod live_preview;
 mod notifications_wiring;
 mod peer;
 mod peer_environment_wiring;
+mod relay_channel_keys;
 mod relay_link;
 mod relay_responder;
 mod rpc_auth;
@@ -32,7 +34,10 @@ mod runtime_supervisor;
 mod session_prompts;
 mod snapshot_key_rotation;
 mod source_comparison_rpc;
+mod source_registry;
 mod streams;
+mod supervision;
+mod supervision_rpc;
 #[cfg(test)]
 mod test_support;
 mod workbench;
@@ -110,9 +115,8 @@ mod tests {
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_router::DaemonWiring;
-    use sigo_host_core::{
-        LocalClientError, LocalDaemonClient, SupervisionRegistry, ensure_private_socket_dir,
-    };
+    use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+    use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -140,6 +144,7 @@ mod tests {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await;
 
@@ -156,14 +161,21 @@ mod tests {
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))
             .await
             .unwrap();
-        let hello = client
-            .hello(
-                "0.1.0",
-                vec!["diagnostics".to_owned()],
-                Duration::from_secs(2),
-            )
-            .await
-            .unwrap();
+        let hello =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .hello(
+                    &HelloRequest {
+                        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                        app_version: "0.1.0".to_owned(),
+                        features: vec!["diagnostics".to_owned()],
+                    },
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         let elapsed = started.elapsed();
 
         assert_eq!(
@@ -182,11 +194,31 @@ mod tests {
             "start->hello took {elapsed:?}"
         );
 
-        let status = client.status(Duration::from_secs(2)).await.unwrap();
+        let status =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .status(
+                    &StatusRequest {},
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         assert_eq!(status.link_state, "not_linked");
         assert_eq!(status.workbench_origin, "");
 
-        let diag = client.diagnostics(Duration::from_secs(2)).await.unwrap();
+        let diag =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .diagnostics(
+                    &sigo_protocol::environment::v1::DiagnosticsRequest {},
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         assert_eq!(
             diag.core.unwrap().state,
             sigo_protocol::environment::v1::CoreHealthState::Unreachable as i32
@@ -219,6 +251,7 @@ mod tests {
                 handoff_path: None,
                 inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
                 replica_credential_reader: None,
+                remote_updater: None,
             },
             &[1],
         )
@@ -253,7 +286,16 @@ mod tests {
                 if domain_code == codes::UPDATE_DAEMON
         ));
         // The refusal ends no session: other calls need no hello.
-        client.status(Duration::from_secs(2)).await.unwrap();
+        sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+            .status(
+                &StatusRequest {},
+                RpcCallOptions {
+                    deadline_ms: 2_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
         assert_eq!(hello(&[1]).await.unwrap().protocol_version, 1);
 
         client.close();
@@ -279,6 +321,7 @@ mod tests {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await
         else {
@@ -288,10 +331,21 @@ mod tests {
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))
             .await
             .unwrap();
-        let hello = client
-            .hello("0.1.0", vec![], Duration::from_secs(2))
-            .await
-            .unwrap();
+        let hello =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .hello(
+                    &HelloRequest {
+                        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                        app_version: "0.1.0".to_owned(),
+                        features: vec![],
+                    },
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
 
         let degraded = hello
             .degraded
@@ -392,6 +446,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
             follow_ups_wake: Arc::new(tokio::sync::Notify::new()),

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use sigo_bots::BotsStore;
-use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
+use sigo_host_state::{DegradedCapability, DegradedCode};
 use sigo_rpc::{RpcCall, RpcHandlerFuture, ServiceDispatcher, Trailer};
 use sigo_store::{
     MigrationDrift, SchemaPlan, SqliteStore, StoreConfig, StoreError, open_query_only_existing,
@@ -164,7 +164,7 @@ fn capability_plans() -> [SchemaPlan; 4] {
 fn degraded_capability(drift: &MigrationDrift) -> DegradedCapability {
     DegradedCapability {
         module: format!("{}_store", drift.namespace),
-        code: DegradedCapabilityCode::StoreDegraded as i32,
+        code: DegradedCode::StoreDegraded,
         message: drift.summary(),
         recovery_action: drift.recovery_action(),
     }

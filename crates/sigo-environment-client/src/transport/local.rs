@@ -1,4 +1,4 @@
-//! Local Unix socket transport adapter reusing `sigo_host_core::LocalDaemonClient`,
+//! Local Unix socket transport adapter reusing `sigo_daemon_client::LocalDaemonClient`,
 //! `sigo_channel::MuxSession::open_local_unix`, and `sigo_rpc::RpcClient` (ADR-0087 section 3).
 
 use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
@@ -7,10 +7,9 @@ use std::{sync::Mutex, time::Duration};
 
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::MuxStream;
+use sigo_daemon_client::LocalDaemonClient;
 use sigo_environment_machine::HostActivity;
-use sigo_host_core::{
-    LocalDaemonClient, SocketEndpoint, default_state_dir, resolve_socket_endpoint,
-};
+use sigo_host_state::{SocketEndpoint, default_state_dir, resolve_socket_endpoint};
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ConfirmOwnerDeviceRequest, DenyOwnerDeviceRequest,
     ListOwnerDevicesRequest, OwnerAccessServiceClient, RestoreOwnerDeviceRequest,
@@ -84,7 +83,7 @@ pub fn default_local_state_dir() -> PathBuf {
 }
 
 /// Resolves the Unix socket endpoint for `state_dir`, automatically using the short private
-/// fallback socket when `state_dir` exceeds the OS `sun_path` ceiling (`sigo-host-core`).
+/// fallback socket when `state_dir` exceeds the OS `sun_path` ceiling (`sigo-host-state`).
 pub fn resolve_local_socket_endpoint(
     state_dir: &Path,
 ) -> Result<SocketEndpoint, EnvironmentClientError> {

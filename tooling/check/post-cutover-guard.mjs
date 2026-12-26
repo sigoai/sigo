@@ -16,7 +16,7 @@ export const FORBIDDEN_PATHS = [
   "packages/terminal-view",
   "packages/terminal-renderer",
   "crates/sigo-daemon/src/loopback.rs",
-  "crates/sigo-host-core/src/local_owner.rs",
+  "crates/sigo-environment-store/src/local_owner.rs",
   "crates/sigo-terminal-renderer/src/web.rs",
   "crates/sigo-terminal-renderer/src/web_chrome.rs",
   "tooling/tests/desktop-fixture.ts",

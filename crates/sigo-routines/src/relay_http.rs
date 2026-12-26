@@ -6,7 +6,7 @@ use sigo_types::id::{BotId, EnvironmentId, WebhookDeliveryId, WebhookRouteId};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use sigo_host_core::{EnvironmentStore, LinkedEnvironmentSigner};
+use sigo_environment_store::{EnvironmentStore, LinkedEnvironmentSigner};
 use sigo_service_client::ServiceClient;
 use sigo_service_client::webhooks::{RegisterWebhookRouteRequest, SealedWebhookDeliveryJson};
 

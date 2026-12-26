@@ -8,7 +8,7 @@ use herdr_client::error::CoreError;
 use herdr_client::session::CoreRpcCallOptions;
 use herdr_client::types::CoreErrorKind;
 use serde_json::{Value, json};
-use sigo_host_core::git_support::{
+use sigo_git::{
     CONFIG_LISTING_ARGS, NO_FETCH_ENV, UNSCOPED_CONFIG_LISTING_ARGS,
     build_hardened_readonly_git_args, reads_file_content, repository_command_overrides,
 };

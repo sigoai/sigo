@@ -1,16 +1,16 @@
-//! Local CLI state helpers delegating `environment.sqlite` access to `sigo-host-core`
+//! Local CLI state helpers delegating `environment.sqlite` access to `sigo-environment-store`
 //! and providing best-effort replica cleanup.
 
 use sigo_types::id::{AccountId, EnvironmentId, ReceiptId};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use sigo_host_core::{
+pub use sigo_environment_store::{
     AccountLinkLock, AccountLinkRecord as LocalAccountLink,
     EnvironmentStoreError as LocalStateError,
     normalize_environment_name as normalize_computer_name,
 };
-use sigo_host_core::{EndedLink, EnvironmentStore};
+use sigo_environment_store::{EndedLink, EnvironmentStore};
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
 
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
@@ -20,7 +20,7 @@ const REPLICA_DB_FILE: &str = "workspace-replica.sqlite";
 const CLI_ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn cli_state_dir() -> PathBuf {
-    sigo_host_core::default_state_dir()
+    sigo_host_state::default_state_dir()
 }
 
 /// Formats a Unix epoch timestamp in milliseconds as an ISO-8601 UTC string (`YYYY-MM-DDTHH:MM:SS.sssZ`).

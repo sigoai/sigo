@@ -1,0 +1,22 @@
+[package]
+name = "sigo-logging"
+description = "Owner-only rotation, redaction, and log forwarding for Sigo."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sigo-types.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+sigo-platform = { workspace = true, features = ["host"] }
+
+[dev-dependencies]
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true

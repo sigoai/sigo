@@ -171,7 +171,7 @@ impl Daemon {
     }
 
     fn serve(self, state_dir: &Path) {
-        let path = sigo_host_core::resolve_socket_endpoint(state_dir)
+        let path = sigo_host_state::resolve_socket_endpoint(state_dir)
             .unwrap()
             .path;
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -851,7 +851,7 @@ async fn unreachable_daemon() {
             .await
             .linked()
             .await;
-        let socket = sigo_host_core::resolve_socket_endpoint(&fixture.state)
+        let socket = sigo_host_state::resolve_socket_endpoint(&fixture.state)
             .unwrap()
             .path;
         let listener = (failure != "missing").then(|| UnixListener::bind(&socket).unwrap());

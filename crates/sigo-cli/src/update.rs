@@ -11,14 +11,14 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 
+use crate::daemon_rpc::CliDaemonClient;
 use reqwest::redirect::Policy;
-use sigo_host_core::{
-    CutoverOptions, DaemonOwner, LocalClientError, LocalDaemonClient, RuntimeInstallResult,
-    ServiceOutcome, UpdateError, UpdateLine, UpdateProgress, account_state_dir, canonical_path,
-    daemon_registration, default_platform_verifier, install_bundled_runtime, install_command_shim,
-    install_verified_archive_release, installed_runtime_version, installed_state_dir,
-    noop_platform_verifier, run_internal_runtime_cutover as execute_internal_cutover,
-    spawn_detached_runtime_cutover, stage_downloaded_archive, unregister_legacy_ts_services,
+use sigo_daemon_client::LocalClientError;
+use sigo_environment_store::account_state_dir;
+use sigo_host_state::{canonical_path, installed_state_dir};
+use sigo_os_service::{
+    daemon_registration, install_command_shim, installed_runtime_version,
+    unregister_legacy_ts_services,
 };
 use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
@@ -26,6 +26,13 @@ use sigo_release::{
 };
 use sigo_store::read_instance_holder_async;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::update_lines::{ServiceOutcome, UpdateLine, UpdateProgress};
+use sigo_updater::{
+    CutoverOptions, DaemonOwner, RuntimeInstallResult, UpdateError, default_platform_verifier,
+    install_bundled_runtime, install_verified_archive_release, noop_platform_verifier,
+    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
+    stage_downloaded_archive,
+};
 use url::Url;
 use uuid::Uuid;
 
@@ -774,7 +781,7 @@ pub async fn maybe_update_older_local_daemon_if_running(
     }
 
     let probe: Result<Option<String>, ()> = async {
-        let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
+        let Ok(client) = CliDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
             return Err(());
         };
         let hello = client
@@ -831,23 +838,18 @@ pub async fn maybe_update_older_local_daemon_if_running(
     res.map(|_| true).map_err(update_failure)
 }
 
-/// Registers the signed remote updater with `sigo-host-core` when this build has a feed config.
-pub fn maybe_register_remote_updater(
-    state_dir: &Path,
-) -> Option<sigo_host_core::RemoteUpdaterGuard> {
+/// Build a host-scoped callback only when this build has a signed feed.
+pub fn remote_updater(state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback> {
     resolve_release_feed_config()?;
-    let update_state_dir = state_dir.to_path_buf();
-    Some(sigo_host_core::register_remote_updater(
-        state_dir,
-        Arc::new(move |listening_port| {
-            let dir = update_state_dir.clone();
-            Box::pin(async move {
-                trigger_remote_signed_update(dir, listening_port)
-                    .await
-                    .map_err(Into::into)
-            })
-        }),
-    ))
+    let state_dir = state_dir.to_path_buf();
+    Some(Arc::new(move |listening_port| {
+        let dir = state_dir.clone();
+        Box::pin(async move {
+            trigger_remote_signed_update(dir, listening_port)
+                .await
+                .map_err(Into::into)
+        })
+    }))
 }
 
 /// Hidden internal command: `sigo --internal-runtime-cutover <version> [previousTarget]`.
@@ -949,7 +951,7 @@ mod tests {
         assert_eq!(code(UpdateError::LockBusy), ErrorCode::Failed);
 
         let blocked =
-            update_failure(UpdateError::from(sigo_host_core::ServiceError::Blocked).into());
+            update_failure(UpdateError::from(sigo_os_service::ServiceError::Blocked).into());
         assert_eq!(blocked.code, ErrorCode::ServiceBlocked);
         assert!(blocked.next.contains("Login Items"), "{}", blocked.next);
     }
@@ -958,7 +960,8 @@ mod tests {
     fn json_lines_parse_with_the_shared_types() {
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut output = OutputWriter::new(true, false, true, &mut stdout, &mut stderr);
-        let progress = UpdateProgress::new(sigo_host_core::UpdateStage::Starting, "Starting.");
+        let progress =
+            UpdateProgress::new(sigo_types::update_lines::UpdateStage::Starting, "Starting.");
         report_progress(&mut output, progress);
         output.failure(&update_failure(UpdateError::LockBusy.into()));
         let lines: Vec<UpdateLine> = std::str::from_utf8(&stdout)

@@ -4,19 +4,24 @@
 use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use std::io::{BufRead, IsTerminal};
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
+use crate::daemon_rpc::CliDaemonClient;
+use crate::workspace::sanitize_display as sanitize_computer_name;
 use serde::Serialize;
-use sigo_host_core::{
-    EndedLink, EnvironmentStore, LinkEnd, LocalClientError, LocalDaemonClient,
-    default_environment_name, resolve_environment_origin,
+use sigo_daemon_client::LocalClientError;
+use sigo_environment_store::{
+    EndedLink, EnvironmentStore, LinkEnd, default_environment_name, resolve_environment_origin,
 };
 use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
 };
 use sigo_records::WireId;
+use sigo_records::reference::is_reference_control_char as is_control_char;
 use sigo_service_client::account::{DeviceCode, DeviceTokenPoll, format_user_code};
 use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
@@ -198,16 +203,6 @@ struct PendingJson {
 struct RevokedJson {
     id: WireId<DeviceId>,
     revoked_at: i64,
-}
-
-fn sanitize_computer_name(name: &str) -> String {
-    name.chars()
-        .map(|c| if is_control_char(c) { ' ' } else { c })
-        .collect()
-}
-
-fn is_control_char(c: char) -> bool {
-    ('\u{0000}'..='\u{001f}').contains(&c) || ('\u{007f}'..='\u{009f}').contains(&c)
 }
 
 fn validate_rename_input(raw: &str) -> Result<String, CliError> {
@@ -455,7 +450,7 @@ fn report_remote_mutation_error(code: &str, id: &EnvironmentId) -> CliError {
 }
 
 async fn notify_daemon_refresh_link_best_effort(state_dir: &Path) {
-    if let Ok(client) = LocalDaemonClient::connect(state_dir, REFRESH_LINK_TIMEOUT).await {
+    if let Ok(client) = CliDaemonClient::connect(state_dir, REFRESH_LINK_TIMEOUT).await {
         let _ = client
             .hello(
                 &current_app_version(),
@@ -756,7 +751,7 @@ async fn mutate_computer(
                     "sigo computer link",
                 ));
             }
-            let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+            let client = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
                 .await
                 .map_err(|_| {
                     CliError::new(
@@ -1673,7 +1668,7 @@ pub async fn run_device_list(
     if is_remote {
         // Remote device listing routes through the local Computer service; report computer_offline
         // when the local daemon is not running (matches `apps/cli/src/computer-remote.ts`).
-        let client = LocalDaemonClient::connect(&state_dir, LOCAL_RPC_TIMEOUT)
+        let client = CliDaemonClient::connect(&state_dir, LOCAL_RPC_TIMEOUT)
             .await
             .map_err(|_| {
                 CliError::new(
@@ -1758,7 +1753,7 @@ pub async fn run_device_list(
 }
 
 async fn query_local_devices(state_dir: &Path) -> Result<ListOwnerDevicesResponse, CliError> {
-    if let Ok(client) = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT).await {
+    if let Ok(client) = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT).await {
         let _ = client
             .hello(
                 &current_app_version(),
@@ -1795,7 +1790,7 @@ pub(crate) async fn validate_local_device_computer(
                 "sigo computer link",
             ));
         }
-        let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+        let client = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
             .await
             .map_err(|_| {
                 CliError::new(

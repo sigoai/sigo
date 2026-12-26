@@ -433,7 +433,7 @@ fn handle_mouse_event(
     Ok(match outcome {
         MouseRouteOutcome::ReportToPty(bytes) => json!({
             "outcome": "reportToPty",
-            "bytesHex": bytes_to_hex(&bytes),
+            "bytesHex": sigo_types::hex_lower(&bytes),
             "text": String::from_utf8_lossy(&bytes),
         }),
         MouseRouteOutcome::HandleLocally => json!({ "outcome": "handleLocally" }),
@@ -790,13 +790,4 @@ fn link_to_json(link: sigo_terminal_client::DetectedLink) -> Value {
             "column": column,
         }),
     }
-}
-
-fn bytes_to_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
 }

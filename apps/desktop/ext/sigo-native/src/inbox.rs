@@ -143,12 +143,11 @@ impl InboxController {
         if environment.id != environment_id || self.inner.workbench.state_dir() != state_dir {
             return Ok(false);
         }
-        let approved = host
+        host
             .client
             .approve_reviewed_device(&device_id, code, expires_at_ms, timeout)
             .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        Ok(approved.done)
+            .map_err(|error| ShellError::Workbench(error.to_string()))
     }
 
     /// Marks a finished turn read as soon as the user sees it: its pane or Terminal Peek is on
