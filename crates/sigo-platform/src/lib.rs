@@ -16,6 +16,8 @@
 mod apple;
 #[cfg(all(target_os = "macos", feature = "service"))]
 mod background_item;
+#[cfg(feature = "digest")]
+pub mod digest;
 #[cfg(all(unix, feature = "fd"))]
 pub mod fd;
 #[cfg(all(unix, feature = "fs-watch"))]
@@ -32,9 +34,13 @@ pub mod local_time;
 pub mod net;
 #[cfg(all(unix, feature = "peer-auth"))]
 pub mod peer_auth;
+#[cfg(feature = "private-file")]
+pub mod private_file;
 #[cfg(all(unix, feature = "process"))]
 pub mod process;
 #[cfg(all(unix, feature = "service"))]
 pub mod service;
 #[cfg(all(unix, feature = "tty"))]
 pub mod tty;
+#[cfg(feature = "worker")]
+pub mod worker;
