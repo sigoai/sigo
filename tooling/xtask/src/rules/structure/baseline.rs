@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 use crate::Violation;
 use crate::manifest::Toml;
@@ -19,7 +18,8 @@ pub(super) struct Baseline {
 impl Baseline {
     pub(super) fn load(root: &Path) -> Result<Self, Violation> {
         let mut baseline = Self::parse(&Toml::load(root, PATH)?)?;
-        if let Some(previous) = committed(root)? {
+        if let Some(previous) = crate::rules::baseline::committed(root, PATH)? {
+            let previous = Self::parse(&previous)?;
             for ((group, key), &(count, at)) in &baseline.entries {
                 let limit = previous
                     .entries
@@ -94,52 +94,6 @@ impl Baseline {
         }
         self.violations
     }
-}
-
-// A source archive has no Git history. In a checkout, compare with HEAD locally and the
-// incoming change's base in CI. A missing file in the base is the initial rollout.
-fn committed(root: &Path) -> Result<Option<Baseline>, Violation> {
-    if !root.join(".git").exists() {
-        return Ok(None);
-    }
-    let base = if std::env::var_os("GITHUB_WORKSPACE")
-        .as_deref()
-        .is_some_and(|workspace| Path::new(workspace) == root)
-    {
-        std::env::var("SIGO_RUST_BASELINE_BASE")
-            .ok()
-            .filter(|base| !base.is_empty())
-    } else {
-        None
-    };
-    let base = base.as_deref().unwrap_or("HEAD");
-    let git = |args: &[&str]| {
-        let failure = |error| {
-            Violation::new(
-                PATH,
-                1,
-                format!(
-                    "cannot compare with {base}: {error}; fetch the base commit and rerun cargo xtask invariants (ADR-0103 section 8)"
-                ),
-            )
-        };
-        let output = Command::new("git")
-            .current_dir(root)
-            .args(args)
-            .output()
-            .map_err(|error| failure(error.to_string()))?;
-        if !output.status.success() {
-            return Err(failure(
-                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            ));
-        }
-        String::from_utf8(output.stdout).map_err(|error| failure(error.to_string()))
-    };
-    if git(&["ls-tree", base, "--", PATH])?.is_empty() {
-        return Ok(None);
-    }
-    let previous = git(&["show", &format!("{base}:{PATH}")])?;
-    Baseline::parse(&Toml::parse(PATH, &previous)?).map(Some)
 }
 
 fn invalid(line: usize) -> Violation {

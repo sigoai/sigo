@@ -83,6 +83,8 @@ rules! {
     /// Client crates keep `sigo_protocol` out of their public API; `sigo-native` never names it
     /// (ADR-0087 section 10).
     ProtocolLeakage => Check::Source(rules::protocol::check),
+    /// Channel reasons, typed IDs, blocking work and wire boundaries (ADR-0103 section 6).
+    Boundaries => Check::Source(rules::boundaries::check),
     /// Layer 3 crate roots do not export their `store` or `rpc` modules (ADR-0082).
     FacadeEncapsulation => Check::Source(rules::facade::check),
     /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
