@@ -155,13 +155,13 @@ export interface ScratchMenuState {
 }
 
 export function scratchMenuStateFromSnapshot(
-  snapshot: Pick<ScratchSnapshot, "open" | "canOpen" | "disabledReason" | "foregroundBusy">,
+  snapshot: Pick<ScratchSnapshot, "open" | "availability" | "disabledReason">,
 ): ScratchMenuState {
   return {
     open: snapshot.open,
-    canOpen: snapshot.canOpen,
+    canOpen: snapshot.availability.canOpen,
     disabledReason: snapshot.disabledReason,
-    foregroundBusy: snapshot.foregroundBusy,
+    foregroundBusy: snapshot.availability.foregroundBusy,
   };
 }
 

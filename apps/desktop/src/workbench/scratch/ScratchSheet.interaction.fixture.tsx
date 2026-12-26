@@ -23,8 +23,6 @@ const scratchSnap = signal<ScratchSnapshot>(
     name: "sigo",
     heading: "Scratch · sigo",
     focusTarget: "main-pane",
-    foregroundBusy: false,
-    canOpen: true,
     disabledReason: "",
   }),
 );

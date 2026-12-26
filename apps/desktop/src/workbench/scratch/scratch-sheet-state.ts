@@ -46,7 +46,7 @@ export function createScratchSheetDisplayState(input: {
     const current = input.scratch();
     return current.open ? current : input.retained();
   });
-  const busyAsPane = computed(() => display().openAsPaneBusy || input.localBusy());
+  const busyAsPane = computed(() => display().placement === "placing" || input.localBusy());
   return {
     display,
     rootName: computed(() => scratchRootName(display())),
