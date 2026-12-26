@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Arc, MutexGuard, PageZoom, PageZoomLevel, WebSurfaceController, WebSurfaceInner,
+    persist_appearance,
+};
 
 impl WebSurfaceController {
     /// Zooms the Web content a page or Peek shows. Returns `false` when none is visible.

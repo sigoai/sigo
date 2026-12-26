@@ -9,16 +9,11 @@
 //! an app that somebody signed again must not be able to turn the check off. Ad hoc signed,
 //! automation and development builds have no team to compare with and skip the check.
 
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
-use sigo_types::sync::MutexExt;
-
-use crate::state::ShellError;
-use crate::worker::Worker;
+#[cfg(test)]
+use sigo_host_core::BundledRuntimeError;
+pub(crate) use sigo_host_core::{BundledRuntime, VerifiedRuntime};
 
 /// How this app was built. Only a [`Build::Release`] installs and upgrades the Host daemon service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,174 +38,21 @@ pub(crate) const BUILD: Build = match option_env!("SIGO_DESKTOP_SIGNED") {
     _ => Build::Preview,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum BundledRuntimeError {
-    #[error("Computer service is not available")]
-    Missing,
-    #[error("Sigo's computer service is damaged or was changed. Reinstall Sigo, then try again.")]
-    Rejected,
-}
-
-impl From<BundledRuntimeError> for ShellError {
-    fn from(error: BundledRuntimeError) -> Self {
-        Self::Workbench(error.to_string())
-    }
-}
-
-/// A runtime executable that passed this build's signature policy.
-#[derive(Debug)]
-pub(crate) struct VerifiedRuntime {
-    executable: PathBuf,
-}
-
-impl VerifiedRuntime {
-    /// Command that runs the runtime for Desktop, without standard streams.
-    pub(crate) fn command(&self, state_dir: &Path) -> Command {
-        let mut command = Command::new(&self.executable);
-        command
-            .env("SIGO_STATE_DIR", state_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        command
-    }
-}
-
-type Locate = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 type Trust = Box<dyn Fn(&Path) -> bool + Send + Sync>;
 
-struct Inner {
-    locate: Locate,
-    /// `None` when this build does not verify signatures.
-    trust: Option<Trust>,
-    /// The executable that passed last, so an unchanged file is verified once per launch.
-    verified: Mutex<Option<Fingerprint>>,
-    rejected: AtomicBool,
+pub(crate) fn from_build() -> BundledRuntime {
+    BundledRuntime::new(Box::new(locate), build_trust())
 }
 
-/// Finds, verifies and runs the bundled runtime. Clones share the cached verification.
-#[derive(Clone)]
-pub(crate) struct BundledRuntime {
-    inner: Arc<Inner>,
-    verification: Worker,
-}
-
-impl BundledRuntime {
-    /// The runtime of the running app, under the policy this build was compiled with.
-    pub(crate) fn from_build() -> Self {
-        Self::new(Box::new(locate), build_trust())
-    }
-
-    fn new(locate: Locate, trust: Option<Trust>) -> Self {
-        Self {
-            // File fingerprints and codesign must run together, off the async threads.
-            verification: Worker::new("sigo-runtime-signature", 4),
-            inner: Arc::new(Inner {
-                locate,
-                trust,
-                verified: Mutex::new(None),
-                rejected: AtomicBool::new(false),
-            }),
-        }
-    }
-
-    /// A runtime at `executable` that `trust` accepts or rejects.
-    #[cfg(test)]
-    pub(crate) fn enforcing(
-        executable: PathBuf,
-        trust: impl Fn(&Path) -> bool + Send + Sync + 'static,
-    ) -> Self {
-        Self::new(
-            Box::new(move || Some(executable.clone())),
-            Some(Box::new(trust)),
-        )
-    }
-
-    /// Whether a runtime file exists. It says nothing about its signature.
-    pub(crate) fn is_present(&self) -> bool {
-        (self.inner.locate)().is_some()
-    }
-
-    /// Whether the last verification failed, so the shell can say why the computer is offline.
-    pub(crate) fn is_rejected(&self) -> bool {
-        self.inner.rejected.load(Ordering::Acquire)
-    }
-
-    /// Verifies the runtime without blocking the caller's thread.
-    pub(crate) async fn verify(&self) -> Result<VerifiedRuntime, ShellError> {
-        let runtime = Arc::clone(&self.inner);
-        self.verification
-            .run(move || runtime.verify())
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?
-            .map_err(ShellError::from)
-    }
-}
-
-impl Inner {
-    fn verify(&self) -> Result<VerifiedRuntime, BundledRuntimeError> {
-        let executable = (self.locate)().ok_or(BundledRuntimeError::Missing)?;
-        let Some(trust) = &self.trust else {
-            return Ok(VerifiedRuntime { executable });
-        };
-        let result = self.check(&executable, trust);
-        self.rejected.store(result.is_err(), Ordering::Release);
-        if result.is_err() {
-            tracing::error!(
-                executable = %executable.display(),
-                "refused to run a bundled runtime that failed signature verification"
-            );
-        }
-        result
-    }
-
-    fn check(
-        &self,
-        executable: &Path,
-        trust: &Trust,
-    ) -> Result<VerifiedRuntime, BundledRuntimeError> {
-        // Holding the lock makes a concurrent caller wait for this result instead of repeating it.
-        let mut verified = self.verified.lock_unpoisoned();
-        let before = Fingerprint::read(executable).ok_or(BundledRuntimeError::Rejected)?;
-        if verified.as_ref() != Some(&before) {
-            *verified = None;
-            // A file replaced during the check was not the file that passed it.
-            if !trust(&before.executable) || Fingerprint::read(executable).as_ref() != Some(&before)
-            {
-                return Err(BundledRuntimeError::Rejected);
-            }
-        }
-        let executable = before.executable.clone();
-        *verified = Some(before);
-        Ok(VerifiedRuntime { executable })
-    }
-}
-
-/// Identity of a file's contents. The change time also moves when a writer restores the
-/// modification time.
-#[derive(Debug, PartialEq, Eq)]
-struct Fingerprint {
+#[cfg(test)]
+pub(crate) fn enforcing(
     executable: PathBuf,
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-}
-
-impl Fingerprint {
-    fn read(executable: &Path) -> Option<Self> {
-        let executable = std::fs::canonicalize(executable).ok()?;
-        let meta = std::fs::metadata(&executable).ok()?;
-        Some(Self {
-            device: meta.dev(),
-            inode: meta.ino(),
-            size: meta.size(),
-            modified: (meta.mtime(), meta.mtime_nsec()),
-            changed: (meta.ctime(), meta.ctime_nsec()),
-            executable,
-        })
-    }
+    trust: impl Fn(&Path) -> bool + Send + Sync + 'static,
+) -> BundledRuntime {
+    BundledRuntime::new(
+        Box::new(move || Some(executable.clone())),
+        Some(Box::new(trust)),
+    )
 }
 
 /// Release builds run only the runtime inside the app.
@@ -334,45 +176,46 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::testing::FakeRuntime;
     use super::*;
 
-    #[test]
-    fn a_trusted_runtime_is_verified_once_until_its_file_changes() {
+    #[tokio::test]
+    async fn a_trusted_runtime_is_verified_once_until_its_file_changes() {
         let fake = FakeRuntime::new("exit 0");
         let checks = Arc::new(AtomicUsize::new(0));
         let trusted = Arc::new(AtomicBool::new(true));
-        let runtime = BundledRuntime::enforcing(fake.executable(), {
+        let runtime = enforcing(fake.executable(), {
             let (checks, trusted) = (Arc::clone(&checks), Arc::clone(&trusted));
             move |_| {
                 checks.fetch_add(1, Ordering::Relaxed);
                 trusted.load(Ordering::Relaxed)
             }
         });
-        let verify = || runtime.inner.verify().map(drop);
+        let verify = || async { runtime.verify().await.map(drop) };
 
-        assert_eq!(verify(), Ok(()));
-        assert_eq!(verify(), Ok(()));
+        assert_eq!(verify().await, Ok(()));
+        assert_eq!(verify().await, Ok(()));
         assert_eq!(checks.load(Ordering::Relaxed), 1);
 
         fake.replace("exit 1");
         trusted.store(false, Ordering::Relaxed);
-        assert_eq!(verify(), Err(BundledRuntimeError::Rejected));
+        assert_eq!(verify().await, Err(BundledRuntimeError::Rejected));
         assert!(runtime.is_rejected());
 
         // A failure is not cached: a reinstalled app works without restarting.
         trusted.store(true, Ordering::Relaxed);
-        assert_eq!(verify(), Ok(()));
+        assert_eq!(verify().await, Ok(()));
         assert!(!runtime.is_rejected());
         assert_eq!(checks.load(Ordering::Relaxed), 3);
     }
 
-    #[test]
-    fn a_runtime_replaced_during_its_check_is_rejected() {
+    #[tokio::test]
+    async fn a_runtime_replaced_during_its_check_is_rejected() {
         let fake = Arc::new(FakeRuntime::new("exit 0"));
-        let runtime = BundledRuntime::enforcing(fake.executable(), {
+        let runtime = enforcing(fake.executable(), {
             let fake = Arc::clone(&fake);
             move |_| {
                 fake.replace("exit 1");
@@ -380,7 +223,7 @@ mod tests {
             }
         });
         assert_eq!(
-            runtime.inner.verify().map(drop),
+            runtime.verify().await.map(drop),
             Err(BundledRuntimeError::Rejected)
         );
     }
@@ -398,14 +241,14 @@ mod tests {
     /// `SIGO_DESKTOP_SIGNED=true cargo test --release` runs this against the policy that ships. The
     /// test executable has no team, which is what an app without a Developer ID signature looks like.
     #[cfg(not(any(debug_assertions, feature = "automation")))]
-    #[test]
-    fn release_builds_use_only_their_own_bundle_and_enforce_the_signed_marker() {
+    #[tokio::test]
+    async fn release_builds_use_only_their_own_bundle_and_enforce_the_signed_marker() {
         assert_eq!(locate(), None);
         let fake = FakeRuntime::new("exit 0");
         let executable = fake.executable();
         let runtime =
             BundledRuntime::new(Box::new(move || Some(executable.clone())), build_trust());
-        let result = runtime.inner.verify().map(drop);
+        let result = runtime.verify().await.map(drop);
         let expected = if BUILD == Build::Release {
             Err(BundledRuntimeError::Rejected)
         } else {
@@ -415,15 +258,15 @@ mod tests {
     }
 
     #[cfg(any(debug_assertions, feature = "automation"))]
-    #[test]
-    fn development_builds_run_an_unsigned_runtime() {
+    #[tokio::test]
+    async fn development_builds_run_an_unsigned_runtime() {
         let fake = FakeRuntime::new("exit 0");
         let executable = fake.executable();
         let runtime =
             BundledRuntime::new(Box::new(move || Some(executable.clone())), build_trust());
         let status = runtime
-            .inner
             .verify()
+            .await
             .expect("an unsigned runtime is allowed")
             .command(&fake.state_dir())
             .args(["daemon", "run"])

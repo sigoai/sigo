@@ -30,7 +30,9 @@ use crate::shortcuts::{
     ShortcutsController,
 };
 use crate::state::{ShellError, ShellIntent, ShellStore};
-use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
+use crate::updater::{
+    TestInstallBehavior, UpdaterError, UpdaterSnapshot, UpdaterStore, WindowBounds,
+};
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
 use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
@@ -1368,7 +1370,7 @@ async fn dispatch_method(
         "updater.download" => handle_updater_download(id, updater, tracker),
         "updater.install" => handle_updater_install(id, &params, updater).await,
         "updater.dismiss" => handle_updater_dismiss(id, &params, updater).await,
-        "updater.setAutoCheck" => handle_updater_set_auto_check(id, &params, updater).await,
+        "updater.setAutoCheck" => set_auto_check(id, &params, updater).await,
         "updater.clearComplete" => match updater.clear_update_complete() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_updater_error(id, &err),
@@ -2580,10 +2582,7 @@ async fn handle_tray_click(
     }
 }
 
-fn updater_response(
-    id: Value,
-    result: Result<crate::updater::UpdaterSnapshot, UpdaterError>,
-) -> RpcResponse {
+fn updater_response(id: Value, result: Result<UpdaterSnapshot, UpdaterError>) -> RpcResponse {
     match result {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_updater_error(id, &err),
@@ -2642,11 +2641,7 @@ async fn handle_updater_dismiss(id: Value, params: &Value, updater: &UpdaterStor
     }
 }
 
-async fn handle_updater_set_auto_check(
-    id: Value,
-    params: &Value,
-    updater: &UpdaterStore,
-) -> RpcResponse {
+async fn set_auto_check(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
     let Some(enabled) = params.get("enabled").and_then(Value::as_bool) else {
         return rpc_updater_error(id, &UpdaterError::InvalidSetting);
     };

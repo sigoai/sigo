@@ -60,7 +60,7 @@ fn file_name(scope: &str, snapshot: &FilesTreeSnapshot) -> String {
 #[derive(Clone)]
 pub struct FilesSnapshotStore {
     files: SnapshotFiles,
-    worker: Worker,
+    pub(crate) worker: Worker,
 }
 
 #[derive(Clone)]

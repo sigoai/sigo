@@ -1,4 +1,13 @@
-use super::*;
+#[cfg(feature = "automation")]
+use super::TestInstallBehavior;
+#[cfg(not(feature = "automation"))]
+use super::apply_packaged_macos_update;
+use super::{
+    Path, REDACTED_INSTALL_ERROR, Relaunch, UpdateHandoffReceipt, UpdaterError, UpdaterSnapshot,
+    UpdaterState, UpdaterStateKind, fs, handoff_path, install_error, write_handoff_receipt,
+};
+#[cfg(feature = "automation")]
+use std::io::Write as _;
 
 impl UpdaterState {
     /// Installs the staged update. `still_wanted` decides once more after the slow preparation,

@@ -422,17 +422,6 @@ impl AccountController {
         }));
 
         let revision = Arc::new(AtomicU64::new(0));
-        let client_init = Arc::clone(&client);
-        let notice_dir = state_dir.clone();
-        let origin = service_origin.clone();
-        runtime.spawn_tracked(async move {
-            if let Some(notice) = read_cli_linked_notice(notice_dir.as_deref(), &origin).await
-                && client_init.view_model().service_origin == origin.as_str()
-            {
-                let _ = client_init.set_linked_notice(Some(notice)).await;
-            }
-        });
-
         let initial_extra = extra_state.lock().map(|g| g.clone()).unwrap_or_default();
         let initial_snapshot = build_snapshot(
             &client.view_model(),
@@ -491,6 +480,9 @@ impl AccountController {
         runtime.spawn_tracked(async move {
             if let Some(request_id) = resumed.client.pending_desktop_sign_in().await {
                 resumed.poll_sign_in_request(request_id);
+            }
+            if resumed.state_dir.is_some() {
+                resumed.refresh_linked_notice().await;
             }
         });
         let client = Arc::<AccountClient>::clone(&controller.client);
@@ -710,6 +702,9 @@ impl AccountController {
     pub async fn refresh_linked_notice(&self) -> AccountSnapshot {
         let origin = self.client.service_origin();
         let notice = read_cli_linked_notice(self.state_dir.as_deref(), &origin).await;
+        if self.client.service_origin() != origin {
+            return self.snapshot();
+        }
         let view = self.client.set_linked_notice(notice).await;
         self.publish_now(&view)
     }

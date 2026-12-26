@@ -23,6 +23,7 @@ use sigo_release::{
     SignedManifestEnvelope, verify_minimum_version, verify_nsh_manifest,
 };
 use thiserror::Error;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 use url::Url;
 
@@ -926,7 +927,6 @@ impl UpdaterStore {
             _ => return self.finish_download_error(),
         };
 
-        use tokio::io::AsyncWriteExt;
         let staged_dir = data_dir.join("staged");
         if tokio::fs::create_dir_all(&staged_dir).await.is_err() {
             return self.finish_download_error();

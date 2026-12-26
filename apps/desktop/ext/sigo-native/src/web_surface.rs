@@ -432,7 +432,7 @@ fn resolve_theme(theme: &str) -> &'static str {
 /// per-account `WKWebsiteDataStore` lifecycle, and protobuf Desktop Bridge routing.
 #[derive(Clone)]
 pub struct WebSurfaceController {
-    appearance: crate::worker::Worker,
+    pub(crate) appearance: crate::worker::Worker,
     #[cfg(target_os = "macos")]
     pub(crate) assets: crate::worker::Worker,
     inner: Arc<Mutex<WebSurfaceInner>>,

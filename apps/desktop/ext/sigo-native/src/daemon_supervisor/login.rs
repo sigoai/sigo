@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    ComputerController, ComputerSnapshot, LoginItemSnapshot, LoginItemStore, ShellError,
+    ShellRuntime, mpsc,
+};
 
 impl ComputerController {
     pub(super) async fn change_login_item<T: Send + 'static>(

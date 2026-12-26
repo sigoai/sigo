@@ -1182,6 +1182,11 @@ impl ComputersManager {
             let origin = resolve_environment_origin(&store, service_origin.as_str(), &account_id)
                 .await
                 .ok();
+            if self.inner.account.service_origin() != service_origin
+                || self.inner.account.snapshot().account_id != account_id
+            {
+                return Ok(listed);
+            }
             settle(Some(PlaceConflict::replaced(
                 &listed.environments,
                 origin.as_ref(),

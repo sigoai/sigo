@@ -250,8 +250,13 @@ impl ShellRuntime {
     pub fn request_shutdown(&self) {
         self.shutdown.cancel();
         self.tracker.close();
-        // The process-static root does not drop on quit. Flush the log explicitly.
-        drop(self.log.lock_unpoisoned().take());
+    }
+
+    pub(crate) async fn flush_logging(&self) {
+        let guard = self.log.lock_unpoisoned().take();
+        // Closing the subscriber joins its disk writer, which may still be rotating a file.
+        let worker = crate::worker::Worker::new("sigo-log-shutdown", 1);
+        let _ = worker.run(move || drop(guard)).await;
     }
 }
 

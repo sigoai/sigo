@@ -1,10 +1,10 @@
 use super::*;
-use crate::bundled_runtime::BundledRuntime;
+use crate::bundled_runtime::enforcing;
 use crate::bundled_runtime::testing::FakeRuntime;
 
 async fn update_with(script: &str) -> (Result<(), UpdateFailure>, Option<String>) {
     let fake = FakeRuntime::new(script);
-    let runtime = BundledRuntime::enforcing(fake.executable(), |_| true)
+    let runtime = enforcing(fake.executable(), |_| true)
         .verify()
         .await
         .expect("a trusted runtime");
