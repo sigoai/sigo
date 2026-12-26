@@ -1495,7 +1495,7 @@ impl WorkbenchProjection {
                 let record = state.computers.get(env_id)?;
                 let space_names = space_name_maps.get(env_id).unwrap_or(&empty_map);
                 Some(ComputerInboxSource {
-                    environment_id: env_id.as_str(),
+                    environment_id: env_id,
                     computer_name: record.meta.name.as_str(),
                     offline: !record.meta.online,
                     snapshot: &record.inbox,
@@ -2178,7 +2178,7 @@ fn build_pane_chrome(
             // A terminal without a title is titled with its own address, which names nothing.
             let telling = |text: Option<&str>| {
                 text.map(str::trim)
-                    .filter(|t| !t.is_empty() && t != terminal_id.as_str())
+                    .filter(|t| !t.is_empty() && *t != terminal_id.as_str())
                     .map(str::to_owned)
             };
             let title = chosen_name(pane.title.as_deref(), program)
@@ -2425,8 +2425,8 @@ mod bots_projection_tests {
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
         BotSummaryInfo {
-            id: id.into(),
-            environment_id: "env-local".into(),
+            id: id.parse().unwrap(),
+            environment_id: Some("env-local".parse().unwrap()),
             name: name.into(),
             avatar: BotAvatarInfo { seed: 2, tone: 3 },
             runtime: runtime.into(),
@@ -2439,13 +2439,13 @@ mod bots_projection_tests {
     fn projects_bots_workspaces_explainers_and_inbox_merge() {
         let proj = WorkbenchProjection::new();
         proj.upsert_computer(ComputerMetadataInput {
-            environment_id: "env-local".into(),
+            environment_id: "env-local".parse().unwrap(),
             name: "MacBook Pro".into(),
             is_self: true,
             status: "online".into(),
             online: true,
             service_online: true,
-            ..Default::default()
+            ..ComputerMetadataInput::new("env-local".parse().unwrap())
         });
 
         let mut iris = sample_bot("bot-1", "Iris", "active", "cloud");
@@ -2456,15 +2456,15 @@ mod bots_projection_tests {
         let mut quota = sample_bot("bot-3", "Sentry on-call", "quota_exhausted", "cloud");
         quota.needs_you_count = 1;
 
-        proj.set_computer_bots("env-local", vec![iris, paused, quota]);
+        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![iris, paused, quota]);
         proj.set_computer_bot_inbox(
-            "env-local",
+            &"env-local".parse().unwrap(),
             vec![BotInboxEntryInfo {
                 kind: "bot_task".into(),
-                environment_id: "env-local".into(),
-                bot_id: "bot-1".into(),
+                environment_id: Some("env-local".parse().unwrap()),
+                bot_id: "bot-1".parse().unwrap(),
                 bot_name: "Iris".into(),
-                task_id: "task-43".into(),
+                task_id: "task-43".parse().unwrap(),
                 task_number: 43,
                 title: "Guardrail awaiting approval".into(),
                 status: "waiting_for_you".into(),
@@ -2474,7 +2474,7 @@ mod bots_projection_tests {
             }],
         );
         proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
-            workspace_id: "ws-1".into(),
+            workspace_id: "ws-1".parse().unwrap(),
             name: "Payments".into(),
             shared: true,
             route: "/?workspaces=ws-1".into(),
@@ -2495,7 +2495,7 @@ mod bots_projection_tests {
         assert!(signed.signed_in);
         assert_eq!(signed.active_bots.len(), 2);
         assert_eq!(signed.paused_bots.len(), 1);
-        assert_eq!(signed.paused_bots[0].bot_id, "bot-2");
+        assert_eq!(signed.paused_bots[0].bot_id.as_str(), "bot-2");
         assert!(signed.active_bots[1].quota_exhausted);
         assert!(signed.has_workspaces_entry);
         assert!(!signed.explainer_entry_visible);
@@ -2522,7 +2522,7 @@ mod bots_projection_tests {
             .find(|row| row.item_kind == "bot")
             .expect("palette Bot row");
         assert_eq!(row.target_route, "/?bot=bot-1&env=env-local");
-        assert_eq!(bot_route("a&b", "c d"), "/?bot=a%26b&env=c+d");
+        assert_eq!(bot_page("a&b", "c d"), "/?bot=a%26b&env=c+d");
 
         // Bot Inbox merged into SidebarInboxSlice and PaletteIndexSlice.
         let inbox = proj.sidebar_inbox();
@@ -2531,9 +2531,9 @@ mod bots_projection_tests {
         assert_eq!(
             inbox.entries[0].target,
             InboxTarget::BotTask(BotTaskTarget {
-                environment_id: "env-local".into(),
-                bot_id: "bot-1".into(),
-                task_id: "task-43".into(),
+                environment_id: "env-local".parse().unwrap(),
+                bot_id: "bot-1".parse().unwrap(),
+                task_id: "task-43".parse().unwrap(),
             })
         );
         assert_eq!(inbox.entries[0].space_name, "Iris");
@@ -2544,9 +2544,12 @@ mod bots_projection_tests {
 
         // Hide from sidebar removes from sidebar_bots without affecting palette_bots.
         // A hidden Bot that no longer exists cannot be shown again, so it is not reported.
-        proj.set_hidden_bot_ids(["bot-1".into(), "bot-deleted".into()].into());
+        proj.set_hidden_bot_ids(["bot-1".parse().unwrap(), "bot-deleted".parse().unwrap()].into());
         assert_eq!(proj.sidebar_bots().active_bots.len(), 1);
-        assert_eq!(proj.sidebar_bots().hidden_bot_ids, ["bot-1"]);
+        assert_eq!(
+            proj.sidebar_bots().hidden_bot_ids,
+            ["bot-1".parse().unwrap()]
+        );
         assert_eq!(proj.palette_index().bots.len(), 3);
 
         // Bridge pushes Explainers summary and Web palette results.
@@ -2556,11 +2559,11 @@ mod bots_projection_tests {
 
         proj.set_web_palette_results(vec![PaletteWebResultItem {
             kind: "explainer".into(),
-            id: "exp-1".into(),
+            id: "exp-1".parse().unwrap(),
             title: "How auth works".into(),
             subtitle: "Explainer".into(),
             route: "/?explainers=exp-1".into(),
-            workspace_id: String::new(),
+            workspace_id: None,
             workspace_name: String::new(),
             unread: true,
         }]);
@@ -2577,19 +2580,19 @@ mod bots_projection_tests {
         let proj = WorkbenchProjection::new();
         proj.set_shell_flags("connected", true, false);
         proj.upsert_computer(ComputerMetadataInput {
-            environment_id: "env-local".into(),
+            environment_id: "env-local".parse().unwrap(),
             name: "MacBook Pro".into(),
             is_self: true,
             status: "offline".into(),
             online: false,
             service_online: false,
-            ..Default::default()
+            ..ComputerMetadataInput::new("env-local".parse().unwrap())
         });
 
         let mut local_bot = sample_bot("bot-local", "PR acceptance", "active", "local");
         local_bot.in_progress_count = 2;
         let cloud_bot = sample_bot("bot-cloud", "Sentry on-call", "active", "cloud");
-        proj.set_computer_bots("env-local", vec![local_bot, cloud_bot]);
+        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![local_bot, cloud_bot]);
 
         let bots = proj.sidebar_bots();
         assert_eq!(bots.active_bots.len(), 2);
@@ -2614,7 +2617,7 @@ mod scratch_palette_projection_tests {
 
     fn terminal(id: &str, scratch: Option<ProjectedTerminalScratchInfo>) -> ProjectedTerminalInfo {
         ProjectedTerminalInfo {
-            terminal_id: id.into(),
+            terminal_id: id.parse().unwrap(),
             name: Some(id.into()),
             title: id.into(),
             state: "live".into(),
@@ -2636,14 +2639,14 @@ mod scratch_palette_projection_tests {
     fn palette_terminal_list_excludes_scratch_terminals() {
         let proj = WorkbenchProjection::new();
         proj.set_directory(
-            "env-local",
+            &"env-local".parse().unwrap(),
             EnvironmentDirectoryInfo {
-                environment_id: "env-local".into(),
+                environment_id: "env-local".parse().unwrap(),
                 name: "Mac".into(),
                 freshness: DirectoryFreshnessKind::Fresh,
                 core_status: None,
                 cores: vec![ProjectedCoreDirectoryInfo {
-                    core_id: "core-1".into(),
+                    core_id: "core-1".parse().unwrap(),
                     name: "core-1".into(),
                     machine: None,
                     freshness: DirectoryFreshnessKind::Fresh,
@@ -2675,7 +2678,7 @@ mod scratch_palette_projection_tests {
     #[test]
     fn space_terminals_rest_unless_they_are_agents_or_run_something() {
         let core = ProjectedCoreDirectoryInfo {
-            core_id: "core-1".into(),
+            core_id: "core-1".parse().unwrap(),
             name: "core-1".into(),
             machine: None,
             freshness: DirectoryFreshnessKind::Fresh,
