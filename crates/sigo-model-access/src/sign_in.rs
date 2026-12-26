@@ -3,6 +3,7 @@
 //! Launches the agent's own login command in a managed `herdr-core` terminal, holds an active
 //! `RuntimeActivityTracker` lease while the sign-in terminal is alive so idle-check never stops
 //! `sigo-runtime` mid-login, and triggers fresh CLI discovery automatically when it exits.
+use sigo_types::id::EnvironmentId;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -134,7 +135,7 @@ async fn connect_first_local_core() -> Result<CoreSession, SignInError> {
 /// that holds a `RuntimeActivityTracker` active lease until the terminal exits, then invokes
 /// `on_exit` to refresh CLI discovery and update readiness.
 pub(crate) async fn start_coding_plan_sign_in<F, Fut>(
-    environment_id: String,
+    environment_id: EnvironmentId,
     coding_plan: &str,
     executable_path: Option<&str>,
     activity: std::sync::Arc<dyn ActivityPort>,
@@ -224,7 +225,7 @@ where
 
     Ok(StartCodingPlanSignInResponse {
         terminal: Some(TerminalRef {
-            environment_id,
+            environment_id: environment_id.into_inner(),
             core_id,
             terminal_id: address,
         }),

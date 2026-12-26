@@ -437,7 +437,11 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     assert_eq!(listed.grants.len(), 1);
     let rendered = format!("{listed:?}");
     assert!(!rendered.contains("gho_contract_secret_token"));
-    let stored_tools = fixture.state.bot_tools("bot_alpha").await.unwrap();
+    let stored_tools = fixture
+        .state
+        .bot_tools(&"bot_alpha".parse().unwrap())
+        .await
+        .unwrap();
     assert!(stored_tools.tools.iter().any(|tool| {
         tool.name == "github_list_issues"
             && matches!(tool.route, BotConnectorToolRoute::FirstParty { .. })
@@ -585,7 +589,11 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     assert_eq!(fenced.matches("</untrusted_content").count(), 1);
     assert!(fenced.len() < 2_000, "error text must be capped");
 
-    let all_tools = fixture.state.bot_tools("bot_alpha").await.unwrap();
+    let all_tools = fixture
+        .state
+        .bot_tools(&"bot_alpha".parse().unwrap())
+        .await
+        .unwrap();
     assert!(all_tools.has_mcp_connection);
     assert!(all_tools.tools.iter().any(|tool| {
         tool.name == "search_docs"
@@ -738,7 +746,12 @@ async fn mcp_schema_prose_reaches_the_model_only_inside_the_fence() {
     let fixture = Fixture::new().await;
     save_mcp(&fixture.rpc, &url).await;
 
-    let tools = fixture.state.bot_tools("bot_alpha").await.unwrap().tools;
+    let tools = fixture
+        .state
+        .bot_tools(&"bot_alpha".parse().unwrap())
+        .await
+        .unwrap()
+        .tools;
     let schema: Value = serde_json::from_str(&tools[0].input_schema_json).unwrap();
     assert_eq!(
         schema,

@@ -92,17 +92,6 @@ ticket = "SIGO-1241"
 "src/workbench.rs" = 2
 "src/workspace.rs" = 5
 
-[ids.sigo-connectors]
-ticket = "SIGO-1240"
-"src/http.rs" = 4
-"src/inspect.rs" = 2
-"src/mcp_manifest.rs" = 1
-"src/migration.rs" = 6
-"src/policy.rs" = 1
-"src/service/mod.rs" = 4
-"src/store/mod.rs" = 14
-"src/vault.rs" = 3
-
 [ids.sigo-conversations]
 ticket = "SIGO-1241"
 "src/adapter.rs" = 1
@@ -181,16 +170,6 @@ ticket = "SIGO-1242"
 "src/pane_resize.rs" = 7
 "src/scene.rs" = 19
 "src/transfer.rs" = 6
-
-[ids.sigo-model-access]
-ticket = "SIGO-1240"
-"src/catalog.rs" = 1
-"src/crypto.rs" = 2
-"src/probe/mod.rs" = 1
-"src/probe/requests.rs" = 2
-"src/service/mod.rs" = 1
-"src/sign_in.rs" = 1
-"src/store/mod.rs" = 5
 
 [ids.sigo-native]
 ticket = "SIGO-1242"
@@ -429,7 +408,7 @@ ticket = "SIGO-1246"
 
 [trailer.sigo-model-access]
 ticket = "SIGO-1245"
-"src/service/mod.rs" = 14
+"src/service/mod.rs" = 13
 
 [trailer.sigo-peer-environment]
 ticket = "SIGO-1246"
@@ -561,10 +540,9 @@ ticket = "SIGO-1245"
 ticket = "SIGO-1245"
 "src/catalog.rs" = 15
 "src/mcp_manifest.rs" = 21
-"src/policy.rs" = 3
 "src/service/mod.rs" = 3
-"src/store/mod.rs" = 22
-"src/store/rows.rs" = 15
+"src/store/mod.rs" = 10
+"src/store/rows.rs" = 9
 
 [wire.sigo-conversations]
 ticket = "SIGO-1246"
@@ -654,11 +632,11 @@ ticket = "SIGO-1245"
 "src/choices.rs" = 18
 "src/discovery.rs" = 3
 "src/probe/requests.rs" = 5
-"src/readiness.rs" = 32
-"src/service/mod.rs" = 6
+"src/readiness.rs" = 22
+"src/service/mod.rs" = 4
 "src/service/overview.rs" = 1
 "src/sign_in.rs" = 5
-"src/store/mod.rs" = 29
+"src/store/mod.rs" = 10
 "src/store/quota.rs" = 11
 
 [wire.sigo-peer-environment]

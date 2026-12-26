@@ -9,7 +9,7 @@ use super::{
     assert_allowed_connector_url, auth_failed, bearer_token, classify_mcp_tool_effect, codes,
     connection_not_found, diff_mcp_manifest, format_untrusted_mcp_description, freeze_mcp_manifest,
     hash_live_mcp_tools, hash_mcp_tool_schema, internal_err, invalid_request, is_valid_grant_level,
-    is_valid_id, map_http_err, reapprove_mcp_manifest,
+    map_http_err, parse_bot_id, parse_connection_id, reapprove_mcp_manifest,
 };
 
 impl ConnectorsServiceState {
@@ -79,11 +79,7 @@ impl ConnectorsServiceState {
         if req.expected_manifest_hash.len() < 16 {
             return Err(invalid_request("Invalid expectedManifestHash."));
         }
-        if let Some(ref bot_id) = req.bot_id
-            && !is_valid_id(bot_id)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id = parse_bot_id(req.bot_id.as_deref())?;
         if let Some(ref level) = req.grant_level
             && !is_valid_grant_level(level)
         {
@@ -118,7 +114,7 @@ impl ConnectorsServiceState {
             .approved_by
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "local-owner".to_owned());
-        let grant_spec = req.bot_id.map(|bot_id| {
+        let grant_spec = bot_id.map(|bot_id| {
             (
                 bot_id,
                 req.grant_level.unwrap_or_else(|| "read".to_owned()),
@@ -126,10 +122,12 @@ impl ConnectorsServiceState {
             )
         });
         let upsert_in = UpsertConnectionInput {
-            connector_id: "mcp".to_owned(),
+            connector_id: "mcp".parse().expect("MCP connector ID"),
             kind: "mcp".to_owned(),
             display_name: server_name.clone(),
-            external_account_id: normalized_url.clone(),
+            external_account_id: normalized_url
+                .parse()
+                .map_err(|_| invalid_request("Invalid serverUrl."))?,
             external_account_label: normalized_url.clone(),
             api_base_url: normalized_url.clone(),
             scopes: Vec::new(),
@@ -164,9 +162,9 @@ impl ConnectorsServiceState {
 
         self.notify_changed();
         Ok(SaveMcpServerResponse {
-            connection: Some(connection),
+            connection: Some(connection.into()),
             manifest: Some(manifest),
-            grant,
+            grant: grant.map(Into::into),
         })
     }
 
@@ -174,19 +172,17 @@ impl ConnectorsServiceState {
         &self,
         req: RefreshMcpServerRequest,
     ) -> Result<RefreshMcpServerResponse, Trailer> {
-        if !is_valid_id(&req.connection_id) {
-            return Err(invalid_request("Invalid connectionId."));
-        }
+        let connection_id = parse_connection_id(&req.connection_id)?;
 
         let clock_now = self.clock.now().0;
         let (connection, secret) = async {
-            let conn = self.store.get_connection(&req.connection_id).await?;
-            let sec = match self.store.get_decrypted_secret(&req.connection_id).await {
+            let conn = self.store.get_connection(&connection_id).await?;
+            let sec = match self.store.get_decrypted_secret(&connection_id).await {
                 Ok(s) => Ok(s),
                 Err(ConnectorStoreError::CorruptedCredential) => {
                     let _ = self
                         .store
-                        .mark_reauth_required(&req.connection_id, UNREADABLE_CREDENTIAL, clock_now)
+                        .mark_reauth_required(&connection_id, UNREADABLE_CREDENTIAL, clock_now)
                         .await;
                     Err(ConnectorStoreError::CorruptedCredential)
                 }
@@ -198,13 +194,13 @@ impl ConnectorsServiceState {
         .map_err(internal_err)?;
 
         let Some(connection) = connection else {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         };
         let Some(existing_manifest) = connection.mcp_manifest.clone() else {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         };
         if connection.kind != "mcp" {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         }
 
         let secret = match secret {
@@ -239,14 +235,14 @@ impl ConnectorsServiceState {
         let manifest_to_save = next_manifest.clone();
         let updated = self
             .store
-            .save_mcp_manifest(manifest_to_save, now_ms)
+            .save_mcp_manifest(&connection_id, manifest_to_save, now_ms)
             .await
             .map_err(internal_err)?
-            .ok_or_else(|| connection_not_found(&req.connection_id))?;
+            .ok_or_else(|| connection_not_found(&connection_id))?;
 
         self.notify_changed();
         Ok(RefreshMcpServerResponse {
-            connection: Some(updated),
+            connection: Some(updated.into()),
             manifest: Some(next_manifest),
             diff: Some(diff),
         })
@@ -256,9 +252,7 @@ impl ConnectorsServiceState {
         &self,
         req: ApproveMcpDriftRequest,
     ) -> Result<ApproveMcpDriftResponse, Trailer> {
-        if !is_valid_id(&req.connection_id) {
-            return Err(invalid_request("Invalid connectionId."));
-        }
+        let connection_id = parse_connection_id(&req.connection_id)?;
         let Some(expected_manifest_hash) = req.expected_manifest_hash else {
             return Err(invalid_request(
                 "Approving changed MCP tools needs the hash of the changes you reviewed. Update Sigo on this device, then review them again.",
@@ -267,13 +261,13 @@ impl ConnectorsServiceState {
 
         let clock_now = self.clock.now().0;
         let (connection, secret) = async {
-            let conn = self.store.get_connection(&req.connection_id).await?;
-            let sec = match self.store.get_decrypted_secret(&req.connection_id).await {
+            let conn = self.store.get_connection(&connection_id).await?;
+            let sec = match self.store.get_decrypted_secret(&connection_id).await {
                 Ok(s) => Ok(s),
                 Err(ConnectorStoreError::CorruptedCredential) => {
                     let _ = self
                         .store
-                        .mark_reauth_required(&req.connection_id, UNREADABLE_CREDENTIAL, clock_now)
+                        .mark_reauth_required(&connection_id, UNREADABLE_CREDENTIAL, clock_now)
                         .await;
                     Err(ConnectorStoreError::CorruptedCredential)
                 }
@@ -285,13 +279,13 @@ impl ConnectorsServiceState {
         .map_err(internal_err)?;
 
         let Some(connection) = connection else {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         };
         let Some(existing_manifest) = connection.mcp_manifest.clone() else {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         };
         if connection.kind != "mcp" {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         }
 
         let secret = match secret {
@@ -321,20 +315,25 @@ impl ConnectorsServiceState {
             .approved_by
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "local-owner".to_owned());
-        let reapproved =
-            reapprove_mcp_manifest(&existing_manifest, &live_tools, &approved_by, now_ms);
+        let reapproved = reapprove_mcp_manifest(
+            &connection_id,
+            &existing_manifest,
+            &live_tools,
+            &approved_by,
+            now_ms,
+        );
 
         let manifest_to_save = reapproved.clone();
         let updated = self
             .store
-            .save_mcp_manifest(manifest_to_save, now_ms)
+            .save_mcp_manifest(&connection_id, manifest_to_save, now_ms)
             .await
             .map_err(internal_err)?
-            .ok_or_else(|| connection_not_found(&req.connection_id))?;
+            .ok_or_else(|| connection_not_found(&connection_id))?;
 
         self.notify_changed();
         Ok(ApproveMcpDriftResponse {
-            connection: Some(updated),
+            connection: Some(updated.into()),
             manifest: Some(reapproved),
         })
     }
@@ -343,32 +342,30 @@ impl ConnectorsServiceState {
         &self,
         req: RemoveMcpServerRequest,
     ) -> Result<RemoveMcpServerResponse, Trailer> {
-        if !is_valid_id(&req.connection_id) {
-            return Err(invalid_request("Invalid connectionId."));
-        }
+        let connection_id = parse_connection_id(&req.connection_id)?;
         let existing = self
             .store
-            .get_connection(&req.connection_id)
+            .get_connection(&connection_id)
             .await
             .map_err(internal_err)?;
         let Some(existing) = existing else {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         };
         if existing.kind != "mcp" {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         }
         let deleted = self
             .store
-            .delete_connection(&req.connection_id)
+            .delete_connection(&connection_id)
             .await
             .map_err(internal_err)?;
         if !deleted {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         }
         self.notify_changed();
         Ok(RemoveMcpServerResponse {
             removed: true,
-            connection_id: req.connection_id,
+            connection_id: connection_id.into_inner(),
         })
     }
 }

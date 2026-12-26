@@ -9,7 +9,7 @@ use super::{
     StoredOAuthState, Trailer, UpsertConnectionInput, Url, assert_allowed_connector_url,
     auth_failed, codes, connection_not_found, first_party_manifests, generate_oauth_state,
     generate_pkce_pair, get_connector_manifest, internal_err, invalid_request,
-    is_valid_grant_level, is_valid_id, map_http_err,
+    is_valid_grant_level, map_http_err, parse_bot_id, parse_connection_id,
 };
 
 impl ConnectorsServiceState {
@@ -17,11 +17,7 @@ impl ConnectorsServiceState {
         &self,
         req: &ListConnectorsRequest,
     ) -> Result<ListConnectorsResponse, Trailer> {
-        if let Some(ref bot_id) = req.bot_id
-            && !is_valid_id(bot_id)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id = parse_bot_id(req.bot_id.as_deref())?;
         // Quarantine any newly corrupted credentials lazily so `list` immediately surfaces
         // `reauth_required` without affecting healthy connectors.
         let _ = self
@@ -31,14 +27,14 @@ impl ConnectorsServiceState {
         let connections = self.store.list_connections().await.map_err(internal_err)?;
         let grants = self
             .store
-            .list_grants(req.bot_id.as_deref())
+            .list_grants(bot_id.as_ref())
             .await
             .map_err(internal_err)?;
         Ok(ListConnectorsResponse {
-            environment_id: self.store.environment_id().to_owned(),
+            environment_id: self.store.environment_id().to_string(),
             catalog: first_party_manifests(),
-            connections,
-            grants,
+            connections: connections.into_iter().map(Into::into).collect(),
+            grants: grants.into_iter().map(Into::into).collect(),
         })
     }
 
@@ -46,17 +42,17 @@ impl ConnectorsServiceState {
         &self,
         req: StartConnectorOAuthRequest,
     ) -> Result<StartConnectorOAuthResponse, Trailer> {
-        let Some(manifest) = get_connector_manifest(&req.connector_id) else {
+        let connector_id: sigo_types::id::ConnectorId = req
+            .connector_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid connectorId."))?;
+        let Some(manifest) = get_connector_manifest(&connector_id) else {
             return Err(invalid_request(format!(
                 "Unknown connector \"{}\".",
                 req.connector_id
             )));
         };
-        if let Some(ref bot_id) = req.bot_id
-            && !is_valid_id(bot_id)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id = parse_bot_id(req.bot_id.as_deref())?;
         if let Some(ref level) = req.grant_level
             && !is_valid_grant_level(level)
         {
@@ -99,15 +95,17 @@ impl ConnectorsServiceState {
         let client_id = req
             .client_id
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("sigo-{}", req.connector_id));
+            .unwrap_or_else(|| format!("sigo-{}", req.connector_id))
+            .parse::<sigo_types::id::OAuthClientId>()
+            .map_err(|_| invalid_request("Invalid clientId."))?;
         let now_ms = self.clock.now().0;
         let expires_at = now_ms + OAUTH_STATE_TTL_MS;
 
         self.store
             .save_oauth_state(StoredOAuthState {
                 state: state.clone(),
-                connector_id: req.connector_id,
-                bot_id: req.bot_id,
+                connector_id,
+                bot_id,
                 code_verifier: pkce.code_verifier,
                 redirect_uri: redirect_uri.clone(),
                 return_to: return_to_url.to_string(),
@@ -128,7 +126,7 @@ impl ConnectorsServiceState {
         {
             let mut qp = authorize_url.query_pairs_mut();
             qp.append_pair("response_type", "code");
-            qp.append_pair("client_id", &client_id);
+            qp.append_pair("client_id", client_id.as_str());
             qp.append_pair("redirect_uri", &redirect_uri);
             qp.append_pair("scope", &scopes.join(" "));
             qp.append_pair("state", &state);
@@ -238,8 +236,8 @@ impl ConnectorsServiceState {
 
         self.notify_changed();
         Ok(CompleteConnectorOAuthResponse {
-            connection: Some(connection),
-            grant,
+            connection: Some(connection.into()),
+            grant: grant.map(Into::into),
             updated_existing,
         })
     }
@@ -248,7 +246,11 @@ impl ConnectorsServiceState {
         &self,
         req: ConnectConnectorTokenRequest,
     ) -> Result<ConnectConnectorTokenResponse, Trailer> {
-        let Some(manifest) = get_connector_manifest(&req.connector_id) else {
+        let connector_id: sigo_types::id::ConnectorId = req
+            .connector_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid connectorId."))?;
+        let Some(manifest) = get_connector_manifest(&connector_id) else {
             return Err(invalid_request(format!(
                 "Unknown connector \"{}\".",
                 req.connector_id
@@ -258,11 +260,7 @@ impl ConnectorsServiceState {
         if !(1..=4096).contains(&token.expose_secret().len()) {
             return Err(invalid_request("Token must be 1..=4096 characters."));
         }
-        if let Some(ref bot_id) = req.bot_id
-            && !is_valid_id(bot_id)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
+        let bot_id = parse_bot_id(req.bot_id.as_deref())?;
         if let Some(ref level) = req.grant_level
             && !is_valid_grant_level(level)
         {
@@ -277,7 +275,7 @@ impl ConnectorsServiceState {
 
         let identity = self
             .http
-            .probe_external_account(&req.connector_id, &api_base_url, token.expose_secret())
+            .probe_external_account(&connector_id, &api_base_url, token.expose_secret())
             .await
             .map_err(map_http_err)?;
 
@@ -291,7 +289,7 @@ impl ConnectorsServiceState {
                 str::to_owned,
             );
         let scopes = identity.scopes.unwrap_or(manifest.default_scopes);
-        let grant_spec = req.bot_id.map(|bot_id| {
+        let grant_spec = bot_id.map(|bot_id| {
             (
                 bot_id,
                 req.grant_level.unwrap_or_else(|| "write".to_owned()),
@@ -299,7 +297,7 @@ impl ConnectorsServiceState {
             )
         });
         let upsert_in = UpsertConnectionInput {
-            connector_id: req.connector_id,
+            connector_id,
             kind: "first_party".to_owned(),
             display_name,
             external_account_id: identity.external_account_id,
@@ -325,8 +323,8 @@ impl ConnectorsServiceState {
 
         self.notify_changed();
         Ok(ConnectConnectorTokenResponse {
-            connection: Some(connection),
-            grant,
+            connection: Some(connection.into()),
+            grant: grant.map(Into::into),
             updated_existing,
         })
     }
@@ -335,20 +333,18 @@ impl ConnectorsServiceState {
         &self,
         req: &DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
-        if !is_valid_id(&req.connection_id) {
-            return Err(invalid_request("Invalid connectionId."));
-        }
+        let connection_id = parse_connection_id(&req.connection_id)?;
         let updated = self
             .store
-            .disconnect_connection(&req.connection_id, self.clock.now().0)
+            .disconnect_connection(&connection_id, self.clock.now().0)
             .await
             .map_err(internal_err)?;
         let Some(connection) = updated else {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         };
         self.notify_changed();
         Ok(DisconnectConnectorResponse {
-            connection: Some(connection),
+            connection: Some(connection.into()),
         })
     }
 
@@ -356,24 +352,26 @@ impl ConnectorsServiceState {
         &self,
         req: SetConnectionGrantRequest,
     ) -> Result<SetConnectionGrantResponse, Trailer> {
-        if !is_valid_id(&req.bot_id)
-            || !is_valid_id(&req.connection_id)
-            || !is_valid_grant_level(&req.level)
-        {
+        let bot_id = req
+            .bot_id
+            .parse::<sigo_types::id::BotId>()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+        let connection_id = parse_connection_id(&req.connection_id)?;
+        if !is_valid_grant_level(&req.level) {
             return Err(invalid_request("Invalid grant request."));
         }
         if self
             .store
-            .get_connection(&req.connection_id)
+            .get_connection(&connection_id)
             .await
             .map_err(internal_err)?
             .is_none()
         {
-            return Err(connection_not_found(&req.connection_id));
+            return Err(connection_not_found(&connection_id));
         }
         let previous = self
             .store
-            .get_grant(&req.bot_id, &req.connection_id)
+            .get_grant(&bot_id, &connection_id)
             .await
             .map_err(internal_err)?;
         let own_write_auto = req
@@ -382,14 +380,16 @@ impl ConnectorsServiceState {
         let grant = self
             .store
             .set_grant(SetGrantInput {
-                bot_id: req.bot_id,
-                connection_id: req.connection_id,
+                bot_id,
+                connection_id,
                 level: req.level,
                 own_write_auto,
                 now_ms: self.clock.now().0,
             })
             .await
             .map_err(internal_err)?;
-        Ok(SetConnectionGrantResponse { grant: Some(grant) })
+        Ok(SetConnectionGrantResponse {
+            grant: Some(grant.into()),
+        })
     }
 }

@@ -1,17 +1,18 @@
 //! Credential connection, replacement, probing, balance, and custom endpoint handlers.
+use sigo_types::id::{BotId, CredentialId, ModelId};
 
 use super::{
     ConnectCredentialRequest, ConnectCredentialResponse, ConnectCustomEndpointRequest,
     ConnectCustomEndpointResponse, DisconnectCredentialOutcome, DisconnectCredentialRequest,
     DisconnectCredentialResponse, DiscoverCustomModelsRequest, DiscoverCustomModelsResponse,
     GetCredentialBalanceRequest, GetCredentialBalanceResponse, ModelAccessServiceState,
-    ModelCredentialSummary, ModelSlotTarget, ModelStoreError, NormalizedModelError,
-    ProviderProbeFailure, RecheckCredentialRequest, RecheckCredentialResponse,
-    ReplaceCredentialRequest, ReplaceCredentialResponse, ReplaceCredentialSecretInput,
-    SaveCredentialInput, SecretString, Trailer, UnixMs, UpdateCredentialCheckInput,
-    credential_not_found_trailer, discover_custom_endpoint_models, fetch_credential_balance,
-    find_slot_model_id_for_credential, get_model_provider, invalid_request, is_listed_provider,
-    is_valid_protocol, model_error_trailer, probe_custom_endpoint, probe_model_provider,
+    ModelStoreError, NormalizedModelError, ProviderProbeFailure, RecheckCredentialRequest,
+    RecheckCredentialResponse, ReplaceCredentialRequest, ReplaceCredentialResponse,
+    ReplaceCredentialSecretInput, SaveCredentialInput, SecretString, StoredCredential,
+    StoredSlotTarget, Trailer, UnixMs, UpdateCredentialCheckInput, credential_not_found_trailer,
+    discover_custom_endpoint_models, fetch_credential_balance, find_slot_model_id_for_credential,
+    get_model_provider, invalid_request, is_listed_provider, is_valid_protocol,
+    model_error_trailer, probe_custom_endpoint, probe_model_provider,
     provider_already_connected_trailer, store_err, validate_slot_target,
 };
 
@@ -32,9 +33,13 @@ impl ModelAccessServiceState {
             return Err(invalid_request("Invalid modelId or botId."));
         }
 
+        let bot_id = (!bot_id.is_empty())
+            .then(|| bot_id.parse::<BotId>())
+            .transpose()
+            .map_err(|_| invalid_request("Invalid botId."))?;
         // Check bot existence and duplicate listed provider before probing.
         {
-            if !bot_id.is_empty() {
+            if let Some(bot_id) = &bot_id {
                 self.check_bot_exists(bot_id).await?;
             }
             let existing = self.store.list_credentials().await.map_err(store_err)?;
@@ -48,12 +53,16 @@ impl ModelAccessServiceState {
         let probe_model = if model_id.is_empty() {
             None
         } else {
-            Some(model_id)
+            Some(
+                model_id
+                    .parse::<ModelId>()
+                    .map_err(|_| invalid_request("Invalid modelId."))?,
+            )
         };
         let probe = probe_model_provider(
             provider,
             api_key,
-            probe_model,
+            probe_model.as_ref(),
             self.provider_override(provider),
         )
         .await
@@ -85,16 +94,14 @@ impl ModelAccessServiceState {
             Err(err) => return Err(store_err(err)),
         };
 
-        let (slots, readiness) = if bot_id.is_empty() {
-            (None, None)
-        } else {
-            let brain = ModelSlotTarget {
+        let (slots, readiness) = if let Some(bot_id) = &bot_id {
+            let brain = StoredSlotTarget {
                 mode: "byok_api".to_owned(),
                 provider: provider.to_owned(),
                 model_id: probe.model_id,
-                credential_id: saved.id.clone(),
-                cli_kind: String::new(),
-                effort: String::new(),
+                credential_id: Some(saved.id.clone()),
+                cli_kind: None,
+                effort: None,
             };
             let routine = self
                 .store
@@ -107,12 +114,14 @@ impl ModelAccessServiceState {
                 .await
                 .map_err(store_err)?;
             let r = self.readiness_of(bot_id).await?;
-            (Some(upserted), Some(r))
+            (Some(upserted.into()), Some(r))
+        } else {
+            (None, None)
         };
 
         self.notify_readiness_changed();
         Ok(ConnectCredentialResponse {
-            credential: Some(saved),
+            credential: Some(saved.into()),
             slots,
             readiness,
         })
@@ -143,7 +152,7 @@ impl ModelAccessServiceState {
         .map_err(|failure| model_error_trailer(*failure.error))?;
         Ok(DiscoverCustomModelsResponse {
             normalized_base_url: res.normalized_url,
-            models: res.models,
+            models: res.models.into_iter().map(ModelId::into_inner).collect(),
         })
     }
 
@@ -168,16 +177,23 @@ impl ModelAccessServiceState {
             return Err(invalid_request("Invalid custom endpoint connect request."));
         }
 
-        if !bot_id.is_empty() {
+        let bot_id = (!bot_id.is_empty())
+            .then(|| bot_id.parse::<BotId>())
+            .transpose()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+        if let Some(bot_id) = &bot_id {
             self.check_bot_exists(bot_id).await?;
         }
 
         let key_opt = (!api_key.is_empty()).then_some(api_key);
+        let model_id: ModelId = model_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid modelId."))?;
         let probe = probe_custom_endpoint(
             base_url,
             protocol,
             key_opt,
-            model_id,
+            &model_id,
             self.allow_loopback_custom,
         )
         .await
@@ -203,16 +219,14 @@ impl ModelAccessServiceState {
             .await
             .map_err(store_err)?;
 
-        let (slots, readiness) = if bot_id.is_empty() {
-            (None, None)
-        } else {
-            let brain = ModelSlotTarget {
+        let (slots, readiness) = if let Some(bot_id) = &bot_id {
+            let brain = StoredSlotTarget {
                 mode: "custom_https".to_owned(),
                 provider: "custom".to_owned(),
-                model_id: model_id.to_owned(),
-                credential_id: saved.id.clone(),
-                cli_kind: String::new(),
-                effort: String::new(),
+                model_id,
+                credential_id: Some(saved.id.clone()),
+                cli_kind: None,
+                effort: None,
             };
             let routine = self
                 .store
@@ -225,12 +239,14 @@ impl ModelAccessServiceState {
                 .await
                 .map_err(store_err)?;
             let r = self.readiness_of(bot_id).await?;
-            (Some(upserted), Some(r))
+            (Some(upserted.into()), Some(r))
+        } else {
+            (None, None)
         };
 
         self.notify_readiness_changed();
         Ok(ConnectCustomEndpointResponse {
-            credential: Some(saved),
+            credential: Some(saved.into()),
             slots,
             readiness,
         })
@@ -238,9 +254,9 @@ impl ModelAccessServiceState {
 
     pub(super) async fn probe_stored_credential(
         &self,
-        existing: &ModelCredentialSummary,
+        existing: &StoredCredential,
         api_key: &str,
-        explicit_model_id: Option<&str>,
+        explicit_model_id: Option<&ModelId>,
     ) -> Result<Option<String>, ProviderProbeFailure> {
         if existing.provider == "custom" || !existing.base_url.is_empty() {
             if existing.base_url.is_empty() {
@@ -263,10 +279,7 @@ impl ModelAccessServiceState {
                 existing.protocol.as_str()
             };
             let key_opt = (!api_key.trim().is_empty()).then_some(api_key.trim());
-            let mut probe_model_id = explicit_model_id
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned);
+            let mut probe_model_id = explicit_model_id.cloned();
             if probe_model_id.is_none() {
                 probe_model_id = find_slot_model_id_for_credential(&self.store, &existing.id).await;
             }
@@ -322,29 +335,31 @@ impl ModelAccessServiceState {
         &self,
         req: ReplaceCredentialRequest,
     ) -> Result<ReplaceCredentialResponse, Trailer> {
-        let cred_id = req.credential_id.trim();
+        let cred_id: CredentialId = req
+            .credential_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid credentialId."))?;
         let api_key = req.api_key.trim();
         let model_id = req.model_id.trim();
-        if cred_id.is_empty()
-            || cred_id.len() > 128
-            || api_key.is_empty()
-            || api_key.len() > 4096
-            || model_id.len() > 200
-        {
+        if api_key.is_empty() || api_key.len() > 4096 || model_id.len() > 200 {
             return Err(invalid_request("Invalid replace credential request."));
         }
 
         let existing = {
             self.store
-                .get_credential(cred_id)
+                .get_credential(&cred_id)
                 .await
                 .map_err(store_err)?
         }
         .ok_or_else(credential_not_found_trailer)?;
 
-        let model_opt = (!model_id.is_empty()).then_some(model_id);
+        let model_opt = (!model_id.is_empty())
+            .then(|| model_id.parse::<ModelId>())
+            .transpose()
+            .map_err(|_| invalid_request("Invalid modelId."))?;
         let region = self
-            .probe_stored_credential(&existing, api_key, model_opt)
+            .probe_stored_credential(&existing, api_key, model_opt.as_ref())
             .await
             .map_err(|failure| model_error_trailer(*failure.error))?;
 
@@ -366,7 +381,7 @@ impl ModelAccessServiceState {
 
         self.notify_readiness_changed();
         Ok(ReplaceCredentialResponse {
-            credential: Some(updated),
+            credential: Some(updated.into()),
         })
     }
 
@@ -374,21 +389,22 @@ impl ModelAccessServiceState {
         &self,
         req: RecheckCredentialRequest,
     ) -> Result<RecheckCredentialResponse, Trailer> {
-        let cred_id = req.credential_id.trim();
-        if cred_id.is_empty() || cred_id.len() > 128 {
-            return Err(invalid_request("Invalid credentialId."));
-        }
+        let cred_id: CredentialId = req
+            .credential_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid credentialId."))?;
 
         let (existing, api_key) = {
             let cred = self
                 .store
-                .get_credential(cred_id)
+                .get_credential(&cred_id)
                 .await
                 .map_err(store_err)?;
             let secret = match cred {
                 Some(_) => self
                     .store
-                    .read_decrypted_secret(cred_id)
+                    .read_decrypted_secret(&cred_id)
                     .await
                     .map_err(store_err)?,
                 None => None,
@@ -438,7 +454,7 @@ impl ModelAccessServiceState {
 
         self.notify_readiness_changed();
         Ok(RecheckCredentialResponse {
-            credential: Some(updated),
+            credential: Some(updated.into()),
             ok: probe_ok,
             error_code: error_code.unwrap_or_default(),
         })
@@ -448,13 +464,14 @@ impl ModelAccessServiceState {
         &self,
         req: DisconnectCredentialRequest,
     ) -> Result<DisconnectCredentialResponse, Trailer> {
-        let cred_id = req.credential_id.trim();
-        if cred_id.is_empty() || cred_id.len() > 128 {
-            return Err(invalid_request("Invalid credentialId."));
-        }
-        if let Some(ref replacement) = req.replacement {
-            validate_slot_target(replacement)?;
-            if replacement.credential_id == cred_id {
+        let cred_id: CredentialId = req
+            .credential_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid credentialId."))?;
+        let replacement = req.replacement.map(validate_slot_target).transpose()?;
+        if let Some(ref replacement) = replacement {
+            if replacement.credential_id.as_ref() == Some(&cred_id) {
                 return Err(model_error_trailer(NormalizedModelError {
                     kind: "invalid_request".to_owned(),
                     code: "invalid_replacement_model".to_owned(),
@@ -470,7 +487,7 @@ impl ModelAccessServiceState {
 
         let outcome = self
             .store
-            .disconnect_credential(cred_id, req.replacement, self.clock.now().0)
+            .disconnect_credential(&cred_id, replacement, self.clock.now().0)
             .await
             .map_err(store_err)?;
 
@@ -490,8 +507,8 @@ impl ModelAccessServiceState {
                 self.notify_readiness_changed();
                 Ok(DisconnectCredentialResponse {
                     deleted: true,
-                    credential_id: cred_id.to_owned(),
-                    updated_bot_ids,
+                    credential_id: cred_id.into_inner(),
+                    updated_bot_ids: updated_bot_ids.into_iter().map(BotId::into_inner).collect(),
                 })
             }
         }
@@ -501,21 +518,22 @@ impl ModelAccessServiceState {
         &self,
         req: GetCredentialBalanceRequest,
     ) -> Result<GetCredentialBalanceResponse, Trailer> {
-        let cred_id = req.credential_id.trim();
-        if cred_id.is_empty() || cred_id.len() > 128 {
-            return Err(invalid_request("Invalid credentialId."));
-        }
+        let cred_id: CredentialId = req
+            .credential_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid credentialId."))?;
 
         let (existing, api_key) = {
             let cred = self
                 .store
-                .get_credential(cred_id)
+                .get_credential(&cred_id)
                 .await
                 .map_err(store_err)?;
             let secret = match cred {
                 Some(_) => self
                     .store
-                    .read_decrypted_secret(cred_id)
+                    .read_decrypted_secret(&cred_id)
                     .await
                     .map_err(store_err)?,
                 None => None,

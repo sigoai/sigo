@@ -3,6 +3,7 @@
 //!
 //! Uses `reqwest` + `rustls` backed by `aws-lc-rs` and `webpki-roots` so no OS TLS frameworks
 //! (`Security.framework` / `CoreFoundation`) are ever linked.
+use sigo_types::id::{ConnectorId, ExternalAccountId, OAuthClientId};
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -73,7 +74,7 @@ pub(crate) struct PkcePair {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExternalAccountIdentity {
-    pub external_account_id: String,
+    pub external_account_id: ExternalAccountId,
     pub external_account_label: String,
     pub scopes: Option<Vec<String>>,
 }
@@ -168,7 +169,7 @@ impl ConnectorHttpClient {
         code: &str,
         code_verifier: &str,
         redirect_uri: &str,
-        client_id: &str,
+        client_id: &OAuthClientId,
         now_ms: i64,
     ) -> Result<(StoredConnectionSecret, Option<Vec<String>>), ConnectorHttpError> {
         #[derive(Deserialize)]
@@ -186,7 +187,7 @@ impl ConnectorHttpClient {
             .append_pair("code", code)
             .append_pair("code_verifier", code_verifier)
             .append_pair("redirect_uri", redirect_uri)
-            .append_pair("client_id", client_id)
+            .append_pair("client_id", client_id.as_str())
             .finish();
 
         let resp = self
@@ -240,14 +241,14 @@ impl ConnectorHttpClient {
 
     pub(crate) async fn probe_external_account(
         &self,
-        connector_id: &str,
+        connector_id: &ConnectorId,
         api_base_url: &str,
         access_token: &str,
     ) -> Result<ExternalAccountIdentity, ConnectorHttpError> {
         assert_allowed_connector_url(api_base_url)?;
         let base = api_base_url.trim_end_matches('/');
 
-        match connector_id {
+        match connector_id.as_str() {
             "github" => {
                 let resp = self
                     .http
@@ -277,7 +278,9 @@ impl ConnectorHttpClient {
                         ConnectorHttpError::Upstream("GitHub /user missing login.".to_owned())
                     })?;
                 Ok(ExternalAccountIdentity {
-                    external_account_id: format!("github:{id_str}"),
+                    external_account_id: format!("github:{id_str}").parse().map_err(|_| {
+                        ConnectorHttpError::Upstream("Invalid external account ID.".into())
+                    })?,
                     external_account_label: format!("@{login}"),
                     scopes: None,
                 })
@@ -314,7 +317,9 @@ impl ConnectorHttpClient {
                     .or_else(|| viewer.get("name").and_then(Value::as_str))
                     .unwrap_or(id);
                 Ok(ExternalAccountIdentity {
-                    external_account_id: format!("linear:{id}"),
+                    external_account_id: format!("linear:{id}").parse().map_err(|_| {
+                        ConnectorHttpError::Upstream("Invalid external account ID.".into())
+                    })?,
                     external_account_label: label.to_owned(),
                     scopes: None,
                 })
@@ -353,7 +358,9 @@ impl ConnectorHttpClient {
                     .or_else(|| user.get("name").and_then(Value::as_str))
                     .unwrap_or(&id_str);
                 Ok(ExternalAccountIdentity {
-                    external_account_id: format!("sentry:{id_str}"),
+                    external_account_id: format!("sentry:{id_str}").parse().map_err(|_| {
+                        ConnectorHttpError::Upstream("Invalid external account ID.".into())
+                    })?,
                     external_account_label: label.to_owned(),
                     scopes: None,
                 })
@@ -391,7 +398,9 @@ impl ConnectorHttpClient {
                     .and_then(Value::as_str)
                     .map_or_else(|| user_id.to_owned(), |u| format!("@{u}"));
                 Ok(ExternalAccountIdentity {
-                    external_account_id: format!("slack:{team_id}:{user_id}"),
+                    external_account_id: format!("slack:{team_id}:{user_id}").parse().map_err(
+                        |_| ConnectorHttpError::Upstream("Invalid external account ID.".into()),
+                    )?,
                     external_account_label: format!("{team} ({user_part})"),
                     scopes: None,
                 })
@@ -405,7 +414,7 @@ impl ConnectorHttpClient {
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(crate) async fn execute_first_party_tool(
         &self,
-        connector_id: &str,
+        connector_id: &ConnectorId,
         tool_name: &str,
         api_base_url: &str,
         access_token: &str,
@@ -414,7 +423,7 @@ impl ConnectorHttpClient {
         assert_allowed_connector_url(api_base_url)?;
         let base = api_base_url.trim_end_matches('/');
 
-        match connector_id {
+        match connector_id.as_str() {
             "github" => {
                 let mut headers = HeaderMap::new();
                 headers.insert(
