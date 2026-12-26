@@ -973,9 +973,10 @@ async fn dispatch_method(
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, &err),
         },
-        "account.clearServiceSwitchError" => {
-            RpcResponse::ok(id, json!(account.clear_service_switch_error()))
-        }
+        "account.clearServiceSwitchError" => match account.clear_service_switch_error() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, &err),
+        },
         "computers.snapshot" => RpcResponse::ok(id, json!(computers.snapshot())),
         "computers.refresh" => match computers.refresh_computers().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
@@ -2391,7 +2392,11 @@ fn handle_set_confirm_answer(
             );
         }
     };
-    match account.confirmation().set_auto_answer(decision) {
+    match account
+        .confirmation()
+        .set_auto_answer(decision)
+        .map_err(crate::account::map_account_error)
+    {
         Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
         Err(err) => rpc_shell_error(id, &err),
     }
