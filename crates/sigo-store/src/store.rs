@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 use sigo_types::sync::MutexExt;
+use tokio::sync::{Semaphore, mpsc as async_mpsc, oneshot};
 
 use crate::error::StoreError;
 use crate::migrations::{SchemaPlan, rehearse_and_apply};
@@ -87,11 +88,15 @@ pub fn verify_existing_wal_database(path: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
+const MAX_ASYNC_WRITES: usize = 64;
 type WriterTask = Box<dyn FnOnce(&mut Connection) + Send + 'static>;
 
-enum WriterCommand {
-    Run(WriterTask),
-    Shutdown,
+fn join_worker(handle: JoinHandle<()>) {
+    // A cancelled request can leave the last store clone in its closure. That worker
+    // cannot join itself, but its closed channel will end the loop on return.
+    if handle.thread().id() != thread::current().id() {
+        let _ = handle.join();
+    }
 }
 
 struct ReaderPoolState {
@@ -155,6 +160,16 @@ impl ReaderPool {
         }
         drop(slot);
     }
+
+    fn read<R>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<R, StoreError>,
+    ) -> Result<R, StoreError> {
+        let (slot, conn) = self.checkout()?;
+        let result = f(&conn);
+        self.checkin(slot, conn);
+        result
+    }
 }
 
 /// One of the pool's `max_size` places. Dropping it, even on an error or unwind, frees the place.
@@ -170,20 +185,83 @@ impl Drop for ReaderSlot<'_> {
     }
 }
 
+const MAX_PENDING_READS: usize = 64;
+type ReaderTask = Box<dyn FnOnce(&ReaderPool) + Send + 'static>;
+
+struct ReaderWorkers {
+    sender: async_mpsc::Sender<ReaderTask>,
+    handles: Vec<JoinHandle<()>>,
+}
+
+impl ReaderWorkers {
+    fn start(pool: &Arc<ReaderPool>) -> Result<Self, StoreError> {
+        let (sender, receiver) = async_mpsc::channel::<ReaderTask>(MAX_PENDING_READS);
+        let receiver = Arc::new(Mutex::new(receiver));
+        let mut workers = Self {
+            sender,
+            handles: Vec::new(),
+        };
+        for _ in 0..pool.max_size {
+            let pool = Arc::clone(pool);
+            let receiver = Arc::clone(&receiver);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "SQLite readers block on pool checkout and queries; the store joins them on drop"
+            )]
+            let handle = thread::Builder::new()
+                .name("sigo-sql-reader".to_owned())
+                .spawn(move || {
+                    loop {
+                        // Only one worker waits for the next job. Release the lock before SQLite I/O.
+                        let task = receiver.lock_unpoisoned().blocking_recv();
+                        let Some(task) = task else { break };
+                        task(&pool);
+                    }
+                });
+            let handle = match handle {
+                Ok(handle) => handle,
+                Err(err) => {
+                    workers.shutdown();
+                    return Err(err.into());
+                }
+            };
+            workers.handles.push(handle);
+        }
+        Ok(workers)
+    }
+
+    fn shutdown(self) {
+        drop(self.sender);
+        for handle in self.handles {
+            join_worker(handle);
+        }
+    }
+}
+
 struct StoreInner {
     path: PathBuf,
-    writer_tx: Mutex<Option<mpsc::Sender<WriterCommand>>>,
+    writer_tx: Mutex<Option<mpsc::Sender<WriterTask>>>,
     writer_handle: Mutex<Option<JoinHandle<()>>>,
-    readers: ReaderPool,
+    write_slots: Arc<Semaphore>,
+    readers: Arc<ReaderPool>,
+    reader_workers: Mutex<Option<ReaderWorkers>>,
+}
+
+impl StoreInner {
+    fn close_writer(&self) {
+        self.write_slots.close();
+        self.writer_tx.lock_unpoisoned().take();
+        if let Some(handle) = self.writer_handle.lock_unpoisoned().take() {
+            join_worker(handle);
+        }
+    }
 }
 
 impl Drop for StoreInner {
     fn drop(&mut self) {
-        if let Some(tx) = self.writer_tx.lock_unpoisoned().take() {
-            let _ = tx.send(WriterCommand::Shutdown);
-        }
-        if let Some(handle) = self.writer_handle.lock_unpoisoned().take() {
-            let _ = handle.join();
+        self.close_writer();
+        if let Some(workers) = self.reader_workers.lock_unpoisoned().take() {
+            workers.shutdown();
         }
     }
 }
@@ -242,7 +320,8 @@ impl SqliteStore {
             rehearse_and_apply(&path, &mut writer, schema_plan)?;
         }
 
-        let (tx, rx) = mpsc::channel::<WriterCommand>();
+        // Unbounded: sync callers submit one write per blocked thread, async callers hold a permit through completion.
+        let (tx, rx) = mpsc::channel::<WriterTask>();
         let thread_name = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -257,13 +336,9 @@ impl SqliteStore {
             .stack_size(config.writer_stack_size)
             .spawn(move || {
                 let mut conn = writer;
-                while let Ok(cmd) = rx.recv() {
-                    match cmd {
-                        WriterCommand::Run(task) => task(&mut conn),
-                        WriterCommand::Shutdown => break,
-                    }
+                while let Ok(task) = rx.recv() {
+                    task(&mut conn);
                 }
-                drop(conn);
             })?;
 
         let readers = ReaderPool::new(
@@ -278,7 +353,9 @@ impl SqliteStore {
                 path,
                 writer_tx: Mutex::new(Some(tx)),
                 writer_handle: Mutex::new(Some(handle)),
-                readers,
+                write_slots: Arc::new(Semaphore::new(MAX_ASYNC_WRITES)),
+                readers: Arc::new(readers),
+                reader_workers: Mutex::new(None),
             }),
         })
     }
@@ -287,62 +364,91 @@ impl SqliteStore {
         &self.inner.path
     }
 
-    fn run_writer_erased(
-        &self,
-        f: Box<dyn FnOnce(&mut Connection) + Send + 'static>,
-    ) -> Result<(), StoreError> {
-        let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
-        let task: WriterTask = Box::new(move |conn| {
-            f(conn);
-            let _ = done_tx.send(());
-        });
-        {
-            let guard = self.inner.writer_tx.lock_unpoisoned();
-            let Some(tx) = guard.as_ref() else {
-                return Err(StoreError::WriterClosed);
-            };
-            tx.send(WriterCommand::Run(task))
-                .map_err(|_| StoreError::WriterClosed)?;
-        }
-        done_rx.recv().map_err(|_| StoreError::WriterClosed)
+    fn submit_write(&self, task: WriterTask) -> Result<(), StoreError> {
+        let tx = self
+            .inner
+            .writer_tx
+            .lock_unpoisoned()
+            .clone()
+            .ok_or(StoreError::WriterClosed)?;
+        tx.send(task).map_err(|_| StoreError::WriterClosed)
     }
 
-    /// Executes a write closure sequentially on the dedicated writer thread.
+    /// Blocks until the dedicated writer finishes. Reserved for zero-Tokio CLI paths
+    /// and migration rehearsal. Async callers should use [`Self::write_async`].
     pub fn write<R, F>(&self, f: F) -> Result<R, StoreError>
     where
         R: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<R, StoreError> + Send + 'static,
     {
-        let slot: Arc<Mutex<Option<Result<R, StoreError>>>> = Arc::new(Mutex::new(None));
-        let slot_writer = Arc::clone(&slot);
-        self.run_writer_erased(Box::new(move |conn| {
-            let result = f(conn);
-            *slot_writer.lock_unpoisoned() = Some(result);
+        let (reply, result) = mpsc::sync_channel(1);
+        self.submit_write(Box::new(move |conn| {
+            let _ = reply.send(f(conn));
         }))?;
-        slot.lock_unpoisoned()
-            .take()
-            .unwrap_or(Err(StoreError::WriterClosed))
+        result.recv().map_err(|_| StoreError::WriterClosed)?
     }
 
-    /// Executes a read-only closure on a pooled `PRAGMA query_only = ON` connection.
+    /// Runs on the same FIFO writer as [`Self::write`]. When all async slots are
+    /// busy, the caller awaits capacity. Dropping the future before submission
+    /// cancels the request. Once submitted, the write runs even if its reply is dropped.
+    pub async fn write_async<R, F>(&self, f: F) -> Result<R, StoreError>
+    where
+        R: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<R, StoreError> + Send + 'static,
+    {
+        let slot = Arc::clone(&self.inner.write_slots)
+            .acquire_owned()
+            .await
+            .map_err(|_| StoreError::WriterClosed)?;
+        let (reply, result) = oneshot::channel();
+        self.submit_write(Box::new(move |conn| {
+            let _ = reply.send(f(conn));
+            drop(slot);
+        }))?;
+        result.await.map_err(|_| StoreError::WriterClosed)?
+    }
+
+    /// Blocks on a pooled `query_only` connection. Reserved for zero-Tokio CLI paths
+    /// and migration rehearsal. Async callers should use [`Self::read_async`].
     pub fn read<R, F>(&self, f: F) -> Result<R, StoreError>
     where
         F: FnOnce(&Connection) -> Result<R, StoreError>,
     {
-        let readers = &self.inner.readers;
-        let (slot, conn) = readers.checkout()?;
-        let result = f(&conn);
-        readers.checkin(slot, conn);
-        result
+        self.inner.readers.read(f)
     }
 
-    /// Shuts down the dedicated writer thread cleanly.
+    /// Runs a read on a store-owned worker using the same bounded connection pool as
+    /// [`Self::read`]. Workers start on first use. A full queue suspends the caller.
+    pub async fn read_async<R, F>(&self, f: F) -> Result<R, StoreError>
+    where
+        R: Send + 'static,
+        F: FnOnce(&Connection) -> Result<R, StoreError> + Send + 'static,
+    {
+        let sender = {
+            let mut workers = self.inner.reader_workers.lock_unpoisoned();
+            if workers.is_none() {
+                *workers = Some(ReaderWorkers::start(&self.inner.readers)?);
+            }
+            workers
+                .as_ref()
+                .ok_or(StoreError::ReaderClosed)?
+                .sender
+                .clone()
+        };
+        let (reply, result) = oneshot::channel();
+        sender
+            .send(Box::new(move |pool| {
+                if !reply.is_closed() {
+                    let _ = reply.send(pool.read(f));
+                }
+            }))
+            .await
+            .map_err(|_| StoreError::ReaderClosed)?;
+        result.await.map_err(|_| StoreError::ReaderClosed)?
+    }
+
+    /// Rejects new writes and waits for the writer to finish every submitted write.
     pub fn close(&self) {
-        if let Some(tx) = self.inner.writer_tx.lock_unpoisoned().take() {
-            let _ = tx.send(WriterCommand::Shutdown);
-        }
-        if let Some(handle) = self.inner.writer_handle.lock_unpoisoned().take() {
-            let _ = handle.join();
-        }
+        self.inner.close_writer();
     }
 }
