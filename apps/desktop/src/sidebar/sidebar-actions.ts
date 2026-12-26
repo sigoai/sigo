@@ -98,7 +98,7 @@ function refused(title: string) {
 const spaceFailed = refused("Could not open this Space");
 const targetFailed = {
   terminal: refused("Could not open the terminal"),
-  botTask: refused("Could not open the Bot"),
+  botConversation: refused("Could not open the Bot"),
   localTask: refused("Could not open the Task"),
 } as const satisfies Readonly<Record<InboxTargetVm["kind"], unknown>>;
 

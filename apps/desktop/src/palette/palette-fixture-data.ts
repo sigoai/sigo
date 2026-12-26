@@ -341,8 +341,8 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
   }
 }
 
-/** Palette with one waiting Bot task, as `query_palette` projects it from Inbox. */
-export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
+/** Palette with one waiting question of an agent, as `query_palette` projects it from Inbox. */
+export const QUESTION_PROJECTION: PaletteQueryResultVm = {
   placeholder: "Search or run a command",
   listLabel: "Needs you",
   chips: [],
@@ -369,7 +369,7 @@ export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
           targetId: "task-ask",
           targetRoute: "",
           inboxTarget: {
-            kind: "botTask",
+            kind: "botConversation",
             environmentId: "env-local",
             botId: "iris",
             taskId: "task-ask",

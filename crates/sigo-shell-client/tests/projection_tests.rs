@@ -5,14 +5,13 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use sigo_environment_client::{
-    BotAvatarInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo, ChannelError,
-    DirectoryFreshnessKind, EnvironmentClientError, EnvironmentDirectoryInfo,
-    EnvironmentStreamEvent, ExplainerOperationApprovalInfo, InboxAgentRequestInfo,
-    InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkActionKind, InboxMarkInfo,
-    InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent,
-    LocalTaskInboxEntryInfo, LocalTaskWaitKind, OperationApprovalInfo, OperationApprovalStateKind,
-    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
-    ProjectedTerminalProgramInfo,
+    BotAvatarInfo, BotSummaryInfo, ChannelError, DirectoryFreshnessKind, EnvironmentClientError,
+    EnvironmentDirectoryInfo, EnvironmentStreamEvent, ExplainerOperationApprovalInfo,
+    InboxAgentRequestInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxMarkActionKind,
+    InboxMarkInfo, InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
+    InboxStreamEvent, LocalTaskInboxEntryInfo, LocalTaskWaitKind, OperationApprovalInfo,
+    OperationApprovalStateKind, ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo,
+    ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutModel, LayoutSceneView, PaneContent, PaneNode, PaneResizeStop,
@@ -21,8 +20,8 @@ use sigo_layout_client::{
 };
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_shell_client::{
-    BotAvatarSlice, BotTaskTarget, BoxFuture, ComputerMetadataInput, ComputerOfflineState,
-    FRAME_COALESCE_INTERVAL_MS, INBOX_GROUP_ORDER, InboxEntrySlice, InboxTarget,
+    BotAvatarSlice, BoxFuture, ComputerMetadataInput, ComputerOfflineState,
+    FRAME_COALESCE_INTERVAL_MS, INBOX_GROUP_ORDER, InboxEntrySlice, InboxTarget, LocalTaskTarget,
     PaletteQueryRequest, PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort,
     TITLE_COALESCE_INTERVAL_MS, TabBarSlice, TerminalTarget, WorkbenchProjection,
     parse_last_seen_at_ms, query_palette,
@@ -1772,27 +1771,23 @@ fn online_computer(environment_id: &str, name: &str, is_self: bool) -> ComputerM
     }
 }
 
-/// Bot task as the daemon reports it: `status` and `inboxGroup` use its own vocabulary.
-fn bot_task(
-    bot_id: &str,
-    task_id: &str,
-    status: &str,
-    group: &str,
-    since: i64,
-) -> BotInboxEntryInfo {
-    BotInboxEntryInfo {
-        kind: String::from("bot_task"),
-        environment_id: String::from("env-local"),
-        bot_id: bot_id.to_owned(),
-        bot_name: format!("Bot {bot_id}"),
-        bot_avatar: BotAvatarInfo { seed: 7, tone: 3 },
+fn iris() -> BotSummaryInfo {
+    BotSummaryInfo {
+        id: String::from("iris"),
+        name: String::from("Iris"),
+        avatar: BotAvatarInfo { seed: 7, tone: 3 },
+        ..Default::default()
+    }
+}
+
+/// A Local Task that Iris works, with a question of its agent.
+fn question(task_id: &str, since: i64) -> LocalTaskInboxEntryInfo {
+    LocalTaskInboxEntryInfo {
         task_id: task_id.to_owned(),
+        bot_id: String::from("iris"),
         title: format!("Task {task_id}"),
-        status: status.to_owned(),
-        inbox_group: group.to_owned(),
-        unread: true,
+        waits_for: LocalTaskWaitKind::Question,
         since,
-        ..BotInboxEntryInfo::default()
     }
 }
 
@@ -1829,8 +1824,8 @@ fn terminal_target(environment_id: &str, core_id: &str, terminal_id: &str) -> In
     })
 }
 
-fn bot_target(bot_id: &str, task_id: &str) -> InboxTarget {
-    InboxTarget::BotTask(BotTaskTarget {
+fn conversation_target(bot_id: &str, task_id: &str) -> InboxTarget {
+    InboxTarget::BotConversation(LocalTaskTarget {
         environment_id: String::from("env-local"),
         bot_id: bot_id.to_owned(),
         task_id: task_id.to_owned(),
@@ -1846,7 +1841,7 @@ fn local_projection() -> WorkbenchProjection {
 }
 
 #[test]
-fn bot_tasks_share_groups_order_and_count_with_agents() {
+fn local_tasks_share_groups_order_and_count_with_agents() {
     let projection = local_projection();
     projection.set_inbox_snapshot(
         "env-local",
@@ -1871,17 +1866,8 @@ fn bot_tasks_share_groups_order_and_count_with_agents() {
             ),
         ]),
     );
-    projection.set_computer_bot_inbox(
-        "env-local",
-        BotInboxInfo {
-            entries: vec![
-                bot_task("iris", "ask", "needs_you", "attention", 200),
-                bot_task("iris", "wait", "waiting", "active", 150),
-                bot_task("nova", "ship", "done", "done", 120),
-            ],
-            ..Default::default()
-        },
-    );
+    projection.set_computer_bots("env-local", vec![iris()]);
+    projection.set_waiting_local_tasks("env-local", vec![question("ask", 200)]);
 
     let inbox = projection.sidebar_inbox();
     let rows: Vec<(&str, &InboxTarget)> = inbox
@@ -1893,10 +1879,8 @@ fn bot_tasks_share_groups_order_and_count_with_agents() {
         rows,
         vec![
             ("Needs you", &terminal_target("env-local", "core", "new")),
-            ("Needs you", &bot_target("iris", "ask")),
+            ("Needs you", &conversation_target("iris", "ask")),
             ("Needs you", &terminal_target("env-local", "core", "old")),
-            ("Done", &bot_target("nova", "ship")),
-            ("In progress", &bot_target("iris", "wait")),
         ]
     );
     assert_eq!(inbox.needs_you_count, 3);
@@ -1910,15 +1894,7 @@ fn bot_tasks_share_groups_order_and_count_with_agents() {
 #[test]
 fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
     let projection = local_projection();
-    projection.set_computer_bots(
-        "env-local",
-        vec![BotSummaryInfo {
-            id: String::from("iris"),
-            name: String::from("Iris"),
-            avatar: BotAvatarInfo { seed: 7, tone: 3 },
-            ..Default::default()
-        }],
-    );
+    projection.set_computer_bots("env-local", vec![iris()]);
     let waiting = |bot_id: &str, task_id: &str, waits_for, since| LocalTaskInboxEntryInfo {
         task_id: task_id.to_owned(),
         bot_id: bot_id.to_owned(),
@@ -1927,13 +1903,7 @@ fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
         since,
     };
     let show = |local_tasks| {
-        projection.set_computer_bot_inbox(
-            "env-local",
-            BotInboxInfo {
-                local_tasks,
-                ..Default::default()
-            },
-        );
+        projection.set_waiting_local_tasks("env-local", local_tasks);
         projection.sidebar_inbox()
     };
     let inbox = show(vec![
@@ -1966,7 +1936,7 @@ fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
     // An agent is answered in the conversation.
     assert_eq!(
         inbox.entries[2].target,
-        InboxTarget::BotTask(BotTaskTarget {
+        InboxTarget::BotConversation(LocalTaskTarget {
             environment_id: String::from("env-local"),
             bot_id: String::from("iris"),
             task_id: String::from("asks"),
@@ -1980,13 +1950,8 @@ fn a_computer_without_agent_status_hides_no_other_rows() {
     let projection = local_projection();
     projection.upsert_computer(online_computer("env-remote", "vps-tokyo", false));
     projection.set_inbox_snapshot("env-local", fallback_snapshot("env-local", "t-shell"));
-    projection.set_computer_bot_inbox(
-        "env-local",
-        BotInboxInfo {
-            entries: vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
-            ..Default::default()
-        },
-    );
+    projection.set_computer_bots("env-local", vec![iris()]);
+    projection.set_waiting_local_tasks("env-local", vec![question("ask", 200)]);
     projection.set_inbox_snapshot(
         "env-remote",
         agent_snapshot(vec![make_inbox_entry(
@@ -2008,15 +1973,10 @@ fn a_computer_without_agent_status_hides_no_other_rows() {
 }
 
 #[test]
-fn palette_bot_task_row_carries_its_bot_target() {
+fn palette_row_of_a_question_carries_the_conversation_of_its_bot() {
     let projection = local_projection();
-    projection.set_computer_bot_inbox(
-        "env-local",
-        BotInboxInfo {
-            entries: vec![bot_task("iris", "ask", "needs_you", "attention", 200)],
-            ..Default::default()
-        },
-    );
+    projection.set_computer_bots("env-local", vec![iris()]);
+    projection.set_waiting_local_tasks("env-local", vec![question("ask", 200)]);
     let result = query_palette(
         &projection.palette_index(),
         &PaletteQueryRequest {
@@ -2029,8 +1989,8 @@ fn palette_bot_task_row_carries_its_bot_target() {
         .iter()
         .flat_map(|group| &group.rows)
         .find(|row| row.item_kind == "inbox")
-        .expect("Bot task row");
-    assert_eq!(row.inbox_target, Some(bot_target("iris", "ask")));
+        .expect("row of the question");
+    assert_eq!(row.inbox_target, Some(conversation_target("iris", "ask")));
     assert_eq!(row.kind_label, "Bot");
     assert!(!row.disabled);
 
@@ -2038,7 +1998,7 @@ fn palette_bot_task_row_carries_its_bot_target() {
     assert_eq!(
         json["inboxTarget"],
         serde_json::json!({
-            "kind": "botTask",
+            "kind": "botConversation",
             "environmentId": "env-local",
             "botId": "iris",
             "taskId": "ask"

@@ -396,7 +396,7 @@ enum Command {
     },
     PrepareLivePreview {
         bot_id: String,
-        proof_id: String,
+        attempt_id: String,
         wake: bool,
         reply: oneshot::Sender<Result<PrepareLivePreviewResponse, Trailer>>,
     },
@@ -728,7 +728,7 @@ impl RuntimeSupervisorActor {
             }
             Command::PrepareLivePreview {
                 bot_id,
-                proof_id,
+                attempt_id,
                 wake,
                 reply,
             } => {
@@ -750,7 +750,7 @@ impl RuntimeSupervisorActor {
                         .prepare_live_preview(
                             &PrepareLivePreviewRequest {
                                 bot_id,
-                                proof_id,
+                                attempt_id,
                                 wake,
                             },
                             options,
@@ -1802,18 +1802,18 @@ impl RuntimeSupervisor {
             .unwrap_or_else(|| Err(Self::stopped_error()))
     }
 
-    /// Wakes Runtime (if stopped) to validate a Delivery Proof before a Live Preview grant.
+    /// Wakes Runtime (if stopped) to look up the preview of a result before a Live Preview grant.
     pub(crate) async fn prepare_live_preview(
         &self,
         bot_id: &str,
-        proof_id: &str,
+        attempt_id: &str,
         wake: bool,
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
         let bot_id = bot_id.to_owned();
-        let proof_id = proof_id.to_owned();
+        let attempt_id = attempt_id.to_owned();
         self.send_command(|reply| Command::PrepareLivePreview {
             bot_id,
-            proof_id,
+            attempt_id,
             wake,
             reply,
         })

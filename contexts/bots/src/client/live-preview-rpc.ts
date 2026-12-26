@@ -17,7 +17,7 @@ export function decodeOpenLivePreviewResponse(
   if (proto.ok) {
     return openLivePreviewResponseSchema.parse({
       ok: true,
-      attemptId: proto.proofId,
+      attemptId: proto.attemptId,
       title: proto.title,
       state: "ready",
       grantToken: proto.grantToken,
@@ -42,7 +42,7 @@ export async function openLivePreview(
     LivePreviewService.method.openLivePreview,
     {
       botId: request.botId,
-      proofId: request.attemptId,
+      attemptId: request.attemptId,
       wake: request.wake ?? false,
     },
     signal && { signal },
@@ -60,7 +60,7 @@ export async function wakeLivePreview(
     LivePreviewService.method.wakeLivePreview,
     {
       botId,
-      proofId: attemptId,
+      attemptId,
     },
     signal && { signal },
   );

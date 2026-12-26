@@ -62,7 +62,7 @@ export function collectAgentNotices(
       body: notice.body,
     });
   }
-  // A finished Bot task leaves Inbox once read, and a Local Task once answered, so the row cannot withdraw the notice itself.
+  // A Local Task leaves Inbox once answered, so the row cannot withdraw the notice itself.
   for (const id of announced.keys()) {
     const kind = noticeTarget(id)?.kind;
     if (listed.has(id) || !kind || kind === "terminal") continue;

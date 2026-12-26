@@ -257,6 +257,9 @@ describe("Local Tasks client", () => {
     });
     shown = { changes: { case: "noRepository", value: true } };
     expect(await read()).toEqual({ changes: { kind: "no_repository" }, checks: [] });
+    shown = { ...evidence, preview: { title: "Pay page", asleep: true } };
+    expect((await read())?.preview).toEqual({ title: "Pay page", asleep: true });
+
     shown = { ...evidence, checks: [{ item: "Tests pass", finding: ChecklistFinding.MET }] };
     await expect(read()).rejects.toMatchObject({ kind: "invalid_response" });
   });

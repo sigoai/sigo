@@ -26,12 +26,10 @@ mod local_task_inbox;
 mod local_tasks;
 mod policy;
 mod presets;
-mod proofs;
 mod skills_sink;
 mod snapshots;
 mod store;
 mod stream_inbox;
-mod tasks;
 mod turn_machine;
 mod turns;
 
@@ -57,7 +55,6 @@ pub use error::BotsOpenError;
 pub use foreman::{AttemptTerminalsPort, Patience, TerminalCallError, TerminalCallFuture};
 pub use local_tasks::LocalTaskWork;
 pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
-pub use proofs::ProofCoordinator;
 pub use skills_sink::BotSkillsEventSink;
 pub use snapshots::crypto::{
     SnapshotCryptoError, SnapshotKeyMaterial, StoredSnapshotKey, generate_snapshot_key,
@@ -71,7 +68,6 @@ pub use snapshots::publisher::{
 };
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
 pub use store::{BotStore, BotsStore, InsertBotRecord, verify_bots_ledger};
-pub use tasks::TaskCoordinator;
 pub use turn_machine::{
     BotDurableState, CardStatus, CliCursorState, ConstraintCandidate, DecisionCardState,
     ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnError,

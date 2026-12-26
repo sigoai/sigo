@@ -625,7 +625,7 @@ fn inbox_candidate(entry: &PaletteInboxItem, terminals: &[PaletteTerminalItem]) 
     } else if entry.target.as_terminal().is_some() {
         String::from("Terminal")
     } else {
-        String::from("Bot task")
+        String::from("Task")
     };
     let state_label = match entry.state.as_str() {
         "Needs you" => "Waiting for reply",
@@ -658,7 +658,7 @@ fn inbox_candidate(entry: &PaletteInboxItem, terminals: &[PaletteTerminalItem]) 
             entry.computer_offline,
         ),
         // The Bot page explains an offline Computer itself, so the row stays usable.
-        InboxTarget::BotTask(target) => (
+        InboxTarget::BotConversation(target) => (
             format!("inbox:bot:{}:{}", target.bot_id, target.task_id),
             target.task_id.clone(),
             "Bot",
@@ -1132,7 +1132,7 @@ fn compute_hints(
                         left.push(String::from("↵ Open"));
                         let has_terminal = !matches!(
                             row.inbox_target,
-                            Some(InboxTarget::BotTask(_) | InboxTarget::LocalTask(_))
+                            Some(InboxTarget::BotConversation(_) | InboxTarget::LocalTask(_))
                         );
                         if !trimmed.is_empty() && has_terminal {
                             left.push(String::from("⌘↵ Open in right pane"));

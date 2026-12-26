@@ -303,7 +303,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 2,
+                        protocol_version: 3,
                     },
                     RpcCallOptions::default(),
                 )

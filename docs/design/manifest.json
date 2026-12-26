@@ -1951,7 +1951,7 @@
           "ticket": "SIGO-247"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -2741,7 +2741,7 @@
           "ticket": "SIGO-94"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -2789,7 +2789,7 @@
           "ticket": "SIGO-94"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -2851,7 +2851,7 @@
           "ticket": "SIGO-110"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -4421,7 +4421,7 @@
           "ticket": "SIGO-229"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -5939,7 +5939,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
+      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#an earlier result stays in Materials, and its preview opens in a tab that only this browser can load",
       "status": "implemented"
     },
     {

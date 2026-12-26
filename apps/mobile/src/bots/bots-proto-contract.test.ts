@@ -207,7 +207,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
     const calls: string[] = [];
     const rpc = await serveTestRpc((server) => {
       server.handleUnary(LivePreviewService.method.openLivePreview, (req) => {
-        calls.push(`open:${req.botId}:${req.proofId}:${String(req.wake)}`);
+        calls.push(`open:${req.botId}:${req.attemptId}:${String(req.wake)}`);
         return {
           ok: false,
           reason: "asleep",
@@ -215,10 +215,10 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
         };
       });
       server.handleUnary(LivePreviewService.method.wakeLivePreview, (req) => {
-        calls.push(`wake:${req.botId}:${req.proofId}`);
+        calls.push(`wake:${req.botId}:${req.attemptId}`);
         return {
           ok: true,
-          proofId: req.proofId,
+          attemptId: req.attemptId,
           title: "Live preview · mobile",
           state: "ready",
           grantToken: "grant_mobile_1234567890",

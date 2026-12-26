@@ -1,0 +1,6 @@
+{
+  "adr": "0104",
+  "reason": "Bot tasks, runs and delivery proofs became Local Tasks and Attempts. Their messages and calls are removed, and all clients changed with the Host daemon.",
+  "ticket": "SIGO-1330",
+  "removeIn": "the first change after SIGO-1320 is on main"
+}

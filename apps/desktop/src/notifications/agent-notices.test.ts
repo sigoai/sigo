@@ -12,8 +12,8 @@ const terminal: InboxTargetVm = {
   coreId: "core",
   terminalId: "t1",
 };
-const botTask: InboxTargetVm = {
-  kind: "botTask",
+const question: InboxTargetVm = {
+  kind: "botConversation",
   environmentId: "env",
   botId: "iris",
   taskId: "task",
@@ -103,16 +103,7 @@ test("tells of a Local Task that waits, and withdraws it once it is answered any
   expect(collectAgentNotices([], announced, BOTH, NOW).withdraw).toEqual([shown[0]?.id]);
 });
 
-test("withdraws a finished Bot task once reading it removes its row", () => {
-  const announced = new Map<string, string>();
-  const done = entry({ target: botTask, state: "Done", agent: "" });
-  const shown = collectAgentNotices([done], announced, BOTH, NOW).show;
-  expect(shown.map((notice) => noticeTarget(notice.id))).toEqual([botTask]);
-  expect(collectAgentNotices([], announced, BOTH, NOW).withdraw).toEqual([shown[0]?.id]);
-  expect(collectAgentNotices([], announced, BOTH, NOW).withdraw).toEqual([]);
-});
-
-test("pressing a Bot task notification opens the window and that Bot", async () => {
+test("pressing the notification of a question opens the window and that Bot", async () => {
   const opened: unknown[] = [];
   const app = await open("./AgentNotifications.fixture.tsx", {
     platform: "macos",
@@ -127,5 +118,5 @@ test("pressing a Bot task notification opens the window and that Bot", async () 
   await app.press("id:press-notice");
   await app.waitFor("Window requests: 1");
   await app.waitUntil(() => opened.length === 1);
-  expect(opened).toEqual([botTask]);
+  expect(opened).toEqual([question]);
 });

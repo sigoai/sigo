@@ -105,7 +105,7 @@ export type BotMigrationResult =
 
 /**
  * End-to-end encrypted Local <-> Cloud Bot migration:
- * 1. Export E2E-encrypted `BotMigrationBundle` (`SOUL.md`, `MEMORY.md`, `Skill`s, config, `Routine`s, conversation history, `BotTask`s, `Proof`s)
+ * 1. Export E2E-encrypted `BotMigrationBundle` (`SOUL.md`, `MEMORY.md`, `Skill`s, config, `Routine`s, conversation history, Local Tasks with their Attempts and results)
  *    from source Host daemon (waiting for active tasks by default or interrupting on explicit confirmation).
  * 2. Stage ONLY ciphertext + `contentHash` in Relay R2 (`apps/relay` never sees plaintext or the ephemeral AES key).
  * 3. Fetch staged ciphertext and import into the destination Host daemon (verifying hash, decrypting with `keyBase64Url`, and recording the migration activity receipt).

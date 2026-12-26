@@ -34,7 +34,6 @@ pub const CONTROL_DENIED: &str = "control_denied";
 pub const CORE_UNAVAILABLE: &str = "core_unavailable";
 pub const DECISION_NOT_FOUND: &str = "decision_not_found";
 pub const DECRYPTION_FAILED: &str = "decryption_failed";
-pub const DELEGATED_ANSWER_NOT_FOUND: &str = "delegated_answer_not_found";
 pub const DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
 pub const DEVICE_ONLY: &str = "device_only";
 pub const DEVICE_REVOKED: &str = "device_revoked";
@@ -79,7 +78,6 @@ pub const OUTSIDE_ROOT: &str = "outside_root";
 pub const OWNER_ONLY: &str = "owner_only";
 pub const PERMISSION_DENIED: &str = "permission_denied";
 pub const PREVIEW_UNAVAILABLE: &str = "preview_unavailable";
-pub const PROOF_NOT_FOUND: &str = "proof_not_found";
 pub const PROPOSAL_NOT_FOUND: &str = "proposal_not_found";
 pub const PUSH_ORIGIN_INVALID: &str = "push_origin_invalid";
 pub const PUSH_PROVIDER_UNAVAILABLE: &str = "push_provider_unavailable";
@@ -187,7 +185,6 @@ pub const ALL: &[&str] = &[
     CORE_UNAVAILABLE,
     DECISION_NOT_FOUND,
     DECRYPTION_FAILED,
-    DELEGATED_ANSWER_NOT_FOUND,
     DELIVERY_UNAVAILABLE,
     DEVICE_ONLY,
     DEVICE_REVOKED,
@@ -232,7 +229,6 @@ pub const ALL: &[&str] = &[
     OWNER_ONLY,
     PERMISSION_DENIED,
     PREVIEW_UNAVAILABLE,
-    PROOF_NOT_FOUND,
     PROPOSAL_NOT_FOUND,
     PUSH_ORIGIN_INVALID,
     PUSH_PROVIDER_UNAVAILABLE,

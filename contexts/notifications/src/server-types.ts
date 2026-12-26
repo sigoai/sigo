@@ -61,7 +61,7 @@ export interface BotPushAlert {
   readonly resolved: boolean;
 }
 
-/** Aggregated Bot task counts for iOS Live Activity (`IOSLockScreen` `scene=bots`, Decision 0053). */
+/** Counts of the Local Tasks of all Bots for iOS Live Activity (`IOSLockScreen` `scene=bots`, Decision 0053). */
 export interface BotLiveActivitySummary {
   readonly running: number;
   readonly waiting: number;

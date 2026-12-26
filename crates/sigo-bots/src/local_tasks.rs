@@ -8,11 +8,11 @@ use rusqlite::{Connection, Transaction};
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, BotTerminalRef,
     CancelLocalTaskRequest, CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand,
-    ChecklistCheck, ChecklistFinding, DeliveryEvidence, DeliveryReviewState, EditLocalTaskRequest,
-    KeptWorktree, LeftOutPath, LeftOutReason, LentTerminalRef, ListLocalTasksRequest,
-    ListLocalTasksResponse, LocalTask, LocalTaskState, OpenTaskDecision, ReportAttemptRequest,
-    RequestDeliveryChangesRequest, ReviewAnswer, TaskAttempt, TaskAttemptFailure,
-    TaskAttemptOrigin, TaskAttemptState, TaskDeliveryRevision,
+    ChecklistCheck, ChecklistFinding, DeliveryEvidence, DeliveryPreview as ShownPreview,
+    DeliveryReviewState, EditLocalTaskRequest, KeptWorktree, LeftOutPath, LeftOutReason,
+    LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
+    OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest, ReviewAnswer,
+    TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState, TaskDeliveryRevision,
     checklist_check::Basis as ShownBasis, delivery_evidence::Changes as ShownChanges,
     open_task_decision::Decision,
 };
@@ -37,6 +37,7 @@ use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
 use crate::bots_service::invalid_request;
 use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Finding, ItemCheck};
 use crate::lending::show_loan;
+use crate::live_preview::{PreviewState, preview_in};
 
 pub(crate) const MAX_FEEDBACK_CHARS: usize = 20_000;
 const MAX_REPORT_SUMMARY_CHARS: usize = 8_000;
@@ -211,7 +212,7 @@ impl LocalTaskWork {
             .and_then(|record| record.directory)
             .ok_or_else(|| {
                 invalid_request(
-                    "This agent worked in a terminal you lent. Write to the Bot what it should do.",
+                    "Sigo does not know where this agent worked. Write to the Bot what it should do.",
                 )
             })
     }
@@ -322,7 +323,9 @@ impl LocalTaskWork {
                 .attempts
                 .iter()
                 .zip(&records)
-                .map(|(attempt, record)| show_attempt(conn, &work, attempt, record))
+                .map(|(attempt, record)| {
+                    show_attempt(conn, &work, attempt, record, requirements.title.as_str())
+                })
                 .collect::<Result<_, _>>()?,
             revisions: work
                 .revisions
@@ -423,6 +426,7 @@ fn show_attempt(
     work: &TaskWork,
     attempt: &Attempt,
     record: &AttemptRecord,
+    task_title: &str,
 ) -> Result<TaskAttempt, AttemptsError> {
     let mut failure = None;
     let mut ending_note = "";
@@ -480,7 +484,13 @@ fn show_attempt(
             AttemptStatus::WaitingForLimit { resets_at_ms } => Some(resets_at_ms),
             _ => None,
         },
-        evidence: Attempts::evidence_in(conn, &attempt.id)?.map(show_evidence),
+        evidence: match Attempts::evidence_in(conn, &attempt.id)? {
+            Some(evidence) => Some(DeliveryEvidence {
+                preview: shown_preview(conn, attempt.id.as_str(), task_title)?,
+                ..show_evidence(evidence)
+            }),
+            None => None,
+        },
         feedback: Attempts::feedback_in(conn, &attempt.id)?.unwrap_or_default(),
         failure: failure.map(Into::into),
         origin: match attempt.origin {
@@ -508,7 +518,23 @@ fn show_evidence(evidence: Evidence) -> DeliveryEvidence {
             Changes::NotCaptured { why } => ShownChanges::NotCaptured(why),
         }),
         checks,
+        preview: None,
     }
+}
+
+/// The preview of a result, when it can be opened.
+fn shown_preview(
+    conn: &Connection,
+    attempt: &str,
+    task_title: &str,
+) -> Result<Option<ShownPreview>, AttemptsError> {
+    let preview = preview_in(conn, attempt)?;
+    Ok(preview
+        .filter(|preview| preview.state != PreviewState::Unavailable)
+        .map(|preview| ShownPreview {
+            title: preview.title.unwrap_or_else(|| task_title.to_owned()),
+            asleep: preview.state == PreviewState::Asleep,
+        }))
 }
 
 fn show_changes(changes: evidence::CapturedChanges) -> CapturedChanges {

@@ -676,6 +676,31 @@ fn canceling_a_task_stops_its_terminal_and_closes_the_token() {
 }
 
 #[test]
+fn a_terminal_that_an_older_sigo_started_stops_with_its_task() {
+    isolated(
+        a_terminal_that_an_older_sigo_started_stops_with_its_task,
+        async |bench| {
+            let foreman = Foreman::new(&bench).await;
+            let agent = bench.next_agent([Step::Quiet]);
+            foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
+            agent.event("quiet").await;
+            foreman.until(TaskAttemptState::Running).await;
+            let address = terminal_of(&bench, "a1")["address"].clone();
+            let address = address.as_str().unwrap();
+            // The labels of work from before Attempts, whose ID the Attempt kept.
+            bench.hc(&["label", address, "sigo.bot_run=a1", "sigo.bot_attempt="]);
+
+            assert_eq!(foreman.cancel().await.state(), LocalTaskState::Canceled);
+            eventually("the terminal to stop", async || {
+                (bench.terminal(address)["state"] == "finished").then_some(())
+            })
+            .await;
+            foreman.stop();
+        },
+    );
+}
+
+#[test]
 fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
     isolated(
         a_bot_is_deleted_only_once_its_terminals_are_stopped,

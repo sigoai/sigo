@@ -11,15 +11,14 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use sigo_environment_client::{
-    BotInboxEntryInfo, BotSummaryInfo, ExplainerOperationApprovalInfo, InboxAgentRequestInfo,
-    InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo, InboxPermissionPromptInfo,
-    InboxSnapshotInfo, LocalTaskInboxEntryInfo, LocalTaskWaitKind, OperationApprovalInfo,
-    OperationApprovalStateKind,
+    BotSummaryInfo, ExplainerOperationApprovalInfo, InboxAgentRequestInfo, InboxEntryDetail,
+    InboxFallbackTerminalInfo, InboxHandoffInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
+    LocalTaskInboxEntryInfo, LocalTaskWaitKind, OperationApprovalInfo, OperationApprovalStateKind,
 };
 
 use crate::slices::{
-    BotAvatarSlice, BotTaskTarget, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
-    InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxLoanSlice,
+    BotAvatarSlice, ExplainerOperationApprovalSlice, InboxAgentRequestSlice, InboxEntrySlice,
+    InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxLoanSlice,
     InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget, LocalTaskTarget,
     OperationApprovalSlice, SidebarInboxSlice, TerminalTarget,
 };
@@ -123,8 +122,6 @@ pub struct ComputerInboxSource<'a> {
     pub computer_name: &'a str,
     pub offline: bool,
     pub snapshot: &'a InboxSnapshotInfo,
-    /// Bot tasks of this Computer. Empty while signed out.
-    pub bot_tasks: &'a [BotInboxEntryInfo],
     /// Local Tasks of this Computer that wait for their owner. Empty while signed out.
     pub local_tasks: &'a [LocalTaskInboxEntryInfo],
     /// The Bots of this Computer: a Local Task shows the name and picture of its Bot.
@@ -264,80 +261,11 @@ fn map_handoff(h: &InboxHandoffInfo) -> InboxHandoffSlice {
     }
 }
 
-/// Inbox group of a Bot task (Decisions 0049 and 0067).
-fn map_bot_inbox_group(raw: &str) -> &'static str {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "pinned" => "Pinned",
-        "needs_you" | "needs you" | "attention" | "error" => "Needs you",
-        "done" | "completed" => "Done",
-        "in_progress" | "in progress" | "running" | "active" => "In progress",
-        "snoozed" => "Snoozed",
-        _ => "Idle",
-    }
-}
-
-fn map_bot_inbox_state(status: &str, group: &str) -> &'static str {
-    match status.trim().to_ascii_lowercase().as_str() {
-        "error" | "failed" => "Error",
-        "waiting_for_you" | "needs_you" | "attention" => "Needs you",
-        "running" | "in_progress" | "active" => "In progress",
-        "done" | "completed" => "Done",
-        _ => match group {
-            "Needs you" => "Needs you",
-            "In progress" => "In progress",
-            "Done" => "Done",
-            _ => "Idle",
-        },
-    }
-}
-
 #[derive(Debug, Clone)]
 struct PreparedEntry {
     parent: Option<InboxTarget>,
     group: &'static str,
     slice: InboxEntrySlice,
-}
-
-fn prepare_bot_task(source: &ComputerInboxSource<'_>, task: &BotInboxEntryInfo) -> PreparedEntry {
-    let group = map_bot_inbox_group(&task.inbox_group);
-    PreparedEntry {
-        parent: None,
-        group,
-        slice: InboxEntrySlice {
-            target: InboxTarget::BotTask(BotTaskTarget {
-                environment_id: source.environment_id.to_owned(),
-                bot_id: task.bot_id.clone(),
-                task_id: task.task_id.clone(),
-            }),
-            bot_avatar: Some(BotAvatarSlice {
-                seed: task.bot_avatar.seed,
-                tone: task.bot_avatar.tone.clamp(1, 5),
-            }),
-            computer_name: source.computer_name.to_owned(),
-            computer_offline: source.offline,
-            space_name: task.bot_name.clone(),
-            group: group.to_owned(),
-            state: map_bot_inbox_state(&task.status, group).to_owned(),
-            title: task.title.clone(),
-            agent: String::new(),
-            kind: String::new(),
-            message: task.waiting_reason.clone(),
-            progress: None,
-            cwd: String::new(),
-            parent_core_id: None,
-            parent_terminal_id: None,
-            depth: 0,
-            unread: task.unread,
-            muted: false,
-            snoozed: group == "Snoozed",
-            pinned: group == "Pinned",
-            since: u64::try_from(task.since).unwrap_or(0),
-            turn: 0,
-            request: None,
-            permission: None,
-            loan: None,
-        },
-    }
 }
 
 /// The words are the ones that the card opens with.
@@ -356,23 +284,18 @@ fn prepare_local_task(
     task: &LocalTaskInboxEntryInfo,
 ) -> Option<PreparedEntry> {
     let bot = source.bots.iter().find(|bot| bot.id == task.bot_id)?;
-    let environment_id = source.environment_id.to_owned();
-    let (bot_id, task_id) = (task.bot_id.clone(), task.task_id.clone());
+    let of_task = LocalTaskTarget {
+        environment_id: source.environment_id.to_owned(),
+        bot_id: task.bot_id.clone(),
+        task_id: task.task_id.clone(),
+    };
     let target = match task.waits_for {
         LocalTaskWaitKind::Review
         | LocalTaskWaitKind::Failure
-        | LocalTaskWaitKind::KeptWorktree => InboxTarget::LocalTask(LocalTaskTarget {
-            environment_id,
-            bot_id,
-            task_id,
-        }),
+        | LocalTaskWaitKind::KeptWorktree => InboxTarget::LocalTask(of_task),
         // What was said before is part of an answer to an agent, so the row opens the conversation.
         LocalTaskWaitKind::Question | LocalTaskWaitKind::Guardrail => {
-            InboxTarget::BotTask(BotTaskTarget {
-                environment_id,
-                bot_id,
-                task_id,
-            })
+            InboxTarget::BotConversation(of_task)
         }
     };
     Some(PreparedEntry {
@@ -477,13 +400,6 @@ pub fn project_unified_inbox(
 
         all_prepared.extend(
             source
-                .bot_tasks
-                .iter()
-                .map(|task| prepare_bot_task(source, task)),
-        );
-
-        all_prepared.extend(
-            source
                 .local_tasks
                 .iter()
                 .filter_map(|task| prepare_local_task(source, task)),
@@ -571,7 +487,7 @@ pub fn project_unified_inbox(
                 terminal.core_id.as_str(),
                 terminal.terminal_id.as_str(),
             )),
-            InboxTarget::BotTask(_) | InboxTarget::LocalTask(_) => None,
+            InboxTarget::BotConversation(_) | InboxTarget::LocalTask(_) => None,
         })
         .collect();
     let approving: BTreeSet<(&str, &str, &str)> = sources

@@ -1,6 +1,6 @@
 //! Live Preview windows (decision 0172, SIGO-1215).
 //!
-//! [`LivePreviewController`] is the only owner and keeps nothing across a restart. A proof has at
+//! [`LivePreviewController`] is the only owner and keeps nothing across a restart. A result has at
 //! most one window. One task runs each window: it feeds its [`Machine`], carries out the effects
 //! through [`PreviewPort`] and ends the session when the window closes.
 //!
@@ -287,7 +287,7 @@ impl LivePreviewController {
         self.send(id, Input::Command(ViewCommand::Forward));
     }
 
-    /// The computer and the terminal that delivered the proof of a window.
+    /// The computer and the terminal that delivered the result of a window.
     pub(crate) fn terminal(&self, id: &str) -> Option<(String, LivePreviewTerminal)> {
         let windows = self.windows();
         let window = windows.open.iter().find(|window| window.vm.id == id)?;

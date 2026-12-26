@@ -83,7 +83,12 @@ const agent = (terminalId: string, over: Partial<SidebarAgentTarget> = {}): Side
   return { target: entry.target, entry, placed: true, ...over };
 };
 const ofBot = (taskId: string): SidebarAgentTarget => {
-  const target = { kind: "botTask", environmentId: "local", botId: "iris", taskId } as const;
+  const target = {
+    kind: "botConversation",
+    environmentId: "local",
+    botId: "iris",
+    taskId,
+  } as const;
   return { target, entry: makeFixtureInboxEntry({ target }), placed: false };
 };
 

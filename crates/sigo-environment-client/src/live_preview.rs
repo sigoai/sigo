@@ -51,7 +51,7 @@ pub enum LivePreviewRenewal {
 }
 
 impl EnvironmentClient {
-    /// Asks for a one-time link to the preview of a proof, and wakes it when `wake` is set.
+    /// Asks for a one-time link to the preview of a result, and wakes it when `wake` is set.
     pub async fn open_live_preview(
         &self,
         bot_id: &str,
@@ -60,7 +60,7 @@ impl EnvironmentClient {
     ) -> Result<LivePreviewOffer, EnvironmentClientError> {
         let request = OpenLivePreviewRequest {
             bot_id: bot_id.to_owned(),
-            proof_id: attempt_id.to_owned(),
+            attempt_id: attempt_id.to_owned(),
             wake,
         }
         .encode_to_vec();

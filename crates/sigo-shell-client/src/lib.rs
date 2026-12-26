@@ -46,7 +46,7 @@ pub use projection::{
     local_task_route, parse_last_seen_at_ms,
 };
 pub use slices::{
-    BotAvatarSlice, BotTaskTarget, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
+    BotAvatarSlice, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
     InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
     InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
     InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,

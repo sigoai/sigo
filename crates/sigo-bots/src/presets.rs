@@ -119,8 +119,6 @@ pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
                     .to_owned(),
             enabled: true,
             non_delegable: true,
-            has_max_duration_ms: false,
-            max_duration_ms: 0,
             pattern: String::new(),
         },
         BotGuardrailRule {
@@ -130,8 +128,6 @@ pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
                 .to_owned(),
             enabled: true,
             non_delegable: true,
-            has_max_duration_ms: false,
-            max_duration_ms: 0,
             pattern: String::new(),
         },
     ]

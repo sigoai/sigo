@@ -394,13 +394,11 @@ impl TurnEngine {
         };
         let now_ms = self.core.now_ms();
         let ts = self.core.turn_store.clone();
-        let env_id = self.core.environment_id.clone();
         let bid = bot_id.to_owned();
         let cid = card_id.to_owned();
         let ans_clone = answer.clone();
         let outcome = tokio::task::spawn_blocking(move || {
             ts.answer_decision_card(
-                &env_id,
                 &bid,
                 &cid,
                 req.expected_version,
@@ -448,30 +446,13 @@ impl TurnEngine {
                     detail: detail.unwrap_or_default(),
                     card_json,
                     bot: None,
-                    task_json: String::new(),
                 })
             }
             AnswerCardOutcome::Answered {
                 card,
                 bot,
                 resumed_turn,
-                updated_task,
-                change_feedback_item,
             } => {
-                if let Some(ref feedback_item) = change_feedback_item {
-                    let rev = self.next_revision();
-                    self.emit_event(
-                        "conversation_item",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "conversation_item",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "item": bot_item_to_json(feedback_item),
-                        }),
-                    );
-                }
                 let rev = self.next_revision();
                 self.emit_event(
                     "decision_card_updated",
@@ -486,21 +467,6 @@ impl TurnEngine {
                     }),
                 );
 
-                if let Some(task) = updated_task.as_deref() {
-                    let rev = self.next_revision();
-                    self.emit_event(
-                        "task_updated",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "task_updated",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "task": task,
-                            "bot": bot_summary_to_json(&bot),
-                        }),
-                    );
-                }
                 if card.kind == "setting"
                     && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
                     && answer.get("decision").and_then(Value::as_str) == Some("later")
@@ -528,17 +494,12 @@ impl TurnEngine {
                 }
 
                 let card_json = serde_json::to_string(&card).map_err(internal_err)?;
-                let task_json = updated_task
-                    .as_ref()
-                    .and_then(|t| serde_json::to_string(t).ok())
-                    .unwrap_or_default();
                 Ok(AnswerDecisionCardResponse {
                     ok: true,
                     reason: String::new(),
                     detail: String::new(),
                     card_json,
                     bot: Some(bot),
-                    task_json,
                 })
             }
         }
@@ -585,7 +546,6 @@ impl TurnEngine {
             detail: stale_reason,
             card_json,
             bot: None,
-            task_json: String::new(),
         })
     }
 
@@ -661,13 +621,11 @@ impl TurnEngine {
                     return Ok(ReplyDecisionCardResponse {
                         bot: answer_resp.bot,
                         user_item: Some(user_item),
-                        routed_to_terminal: false,
                     });
                 }
                 return Ok(ReplyDecisionCardResponse {
                     bot: Some(bot),
                     user_item: Some(user_item),
-                    routed_to_terminal: false,
                 });
             }
         }
@@ -734,7 +692,6 @@ impl TurnEngine {
         Ok(ReplyDecisionCardResponse {
             bot: Some(outcome.bot),
             user_item: Some(outcome.user_item),
-            routed_to_terminal: false,
         })
     }
 

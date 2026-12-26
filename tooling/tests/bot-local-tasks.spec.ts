@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -143,4 +144,62 @@ test("a result and a failure are answered from Needs you and settle in the conve
     });
     await capture(there, "bot-local-tasks-settled");
   });
+});
+
+/** A page on a port of this computer, as an agent leaves one running. */
+async function startSite() {
+  const server = createServer((request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    response.end(`<!doctype html><title>Pay</title><h1>Pay page at ${request.url}</h1>`);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = z.object({ port: z.number() }).parse(server.address());
+  return {
+    url: `http://127.0.0.1:${address.port}/pay`,
+    stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+test("an earlier result stays in Materials, and its preview opens in a tab that only this browser can load", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const site = await startSite();
+  try {
+    await withTwoBrowsers(browser, async ({ env, root, botId, pages: [page] }) => {
+      seedPresentedTask(join(root, "state"), {
+        botId,
+        title: "Fix the pay page",
+        summary: "The pay button works again.",
+        change: repositoryWithChange(root),
+        preview: { state: "asleep", title: "Pay page", targetUrl: site.url },
+      });
+      await page.goto(env.botHref(botId), { waitUntil: "domcontentloaded" });
+      await page.locator('[data-slot="bot-home-toggle"]').click({ timeout: 30_000 });
+      const home = page.locator('[data-slot="bot-home-panel"]');
+      await home.getByRole("tab", { name: "Materials" }).click();
+      const result = home.locator('[data-slot="bot-result-row"]');
+      await expect(result).toContainText("Fix the pay page");
+      await capture(page, "bot-local-tasks-materials");
+
+      const opened = page.context().waitForEvent("page");
+      await result.getByRole("button", { name: "Wake and open Pay page" }).click();
+      const preview = await opened;
+      await expect(preview.getByRole("heading")).toHaveText("Pay page at /pay", {
+        timeout: 30_000,
+      });
+      const { origin, pathname } = new URL(preview.url());
+      expect(pathname).toContain("/preview/app/");
+      expect(origin).not.toBe(new URL(env.href).origin);
+      expect((await fetch(preview.url())).status).toBe(401);
+      await expect(result.getByRole("button", { name: "Open Pay page" })).toBeVisible({
+        timeout: 15_000,
+      });
+    });
+  } finally {
+    await site.stop();
+  }
 });

@@ -24,8 +24,8 @@ mod types;
 pub mod worktree;
 
 pub use bots::{
-    BotAvatarInfo, BotInboxChangeInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo,
-    BotsStreamEvent, BotsStreamPort, LocalTaskInboxEntryInfo, LocalTaskWaitKind,
+    BotAvatarInfo, BotInboxInfo, BotSummaryInfo, BotsStreamEvent, BotsStreamPort,
+    LocalTaskInboxEntryInfo, LocalTaskWaitKind,
 };
 pub use carrier::{
     CARRIER_SERVICE_TABLE, CarrierAllowedCall, CarrierDenial, CarrierEvent, CarrierEventSink,

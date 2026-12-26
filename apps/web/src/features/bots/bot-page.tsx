@@ -26,8 +26,8 @@ import { BotReadinessStatus } from "./bot-model-fix-card.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botPlace } from "./bot-place.ts";
-import { BotTaskCards } from "./bot-task-cards.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
+import { BotWorkCards } from "./bot-work-cards.tsx";
 import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
@@ -287,7 +287,7 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
           timelineRef={timelineRef}
           items={items}
           taskCards={
-            <BotTaskCards
+            <BotWorkCards
               bot={bot}
               tasks={localTasks}
               onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}

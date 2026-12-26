@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use herdr_client::error::CoreError;
 use herdr_client::events::{CoreEventNotification, CoreEventType};
-use herdr_client::labels::SIGO_BOT_ATTEMPT_LABEL;
+use herdr_client::labels::{SIGO_BOT_ATTEMPT_LABEL, SIGO_BOT_EARLIER_ATTEMPT_LABEL};
 use herdr_client::session::{CoreEventSubscription, CoreSession};
 use herdr_client::types::{EventsSubscribeParams, Terminal, TerminalListParams, TerminalState};
 use rusqlite::{Connection, OptionalExtension};
@@ -173,19 +173,20 @@ pub(super) async fn find_terminals(
     core: &CoreSession,
     attempt: &AttemptId,
 ) -> Result<Vec<Terminal>, Unknown> {
-    let label = (
-        SIGO_BOT_ATTEMPT_LABEL.to_owned(),
-        attempt.as_str().to_owned(),
-    );
-    let list = core.terminal_list(TerminalListParams {
-        all: Some(true),
-        labels: Some(BTreeMap::from([label])),
-    });
-    match tokio::time::timeout(CORE_RPC_TIMEOUT, list).await {
-        Ok(Ok(found)) => Ok(found.terminals),
-        Ok(Err(error)) => Err(error.into()),
-        Err(_) => Err(Unknown::NoAnswer),
+    let mut terminals = Vec::new();
+    for label in [SIGO_BOT_ATTEMPT_LABEL, SIGO_BOT_EARLIER_ATTEMPT_LABEL] {
+        let label = (label.to_owned(), attempt.as_str().to_owned());
+        let list = core.terminal_list(TerminalListParams {
+            all: Some(true),
+            labels: Some(BTreeMap::from([label])),
+        });
+        match tokio::time::timeout(CORE_RPC_TIMEOUT, list).await {
+            Ok(Ok(found)) => terminals.extend(found.terminals),
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => return Err(Unknown::NoAnswer),
+        }
     }
+    Ok(terminals)
 }
 
 pub(super) fn runs(terminal: &Terminal) -> bool {

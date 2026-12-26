@@ -37,27 +37,11 @@ service BotsService {
   rpc StartCleanBotContext(StartCleanBotContextRequest) returns (StartCleanBotContextResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  rpc ListBotTasks(ListBotTasksRequest) returns (ListBotTasksResponse);
-  // Always refused: a Bot starts its own work (ADR-0104). SIGO-1330 deletes it.
-  rpc CreateBotTask(CreateBotTaskRequest) returns (CreateBotTaskResponse) {
-    option (sigo.rpc.v1.runs_to_completion) = true;
-  }
-  rpc UpdateBotTask(UpdateBotTaskRequest) returns (UpdateBotTaskResponse) {
-    option (sigo.rpc.v1.runs_to_completion) = true;
-  }
-  rpc CorrectDelegatedAnswer(CorrectDelegatedAnswerRequest) returns (CorrectDelegatedAnswerResponse) {
-    option (sigo.rpc.v1.runs_to_completion) = true;
-  }
   // Only a person changes what a Bot decides by itself and which Guardrails are on.
   rpc UpdateBotPolicy(UpdateBotPolicyRequest) returns (UpdateBotPolicyResponse) {
     option (sigo.rpc.v1.person_only) = true;
   }
   rpc GetBotInbox(GetBotInboxRequest) returns (GetBotInboxResponse);
-  rpc SubmitDeliveryProof(SubmitDeliveryProofRequest) returns (SubmitDeliveryProofResponse) {
-    option (sigo.rpc.v1.runs_to_completion) = true;
-  }
-  rpc ListDeliveryProofs(ListDeliveryProofsRequest) returns (ListDeliveryProofsResponse);
-  rpc GetProofDiff(GetProofDiffRequest) returns (GetProofDiffResponse);
   // The Local Tasks a Bot works, newest first, with the work on each (ADR-0103, ADR-0104).
   rpc ListLocalTasks(ListLocalTasksRequest) returns (ListLocalTasksResponse);
   rpc EditLocalTask(EditLocalTaskRequest) returns (EditLocalTaskResponse) {
@@ -156,13 +140,14 @@ message BotAvatar {
 }
 
 message BotGuardrailRule {
+  reserved 6, 7;
+  reserved "has_max_duration_ms", "max_duration_ms";
+
   string id = 1;
   string label = 2;
   string description = 3;
   bool enabled = 4;
   bool non_delegable = 5;
-  bool has_max_duration_ms = 6;
-  int64 max_duration_ms = 7 [jstype = JS_NUMBER];
   string pattern = 8;
 }
 
@@ -260,6 +245,9 @@ message GetBotRequest {
 }
 
 message GetBotResponse {
+  reserved 8, 9, 10;
+  reserved "tasks_json", "delegated_answers_json", "proofs_json";
+
   uint32 protocol_version = 1;
   BotSummary bot = 2;
   repeated BotConversationItem items = 3;
@@ -267,9 +255,6 @@ message GetBotResponse {
   repeated string decision_cards_json = 5;
   string active_turn_json = 6;
   string model_readiness_json = 7;
-  repeated string tasks_json = 8;
-  repeated string delegated_answers_json = 9;
-  repeated string proofs_json = 10;
 }
 
 message UpdateBotRequest {
@@ -353,12 +338,14 @@ message AnswerDecisionCardRequest {
 }
 
 message AnswerDecisionCardResponse {
+  reserved 6;
+  reserved "task_json";
+
   bool ok = 1;
   string reason = 2;
   string detail = 3;
   string card_json = 4;
   BotSummary bot = 5;
-  string task_json = 6;
 }
 
 message ReplyDecisionCardRequest {
@@ -370,9 +357,11 @@ message ReplyDecisionCardRequest {
 }
 
 message ReplyDecisionCardResponse {
+  reserved 3;
+  reserved "routed_to_terminal";
+
   BotSummary bot = 1;
   BotConversationItem user_item = 2;
-  bool routed_to_terminal = 3;
 }
 
 message StreamBotsRequest {
@@ -382,13 +371,13 @@ message StreamBotsRequest {
   bool include_inbox = 3;
 }
 
-// Change of the Bot task Inbox since the previous frame of the same stream.
+// Change of the Bot Inbox since the previous frame of the same stream.
 message BotInboxChange {
-  // The entries replace everything the client knows. Set on every snapshot.
+  reserved 2, 3;
+  reserved "entries_json", "removed_task_ids";
+
+  // The first frame of a snapshot: it replaces everything the client knows.
   bool reset = 1;
-  // New and changed entries, in the JSON form of `GetBotInboxResponse.entries_json`.
-  repeated string entries_json = 2;
-  repeated string removed_task_ids = 3;
   // Set on every snapshot, and when the Local Tasks that wait for their owner changed.
   LocalTaskInbox local_tasks = 4;
 }
@@ -449,58 +438,6 @@ message StartCleanBotContextResponse {
   uint32 compacted_through_seq = 2;
 }
 
-message ListBotTasksRequest {
-  string bot_id = 1;
-}
-
-message ListBotTasksResponse {
-  repeated string tasks_json = 1;
-  repeated string decision_cards_json = 2;
-  repeated string delegated_answers_json = 3;
-}
-
-message CreateBotTaskRequest {
-  string bot_id = 1;
-  string title = 2;
-  string source = 3;
-  repeated string acceptance_criteria = 4;
-  bool has_start_session = 5;
-  bool start_session = 6;
-  string command = 7;
-  string cwd = 8;
-}
-
-message CreateBotTaskResponse {
-  BotSummary bot = 1;
-  string task_json = 2;
-}
-
-message UpdateBotTaskRequest {
-  string bot_id = 1;
-  string task_id = 2;
-  string action = 3;
-  string status = 4;
-  bool has_criteria = 5;
-  repeated string criteria_json = 6;
-}
-
-message UpdateBotTaskResponse {
-  BotSummary bot = 1;
-  string task_json = 2;
-}
-
-message CorrectDelegatedAnswerRequest {
-  string bot_id = 1;
-  string delegated_answer_id = 2;
-  string correction = 3;
-}
-
-message CorrectDelegatedAnswerResponse {
-  BotSummary bot = 1;
-  string delegated_answer_json = 2;
-  bool routed_to_terminal = 3;
-}
-
 message UpdateBotPolicyRequest {
   string bot_id = 1;
   string autonomy_level = 2;
@@ -515,88 +452,65 @@ message UpdateBotPolicyResponse {
 message GetBotInboxRequest {}
 
 message GetBotInboxResponse {
+  reserved 3;
+  reserved "entries_json";
+
   string environment_id = 1;
   int64 revision = 2 [jstype = JS_NUMBER];
-  repeated string entries_json = 3;
   LocalTaskInbox local_tasks = 4;
 }
 
-message SubmitDeliveryProofRequest {
-  string bot_id = 1;
-  string task_id = 2;
-  string payload_json = 3;
-}
-
-message SubmitDeliveryProofResponse {
-  string proof_json = 1;
-  string card_json = 2;
-  string task_json = 3;
-  BotSummary bot = 4;
-}
-
-message ListDeliveryProofsRequest {
-  string bot_id = 1;
-  string task_id = 2;
-}
-
-message ListDeliveryProofsResponse {
-  repeated string proofs_json = 1;
-}
-
-message GetProofDiffRequest {
-  string bot_id = 1;
-  string proof_id = 2;
-  string file_path = 3;
-}
-
-message GetProofDiffResponse {
-  string proof_id = 1;
-  uint32 task_number = 2;
-  string title = 3;
-  uint32 additions = 4;
-  uint32 deletions = 5;
-  uint32 total_files = 6;
-  repeated string files_json = 7;
-}
-
 message OpenLivePreviewRequest {
+  reserved 2;
+  reserved "proof_id";
+
   string bot_id = 1;
-  string proof_id = 2;
   bool wake = 3;
+  // The Attempt that delivered the result.
+  string attempt_id = 4;
 }
 
 message WakeLivePreviewRequest {
+  reserved 2;
+  reserved "proof_id";
+
   string bot_id = 1;
-  string proof_id = 2;
+  string attempt_id = 3;
 }
 
 message WakeLivePreviewResponse {
+  reserved 4;
+  reserved "proof_id";
+
   bool ok = 1;
   string reason = 2;
   string note = 3;
-  string proof_id = 4;
   string title = 5;
   string state = 6;
   string grant_token = 7;
   string redeem_path = 8;
   string preview_origin = 9;
   int64 expires_at = 10 [jstype = JS_NUMBER];
+  string attempt_id = 11;
 }
 
 message OpenLivePreviewResponse {
+  reserved 4;
+  reserved "proof_id";
+
   bool ok = 1;
   string reason = 2;
   string note = 3;
-  string proof_id = 4;
   string title = 5;
   string state = 6;
   string grant_token = 7;
   string redeem_path = 8;
   string preview_origin = 9;
   int64 expires_at = 10 [jstype = JS_NUMBER];
-  // The terminal that delivered the proof, both empty when it named none.
+  // The terminal of that Attempt, both empty when it is not known.
   string terminal_core_id = 11;
   string terminal_address = 12;
+  string attempt_id = 13;
 }
 
 message RenewLivePreviewRequest {
@@ -729,6 +643,14 @@ message DeliveryEvidence {
   }
   // In the order of the checklist that the agent was given. Empty until the Bot checked the result.
   repeated ChecklistCheck checks = 4;
+  // Set when a page that shows the result can be opened with `OpenLivePreview`.
+  optional DeliveryPreview preview = 5;
+}
+
+message DeliveryPreview {
+  string title = 1;
+  // Nothing answers at its address now. Opening it wakes what serves it.
+  bool asleep = 2;
 }
 
 // Everything that differs between the start of the work and the report, whether the agent committed

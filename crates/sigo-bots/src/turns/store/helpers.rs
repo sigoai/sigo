@@ -296,20 +296,7 @@ pub(crate) fn validate_card_answer(
             )),
         },
         "error" => match obj.get("decision").and_then(Value::as_str) {
-            Some("retry" | "dismiss" | "cancel_task") => Ok(()),
-            Some("retry_direction") => {
-                let instr = obj
-                    .get("instruction")
-                    .and_then(Value::as_str)
-                    .map_or("", str::trim);
-                if instr.is_empty() {
-                    Err(CardAnswerError::Invalid(
-                        "retry_direction requires a non-empty instruction.",
-                    ))
-                } else {
-                    Ok(())
-                }
-            }
+            Some("retry" | "dismiss") => Ok(()),
             _ => Err(CardAnswerError::Invalid("Invalid error decision answer.")),
         },
         "question" => match obj.get("kind").and_then(Value::as_str) {
@@ -389,12 +376,6 @@ pub(crate) fn validate_card_answer(
             }
             _ => Err(CardAnswerError::Invalid(
                 "Question answer kind must be 'option', 'text', or 'picks'.",
-            )),
-        },
-        "delivery" => match obj.get("decision").and_then(Value::as_str) {
-            Some("approve_merge" | "request_changes") => Ok(()),
-            _ => Err(CardAnswerError::Invalid(
-                "Delivery answer decision must be 'approve_merge' or 'request_changes'.",
             )),
         },
         "setting" => match obj.get("decision").and_then(Value::as_str) {

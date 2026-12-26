@@ -157,7 +157,7 @@ fn a_preview_has_one_window_and_opening_it_again_brings_it_forward() {
     let fixture = Fixture::new();
     fixture.open_page("env", "attempt-1");
     fixture.open("env", "attempt-1");
-    fixture.open("env", "proof-2");
+    fixture.open("env", "attempt-2");
     fixture.wait_for(|windows| windows.len() == 2);
     let windows = fixture.windows();
     assert_eq!((windows[0].focus_request, windows[1].focus_request), (1, 0));
@@ -197,7 +197,7 @@ fn a_window_without_a_session_has_nothing_to_end() {
 fn a_new_account_closes_only_the_previews_of_other_computers() {
     let fixture = Fixture::new();
     fixture.open("here", "attempt-1");
-    fixture.open("there", "proof-2");
+    fixture.open("there", "attempt-2");
     fixture.controller.close_remote(|id| id == "here");
     let computers: Vec<_> = fixture.windows().into_iter().map(|w| w.computer).collect();
     assert_eq!(computers, ["Name of here"]);

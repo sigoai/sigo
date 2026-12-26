@@ -5,7 +5,7 @@ import { BotLendCards } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 
 /** Everything a Bot shows about its Local Tasks: the terminals it was lent, then what they led to. */
-export function BotTaskCards({
+export function BotWorkCards({
   bot,
   tasks,
   onOpenTerminal,

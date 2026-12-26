@@ -304,13 +304,10 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
                 "enabled": g.enabled,
                 "nonDelegable": g.non_delegable,
             });
-            if let Some(m) = obj.as_object_mut() {
-                if g.has_max_duration_ms {
-                    m.insert("maxDurationMs".to_owned(), Value::from(g.max_duration_ms));
-                }
-                if !g.pattern.is_empty() {
-                    m.insert("pattern".to_owned(), Value::String(g.pattern.clone()));
-                }
+            if !g.pattern.is_empty()
+                && let Some(m) = obj.as_object_mut()
+            {
+                m.insert("pattern".to_owned(), Value::String(g.pattern.clone()));
             }
             obj
         })

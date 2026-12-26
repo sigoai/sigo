@@ -595,7 +595,7 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
             &self.state,
             &caller,
             request.bot_id,
-            request.proof_id,
+            request.attempt_id,
             request.wake,
         )
         .await
@@ -610,7 +610,7 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
             &self.state,
             &caller,
             request.bot_id,
-            request.proof_id,
+            request.attempt_id,
             true,
         )
         .await?;
@@ -618,7 +618,7 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
             ok: open.ok,
             reason: open.reason,
             note: open.note,
-            proof_id: open.proof_id,
+            attempt_id: open.attempt_id,
             title: open.title,
             state: open.state,
             grant_token: open.grant_token,
@@ -669,12 +669,12 @@ async fn execute_open_or_wake_preview(
     state: &LivePreviewDeps,
     caller: &WorkbenchCtx,
     bot_id: String,
-    proof_id: String,
+    attempt_id: String,
     wake: bool,
 ) -> Result<OpenLivePreviewResponse, Trailer> {
     let prep = state
         .runtime
-        .prepare_live_preview(&bot_id, &proof_id, wake)
+        .prepare_live_preview(&bot_id, &attempt_id, wake)
         .await?;
 
     if !prep.ok {
@@ -682,7 +682,7 @@ async fn execute_open_or_wake_preview(
             ok: false,
             reason: prep.reason.unwrap_or_else(|| "not_found".to_owned()),
             note: prep.note.unwrap_or_default(),
-            proof_id: String::new(),
+            attempt_id: String::new(),
             title: String::new(),
             state: String::new(),
             grant_token: String::new(),
@@ -696,7 +696,7 @@ async fn execute_open_or_wake_preview(
 
     let target_url = prep.target_url.unwrap_or_default();
     let title = prep.title.unwrap_or_else(|| "Live preview".to_owned());
-    let resolved_proof_id = prep.proof_id.unwrap_or(proof_id);
+    let attempt_id = prep.attempt_id.unwrap_or(attempt_id);
     let _ = prep.bot_id.unwrap_or(bot_id);
 
     // Only start the dedicated isolated loopback listener for Local callers (Remote Trusted devices
@@ -718,7 +718,7 @@ async fn execute_open_or_wake_preview(
             ok: false,
             reason: "invalid_target".to_owned(),
             note: "Preview target must be a local environment service.".to_owned(),
-            proof_id: String::new(),
+            attempt_id: String::new(),
             title: String::new(),
             state: String::new(),
             grant_token: String::new(),
@@ -734,7 +734,7 @@ async fn execute_open_or_wake_preview(
         ok: true,
         reason: String::new(),
         note: String::new(),
-        proof_id: resolved_proof_id,
+        attempt_id,
         title,
         state: "ready".to_owned(),
         grant_token: grant.grant_token.expose_secret().to_owned(),

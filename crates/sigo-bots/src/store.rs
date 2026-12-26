@@ -578,8 +578,6 @@ struct StoredGuardrailRule {
     enabled: bool,
     non_delegable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    max_duration_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pattern: Option<String>,
 }
 
@@ -591,7 +589,6 @@ impl From<&BotGuardrailRule> for StoredGuardrailRule {
             description: rule.description.clone(),
             enabled: rule.enabled,
             non_delegable: rule.non_delegable,
-            max_duration_ms: rule.has_max_duration_ms.then_some(rule.max_duration_ms),
             pattern: (!rule.pattern.is_empty()).then(|| rule.pattern.clone()),
         }
     }
@@ -605,8 +602,6 @@ impl From<StoredGuardrailRule> for BotGuardrailRule {
             description: rule.description,
             enabled: rule.enabled,
             non_delegable: rule.non_delegable,
-            has_max_duration_ms: rule.max_duration_ms.is_some(),
-            max_duration_ms: rule.max_duration_ms.unwrap_or(0),
             pattern: rule.pattern.unwrap_or_default(),
         }
     }

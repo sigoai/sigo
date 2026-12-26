@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{
-    BotTaskTarget, InboxTarget, LocalTaskTarget, TerminalTarget, WorkbenchProjection, bot_route,
-    local_task_route, shown_agent_state,
+    InboxTarget, LocalTaskTarget, TerminalTarget, WorkbenchProjection, bot_route, local_task_route,
+    shown_agent_state,
 };
 use tokio::sync::watch;
 
@@ -36,7 +36,7 @@ use crate::workbench::WorkbenchManager;
 pub struct InboxJumpResultVm {
     /// What opened, or `None` when nothing was waiting.
     pub target: Option<InboxTargetVm>,
-    /// Pane that took focus. Empty for a Bot task.
+    /// Pane that took focus. Empty for a Local Task.
     pub pane_id: String,
     pub is_peek: bool,
 }
@@ -201,7 +201,7 @@ impl InboxController {
         });
     }
 
-    /// Returns the rows the sidebar shows: agents and Bot tasks of every Computer in view.
+    /// Returns the rows the sidebar shows: agents and Local Tasks of every Computer in view.
     #[cfg(feature = "automation")]
     #[must_use]
     pub fn sidebar(&self) -> sigo_shell_client::SidebarInboxSlice {
@@ -222,7 +222,14 @@ impl InboxController {
                 web.complete_workbench_navigation(epoch);
                 Ok(result)
             }
-            InboxTarget::BotTask(task) => Ok(self.open_bot_task_async(task).await),
+            InboxTarget::BotConversation(task) => {
+                self.open_bot_async(&task.environment_id, &task.bot_id)
+                    .await;
+                Ok(InboxJumpResultVm {
+                    target: Some(target.clone().into()),
+                    ..InboxJumpResultVm::default()
+                })
+            }
             InboxTarget::LocalTask(task) => Ok(self.open_local_task_async(task).await),
         }
     }
@@ -263,27 +270,6 @@ impl InboxController {
         );
     }
 
-    /// Shows the Bot in the main area, then marks a finished, unread task read. The Bot stays open
-    /// when the mark fails; the row then stays in `Done` and opening it again retries.
-    async fn open_bot_task_async(&self, target: &BotTaskTarget) -> InboxJumpResultVm {
-        self.open_bot_async(&target.environment_id, &target.bot_id)
-            .await;
-        let projection = self.inner.projection.workbench();
-        let item = InboxTarget::BotTask(target.clone());
-        let finished_unread = projection
-            .sidebar_inbox()
-            .entries
-            .iter()
-            .any(|entry| entry.target == item && entry.state == "Done" && entry.unread);
-        if finished_unread && let Err(error) = self.mark_bot_task_read_async(target).await {
-            tracing::warn!(%error, "Bot task stayed unread after opening it");
-        }
-        InboxJumpResultVm {
-            target: Some(item.into()),
-            ..InboxJumpResultVm::default()
-        }
-    }
-
     /// Deletes a Bot on the Computer that owns it and closes its page. The Bots stream then takes
     /// its row out of the sidebar.
     pub async fn delete_bot_async(
@@ -299,20 +285,6 @@ impl InboxController {
             .map_err(|error| ShellError::from_environment(&computer.name, error))?;
         self.inner.web_surface.close_bot_pages(bot_id);
         Ok(())
-    }
-
-    /// Marks a Bot task read on the Computer that owns the Bot. The Bots stream then updates the
-    /// Inbox.
-    async fn mark_bot_task_read_async(&self, target: &BotTaskTarget) -> Result<(), ShellError> {
-        let (environment, _) = self
-            .inner
-            .computers
-            .resolve_environment_client(&target.environment_id)
-            .await?;
-        environment
-            .mark_bot_task_read(&target.bot_id, &target.task_id)
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))
     }
 
     /// Jumps to a terminal's placed pane in Spaces (or opens Terminal Peek if unplaced), focuses it
@@ -747,8 +719,8 @@ mod tests {
         }
     }
 
-    /// Controllers with no Host daemon to reach, and one Bot with a finished, unread task.
-    fn offline_inbox(runtime: &ShellRuntime) -> (InboxController, BotTaskTarget) {
+    /// Controllers with no Host daemon to reach.
+    fn offline_inbox(runtime: &ShellRuntime) -> InboxController {
         let store = crate::state::ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         workbench.allow_local_connection(false);
@@ -779,36 +751,19 @@ mod tests {
             online: true,
             ..Default::default()
         });
-        state.set_computer_bot_inbox(
-            "env",
-            sigo_environment_client::BotInboxInfo {
-                entries: vec![sigo_environment_client::BotInboxEntryInfo {
-                    bot_id: String::from("iris"),
-                    task_id: String::from("task"),
-                    status: String::from("done"),
-                    inbox_group: String::from("done"),
-                    unread: true,
-                    ..Default::default()
-                }],
-                ..Default::default()
-            },
-        );
-        let target = BotTaskTarget {
-            environment_id: String::from("env"),
-            bot_id: String::from("iris"),
-            task_id: String::from("task"),
-        };
-        let inbox = InboxController::new(workbench, layout, computers, web_surface, projection);
-        (inbox, target)
+        InboxController::new(workbench, layout, computers, web_surface, projection)
     }
 
     #[test]
-    fn a_bot_opens_even_when_its_task_cannot_be_marked_read() {
+    fn a_question_opens_the_conversation_of_its_bot() {
         let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, target) = offline_inbox(&runtime);
+        let inbox = offline_inbox(&runtime);
+        let item = InboxTarget::BotConversation(LocalTaskTarget {
+            environment_id: String::from("env"),
+            bot_id: String::from("iris"),
+            task_id: String::from("t1"),
+        });
         runtime.handle().block_on(async {
-            assert!(inbox.mark_bot_task_read_async(&target).await.is_err());
-            let item = InboxTarget::BotTask(target);
             let opened = inbox.open_target_async(&item).await.expect("opened");
             assert_eq!(opened.target, Some(item.into()));
             assert!(!opened.is_peek);
@@ -821,7 +776,7 @@ mod tests {
     #[test]
     fn a_local_task_opens_as_a_card_over_the_window() {
         let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, _) = offline_inbox(&runtime);
+        let inbox = offline_inbox(&runtime);
         let item = InboxTarget::LocalTask(LocalTaskTarget {
             environment_id: String::from("env"),
             bot_id: String::from("iris"),
@@ -837,7 +792,7 @@ mod tests {
     #[test]
     fn a_bot_is_deleted_on_its_computer_and_then_its_page_closes() {
         let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, _) = offline_inbox(&runtime);
+        let inbox = offline_inbox(&runtime);
         let page = || inbox.inner.web_surface.snapshot().active_tab_id;
         runtime.handle().block_on(async {
             let local = FakeHost::connect("env-local").await;
@@ -868,7 +823,7 @@ mod tests {
 
     /// The same terminal ID, finished and unread, on this computer and on another one.
     fn inbox_with_twins(runtime: &ShellRuntime) -> InboxController {
-        let (inbox, _) = offline_inbox(runtime);
+        let inbox = offline_inbox(runtime);
         for environment_id in ["env-local", "env-remote"] {
             let mut entry = sample_entry("agent", "Done", "Done", 1, None);
             entry.environment_id = environment_id.to_owned();

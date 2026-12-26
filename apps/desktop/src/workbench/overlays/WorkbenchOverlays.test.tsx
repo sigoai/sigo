@@ -199,11 +199,11 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     approvals: [],
     handoff: null,
   };
-  // A Bot task between two terminals is skipped, and alone it leaves nothing to browse.
+  // A Local Task between two terminals is skipped, and alone it leaves nothing to browse.
   const [first, second] = inbox.entries;
   const botRow: InboxEntrySliceVm = {
     ...first!,
-    target: { kind: "botTask", environmentId: "local", botId: "iris", taskId: "task" },
+    target: { kind: "botConversation", environmentId: "local", botId: "iris", taskId: "task" },
   };
   const peeked = { environmentId: "local", coreId: "c1", terminalId: "t2k" };
   const withBot = { ...inbox, entries: [first!, botRow, second!] };

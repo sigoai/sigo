@@ -8,79 +8,48 @@ function botStore(stateDirectory: string): DatabaseSync {
   return store;
 }
 
-/**
- * Writes a Task as releases before Local Tasks stored it. Nothing makes one any more, but Sigo still
- * shows those of an earlier release until SIGO-1330 moves them.
- */
-export function seedEarlierTask(
-  stateDirectory: string,
-  task: {
-    readonly botId: string;
-    readonly title: string;
-    readonly acceptanceCriteria?: readonly string[];
-    readonly status?: "planned" | "in_progress" | "done";
-  },
-): { readonly id: string } {
-  using store = botStore(stateDirectory);
-  const id = `task_${randomUUID()}`;
-  const now = Date.now();
-  const status = task.status ?? "planned";
-  const criteria = (task.acceptanceCriteria ?? []).map((text, index) => ({
-    id: `ac_${index + 1}`,
-    text,
-    status: "pending",
-  }));
-  store
-    .prepare(
-      `INSERT INTO bot_tasks
-         (id, bot_id, number, title, source, acceptance_criteria_json, status, read, created_at,
-          updated_at, completed_at)
-       SELECT ?1, ?2, COALESCE(MAX(number), 0) + 1, ?3, 'Created in session', ?4, ?5, 1, ?6, ?6, ?7
-       FROM bot_tasks WHERE bot_id = ?2`,
-    )
-    .run(
-      id,
-      task.botId,
-      task.title,
-      JSON.stringify(criteria),
-      status,
-      now,
-      status === "done" ? now : null,
-    );
-  return { id };
-}
-
 interface SeededWork {
   readonly botId: string;
   readonly title: string;
   readonly description?: string;
 }
 
-/** Writes a Local Task with one Attempt that ended, and gives the Attempt to `more` in the same transaction. */
-function seedEndedAttempt(
+interface SeededTask {
+  readonly id: string;
+  readonly attemptId: string;
+}
+
+/** Writes a Local Task with one Attempt, and gives the Attempt to `more` in the same transaction. */
+function seedAttempt(
   stateDirectory: string,
   work: SeededWork,
-  attemptRow: { readonly ending: (attempt: string) => unknown; readonly failureQuestion?: "open" },
+  attemptRow: {
+    /** Without it the agent still works. */
+    readonly ending?: (attempt: string) => unknown;
+    readonly presentedRevision?: 1;
+    readonly failureQuestion?: "open";
+  },
   more: (
-    insert: (sql: string, ...values: (string | number)[]) => void,
+    insert: (sql: string, ...values: (string | number | null)[]) => void,
     id: string,
     attempt: string,
   ) => void,
-): { readonly id: string } {
+): SeededTask {
   using store = botStore(stateDirectory);
   const id = randomUUID();
   const attempt = randomUUID();
   const now = Date.now();
-  const insert = (sql: string, ...values: (string | number)[]) => {
+  const insert = (sql: string, ...values: (string | number | null)[]) => {
     store.prepare(sql).run(...values);
   };
   store.exec("BEGIN IMMEDIATE");
   insert(
     `INSERT INTO task_tasks (id, created_by_bot, requirements_version, presented_revision, outcome,
-       created_at, updated_at) VALUES (?1, ?2, 1, 1, 'open', ?3, ?3)`,
+       created_at, updated_at) VALUES (?1, ?2, 1, ?4, 'open', ?3, ?3)`,
     id,
     work.botId,
     now,
+    attemptRow.presentedRevision ?? null,
   );
   insert(
     "INSERT INTO task_requirements VALUES (?, 1, ?, ?, ?)",
@@ -93,12 +62,14 @@ function seedEndedAttempt(
   insert(
     `INSERT INTO bot_attempts (id, task_id, position, terminal, origin, requirements_version, status,
        ending, created_at, started_at, ended_at)
-     VALUES (?1, ?2, 0, ?3, '"dispatched"', 1, 'ended', ?4, ?5, ?5, ?5)`,
+     VALUES (?1, ?2, 0, ?3, '"dispatched"', 1, ?6, ?4, ?5, ?5, ?7)`,
     attempt,
     id,
     JSON.stringify({ bot: attempt }),
-    JSON.stringify(attemptRow.ending(attempt)),
+    attemptRow.ending ? JSON.stringify(attemptRow.ending(attempt)) : null,
     now,
+    attemptRow.ending ? "ended" : "running",
+    attemptRow.ending ? now : null,
   );
   if (attemptRow.failureQuestion)
     insert(
@@ -108,7 +79,7 @@ function seedEndedAttempt(
     );
   more(insert, id, attempt);
   store.exec("COMMIT");
-  return { id };
+  return { id, attemptId: attempt };
 }
 
 /** A repository with one changed file, as Sigo records the start and the end of the work. */
@@ -131,8 +102,14 @@ export function seedPresentedTask(
     readonly change?: SeededChange;
     /** What the Bot found for each item of the checklist. */
     readonly checks?: readonly { readonly item: string; readonly shownBy?: string }[];
+    /** A site to look at, which only results of releases before Local Tasks came with. */
+    readonly preview?: {
+      readonly state: "ready" | "asleep";
+      readonly title: string;
+      readonly targetUrl: string;
+    };
   },
-): { readonly id: string } {
+): SeededTask {
   const { change } = task;
   const changes = change
     ? {
@@ -164,10 +141,10 @@ export function seedPresentedTask(
     finding: shownBy ? { met: { basis: { file: shownBy } } } : "not_verified",
     note: "",
   }));
-  return seedEndedAttempt(
+  return seedAttempt(
     stateDirectory,
     task,
-    { ending: (attempt) => ({ delivered: attempt }) },
+    { ending: (attempt) => ({ delivered: attempt }), presentedRevision: 1 },
     (insert, id, attempt) => {
       insert(
         `INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at, changes, checks)
@@ -185,6 +162,12 @@ export function seedPresentedTask(
         attempt,
         Date.now(),
       );
+      if (task.preview)
+        insert(
+          "INSERT INTO bot_delivery_previews (attempt_id, preview) VALUES (?, ?)",
+          attempt,
+          JSON.stringify(task.preview),
+        );
     },
   );
 }
@@ -193,11 +176,16 @@ export function seedPresentedTask(
 export function seedFailedTask(
   stateDirectory: string,
   task: SeededWork & { readonly said: string },
-): { readonly id: string } {
-  return seedEndedAttempt(
+): SeededTask {
+  return seedAttempt(
     stateDirectory,
     task,
     { ending: () => ({ gave_up: { summary: task.said } }), failureQuestion: "open" },
     () => undefined,
   );
+}
+
+/** Writes a Local Task whose agent still works. */
+export function seedRunningTask(stateDirectory: string, task: SeededWork): SeededTask {
+  return seedAttempt(stateDirectory, task, {}, () => undefined);
 }

@@ -181,7 +181,13 @@ function decodeCheck({ item, finding, note, basis }: ProtoChecklistCheck): Check
 }
 
 function decodeEvidence(proto: ProtoDeliveryEvidence): DeliveryEvidence {
-  return { changes: decodeChanges(proto), checks: proto.checks.map(decodeCheck) };
+  return {
+    changes: decodeChanges(proto),
+    checks: proto.checks.map(decodeCheck),
+    ...(proto.preview && {
+      preview: { title: proto.preview.title, asleep: proto.preview.asleep },
+    }),
+  };
 }
 
 function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {

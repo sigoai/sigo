@@ -15,6 +15,9 @@ pub const HERDR_TAB_LABEL: &str = "herdr.tab";
 pub const SIGO_BOT_LABEL: &str = "sigo.bot";
 /// The **Attempt** a Bot terminal was started for.
 pub const SIGO_BOT_ATTEMPT_LABEL: &str = "sigo.bot_attempt";
+/// The same on a terminal that a Sigo from before Attempts started. An Attempt that was made from
+/// that work kept its ID, so the value names the Attempt.
+pub const SIGO_BOT_EARLIER_ATTEMPT_LABEL: &str = "sigo.bot_run";
 /// Sigo scratch terminal marker label.
 pub const SIGO_SCRATCH_LABEL: &str = "sigo.scratch";
 /// The first thing the user asked in the session of this terminal, written by the Host.

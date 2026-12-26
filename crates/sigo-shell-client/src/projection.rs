@@ -8,11 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use sigo_environment_client::{
-    BotInboxChangeInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo, DirectoryFreshnessKind,
-    EnvironmentDirectoryInfo, EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind,
-    InboxSnapshotInfo, InboxStreamEvent, LocalTaskInboxEntryInfo, OperationApprovalStateKind,
-    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
-    ProjectedTerminalProgramInfo,
+    BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamEvent,
+    InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo, InboxStreamEvent,
+    LocalTaskInboxEntryInfo, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
+    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
@@ -252,7 +251,6 @@ struct ComputerRecord {
     inbox: InboxSnapshotInfo,
     inbox_entries: BTreeMap<(String, String), InboxEntryDetail>,
     bots: Vec<BotSummaryInfo>,
-    bot_inbox: Vec<BotInboxEntryInfo>,
     /// Local Tasks that wait for their owner.
     local_tasks: Vec<LocalTaskInboxEntryInfo>,
     /// Features that fail while the Computer is online.
@@ -271,7 +269,6 @@ impl ComputerRecord {
             inbox: InboxSnapshotInfo::default(),
             inbox_entries: BTreeMap::new(),
             bots: Vec::new(),
-            bot_inbox: Vec::new(),
             local_tasks: Vec::new(),
             problems: BTreeMap::new(),
         }
@@ -723,45 +720,16 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Replaces the Bot Inbox of a Computer (sourced from `GetBotInbox`).
-    pub fn set_computer_bot_inbox(&self, environment_id: &str, inbox: BotInboxInfo) {
+    /// Replaces the Local Tasks of a Computer that wait for their owner (sourced from `StreamBots`).
+    pub fn set_waiting_local_tasks(
+        &self,
+        environment_id: &str,
+        local_tasks: Vec<LocalTaskInboxEntryInfo>,
+    ) {
         {
             let mut state = self.lock_state();
             let record = ensure_computer_record(&mut state, environment_id, environment_id);
-            record.bot_inbox = inbox.entries;
-            record.local_tasks = inbox.local_tasks;
-        }
-        self.recompute_all();
-    }
-
-    /// Applies what changed in the Bot Inbox of a Computer (sourced from `StreamBots`).
-    pub(crate) fn apply_bot_inbox_change(&self, environment_id: &str, change: BotInboxChangeInfo) {
-        {
-            let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
-            if let Some(local_tasks) = change.local_tasks {
-                record.local_tasks = local_tasks;
-            }
-            if change.reset {
-                record.bot_inbox = change.entries;
-            } else {
-                let gone: BTreeSet<&str> = change
-                    .removed_task_ids
-                    .iter()
-                    .chain(change.entries.iter().map(|entry| &entry.task_id))
-                    .map(String::as_str)
-                    .collect();
-                record
-                    .bot_inbox
-                    .retain(|entry| !gone.contains(entry.task_id.as_str()));
-                record.bot_inbox.extend(change.entries);
-                record.bot_inbox.sort_by(|a, b| {
-                    bot_inbox_rank(&a.inbox_group)
-                        .cmp(&bot_inbox_rank(&b.inbox_group))
-                        .then(b.updated_at.cmp(&a.updated_at))
-                        .then(b.task_number.cmp(&a.task_number))
-                });
-            }
+            record.local_tasks = local_tasks;
         }
         self.recompute_all();
     }
@@ -1465,11 +1433,6 @@ impl WorkbenchProjection {
                     computer_name: record.meta.name.as_str(),
                     offline: !record.meta.online,
                     snapshot: &record.inbox,
-                    bot_tasks: if state.signed_in {
-                        &record.bot_inbox
-                    } else {
-                        &[]
-                    },
                     local_tasks: if state.signed_in {
                         &record.local_tasks
                     } else {
@@ -2260,15 +2223,6 @@ fn own_problem(state: &ProjectionState, feature: Feature) -> Option<FeatureProbl
     own.problems.get(&feature).copied()
 }
 
-/// The order that the Host daemon gives the Bot Inbox.
-fn bot_inbox_rank(group: &str) -> u8 {
-    match group {
-        "attention" => 0,
-        "active" => 1,
-        _ => 2,
-    }
-}
-
 /// Web surface route of the New Bot dialog on this computer.
 fn new_bot_route(state: &ProjectionState) -> String {
     let environment_id = state
@@ -2396,8 +2350,8 @@ fn project_sidebar_bots(
 #[cfg(test)]
 mod bots_projection_tests {
     use super::*;
-    use crate::slices::{BotTaskTarget, InboxEntrySlice, InboxTarget};
-    use sigo_environment_client::BotAvatarInfo;
+    use crate::slices::{InboxEntrySlice, InboxTarget, LocalTaskTarget};
+    use sigo_environment_client::{BotAvatarInfo, LocalTaskWaitKind};
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
         BotSummaryInfo {
@@ -2433,24 +2387,15 @@ mod bots_projection_tests {
         quota.needs_you_count = 1;
 
         proj.set_computer_bots("env-local", vec![iris, paused, quota]);
-        proj.set_computer_bot_inbox(
+        proj.set_waiting_local_tasks(
             "env-local",
-            BotInboxInfo {
-                entries: vec![BotInboxEntryInfo {
-                    kind: "bot_task".into(),
-                    environment_id: "env-local".into(),
-                    bot_id: "bot-1".into(),
-                    bot_name: "Iris".into(),
-                    task_id: "task-43".into(),
-                    task_number: 43,
-                    title: "Guardrail awaiting approval".into(),
-                    status: "waiting_for_you".into(),
-                    inbox_group: "needs_you".into(),
-                    unread: true,
-                    ..Default::default()
-                }],
-                ..Default::default()
-            },
+            vec![LocalTaskInboxEntryInfo {
+                task_id: "task-43".into(),
+                bot_id: "bot-1".into(),
+                title: "Guardrail awaiting approval".into(),
+                waits_for: LocalTaskWaitKind::Guardrail,
+                since: 0,
+            }],
         );
         proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
             workspace_id: "ws-1".into(),
@@ -2509,7 +2454,7 @@ mod bots_projection_tests {
         assert_eq!(inbox.entries.len(), 1);
         assert_eq!(
             inbox.entries[0].target,
-            InboxTarget::BotTask(BotTaskTarget {
+            InboxTarget::BotConversation(LocalTaskTarget {
                 environment_id: "env-local".into(),
                 bot_id: "bot-1".into(),
                 task_id: "task-43".into(),

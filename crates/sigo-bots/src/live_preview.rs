@@ -90,7 +90,7 @@ pub(crate) fn prepare(
     core: &BotCore,
     request: &PrepareLivePreviewRequest,
 ) -> Result<PrepareLivePreviewResponse, Trailer> {
-    let (bot, attempt) = (request.bot_id.trim(), request.proof_id.trim());
+    let (bot, attempt) = (request.bot_id.trim(), request.attempt_id.trim());
     if !is_valid_bot_id(bot) || attempt.is_empty() || attempt.len() > 128 {
         return Err(Trailer::error(
             StatusCode::InvalidArgument,
@@ -147,7 +147,7 @@ pub(crate) fn prepare(
     Ok(PrepareLivePreviewResponse {
         ok: true,
         bot_id: Some(bot.to_owned()),
-        proof_id: Some(attempt.to_owned()),
+        attempt_id: Some(attempt.to_owned()),
         title: Some(preview.title.unwrap_or(task_title)),
         target_url: Some(target),
         terminal_core_id,

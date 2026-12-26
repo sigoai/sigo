@@ -9,25 +9,21 @@ use sigo_protocol::bots::v1::{
     AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService, CancelLocalTaskRequest,
     CancelLocalTaskResponse, CheckLendableRequest, CheckLendableResponse, CompactBotContextRequest,
     CompactBotContextResponse, CorrectAgentAnswerRequest, CorrectAgentAnswerResponse,
-    CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse, CreateBotRequest,
-    CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse, DecideAgentGuardrailRequest,
-    DecideAgentGuardrailResponse, DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest,
-    DiscardKeptWorktreeResponse, DismissLendProposalRequest, DismissLendProposalResponse,
-    EditLocalTaskRequest, EditLocalTaskResponse, GetBotDocumentRequest, GetBotDocumentResponse,
-    GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse, GetProofDiffRequest,
-    GetProofDiffResponse, LendTerminalRequest, LendTerminalResponse, ListBotTasksRequest,
-    ListBotTasksResponse, ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest,
-    ListDeliveryProofsResponse, ListLocalTasksRequest, ListLocalTasksResponse, LocalTaskInbox,
-    MarkBotReadRequest, MarkBotReadResponse, NoPatchReason, OpenFollowUpTaskRequest,
-    OpenFollowUpTaskResponse, ReadDeliveryChangeRequest, ReadDeliveryChangeResponse,
-    ReplyDecisionCardRequest, ReplyDecisionCardResponse, ReportAttemptRequest,
-    ReportAttemptResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
-    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
-    SubmitDeliveryProofResponse, TakeBackTerminalRequest, TakeBackTerminalResponse,
-    UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
-    UpdateBotTaskRequest, UpdateBotTaskResponse,
+    CreateBotRequest, CreateBotResponse, DecideAgentGuardrailRequest, DecideAgentGuardrailResponse,
+    DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
+    DismissLendProposalRequest, DismissLendProposalResponse, EditLocalTaskRequest,
+    EditLocalTaskResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest,
+    GetBotInboxResponse, GetBotRequest, GetBotResponse, LendTerminalRequest, LendTerminalResponse,
+    ListBotsRequest, ListBotsResponse, ListLocalTasksRequest, ListLocalTasksResponse,
+    LocalTaskInbox, MarkBotReadRequest, MarkBotReadResponse, NoPatchReason,
+    OpenFollowUpTaskRequest, OpenFollowUpTaskResponse, ReadDeliveryChangeRequest,
+    ReadDeliveryChangeResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
+    ReportAttemptRequest, ReportAttemptResponse, RequestDeliveryChangesRequest,
+    RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
+    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
+    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
+    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse, UpdateBotPolicyRequest,
+    UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
     read_delivery_change_response::Result as ShownChange,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
@@ -40,7 +36,7 @@ use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
 use crate::evidence::{Changes, NoPatch};
 use crate::local_tasks::{LocalTaskWork, read_report, trailer};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
-use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
+use crate::stream_inbox::{SentInbox, changes_inbox};
 
 /// Generated RPC service adapter for `sigo.bots.v1.BotsService`.
 pub struct BotsRpc {
@@ -64,16 +60,11 @@ async fn with_local_tasks<T: Send + 'static>(
         .map_err(internal_err)?
 }
 
-async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trailer> {
+async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<LocalTaskInbox, Trailer> {
     let state = Arc::clone(state);
-    tokio::task::spawn_blocking(move || {
-        Ok(InboxEntries {
-            bot_tasks: Vec::new(),
-            local_tasks: local_task_inbox(&state)?,
-        })
-    })
-    .await
-    .map_err(internal_err)?
+    tokio::task::spawn_blocking(move || local_task_inbox(&state))
+        .await
+        .map_err(internal_err)?
 }
 
 /// Without a readable table there are no Local Tasks to answer, and the rest of the Inbox works.
@@ -358,42 +349,6 @@ where
         self.state.turns.start_clean_context(request).await
     }
 
-    fn list_bot_tasks(
-        &self,
-        _caller: A::WorkbenchCtx,
-        _request: ListBotTasksRequest,
-    ) -> impl Future<Output = Result<ListBotTasksResponse, Trailer>> + Send {
-        std::future::ready(Err(invalid_request("Gone.")))
-    }
-
-    fn create_bot_task(
-        &self,
-        _caller: A::WorkbenchCtx,
-        _request: CreateBotTaskRequest,
-    ) -> impl Future<Output = Result<CreateBotTaskResponse, Trailer>> + Send {
-        std::future::ready(Err(Trailer::error(
-            StatusCode::FailedPrecondition,
-            codes::INVALID_REQUEST,
-            "This version of Sigo no longer starts work this way. Ask the Bot in its conversation.",
-        )))
-    }
-
-    fn update_bot_task(
-        &self,
-        _caller: A::WorkbenchCtx,
-        _request: UpdateBotTaskRequest,
-    ) -> impl Future<Output = Result<UpdateBotTaskResponse, Trailer>> + Send {
-        std::future::ready(Err(invalid_request("Gone.")))
-    }
-
-    fn correct_delegated_answer(
-        &self,
-        _caller: A::WorkbenchCtx,
-        _request: CorrectDelegatedAnswerRequest,
-    ) -> impl Future<Output = Result<CorrectDelegatedAnswerResponse, Trailer>> + Send {
-        std::future::ready(Err(invalid_request("Gone.")))
-    }
-
     async fn update_bot_policy(
         &self,
         _caller: A::WorkbenchCtx,
@@ -417,36 +372,11 @@ where
             Ok(GetBotInboxResponse {
                 environment_id: state.environment_id.clone(),
                 revision: state.core.current_revision(),
-                entries_json: Vec::new(),
                 local_tasks: Some(local_task_inbox(&state)?),
             })
         })
         .await
         .map_err(internal_err)?
-    }
-
-    fn submit_delivery_proof(
-        &self,
-        _caller: A::WorkbenchCtx,
-        _request: SubmitDeliveryProofRequest,
-    ) -> impl Future<Output = Result<SubmitDeliveryProofResponse, Trailer>> + Send {
-        std::future::ready(Err(invalid_request("Gone.")))
-    }
-
-    fn list_delivery_proofs(
-        &self,
-        _caller: A::WorkbenchCtx,
-        _request: ListDeliveryProofsRequest,
-    ) -> impl Future<Output = Result<ListDeliveryProofsResponse, Trailer>> + Send {
-        std::future::ready(Err(invalid_request("Gone.")))
-    }
-
-    fn get_proof_diff(
-        &self,
-        _caller: A::WorkbenchCtx,
-        _request: GetProofDiffRequest,
-    ) -> impl Future<Output = Result<GetProofDiffResponse, Trailer>> + Send {
-        std::future::ready(Err(invalid_request("Gone.")))
     }
 
     async fn list_local_tasks(

@@ -134,8 +134,6 @@ export function serveWaitingTask(environmentId: string, botId: string, name: str
     }),
     inbox: {
       reset: kind === "snapshot",
-      entriesJson: [],
-      removedTaskIds: [],
       localTasks: {
         entries: open
           ? [

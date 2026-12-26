@@ -493,7 +493,6 @@ fn update_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
     Ok(())
 }
 
-/// Applies one [`TurnEffect`] atomically inside an existing transaction/connection.
 /// Expires a card that is overdue, and fails the turn that waits on it, as the start of the Runtime does.
 pub(super) fn expire_card_tx(
     conn: &Connection,
@@ -510,6 +509,7 @@ pub(super) fn expire_card_tx(
     apply_effect_tx(conn, &decide_expire_card_effect(&state, card, now_ms))
 }
 
+/// Applies one [`TurnEffect`] atomically inside an existing transaction/connection.
 pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<(), StoreError> {
     match effect {
         TurnEffect::InsertUserTurn {

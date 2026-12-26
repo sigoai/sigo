@@ -343,16 +343,7 @@ pub struct TerminalTarget {
     pub terminal_id: String,
 }
 
-/// Bot task an Inbox item belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BotTaskTarget {
-    pub environment_id: String,
-    pub bot_id: String,
-    pub task_id: String,
-}
-
-/// Local Task that waits for its owner. A Bot task lives in the Bot; this one has its own card.
+/// Local Task that waits for its owner.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalTaskTarget {
@@ -361,13 +352,15 @@ pub struct LocalTaskTarget {
     pub task_id: String,
 }
 
-/// What an Inbox item opens. Terminal marks take a [`TerminalTarget`], so they cannot reach a Bot
-/// task.
+/// What an Inbox item opens. Terminal marks take a [`TerminalTarget`], so they cannot reach a
+/// Local Task.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum InboxTarget {
     Terminal(TerminalTarget),
-    BotTask(BotTaskTarget),
+    /// A Local Task that is answered in the conversation of its Bot.
+    BotConversation(LocalTaskTarget),
+    /// A Local Task that has a card of its own.
     LocalTask(LocalTaskTarget),
 }
 
@@ -376,8 +369,7 @@ impl InboxTarget {
     pub fn environment_id(&self) -> &str {
         match self {
             Self::Terminal(target) => &target.environment_id,
-            Self::BotTask(target) => &target.environment_id,
-            Self::LocalTask(target) => &target.environment_id,
+            Self::BotConversation(target) | Self::LocalTask(target) => &target.environment_id,
         }
     }
 
@@ -385,12 +377,12 @@ impl InboxTarget {
     pub const fn as_terminal(&self) -> Option<&TerminalTarget> {
         match self {
             Self::Terminal(target) => Some(target),
-            Self::BotTask(_) | Self::LocalTask(_) => None,
+            Self::BotConversation(_) | Self::LocalTask(_) => None,
         }
     }
 }
 
-/// Avatar of the Bot that owns a Bot task row.
+/// Avatar of the Bot that works the Local Task of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotAvatarSlice {
@@ -408,12 +400,12 @@ pub struct BotAvatarSlice {
 )]
 pub struct InboxEntrySlice {
     pub target: InboxTarget,
-    /// Set on Bot task rows only.
+    /// Set on the rows of Local Tasks only.
     pub bot_avatar: Option<BotAvatarSlice>,
     pub computer_name: String,
     /// `true` when this entry comes from a preserved snapshot of an offline Computer.
     pub computer_offline: bool,
-    /// Space name of a terminal row, or Bot name of a Bot task row.
+    /// Space name of a terminal row, or Bot name of the row of a Local Task.
     pub space_name: String,
     /// Canonical group label: `"Pinned"`, `"Needs you"`, `"Done"`, `"In progress"`, `"Idle"`,
     /// or `"Snoozed"`.

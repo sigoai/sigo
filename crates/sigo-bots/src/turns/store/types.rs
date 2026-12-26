@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 
-use crate::tasks::store::BotTask;
 use crate::turns::taint::ToolEffect;
 
 /// Durable row in `bot_turns`.
@@ -254,8 +253,6 @@ pub enum AnswerCardOutcome {
         card: DecisionCardView,
         bot: BotSummary,
         resumed_turn: Option<Box<ResumedParkedTurn>>,
-        updated_task: Option<Box<BotTask>>,
-        change_feedback_item: Option<Box<BotConversationItem>>,
     },
     Rejected {
         reason: &'static str,

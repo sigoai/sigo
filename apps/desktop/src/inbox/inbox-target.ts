@@ -10,7 +10,7 @@ export const inboxTargetSchema = z.discriminatedUnion("kind", [
     terminalId: z.string(),
   }),
   z.object({
-    kind: z.literal("botTask"),
+    kind: z.literal("botConversation"),
     environmentId: z.string(),
     botId: z.string(),
     taskId: z.string(),
@@ -40,7 +40,7 @@ export function approvalKey(approval: OperationApprovalSliceVm): string {
 
 /** Whether two targets open the same place: the tasks of one Bot share its page. */
 export function sameDestination(one: InboxTargetVm, other: InboxTargetVm): boolean {
-  if (one.kind === "botTask" && other.kind === "botTask") {
+  if (one.kind === "botConversation" && other.kind === "botConversation") {
     return one.environmentId === other.environmentId && one.botId === other.botId;
   }
   return inboxTargetKey(one) === inboxTargetKey(other);

@@ -343,7 +343,7 @@ fn an_expired_card_ends_its_turn_alike_when_answered_and_at_startup() {
     let (dir, bots, answered, card) = parked_until_10_000("expired-answered");
     let approve = serde_json::json!({ "decision": "approve" });
     let outcome = answered
-        .answer_decision_card("env", "bot_1", &card, 1, &approve, "Mac", 11_000)
+        .answer_decision_card("bot_1", &card, 1, &approve, "Mac", 11_000)
         .unwrap();
     assert!(matches!(
         outcome,

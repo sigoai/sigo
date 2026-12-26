@@ -20,6 +20,7 @@ use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner, TerminalGu
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
+use crate::earlier_tasks::soul_without_time_limit;
 use crate::error::BotsOpenError;
 use crate::evidence::EvidenceCapture;
 use crate::foreman::{AnswerSender, BotWaker, Lender, Messenger, RequestIntake, TerminalWatcher};
@@ -31,9 +32,7 @@ use crate::presets::{
     document_file_name, format_bot_created_notice, is_valid_agent_driver, is_valid_bot_id,
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
-use crate::proofs::ProofCoordinator;
 use crate::store::InsertBotRecord;
-use crate::tasks::TaskCoordinator;
 use crate::turns::{TurnEngine, TurnEnginePorts, TurnSupervisor};
 
 /// Shared state backing `BotsService` inside `sigo-bots`.
@@ -44,8 +43,6 @@ pub struct BotsServiceState {
     pub environment_name: Option<String>,
     pub activity: Arc<dyn ActivityPort>,
     pub turns: TurnEngine,
-    pub tasks: Arc<TaskCoordinator>,
-    pub proofs: Arc<ProofCoordinator>,
     /// The Local Tasks and the Attempts on them, or the migration drift that keeps them closed.
     local_tasks: Result<LocalTaskWork, DomainError>,
     /// Closed together with `local_tasks`.
@@ -70,8 +67,7 @@ impl BotsServiceState {
             config.clock,
             Arc::clone(&config.activity),
         );
-        let proofs = ProofCoordinator::new(Arc::clone(&core));
-        let tasks = TaskCoordinator::new(Arc::clone(&core));
+        drop_time_limit_from_souls(&core);
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
             &config.tracker.clone(),
@@ -192,8 +188,6 @@ impl BotsServiceState {
             core,
             activity: config.activity,
             turns,
-            tasks,
-            proofs,
             local_tasks,
             evidence,
             attempt_executor,
@@ -262,7 +256,7 @@ impl BotsServiceState {
         &self,
         request: &sigo_protocol::runtime::v1::PrepareLivePreviewRequest,
     ) -> Result<sigo_protocol::runtime::v1::PrepareLivePreviewResponse, Trailer> {
-        self.proofs.prepare_live_preview(request)
+        crate::live_preview::prepare(&self.core, request)
     }
 
     pub fn subscribe_events(
@@ -502,30 +496,6 @@ impl BotsServiceState {
             .collect();
         let active_turn_json = self.turns.active_turn_json(&req.bot_id);
         let model_readiness_json = self.turns.model_readiness_json(&req.bot_id);
-        let tasks_json: Vec<String> = self
-            .tasks
-            .task_store()
-            .list_tasks(Some(&req.bot_id))
-            .map_err(internal_err)?
-            .iter()
-            .filter_map(|t| serde_json::to_string(t).ok())
-            .collect();
-        let delegated_answers_json: Vec<String> = self
-            .tasks
-            .task_store()
-            .list_delegated_answers(&req.bot_id)
-            .map_err(internal_err)?
-            .iter()
-            .filter_map(|d| serde_json::to_string(d).ok())
-            .collect();
-        let proofs_json: Vec<String> = self
-            .proofs
-            .proof_store()
-            .list_proofs(&req.bot_id, None)
-            .map_err(internal_err)?
-            .iter()
-            .filter_map(|p| serde_json::to_string(p).ok())
-            .collect();
         Ok(GetBotResponse {
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             bot: Some(bot),
@@ -534,9 +504,6 @@ impl BotsServiceState {
             decision_cards_json,
             active_turn_json,
             model_readiness_json,
-            tasks_json,
-            delegated_answers_json,
-            proofs_json,
         })
     }
 
@@ -790,4 +757,27 @@ pub(crate) fn bot_not_found() -> Trailer {
 
 pub(crate) fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
+}
+
+/// Sessions have no time limit any more (ADR-0104), so the sentence that Sigo wrote about it into
+/// `SOUL.md` goes. A file that cannot be read or written now is tried again at the next start.
+fn drop_time_limit_from_souls(core: &BotCore) {
+    let bots = match core.bot_store.list_bots() {
+        Ok(bots) => bots,
+        Err(error) => {
+            tracing::warn!(%error, "The SOUL.md files could not be looked at");
+            return;
+        }
+    };
+    for bot in bots {
+        let dropped = core.files.read_document(&bot.id, "soul").and_then(|soul| {
+            match soul.as_deref().and_then(soul_without_time_limit) {
+                Some(soul) => core.files.write_document(&bot.id, "soul", &soul),
+                None => Ok(()),
+            }
+        });
+        if let Err(error) = dropped {
+            tracing::warn!(bot_id = %bot.id, %error, "The time limit in SOUL.md could not be dropped");
+        }
+    }
 }

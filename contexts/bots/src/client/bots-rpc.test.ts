@@ -442,7 +442,7 @@ describe("BotsService client", () => {
     const attemptId = "attempt_0001";
     const ready = {
       ok: true,
-      proofId: attemptId,
+      attemptId,
       title: "Live preview",
       state: "ready",
       grantToken: "grant_token_woken_1234567890",
@@ -452,12 +452,12 @@ describe("BotsService client", () => {
     };
     const rpc = await serveTestRpc((server) => {
       server.handleUnary(LivePreviewService.method.openLivePreview, async (req) =>
-        req.proofId === attemptId && req.wake
+        req.attemptId === attemptId && req.wake
           ? ready
           : { ok: false, reason: "asleep", note: "Environment idle" },
       );
       server.handleUnary(LivePreviewService.method.wakeLivePreview, async (req) =>
-        req.proofId === attemptId ? ready : { ok: false, reason: "unavailable", note: "" },
+        req.attemptId === attemptId ? ready : { ok: false, reason: "unavailable", note: "" },
       );
     });
     const botId = "bot_123456abcdef";

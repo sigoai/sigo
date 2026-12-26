@@ -34,7 +34,7 @@ const at = (terminalId: string, over: Partial<TerminalTargetVm> = {}) =>
   inFront({ environmentId: "local", coreId: "core", terminalId, ...over }, "");
 const task = (botId: string, taskId: string, minutesAgo: number) =>
   makeFixtureInboxEntry({
-    target: { kind: "botTask", environmentId: "env-local", botId, taskId },
+    target: { kind: "botConversation", environmentId: "env-local", botId, taskId },
     title: taskId,
     since: NOW - minutesAgo * 60_000,
   });

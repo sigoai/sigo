@@ -1,23 +1,30 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AnswerTaskFailureRequest, ListLocalTasksRequest, LocalTask,
-    LocalTaskState, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
+    AcceptDeliveryRequest, AnswerTaskFailureRequest, DeliveryPreview, ListLocalTasksRequest,
+    LocalTask, LocalTaskState, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
 };
+use sigo_protocol::runtime::v1::PrepareLivePreviewRequest;
 use sigo_store::{SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use sigo_types::time::SystemClock;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use super::soul_without_time_limit;
 use crate::attempt_machine::{AttemptEffect, AttemptId, BotWake};
+use crate::attempts::{AttemptExecutor, EffectOutcome, PendingEffect};
+use crate::bots_service::BotsServiceState;
+use crate::config::{ActivityLease, ActivityPort, Config};
 use crate::evidence::Changes;
 use crate::local_tasks::LocalTaskWork;
-use crate::store::{BOTS_MIGRATIONS, BotStore};
+use crate::store::{BOTS_MIGRATIONS, BotStore, BotsStore};
 
 const EARLIER_ROWS: &str = include_str!("../../tests/fixtures/earlier_bot_tasks.sql");
 /// What the last release before ADR-0103 had.
@@ -692,4 +699,95 @@ fn the_time_limit_leaves_soul_md_only_where_the_text_is_still_that_of_sigo() {
     ] {
         assert_eq!(soul_without_time_limit(&owner), None, "{owner}");
     }
+}
+
+/// Carries out nothing: a unit test must not reach the core of whoever runs it.
+struct NoTerminals;
+
+impl AttemptExecutor for NoTerminals {
+    fn carry_out<'a>(
+        &'a self,
+        _effect: &'a PendingEffect,
+    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+        Box::pin(std::future::ready(EffectOutcome::NotYet))
+    }
+}
+
+struct NoActivity;
+
+impl ActivityPort for NoActivity {
+    fn acquire_lease(&self) -> ActivityLease {
+        Box::new(())
+    }
+}
+
+fn serve(folder: &Folder) -> BotsServiceState {
+    let config = Config::new(
+        &folder.0,
+        "env",
+        None,
+        BotsStore::open_in_state_dir(&folder.0).unwrap(),
+        Arc::new(NoActivity),
+        CancellationToken::new(),
+        CancellationToken::new(),
+        TaskTracker::new(),
+    )
+    .with_attempt_executor(Arc::new(NoTerminals));
+    BotsServiceState::open(config).unwrap()
+}
+
+#[tokio::test]
+async fn an_earlier_preview_opens_from_the_result_it_came_with() {
+    let folder = Folder::earlier(EARLIER_ROWS);
+    let bots = serve(&folder);
+    let shown = tasks_of(bots.local_tasks().unwrap(), "bot_iris");
+    let previews: Vec<_> = shown["task_review"]
+        .attempts
+        .iter()
+        .map(|attempt| attempt.evidence.as_ref().and_then(|it| it.preview.clone()))
+        .collect();
+    let app = DeliveryPreview {
+        title: "App".to_owned(),
+        asleep: false,
+    };
+    assert_eq!(previews, [None, Some(app)]);
+
+    let open = |attempt: &str| {
+        let request = PrepareLivePreviewRequest {
+            bot_id: "bot_iris".to_owned(),
+            attempt_id: attempt.to_owned(),
+            wake: false,
+        };
+        bots.prepare_live_preview(&request).unwrap()
+    };
+    let opened = open("run_review2");
+    assert!(opened.ok);
+    assert_eq!(opened.target_url.as_deref(), Some("http://127.0.0.1:3000/"));
+    // It never had an address to open.
+    assert_eq!(open("run_review1").reason.as_deref(), Some("not_found"));
+    assert_eq!(open("run_done1").reason.as_deref(), Some("not_found"));
+    bots.close();
+}
+
+#[tokio::test]
+async fn the_start_drops_the_time_limit_that_sigo_wrote_into_soul_md() {
+    let folder = Folder::earlier(EARLIER_ROWS);
+    let soul = |bot: &str| folder.0.join("bots").join(bot).join("SOUL.md");
+    let written = "# Iris\n\n## Default Guardrails\n\n\
+        - Merging to main requires explicit human approval.\n\
+        - Pause on login, 2FA, or credential prompts.\n\
+        - Limit each single coding session to at most 2 hours.\n";
+    let own = "Limit each single coding session to at most 2 hours.\n";
+    for (bot, text) in [("bot_iris", written), ("bot_nova", own)] {
+        for private in [folder.0.join("bots"), folder.0.join("bots").join(bot)] {
+            sigo_store::ensure_private_dir(&private).unwrap();
+        }
+        fs::write(soul(bot), text).unwrap();
+    }
+
+    serve(&folder).close();
+
+    let kept = fs::read_to_string(soul("bot_iris")).unwrap();
+    assert!(kept.ends_with("credential prompts.\n"), "{kept}");
+    assert_eq!(fs::read_to_string(soul("bot_nova")).unwrap(), own);
 }

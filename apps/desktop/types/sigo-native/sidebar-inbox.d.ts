@@ -63,7 +63,7 @@ export type InboxTargetVm =
   | ({ readonly kind: "terminal" } & TerminalTargetVm)
   | {
       /** A task of a Bot, or a Local Task whose card waits for its owner. */
-      readonly kind: "botTask" | "localTask";
+      readonly kind: "botConversation" | "localTask";
       readonly environmentId: string;
       readonly botId: string;
       readonly taskId: string;
@@ -82,11 +82,11 @@ export interface InboxGroupSliceVm {
 
 export interface InboxEntrySliceVm {
   readonly target: InboxTargetVm;
-  /** Set on Bot task rows only. */
+  /** Set on the rows of Local Tasks only. */
   readonly botAvatar: BotAvatarSliceVm | null;
   readonly computerName: string;
   readonly computerOffline: boolean;
-  /** Space name of a terminal row, or Bot name of a Bot task row. */
+  /** Space name of a terminal row, or Bot name of the row of a Local Task. */
   readonly spaceName: string;
   readonly group: string;
   readonly state: string;

@@ -12,7 +12,7 @@ use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::InboxStreamEvent;
 use sigo_shell_client::{
-    BotTaskTarget, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, FeatureProblem, InboxTarget,
+    ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, FeatureProblem, InboxTarget,
     LocalTaskTarget, PaneRuntimeInput, SliceReceiver, TerminalTarget, WorkbenchProjection,
 };
 use tokio::sync::Notify;
@@ -392,7 +392,7 @@ pub enum InboxTargetVm {
         core_id: String,
         terminal_id: String,
     },
-    BotTask {
+    BotConversation {
         environment_id: String,
         bot_id: String,
         task_id: String,
@@ -412,7 +412,7 @@ impl From<InboxTarget> for InboxTargetVm {
                 core_id: target.core_id,
                 terminal_id: target.terminal_id,
             },
-            InboxTarget::BotTask(target) => Self::BotTask {
+            InboxTarget::BotConversation(target) => Self::BotConversation {
                 environment_id: target.environment_id,
                 bot_id: target.bot_id,
                 task_id: target.task_id,
@@ -438,11 +438,11 @@ impl From<InboxTargetVm> for InboxTarget {
                 core_id,
                 terminal_id,
             }),
-            InboxTargetVm::BotTask {
+            InboxTargetVm::BotConversation {
                 environment_id,
                 bot_id,
                 task_id,
-            } => Self::BotTask(BotTaskTarget {
+            } => Self::BotConversation(LocalTaskTarget {
                 environment_id,
                 bot_id,
                 task_id,
@@ -460,7 +460,7 @@ impl From<InboxTargetVm> for InboxTarget {
     }
 }
 
-/// Terminal named by a TSX call that accepts no Bot task.
+/// Terminal named by a TSX call that accepts no Local Task.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct TerminalTargetVm {
     pub environment_id: String,
