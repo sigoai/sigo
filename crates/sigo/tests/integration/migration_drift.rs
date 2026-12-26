@@ -54,7 +54,7 @@ fn forget_routines(bots: &Path) {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert!(!tables.is_empty());
+    assert_ne!(tables, Vec::<String>::new());
     conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
     for table in tables {
         conn.execute_batch(&format!("DROP TABLE {table};")).unwrap();
