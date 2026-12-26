@@ -88,7 +88,7 @@ impl Default for AccountSnapshot {
             service_origin: DEFAULT_SERVICE_ORIGIN.into(),
             server_host: "api.sigo.sh".into(),
             official: true,
-            account_id: Default::default(),
+            account_id: OptionalJsId::default(),
             account_name: String::new(),
             account_email: String::new(),
             provider: String::new(),

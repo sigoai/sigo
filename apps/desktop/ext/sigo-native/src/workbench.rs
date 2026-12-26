@@ -3,6 +3,7 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::binding_id::OptionalJsId;
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -869,10 +870,10 @@ impl WorkbenchManager {
     /// Resolves either an exact pane ID or a positional alias (`pane-0`, `pane-1`, ...)
     /// into the live mounted pane ID (skipping the transient Peek overlay pane).
     fn resolve_pane_id(&self, pane_id: &PaneId) -> PaneId {
-        let exact_live = self
+        if self
             .terminal_session()
-            .is_some_and(|session| session.pane(pane_id).is_some());
-        if exact_live {
+            .is_some_and(|session| session.pane(pane_id).is_some())
+        {
             return pane_id.to_owned();
         }
         if let Some(idx) = pane_id
@@ -885,15 +886,15 @@ impl WorkbenchManager {
                 .pane_order
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(mapped) = order
+            return order
                 .iter()
                 .filter(|id| {
-                    id.as_str() != "__sigo_peek__" && !crate::scratch::is_scratch_pane_id(id)
+                    id.as_str() != crate::layout::PEEK_PANE_ID
+                        && !crate::scratch::is_scratch_pane_id(id)
                 })
                 .nth(idx)
-            {
-                return mapped.clone();
-            }
+                .cloned()
+                .unwrap_or_else(|| pane_id.clone());
         }
         pane_id.to_owned()
     }
@@ -1294,7 +1295,7 @@ impl WorkbenchManager {
                 None => (0, false, 0, 0, 0),
             };
             return Ok(PaneMetricsSnapshot {
-                pane_id: vm.pane_id.into(),
+                pane_id: vm.pane_id,
                 terminal_id: vm.terminal_id.into(),
                 cols: vm.cols,
                 rows: vm.rows,
@@ -1315,7 +1316,7 @@ impl WorkbenchManager {
         if let Some(m) = metrics {
             return Ok(PaneMetricsSnapshot {
                 pane_id: pane_id.to_owned(),
-                terminal_id: Default::default(),
+                terminal_id: OptionalJsId::default(),
                 cols: 0,
                 rows: 0,
                 visible: false,
@@ -1585,18 +1586,8 @@ impl WorkbenchManager {
                 .or_else(|| catalog.targets.first()),
         };
         if let Some(target) = active_target {
-            let terminals: Vec<(TerminalId, String, String, bool)> = target
-                .terminals
-                .iter()
-                .map(|t| {
-                    (
-                        t.terminal_id.clone(),
-                        t.name.clone(),
-                        t.state.clone(),
-                        t.state == "live",
-                    )
-                })
-                .collect();
+            let terminals =
+                ActiveCatalog::from_target(catalog.environment_id.clone(), target).terminals;
             let has_layout = target
                 .spaces
                 .first()
@@ -1613,6 +1604,11 @@ impl WorkbenchManager {
                 terminals: terminals.clone(),
             });
 
+            let fallback = terminals
+                .iter()
+                .find(|(_, _, _, live)| *live)
+                .or_else(|| terminals.first())
+                .map(|(tid, _, _, _)| tid.clone());
             if self.inner.window_demand.is_open() {
                 let session = match TerminalSession::connect(&env).await {
                     Ok(session) => session,
@@ -1639,32 +1635,20 @@ impl WorkbenchManager {
                 // When a layout document already exists on this core, `LayoutController`
                 // owns mounting panes under their real layout pane IDs so each terminal is
                 // mounted exactly once. Fall back to `pane-0` only when no layout exists yet.
-                if !has_layout {
-                    let fallback = terminals
-                        .iter()
-                        .find(|(_, _, _, live)| *live)
-                        .or_else(|| terminals.first())
-                        .map(|(tid, _, _, _)| tid.clone());
-                    if let Some(tid) = fallback {
-                        let _ = self
-                            .mount_pane_async(MountPaneArgs {
-                                pane_id: PaneId::from_static("pane-0"),
-                                requested_terminal: Some(tid),
-                                layout_core_id: None,
-                                grid: None,
-                                visible: true,
-                                focused: true,
-                            })
-                            .await;
-                    }
+                if !has_layout && let Some(tid) = fallback {
+                    let _ = self
+                        .mount_pane_async(MountPaneArgs {
+                            pane_id: PaneId::from_static("pane-0"),
+                            requested_terminal: Some(tid),
+                            layout_core_id: None,
+                            grid: None,
+                            visible: true,
+                            focused: true,
+                        })
+                        .await;
                 }
             } else if !has_layout {
                 // No window is open yet: defer stream allocation and fallback mount until reopen.
-                let fallback = terminals
-                    .iter()
-                    .find(|(_, _, _, live)| *live)
-                    .or_else(|| terminals.first())
-                    .map(|(tid, _, _, _)| tid.clone());
                 *self
                     .inner
                     .pending_fallback_terminal
@@ -1992,18 +1976,8 @@ impl WorkbenchManager {
                 .ok_or_else(|| {
                     ShellError::Workbench(String::from("no local herdr-core target available"))
                 })?;
-                let terms: Vec<(TerminalId, String, String, bool)> = target
-                    .terminals
-                    .iter()
-                    .map(|t| {
-                        (
-                            t.terminal_id.clone(),
-                            t.name.clone(),
-                            t.state.clone(),
-                            t.state == "live",
-                        )
-                    })
-                    .collect();
+                let terms =
+                    ActiveCatalog::from_target(fresh.environment_id.clone(), target).terminals;
                 *self
                     .inner
                     .catalog

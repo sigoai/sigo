@@ -388,7 +388,7 @@ fn a_new_session_goes_on_with_the_same_page(daemon: &Daemon) {
         new.events
             .borrow()
             .contains(&PreviewViewEvent::SessionStarted {
-                id: "t".parse().unwrap()
+                id: sigo_types::id::PreviewSessionId::from_static("t")
             })
     );
 }

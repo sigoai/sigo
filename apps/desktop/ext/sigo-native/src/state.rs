@@ -240,7 +240,7 @@ impl Default for ShellSnapshot {
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
             connection_state: String::from("disconnected"),
-            environment_id: Default::default(),
+            environment_id: OptionalJsId::default(),
             daemon_pid: 0,
             terminal_font_family: String::from("JetBrains Mono"),
             terminal_font_size_px: 14,

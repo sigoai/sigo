@@ -145,7 +145,7 @@ pub fn resolve_target_from_scene(
             core_id: core_id.clone(),
             space_id: space_id.clone(),
             tab_id: scene.active_tab_id.clone().into(),
-            origin_pane_id: Default::default(),
+            origin_pane_id: OptionalJsId::default(),
             kind: FilesRootTargetKind::Space {
                 space_id: space_id.clone(),
             },
@@ -271,8 +271,8 @@ pub fn workspace_space_target(
         environment_id: environment_id.to_owned(),
         core_id: core_id.to_owned(),
         space_id: space_id.to_owned(),
-        tab_id: Default::default(),
-        origin_pane_id: Default::default(),
+        tab_id: OptionalJsId::default(),
+        origin_pane_id: OptionalJsId::default(),
         kind: FilesRootTargetKind::Space {
             space_id: space_id.to_owned(),
         },

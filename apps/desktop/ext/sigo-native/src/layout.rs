@@ -453,8 +453,8 @@ impl Default for LayoutShellSnapshot {
     fn default() -> Self {
         Self {
             connected: false,
-            environment_id: Default::default(),
-            core_id: Default::default(),
+            environment_id: OptionalJsId::default(),
+            core_id: OptionalJsId::default(),
             version: 0,
             revision: 0,
             window_title: String::from("Sigo"),
@@ -463,16 +463,16 @@ impl Default for LayoutShellSnapshot {
             sidebar_toggle_x: 84,
             search_icon_x: 12,
             sidebar_toggle_aligned_with_search: false,
-            active_space_id: Default::default(),
-            active_tab_id: Default::default(),
-            focused_pane_id: Default::default(),
+            active_space_id: OptionalJsId::default(),
+            active_tab_id: OptionalJsId::default(),
+            focused_pane_id: OptionalJsId::default(),
             waiting_pane_ids: Vec::new(),
             pending_input_recovery_ids: Vec::new(),
             closing_pane_ids: Vec::new(),
             pane_edit_frame: 0,
             pane_edit_notice: String::new(),
             pane_edit_notice_id: 0,
-            zoomed_pane_id: Default::default(),
+            zoomed_pane_id: OptionalJsId::default(),
             focus_directions: Vec::new(),
             spaces: Vec::new(),
             tabs: Vec::new(),
@@ -490,7 +490,7 @@ impl Default for LayoutShellSnapshot {
             closed_history_len: 0,
             edit_write_count: 0,
             live_resize_present_count: 0,
-            last_copied_terminal_id: Default::default(),
+            last_copied_terminal_id: OptionalJsId::default(),
         }
     }
 }
@@ -1577,12 +1577,8 @@ impl LayoutController {
         let active_tab = view
             .active_space_id
             .as_ref()
-            .and_then(|id| view.model.space(id))
-            .and_then(|space| {
-                view.active_tab_id
-                    .as_ref()
-                    .and_then(|tid| space.tabs.iter().find(|t| &t.id == tid))
-            });
+            .zip(view.active_tab_id.as_ref())
+            .and_then(|(space, tab)| view.model.tab(space, tab));
         let Some(tab) = active_tab else {
             return SolvedLayoutGeometry::default();
         };
@@ -1717,6 +1713,13 @@ impl LayoutController {
         let view = self.current_client()?.snapshot();
         view.focused_pane_id
             .filter(|id| view.peek.is_none() && view.visible_pane_ids.contains(id))
+    }
+
+    async fn mount_peek(&self, terminal_id: TerminalId) {
+        let pane = PaneId::from_static(PEEK_PANE_ID);
+        let workbench = &self.inner.workbench;
+        workbench.unmount_pane_if_present(&pane);
+        let _ = workbench.mount_overlay_pane(pane, terminal_id, true).await;
     }
 
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
@@ -1891,10 +1894,7 @@ impl LayoutController {
                 command,
                 name,
             } => {
-                let run = match command {
-                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
-                    _ => TerminalLaunch::Shell,
-                };
+                let run = terminal_launch(command);
                 #[cfg(target_os = "macos")]
                 let mut registration = None;
                 #[cfg(target_os = "macos")]
@@ -2369,14 +2369,7 @@ impl LayoutController {
                 let _ = self.publish_from_view(&view);
 
                 // The Peek observes until a key, paste or click (`DP-064`); its surface measures the grid.
-                self.inner
-                    .workbench
-                    .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
-                let _ = self
-                    .inner
-                    .workbench
-                    .mount_overlay_pane(PaneId::from_static(PEEK_PANE_ID), terminal_id, true)
-                    .await;
+                self.mount_peek(terminal_id).await;
                 let _ = self.inner.workbench.sync_store_snapshot();
                 Ok(self.publish_from_view(&client.snapshot()))
             }
@@ -2445,31 +2438,13 @@ impl LayoutController {
                     status.unwrap_or(AgentState::InProgress),
                 );
                 let _ = self.publish_from_view(&view);
-                self.inner
-                    .workbench
-                    .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
-                let _ = self
-                    .inner
-                    .workbench
-                    .mount_overlay_pane(PaneId::from_static(PEEK_PANE_ID), terminal_id, true)
-                    .await;
+                self.mount_peek(terminal_id).await;
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::PeekNavigateParent => {
                 let view = client.peek_navigate_parent();
                 if let Some(peek) = view.peek.as_ref() {
-                    self.inner
-                        .workbench
-                        .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
-                    let _ = self
-                        .inner
-                        .workbench
-                        .mount_overlay_pane(
-                            PaneId::from_static(PEEK_PANE_ID),
-                            peek.terminal_id.clone(),
-                            true,
-                        )
-                        .await;
+                    self.mount_peek(peek.terminal_id.clone()).await;
                 }
                 Ok(self.publish_from_view(&view))
             }
@@ -3280,7 +3255,56 @@ impl LayoutController {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
+    fn peek_snapshot(&self, view: &LayoutSceneView) -> PeekSnapshotVm {
+        match &view.peek {
+            Some(p) => {
+                let live_peek = self
+                    .inner
+                    .workbench
+                    .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
+                    .filter(|pane| !pane.awaits_first_mount())
+                    .map(|tp| tp.view_model());
+                let (cols, rows) = match live_peek {
+                    Some(vm) => (vm.cols, vm.rows),
+                    None => (p.initial_cols, p.initial_rows),
+                };
+                PeekSnapshotVm {
+                    open: true,
+                    pane_id: PaneId::from_static(PEEK_PANE_ID).into(),
+                    terminal_id: p.terminal_id.clone().into(),
+                    title: p.title.clone(),
+                    parent_terminal_id: p.parent_terminal_id.clone().into(),
+                    parent_title: p.parent_title.clone().unwrap_or_default(),
+                    agent_state: p.status.label().to_owned(),
+                    control_mode: p.control_mode.label().to_owned(),
+                    fit_mode: match p.fit_mode {
+                        PeekFitMode::Fitted => String::from("fitted"),
+                        PeekFitMode::ActualSize => String::from("actual"),
+                    },
+                    board_state: p.board_state().to_owned(),
+                    loading: p.loading,
+                    exited: p.exited,
+                    exit_code: p.exit_code.unwrap_or(0),
+                    has_exit_code: p.exit_code.is_some(),
+                    cols,
+                    rows,
+                    menu_open: p.menu_open,
+                    depth: u32::try_from(p.back_stack.len()).unwrap_or(u32::MAX),
+                    helpers: p
+                        .helper_terminals
+                        .iter()
+                        .map(|h| PeekHelperVm {
+                            terminal_id: h.terminal_id.clone().into(),
+                            title: h.title.clone(),
+                            agent_state: h.status.label().to_owned(),
+                        })
+                        .collect(),
+                }
+            }
+            None => PeekSnapshotVm::default(),
+        }
+    }
+
     fn build_snapshot(&self, view: &LayoutSceneView, next_rev: u64) -> LayoutShellSnapshot {
         let spaces: Vec<SpaceSummaryVm> = view
             .model
@@ -3402,18 +3426,7 @@ impl LayoutController {
             })
             .unwrap_or_default();
 
-        let live_weights = live_weights(view);
-
-        let solved = active_tab
-            .map(|tab| {
-                solve_layout_geometry_with_overrides(
-                    &tab.root,
-                    self.current_stage_size(),
-                    view.zoomed_pane_id.as_ref(),
-                    &live_weights,
-                )
-            })
-            .unwrap_or_default();
+        let solved = self.solve_active_geometry(view);
 
         let stage_panes: Vec<StagePaneRectVm> = solved
             .panes
@@ -3456,60 +3469,13 @@ impl LayoutController {
                         weight: 1.0,
                     }
                 } else {
-                    encode_active_tree(&tab.root, &live_weights)
+                    encode_active_tree(&tab.root, &live_weights(view))
                 };
                 serde_json::to_string(&tree).ok()
             })
             .unwrap_or_default();
 
-        let peek = match &view.peek {
-            Some(p) => {
-                let live_peek = self
-                    .inner
-                    .workbench
-                    .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
-                    .filter(|pane| !pane.awaits_first_mount())
-                    .map(|tp| tp.view_model());
-                let (cols, rows) = match live_peek {
-                    Some(vm) => (vm.cols, vm.rows),
-                    None => (p.initial_cols, p.initial_rows),
-                };
-                PeekSnapshotVm {
-                    open: true,
-                    pane_id: PaneId::from_static(PEEK_PANE_ID).into(),
-                    terminal_id: p.terminal_id.clone().into(),
-                    title: p.title.clone(),
-                    parent_terminal_id: p.parent_terminal_id.clone().into(),
-                    parent_title: p.parent_title.clone().unwrap_or_default(),
-                    agent_state: p.status.label().to_owned(),
-                    control_mode: p.control_mode.label().to_owned(),
-                    fit_mode: match p.fit_mode {
-                        PeekFitMode::Fitted => String::from("fitted"),
-                        PeekFitMode::ActualSize => String::from("actual"),
-                    },
-                    board_state: p.board_state().to_owned(),
-                    loading: p.loading,
-                    exited: p.exited,
-                    exit_code: p.exit_code.unwrap_or(0),
-                    has_exit_code: p.exit_code.is_some(),
-                    cols,
-                    rows,
-                    menu_open: p.menu_open,
-                    depth: u32::try_from(p.back_stack.len()).unwrap_or(u32::MAX),
-                    helpers: p
-                        .helper_terminals
-                        .iter()
-                        .map(|h| PeekHelperVm {
-                            terminal_id: h.terminal_id.clone().into(),
-                            title: h.title.clone(),
-                            agent_state: h.status.label().to_owned(),
-                        })
-                        .collect(),
-                }
-            }
-            None => PeekSnapshotVm::default(),
-        };
-
+        let peek = self.peek_snapshot(view);
         let undo_toast = match &view.undo_toast {
             Some(t) => UndoToastVm {
                 visible: true,
@@ -3550,12 +3516,7 @@ impl LayoutController {
             active_space_id: view.active_space_id.clone().into(),
             active_tab_id: view.active_tab_id.clone().into(),
             focused_pane_id: view.focused_pane_id.clone().into(),
-            waiting_pane_ids: view
-                .waiting_pane_ids
-                .iter()
-                .cloned()
-                .map(Into::into)
-                .collect(),
+            waiting_pane_ids: js_ids(&view.waiting_pane_ids),
             #[cfg(target_os = "macos")]
             pending_input_recovery_ids: self
                 .pending_input()
@@ -3565,12 +3526,7 @@ impl LayoutController {
                 .collect(),
             #[cfg(not(target_os = "macos"))]
             pending_input_recovery_ids: Vec::new(),
-            closing_pane_ids: view
-                .closing_pane_ids
-                .iter()
-                .cloned()
-                .map(Into::into)
-                .collect(),
+            closing_pane_ids: js_ids(&view.closing_pane_ids),
             pane_edit_frame: view.pane_edit_frame,
             zoomed_pane_id: view.zoomed_pane_id.clone().into(),
             focus_directions: focus_direction_names(&view.focus_directions),
@@ -3585,12 +3541,7 @@ impl LayoutController {
             peek,
             undo_toast,
             close_question: self.close_question(),
-            closing_terminal_ids: view
-                .closing_terminal_ids
-                .iter()
-                .cloned()
-                .map(Into::into)
-                .collect(),
+            closing_terminal_ids: js_ids(&view.closing_terminal_ids),
             worktree_picker,
             closed_history_len: u32::try_from(view.closed_history_len).unwrap_or(u32::MAX),
             edit_write_count: view.edit_write_count,
@@ -3646,6 +3597,10 @@ fn pane_to_close(
         .or(front.1)
         .ok_or_else(|| missing("no active Tab"))?;
     Ok((space, tab, pane))
+}
+
+fn js_ids<T: Clone>(ids: &[T]) -> Vec<JsId<T>> {
+    ids.iter().cloned().map(Into::into).collect()
 }
 
 /// Preview weights of the splits being resized by the mouse or the keyboard.

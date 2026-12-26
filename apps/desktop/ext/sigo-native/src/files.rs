@@ -514,6 +514,10 @@ impl FilesController {
             workbench: workbench.clone(),
         };
         // Host keeps open files per session id, and several Desktops can reach one Host.
+        #[expect(
+            clippy::expect_used,
+            reason = "the static prefix and a UUID always form a valid session ID"
+        )]
         let session_id = format!("desktop-files-{}", uuid::Uuid::new_v4())
             .parse()
             .expect("valid desktop Files session UUID");
@@ -716,10 +720,7 @@ impl FilesController {
         // when the resolver has no usable Workbench target (e.g. an empty workspace shell).
         let resolved_space_id = self
             .resolve_root_target()
-            .and_then(|target| match target.kind {
-                crate::files_root::FilesRootTargetKind::Space { space_id } => Some(space_id),
-                _ => Some(target.space_id),
-            })
+            .map(|target| target.space_id)
             .or_else(|| space_id.cloned())
             .or_else(|| {
                 let scene = self.layout.as_ref()?.current_scene()?;

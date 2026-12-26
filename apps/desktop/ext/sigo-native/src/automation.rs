@@ -2224,21 +2224,8 @@ async fn handle_layout_dispatch_intent(
 }
 
 fn handle_pane_grid_text(id: Value, params: &Value, workbench: &WorkbenchManager) -> RpcResponse {
-    let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-        return RpcResponse::err(
-            id,
-            -32602,
-            "Refresh the workbench and select a pane again.",
-            None,
-        );
-    };
-    let Ok(pane) = pane_id.parse() else {
-        return RpcResponse::err(
-            id,
-            -32602,
-            "Refresh the workbench and select a pane again.",
-            None,
-        );
+    let Ok(Some(pane)) = parse_id(params, "paneId") else {
+        return invalid_id(id, "paneId");
     };
     match workbench.pane_grid_text(&pane) {
         Ok(grid) => RpcResponse::ok(id, json!(grid)),
@@ -2247,21 +2234,8 @@ fn handle_pane_grid_text(id: Value, params: &Value, workbench: &WorkbenchManager
 }
 
 fn handle_pane_metrics(id: Value, params: &Value, workbench: &WorkbenchManager) -> RpcResponse {
-    let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-        return RpcResponse::err(
-            id,
-            -32602,
-            "Refresh the workbench and select a pane again.",
-            None,
-        );
-    };
-    let Ok(pane) = pane_id.parse() else {
-        return RpcResponse::err(
-            id,
-            -32602,
-            "Refresh the workbench and select a pane again.",
-            None,
-        );
+    let Ok(Some(pane)) = parse_id(params, "paneId") else {
+        return invalid_id(id, "paneId");
     };
     match workbench.pane_metrics(&pane) {
         Ok(metrics) => RpcResponse::ok(id, json!(metrics)),
@@ -2271,13 +2245,8 @@ fn handle_pane_metrics(id: Value, params: &Value, workbench: &WorkbenchManager) 
 
 #[cfg(target_os = "macos")]
 fn handle_pane_ime(id: Value, params: &Value) -> RpcResponse {
-    let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
-        return RpcResponse::err(
-            id,
-            -32602,
-            "Refresh the workbench and select a pane again.",
-            None,
-        );
+    let Ok(Some(pane)) = parse_id::<PaneId>(params, "paneId") else {
+        return invalid_id(id, "paneId");
     };
     let command: crate::appkit::pane::ime::automation_bridge::ImeAutomationCommand =
         match serde_json::from_value(params.clone()) {
@@ -2286,17 +2255,9 @@ fn handle_pane_ime(id: Value, params: &Value) -> RpcResponse {
                 return RpcResponse::err(id, -32602, format!("invalid IME command: {err}"), None);
             }
         };
-    let Ok(pane) = pane_id.parse() else {
-        return RpcResponse::err(
-            id,
-            -32602,
-            "Refresh the workbench and select a pane again.",
-            None,
-        );
-    };
-    match crate::appkit::pane::ime::automation_bridge::dispatch(pane, command) {
+    match crate::appkit::pane::ime::automation_bridge::dispatch(pane.clone(), command) {
         Some(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-        None => rpc_shell_error(id, &ShellError::PaneNotFound(pane_id.to_owned())),
+        None => rpc_shell_error(id, &ShellError::PaneNotFound(pane.into_inner())),
     }
 }
 

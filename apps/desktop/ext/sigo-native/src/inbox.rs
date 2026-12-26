@@ -774,7 +774,7 @@ mod tests {
                 kind: String::new(),
                 environment_id: None,
                 bot_name: String::new(),
-                bot_avatar: Default::default(),
+                bot_avatar: sigo_environment_client::BotAvatarInfo::default(),
                 task_number: 0,
                 title: String::new(),
                 waiting_reason: None,

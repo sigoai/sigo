@@ -192,9 +192,9 @@ impl LivePreviewController {
             return;
         }
         windows.opened += 1;
-        let id: PreviewWindowId = format!("live-preview-{}", windows.opened)
-            .parse()
-            .expect("valid Live Preview window sequence");
+        let Ok(id) = format!("live-preview-{}", windows.opened).parse::<PreviewWindowId>() else {
+            return;
+        };
         let (input, inputs) = mpsc::unbounded_channel();
         let closed = CancellationToken::new();
         let connection = self.inner.port.connection(&request.environment_id);

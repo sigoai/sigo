@@ -399,6 +399,28 @@ struct ComputerSessionEntry {
 }
 
 impl ComputerSessionEntry {
+    fn new(environment_id: EnvironmentId, name: String, is_self: bool) -> Self {
+        Self {
+            environment_id,
+            name,
+            is_self,
+            development: false,
+            update_by: None,
+            service_online: false,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            generation: String::new(),
+            status: ComputerStatus::Online,
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        }
+    }
+
     /// Whether only Settings > Devices lists it. This Computer always shows, whatever it is.
     fn settings_only(&self, shows_development: bool) -> bool {
         self.development && !self.is_self && !shows_development
@@ -694,6 +716,13 @@ impl ComputersInner {
 }
 
 impl ComputersManager {
+    fn state(&self) -> std::sync::MutexGuard<'_, ComputersState> {
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Creates a new `ComputersManager` wired to `account` and `workbench`.
     #[must_use]
     pub fn new(
@@ -775,11 +804,7 @@ impl ComputersManager {
     async fn release_remote_clients(&self, held_computers: HeldComputers) {
         let (sessions, clients) = {
             let held = self.inner.held();
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             let mut sessions = Vec::new();
             let mut clients = Vec::new();
             for entry in state.computers.values_mut() {
@@ -815,11 +840,7 @@ impl ComputersManager {
         let _ = self.replace_window_pause_token();
         // The clients that were held lost their watchers with the window.
         let kept: Vec<(EnvironmentId, EnvironmentClient)> = {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = self.state();
             let remote = state.computers.values().filter(|entry| !entry.is_self);
             remote
                 .filter_map(|entry| Some((entry.environment_id.clone(), entry.client.clone()?)))
@@ -968,11 +989,7 @@ impl ComputersManager {
     /// Links the local Host daemon (if reachable) and reconciles `My computers` from Service.
     async fn on_signed_in(&self) -> Result<ComputersSnapshot, ShellError> {
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             state.signed_in = true;
         }
         self.refresh_computers().await
@@ -980,11 +997,7 @@ impl ComputersManager {
 
     async fn on_signed_out(&self) {
         let (sessions_to_close, clients_to_close) = {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             state.signed_in = false;
             state.listed = false;
             state.quota = 0;
@@ -1078,11 +1091,7 @@ impl ComputersManager {
             let answer = self
                 .link_local_daemon((!replaces.is_empty()).then_some(replaces))
                 .await;
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             match &answer {
                 LinkAnswer::Linked => state.place.settle(None),
                 LinkAnswer::Occupied(other) => state.place.ask_about(other.clone()),
@@ -1129,12 +1138,7 @@ impl ComputersManager {
             return Ok(listed);
         };
         let settle = |conflict| {
-            self.inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .place
-                .settle(conflict);
+            self.state().place.settle(conflict);
         };
         let account_id = self.inner.account.snapshot().account_id;
         let Some(account) = account_id.as_ref() else {
@@ -1145,11 +1149,7 @@ impl ComputersManager {
             .iter()
             .any(|env| &env.id == local_env_id);
         let (step, signing_in) = {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = self.state();
             (
                 state.place.next_step(link, is_listed, &listed.environments),
                 state.place.is_signing_in(),
@@ -1222,7 +1222,6 @@ impl ComputersManager {
     }
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
     pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ShellError> {
         let signed_in = self.inner.account.snapshot().phase == "signedIn";
         let local_env = self.inner.workbench.local_environment();
@@ -1241,51 +1240,35 @@ impl ComputersManager {
             .map(|c| c.environment_id.clone())
             .or_else(|| local_env.as_ref()?.snapshot().environment_id);
 
+        let unlisted_local = |state: &mut ComputersState, id: &EnvironmentId| {
+            let name = local_catalog
+                .as_ref()
+                .map(|c| c.name.as_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or("This computer");
+            let entry = state
+                .computers
+                .entry(id.clone())
+                .or_insert_with(|| ComputerSessionEntry::new(id.clone(), name.to_owned(), true));
+            entry.is_self = true;
+            if !signed_in {
+                name.clone_into(&mut entry.name);
+                entry.status = ComputerStatus::Online;
+            }
+            entry.client.clone_from(&local_env);
+            if local_catalog.is_some() {
+                entry.catalog.clone_from(&local_catalog);
+            }
+            entry.inbox.clone_from(&local_inbox);
+        };
+
         if !signed_in {
             {
-                let mut state = self
-                    .inner
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut state = self.state();
                 state.signed_in = false;
                 state.listed = false;
-                if let Some(local_env_id) = local_env_id {
-                    let local_name = local_catalog
-                        .as_ref()
-                        .map(|c| c.name.clone())
-                        .filter(|n| !n.is_empty())
-                        .unwrap_or_else(|| "This computer".to_owned());
-                    let entry = state
-                        .computers
-                        .entry(local_env_id.clone())
-                        .or_insert_with(|| ComputerSessionEntry {
-                            environment_id: local_env_id.clone(),
-                            name: local_name.clone(),
-                            is_self: true,
-                            development: false,
-                            update_by: None,
-                            service_online: false,
-                            last_seen_at_ms: None,
-                            latency_ms: None,
-                            generation: String::new(),
-                            status: ComputerStatus::Online,
-                            verification_code: String::new(),
-                            pending_expires_at_ms: 0,
-                            client: local_env.clone(),
-                            terminal_session: None,
-                            catalog: None,
-                            inbox: EnvironmentInbox::default(),
-                            panes: BTreeMap::new(),
-                        });
-                    entry.is_self = true;
-                    entry.name = local_name;
-                    entry.status = ComputerStatus::Online;
-                    entry.client = local_env;
-                    if let Some(cat) = local_catalog {
-                        entry.catalog = Some(cat);
-                    }
-                    entry.inbox = local_inbox;
+                if let Some(id) = local_env_id.as_ref() {
+                    unlisted_local(&mut state, id);
                 }
             }
             return Ok(self.publish_snapshot());
@@ -1324,11 +1307,7 @@ impl ComputersManager {
         let mut connected_remotes: Vec<(EnvironmentId, EnvironmentClient)> = Vec::new();
 
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             state.signed_in = true;
             state.listed = true;
             state.quota = listed.quota;
@@ -1359,155 +1338,59 @@ impl ComputersManager {
             }
 
             // Ensure local computer is present even if not yet linked on Service.
-            if let Some(local_env_id) = local_env_id.as_ref().filter(|id| !listed_ids.contains(*id))
-            {
-                let local_name = local_catalog
-                    .as_ref()
-                    .map(|c| c.name.clone())
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| "This computer".to_owned());
-                let entry = state
-                    .computers
-                    .entry(local_env_id.clone())
-                    .or_insert_with(|| ComputerSessionEntry {
-                        environment_id: local_env_id.clone(),
-                        name: local_name.clone(),
-                        is_self: true,
-                        development: false,
-                        update_by: None,
-                        service_online: false,
-                        last_seen_at_ms: None,
-                        latency_ms: None,
-                        generation: String::new(),
-                        status: ComputerStatus::Online,
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        client: local_env.clone(),
-                        terminal_session: None,
-                        catalog: None,
-                        inbox: EnvironmentInbox::default(),
-                        panes: BTreeMap::new(),
-                    });
-                entry.is_self = true;
-                entry.client.clone_from(&local_env);
-                if let Some(ref cat) = local_catalog {
-                    entry.catalog = Some(cat.clone());
-                }
-                entry.inbox = local_inbox.clone();
+            if let Some(id) = local_env_id.as_ref().filter(|id| !listed_ids.contains(*id)) {
+                unlisted_local(&mut state, id);
             }
-
             for env_info in &listed.environments {
                 let is_self = local_env_id.as_ref() == Some(&env_info.id);
+                let entry = state
+                    .computers
+                    .entry(env_info.id.clone())
+                    .or_insert_with(|| {
+                        ComputerSessionEntry::new(
+                            env_info.id.clone(),
+                            env_info.name.clone(),
+                            is_self,
+                        )
+                    });
+                entry.is_self = is_self;
+                entry.name.clone_from(&env_info.name);
+                entry.development = env_info.is_development();
+                entry.update_by.clone_from(&env_info.update_by);
+                entry.service_online = env_info.online;
+                entry.last_seen_at_ms =
+                    sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
+                entry.latency_ms = env_info.latency_ms;
+                entry.generation = env_info.generation.clone().unwrap_or_default();
                 if is_self {
-                    let entry = state
-                        .computers
-                        .entry(env_info.id.clone())
-                        .or_insert_with(|| ComputerSessionEntry {
-                            environment_id: env_info.id.clone(),
-                            name: env_info.name.clone(),
-                            is_self: true,
-                            development: env_info.is_development(),
-                            update_by: env_info.update_by.clone(),
-                            service_online: env_info.online,
-                            last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
-                                env_info.last_seen_at.as_ref(),
-                            ),
-                            latency_ms: env_info.latency_ms,
-                            generation: env_info.generation.clone().unwrap_or_default(),
-                            status: ComputerStatus::Online,
-                            verification_code: String::new(),
-                            pending_expires_at_ms: 0,
-                            client: local_env.clone(),
-                            terminal_session: None,
-                            catalog: None,
-                            inbox: EnvironmentInbox::default(),
-                            panes: BTreeMap::new(),
-                        });
-                    entry.is_self = true;
-                    entry.name.clone_from(&env_info.name);
-                    entry.development = env_info.is_development();
-                    entry.update_by.clone_from(&env_info.update_by);
-                    entry.service_online = env_info.online;
-                    entry.last_seen_at_ms =
-                        sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
-                    entry.latency_ms = env_info.latency_ms;
-                    entry.generation = env_info.generation.clone().unwrap_or_default();
                     entry.status = ComputerStatus::Online;
                     entry.client.clone_from(&local_env);
-                    if let Some(ref cat) = local_catalog {
-                        entry.catalog = Some(cat.clone());
+                    if local_catalog.is_some() {
+                        entry.catalog.clone_from(&local_catalog);
                     }
-                    entry.inbox = local_inbox.clone();
+                    entry.inbox.clone_from(&local_inbox);
                     continue;
                 }
-
-                let connects = env_info.online && (shows_development || !env_info.is_development());
-                let without_client = if env_info.online {
-                    ComputerStatus::Online
-                } else {
-                    ComputerStatus::Offline
-                };
-
-                // Remote computer: maintain ONE `EnvironmentClient` (one Noise NK Secure channel,
-                // ADR-0066) per remote Environment!
-                let existing = state.computers.get_mut(&env_info.id);
-                if let Some(entry) = existing {
-                    entry.name.clone_from(&env_info.name);
-                    entry.development = env_info.is_development();
-                    entry.update_by.clone_from(&env_info.update_by);
-                    entry.service_online = env_info.online;
-                    entry.last_seen_at_ms =
-                        sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
-                    entry.latency_ms = env_info.latency_ms;
-                    entry.generation = env_info.generation.clone().unwrap_or_default();
-                    if let Some(client) = entry.client.clone() {
-                        let snap = client.snapshot();
-                        apply_connection_snapshot(entry, &snap);
-                        if snap.connected {
-                            connected_remotes.push((env_info.id.clone(), client));
-                        } else if env_info.online && snap.relay_access != RelayAccessInfo::Revoked {
-                            client.request_reconnect();
-                        }
-                    } else if connects {
-                        let client = self.spawn_remote_client(env_info, &relay_origin);
-                        entry.client = Some(client.clone());
-                        entry.status = ComputerStatus::Connecting;
-                        new_watchers.push((env_info.id.clone(), client));
-                    } else {
-                        entry.status = without_client;
+                let connects = env_info.online && (shows_development || !entry.development);
+                if let Some(client) = entry.client.clone() {
+                    let snap = client.snapshot();
+                    apply_connection_snapshot(entry, &snap);
+                    if snap.connected {
+                        connected_remotes.push((env_info.id.clone(), client));
+                    } else if env_info.online && snap.relay_access != RelayAccessInfo::Revoked {
+                        client.request_reconnect();
                     }
+                } else if connects {
+                    let client = self.spawn_remote_client(env_info, &relay_origin);
+                    entry.client = Some(client.clone());
+                    entry.status = ComputerStatus::Connecting;
+                    new_watchers.push((env_info.id.clone(), client));
                 } else {
-                    let (client_opt, status) = if connects {
-                        let client = self.spawn_remote_client(env_info, &relay_origin);
-                        new_watchers.push((env_info.id.clone(), client.clone()));
-                        (Some(client), ComputerStatus::Connecting)
+                    entry.status = if env_info.online {
+                        ComputerStatus::Online
                     } else {
-                        (None, without_client)
+                        ComputerStatus::Offline
                     };
-                    state.computers.insert(
-                        env_info.id.clone(),
-                        ComputerSessionEntry {
-                            environment_id: env_info.id.clone(),
-                            name: env_info.name.clone(),
-                            is_self: false,
-                            development: env_info.is_development(),
-                            update_by: env_info.update_by.clone(),
-                            service_online: env_info.online,
-                            last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
-                                env_info.last_seen_at.as_ref(),
-                            ),
-                            latency_ms: env_info.latency_ms,
-                            generation: env_info.generation.clone().unwrap_or_default(),
-                            status,
-                            verification_code: String::new(),
-                            pending_expires_at_ms: 0,
-                            client: client_opt,
-                            terminal_session: None,
-                            catalog: None,
-                            inbox: EnvironmentInbox::default(),
-                            panes: BTreeMap::new(),
-                        },
-                    );
                 }
             }
         }
@@ -1596,11 +1479,7 @@ impl ComputersManager {
         let catalog_res = client.get_catalog().await;
         let inbox_res = client.get_inbox().await;
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             if let Some(entry) = state.computers.get_mut(env_id) {
                 match catalog_res {
                     Ok(cat) => {
@@ -1629,11 +1508,7 @@ impl ComputersManager {
         environment_id: &EnvironmentId,
     ) -> Result<ComputersSnapshot, ShellError> {
         let client = {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = self.state();
             state
                 .computers
                 .get(environment_id)
@@ -1645,11 +1520,7 @@ impl ComputersManager {
         let _ = client.retry_connect().await;
         let snap = client.snapshot();
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             if let Some(entry) = state.computers.get_mut(environment_id) {
                 apply_connection_snapshot(entry, &snap);
             }
@@ -1666,11 +1537,7 @@ impl ComputersManager {
         environment_id: &EnvironmentId,
     ) -> Result<ComputersSnapshot, ShellError> {
         let client = {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = self.state();
             state
                 .computers
                 .get(environment_id)
@@ -1691,11 +1558,7 @@ impl ComputersManager {
         req: OpenComputerTerminalRequest,
     ) -> Result<OpenComputerTerminalResult, ShellError> {
         let (client, existing_session, existing_pane, is_self) = {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             let entry = state.computers.get(&req.environment_id).ok_or_else(|| {
                 ShellError::Workbench(format!("computer not found: {}", req.environment_id))
             })?;
@@ -1727,11 +1590,7 @@ impl ComputersManager {
         // Ensure catalog is up to date so we resolve `(core_id, terminal_id, space_id)` cleanly.
         let catalog = match client.get_catalog().await {
             Ok(cat) => {
-                let mut state = self
-                    .inner
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut state = self.state();
                 if let Some(entry) = state.computers.get_mut(&req.environment_id) {
                     entry.catalog = Some(cat.clone());
                 }
@@ -1788,11 +1647,7 @@ impl ComputersManager {
             Some(s) => s,
             None => match TerminalSession::connect(&client).await {
                 Ok(created) => {
-                    let mut state = self
-                        .inner
-                        .state
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut state = self.state();
                     if let Some(entry) = state.computers.get_mut(&req.environment_id) {
                         entry.terminal_session = Some(created.clone());
                     }
@@ -1850,11 +1705,7 @@ impl ComputersManager {
         // Commit atomic switch: hide prior pane (keeping its session mounted in background!) and
         // show + focus the new pane.
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             if let Some(prev_env) = state.active_environment_id.as_ref()
                 && let Some(prev_pane_id) = state.active_pane_id.as_ref()
                 && (prev_env != &req.environment_id || prev_pane_id != &pane_id)
@@ -1872,7 +1723,7 @@ impl ComputersManager {
                 entry.panes.insert(pane_id.clone(), Arc::clone(&pane));
             }
             state.active_environment_id = Some(req.environment_id.clone());
-            state.active_space_id = resolved_space_id.clone();
+            state.active_space_id.clone_from(&resolved_space_id);
             state.active_pane_id = Some(pane_id.clone());
             state.active_terminal_id = Some(resolved_terminal_id.clone());
             state.opening = false;
@@ -1921,11 +1772,7 @@ impl ComputersManager {
 
     fn clear_opening(&self) {
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             state.opening = false;
             state.opening_environment_id = None;
         }
@@ -1945,11 +1792,7 @@ impl ComputersManager {
 
     fn navigate_history(&self, delta: isize) -> Result<ComputersSnapshot, ShellError> {
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             let Some(next_idx) = state
                 .history_index
                 .checked_add_signed(delta)
@@ -2251,11 +2094,7 @@ impl ComputersManager {
         environment_id: &EnvironmentId,
     ) -> Result<ComputersSnapshot, ShellError> {
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             let entry = state.computers.get(environment_id).ok_or_else(|| {
                 ShellError::Workbench(format!("computer not found: {environment_id}"))
             })?;
@@ -2277,11 +2116,7 @@ impl ComputersManager {
     /// Cancels a pending offline computer removal dialog.
     pub fn cancel_remove_computer(&self) -> ComputersSnapshot {
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             state.remove_confirm = None;
         }
         self.publish_snapshot()
@@ -2294,11 +2129,7 @@ impl ComputersManager {
         environment_id: Option<&EnvironmentId>,
     ) -> Result<ComputersSnapshot, ShellError> {
         let pending = {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             let pending = state.remove_confirm.take().ok_or_else(|| {
                 ShellError::InvalidIntent("no pending computer removal confirmation".to_owned())
             })?;
@@ -2375,11 +2206,7 @@ impl ComputersManager {
         environment_id: &EnvironmentId,
     ) -> Result<ReachableComputer, ShellError> {
         let listed = {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = self.state();
             state
                 .computers
                 .get(environment_id)
@@ -2406,11 +2233,7 @@ impl ComputersManager {
 
     /// The Computers of the account that the workbench shows, by Environment.
     pub(crate) fn listed_ids(&self) -> std::collections::BTreeSet<EnvironmentId> {
-        let state = self
-            .inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.state();
         state
             .computers
             .iter()
@@ -2421,11 +2244,7 @@ impl ComputersManager {
 
     /// The clients of the other Computers while the window is open, by Environment.
     pub(crate) fn remote_clients(&self) -> BTreeMap<EnvironmentId, EnvironmentClient> {
-        let state = self
-            .inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.state();
         state
             .computers
             .iter()
@@ -2446,11 +2265,7 @@ impl ComputersManager {
         };
 
         let lookup = {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = self.state();
             state.computers.get(requested).map(|entry| {
                 (
                     entry.is_self,
@@ -2544,23 +2359,14 @@ impl ComputersManager {
             inbox: EnvironmentInbox::default(),
             panes: BTreeMap::new(),
         };
-        self.inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .computers
-            .insert(environment_id.clone(), entry);
+        self.state().computers.insert(environment_id.clone(), entry);
     }
 
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
     pub async fn shutdown_async(&self) {
         self.inner.watcher_shutdown.cancel();
         let (sessions, clients) = {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = self.state();
             let mut sessions = Vec::new();
             let mut clients = Vec::new();
             for entry in state.computers.values_mut() {
@@ -2590,11 +2396,7 @@ impl ComputersManager {
         &self,
         environment_id: &EnvironmentId,
     ) -> Result<EnvironmentClient, ShellError> {
-        let state = self
-            .inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.state();
         let entry = state.computers.get(environment_id).ok_or_else(|| {
             ShellError::Workbench(format!("computer not found: {environment_id}"))
         })?;
@@ -2615,11 +2417,7 @@ impl ComputersManager {
         environment_id: &EnvironmentId,
         pane_id: &PaneId,
     ) -> Result<Arc<TerminalPane>, ShellError> {
-        let state = self
-            .inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.state();
         state
             .computers
             .get(environment_id)
@@ -2633,11 +2431,7 @@ impl ComputersManager {
         environment_id: &EnvironmentId,
         pane_id: &PaneId,
     ) -> Result<Arc<TerminalPane>, ShellError> {
-        let state = self
-            .inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.state();
         if state.opening {
             return Err(ShellError::InvalidIntent(
                 "input gated while opening target computer".to_owned(),
@@ -2658,11 +2452,7 @@ impl ComputersManager {
             .fetch_add(1, Ordering::AcqRel)
             .saturating_add(1);
         let snap = {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = self.state();
             state.build_snapshot(next_rev)
         };
         let _ = self.inner.snapshot_tx.send_replace(snap.clone());

@@ -278,7 +278,7 @@ mod tests {
             Some((env, core, &TerminalId::from_static("original")))
         ));
         input.commit(split, " second", None, false);
-        assert!(input.recovery_ids().is_empty());
+        assert_eq!(input.recovery_ids(), []);
 
         assert!(!input.reconcile_binding(
             split,

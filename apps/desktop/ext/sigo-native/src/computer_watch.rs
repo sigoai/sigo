@@ -85,10 +85,10 @@ impl ComputerWatch {
         spawner: &RuntimeSpawner,
     ) {
         let mut current = self.computers.remote_clients();
-        if let Some(env) = self.workbench.local_environment() {
-            if let Some(environment_id) = env.snapshot().environment_id {
-                current.insert(environment_id, env);
-            }
+        if let Some(env) = self.workbench.local_environment()
+            && let Some(environment_id) = env.snapshot().environment_id
+        {
+            current.insert(environment_id, env);
         }
         watched.retain(|environment_id, watch| {
             let kept = current
