@@ -1,5 +1,6 @@
 //! Remote file read preparation.
 
+use crate::RootHandle;
 use std::time::Duration;
 
 use sigo_protocol::files::v1::{FilesFileKind, FilesFileReadMeta, FilesFileReadPurpose};
@@ -27,7 +28,7 @@ fn trim_preview_budget(bytes: &[u8]) -> Vec<u8> {
 pub(crate) struct RemoteFileReadRequest<'a> {
     pub root: &'a ResolvedLocalRoot,
     pub platform: RemotePlatform,
-    pub root_handle: &'a str,
+    pub root_handle: &'a RootHandle,
     pub revision: u64,
     pub relative_path: &'a str,
     pub max_bytes: Option<u64>,
@@ -37,7 +38,7 @@ pub(crate) struct RemoteFileReadRequest<'a> {
 
 struct RemoteTextReplyArgs<'a> {
     platform: RemotePlatform,
-    root_handle: &'a str,
+    root_handle: &'a RootHandle,
     revision: u64,
     checked: &'a str,
     abs_path: &'a str,
@@ -51,7 +52,7 @@ struct RemoteTextReplyArgs<'a> {
 struct RemoteBinaryReplyArgs<'a> {
     root_str: &'a str,
     platform: RemotePlatform,
-    root_handle: &'a str,
+    root_handle: &'a RootHandle,
     revision: u64,
     checked: &'a str,
     abs_path: &'a str,
@@ -167,7 +168,7 @@ async fn prepare_remote_text_reply(
     if first_read.lines == 0 && first_bytes.is_empty() {
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: 0,
                 kind: FilesFileKind::Text as i32,
@@ -212,7 +213,7 @@ async fn prepare_remote_text_reply(
         if svg_bytes.len() as u64 > FILES_IMAGE_MAX_BYTES {
             return Ok(LocalFileReadPrepared {
                 meta: FilesFileReadMeta {
-                    root: root_handle.to_owned(),
+                    root: root_handle.as_str().to_owned(),
                     path: checked.to_owned(),
                     size: svg_bytes.len() as u64,
                     kind: FilesFileKind::Binary as i32,
@@ -236,7 +237,7 @@ async fn prepare_remote_text_reply(
         let partial = max_bytes.is_some_and(|m| saturating_usize(m) < total);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: total as u64,
                 kind: FilesFileKind::Image as i32,
@@ -268,7 +269,7 @@ async fn prepare_remote_text_reply(
             let line_count = count_text_lines(&slice);
             return Ok(LocalFileReadPrepared {
                 meta: FilesFileReadMeta {
-                    root: root_handle.to_owned(),
+                    root: root_handle.as_str().to_owned(),
                     path: checked.to_owned(),
                     size: total_size,
                     kind: FilesFileKind::Text as i32,
@@ -297,7 +298,7 @@ async fn prepare_remote_text_reply(
         let line_count = count_text_lines(&preview);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: total_size,
                 kind: FilesFileKind::Text as i32,
@@ -329,7 +330,7 @@ async fn prepare_remote_text_reply(
         let line_count = count_text_lines(&slice);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: first_bytes.len() as u64,
                 kind: FilesFileKind::Text as i32,
@@ -354,7 +355,7 @@ async fn prepare_remote_text_reply(
         let line_count = count_text_lines(&preview);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: first_bytes.len() as u64,
                 kind: FilesFileKind::Text as i32,
@@ -392,7 +393,7 @@ async fn prepare_remote_text_reply(
     {
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: full.len() as u64,
                 kind: FilesFileKind::Text as i32,
@@ -419,7 +420,7 @@ async fn prepare_remote_text_reply(
         .map_or(first_bytes.len() as u64, |b| b.len() as u64);
     Ok(LocalFileReadPrepared {
         meta: FilesFileReadMeta {
-            root: root_handle.to_owned(),
+            root: root_handle.as_str().to_owned(),
             path: checked.to_owned(),
             size,
             kind: FilesFileKind::Text as i32,
@@ -461,7 +462,7 @@ async fn prepare_remote_binary_or_image(
         }
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: 0,
                 kind: FilesFileKind::Binary as i32,
@@ -528,7 +529,7 @@ async fn prepare_remote_binary_or_image(
         let partial = max_bytes.is_some_and(|m| saturating_usize(m) < total);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
-                root: root_handle.to_owned(),
+                root: root_handle.as_str().to_owned(),
                 path: checked.to_owned(),
                 size: total as u64,
                 kind: FilesFileKind::Image as i32,
@@ -555,7 +556,7 @@ async fn prepare_remote_binary_or_image(
     };
     Ok(LocalFileReadPrepared {
         meta: FilesFileReadMeta {
-            root: root_handle.to_owned(),
+            root: root_handle.as_str().to_owned(),
             path: checked.to_owned(),
             size: raw_bytes.len() as u64,
             kind: FilesFileKind::Binary as i32,

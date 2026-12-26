@@ -1,5 +1,7 @@
 //! Resident Workspace replica manager: lazy SQLite store, credentials, and session bookkeeping.
 
+use crate::types::WorkspaceScopeKey;
+use sigo_types::id::WorkspaceId;
 mod handlers;
 mod sessions;
 
@@ -55,7 +57,7 @@ pub(crate) struct LiveStreamEntry {
 
 pub(crate) struct LiveSession {
     cancel_tx: watch::Sender<bool>,
-    streams: HashMap<String, LiveStreamEntry>,
+    streams: HashMap<WorkspaceId, LiveStreamEntry>,
     catalog_synced: bool,
     roster_revision: Arc<AtomicU64>,
     idle_reset: Arc<Notify>,
@@ -83,15 +85,15 @@ pub(crate) struct ActiveScope {
 }
 
 pub(crate) struct CachedToken {
-    scope_key: String,
+    scope_key: WorkspaceScopeKey,
     account_id: AccountId,
 }
 
 pub(crate) struct ManagerState {
-    scopes: HashMap<String, ActiveScope>,
+    scopes: HashMap<WorkspaceScopeKey, ActiveScope>,
     /// Keyed by the SHA-256 digest of `[service, token]`.
     tokens: HashMap<String, CachedToken>,
-    generations: HashMap<String, u64>,
+    generations: HashMap<WorkspaceScopeKey, u64>,
     /// Services that refused this build's contract version, until one of their pulls succeeds.
     contract_mismatches: HashMap<String, SyncContractMismatch>,
 }
@@ -174,13 +176,10 @@ impl WorkspaceReplicaManager {
                 if let Some(saved) = saved
                     && !*manager.inner.shutdown_rx.borrow()
                 {
-                    let Ok(account_id) = AccountId::try_from(saved.account_id) else {
-                        continue;
-                    };
                     let cred = ReplicaCredential {
                         scope: WorkspaceReplicaScope {
                             service: origin.as_str().to_owned(),
-                            account_id,
+                            account_id: saved.account_id,
                             receipt_id: Some(saved.receipt_id),
                         },
                         bearer: saved.bearer,
@@ -266,7 +265,7 @@ impl WorkspaceReplicaManager {
         }
     }
 
-    fn generation_of(&self, scope_key: &str) -> u64 {
+    fn generation_of(&self, scope_key: &WorkspaceScopeKey) -> u64 {
         let guard = self.inner.state.lock_unpoisoned();
         guard.generations.get(scope_key).copied().unwrap_or(0)
     }
@@ -295,12 +294,10 @@ impl WorkspaceReplicaManager {
             let Some(saved) = saved else {
                 return Err(ReplicaError::sign_in_required());
             };
-            let account_id = AccountId::try_from(saved.account_id)
-                .map_err(|_| ReplicaError::sign_in_required())?;
             return Ok(ReplicaCredential {
                 scope: WorkspaceReplicaScope {
                     service,
-                    account_id,
+                    account_id: saved.account_id,
                     receipt_id: Some(saved.receipt_id),
                 },
                 bearer: saved.bearer,
@@ -362,7 +359,7 @@ impl WorkspaceReplicaManager {
         })
     }
 
-    fn begin_scope_request(&self, credential: &ReplicaCredential) -> String {
+    fn begin_scope_request(&self, credential: &ReplicaCredential) -> WorkspaceScopeKey {
         let key = credential.scope.scope_key();
         let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(existing) = guard.scopes.get_mut(&key) {
@@ -392,7 +389,7 @@ impl WorkspaceReplicaManager {
         key
     }
 
-    fn end_scope_request(&self, key: &str) {
+    fn end_scope_request(&self, key: &WorkspaceScopeKey) {
         let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(scope) = guard.scopes.get_mut(key) {
             scope.in_flight = scope.in_flight.saturating_sub(1);
@@ -441,7 +438,7 @@ fn map_read_content_error(err: &ReadContentError) -> ReplicaError {
 
 pub(crate) struct ScopeGuard {
     manager: WorkspaceReplicaManager,
-    pub(crate) key: String,
+    pub(crate) key: WorkspaceScopeKey,
 }
 
 impl Drop for ScopeGuard {

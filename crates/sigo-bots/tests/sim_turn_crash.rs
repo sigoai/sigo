@@ -1252,7 +1252,7 @@ async fn clock_expires_cards_once_in_deadline_order_and_replays_to_the_same_stat
             .as_ptr(),
         prompt
     );
-    assert!(effects.is_empty());
+    assert_eq!(effects.len(), 0);
     assert_eq!(unchanged, driver.oracle);
 
     let now = UnixMs(BASE_NOW + 500);
@@ -1293,12 +1293,7 @@ async fn clock_expires_cards_once_in_deadline_order_and_replays_to_the_same_stat
             .all(|call| call.status == ToolCallStatus::Committed)
     );
     assert!(driver.sink.is_empty());
-    assert!(
-        step(next, TurnEvent::AdvanceClock, now)
-            .unwrap()
-            .1
-            .is_empty()
-    );
+    assert_eq!(step(next, TurnEvent::AdvanceClock, now).unwrap().1.len(), 0);
 }
 
 #[tokio::test]

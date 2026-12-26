@@ -893,7 +893,7 @@ async fn probe_single_candidate(socket: &Path) -> CoreCandidate {
             terminals: None,
         };
     };
-    let core_id = session.core_id().to_owned();
+    let core_id = session.core_id().to_string();
     let terminals = match tokio::time::timeout(
         CORE_CONNECT_TIMEOUT,
         session.terminal_list(TerminalListParams {
@@ -995,7 +995,8 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             .streams
             .account_linker()
             .local_environment()
-            .await)
+            .await
+            .into())
     }
 
     async fn get_account_link_status(
@@ -1330,6 +1331,7 @@ mod tests {
         let access = crate::access_ports::daemon_access(dir.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             streams.local_environment_id().await,
+            "This computer".to_owned(),
             &dir,
             &streams,
             supervision.clone(),
@@ -1374,7 +1376,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 tokio_util::task::TaskTracker::new(),
             ),
             streams: streams.clone(),

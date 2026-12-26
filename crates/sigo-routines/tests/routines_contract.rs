@@ -161,7 +161,6 @@ async fn tool_proposals_round_trip_without_changing_stored_bytes() {
     let routine = state
         .list_routines(&ListRoutinesRequest {
             bot_id: bot.to_string(),
-            ..Default::default()
         })
         .await
         .unwrap()

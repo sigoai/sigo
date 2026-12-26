@@ -1,5 +1,6 @@
 //! Local filesystem + hardened read-only Git source for Files (ADR-0038, SIGO-420, SIGO-421).
 
+use crate::RootHandle;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -608,7 +609,7 @@ fn spawn_streaming_file_reader(
 pub(crate) async fn prepare_local_file_read(
     scans: &crate::scans::Scans,
     root: &ResolvedLocalRoot,
-    root_handle: &str,
+    root_handle: &RootHandle,
     revision: u64,
     relative_path: &str,
     max_bytes: Option<u64>,
@@ -634,7 +635,7 @@ pub(crate) async fn prepare_local_file_read(
 
     let root_real = root.root_path.clone();
     let rel_owned = checked.to_owned();
-    let root_handle_owned = root_handle.to_owned();
+    let root_handle_owned = root_handle.as_str().to_owned();
     let cancel_blocking = cancel.clone();
     let read_tasks = tasks.clone();
 
@@ -1015,7 +1016,7 @@ mod tests {
             let read_err = prepare_local_file_read(
                 &crate::scans::Scans::default(),
                 &root,
-                "h1",
+                &"h1".parse().unwrap(),
                 1,
                 "links/to-outside",
                 None,
@@ -1033,7 +1034,7 @@ mod tests {
         let prefetch_err = prepare_local_file_read(
             &crate::scans::Scans::default(),
             &root,
-            "h1",
+            &"h1".parse().unwrap(),
             1,
             ".env",
             Some(64 * 1024),
@@ -1049,7 +1050,7 @@ mod tests {
         let open_env = prepare_local_file_read(
             &crate::scans::Scans::default(),
             &root,
-            "h1",
+            &"h1".parse().unwrap(),
             1,
             ".env",
             None,

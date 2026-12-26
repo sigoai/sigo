@@ -94,7 +94,6 @@ macro_rules! define_ids {
 
         impl $name {
             /// Construct a validated ID from a built-in catalog or constant.
-            #[expect(clippy::expect_used, reason = "an invalid built-in ID is a programming error")]
             pub fn from_static(value: &'static str) -> Self {
                 Self::try_from(value).expect("valid built-in identifier")
             }
@@ -191,6 +190,10 @@ define_ids! {
     BotId: 64, is_slug;
     /// A **Task**.
     TaskId: 128, is_opaque;
+    /// A Task status in a Workspace.
+    TaskStatusId: 128, is_opaque;
+    /// A comment on a Task.
+    TaskCommentId: 128, is_opaque;
     /// A **Project**.
     ProjectId: 128, is_opaque;
     /// A **Routine**.
@@ -248,6 +251,22 @@ define_ids! {
     ReceiptId: 256, is_opaque;
     /// A Workspace replica partition identified by service and account.
     WorkspaceScopeId: 4096, is_opaque;
+    /// A tool invocation in a provider transcript.
+    ProviderToolId: 4096, is_opaque;
+    /// A send attempt in a Chat session.
+    ChatSendId: 1024, is_opaque;
+    /// An answerable request in a Chat session.
+    ChatRequestId: 1024, is_opaque;
+    /// A panel in a Chat session.
+    ChatPanelId: 1024, is_opaque;
+    /// A file transfer to a terminal.
+    TransferId: 128, is_opaque;
+    /// An Explainer published by a Workspace participant.
+    ExplainerId: 128, is_opaque;
+    /// One idempotent Explainer publication.
+    ExplainerPublishId: 128, is_opaque;
+    /// The local owner's pending consent for queued publications.
+    ExplainerConsentId: 128, is_opaque;
     /// A **Document**.
     DocumentId: 128, is_opaque;
 }

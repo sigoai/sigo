@@ -105,7 +105,7 @@ async fn assert_terminal_streams(client: &LocalDaemonClient) {
         .iter()
         .find_map(|target| {
             let terminal = target.terminals.iter().find(|t| t.name == "ticker")?;
-            Some((target.id.clone(), terminal.terminal_id.clone()))
+            Some((target.id.clone().into(), terminal.terminal_id.clone()))
         })
         .expect("ticker in the catalog");
     let stream = client.open_terminal_records_stream().unwrap();
@@ -115,9 +115,9 @@ async fn assert_terminal_streams(client: &LocalDaemonClient) {
         visible: true,
         screen_only: false,
         reference: TerminalReference {
-            environment_id: catalog.environment_id.clone(),
+            environment_id: catalog.environment_id.clone().into(),
             core_id,
-            address,
+            address: address.into(),
         },
         grid: TerminalGrid {
             cols: 100,

@@ -1,5 +1,6 @@
 //! Event-driven, zero-poll push delivery loop and Desktop handoff wake handling.
 
+use sigo_types::id::DeviceId;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -101,7 +102,7 @@ impl NotificationsManager {
     fn handle_access_event(&self, event: AccessEvent) {
         match event {
             AccessEvent::DeviceRevoked(device) => {
-                self.inner.store.delete_registration(device.as_str());
+                self.inner.store.delete_registration(&device);
                 self.inner.wake.notify_one();
             }
             AccessEvent::Resync => {
@@ -129,7 +130,7 @@ impl NotificationsManager {
         if !self.inner.store.db_exists() {
             return false;
         }
-        let trusted: HashSet<String> = self.trusted_devices().await;
+        let trusted: HashSet<DeviceId> = self.trusted_devices().await;
         self.inner.store.prune_untrusted(&trusted);
         self.inner.transport.sync_gateway(&trusted).await;
         self.inner.transport.sync_credentials(&trusted).await;

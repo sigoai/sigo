@@ -19,6 +19,7 @@ use tokio::sync::Notify;
 
 use crate::config::Config;
 use crate::crypto::{PushAlertState, reminder_key, request_key, terminal_alert_key};
+use crate::ids::{AlertKey, DeliveryId};
 use crate::ports::{
     BotPushSnapshotPort, DeviceAccessPort, InboxPort, LinkedEnvironmentPort, TerminalPort,
 };
@@ -37,14 +38,14 @@ pub struct OpenInboxResult {
 #[derive(Debug, Clone)]
 pub(crate) struct Alert {
     pub(crate) state: PushAlertState,
-    pub(crate) key: String,
+    pub(crate) key: AlertKey,
     pub(crate) target: OpenTarget,
 }
 
 #[derive(Default)]
 pub(crate) struct BaselineState {
-    pub(crate) snapshot_baseline: HashSet<String>,
-    pub(crate) confirmed_event_keys: HashSet<String>,
+    pub(crate) snapshot_baseline: HashSet<AlertKey>,
+    pub(crate) confirmed_event_keys: HashSet<AlertKey>,
 }
 
 pub(crate) struct NotificationsInner {
@@ -223,9 +224,7 @@ impl NotificationsManager {
         input: &PushRegistrationInput,
     ) -> Result<(), NotificationsStoreError> {
         let store_creds = self.inner.transport.gateway_credentials_enabled();
-        self.inner
-            .store
-            .register(device.as_str(), input, store_creds)?;
+        self.inner.store.register(device, input, store_creds)?;
         self.inner.wake.notify_one();
         Ok(())
     }
@@ -233,7 +232,7 @@ impl NotificationsManager {
     /// Records that `device` answered `request` via Quick reply so it will not receive
     /// "Handled elsewhere" when the request subsequently transitions to handled.
     pub fn record_replied(&self, device: &DeviceId, request: &InboxRequest) {
-        self.inner.store.record_replied(device.as_str(), request);
+        self.inner.store.record_replied(device, request);
     }
 
     /// Reports the last focused terminal and focus start timestamp for Desktop handoff.
@@ -251,14 +250,14 @@ impl NotificationsManager {
     pub async fn open_inbox(
         &self,
         device: Option<&DeviceId>,
-        delivery_id: Option<&str>,
+        delivery_id: Option<&DeliveryId>,
         explicit_target: Option<OpenTarget>,
     ) -> Result<OpenInboxResult, &'static str> {
         let (target, is_delivery) = if let Some(del_id) = delivery_id {
             let Some(dev) = device else {
                 return Err("delivery_unavailable");
             };
-            let Some(stored) = self.inner.store.open(dev.as_str(), del_id) else {
+            let Some(stored) = self.inner.store.open(dev, del_id) else {
                 return Err("delivery_unavailable");
             };
             (stored, true)
@@ -305,11 +304,9 @@ impl NotificationsManager {
         }
 
         let delivery = if let (Some(dev), Some(del_id)) = (device, delivery_id) {
-            self.inner.store.record_read(
-                dev.as_str(),
-                del_id,
-                resolution == InboxResolution::Handled,
-            )
+            self.inner
+                .store
+                .record_read(dev, del_id, resolution == InboxResolution::Handled)
         } else {
             None
         };
@@ -331,18 +328,17 @@ impl NotificationsManager {
         self.inner.store.now_ms()
     }
 
-    pub(crate) async fn trusted_devices(&self) -> HashSet<String> {
+    pub(crate) async fn trusted_devices(&self) -> HashSet<DeviceId> {
         self.inner
             .access
             .trusted_device_ids()
             .await
             .into_iter()
-            .map(DeviceId::into_inner)
             .collect()
     }
 
     fn sync_projection_baseline(&self, projected: &ProjectedInbox, origin: ProjectionOrigin) {
-        let active_keys: HashSet<String> = projected
+        let active_keys: HashSet<AlertKey> = projected
             .inbox
             .entries
             .iter()

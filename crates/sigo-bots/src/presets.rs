@@ -217,11 +217,11 @@ mod tests {
         use sigo_types::id::BotId;
         assert!(BotId::try_from("bot_123456abcdef").is_ok());
         assert!(BotId::try_from("a1").is_ok());
-        assert!(!BotId::try_from("a").is_ok());
-        assert!(!BotId::try_from("_leading").is_ok());
-        assert!(!BotId::try_from("../escape").is_ok());
-        assert!(!BotId::try_from("bot/slash").is_ok());
-        assert!(!BotId::try_from("a".repeat(65)).is_ok());
+        assert!(BotId::try_from("a").is_err());
+        assert!(BotId::try_from("_leading").is_err());
+        assert!(BotId::try_from("../escape").is_err());
+        assert!(BotId::try_from("bot/slash").is_err());
+        assert!(BotId::try_from("a".repeat(65)).is_err());
     }
 
     #[test]

@@ -2,11 +2,13 @@
 //!
 //! Every action looks again before it presses a key, so an answer to something that is gone fails.
 
-use std::collections::{HashMap, VecDeque};
+use sigo_types::id::{ChatPanelId, ChatRequestId, ChatSendId};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ChatTerminal;
 use herdr_client::types::AgentStatusState;
 use sigo_protocol::chat::v1::{
     ChatAnswered, ChatAsking, ChatChoice, ChatDetail, ChatIdle, ChatNotStarted, ChatPanel,
@@ -14,7 +16,6 @@ use sigo_protocol::chat::v1::{
     ChatStatus, ChatUnavailable, ChatUnavailableReason, ChatWorking, chat_row::Kind,
     chat_service_press_request::Input, chat_status::Phase as StatusPhase,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use tokio::time::{Instant, sleep};
 
 use crate::adapter::{Adapter, AdapterPaths, Change, Choices, Setting, TerminalFacts, adapter};
@@ -41,8 +42,6 @@ const STOPS_WITHIN: Duration = Duration::from_secs(3);
 const CHANGES_WITHIN: Duration = Duration::from_secs(2);
 /// Messages that wait for their row.
 const MOST_SENT: usize = 50;
-/// A draft has at most this many lines to delete.
-const DRAFT_LINES: usize = 64;
 
 const SETTINGS: &[(&str, &str)] = &[("model", "Model"), ("effort", "Effort")];
 
@@ -56,32 +55,11 @@ pub(crate) struct Host {
 }
 
 mod files;
+mod sends;
 use files::{Files, Seen};
 pub(crate) use files::{Late, Work};
-
-/// A message on its way to its row.
-struct Sent {
-    id: String,
-    text: String,
-    at: i64,
-}
-
-/// What Chat views sent to a terminal. It is kept when nobody watches: a device that lost its connection comes back
-/// to see whether its message arrived.
-#[derive(Default)]
-pub(crate) struct Sends {
-    conversation: String,
-    /// Not on a row yet.
-    waiting: VecDeque<Sent>,
-    /// The `send_id` of rows, by their id.
-    rows: HashMap<String, String>,
-}
-
-impl Sends {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.waiting.is_empty() && self.rows.is_empty()
-    }
-}
+pub(crate) use sends::Sends;
+use sends::Sent;
 
 /// What a person chose for one setting.
 #[derive(Default)]
@@ -110,7 +88,7 @@ pub(crate) struct Ended {
 
 pub(crate) struct Session {
     host: Arc<Host>,
-    terminal: TerminalRef,
+    terminal: ChatTerminal,
     facts: TerminalFacts,
     adapter: Option<&'static Adapter>,
     files: Option<Files>,
@@ -196,7 +174,7 @@ impl From<Miss> for ChatRefusal {
 }
 
 impl Session {
-    pub(crate) fn new(host: Arc<Host>, terminal: TerminalRef, sends: Sends) -> Self {
+    pub(crate) fn new(host: Arc<Host>, terminal: ChatTerminal, sends: Sends) -> Self {
         Self {
             host,
             terminal,
@@ -764,7 +742,7 @@ impl Session {
 
     // --- Acting ---
 
-    fn seat(&self) -> Result<(Arc<Host>, TerminalRef, &'static Adapter), ChatRefusal> {
+    fn seat(&self) -> Result<(Arc<Host>, ChatTerminal, &'static Adapter), ChatRefusal> {
         let adapter = self
             .adapter
             .filter(|_| self.nothing.is_none())
@@ -793,7 +771,7 @@ impl Session {
 
     pub(crate) async fn send(
         &mut self,
-        send_id: &str,
+        send_id: &ChatSendId,
         text: &str,
         images: &[String],
         replace_draft: bool,
@@ -847,7 +825,7 @@ impl Session {
             self.sends.waiting.pop_front();
         }
         self.sends.waiting.push_back(Sent {
-            id: send_id.to_owned(),
+            id: send_id.to_string(),
             text: text.to_owned(),
             at,
         });
@@ -857,7 +835,7 @@ impl Session {
 
     pub(crate) async fn answer(
         &mut self,
-        request_id: &str,
+        request_id: &ChatRequestId,
         answers: &[ChatQuestionAnswer],
         device: &str,
     ) -> Result<Ended, ChatRefusal> {
@@ -866,7 +844,7 @@ impl Session {
         let request = self
             .request
             .clone()
-            .filter(|request| request.id == request_id && self.panel.is_none())
+            .filter(|request| request.id == request_id.as_str() && self.panel.is_none())
             .ok_or_else(stale)?;
         let replies = phase::replies(&request, answers)
             .filter(|replies| {
@@ -909,12 +887,16 @@ impl Session {
         Ok(ended)
     }
 
-    pub(crate) async fn press(&mut self, panel_id: &str, input: Input) -> Result<(), ChatRefusal> {
+    pub(crate) async fn press(
+        &mut self,
+        panel_id: &ChatPanelId,
+        input: Input,
+    ) -> Result<(), ChatRefusal> {
         self.refresh().await;
         let panel = self
             .panel
             .clone()
-            .filter(|panel| panel.id == panel_id)
+            .filter(|panel| panel.id == panel_id.as_str())
             .ok_or_else(stale)?;
         let host = Arc::clone(&self.host);
         match input {
@@ -1106,7 +1088,7 @@ impl Session {
     }
 }
 
-fn seat<'a>(host: &'a Host, terminal: &'a TerminalRef, adapter: &'static Adapter) -> Seat<'a> {
+fn seat<'a>(host: &'a Host, terminal: &'a ChatTerminal, adapter: &'static Adapter) -> Seat<'a> {
     Seat {
         port: &*host.port,
         terminal,
@@ -1124,6 +1106,9 @@ fn question_of(request: &ChatRequest) -> String {
 fn names(choice: &ChatChoice, value: &str) -> bool {
     choice.id == value || same_words(&choice.label, value)
 }
+
+/// A draft has at most this many lines to delete.
+const DRAFT_LINES: usize = 64;
 
 async fn clear_draft(seat: &Seat<'_>) -> Result<(), ChatRefusal> {
     for _ in 0..DRAFT_LINES {

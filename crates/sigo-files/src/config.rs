@@ -5,13 +5,14 @@ use std::sync::Arc;
 use herdr_client::session::CoreSession;
 pub use sigo_rpc::WorkbenchCall;
 use sigo_types::BoxFuture;
+use sigo_types::id::{CoreId, EnvironmentId, TerminalRef};
 use sigo_types::time::{Clock, SystemClock};
 use tokio_util::task::TaskTracker;
 
 /// One connected `herdr-core` session with its core identifier.
 #[derive(Clone)]
 pub struct CoreSessionRef {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub session: CoreSession,
 }
 
@@ -24,7 +25,7 @@ pub trait TerminalRootPort: Send + Sync {
 /// One terminal currently executing an agent in `In progress` state.
 #[derive(Debug, Clone)]
 pub struct ActiveAgentTerminal {
-    pub id: String,
+    pub id: TerminalRef,
     pub cwd: String,
     pub name: Option<String>,
 }
@@ -38,15 +39,15 @@ pub trait AgentActivityPort: Send + Sync {
 /// Construction-time configuration for the Files service.
 #[derive(Clone)]
 pub struct Config {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub tasks: TaskTracker,
     pub clock: Arc<dyn Clock>,
 }
 
 impl Config {
-    pub fn new(environment_id: impl Into<String>, tasks: TaskTracker) -> Self {
+    pub fn new(environment_id: EnvironmentId, tasks: TaskTracker) -> Self {
         Self {
-            environment_id: environment_id.into(),
+            environment_id,
             tasks,
             clock: Arc::new(SystemClock),
         }

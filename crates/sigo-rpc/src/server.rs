@@ -18,7 +18,7 @@ use crate::error::RpcError;
 use crate::framing::{
     decode_open_header, encode_message_frame, encode_open_header, encode_trailer_frame,
 };
-use crate::trace::{in_rpc_span, new_trace_id, outgoing_trace_id};
+use crate::trace::{TraceId, in_rpc_span, new_trace_id, outgoing_trace_id};
 use crate::wire::{OpenHeader, StatusCode, Trailer};
 
 /// Grace period after device revocation before a non-cooperative handler is dropped.
@@ -37,7 +37,7 @@ pub struct RpcContext {
     pub stream_id: u32,
     pub method: String,
     pub deadline_ms: u64,
-    pub trace_id: String,
+    pub trace_id: TraceId,
     cancel: CancellationToken,
     revoked: Arc<AtomicBool>,
 }
@@ -286,14 +286,14 @@ impl ServerPushStream {
     pub fn open(
         session: &MuxSession,
         method: impl Into<String>,
-        trace_id: impl Into<String>,
+        trace_id: impl Into<TraceId>,
         priority: StreamPriority,
         compressible: bool,
     ) -> Result<Self, RpcError> {
         let header = OpenHeader {
             method: method.into(),
             deadline_ms: 0,
-            trace_id: outgoing_trace_id(trace_id.into()),
+            trace_id: outgoing_trace_id(trace_id.into()).to_string(),
         };
         let stream = session.open_stream(
             &StreamOptions::new(priority)
@@ -372,12 +372,20 @@ pub(crate) async fn dispatch_rpc_stream(
     });
     match decode_open_header(&stream.options().metadata) {
         Ok(mut header) => {
-            if header.trace_id.is_empty() {
-                header.trace_id = new_trace_id();
-            }
+            let trace_id = if header.trace_id.is_empty() {
+                new_trace_id()
+            } else {
+                std::mem::take(&mut header.trace_id).into()
+            };
             let method = header.method.clone();
-            let trace_id = header.trace_id.clone();
-            let call = serve_call(frames, resolve, header, revocation, session_token);
+            let call = serve_call(
+                frames,
+                resolve,
+                header,
+                trace_id.clone(),
+                revocation,
+                session_token,
+            );
             in_rpc_span(&method, stream.id(), &trace_id, caller_kind, call).await;
         }
         Err(err) => frames.finish(&invalid_header_trailer(err)).await,
@@ -425,6 +433,7 @@ async fn serve_call(
     frames: Arc<ResponseFrames>,
     resolve: &ResolveCall<'_>,
     header: OpenHeader,
+    trace_id: TraceId,
     revocation: Option<watch::Receiver<bool>>,
     session_token: Option<&CancellationToken>,
 ) {
@@ -447,7 +456,7 @@ async fn serve_call(
             stream_id: frames.stream.id(),
             method: header.method.clone(),
             deadline_ms,
-            trace_id: header.trace_id,
+            trace_id,
             cancel: cancel.clone(),
             revoked: Arc::clone(&revoked),
         },

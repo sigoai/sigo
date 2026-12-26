@@ -19,12 +19,12 @@ fn stream(first_reader: Option<u64>) -> SharedTerminalStream {
     let mut ring = ResumeRing::new(RESUME_RING_CAPACITY);
     ring.append_data(&vec![b'x'; RESUME_RING_CAPACITY]);
     SharedTerminalStream {
-        stream_id: String::new(),
+        stream_id: "stream".parse().unwrap(),
         resume_scope: String::new(),
         reference: TerminalReference {
-            environment_id: "environment".to_owned(),
-            core_id: "core".to_owned(),
-            address: "t1".to_owned(),
+            environment_id: "environment".into(),
+            core_id: "core".into(),
+            address: "t1".into(),
         },
         socket_path: PathBuf::new(),
         machine: None,

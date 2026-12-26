@@ -219,7 +219,7 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         !handoff_path.exists(),
         "handoff.pb must be unlinked on load"
     );
-    assert_eq!(daemon.streams.daemon_id(), "fallback-daemon-1");
+    assert_eq!(daemon.streams.daemon_id().as_str(), "fallback-daemon-1");
     assert_eq!(daemon.streams.generation(), 4);
 
     // Stable socket path should be a symlink (atomic generation swap) and serve RPCs cleanly.
@@ -310,9 +310,9 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "cat-lat") {
                 target_ref = Some(TerminalReference {
-                    environment_id: catalog.environment_id.clone(),
-                    core_id: target.id.clone(),
-                    address: t.terminal_id.clone(),
+                    environment_id: catalog.environment_id.clone().into(),
+                    core_id: target.id.clone().into(),
+                    address: t.terminal_id.clone().into(),
                 });
                 break;
             }
@@ -544,9 +544,9 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "seq-ring") {
                 target_ref = Some(TerminalReference {
-                    environment_id: catalog.environment_id.clone(),
-                    core_id: target.id.clone(),
-                    address: t.terminal_id.clone(),
+                    environment_id: catalog.environment_id.clone().into(),
+                    core_id: target.id.clone().into(),
+                    address: t.terminal_id.clone().into(),
                 });
                 break;
             }

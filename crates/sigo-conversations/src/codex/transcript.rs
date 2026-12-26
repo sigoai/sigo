@@ -1,5 +1,6 @@
 //! Codex's rollout lines and permission reports, as entries (ADR-0102).
 
+use sigo_types::id::CliSessionId;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead as _, BufReader, Read as _};
@@ -36,7 +37,7 @@ const IGNORED_CODEX_ITEMS: &[&str] = &["ImageView", "SubAgentActivity", "CollabA
 
 #[derive(Debug, Clone)]
 pub(crate) struct CodexBaseRef {
-    pub thread_id: String,
+    pub thread_id: CliSessionId,
     pub end_byte_offset: usize,
 }
 
@@ -81,7 +82,7 @@ pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
             let end_byte_offset =
                 usize::try_from(hb.get("end_byte_offset").and_then(Value::as_u64)?).ok()?;
             Some(CodexBaseRef {
-                thread_id: thread_id.to_owned(),
+                thread_id: thread_id.parse().ok()?,
                 end_byte_offset,
             })
         });
@@ -384,6 +385,9 @@ fn parse_codex_item(
     else {
         return CodexItemParse::Malformed;
     };
+    let Ok(invocation) = id.parse::<sigo_types::id::ProviderToolId>() else {
+        return CodexItemParse::Malformed;
+    };
     let rel = |path: &str| -> String {
         if let Some(c) = cwd
             && let Some(rest) = path.strip_prefix(c).and_then(|r| r.strip_prefix('/'))
@@ -482,22 +486,22 @@ fn parse_codex_item(
             CodexItemParse::Entries(vec![
                 Entry::ToolCall(ToolCallEntry {
                     id: id.to_owned(),
-                    tool_use_id: id.to_owned(),
+
                     tool: ToolKind::Command,
                     name: "exec".to_owned(),
                     text: truncate_chars(&text, TOOL_OUTPUT_MAX_CHARS),
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolCallEntry::new(invocation.clone())
                 }),
                 Entry::ToolResult(ToolResultEntry {
                     id: format!("{id}:result"),
-                    tool_use_id: id.to_owned(),
+
                     status: codex_tool_status(status),
                     text: cut_text,
                     line_count,
                     exit_code,
                     at,
-                    ..Default::default()
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }
@@ -517,6 +521,9 @@ fn parse_codex_item(
                     return CodexItemParse::Malformed;
                 }
                 let tool_use_id = format!("{id}:{index}");
+                let Ok(invocation) = tool_use_id.parse::<sigo_types::id::ProviderToolId>() else {
+                    return CodexItemParse::Malformed;
+                };
                 let move_path = change.get("move_path").and_then(Value::as_str);
                 let target = move_path.unwrap_or(path.as_str());
                 let display_text = match move_path {
@@ -528,17 +535,17 @@ fn parse_codex_item(
                 let (hunks, added, removed) = kept_hunks(change_hunks(change));
                 entries.push(Entry::ToolCall(ToolCallEntry {
                     id: tool_use_id.clone(),
-                    tool_use_id: tool_use_id.clone(),
+
                     tool: ToolKind::Edit,
                     name: "apply_patch".to_owned(),
                     text: display_text,
                     file,
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolCallEntry::new(invocation.clone())
                 }));
                 entries.push(Entry::ToolResult(ToolResultEntry {
                     id: format!("{tool_use_id}:result"),
-                    tool_use_id,
+
                     status: codex_tool_status(status),
                     text: String::new(),
                     line_count: 0,
@@ -546,7 +553,7 @@ fn parse_codex_item(
                     added,
                     removed,
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolResultEntry::new(invocation)
                 }));
             }
             CodexItemParse::Entries(entries)
@@ -576,22 +583,22 @@ fn parse_codex_item(
             CodexItemParse::Entries(vec![
                 Entry::ToolCall(ToolCallEntry {
                     id: id.to_owned(),
-                    tool_use_id: id.to_owned(),
+
                     tool: ToolKind::Other,
                     name: truncate_chars(&format!("mcp__{server}__{tool_name}"), 256),
                     text: truncate_chars(subject, TOOL_OUTPUT_MAX_CHARS),
                     input: input_lines(args),
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolCallEntry::new(invocation.clone())
                 }),
                 Entry::ToolResult(ToolResultEntry {
                     id: format!("{id}:result"),
-                    tool_use_id: id.to_owned(),
+
                     status: codex_tool_status(status),
                     text: cut_text,
                     line_count,
                     at,
-                    ..Default::default()
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }
@@ -621,21 +628,21 @@ fn parse_codex_item(
             CodexItemParse::Entries(vec![
                 Entry::ToolCall(ToolCallEntry {
                     id: id.to_owned(),
-                    tool_use_id: id.to_owned(),
+
                     tool: ToolKind::Search,
                     name: "WebSearch".to_owned(),
                     text: truncate_chars(query, 4096),
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolCallEntry::new(invocation.clone())
                 }),
                 Entry::ToolResult(ToolResultEntry {
                     id: format!("{id}:result"),
-                    tool_use_id: id.to_owned(),
+
                     status: ToolResultStatus::Done,
                     text: cut_text,
                     line_count,
                     at,
-                    ..Default::default()
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }
@@ -670,18 +677,21 @@ fn codex_question_record(
         else {
             return Line::Ignored;
         };
+        let Ok(invocation) = call_id.parse() else {
+            return Line::Ignored;
+        };
         if !asking.remove(call_id) {
             return Line::Ignored;
         }
         return Line::Entries {
             entries: vec![Entry::ToolResult(ToolResultEntry {
                 id: format!("{call_id}:output"),
-                tool_use_id: call_id.to_owned(),
+
                 status: ToolResultStatus::Done,
                 text: String::new(),
                 line_count: 0,
                 at,
-                ..Default::default()
+                ..ToolResultEntry::new(invocation)
             })],
             branch: None,
         };
@@ -728,17 +738,20 @@ fn codex_question_record(
     let Some(first) = questions.first().map(|question| question.question.clone()) else {
         return Line::Malformed;
     };
+    let Ok(invocation) = call_id.parse() else {
+        return Line::Ignored;
+    };
     asking.insert(call_id.to_owned());
     Line::Entries {
         entries: vec![Entry::ToolCall(ToolCallEntry {
             id: call_id.to_owned(),
-            tool_use_id: call_id.to_owned(),
+
             tool: ToolKind::Other,
             name: "request_user_input".to_owned(),
             text: truncate_chars(&first, TOOL_OUTPUT_MAX_CHARS),
             ask: questions,
             at,
-            ..Default::default()
+            ..ToolCallEntry::new(invocation)
         })],
         branch: None,
     }
@@ -858,12 +871,12 @@ pub(crate) fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<Permissio
 /// What a Codex `PermissionRequest` hook report asks for.
 pub(crate) fn codex_permission_entry(
     json: &Value,
-    session_id: &str,
+    session_id: &CliSessionId,
     at_ms: i64,
 ) -> Option<PermissionEntry> {
     let obj = json.as_object()?;
     if obj.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest")
-        || obj.get("session_id").and_then(Value::as_str) != Some(session_id)
+        || obj.get("session_id").and_then(Value::as_str) != Some(session_id.as_str())
     {
         return None;
     }
@@ -968,7 +981,7 @@ mod tests {
                 "tool_name": tool,
                 "tool_input": input,
             });
-            codex_permission_entry(&report, "s1", 1_700_000_000_000).unwrap()
+            codex_permission_entry(&report, &"s1".parse().unwrap(), 1_700_000_000_000).unwrap()
         };
 
         let network = report(
@@ -1016,7 +1029,7 @@ mod tests {
         let [Entry::ToolCall(call)] = asked.as_slice() else {
             panic!("one call, not {asked:?}");
         };
-        assert_eq!(call.tool_use_id, "call-1");
+        assert_eq!(call.tool_use_id.as_str(), "call-1");
         assert_eq!(call.ask[0].question, "Which package?");
         assert_eq!(call.ask[0].options[1].label, "Mobile");
         let answer = r#"{"type":"response_item","payload":{"type":"function_call_output","call_id":"call-1","output":"ok"}}"#;

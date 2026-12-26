@@ -123,7 +123,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
         .await
         .expect("connect core");
-    let core_id = core_session.core_id().to_owned();
+    let core_id = core_session.core_id().to_string();
 
     let seed = json!({
         "x-herdr-version": 3,
@@ -436,12 +436,12 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
                     .unwrap()
             )
             .unwrap(),
-            &create_id,
+            &create_id.parse().unwrap(),
             Some(&proof.terminal_id),
         )
         .unwrap()
         .pane_id,
-        created.pane_id,
+        created.pane_id.parse().unwrap(),
     );
     assert!(
         verify_create(Uuid::new_v4().to_string())

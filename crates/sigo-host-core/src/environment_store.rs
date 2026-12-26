@@ -22,6 +22,7 @@ use sigo_store::{
     verify_migration_ledger,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::secret::{SecretBytes, SecretString};
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
@@ -200,7 +201,7 @@ impl EndedLink {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountLinkRecord {
     pub service: String,
-    pub account_id: String,
+    pub account_id: AccountId,
     pub linked_at: i64,
     pub ended: Option<EndedLink>,
     pub account_name: Option<String>,
@@ -220,7 +221,7 @@ impl AccountLinkRecord {
         };
         Ok(Self {
             service: row.get(0)?,
-            account_id: row.get(1)?,
+            account_id: sigo_store::row_id(row, 1)?,
             linked_at: row.get(2)?,
             ended: row
                 .get::<_, Option<i64>>(3)?
@@ -263,9 +264,9 @@ pub struct StoredChannelKeyPair {
 /// Combined read-only snapshot of `environment`, `account_link`, and `relay_identity`.
 #[derive(Debug, Clone)]
 pub struct EnvironmentLinkSnapshot {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub service_origin: String,
-    pub account_id: String,
+    pub account_id: AccountId,
     pub linked_at: i64,
     pub ended: Option<EndedLink>,
     pub account_name: Option<String>,
@@ -275,7 +276,7 @@ pub struct EnvironmentLinkSnapshot {
 /// Active linked environment identity ready to sign outbound Service/Relay requests.
 #[derive(Debug, Clone)]
 pub struct LinkedEnvironmentSigner {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub service_origin: ServiceOrigin,
     pub signer: Arc<EnvironmentSigner>,
 }
@@ -289,6 +290,17 @@ pub struct AccountLinkLock {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvironmentStore {
     state_dir: PathBuf,
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "A canonical UUID is 36 visible ASCII bytes"
+)]
+pub fn new_environment_id() -> EnvironmentId {
+    Uuid::new_v4()
+        .to_string()
+        .parse()
+        .expect("UUID is a valid Environment ID")
 }
 
 impl EnvironmentStore {
@@ -371,23 +383,27 @@ impl EnvironmentStore {
         self.offline(read_account_link_from_conn)
     }
 
-    pub fn read_environment_id_offline(&self) -> Result<Option<String>, EnvironmentStoreError> {
+    pub fn read_environment_id_offline(
+        &self,
+    ) -> Result<Option<EnvironmentId>, EnvironmentStoreError> {
         self.offline(Self::environment_id)
     }
 
     /// Reads the persisted `environment.id` without creating any files.
-    pub async fn read_environment_id(&self) -> Result<Option<String>, EnvironmentStoreError> {
+    pub async fn read_environment_id(
+        &self,
+    ) -> Result<Option<EnvironmentId>, EnvironmentStoreError> {
         self.read(Self::environment_id).await
     }
 
-    fn environment_id(conn: &Connection) -> Result<Option<String>, EnvironmentStoreError> {
+    fn environment_id(conn: &Connection) -> Result<Option<EnvironmentId>, EnvironmentStoreError> {
         if !table_exists(conn, "environment") {
             return Ok(None);
         }
         match conn.query_row(
             "SELECT id FROM environment WHERE singleton = 1",
             [],
-            |row| row.get(0),
+            |row| sigo_store::row_id(row, 0),
         ) {
             Ok(id) => Ok(Some(id)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
@@ -399,64 +415,68 @@ impl EnvironmentStore {
     ///
     /// Adopts a valid UUID from `<state_dir>/local-environment-id` when present so an unlinked
     /// Local workbench Environment ID stays stable across account linking.
-    pub async fn load_or_create_environment_id(&self) -> Result<String, EnvironmentStoreError> {
-        if let Some(existing) = self.read_environment_id().await?
-            && !existing.is_empty()
-        {
+    pub async fn load_or_create_environment_id(
+        &self,
+    ) -> Result<EnvironmentId, EnvironmentStoreError> {
+        if let Some(existing) = self.read_environment_id().await? {
             return Ok(existing);
         }
 
         let seed = self
             .read_local_environment_id_file()
             .await
-            .unwrap_or_else(|| Uuid::new_v4().to_string());
+            .unwrap_or_else(new_environment_id);
 
         self.write(move |conn| {
             conn.execute(
                 "INSERT OR IGNORE INTO environment (singleton, id) VALUES (1, ?1)",
-                params![seed],
+                params![seed.as_str()],
             )?;
             conn.query_row(
                 "SELECT id FROM environment WHERE singleton = 1",
                 [],
-                |row| row.get(0),
+                |row| sigo_store::row_id(row, 0),
             )
             .map_err(EnvironmentStoreError::from)
         })
         .await
     }
 
-    async fn read_local_environment_id_file(&self) -> Option<String> {
+    async fn read_local_environment_id_file(&self) -> Option<EnvironmentId> {
         tokio::fs::read_to_string(self.state_dir.join(LOCAL_ENV_ID_FILE))
             .await
             .ok()
             .map(|s| s.trim().to_ascii_lowercase())
             .filter(|s| Uuid::parse_str(s).is_ok())
+            .and_then(|id| id.parse().ok())
     }
 
     /// The Environment ID while the store cannot be read. Terminal references carry it, so it is
     /// kept in `<state_dir>/local-environment-id`, which a new store later adopts.
-    pub async fn fallback_environment_id(&self) -> String {
+    pub async fn fallback_environment_id(&self) -> EnvironmentId {
         if let Some(id) = self.read_local_environment_id_file().await {
             return id;
         }
-        let id = Uuid::new_v4().to_string();
+        let id = new_environment_id();
         let path = self.state_dir.join(LOCAL_ENV_ID_FILE);
         // Linking a complete file into place never replaces the ID of a concurrent caller.
         let temporary = self.state_dir.join(format!("{LOCAL_ENV_ID_FILE}.{id}"));
-        let _ = tokio::fs::write(&temporary, &id).await;
+        let _ = tokio::fs::write(&temporary, id.as_str()).await;
         let _ = tokio::fs::hard_link(&temporary, &path).await;
         let _ = tokio::fs::remove_file(&temporary).await;
         self.read_local_environment_id_file().await.unwrap_or(id)
     }
 
     /// Explicitly sets or replaces the canonical `environment.id`.
-    pub async fn set_environment_id(&self, id: &str) -> Result<(), EnvironmentStoreError> {
+    pub async fn set_environment_id(
+        &self,
+        id: &EnvironmentId,
+    ) -> Result<(), EnvironmentStoreError> {
         let id = id.to_owned();
         self.write(move |conn| {
             conn.execute(
                 "INSERT OR REPLACE INTO environment (singleton, id) VALUES (1, ?1)",
-                params![id],
+                params![id.as_str()],
             )?;
             Ok(())
         })
@@ -589,7 +609,7 @@ impl EnvironmentStore {
     /// Loads or creates the active signed `ChannelKeyCertificate` for `identity`.
     pub async fn load_or_create_channel_key_certificate(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         identity: &EnvironmentSigner,
     ) -> Result<ChannelKeyCertificate, EnvironmentStoreError> {
         let pair = self
@@ -602,7 +622,7 @@ impl EnvironmentStore {
     /// static channel keys from `environment.sqlite`.
     pub async fn load_or_rotate_channel_keys(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         identity: &EnvironmentSigner,
     ) -> Result<StoredChannelKeyPair, EnvironmentStoreError> {
         let environment_id = environment_id.to_owned();
@@ -627,7 +647,7 @@ impl EnvironmentStore {
                 let channel_key = EnvironmentSigner::generate()?;
                 let cert = ChannelKeyCertificate::sign(
                     &identity,
-                    &environment_id,
+                    environment_id.as_str(),
                     channel_key.public_key_b64u(),
                     now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
                 )?;
@@ -720,7 +740,7 @@ impl EnvironmentStore {
     pub async fn save_account_link(
         &self,
         service: &str,
-        account_id: &str,
+        account_id: &AccountId,
         account_name: Option<&str>,
     ) -> Result<(), EnvironmentStoreError> {
         let service = service.to_owned();
@@ -738,7 +758,7 @@ impl EnvironmentStore {
                unlinked_at = NULL,
                superseded = 0,
                account_name = excluded.account_name",
-            params![service, account_id, SystemClock.now().0, trimmed_name],
+            params![service, account_id.as_str(), SystemClock.now().0, trimmed_name],
         )?;
         Ok(())
     }).await
@@ -748,7 +768,7 @@ impl EnvironmentStore {
     pub async fn save_account_link_at(
         &self,
         service: &str,
-        account_id: &str,
+        account_id: &AccountId,
         linked_at: i64,
         unlinked_at: Option<i64>,
         account_name: Option<&str>,
@@ -765,7 +785,13 @@ impl EnvironmentStore {
                 "INSERT OR REPLACE INTO account_link
              (singleton, service, account_id, linked_at, unlinked_at, account_name)
              VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-                params![service, account_id, linked_at, unlinked_at, trimmed_name],
+                params![
+                    service,
+                    account_id.as_str(),
+                    linked_at,
+                    unlinked_at,
+                    trimmed_name
+                ],
             )?;
             Ok(())
         })
@@ -804,7 +830,7 @@ impl EnvironmentStore {
     pub async fn save_listed_name(
         &self,
         service: &str,
-        account_id: &str,
+        account_id: &AccountId,
         name: &str,
     ) -> Result<(), EnvironmentStoreError> {
         let service = service.to_owned();
@@ -813,7 +839,7 @@ impl EnvironmentStore {
         self.write(move |conn| {
         conn.execute(
             "INSERT OR REPLACE INTO listed_name (singleton, service, account_id, name) VALUES (1, ?1, ?2, ?3)",
-            params![service, account_id, name],
+            params![service, account_id.as_str(), name],
         )?;
         Ok(())
     }).await
@@ -824,7 +850,7 @@ impl EnvironmentStore {
     pub async fn mark_account_link_ended_cas(
         &self,
         service: &str,
-        account_id: &str,
+        account_id: &AccountId,
         linked_at: i64,
         ended: EndedLink,
     ) -> Result<bool, EnvironmentStoreError> {
@@ -840,7 +866,7 @@ impl EnvironmentStore {
             params![
                 ended.at,
                 service,
-                account_id,
+                account_id.as_str(),
                 linked_at,
                 ended.reason == LinkEnd::Superseded
             ],
@@ -869,7 +895,10 @@ impl EnvironmentStore {
             account_link_columns(conn)
         );
         let (link, environment_id) = match conn.query_row(&sql, [], |row| {
-            Ok((AccountLinkRecord::from_row(row)?, row.get::<_, String>(6)?))
+            Ok((
+                AccountLinkRecord::from_row(row)?,
+                sigo_store::row_id(row, 6)?,
+            ))
         }) {
             Ok(row) => row,
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
@@ -1014,54 +1043,9 @@ impl EnvironmentStore {
     }
 }
 
-/// The valid `SIGO_COMPUTER_NAME` override, if there is one.
-pub(crate) fn computer_name_override() -> Option<String> {
-    let raw = std::env::var("SIGO_COMPUTER_NAME").ok()?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.bytes().any(|b| b <= 0x1f || b == 0x7f) {
-        return None;
-    }
-    Some(trimmed.chars().take(COMPUTER_NAME_MAX_LEN).collect())
-}
-
-/// The name in the macOS System Settings, else the hostname.
-pub(crate) fn system_computer_name() -> String {
-    #[cfg(unix)]
-    if let Some(name) = sigo_platform::host::computer_name() {
-        return normalize_environment_name(&name);
-    }
-    name_from_hostname(&read_hostname())
-}
-
-/// Bonjour adds `.local` to the hostname; it is not part of the name.
-fn name_from_hostname(hostname: &str) -> String {
-    let hostname = hostname.trim();
-    normalize_environment_name(hostname.strip_suffix(".local").unwrap_or(hostname))
-}
-
-/// Normalizes a Computer display name to the 64-character ceiling with `"Sigo"` fallback.
-pub fn normalize_environment_name(raw: &str) -> String {
-    let printable: String = raw.chars().filter(|ch| !ch.is_control()).collect();
-    let truncated: String = printable
-        .trim()
-        .chars()
-        .take(COMPUTER_NAME_MAX_LEN)
-        .collect();
-    match truncated.trim_end() {
-        "" => "Sigo".to_owned(),
-        name => name.to_owned(),
-    }
-}
-
-fn read_hostname() -> String {
-    #[cfg(unix)]
-    if let Ok(name) = sigo_platform::host::hostname()
-        && !name.trim().is_empty()
-    {
-        return name.trim().to_owned();
-    }
-    std::env::var("HOSTNAME").unwrap_or_else(|_| "Sigo".to_owned())
-}
+mod computer_name;
+pub use computer_name::normalize_environment_name;
+pub(crate) use computer_name::{computer_name_override, system_computer_name};
 
 fn table_exists(conn: &Connection, table: &str) -> bool {
     conn.query_row(
@@ -1150,21 +1134,3 @@ fn read_top_two_channel_keys(
 pub(crate) mod channel_keys;
 mod snapshot;
 use snapshot::read_sqlite_snapshot;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_name_has_no_local_suffix_and_stays_whole() {
-        assert_eq!(name_from_hostname("Adas-MacBook.local\n"), "Adas-MacBook");
-        assert_eq!(name_from_hostname("vps-tokyo"), "vps-tokyo");
-        assert_eq!(name_from_hostname("db.example.com"), "db.example.com");
-        assert_eq!(name_from_hostname(".local"), "Sigo");
-        assert_eq!(
-            normalize_environment_name(&"\u{1f600}".repeat(70)),
-            "\u{1f600}".repeat(64)
-        );
-        assert_eq!(normalize_environment_name(" Ada\u{1b}[31m "), "Ada[31m");
-    }
-}

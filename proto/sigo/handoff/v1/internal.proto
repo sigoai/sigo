@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package sigo.handoff.v1;
+
+// Local daemon persistence only. Preserve handoff.pb version 3 and
+// terminal-control.pb version 2 field numbers and wire types.
+
+message HandoffCredit {
+  uint32 channel = 1;
+  uint32 owed_bytes = 2;
+}
+
+message HandoffCore {
+  string socket_path = 1;
+  string core_id = 2;
+  bool has_core_name = 3;
+  string core_name = 4;
+  bool has_core_version = 5;
+  string core_version = 6;
+  bool framed = 7;
+  bool size_control = 8;
+  repeated string features = 9;
+  repeated string methods = 10;
+  uint64 next_rpc_id = 11;
+  bytes unparsed_inbound = 12;
+  repeated HandoffCredit outstanding_credit = 13;
+  int32 fd = 14;
+}
+
+message HandoffSizeEvent {
+  uint64 offset = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+
+message HandoffStream {
+  string stream_id = 1;
+  string environment_id = 2;
+  string core_id = 3;
+  string address = 4;
+  uint32 observe_channel = 5;
+  uint32 pty_pid = 6;
+  uint64 pty_created_ms = 7;
+  uint32 cols = 8;
+  uint32 rows = 9;
+  bool resize_notifications = 10;
+  bool size_control = 11;
+  bool automatic_input = 12;
+  uint64 start_offset = 13;
+  uint64 end_offset = 14;
+  bytes ring_bytes = 15;
+  repeated HandoffSizeEvent size_events = 16;
+  bool has_last_evicted_grid = 17;
+  uint32 last_evicted_cols = 18;
+  uint32 last_evicted_rows = 19;
+  HandoffControl control = 20;
+  string resume_scope = 21;
+}
+
+message HandoffControl {
+  oneof controller {
+    HandoffDevice device = 1;
+    HandoffLocal local = 2;
+  }
+  optional string device_name = 3;
+  bool holder_is_device = 4;
+  bytes client_instance = 5;
+}
+
+message HandoffDevice {
+  string device_id = 1;
+  int64 enrollment = 2;
+}
+
+message HandoffLocal {
+  uint32 pid = 1;
+  uint64 start_time_us = 2;
+}
+
+message HandoffEnvelope {
+  uint32 version = 1;
+  string daemon_id = 2;
+  uint64 generation = 3;
+  int32 listener_fd = 4;
+  string socket_path = 5;
+  repeated HandoffCore cores = 6;
+  repeated HandoffStream streams = 7;
+}

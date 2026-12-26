@@ -24,6 +24,7 @@ use sigo_types::time::{Clock, SystemClock, UnixMs};
 
 use crate::config::{NOTIFICATIONS_DB_FILE, SQL_BUSY_TIMEOUT, schema_plan};
 use crate::crypto::{PushPlatform, request_key};
+use crate::ids::{AlertKey, DeliveryId, DoneTurnKey, ProviderTicket, RegistrationId};
 use sigo_inbox::InboxRequest;
 
 use records::TerminalTargetWrapper;
@@ -48,9 +49,20 @@ fn from_sql_opt_u64(value: Option<i64>) -> Option<u64> {
     value.and_then(|v| u64::try_from(v).ok())
 }
 
+fn read_device(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<DeviceId> {
+    let value: String = row.get(column)?;
+    value.parse().map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(
+            column,
+            rusqlite::types::Type::Text,
+            Box::new(err),
+        )
+    })
+}
+
 fn recipient_from_columns(
-    device: String,
-    registration: String,
+    device: DeviceId,
+    registration: RegistrationId,
     encryption_key: SecretString,
     token: SecretString,
     platform_raw: &str,
@@ -58,7 +70,6 @@ fn recipient_from_columns(
     done_only: i64,
 ) -> Option<Recipient> {
     let platform = PushPlatform::parse(platform_raw)?;
-    let device = DeviceId::try_from(device).ok()?;
     Some(Recipient {
         device,
         registration,
@@ -243,7 +254,7 @@ impl NotificationsStore {
     /// Persists a device's push registration (creates `notifications.sqlite` lazily if absent).
     pub(crate) fn register(
         &self,
-        device: &str,
+        device: &DeviceId,
         input: &PushRegistrationInput,
         store_gateway_credentials: bool,
     ) -> Result<(), NotificationsStoreError> {
@@ -262,7 +273,7 @@ impl NotificationsStore {
                    done_only_when_away = excluded.done_only_when_away,
                    registered_at = CASE WHEN registered_at = 0 THEN excluded.registered_at ELSE registered_at END",
                 params![
-                    device,
+                    device.as_str(),
                     input.registration,
                     input.encryption_key.expose_secret(),
                     input.token.expose_secret(),
@@ -278,18 +289,18 @@ impl NotificationsStore {
                      ON CONFLICT(device) DO UPDATE SET
                        installation = excluded.installation,
                        key = excluded.key",
-                    params![device, la.installation, la.display_key.expose_secret()],
+                    params![device.as_str(), la.installation, la.display_key.expose_secret()],
                 )?;
             } else {
                 conn.execute(
                     "DELETE FROM live_activity_keys WHERE device = ?1",
-                    params![device],
+                    params![device.as_str()],
                 )?;
             }
             if store_gateway_credentials {
                 conn.execute(
                     "UPDATE gateway_credentials SET current = 0 WHERE device = ?1",
-                    params![device],
+                    params![device.as_str()],
                 )?;
                 if let Some(ref cred) = input.gateway_credential {
                     conn.execute(
@@ -303,7 +314,7 @@ impl NotificationsStore {
                            current = 1",
                         params![
                             cred.credential.expose_secret(),
-                            device,
+                            device.as_str(),
                             cred.gateway,
                             input.registration
                         ],
@@ -315,17 +326,17 @@ impl NotificationsStore {
     }
 
     /// Removes the push registration (and cascading deliveries) for `device`.
-    pub(crate) fn delete_registration(&self, device: &str) {
+    pub(crate) fn delete_registration(&self, device: &DeviceId) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "DELETE FROM registrations WHERE device = ?1",
-                params![device],
+                params![device.as_str()],
             )
         });
     }
 
     /// Removes registrations belonging to devices that are no longer trusted.
-    pub(crate) fn prune_untrusted(&self, trusted: &HashSet<String>) {
+    pub(crate) fn prune_untrusted(&self, trusted: &HashSet<DeviceId>) {
         let _ = self.with_existing(|conn| {
             let mut stmt = conn.prepare("SELECT device FROM registrations")?;
             let devices: Vec<String> = stmt
@@ -333,7 +344,7 @@ impl NotificationsStore {
                 .filter_map(Result::ok)
                 .collect();
             for dev in devices {
-                if !trusted.contains(&dev) {
+                if !trusted.contains(dev.as_str()) {
                     let _ =
                         conn.execute("DELETE FROM registrations WHERE device = ?1", params![dev]);
                 }
@@ -342,13 +353,13 @@ impl NotificationsStore {
         });
     }
 
-    pub(crate) fn has_trusted_recipient(&self, trusted: &HashSet<String>) -> bool {
+    pub(crate) fn has_trusted_recipient(&self, trusted: &HashSet<DeviceId>) -> bool {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare("SELECT device FROM registrations")?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
                 let dev: String = row.get(0)?;
-                if trusted.contains(&dev) {
+                if trusted.contains(dev.as_str()) {
                     return Ok(true);
                 }
             }
@@ -357,7 +368,7 @@ impl NotificationsStore {
         .unwrap_or(false)
     }
 
-    pub(crate) fn list_recipients(&self, trusted: &HashSet<String>) -> Vec<Recipient> {
+    pub(crate) fn list_recipients(&self, trusted: &HashSet<DeviceId>) -> Vec<Recipient> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT device, registration, key, token, platform, registered_at, done_only_when_away
@@ -365,8 +376,8 @@ impl NotificationsStore {
                  WHERE token <> '' AND platform IN ('ios', 'android')",
             )?;
             let mapped = stmt.query_map([], |row| {
-                let device: String = row.get(0)?;
-                let registration: String = row.get(1)?;
+                let device = read_device(row, 0)?;
+                let registration: RegistrationId = row.get(1)?;
                 let encryption_key = SecretString::new(row.get(2)?);
                 let token = SecretString::new(row.get(3)?);
                 let platform_raw: String = row.get(4)?;
@@ -384,8 +395,7 @@ impl NotificationsStore {
             })?;
             let mut out = Vec::new();
             for item in mapped {
-                let (device, registration, encryption_key, token, platform_raw, registered_at, done_only_int) =
-                    item?;
+                let Ok((device, registration, encryption_key, token, platform_raw, registered_at, done_only_int)) = item else { continue };
                 if !trusted.contains(&device) {
                     continue;
                 }
@@ -407,11 +417,11 @@ impl NotificationsStore {
     }
 
     /// Resolves a stored delivery ID to its target (`InboxRequest` or `TerminalReference`).
-    pub(crate) fn open(&self, device: &str, delivery_id: &str) -> Option<OpenTarget> {
+    pub(crate) fn open(&self, device: &DeviceId, delivery_id: &DeliveryId) -> Option<OpenTarget> {
         let raw: String = self.with_existing(|conn| {
             conn.query_row(
                 "SELECT request FROM deliveries WHERE id = ?1 AND device = ?2",
-                params![delivery_id, device],
+                params![delivery_id, device.as_str()],
                 |row| row.get::<_, String>(0),
             )
             .optional()
@@ -429,8 +439,8 @@ impl NotificationsStore {
     /// Records `read_at` (and `handled_at` for blocked requests that resolved as handled).
     pub(crate) fn record_read(
         &self,
-        device: &str,
-        delivery_id: &str,
+        device: &DeviceId,
+        delivery_id: &DeliveryId,
         is_handled: bool,
     ) -> Option<DeliveryRecord> {
         let now = to_sql_u64(self.now_ms());
@@ -441,11 +451,11 @@ impl NotificationsStore {
                  SET read_at = COALESCE(read_at, ?1),
                      handled_at = CASE WHEN alert = 'blocked' THEN COALESCE(handled_at, ?2) ELSE handled_at END
                  WHERE id = ?3 AND device = ?4",
-                params![now, handled_param, delivery_id, device],
+                params![now, handled_param, delivery_id, device.as_str()],
             )?;
             conn.query_row(
                 "SELECT state, read_at, handled_at FROM deliveries WHERE id = ?1 AND device = ?2",
-                params![delivery_id, device],
+                params![delivery_id, device.as_str()],
                 |row| {
                     let state_str: String = row.get(0)?;
                     let read_at: Option<i64> = row.get(1)?;
@@ -463,7 +473,7 @@ impl NotificationsStore {
 
     /// Marks unread blocked deliveries on `device` for `request` as read so Quick reply does not
     /// trigger a "Handled elsewhere" replacement push on the replying device.
-    pub(crate) fn record_replied(&self, device: &str, request: &InboxRequest) {
+    pub(crate) fn record_replied(&self, device: &DeviceId, request: &InboxRequest) {
         let target_key = request_key(request);
         let now = to_sql_u64(self.now_ms());
         let _ = self.with_existing(|conn| {
@@ -471,8 +481,10 @@ impl NotificationsStore {
                 "SELECT id, request FROM deliveries
                  WHERE device = ?1 AND alert = 'blocked' AND read_at IS NULL",
             )?;
-            let rows: Vec<(String, String)> = stmt
-                .query_map(params![device], |row| Ok((row.get(0)?, row.get(1)?)))?
+            let rows: Vec<(DeliveryId, String)> = stmt
+                .query_map(params![device.as_str()], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?
                 .filter_map(Result::ok)
                 .collect();
             for (id, stored) in rows {
@@ -500,7 +512,7 @@ impl NotificationsStore {
                 "SELECT id, request FROM deliveries
                  WHERE alert = 'blocked' AND handled_at IS NULL AND sent_at > ?1",
             )?;
-            let rows: Vec<(String, String)> = stmt
+            let rows: Vec<(DeliveryId, String)> = stmt
                 .query_map(params![to_sql_u64(cutoff_ms)], |row| {
                     Ok((row.get(0)?, row.get(1)?))
                 })?
@@ -526,9 +538,9 @@ impl NotificationsStore {
     )]
     pub(crate) fn reserve_delivery(
         &self,
-        id: &str,
-        device: &str,
-        req_key: &str,
+        id: &DeliveryId,
+        device: &DeviceId,
+        req_key: &AlertKey,
         request_json: &str,
         state: DeliveryState,
         sent_to: &str,
@@ -543,7 +555,7 @@ impl NotificationsStore {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     id,
-                    device,
+                    device.as_str(),
                     req_key,
                     request_json,
                     state.as_str(),
@@ -560,9 +572,9 @@ impl NotificationsStore {
 
     pub(crate) fn update_delivery_sent(
         &self,
-        id: &str,
+        id: &DeliveryId,
         state: DeliveryState,
-        ticket: Option<&str>,
+        ticket: Option<&ProviderTicket>,
         receipt_due: Option<u64>,
         via: &str,
     ) {
@@ -580,7 +592,7 @@ impl NotificationsStore {
         });
     }
 
-    pub(crate) fn update_delivery_state(&self, id: &str, state: DeliveryState) {
+    pub(crate) fn update_delivery_state(&self, id: &DeliveryId, state: DeliveryState) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "UPDATE deliveries SET state = ?1 WHERE id = ?2",
@@ -589,16 +601,20 @@ impl NotificationsStore {
         });
     }
 
-    pub(crate) fn remove_token(&self, device: &str, token: &str) {
+    pub(crate) fn remove_token(&self, device: &DeviceId, token: &str) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "UPDATE registrations SET token = '' WHERE device = ?1 AND token = ?2",
-                params![device, token],
+                params![device.as_str(), token],
             )
         });
     }
 
-    pub(crate) fn unread_blocked_keys(&self, device: &str, cutoff_ms: u64) -> HashSet<String> {
+    pub(crate) fn unread_blocked_keys(
+        &self,
+        device: &DeviceId,
+        cutoff_ms: u64,
+    ) -> HashSet<AlertKey> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT request_key FROM deliveries
@@ -606,8 +622,8 @@ impl NotificationsStore {
                    AND read_at IS NULL AND handled_at IS NULL AND sent_at > ?2",
             )?;
             let keys = stmt
-                .query_map(params![device, to_sql_u64(cutoff_ms)], |row| {
-                    row.get::<_, String>(0)
+                .query_map(params![device.as_str(), to_sql_u64(cutoff_ms)], |row| {
+                    row.get::<_, AlertKey>(0)
                 })?
                 .filter_map(Result::ok)
                 .collect();
@@ -627,10 +643,10 @@ impl NotificationsStore {
                    AND d.sent_at > ?1 AND r.token <> '' AND r.platform IN ('ios', 'android')",
             )?;
             let rows = stmt.query_map(params![to_sql_u64(cutoff_ms)], |row| {
-                let id: String = row.get(0)?;
-                let device: String = row.get(1)?;
+                let id: DeliveryId = row.get(0)?;
+                let device = read_device(row, 1)?;
                 let request_json: String = row.get(2)?;
-                let registration: String = row.get(3)?;
+                let registration: RegistrationId = row.get(3)?;
                 let encryption_key = SecretString::new(row.get(4)?);
                 let token = SecretString::new(row.get(5)?);
                 let platform_raw: String = row.get(6)?;
@@ -650,7 +666,7 @@ impl NotificationsStore {
             })?;
             let mut out = Vec::new();
             for row in rows {
-                let (
+                let Ok((
                     id,
                     device,
                     request_json,
@@ -660,7 +676,7 @@ impl NotificationsStore {
                     platform_raw,
                     registered_at,
                     done_only_int,
-                ) = row?;
+                )) = row else { continue };
                 if let Some(recipient) = recipient_from_columns(
                     device,
                     registration,
@@ -682,7 +698,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub(crate) fn mark_replaced(&self, id: &str, now_ms: u64) {
+    pub(crate) fn mark_replaced(&self, id: &DeliveryId, now_ms: u64) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "UPDATE deliveries SET replaced_at = ?1 WHERE id = ?2",
@@ -703,11 +719,11 @@ impl NotificationsStore {
             )?;
             let rows = stmt.query_map(params![to_sql_u64(cutoff_ms)], |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
+                    row.get::<_, DeliveryId>(0)?,
+                    read_device(row, 1)?,
+                    row.get::<_, AlertKey>(2)?,
                     row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
+                    row.get::<_, RegistrationId>(4)?,
                     SecretString::new(row.get(5)?),
                     SecretString::new(row.get(6)?),
                     row.get::<_, String>(7)?,
@@ -717,7 +733,7 @@ impl NotificationsStore {
             })?;
             let mut out = Vec::new();
             for row in rows {
-                let (
+                let Ok((
                     id,
                     device,
                     req_key,
@@ -728,7 +744,7 @@ impl NotificationsStore {
                     platform_raw,
                     registered_at,
                     done_only_int,
-                ) = row?;
+                )) = row else { continue };
                 if let Some(recipient) = recipient_from_columns(
                     device,
                     registration,
@@ -751,7 +767,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub(crate) fn mark_bot_replaced(&self, id: &str, now_ms: u64) {
+    pub(crate) fn mark_bot_replaced(&self, id: &DeliveryId, now_ms: u64) {
         let ts = to_sql_u64(now_ms);
         let _ = self.with_existing(|conn| {
             conn.execute(
@@ -774,7 +790,7 @@ impl NotificationsStore {
                 .query_map(params![to_sql_u64(cutoff_ms), to_sql_u64(now_ms)], |row| {
                     Ok(DueReceipt {
                         id: row.get(0)?,
-                        device: row.get(1)?,
+                        device: read_device(row, 1)?,
                         ticket: row.get(2)?,
                         token: SecretString::new(row.get(3)?),
                         via: row.get(4)?,
@@ -787,7 +803,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub(crate) fn postpone_receipts(&self, ids: &[String], next_due_ms: u64) {
+    pub(crate) fn postpone_receipts(&self, ids: &[DeliveryId], next_due_ms: u64) {
         let next = to_sql_u64(next_due_ms);
         let _ = self.with_existing(|conn| {
             for id in ids {
@@ -811,13 +827,17 @@ impl NotificationsStore {
         from_sql_opt_u64(raw)
     }
 
-    pub(crate) fn record_done_turns_and_count(&self, today: &str, turn_keys: &[String]) -> u32 {
+    pub(crate) fn record_done_turns_and_count(
+        &self,
+        today: &str,
+        turn_keys: &[DoneTurnKey],
+    ) -> u32 {
         self.with_existing(|conn| {
             conn.execute("DELETE FROM done_turns WHERE day <> ?1", params![today])?;
             for key in turn_keys {
                 conn.execute(
                     "INSERT OR IGNORE INTO done_turns (day, turn) VALUES (?1, ?2)",
-                    params![today, key],
+                    params![today, key.0],
                 )?;
             }
             let count: i64 = conn.query_row(
@@ -832,7 +852,7 @@ impl NotificationsStore {
 
     pub(crate) fn list_live_activity_keys(
         &self,
-        trusted: &HashSet<String>,
+        trusted: &HashSet<DeviceId>,
         limit: usize,
     ) -> Vec<LiveActivityKeyRow> {
         self.with_existing(|conn| {
@@ -844,7 +864,7 @@ impl NotificationsStore {
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok(LiveActivityKeyRow {
-                    device: row.get(0)?,
+                    device: read_device(row, 0)?,
                     installation: row.get(1)?,
                     key: SecretString::new(row.get(2)?),
                     registration: row.get(3)?,
@@ -852,7 +872,7 @@ impl NotificationsStore {
             })?;
             let mut out = Vec::new();
             for row in rows {
-                let item = row?;
+                let Ok(item) = row else { continue };
                 if !trusted.contains(&item.device) {
                     continue;
                 }

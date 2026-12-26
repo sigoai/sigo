@@ -25,7 +25,8 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
     let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config);
     let access = daemon_access(state_dir);
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-        "env-test".to_owned(),
+        "env-test".parse().unwrap(),
+        "This computer".to_owned(),
         state_dir,
         &streams,
         SupervisionRegistry::new(),
@@ -47,8 +48,12 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
     );
     let (layout, terminal_directory, worktree) =
         crate::workbench_wiring::build_managers(wb_config, &streams);
-    let files =
-        crate::files_wiring::new_files_manager(&streams, &agents, "env-test", TaskTracker::new());
+    let files = crate::files_wiring::new_files_manager(
+        &streams,
+        &agents,
+        "env-test".parse().unwrap(),
+        TaskTracker::new(),
+    );
     Arc::new(DaemonWiring {
         state_dir: state_dir.to_path_buf(),
         app_version: "0.1.0-test".to_owned(),
@@ -72,7 +77,7 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
         worktree,
         workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
         runtime: RuntimeSupervisor::new(
-            RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned()),
+            RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".parse().unwrap()),
             SupervisionRegistry::new(),
         ),
         restart_tx: None,

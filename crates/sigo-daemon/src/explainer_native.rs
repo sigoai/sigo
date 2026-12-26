@@ -1,12 +1,13 @@
+use sigo_types::id::EnvironmentId;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use sigo_conversations::ChatTerminal;
 use sigo_protocol::conversations::v1::{
     NativeExplainerAction, NativeExplainerService, NativeExplainerServiceExecuteRequest,
     NativeExplainerServiceExecuteResponse,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
@@ -69,7 +70,7 @@ impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
 #[derive(Clone)]
 struct NativeExplainerClient {
     state_dir: PathBuf,
-    environment_id: String,
+    environment_id: EnvironmentId,
     scope: String,
     client: ServiceClient,
     signer: Arc<EnvironmentSigner>,
@@ -87,7 +88,7 @@ impl NativeExplainerClient {
             .flatten()
             .filter(|link| {
                 link.ended.is_none()
-                    && link.account_id == request.account_id
+                    && link.account_id.as_str() == request.account_id
                     && link.service_origin == request.service_origin
             })
             .ok_or_else(link_unavailable)?;
@@ -110,7 +111,7 @@ impl NativeExplainerClient {
             return Err(link_unavailable());
         }
         self.client
-            .native_explainer_command(&self.signer, &self.environment_id, &input)
+            .native_explainer_command(&self.signer, self.environment_id.as_str(), &input)
             .await
             .map_err(|err| service_error(&err))
     }
@@ -155,10 +156,10 @@ async fn execute(
         if let Some(pane) = pane {
             let mut identity = actor(pane);
             set_json_field(&mut identity, "kind", json!("native"));
-            let terminal = TerminalRef {
-                environment_id: pane.terminal.environment_id.to_string(),
-                core_id: pane.terminal.core_id.to_string(),
-                terminal_id: pane.terminal.address.to_string(),
+            let terminal = ChatTerminal {
+                environment_id: pane.terminal.environment_id.clone(),
+                core_id: pane.terminal.core_id.clone(),
+                terminal_id: pane.terminal.address.clone(),
             };
             if let Some(conversation) = state
                 .conversations()
@@ -214,7 +215,10 @@ async fn execute(
                 .and_then(|id| Uuid::parse_str(id).ok())
                 .ok_or_else(|| invalid("The public Request identifier is unavailable."))?;
             return Err(OperationAdmissionError::ApprovalRequired {
-                request_id: request_id.to_string(),
+                request_id: request_id
+                    .to_string()
+                    .parse()
+                    .map_err(|_| invalid("The public Request identifier is unavailable."))?,
             }
             .into_trailer());
         }

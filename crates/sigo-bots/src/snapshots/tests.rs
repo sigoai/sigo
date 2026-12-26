@@ -389,10 +389,10 @@ async fn link(state_dir: &Path, origin: &str) -> EnvironmentId {
         .await
         .unwrap();
     store
-        .save_account_link(origin, "account", None)
+        .save_account_link(origin, &"account".parse().unwrap(), None)
         .await
         .unwrap();
-    environment_id.parse().unwrap()
+    environment_id
 }
 
 async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSnapshotPublisher {

@@ -10,6 +10,7 @@
 //!   permanent identity verification (`identity_mismatch`) that refuses to bind a new core at the
 //!   same address.
 
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -22,12 +23,11 @@ use herdr_client::types::{
 use sigo_protocol::environment::v1::{
     EnvironmentCaughtUp, EnvironmentDelta, EnvironmentExplainerReady, EnvironmentSnapshot,
     EnvironmentSnapshotReason, EnvironmentStatusUpdate, EnvironmentTopicCursor,
-    MachineTargetConnectionState, MachineTargetStatus, StreamEnvironmentResponse,
-    stream_environment_response,
+    MachineTargetConnectionState, StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminals::v1::{
     DirectoryFreshness, EnvironmentDirectory, ListDirectoryResponse, LocalCoreConnectionState,
-    LocalCoreStatus, ProjectedCoreDirectory, ProjectedMachineTarget, ProjectedTerminal,
+    LocalCoreStatus, ProjectedCoreDirectory, ProjectedTerminal,
 };
 use sigo_terminal_streams::TerminalStreams;
 use sigo_types::sync::MutexExt;
@@ -51,18 +51,18 @@ pub enum SharedFeedOrigin {
 #[derive(Clone)]
 pub enum SharedCoreFeedEvent {
     Snapshot {
-        core_id: String,
+        core_id: CoreId,
         core_name: Option<String>,
         session: CoreSession,
         seq: u64,
         terminals: Vec<CoreTerminal>,
         machines: Vec<MachineView>,
         /// Connected, non-blocked machine target IDs after reconciliation.
-        machine_ids: Vec<String>,
+        machine_ids: Vec<CoreId>,
         origin: SharedFeedOrigin,
     },
     Event {
-        core_id: String,
+        core_id: CoreId,
         session: CoreSession,
         seq: u64,
         event_type: CoreEventType,
@@ -72,14 +72,14 @@ pub enum SharedCoreFeedEvent {
         prefetched: Option<Box<CoreTerminal>>,
     },
     Removed {
-        core_id: String,
+        core_id: CoreId,
     },
 }
 
 /// Somebody who follows one terminal.
 struct TerminalListener {
-    core_id: String,
-    terminal: String,
+    core_id: CoreId,
+    terminal: TerminalId,
     tx: mpsc::UnboundedSender<()>,
 }
 
@@ -89,7 +89,7 @@ impl TerminalListener {
         match event {
             SharedCoreFeedEvent::Event {
                 core_id, terminal, ..
-            } => *core_id == self.core_id && *terminal == self.terminal,
+            } => *core_id == self.core_id && terminal == self.terminal.as_str(),
             SharedCoreFeedEvent::Snapshot { core_id, .. }
             | SharedCoreFeedEvent::Removed { core_id } => *core_id == self.core_id,
         }
@@ -104,7 +104,7 @@ const IDENTITY_MISMATCH_WHY: &str =
 
 #[derive(Debug, Clone)]
 struct TrackedMachine {
-    id: String,
+    id: CoreId,
     name: String,
     state: MachineTargetConnectionState,
     raw_state: String,
@@ -116,76 +116,49 @@ struct TrackedMachine {
     generation: u64,
     last_synced_at_ms: Option<i64>,
     identity_locked: bool,
-    expected_id: Option<String>,
-    actual_id: Option<String>,
-}
-
-impl TrackedMachine {
-    fn to_projected_machine(&self) -> ProjectedMachineTarget {
-        let state_str = if self.identity_locked {
-            "identity_mismatch".to_owned()
-        } else {
-            self.raw_state.clone()
-        };
-        ProjectedMachineTarget {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            state: state_str,
-            raw_state: Some(self.raw_state.clone()),
-            since_ms: self.since_ms,
-            why: self.why.clone(),
-            host: self.host.clone(),
-            version: self.version.clone(),
-            generation: Some(self.generation),
-            last_synced_at_ms: self.last_synced_at_ms,
-            expected_id: self.expected_id.clone(),
-            actual_id: self.actual_id.clone(),
-        }
-    }
-
-    fn to_machine_status(&self, source_core_id: &str) -> MachineTargetStatus {
-        MachineTargetStatus {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            source_core_id: source_core_id.to_owned(),
-            state: self.state as i32,
-            raw_state: Some(self.raw_state.clone()),
-            freshness: self.freshness as i32,
-            since_ms: self.since_ms,
-            why: self.why.clone(),
-            host: self.host.clone(),
-            version: self.version.clone(),
-            generation: Some(self.generation),
-            last_synced_at_ms: self.last_synced_at_ms,
-            expected_id: self.expected_id.clone(),
-            actual_id: self.actual_id.clone(),
-        }
-    }
+    expected_id: Option<CoreId>,
+    actual_id: Option<CoreId>,
 }
 
 struct CachedHostFeedSnapshot {
-    core_id: String,
+    core_id: CoreId,
     core_name: Option<String>,
     session: CoreSession,
     seq: u64,
     terminals: Vec<CoreTerminal>,
     machines: Vec<MachineView>,
-    machine_ids: Vec<String>,
+    machine_ids: Vec<CoreId>,
 }
 
-#[derive(Default)]
 struct HostProjectionState {
-    core_id: String,
+    core_id: CoreId,
     core_name: String,
     freshness: DirectoryFreshness,
     local_terminals: Vec<ProjectedTerminal>,
-    name_bindings: HashMap<String, String>,
+    name_bindings: HashMap<String, CoreId>,
     blocked_names: HashSet<String>,
-    tracked_machines: BTreeMap<String, TrackedMachine>,
-    machine_terminals: HashMap<String, Vec<ProjectedTerminal>>,
-    terminal_event_seqs: HashMap<String, u64>,
-    removed_event_seqs: HashMap<String, u64>,
+    tracked_machines: BTreeMap<CoreId, TrackedMachine>,
+    machine_terminals: HashMap<CoreId, Vec<ProjectedTerminal>>,
+    terminal_event_seqs: HashMap<TerminalId, u64>,
+    removed_event_seqs: HashMap<TerminalId, u64>,
     last_feed_snapshot: Option<CachedHostFeedSnapshot>,
+}
+impl HostProjectionState {
+    fn new(core_id: CoreId, core_name: String) -> Self {
+        Self {
+            core_id,
+            core_name,
+            freshness: DirectoryFreshness::Fresh,
+            local_terminals: Vec::default(),
+            name_bindings: HashMap::default(),
+            blocked_names: HashSet::default(),
+            tracked_machines: BTreeMap::default(),
+            machine_terminals: HashMap::default(),
+            terminal_event_seqs: HashMap::default(),
+            removed_event_seqs: HashMap::default(),
+            last_feed_snapshot: Option::default(),
+        }
+    }
 }
 
 struct ProjectionHubState {
@@ -193,7 +166,7 @@ struct ProjectionHubState {
     generation: u64,
     revision: u64,
     synced_at_ms: i64,
-    hosts: BTreeMap<String, HostProjectionState>,
+    hosts: BTreeMap<CoreId, HostProjectionState>,
     history: VecDeque<(u64, StreamEnvironmentResponse)>,
     ready: bool,
     had_connected: bool,
@@ -212,7 +185,7 @@ impl ProjectionHubState {
     }
     fn build_snapshot(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         environment_name: &str,
         reason: EnvironmentSnapshotReason,
     ) -> EnvironmentSnapshot {
@@ -253,7 +226,7 @@ impl ProjectionHubState {
                 host.freshness
             };
             cores.push(ProjectedCoreDirectory {
-                core_id: host.core_id.clone(),
+                core_id: host.core_id.to_string(),
                 name: host.core_name.clone(),
                 machine: None,
                 freshness: host_freshness as i32,
@@ -267,7 +240,7 @@ impl ProjectionHubState {
                     .cloned()
                     .unwrap_or_default();
                 cores.push(ProjectedCoreDirectory {
-                    core_id: tracked.id.clone(),
+                    core_id: tracked.id.to_string(),
                     name: tracked.name.clone(),
                     machine: Some(tracked.to_projected_machine()),
                     freshness: tracked.freshness as i32,
@@ -282,7 +255,7 @@ impl ProjectionHubState {
             reason: reason as i32,
             incarnation: Some(self.incarnation.clone()),
             directory: Some(EnvironmentDirectory {
-                environment_id: environment_id.to_owned(),
+                environment_id: environment_id.to_string(),
                 name: environment_name.to_owned(),
                 freshness: overall_freshness as i32,
                 core_status: Some(local_core.clone()),
@@ -315,6 +288,7 @@ struct EnvironmentProjectionHubInner {
     ready_rx: watch::Receiver<bool>,
 }
 
+mod conversion;
 mod hub;
 mod machines;
 mod watch_core;

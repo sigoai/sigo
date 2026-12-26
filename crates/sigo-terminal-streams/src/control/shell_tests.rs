@@ -139,7 +139,7 @@ const PTY: PtyInstance = PtyInstance {
 fn phone() -> Client {
     Client {
         caller: ControllerId::Device {
-            device_id: "phone".into(),
+            device_id: "a".repeat(64).parse().unwrap(),
             enrollment: 1,
         },
         instance: ClientInstanceId([1; 16]),

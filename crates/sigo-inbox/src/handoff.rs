@@ -7,6 +7,7 @@
 //! on expiry (exact `sleep_until`, zero idle polling), on return (`away = false`), or when a
 //! Trusted device opens that terminal.
 
+use sigo_types::id::{CoreId, TerminalId};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,8 +29,8 @@ pub const HANDOFF_TTL_MS: u64 = 2 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoffTarget {
-    pub core_id: String,
-    pub address: String,
+    pub core_id: CoreId,
+    pub address: TerminalId,
 }
 
 #[derive(Debug, Clone)]
@@ -227,12 +228,10 @@ impl DesktopHandoffTracker {
                 return;
             };
             let env_id = tracker.inner.config.environment_id.clone();
-            let Some(reference) = TerminalReference::try_new(
-                env_id,
-                target_clone.core_id.clone(),
-                target_clone.address.clone(),
-            ) else {
-                return;
+            let reference = TerminalReference {
+                environment_id: env_id,
+                core_id: target_clone.core_id,
+                address: target_clone.address,
             };
             let entry = InboxHandoff {
                 reference,
@@ -255,18 +254,20 @@ impl DesktopHandoffTracker {
 
     /// Called when a Trusted device opens/observes `(core_id, address)`. Clears any matching
     /// handoff entry or pending lookup. Local owner opening the terminal does NOT call this.
-    pub fn opened(&self, core_id: &str, address: &str) {
+    pub fn opened(&self, core_id: &CoreId, address: &TerminalId) {
         let mut guard = self.inner.state.lock_unpoisoned();
         if guard
             .pending_target
             .as_ref()
-            .is_some_and(|t| t.core_id == core_id && t.address == address)
+            .is_some_and(|t| &t.core_id == core_id && &t.address == address)
         {
             Self::cancel_pending_locked(&mut guard);
         }
-        let changed = if guard.handoff.as_ref().is_some_and(|h| {
-            h.reference.core_id.as_str() == core_id && h.reference.address.as_str() == address
-        }) {
+        let changed = if guard
+            .handoff
+            .as_ref()
+            .is_some_and(|h| &h.reference.core_id == core_id && &h.reference.address == address)
+        {
             Self::set_handoff_locked(&mut guard, None, &self.inner)
         } else {
             false
@@ -293,8 +294,7 @@ impl DesktopHandoffTracker {
         if let Some(ref agents) = self.inner.agents
             && let Some(projected) = agents.current()
             && let Some(entry) = projected.inbox.entries.iter().find(|e| {
-                e.reference.core_id.as_str() == target.core_id
-                    && e.reference.address.as_str() == target.address
+                e.reference.core_id == target.core_id && e.reference.address == target.address
             })
         {
             return Some(entry.title.clone());
@@ -315,7 +315,7 @@ impl DesktopHandoffTracker {
         let term = list
             .terminals
             .into_iter()
-            .find(|t| t.address == target.address && t.state == TerminalState::Live)?;
+            .find(|t| t.address == target.address.as_str() && t.state == TerminalState::Live)?;
         let title = term.name.filter(|s| !s.is_empty()).unwrap_or({
             if term.title.is_empty() {
                 term.address
@@ -384,7 +384,11 @@ mod tests {
     #[tokio::test]
     async fn brief_glance_does_not_create_handoff_and_away_flag_tracks_desktop_presence() {
         let tracker = DesktopHandoffTracker::standalone(
-            Config::new("env-1", "/tmp", tokio_util::task::TaskTracker::new()),
+            Config::new(
+                "env-1".parse().unwrap(),
+                "/tmp",
+                tokio_util::task::TaskTracker::new(),
+            ),
             30_000,
             60_000,
         );
@@ -397,8 +401,8 @@ mod tests {
 
         tracker.focus(
             Some(HandoffTarget {
-                core_id: "c1".to_owned(),
-                address: "t1".to_owned(),
+                core_id: "c1".parse().unwrap(),
+                address: "t1".parse().unwrap(),
             }),
             UnixMs(i64::try_from(now).unwrap()),
         );

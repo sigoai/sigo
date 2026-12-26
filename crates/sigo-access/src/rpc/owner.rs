@@ -82,11 +82,10 @@ impl OwnerAccess {
         &self,
         caller: &LocalOwnerCtx,
         action: &str,
-        device_id: &str,
+        device_id: sigo_types::id::DeviceId,
         missing: (&str, &str),
         change: AccessChange,
     ) -> Result<String, Trailer> {
-        let device_id = require_device_id(device_id)?;
         let access = self.access.clone();
         let target = run_sqlite_async(move || super::device_target_label(&access, &device_id))
             .await
@@ -190,7 +189,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
             .change_device(
                 &caller,
                 "Approve new device",
-                &request.device_id,
+                device_id.clone(),
                 missing,
                 Arc::new(move |access| {
                     let pending = pending.clone();
@@ -230,7 +229,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
             .change_device(
                 &caller,
                 "Decline new device",
-                &device_id,
+                denied.clone(),
                 (
                     codes::UNKNOWN_REQUEST,
                     "Pending approval request was not found.",
@@ -256,7 +255,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
             .change_device(
                 &caller,
                 "Confirm device",
-                &device_id,
+                confirmed.clone(),
                 (codes::UNKNOWN_DEVICE, "Device was not found."),
                 Arc::new(move |access| {
                     let confirmed = confirmed.clone();
@@ -279,7 +278,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
             .change_device(
                 &caller,
                 "Revoke device access",
-                &device_id,
+                revoked.clone(),
                 (codes::UNKNOWN_DEVICE, "Device was not found."),
                 Arc::new(move |access| {
                     let revoked = revoked.clone();
@@ -302,7 +301,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
             .change_device(
                 &caller,
                 "Restore device access",
-                &device_id,
+                restored.clone(),
                 (codes::UNKNOWN_DEVICE, "Revoked device was not found."),
                 Arc::new(move |access| {
                     let restored = restored.clone();
@@ -363,7 +362,7 @@ impl OwnerAccess {
             code: code.code,
             expires_at_ms: code.expires_at.0,
             fingerprint,
-            environment_id,
+            environment_id: environment_id.into_inner(),
             environment_name,
             policy_enforced: true,
         })

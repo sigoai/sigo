@@ -1,8 +1,7 @@
 //! Constructor-injected configuration and narrow ports (ADR-0082 section 3).
 
-use std::any::Any;
+use sigo_types::id::EnvironmentId;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::terminals::v1::{
@@ -62,14 +61,14 @@ pub trait TerminalApprovalPort: Send + Sync {
 
     fn admit_send_input(
         &self,
-        peer: Arc<dyn Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
         request: SendInputRequest,
     ) -> BoxFuture<'static, Result<SendInputResponse, Trailer>>;
 
     fn admit_exec_program(
         &self,
-        peer: Arc<dyn Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
         request: ExecProgramRequest,
     ) -> BoxFuture<'static, Result<ExecProgramResponse, Trailer>>;
@@ -94,25 +93,19 @@ pub(crate) fn core_session_timing() -> (Duration, Duration) {
 }
 
 /// Reads or creates the stable local environment identifier for `state_dir`.
-pub async fn resolve_local_environment_id(state_dir: &Path) -> String {
+pub async fn resolve_local_environment_id(state_dir: &Path) -> EnvironmentId {
     use sigo_host_core::EnvironmentStore;
 
     let store = EnvironmentStore::new(state_dir);
     // The SQLite `environment.id` is canonical; load or create it atomically so concurrent
     // startup callers never mint different IDs before the database row exists.
-    if let Ok(id) = store.load_or_create_environment_id().await
-        && !id.is_empty()
-    {
+    if let Ok(id) = store.load_or_create_environment_id().await {
         return id;
     }
-    if let Ok(Some(id)) = store.read_environment_id().await
-        && !id.is_empty()
-    {
+    if let Ok(Some(id)) = store.read_environment_id().await {
         return id;
     }
-    if let Ok(Some(snapshot)) = store.read_link_snapshot().await
-        && !snapshot.environment_id.is_empty()
-    {
+    if let Ok(Some(snapshot)) = store.read_link_snapshot().await {
         return snapshot.environment_id;
     }
     store.fallback_environment_id().await

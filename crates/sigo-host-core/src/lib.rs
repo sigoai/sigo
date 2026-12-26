@@ -31,7 +31,10 @@ pub use bundled_runtime::{BundledRuntime, BundledRuntimeError, VerifiedRuntime};
 mod worker;
 pub use worker::OwnedWorker;
 
-pub use client::{IssuedAddDeviceCode, LocalClientError, LocalDaemonClient, OwnerAddDeviceStatus};
+pub use client::{
+    IssuedAddDeviceCode, LocalAccountLink, LocalClientError, LocalComputerIdentity,
+    LocalDaemonClient, OwnerAddDeviceStatus,
+};
 pub use command_shim::{CommandShimError, install_command_shim};
 pub use environment_origin::{
     OriginHost, account_state_dir, default_environment_name, default_environment_name_on,
@@ -44,7 +47,7 @@ pub use environment_store::{
     AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EndedLink,
     EnvironmentLinkSnapshot, EnvironmentStore, EnvironmentStoreError, LinkEnd,
     LinkedEnvironmentSigner, StoredChannelKey, StoredChannelKeyPair, StoredRelayIdentity,
-    normalize_environment_name,
+    new_environment_id, normalize_environment_name,
 };
 pub use files_root::{ResolvedFilesRootPath, resolve_local_root_path};
 pub use health::{

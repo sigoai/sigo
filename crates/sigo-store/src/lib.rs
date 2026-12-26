@@ -3,9 +3,9 @@
 pub mod error;
 pub mod instance_lock;
 mod ledger;
-mod row_id;
 pub mod migrations;
 pub mod permissions;
+mod row_id;
 pub mod store;
 
 pub use error::StoreError;

@@ -73,13 +73,13 @@ impl EnvironmentScopePort for TestScope {
     fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
         Box::pin(async move {
             LocalEnvironment {
-                id: "env-test".to_owned(),
+                id: "env-test".parse().unwrap(),
                 name: "test-env".to_owned(),
             }
         })
     }
-    fn environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move { "env-test".to_owned() })
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(async move { "env-test".parse().unwrap() })
     }
 }
 
@@ -228,7 +228,9 @@ async fn supervisor_waits_event_driven_without_polling_and_rescans_on_socket_cha
     let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
 
     // No core is present, so subscribe returns None after starting the supervisor.
-    let subscribed = hub.subscribe_with_resume(&streams, "env-test", None).await;
+    let subscribed = hub
+        .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
+        .await;
     assert!(subscribed.is_none());
 
     // Give the supervisor a moment to park on the filesystem watcher.
@@ -286,7 +288,9 @@ async fn supervisor_with_healthy_watcher_has_no_periodic_wakeups() {
     });
     let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
 
-    let subscribed = hub.subscribe_with_resume(&streams, "env-test", None).await;
+    let subscribed = hub
+        .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
+        .await;
     assert!(
         subscribed.is_some(),
         "healthy watcher should produce a snapshot"
@@ -332,7 +336,7 @@ async fn hears(machine_states: &'static [&'static str], expected: &str) {
     let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
 
     let (snapshot, _, _, mut updates) = hub
-        .subscribe_with_resume(&streams, "env-test", None)
+        .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
         .await
         .expect("snapshot");
     let mut heard = format!("{snapshot:?}");

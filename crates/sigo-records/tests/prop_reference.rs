@@ -6,6 +6,7 @@ use proptest::collection::{btree_map, vec};
 use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::select;
+use sigo_records::WireId;
 use sigo_records::reference::*;
 use sigo_types::test_support::PropTier;
 
@@ -215,10 +216,10 @@ proptest! {
             parts,
             Some(ReferenceParts {
                 computer: Some(location.computer_id.into_inner()),
-                target: location.target_id.map(|id| id.into_inner()),
-                space: location.space_id.map(|id| id.into_inner()),
-                tab: location.tab_id.map(|id| id.into_inner()),
-                pane: location.pane_id.map(|id| id.into_inner()),
+                target: location.target_id.map(WireId::into_inner),
+                space: location.space_id.map(WireId::into_inner),
+                tab: location.tab_id.map(WireId::into_inner),
+                pane: location.pane_id.map(WireId::into_inner),
             })
         );
     }

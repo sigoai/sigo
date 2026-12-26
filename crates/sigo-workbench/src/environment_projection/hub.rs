@@ -10,6 +10,7 @@ use super::{
     TerminalStreams, Uuid, VecDeque, broadcast, mpsc, project_core_terminal,
     stream_environment_response, watch,
 };
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
 impl EnvironmentProjectionHub {
     pub fn new(
@@ -123,7 +124,11 @@ impl EnvironmentProjectionHub {
     }
 
     /// Says when the shared feed reports something about one terminal, for as long as the receiver is kept.
-    pub fn terminal_changes(&self, core_id: &str, terminal: &str) -> mpsc::UnboundedReceiver<()> {
+    pub fn terminal_changes(
+        &self,
+        core_id: &CoreId,
+        terminal: &TerminalId,
+    ) -> mpsc::UnboundedReceiver<()> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.inner
             .terminal_listeners
@@ -142,7 +147,7 @@ impl EnvironmentProjectionHub {
     pub async fn subscribe_core_feed(
         &self,
         streams: &TerminalStreams,
-        environment_id: String,
+        environment_id: EnvironmentId,
         mut shutdown: watch::Receiver<bool>,
     ) -> mpsc::UnboundedReceiver<SharedCoreFeedEvent> {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -184,7 +189,7 @@ impl EnvironmentProjectionHub {
     pub async fn subscribe_with_resume(
         &self,
         streams: &TerminalStreams,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         resume_cursor: Option<&EnvironmentTopicCursor>,
     ) -> Option<(
         Vec<StreamEnvironmentResponse>,
@@ -340,7 +345,7 @@ impl EnvironmentProjectionHub {
     pub async fn subscribe(
         &self,
         streams: &TerminalStreams,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Option<(
         EnvironmentSnapshot,
         broadcast::Receiver<StreamEnvironmentResponse>,
@@ -358,7 +363,7 @@ impl EnvironmentProjectionHub {
     /// Returns the currently projected `ListDirectoryResponse` without issuing any `terminal.list` RPC.
     pub async fn current_directory(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         _name: &str,
     ) -> Option<ListDirectoryResponse> {
         let name = self.inner.environment_scope.local_environment().await.name;
@@ -368,7 +373,7 @@ impl EnvironmentProjectionHub {
         }
         let snap = g.build_snapshot(environment_id, &name, EnvironmentSnapshotReason::Initial);
         let mut dir = snap.directory?;
-        environment_id.clone_into(&mut dir.environment_id);
+        environment_id.as_str().clone_into(&mut dir.environment_id);
         dir.name = name;
         Some(ListDirectoryResponse {
             directory: Some(dir),
@@ -376,7 +381,7 @@ impl EnvironmentProjectionHub {
     }
 
     /// The local core that a machine belongs to and its name there, also when its identity changed.
-    pub fn machine_route(&self, machine_id: &str) -> Option<(String, String)> {
+    pub fn machine_route(&self, machine_id: &CoreId) -> Option<(CoreId, String)> {
         let state = self.inner.state.lock_unpoisoned();
         state.hosts.iter().find_map(|(core_id, host)| {
             let machine = host.tracked_machines.get(machine_id)?;
@@ -385,7 +390,7 @@ impl EnvironmentProjectionHub {
     }
 
     /// Lets the next sync drop a machine that a person removed, although its identity was locked.
-    pub fn unlock_removed_machine(&self, machine_id: &str) {
+    pub fn unlock_removed_machine(&self, machine_id: &CoreId) {
         let mut state = self.inner.state.lock_unpoisoned();
         for host in state.hosts.values_mut() {
             if let Some(machine) = host.tracked_machines.get_mut(machine_id) {
@@ -396,7 +401,7 @@ impl EnvironmentProjectionHub {
 
     /// Marks one host core as `Stale` (`Syncing`) while keeping `local_core.state = Connected`
     /// and preserving all currently projected terminals/panes (ADR-0028, SIGO-259).
-    pub(super) fn set_host_syncing(&self, core_id: &str) {
+    pub(super) fn set_host_syncing(&self, core_id: &CoreId) {
         let resp = {
             let mut g = self.inner.state.lock_unpoisoned();
             let Some(host) = g.hosts.get_mut(core_id) else {
@@ -443,12 +448,12 @@ impl EnvironmentProjectionHub {
     pub async fn apply_manual_refresh(
         &self,
         streams: &TerminalStreams,
-        core_id: &str,
+        core_id: &CoreId,
         core_name: &str,
         session: &CoreSession,
         terminals: &[CoreTerminal],
         machines: &[MachineView],
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) {
         let core_name_opt = (!core_name.is_empty()).then(|| core_name.to_owned());
         self.apply_full_host_sync(
@@ -470,7 +475,7 @@ impl EnvironmentProjectionHub {
     /// terminals removed at `seq > backfill_seq` or overwriting newer concurrent event updates.
     pub(super) fn merge_backfill(
         &self,
-        host_core_id: &str,
+        host_core_id: &CoreId,
         backfill_seq: u64,
         terminals: &[CoreTerminal],
     ) {
@@ -480,18 +485,18 @@ impl EnvironmentProjectionHub {
                 return;
             };
             let mut local_upserts = Vec::new();
-            let mut machine_upserts: HashMap<String, Vec<ProjectedTerminal>> = HashMap::new();
+            let mut machine_upserts: HashMap<CoreId, Vec<ProjectedTerminal>> = HashMap::new();
             for term in terminals {
                 if host
                     .removed_event_seqs
-                    .get(&term.address)
+                    .get(term.address.as_str())
                     .is_some_and(|&removed_seq| removed_seq > backfill_seq)
                 {
                     continue;
                 }
                 if host
                     .terminal_event_seqs
-                    .get(&term.address)
+                    .get(term.address.as_str())
                     .is_some_and(|&event_seq| event_seq > backfill_seq)
                 {
                     continue;
@@ -542,7 +547,7 @@ impl EnvironmentProjectionHub {
                 let delta = EnvironmentDelta {
                     revision: rev,
                     generation: g.generation,
-                    core_id: host_core_id.to_owned(),
+                    core_id: host_core_id.to_string(),
                     upserts: local_upserts,
                     removes: Vec::new(),
                     core: None,
@@ -561,7 +566,7 @@ impl EnvironmentProjectionHub {
                 let delta = EnvironmentDelta {
                     revision: rev,
                     generation: g.generation,
-                    core_id: machine_id,
+                    core_id: machine_id.into_inner(),
                     upserts,
                     removes: Vec::new(),
                     core: None,
@@ -584,7 +589,7 @@ impl EnvironmentProjectionHub {
     /// Returns a fresh snapshot of the current projected state (e.g. after subscriber lag).
     pub async fn current_snapshot(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         reason: EnvironmentSnapshotReason,
     ) -> Option<EnvironmentSnapshot> {
         let name = self.inner.environment_scope.local_environment().await.name;
@@ -608,7 +613,11 @@ impl EnvironmentProjectionHub {
         self.inner.ready_tx.send_replace(false);
     }
 
-    pub(super) async fn ensure_started(&self, streams: &TerminalStreams, environment_id: String) {
+    pub(super) async fn ensure_started(
+        &self,
+        streams: &TerminalStreams,
+        environment_id: EnvironmentId,
+    ) {
         let mut guard = self.inner.watch_guard.lock().await;
         if let Some(handle) = guard.as_ref()
             && !handle.is_finished()
@@ -629,22 +638,22 @@ impl EnvironmentProjectionHub {
     pub(super) async fn run_supervisor(
         &self,
         streams: TerminalStreams,
-        environment_id: String,
+        environment_id: EnvironmentId,
         mut shutdown: watch::Receiver<bool>,
     ) {
         let mut selection_rx = self.inner.core_state.subscribe_selection_changes();
         let mut core_events = streams.subscribe_events();
-        let mut active_watchers: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
+        let mut active_watchers: HashMap<CoreId, tokio::task::JoinHandle<()>> = HashMap::new();
 
         loop {
             if *shutdown.borrow() {
                 break;
             }
             let cores = streams.live_core_sessions().await;
-            let live_ids: HashSet<String> = cores.iter().map(|(id, _, _)| id.clone()).collect();
+            let live_ids: HashSet<CoreId> = cores.iter().map(|(id, _, _)| id.clone()).collect();
 
             // Abort watchers for cores that are no longer active.
-            let stale_ids: Vec<String> = active_watchers
+            let stale_ids: Vec<CoreId> = active_watchers
                 .keys()
                 .filter(|id| {
                     !live_ids.contains(*id)
@@ -768,9 +777,9 @@ impl EnvironmentProjectionHub {
                 () = retry, if retry_allowed => {}
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {
-                        let old_ids: Vec<String> = {
+                        let old_ids: Vec<CoreId> = {
                             let mut g = self.inner.state.lock_unpoisoned();
-                            let ids: Vec<String> = g.hosts.keys().cloned().collect();
+                            let ids: Vec<CoreId> = g.hosts.keys().cloned().collect();
                             g.hosts.clear();
                             g.ready = false;
                             g.generation = g.generation.saturating_add(1);

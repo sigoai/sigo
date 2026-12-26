@@ -416,7 +416,7 @@ impl Fixture {
         sigo_cli::local_state::save_local_account_link(
             &self.state,
             &self.origin,
-            ACCOUNT,
+            &ACCOUNT.parse().unwrap(),
             Some("Pay"),
         )
         .await

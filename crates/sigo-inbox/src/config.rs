@@ -1,5 +1,6 @@
 //! Constructor-injected configuration, broadcast events, and SQLite schema plan.
 
+use sigo_types::id::EnvironmentId;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -32,7 +33,7 @@ pub enum InboxEvent {
 /// Construction-time configuration for all Inbox components.
 #[derive(Clone)]
 pub struct Config {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub tasks: TaskTracker,
@@ -41,13 +42,13 @@ pub struct Config {
 
 impl Config {
     pub fn new(
-        environment_id: impl Into<String>,
+        environment_id: EnvironmentId,
         state_dir: impl Into<PathBuf>,
         tasks: TaskTracker,
     ) -> Self {
         let (events, _) = broadcast::channel(INBOX_EVENT_CAPACITY);
         Self {
-            environment_id: environment_id.into(),
+            environment_id,
             state_dir: state_dir.into(),
             clock: Arc::new(SystemClock),
             tasks,

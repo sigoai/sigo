@@ -85,7 +85,7 @@ impl RelayWebhookHttpClient {
             return Vec::new();
         };
         client
-            .list_pending_webhooks(&creds.signer, &creds.environment_id)
+            .list_pending_webhooks(&creds.signer, creds.environment_id.as_str())
             .await
             .map(|r| r.deliveries)
             .unwrap_or_default()
@@ -101,7 +101,11 @@ impl RelayWebhookHttpClient {
             return false;
         };
         client
-            .ack_webhook_delivery(&creds.signer, &creds.environment_id, delivery_id.as_str())
+            .ack_webhook_delivery(
+                &creds.signer,
+                creds.environment_id.as_str(),
+                delivery_id.as_str(),
+            )
             .await
             .unwrap_or(false)
     }

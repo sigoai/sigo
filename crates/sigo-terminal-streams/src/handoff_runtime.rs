@@ -16,7 +16,8 @@ use crate::connection_pool::{core_handoff_from_fd, handoff_metadata, handoff_ses
 use crate::control::PtyInstance;
 use crate::events::CoreStreamEvent;
 use crate::handoff::{
-    HandoffControl, HandoffCore, HandoffEnvelope, HandoffGrids, HandoffSizeEvent, HandoffStream,
+    HandoffControl, HandoffControlExt, HandoffCore, HandoffEnvelope, HandoffGrids,
+    HandoffSizeEvent, HandoffStream, HandoffStreamExt,
 };
 use crate::manager::TerminalStreams;
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot};
@@ -31,8 +32,8 @@ use sigo_records::records::UnmountReason;
 impl TerminalStreams {
     #[cfg(unix)]
     pub async fn adopt_handoff(&self, envelope: &HandoffEnvelope) -> usize {
-        if !envelope.daemon_id.is_empty() {
-            (*self.inner.daemon_id.lock_unpoisoned()).clone_from(&envelope.daemon_id);
+        if let Ok(daemon_id) = envelope.daemon_id.parse() {
+            (*self.inner.daemon_id.lock_unpoisoned()).clone_from(&daemon_id);
         }
         self.inner
             .generation
@@ -59,7 +60,10 @@ impl TerminalStreams {
             let Ok(Ok(owned_fd)) = u32::try_from(core.fd).map(adopt_inherited_fd) else {
                 continue;
             };
-            let metadata = handoff_metadata(core);
+            let Some(metadata) = handoff_metadata(core) else {
+                continue;
+            };
+            let core_id = metadata.core_id.clone();
             let handoff = core_handoff_from_fd(owned_fd, metadata);
 
             let core_streams = streams_by_core
@@ -88,11 +92,7 @@ impl TerminalStreams {
 
             self.inner
                 .cores
-                .insert_terminal(
-                    core.core_id.clone(),
-                    PathBuf::from(&core.socket_path),
-                    session.clone(),
-                )
+                .insert_terminal(core_id, PathBuf::from(&core.socket_path), session.clone())
                 .await;
 
             for ((hs, grids), channel) in core_streams.into_iter().zip(channels) {
@@ -104,10 +104,13 @@ impl TerminalStreams {
                     last_evicted_grid: grids.last_evicted_grid,
                 };
                 let ring = ResumeRing::from_snapshot(RESUME_RING_CAPACITY, snapshot);
+                let Ok(stream_id) = hs.stream_id.parse::<sigo_types::id::StreamId>() else {
+                    continue;
+                };
                 let reference = TerminalReference {
-                    environment_id: hs.environment_id.clone(),
-                    core_id: hs.core_id.clone(),
-                    address: hs.address.clone(),
+                    environment_id: hs.environment_id.clone().into(),
+                    core_id: hs.core_id.clone().into(),
+                    address: hs.address.clone().into(),
                 };
                 if let Some(handed) = hs.control.as_ref().and_then(HandoffControl::to_handed) {
                     let pty = (hs.pty_pid != 0).then_some(PtyInstance {
@@ -126,7 +129,7 @@ impl TerminalStreams {
                 }
                 let routed_address = hs.address.clone();
                 let shared = self.spawn_shared_stream(
-                    hs.stream_id.clone(),
+                    stream_id.clone(),
                     hs.resume_scope.clone(),
                     reference,
                     PathBuf::from(&core.socket_path),
@@ -146,7 +149,7 @@ impl TerminalStreams {
                     .streams
                     .lock()
                     .await
-                    .insert(hs.stream_id.clone(), shared);
+                    .insert(stream_id.clone(), shared);
                 adopted_count += 1;
             }
         }
@@ -229,7 +232,7 @@ impl TerminalStreams {
                 drop(ch);
             }
 
-            if !exported_core_ids.contains(&stream.reference.core_id) {
+            if !exported_core_ids.contains(stream.reference.core_id.as_str()) {
                 continue;
             }
             let g = stream.state.lock_unpoisoned();
@@ -238,10 +241,10 @@ impl TerminalStreams {
             }
             let snap = g.ring.snapshot();
             handoff_streams.push(HandoffStream {
-                stream_id: stream.stream_id.clone(),
-                environment_id: stream.reference.environment_id.clone(),
-                core_id: stream.reference.core_id.clone(),
-                address: stream.reference.address.clone(),
+                stream_id: stream.stream_id.to_string(),
+                environment_id: stream.reference.environment_id.to_string(),
+                core_id: stream.reference.core_id.to_string(),
+                address: stream.reference.address.to_string(),
                 observe_channel: g.observe_channel_id,
                 pty_pid: g.pty_pid.unwrap_or(0),
                 pty_created_ms: g.pty_created_ms,

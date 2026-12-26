@@ -18,7 +18,7 @@ use sigo_service_client::signing::random_token_b64u;
 use sigo_store::{
     Migration, SchemaPlan, open_query_only_existing, rehearse_and_apply, verify_migration_ledger,
 };
-use sigo_types::id::DeviceId;
+use sigo_types::id::{AccountId, DeviceId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, UnixMs};
 
@@ -249,10 +249,10 @@ fn set_policy_on_conn(conn: &Connection, policy: AccessPolicy) -> rusqlite::Resu
 /// Keeps `device_id` out. A revocation names one device key, and whoever holds the account session
 /// can present another, so new devices ask for approval from here on, also where the owner had
 /// stored `trust`. The owner can store `trust` again.
-fn keep_out_on_conn(conn: &Connection, device_id: &str, now: UnixMs) -> rusqlite::Result<()> {
+fn keep_out_on_conn(conn: &Connection, device_id: &DeviceId, now: UnixMs) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
-        params![device_id, now.0],
+        params![device_id.as_str(), now.0],
     )?;
     set_policy_on_conn(conn, AccessPolicy::Approve)
 }
@@ -266,20 +266,20 @@ enum TrustEnd {
     SignedOut,
 }
 
-fn is_revoked_on_conn(conn: &Connection, device_id: &str) -> rusqlite::Result<bool> {
+fn is_revoked_on_conn(conn: &Connection, device_id: &DeviceId) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT 1 FROM revoked_devices WHERE id = ?1",
-        params![device_id],
+        params![device_id.as_str()],
         |_| Ok(true),
     )
     .optional()
     .map(|row| row.is_some())
 }
 
-fn is_trusted_on_conn(conn: &Connection, device_id: &str) -> rusqlite::Result<bool> {
+fn is_trusted_on_conn(conn: &Connection, device_id: &DeviceId) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT 1 FROM devices WHERE id = ?1",
-        params![device_id],
+        params![device_id.as_str()],
         |_| Ok(true),
     )
     .optional()
@@ -294,7 +294,7 @@ pub(crate) struct EnrollmentStamp(pub(crate) Option<UnixMs>);
 /// Touches the device row; `enrollment: None` matches any enrollment of the device.
 fn touch_device_on_conn(
     conn: &Connection,
-    device_id: &str,
+    device_id: &DeviceId,
     enrollment: Option<EnrollmentStamp>,
     now: UnixMs,
 ) {
@@ -306,7 +306,7 @@ fn touch_device_on_conn(
            AND (last_active_at IS NULL OR last_active_at <= ?5)",
         params![
             now.0,
-            device_id,
+            device_id.as_str(),
             any_enrollment,
             expected_added_at,
             now.0 - ACTIVITY_RESOLUTION_MS
@@ -356,7 +356,7 @@ fn record_pending_approval(
             params![
                 receipt_digest,
                 link.service,
-                link.account_id,
+                link.account_id.as_str(),
                 link.generation
             ],
         )?;
@@ -440,10 +440,10 @@ impl AccessStore {
         let Some(conn) = open_ro_existing(&self.state_dir) else {
             return DeviceTrust::Untrusted;
         };
-        if is_revoked_on_conn(&conn, device_id.as_str()).unwrap_or(true) {
+        if is_revoked_on_conn(&conn, device_id).unwrap_or(true) {
             return DeviceTrust::Revoked;
         }
-        if is_trusted_on_conn(&conn, device_id.as_str()).unwrap_or(false) {
+        if is_trusted_on_conn(&conn, device_id).unwrap_or(false) {
             DeviceTrust::Trusted
         } else {
             DeviceTrust::Untrusted
@@ -605,7 +605,7 @@ impl AccessStore {
             params![device_id.as_str(), now],
             |row| {
                 let service: Option<String> = row.get(3)?;
-                let account_id: Option<String> = row.get(4)?;
+                let account_id: Option<AccountId> = sigo_store::row_optional_id(row, 4)?;
                 let generation: Option<String> = row.get(5)?;
                 let link = match (service, account_id) {
                     (Some(service), Some(account_id)) => Some(GrantLink {
@@ -671,7 +671,7 @@ impl AccessStore {
                 params![now.0],
             );
 
-            if is_revoked_on_conn(conn, device_id.as_str())? {
+            if is_revoked_on_conn(conn, device_id)? {
                 return Ok(GrantRedemptionOutcome::Revoked);
             }
             let used = conn.execute(
@@ -682,7 +682,7 @@ impl AccessStore {
                 return Ok(GrantRedemptionOutcome::Replayed);
             }
 
-            let already_trusted = is_trusted_on_conn(conn, device_id.as_str())?;
+            let already_trusted = is_trusted_on_conn(conn, device_id)?;
             if !already_trusted && enrollment_policy_on_conn(conn)? == AccessPolicy::Approve {
                 let request = record_pending_approval(
                     conn,
@@ -802,7 +802,7 @@ impl AccessStore {
             {
                 return Ok(false);
             }
-            if is_revoked_on_conn(conn, device_id.as_str())? {
+            if is_revoked_on_conn(conn, device_id)? {
                 return Ok(false);
             }
             let ticket = conn.execute(
@@ -816,7 +816,7 @@ impl AccessStore {
                  VALUES (?1, ?2, ?3, ?4, ?5, 1)",
                 params![device_id.as_str(), name, kind, added_via, now.0],
             )?;
-            touch_device_on_conn(conn, device_id.as_str(), None, now);
+            touch_device_on_conn(conn, device_id, None, now);
             Ok(true)
         })
     }
@@ -838,7 +838,7 @@ impl AccessStore {
                        (SELECT session_digest FROM pending_approvals WHERE device_id = ?1)",
                     params![device_id.as_str()],
                 )?;
-                keep_out_on_conn(conn, device_id.as_str(), now)?;
+                keep_out_on_conn(conn, device_id, now)?;
                 Ok(true)
             } else {
                 Ok(false)
@@ -898,7 +898,7 @@ impl AccessStore {
             )?;
             match end {
                 TrustEnd::Revoked => {
-                    keep_out_on_conn(conn, device_id.as_str(), now)?;
+                    keep_out_on_conn(conn, device_id, now)?;
                     conn.execute("UPDATE revocation_epoch SET epoch = epoch + 1", [])?;
                 }
                 TrustEnd::SignedOut => {}
@@ -933,7 +933,7 @@ impl AccessStore {
 
     pub(crate) fn touch_device(&self, device_id: &DeviceId, enrollment: Option<EnrollmentStamp>) {
         if let Ok(conn) = open_rw(&self.state_dir) {
-            touch_device_on_conn(&conn, device_id.as_str(), enrollment, self.now());
+            touch_device_on_conn(&conn, device_id, enrollment, self.now());
         }
     }
 }
@@ -971,7 +971,7 @@ mod tests {
             };
             let link = GrantLink {
                 service: "https://sigo.example".to_owned(),
-                account_id: "account".to_owned(),
+                account_id: "account".parse().unwrap(),
                 generation: None,
             };
             self.store

@@ -8,6 +8,7 @@
 //! remain open.
 
 use sigo_platform::process::{Signal, signal_process_group};
+use sigo_types::id::CliSessionId;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -50,10 +51,10 @@ pub(crate) fn is_valid_conversation_id(id: &str) -> bool {
 }
 
 /// Returns `<agy_home>/brain/<conversation_id>/.system_generated/logs/transcript_full.jsonl`.
-pub(crate) fn agy_transcript_path(agy_home: &Path, conversation_id: &str) -> PathBuf {
+pub(crate) fn agy_transcript_path(agy_home: &Path, conversation_id: &CliSessionId) -> PathBuf {
     agy_home
         .join("brain")
-        .join(conversation_id)
+        .join(conversation_id.as_str())
         .join(".system_generated")
         .join("logs")
         .join("transcript_full.jsonl")

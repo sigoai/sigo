@@ -104,7 +104,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         };
         Ok(SubmitPublicationResponse {
             outcome: outcome.into(),
-            publish_id,
+            publish_id: publish_id.into_inner(),
             explainer_id,
             version,
             phone_overflow,
@@ -124,9 +124,11 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
             None => None,
         }
         .map(|entry| PublicationConsent {
-            id: entry.id,
+            id: entry.id.into_inner(),
             title: entry.title,
-            terminal_core_id: entry.terminal_core_id,
+            terminal_core_id: entry
+                .terminal_core_id
+                .map(sigo_types::id::CoreId::into_inner),
             terminal_id: entry.terminal_address,
             mac: cfg!(target_os = "macos"),
         });
@@ -152,7 +154,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
             .await?
             .ok_or_else(link_required)?;
         if !outbox
-            .decide(&scope, &request.id, approve)
+            .decide(&scope, &request.id.parse().map_err(|_| invalid())?, approve)
             .await
             .map_err(|_| unavailable())?
         {
@@ -209,8 +211,8 @@ async fn publication(
     .ok()
     .filter(|(context, _)| {
         context.service_origin.as_ref() == Some(&scope.service)
-            && context.account_id.as_ref() == Some(&scope.account)
-            && context.environment_id == scope.environment
+            && context.account_id.as_deref() == Some(scope.account.as_str())
+            && context.environment_id == scope.environment.as_str()
     })
     .map_or((None, None), |(context, created)| (Some(context), created));
     let terminal = context
@@ -228,12 +230,16 @@ async fn publication(
         });
     let file_key = conversation.as_ref().and(request.file_key);
     Ok(Publication {
-        explainer_id: request.explainer_id,
+        explainer_id: request
+            .explainer_id
+            .map(|id| id.parse())
+            .transpose()
+            .map_err(|_| invalid())?,
         title: request.title,
         html: request.html,
         source_note: request.source_note,
         origin: Some(ExplainerOrigin {
-            environment_id: Some(scope.environment.clone()),
+            environment_id: Some(scope.environment.to_string()),
             terminal,
             conversation,
             repository,

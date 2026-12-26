@@ -48,9 +48,18 @@ async fn seed_environment_sqlite(
     signer: &EnvironmentSigner,
 ) {
     let env_store = EnvironmentStore::new(state_dir);
-    env_store.set_environment_id(env_id).await.unwrap();
     env_store
-        .save_account_link_at(service_origin, account_id, SystemClock.now().0, None, None)
+        .set_environment_id(&env_id.parse().unwrap())
+        .await
+        .unwrap();
+    env_store
+        .save_account_link_at(
+            service_origin,
+            &account_id.parse().unwrap(),
+            SystemClock.now().0,
+            None,
+            None,
+        )
         .await
         .unwrap();
     env_store.save_relay_identity(signer).await.unwrap();
@@ -165,7 +174,7 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig {
             state_dir: state.clone(),
-            fallback_environment_id: env_id.clone(),
+            fallback_environment_id: env_id.parse().unwrap(),
             executable: Some(state.join("must-never-spawn-runtime")),
             idle_timeout: Duration::from_secs(60),
             retry_base_ms: 500,
@@ -432,7 +441,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig {
             state_dir: state.clone(),
-            fallback_environment_id: env_id.clone(),
+            fallback_environment_id: env_id.parse().unwrap(),
             executable: Some(state.join("must-never-spawn-runtime")),
             idle_timeout: Duration::from_secs(60),
             retry_base_ms: 500,

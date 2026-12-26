@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::ChatTerminal;
 use sigo_protocol::chat::v1::{
     ChatCommand, ChatCommandsProblem, ChatCommandsProblemReason, ChatServiceReadCommandsResponse,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::sync::MutexExt as _;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -38,7 +38,7 @@ fn no_list(
 impl Host {
     pub(crate) async fn read_commands(
         self: &Arc<Self>,
-        terminal: &TerminalRef,
+        terminal: &ChatTerminal,
     ) -> ChatServiceReadCommandsResponse {
         let Some(facts) = self.port.facts(terminal).await else {
             return no_list(ChatCommandsProblemReason::Failed, "This terminal is gone.");

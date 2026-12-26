@@ -21,6 +21,7 @@ use sigo_rpc::{
     ResponseSink, RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, TrustedRelayCall,
 };
 use sigo_types::error::codes;
+use sigo_types::id::{DeviceId, EnvironmentId};
 
 use crate::config::Config;
 use crate::ports::{LocalStreamBridgePort, PeerIdentityPort};
@@ -51,7 +52,7 @@ impl PeerEnvironmentTargetRpc {
     pub async fn handle_target_terminal_records(
         &self,
         stream: Arc<MuxStream>,
-        device_id: Option<String>,
+        device_id: Option<DeviceId>,
         ctx: RpcContext,
     ) {
         self.bridge
@@ -83,7 +84,7 @@ where
             protocol_version: newest_protocol(),
             app_version: self.config.app_version.clone(),
             features: self.config.features.clone(),
-            environment_id: self.identity.local_environment_id().await,
+            environment_id: self.identity.local_environment_id().await.into_inner(),
             allow_remote_writes: self.config.allow_remote_writes,
         })
     }
@@ -191,9 +192,7 @@ where
         if request.data.is_empty()
             || request.data.len() > sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES
         {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
+            return Err(invalid_request(
                 "Input must be nonempty and within the terminal write limit.",
             ));
         }
@@ -214,11 +213,7 @@ where
         request: ExecTargetTerminalProgramRequest,
     ) -> Result<ExecTargetTerminalProgramResponse, Trailer> {
         if request.argv.is_empty() {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Program argv must be nonempty.",
-            ));
+            return Err(invalid_request("Program argv must be nonempty."));
         }
         let local_req = ExecProgramRequest {
             reference: request.reference,
@@ -247,11 +242,7 @@ where
             || request.source_environment_id.is_empty()
             || request.source_generation.is_empty()
         {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid ApplyRemoteUpdateRequest fields.",
-            ));
+            return Err(invalid_request("Invalid ApplyRemoteUpdateRequest fields."));
         }
         let Some((updater, in_flight)) = sigo_host_core::get_remote_updater(&self.config.state_dir)
         else {
@@ -262,10 +253,14 @@ where
             ));
         };
 
+        let source_environment_id = request
+            .source_environment_id
+            .parse::<EnvironmentId>()
+            .map_err(|_| invalid_request("Invalid ApplyRemoteUpdateRequest fields."))?;
         let verified_link = check_remote_computer_link(
             self.identity.as_ref(),
             &request.target_generation,
-            &request.source_environment_id,
+            &source_environment_id,
             &request.source_generation,
             &caller.relay_device_public_key(),
         )
@@ -299,4 +294,8 @@ where
 
         Ok(ApplyRemoteUpdateResponse { started: true })
     }
+}
+
+fn invalid_request(message: &str) -> Trailer {
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }

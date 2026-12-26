@@ -20,17 +20,17 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
     vec![
         Box::new(StoredReplicaCredential {
             bearer: sentinel(),
-            account_id: "acc".to_owned(),
-            receipt_id: "receipt".to_owned(),
+            account_id: "acc".parse().unwrap(),
+            receipt_id: "receipt".parse().unwrap(),
         }),
         Box::new(PushRegistrationInput {
-            registration: "reg".to_owned(),
+            registration: "a4500000-1111-4222-8333-444444444444".parse().unwrap(),
             encryption_key: sentinel(),
             token: sentinel(),
             platform: PushPlatform::Ios,
             done_only_when_away: false,
             live_activity: Some(LiveActivityKeyInput {
-                installation: "install".to_owned(),
+                installation: "a4500000-1111-4222-8333-555555555555".parse().unwrap(),
                 display_key: sentinel(),
             }),
             gateway_credential: Some(GatewayCredentialInput {
@@ -40,7 +40,7 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
         }),
         Box::new(Recipient {
             device: DeviceId::try_from("a".repeat(64)).unwrap(),
-            registration: "reg".to_owned(),
+            registration: "a4500000-1111-4222-8333-444444444444".parse().unwrap(),
             encryption_key: sentinel(),
             token: sentinel(),
             platform: PushPlatform::Android,
@@ -80,9 +80,9 @@ fn environment_identity_key_debug_is_redacted() {
     let rendered = format!(
         "{:?}",
         LinkedEnvironmentSnapshot {
-            environment_id: "env".to_owned(),
+            environment_id: "env".parse().unwrap(),
             service_origin: "http://127.0.0.1".to_owned(),
-            account_id: "acc".to_owned(),
+            account_id: "acc".parse().unwrap(),
             linked_at: 1,
             ended: None,
             identity_pkcs8: Some(vec![0xA7; 4].into()),

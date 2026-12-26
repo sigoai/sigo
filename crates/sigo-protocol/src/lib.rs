@@ -106,6 +106,17 @@ pub mod rpc {
     pub use sigo_rpc::wire as v1;
 }
 
+/// Internal daemon persistence. These messages are excluded from the public descriptor.
+pub mod handoff {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "A frozen protobuf persistence contract"
+    )]
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.handoff.v1.rs"));
+    }
+}
+
 pub mod runtime {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.runtime.v1.rs"));

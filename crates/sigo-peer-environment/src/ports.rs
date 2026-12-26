@@ -1,6 +1,5 @@
 //! Narrow constructor-injected ports for identity, approvals, and local stream bridging.
 
-use std::any::Any;
 use std::sync::Arc;
 
 use sigo_channel::session::MuxStream;
@@ -15,7 +14,8 @@ use sigo_protocol::terminals::v1::{
 };
 use sigo_rpc::{ResponseSink, RpcContext, Trailer};
 use sigo_types::BoxFuture;
-use sigo_types::id::{AccountId, EnvironmentId};
+use sigo_types::id::{AccountId, ApprovalRequestId, DeviceId, EnvironmentId};
+use sigo_types::peer::PeerCredentials;
 use sigo_types::secret::SecretBytes;
 use sigo_types::time::UnixMs;
 
@@ -39,7 +39,7 @@ pub trait PeerIdentityPort: Send + Sync + 'static {
     fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>>;
 
     /// Returns the stable local Environment identifier.
-    fn local_environment_id(&self) -> BoxFuture<'_, String>;
+    fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId>;
 }
 
 /// Human-readable action/target facts for an approval-guarded operation.
@@ -60,7 +60,7 @@ pub enum ApprovalExecutionOutcome {
 /// Admission failure returned when an approval-guarded operation did not run immediately.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApprovalAdmissionError {
-    ApprovalRequired { request_id: String },
+    ApprovalRequired { request_id: ApprovalRequestId },
     CallerIdentityUnavailable,
     ApprovalUnavailable,
 }
@@ -75,7 +75,7 @@ impl ApprovalAdmissionError {
         match self {
             Self::ApprovalRequired { request_id } => {
                 let mut details = HashMap::new();
-                details.insert("request_id".to_owned(), request_id);
+                details.insert("request_id".to_owned(), request_id.into_inner());
                 Trailer::error(
                     StatusCode::FailedPrecondition,
                     codes::APPROVAL_REQUIRED,
@@ -112,7 +112,7 @@ pub enum ApprovalResponse {
 pub trait ApprovalGatePort: Send + Sync + 'static {
     fn admit(
         &self,
-        caller_identity: Arc<dyn Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         facts: ApprovalFacts,
         immediate: Box<dyn FnOnce() -> BoxFuture<'static, ApprovalResponse> + Send + 'static>,
         deferred: Box<
@@ -137,7 +137,7 @@ pub trait LocalStreamBridgePort: Send + Sync + 'static {
     ) -> BoxFuture<'static, Result<(), Trailer>>;
     fn reply_agent(
         &self,
-        device_id: String,
+        device_id: DeviceId,
         request: ReplyAgentRequest,
     ) -> BoxFuture<'static, ReplyAgentResponse>;
     fn stop_agent(&self, request: StopAgentRequest) -> BoxFuture<'static, StopAgentResponse>;
@@ -146,7 +146,7 @@ pub trait LocalStreamBridgePort: Send + Sync + 'static {
     fn target_terminal_records(
         &self,
         stream: Arc<MuxStream>,
-        device_id: Option<String>,
+        device_id: Option<DeviceId>,
         ctx: RpcContext,
     ) -> BoxFuture<'static, ()>;
 }

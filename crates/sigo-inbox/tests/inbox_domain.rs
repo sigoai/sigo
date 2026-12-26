@@ -47,9 +47,9 @@ fn sample_core_terminal(
 #[test]
 fn project_inbox_ignores_finished_terminal_pin_and_honors_live_herdr_labels() {
     let projected = project_inbox(
-        "env-1",
+        &"env-1".parse().unwrap(),
         &[CoreTerminals {
-            core_id: "core-1".to_owned(),
+            core_id: "core-1".parse().unwrap(),
             core_name: None,
             terminals: vec![
                 sample_core_terminal(
@@ -167,9 +167,9 @@ fn effective_agent_state_label_reflects_seen_group_and_error() {
 #[test]
 fn scratch_terminal_is_excluded_from_inbox_rows() {
     let projected = project_inbox(
-        "env-1",
+        &"env-1".parse().unwrap(),
         &[CoreTerminals {
-            core_id: "core-1".to_owned(),
+            core_id: "core-1".parse().unwrap(),
             core_name: None,
             terminals: vec![
                 sample_core_terminal(

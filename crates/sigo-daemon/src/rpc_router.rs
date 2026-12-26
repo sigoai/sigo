@@ -405,7 +405,7 @@ impl DaemonRouter {
                             RecordsCaller {
                                 holder: ControlHolder::Device { name: device_name },
                                 controller: Some(ControllerId::Device {
-                                    device_id: relay.device_id.to_string(),
+                                    device_id: relay.device_id.clone(),
                                     enrollment,
                                 }),
                                 resume_scope: format!("device:{}:{enrollment}", relay.device_id),
@@ -431,7 +431,7 @@ impl DaemonRouter {
                     SessionCaller::Relay(_) => PeerCredentials::non_owner(),
                 };
                 async move {
-                    rpc.handle_attach_stream(stream, Arc::new(peer), ctx).await;
+                    rpc.handle_attach_stream(stream, peer, ctx).await;
                 }
             },
         );
@@ -443,7 +443,7 @@ impl DaemonRouter {
             move |stream, caller, ctx| {
                 let rpc = target_rpc.clone();
                 let device_id = match caller {
-                    SessionCaller::Relay(relay) => Some(relay.device_id.as_str().to_owned()),
+                    SessionCaller::Relay(relay) => Some(relay.device_id.clone()),
                     SessionCaller::Local(_) => None,
                 };
                 async move {

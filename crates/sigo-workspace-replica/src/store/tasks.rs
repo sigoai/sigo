@@ -1,3 +1,5 @@
+use sigo_types::id::TaskId;
+use sigo_types::id::WorkspaceId;
 use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
@@ -28,24 +30,24 @@ impl WorkspaceReplicaStore {
     pub async fn read_task_list(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         filters: &TaskFilters,
     ) -> Result<Result<TaskListSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let account_id = scope.account_id.as_str().to_owned();
+        let account_id = scope.account_id.clone();
         let workspace_id = workspace_id.to_owned();
         let filters = filters.clone();
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -56,13 +58,13 @@ impl WorkspaceReplicaStore {
                 let overlay = if workspace.role == WorkspaceRole::Guest {
                     Vec::new()
                 } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                 };
-                let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+                let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
                 let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                 let projected = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
                 let effective_rows = if projected.iter().any(|t| t.parent_task_id.is_some()) {
-                    let by_id: HashMap<String, TaskRow> = projected
+                    let by_id: HashMap<TaskId, TaskRow> = projected
                         .iter()
                         .map(|t| (t.id.clone(), t.clone()))
                         .collect();
@@ -91,25 +93,25 @@ impl WorkspaceReplicaStore {
     pub async fn read_task_view(
         &self,
         scope: &WorkspaceReplicaScope,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         number: Option<i64>,
-        task_id: Option<&str>,
+        task_id: Option<&TaskId>,
     ) -> Result<Result<TaskViewSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let account_id = scope.account_id.as_str().to_owned();
+        let account_id = scope.account_id.clone();
         let workspace_id = workspace_id.to_owned();
         let task_id = task_id.map(ToOwned::to_owned);
         let now_ms = self.now_ms();
         self.backend
             .read(move |conn| {
-                if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 }
                 let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
                     return Ok(Err(ReadContentError::WorkspaceUnavailable));
                 };
-                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+                let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace_id)?
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
@@ -120,15 +122,15 @@ impl WorkspaceReplicaStore {
                 let overlay = if workspace.role == WorkspaceRole::Guest {
                     Vec::new()
                 } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                 };
-                let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+                let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
 
                 let base_raw: Option<String> = if let Some(ref id) = task_id {
                     conn.query_row(
                         "SELECT data FROM replica_entities
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                        params![scope_id, workspace.id, TASKS_COLLECTION, id],
+                        params![scope_id, workspace.id, TASKS_COLLECTION, id.as_str()],
                         |r| r.get(0),
                     )
                     .optional()?
@@ -161,7 +163,7 @@ impl WorkspaceReplicaStore {
                             if confirmed_num == target_num {
                                 res.pointer("/task/id")
                                     .and_then(Value::as_str)
-                                    .map(ToOwned::to_owned)
+                                    .and_then(|id| id.parse().ok())
                             } else {
                                 None
                             }
@@ -177,7 +179,7 @@ impl WorkspaceReplicaStore {
                         || entry.mutation.mutation_type == "tasks.manualOrder"
                         || entry.mutation.mutation_type == "tasks.boardMove"
                 });
-                let tree: Option<HashMap<String, TaskRow>> = if needs_tree {
+                let tree: Option<HashMap<TaskId, TaskRow>> = if needs_tree {
                     let all_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                     let projected =
                         optimistic_task_rows(all_tasks, &statuses, &overlay, &account_id);
@@ -186,14 +188,15 @@ impl WorkspaceReplicaStore {
                     None
                 };
 
-                let project_one = |id: &str, current: Option<TaskRow>| -> Option<TaskRow> {
+                let project_one = |id: &TaskId, current: Option<TaskRow>| -> Option<TaskRow> {
                     if let Some(ref map) = tree {
                         return map.get(id).cloned();
                     }
                     let matching: Vec<OutboxEntry> = overlay
                         .iter()
                         .filter(|entry| {
-                            entry.mutation.payload.get("id").and_then(Value::as_str) == Some(id)
+                            entry.mutation.payload.get("id").and_then(Value::as_str)
+                                == Some(id.as_str())
                         })
                         .cloned()
                         .collect();
@@ -215,7 +218,7 @@ impl WorkspaceReplicaStore {
                         .query_row(
                             "SELECT data FROM replica_entities
                          WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                            params![scope_id, workspace.id, TASKS_COLLECTION, parent_id],
+                            params![scope_id, workspace.id, TASKS_COLLECTION, parent_id.as_str()],
                             |r| r.get(0),
                         )
                         .optional()
@@ -241,7 +244,7 @@ impl WorkspaceReplicaStore {
                     None => None,
                 };
 
-                let base_comments = read_task_comments(conn, &scope_id, &workspace.id, &task.id)?;
+                let base_comments = read_task_comments(conn, &scope_id, &workspace_id, &task.id)?;
                 let comments =
                     optimistic_task_comments(base_comments, &overlay, &task.id, &account_id);
                 let status = resolve_task_status(&task.status_id, &statuses).cloned();

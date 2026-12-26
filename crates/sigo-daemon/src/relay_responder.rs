@@ -26,7 +26,7 @@ use sigo_service_client::relay::{
 };
 use sigo_service_client::signing::{EnvironmentSigner, random_token_b64u};
 use sigo_types::BoxFuture;
-use sigo_types::id::DeviceId;
+use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
@@ -53,7 +53,9 @@ const P256_SPKI_HEADER: [u8; 26] = [
 
 /// Computes the canonical 64-char hex device fingerprint matching TS `identifyChannelDevice`
 /// (`SHA-256(SPKI_DER(point))`).
-pub(crate) fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
+pub(crate) fn identify_channel_device(
+    point: &[u8; POINT_SIZE],
+) -> Result<DeviceId, sigo_types::id::IdError> {
     let mut spki = [0u8; 26 + POINT_SIZE];
     spki[..26].copy_from_slice(&P256_SPKI_HEADER);
     spki[26..].copy_from_slice(point);
@@ -62,7 +64,7 @@ pub(crate) fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
     for byte in digest {
         let _ = write!(&mut hex, "{byte:02x}");
     }
-    hex
+    hex.parse()
 }
 
 struct RelayCarrierSender {
@@ -168,7 +170,7 @@ fn decode_early_inbox_request(payload: &[u8]) -> Result<Option<InboxCursor>, pro
 pub(crate) async fn accept_relay_channel(
     carrier: CarrierParts,
     router: Arc<DaemonRouter>,
-    environment_id: String,
+    environment_id: EnvironmentId,
     identity: Arc<EnvironmentSigner>,
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
@@ -200,24 +202,20 @@ pub(crate) async fn accept_relay_channel(
 pub(crate) async fn accept_relay_channel_with_token(
     carrier: CarrierParts,
     router: Arc<DaemonRouter>,
-    environment_id: String,
+    environment_id: EnvironmentId,
     identity: Arc<EnvironmentSigner>,
     session_token: CancellationToken,
 ) {
     let rpc_state = Arc::clone(router.host());
-    let Ok(key_id) = environment_id.parse() else {
-        carrier.closer.close("invalid environment id");
-        return;
-    };
-    let key_set = match load_or_rotate_channel_keys(&rpc_state.state_dir, &key_id, &identity).await
-    {
-        Ok(set) => set,
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
-            carrier.closer.close("channel key unavailable");
-            return;
-        }
-    };
+    let key_set =
+        match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity).await {
+            Ok(set) => set,
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
+                carrier.closer.close("channel key unavailable");
+                return;
+            }
+        };
 
     let Ok(current_cert_json) = serde_json::to_vec(&key_set.current.certificate) else {
         carrier.closer.close("channel certificate encode error");
@@ -244,7 +242,7 @@ pub(crate) async fn accept_relay_channel_with_token(
     let verify_access = rpc_state.access.clone();
     let verify_revoked = Arc::clone(&known_revoked);
     let verify_device = Box::new(move |pub_key: &[u8; POINT_SIZE]| -> DeviceAdmission {
-        let Ok(device_id) = DeviceId::try_from(identify_channel_device(pub_key)) else {
+        let Ok(device_id) = identify_channel_device(pub_key) else {
             return DeviceAdmission::Untrusted;
         };
         match verify_access.check_device_trust(&device_id) {
@@ -321,7 +319,7 @@ pub(crate) async fn accept_relay_channel_with_token(
         session.close("missing peer device");
         return;
     };
-    let Ok(device_id) = DeviceId::try_from(identify_channel_device(&peer_device.public_key)) else {
+    let Ok(device_id) = identify_channel_device(&peer_device.public_key) else {
         session_token.cancel();
         session.close("invalid device id");
         return;
@@ -646,7 +644,7 @@ mod tests {
     use crate::relay_link::RelayState;
     use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
-    use sigo_access::{AccessPolicy, Config, DeviceId, OfflineAccess};
+    use sigo_access::{AccessPolicy, Config, OfflineAccess};
     use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
@@ -662,9 +660,9 @@ mod tests {
     #[tokio::test]
     async fn noise_nk_responder_serves_hello_and_ping_and_rejects_untrusted_privileged_rpcs() {
         let state_dir = temp_state_dir("sigo-relay-resp");
-        let env_id = Uuid::new_v4().to_string();
+        let env_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
             .await
             .unwrap();
 
@@ -676,6 +674,7 @@ mod tests {
         let access_mgr = daemon_access(state_dir.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),
@@ -717,7 +716,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 TaskTracker::new(),
             ),
             streams: streams.clone(),
@@ -875,17 +874,15 @@ mod tests {
     #[tokio::test]
     async fn live_revocation_immediately_tears_down_active_relay_session_and_rejects_reconnect() {
         let state_dir = temp_state_dir("sigo-relay-revoke");
-        let env_id = Uuid::new_v4().to_string();
+        let env_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
             .await
             .unwrap();
         let access = daemon_access(state_dir.clone());
 
         let device = AwsLcDeviceSigner::generate().unwrap();
-        let device_id: DeviceId = identify_channel_device(&device.public_key())
-            .parse()
-            .unwrap();
+        let device_id = identify_channel_device(&device.public_key()).unwrap();
         crate::test_support::trust_device(&state_dir, &access, &device_id).await;
 
         let core_config = CoreConfig {
@@ -895,6 +892,7 @@ mod tests {
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),
@@ -931,7 +929,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 TaskTracker::new(),
             ),
             streams: streams.clone(),
@@ -1038,7 +1036,7 @@ mod tests {
     #[tokio::test]
     async fn serve_mux_session_exposes_owner_access_and_rejects_device_access() {
         let state_dir = temp_state_dir("sigo-local-mux-access");
-        let env_id = Uuid::new_v4().to_string();
+        let env_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
         let access = daemon_access(state_dir.clone());
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
@@ -1047,6 +1045,7 @@ mod tests {
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),
@@ -1083,7 +1082,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 TaskTracker::new(),
             ),
             streams: streams.clone(),
@@ -1230,17 +1229,15 @@ mod tests {
     #[tokio::test]
     async fn trusted_device_receives_early_inbox_stream_id_2_and_untrusted_receives_none() {
         let state_dir = temp_state_dir("sigo-relay-early-inbox");
-        let env_id = Uuid::new_v4().to_string();
+        let env_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-        let keys = load_or_rotate_channel_keys(&state_dir, &env_id.parse().unwrap(), &identity)
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity)
             .await
             .unwrap();
         let access = daemon_access(state_dir.clone());
 
         let trusted_device = AwsLcDeviceSigner::generate().unwrap();
-        let trusted_id: DeviceId = identify_channel_device(&trusted_device.public_key())
-            .parse()
-            .unwrap();
+        let trusted_id = identify_channel_device(&trusted_device.public_key()).unwrap();
         crate::test_support::trust_device(&state_dir, &access, &trusted_id).await;
 
         let core_config = CoreConfig {
@@ -1250,6 +1247,7 @@ mod tests {
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            "This computer".to_owned(),
             &state_dir,
             &streams,
             SupervisionRegistry::new(),
@@ -1286,7 +1284,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 TaskTracker::new(),
             ),
             streams: streams.clone(),

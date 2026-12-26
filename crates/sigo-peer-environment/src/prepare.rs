@@ -20,6 +20,7 @@ use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
+use sigo_types::id::EnvironmentId;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::actor::PoolCommand;
@@ -165,6 +166,7 @@ pub(crate) async fn prepare_peer(
     identity: &dyn PeerIdentityPort,
     tx: &mpsc::Sender<PoolCommand>,
     target: &PeerEnvironmentTarget,
+    environment: &EnvironmentId,
     timeout: Duration,
 ) -> PrepareOutcome {
     if !is_valid_target(target) {
@@ -175,7 +177,7 @@ pub(crate) async fn prepare_peer(
     };
     if link.unlinked_at.is_some()
         || link.service_origin != target.service_origin
-        || link.environment_id.as_str() == target.environment_id
+        || &link.environment_id == environment
     {
         return PrepareOutcome::Error("account_mismatch");
     }
@@ -239,7 +241,7 @@ pub(crate) async fn prepare_peer(
     let Some(target_env) = envs
         .environments
         .iter()
-        .find(|e| e.id == target.environment_id)
+        .find(|e| e.id == environment.as_str())
     else {
         return PrepareOutcome::Error("link_changed");
     };
@@ -252,10 +254,10 @@ pub(crate) async fn prepare_peer(
 
     let scope: PeerScopeKey = (
         link.service_origin.clone(),
-        link.account_id.as_str().to_owned(),
+        link.account_id.clone(),
         link.linked_at.0,
         source_gen.clone(),
-        target_env.id.clone(),
+        environment.clone(),
         target.generation.clone(),
         target_env.public_key.clone(),
     );
@@ -356,7 +358,7 @@ pub(crate) async fn prepare_peer(
                     scope,
                     peer,
                     status,
-                    source_id: source_env.id.clone(),
+                    source_id: link.environment_id.clone(),
                     source_generation: source_gen.clone(),
                     target_generation: target.generation.clone(),
                 }));
@@ -384,18 +386,18 @@ pub(crate) async fn run_prepare(
     config: Config,
     identity: Arc<dyn PeerIdentityPort>,
     tx: mpsc::Sender<PoolCommand>,
-    _key: PeerLockKey,
+    key: PeerLockKey,
     target: PeerEnvironmentTarget,
     timeout: Duration,
 ) -> PrepareOutcome {
-    prepare_peer(&config, identity.as_ref(), &tx, &target, timeout).await
+    prepare_peer(&config, identity.as_ref(), &tx, &target, &key.1, timeout).await
 }
 
 /// Revalidates both enrolled Environment identities against the Account link on Service.
 pub(crate) async fn check_remote_computer_link(
     identity: &dyn PeerIdentityPort,
     target_generation: &str,
-    source_environment_id: &str,
+    source_environment_id: &EnvironmentId,
     source_generation: &str,
     source_public_key: &[u8; POINT_SIZE],
 ) -> Result<LinkedEnvironment, Trailer> {
@@ -414,7 +416,7 @@ pub(crate) async fn check_remote_computer_link(
     else {
         return Err(link_changed_err());
     };
-    if source_environment_id == link.environment_id.as_str() {
+    if source_environment_id == &link.environment_id {
         return Err(link_changed_err());
     }
     let Some(local_public_key) = identity.environment_public_key_b64u().await else {
@@ -436,7 +438,7 @@ pub(crate) async fn check_remote_computer_link(
         public_key: Some(local_public_key),
     };
     let src_req = EnvironmentLinkStatusRequest {
-        environment_id: source_environment_id.to_owned(),
+        environment_id: source_environment_id.to_string(),
         account_id: link.account_id.as_str().to_owned(),
         include_active: Some(true),
         public_key: Some(source_public_key_b64u),

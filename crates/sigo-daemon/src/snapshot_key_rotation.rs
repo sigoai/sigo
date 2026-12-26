@@ -65,7 +65,7 @@ mod tests {
         fs::write(&executable, script).unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
         let mut config =
-            RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned());
+            RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".parse().unwrap());
         config.executable = Some(executable);
         let access = daemon_access(state_dir);
         let device = DeviceId::try_from(device.to_string().repeat(64)).unwrap();

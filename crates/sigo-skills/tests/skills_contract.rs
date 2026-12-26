@@ -148,7 +148,7 @@ async fn read_skill_rejects_bad_arguments_before_emitting_activity() {
         assert!(result.result.text.contains(path), "{}", result.result.text);
         assert!(result.activity_receipt.is_none());
     }
-    assert!(events.events().is_empty());
+    assert_eq!(events.events().len(), 0);
     drop(state);
     fs::remove_dir_all(root).unwrap();
 }

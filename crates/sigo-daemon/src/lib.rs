@@ -333,7 +333,8 @@ mod tests {
         );
         let access = crate::access_ports::daemon_access(state.clone());
         let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            "env-test".to_owned(),
+            "env-test".parse().unwrap(),
+            "This computer".to_owned(),
             &state,
             &streams,
             SupervisionRegistry::new(),
@@ -370,7 +371,7 @@ mod tests {
             files: crate::files_wiring::new_files_manager(
                 &streams,
                 &agents,
-                "env-test",
+                "env-test".parse().unwrap(),
                 tokio_util::task::TaskTracker::new(),
             ),
             streams,
@@ -385,7 +386,7 @@ mod tests {
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),
-                    "env-test".to_owned(),
+                    "env-test".parse().unwrap(),
                 ),
                 SupervisionRegistry::new(),
             ),

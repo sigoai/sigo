@@ -1,5 +1,6 @@
 //! Encoded replay-cursor identifiers (`v1.<base64url>`) and epoch time helper.
 
+use sigo_types::id::{DaemonId, StreamId};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -19,19 +20,19 @@ pub(crate) struct WireReplayCursor {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DecodedCursor {
-    pub(crate) daemon_id: String,
-    pub(crate) stream_id: String,
+    pub(crate) daemon_id: DaemonId,
+    pub(crate) stream_id: StreamId,
     pub(crate) pty: Option<(u32, u64)>,
 }
 
 pub(crate) fn encode_cursor_id(
-    daemon_id: &str,
-    stream_id: &str,
+    daemon_id: &DaemonId,
+    stream_id: &StreamId,
     pty: Option<(u32, u64)>,
 ) -> String {
     let payload = WireReplayCursor {
-        d: daemon_id.to_owned(),
-        s: stream_id.to_owned(),
+        d: daemon_id.to_string(),
+        s: stream_id.to_string(),
         p: pty.map(|(p, _)| p),
         c: pty.map(|(_, c)| c),
     };
@@ -47,8 +48,8 @@ pub(crate) fn decode_cursor_id(id: &str) -> Option<DecodedCursor> {
         return None;
     }
     Some(DecodedCursor {
-        daemon_id: parsed.d,
-        stream_id: parsed.s,
+        daemon_id: parsed.d.parse().ok()?,
+        stream_id: parsed.s.parse().ok()?,
         pty: parsed.p.zip(parsed.c),
     })
 }

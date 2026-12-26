@@ -2,7 +2,7 @@
 
 use sigo_service_client::error::ServiceError;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
-use sigo_types::id::DeviceId;
+use sigo_types::id::{AccountId, DeviceId};
 use sigo_types::time::UnixMs;
 
 /// Why the Access store could not be read or changed.
@@ -154,7 +154,7 @@ pub enum ApprovalPollStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantLink {
     pub service: String,
-    pub account_id: String,
+    pub account_id: AccountId,
     pub generation: Option<String>,
 }
 

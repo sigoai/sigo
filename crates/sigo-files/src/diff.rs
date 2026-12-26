@@ -5,6 +5,7 @@
 //! synthesizes untracked text files as a single all-added hunk, enforces the 512 KiB diff ceiling
 //! and binary suppression, and parses unified diffs strictly on the server into `FilesDiffHunk`s.
 
+use crate::RootHandle;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
@@ -411,7 +412,7 @@ fn map_change_status_to_diff(status: FilesChangeStatus) -> FilesDiffStatus {
     reason = "parameter struct waits for a second use"
 )]
 fn build_diff_meta(
-    root: &str,
+    root: &RootHandle,
     path: &str,
     status: FilesDiffStatus,
     added: u64,
@@ -422,7 +423,7 @@ fn build_diff_meta(
     revision: u64,
 ) -> FilesFileDiffMeta {
     FilesFileDiffMeta {
-        root: root.to_owned(),
+        root: root.as_str().to_owned(),
         path: path.to_owned(),
         status: status as i32,
         added,
@@ -571,7 +572,7 @@ async fn inspect_target(
 pub(crate) async fn compute_local_file_diff(
     scans: &crate::scans::Scans,
     root: &ResolvedLocalRoot,
-    root_handle: &str,
+    root_handle: &RootHandle,
     revision: u64,
     relative_path: &str,
     deadline: Duration,

@@ -1,6 +1,7 @@
 //! Black-box contract tests for `sigo-peer-environment` through its public facade and RPC seam.
 
-use std::any::Any;
+use sigo_types::id::{DeviceId, EnvironmentId};
+use sigo_types::peer::{PeerCredentials, PeerOrigin};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,7 +53,7 @@ struct TestCaller;
 
 struct LocalCapability {
     context: RpcContext,
-    peer: Arc<dyn Any + Send + Sync>,
+    peer: PeerCredentials,
 }
 
 impl RpcCapability for LocalCapability {
@@ -66,14 +67,14 @@ impl LocalOwnerCall for LocalCapability {
         &self.context
     }
 
-    fn local_peer(&self) -> Arc<dyn Any + Send + Sync> {
-        Arc::clone(&self.peer)
+    fn local_peer(&self) -> PeerCredentials {
+        self.peer.clone()
     }
 }
 
 struct RelayCapability {
     context: RpcContext,
-    device_id: String,
+    device_id: DeviceId,
     public_key: [u8; POINT_SIZE],
 }
 
@@ -88,7 +89,7 @@ impl TrustedRelayCall for RelayCapability {
         &self.context
     }
 
-    fn relay_device_id(&self) -> &str {
+    fn relay_device_id(&self) -> &DeviceId {
         &self.device_id
     }
 
@@ -107,29 +108,29 @@ impl RpcCapability for DummyCapability {
 
 #[derive(Clone)]
 struct TestAuthorizer {
-    device_id: String,
+    device_id: DeviceId,
     public_key: [u8; POINT_SIZE],
-    local_peer: Arc<dyn Any + Send + Sync>,
+    local_peer: PeerCredentials,
 }
 
 impl TestAuthorizer {
     fn new() -> Self {
         Self {
-            device_id: "device-test".to_owned(),
+            device_id: "d".repeat(64).parse().unwrap(),
             public_key: [0x04; POINT_SIZE],
-            local_peer: Arc::new(()),
+            local_peer: PeerCredentials::non_owner(),
         }
     }
 
-    fn with_relay(device_id: impl Into<String>, public_key: [u8; POINT_SIZE]) -> Self {
+    fn with_relay(device_id: DeviceId, public_key: [u8; POINT_SIZE]) -> Self {
         Self {
-            device_id: device_id.into(),
+            device_id,
             public_key,
-            local_peer: Arc::new(()),
+            local_peer: PeerCredentials::non_owner(),
         }
     }
 
-    fn with_local_peer(mut self, local_peer: Arc<dyn Any + Send + Sync>) -> Self {
+    fn with_local_peer(mut self, local_peer: PeerCredentials) -> Self {
         self.local_peer = local_peer;
         self
     }
@@ -163,7 +164,7 @@ impl RpcAuthorizer for TestAuthorizer {
     ) -> Result<Self::LocalOwnerCtx, Trailer> {
         Ok(LocalCapability {
             context,
-            peer: Arc::clone(&self.local_peer),
+            peer: self.local_peer.clone(),
         })
     }
 
@@ -210,7 +211,7 @@ impl RpcAuthorizer for TestAuthorizer {
 
 struct FakeIdentity {
     linked: Option<LinkedEnvironment>,
-    environment_id: String,
+    environment_id: EnvironmentId,
     public_key: Option<String>,
 }
 
@@ -223,7 +224,7 @@ impl PeerIdentityPort for FakeIdentity {
         Box::pin(async move { self.public_key.clone() })
     }
 
-    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+    fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
         Box::pin(async move { self.environment_id.clone() })
     }
 }
@@ -241,9 +242,9 @@ impl PeerIdentityPort for StoreIdentity {
                 .ok()
                 .flatten()?;
             Some(LinkedEnvironment {
-                environment_id: snapshot.environment_id.parse().ok()?,
+                environment_id: snapshot.environment_id,
                 service_origin: snapshot.service_origin,
-                account_id: snapshot.account_id.parse().ok()?,
+                account_id: snapshot.account_id,
                 linked_at: UnixMs(snapshot.linked_at),
                 unlinked_at: snapshot.ended.map(|ended| UnixMs(ended.at)),
                 identity_pkcs8: snapshot.identity_pkcs8,
@@ -261,14 +262,13 @@ impl PeerIdentityPort for StoreIdentity {
         })
     }
 
-    fn local_environment_id(&self) -> BoxFuture<'_, String> {
+    fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
         Box::pin(async move {
             EnvironmentStore::new(&self.state_dir)
                 .read_environment_id()
                 .await
-                .ok()
-                .flatten()
-                .unwrap_or_default()
+                .unwrap()
+                .unwrap()
         })
     }
 }
@@ -278,7 +278,7 @@ struct ImmediateApprovalGate;
 impl ApprovalGatePort for ImmediateApprovalGate {
     fn admit(
         &self,
-        _caller_identity: Arc<dyn Any + Send + Sync>,
+        _caller_identity: PeerCredentials,
         _facts: ApprovalFacts,
         immediate: Box<dyn FnOnce() -> BoxFuture<'static, ApprovalResponse> + Send + 'static>,
         _deferred: Box<
@@ -296,17 +296,14 @@ struct RecordingApprovalGate {
 impl ApprovalGatePort for RecordingApprovalGate {
     fn admit(
         &self,
-        caller_identity: Arc<dyn Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         facts: ApprovalFacts,
         _immediate: Box<dyn FnOnce() -> BoxFuture<'static, ApprovalResponse> + Send + 'static>,
         _deferred: Box<
             dyn FnOnce() -> BoxFuture<'static, ApprovalExecutionOutcome> + Send + 'static,
         >,
     ) -> BoxFuture<'static, Result<ApprovalResponse, ApprovalAdmissionError>> {
-        let peer = caller_identity
-            .downcast::<sigo_platform::peer_auth::FakePeerAuth>()
-            .ok();
-        *self.observed.lock().unwrap() = peer.map(|peer| (peer.0.pid, facts));
+        *self.observed.lock().unwrap() = Some((caller_identity.pid, facts));
         Box::pin(async {
             Ok(ApprovalResponse::ReplyRemoteAgent(Box::new(
                 sigo_protocol::environment::v1::ReplyRemoteAgentResponse {
@@ -393,7 +390,7 @@ impl LocalStreamBridgePort for FakeBridge {
 
     fn reply_agent(
         &self,
-        device_id: String,
+        device_id: DeviceId,
         _request: ReplyAgentRequest,
     ) -> BoxFuture<'static, ReplyAgentResponse> {
         self.note(format!("reply-agent:{device_id}"));
@@ -447,10 +444,13 @@ impl LocalStreamBridgePort for FakeBridge {
     fn target_terminal_records(
         &self,
         _stream: Arc<sigo_channel::session::MuxStream>,
-        device_id: Option<String>,
+        device_id: Option<DeviceId>,
         _ctx: RpcContext,
     ) -> BoxFuture<'static, ()> {
-        self.note(format!("records:{}", device_id.unwrap_or_default()));
+        self.note(format!(
+            "records:{}",
+            device_id.map(|id| id.to_string()).unwrap_or_default()
+        ));
         Box::pin(async {})
     }
 }
@@ -483,7 +483,7 @@ async fn initiator_write_rpcs_enforce_local_allow_remote_writes_gate() {
     let config = Config::new(&state_dir, tasks.clone()).with_allow_remote_writes(false);
     let identity: Arc<dyn PeerIdentityPort> = Arc::new(FakeIdentity {
         linked: None,
-        environment_id: "env-local".to_owned(),
+        environment_id: "env-local".parse().unwrap(),
         public_key: None,
     });
     let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));
@@ -625,7 +625,7 @@ async fn target_service_routes_status_workbench_agents_and_terminals_to_bridge()
         .with_allow_remote_writes(true);
     let identity: Arc<dyn PeerIdentityPort> = Arc::new(FakeIdentity {
         linked: None,
-        environment_id: "env-local".to_owned(),
+        environment_id: "env-local".parse().unwrap(),
         public_key: None,
     });
     let bridge = Arc::new(FakeBridge::default());
@@ -749,7 +749,7 @@ async fn target_service_routes_status_workbench_agents_and_terminals_to_bridge()
     assert!(
         bridge
             .calls()
-            .contains(&"reply-agent:device-test".to_owned())
+            .contains(&format!("reply-agent:{}", "d".repeat(64)))
     );
 
     let stop = client
@@ -929,10 +929,19 @@ async fn apply_remote_update_enforces_link_validation_and_single_flight() {
     // Seed `environment.sqlite` with local Environment identity & Account link.
     {
         let env_store = EnvironmentStore::new(&state_dir);
-        env_store.set_environment_id("env-target").await.unwrap();
+        env_store
+            .set_environment_id(&"env-target".parse().unwrap())
+            .await
+            .unwrap();
         env_store.save_relay_identity(&target_signer).await.unwrap();
         env_store
-            .save_account_link_at(&service_origin, "acct-1", 1000, None, Some("Tester"))
+            .save_account_link_at(
+                &service_origin,
+                &"acct-1".parse().unwrap(),
+                1000,
+                None,
+                Some("Tester"),
+            )
             .await
             .unwrap();
     }
@@ -950,7 +959,11 @@ async fn apply_remote_update_enforces_link_validation_and_single_flight() {
     let target = PeerEnvironmentTargetRpc::new(config, identity, bridge);
     let (client_session, server_session) = open_sessions();
     let router = Arc::new(
-        RpcRouter::new(TestAuthorizer::with_relay("device-test", source_pub_bytes)).with_service(
+        RpcRouter::new(TestAuthorizer::with_relay(
+            "d".repeat(64).parse().unwrap(),
+            source_pub_bytes,
+        ))
+        .with_service(
             sigo_protocol::environment::v1::PeerEnvironmentTargetServiceServer::new(target),
         ),
     );
@@ -1041,7 +1054,7 @@ async fn approval_gate_receives_injected_peer_identity_and_facts() {
     let config = Config::new(&state_dir, tasks).with_allow_remote_writes(true);
     let identity: Arc<dyn PeerIdentityPort> = Arc::new(FakeIdentity {
         linked: None,
-        environment_id: "env-local".to_owned(),
+        environment_id: "env-local".parse().unwrap(),
         public_key: None,
     });
     let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));
@@ -1054,20 +1067,16 @@ async fn approval_gate_receives_injected_peer_identity_and_facts() {
         identity,
         Arc::<RecordingApprovalGate>::clone(&approval),
     );
-    let fake_peer =
-        sigo_platform::peer_auth::FakePeerAuth(sigo_platform::process::ProcessIdentity {
-            pid: 4242,
-            parent: 1,
-            group: 4242,
-            foreground_group: 4242,
-            uid: 501,
-            started: 1,
-            start_time_us: 2,
-            started_at_ms: 3,
-        });
+    let fake_peer = PeerCredentials {
+        uid: 501,
+        pid: 4242,
+        start_time_us: 2,
+        is_local_owner: true,
+        origin: PeerOrigin::UnixSocket,
+    };
     let (client_session, server_session) = open_sessions();
     let router = Arc::new(
-        RpcRouter::new(TestAuthorizer::new().with_local_peer(Arc::new(fake_peer)))
+        RpcRouter::new(TestAuthorizer::new().with_local_peer(fake_peer))
             .with_service(sigo_protocol::environment::v1::PeerEnvironmentServiceServer::new(rpc)),
     );
     let dispatch = router.spawn_dispatch(server_session, Arc::new(TestCaller));
@@ -1117,7 +1126,7 @@ async fn attach_stream_rejects_missing_target_with_error_reply() {
     let config = Config::new(&state_dir, tasks.clone());
     let identity: Arc<dyn PeerIdentityPort> = Arc::new(FakeIdentity {
         linked: None,
-        environment_id: "env-local".to_owned(),
+        environment_id: "env-local".parse().unwrap(),
         public_key: None,
     });
     let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));
@@ -1135,7 +1144,8 @@ async fn attach_stream_rejects_missing_target_with_error_reply() {
         move |stream, _caller, ctx| {
             let rpc = attach_rpc.clone();
             async move {
-                rpc.handle_attach_stream(stream, Arc::new(()), ctx).await;
+                rpc.handle_attach_stream(stream, PeerCredentials::non_owner(), ctx)
+                    .await;
             }
         },
     );
@@ -1184,7 +1194,7 @@ async fn pool_close_is_idempotent_and_following_prepare_fails_closed() {
     let config = Config::new(&state_dir, tasks);
     let identity: Arc<dyn PeerIdentityPort> = Arc::new(FakeIdentity {
         linked: None,
-        environment_id: "env-local".to_owned(),
+        environment_id: "env-local".parse().unwrap(),
         public_key: None,
     });
     let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));

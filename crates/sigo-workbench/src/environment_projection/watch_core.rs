@@ -6,15 +6,16 @@ use super::{
     SharedFeedOrigin, StreamEnvironmentResponse, SystemClock, TerminalListParams, TerminalStreams,
     project_core_terminal, reconcile_host_machines, stream_environment_response, watch,
 };
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
 impl EnvironmentProjectionHub {
     pub(super) async fn watch_core(
         &self,
         streams: TerminalStreams,
-        core_id: String,
+        core_id: CoreId,
         socket_path: std::path::PathBuf,
         session: CoreSession,
-        environment_id: String,
+        environment_id: EnvironmentId,
         mut shutdown: watch::Receiver<bool>,
     ) {
         let core_name = crate::terminal_directory::core_display_name(&socket_path);
@@ -188,7 +189,7 @@ impl EnvironmentProjectionHub {
                                 &core_id,
                                 seq,
                                 event_type.clone(),
-                                terminal.clone(),
+                                &terminal,
                             )
                             .await;
                         self.emit_feed_event(&SharedCoreFeedEvent::Event {
@@ -219,10 +220,10 @@ impl EnvironmentProjectionHub {
     async fn check_machines(
         &self,
         streams: &TerminalStreams,
-        core_id: &str,
+        core_id: &CoreId,
         core_name: &str,
         session: &CoreSession,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) {
         let Ok(machines) = session.machine_list().await.map(|list| list.machines) else {
             return;
@@ -269,29 +270,23 @@ impl EnvironmentProjectionHub {
     pub(super) async fn apply_full_host_sync(
         &self,
         streams: &TerminalStreams,
-        core_id: &str,
+        core_id: &CoreId,
         core_name: &str,
         core_name_opt: Option<String>,
         session: &CoreSession,
         seq: u64,
         terminals: &[CoreTerminal],
         machines: &[MachineView],
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         reason: EnvironmentSnapshotReason,
     ) {
         let now = SystemClock.now().0;
         let name = self.inner.environment_scope.local_environment().await.name;
         let (blocked_names, snapshot, machine_ids) = {
             let mut g = self.inner.state.lock_unpoisoned();
-            let host = g
-                .hosts
-                .entry(core_id.to_owned())
-                .or_insert_with(|| HostProjectionState {
-                    core_id: core_id.to_owned(),
-                    core_name: core_name.to_owned(),
-                    freshness: DirectoryFreshness::Fresh,
-                    ..Default::default()
-                });
+            let host = g.hosts.entry(core_id.to_owned()).or_insert_with(|| {
+                HostProjectionState::new(core_id.to_owned(), core_name.to_owned())
+            });
             core_name.clone_into(&mut host.core_name);
             host.freshness = DirectoryFreshness::Fresh;
             host.terminal_event_seqs.retain(|_, &mut s| s > seq);
@@ -316,7 +311,7 @@ impl EnvironmentProjectionHub {
             host.local_terminals = local_terms;
             reconcile_host_machines(host, machines, &mut machine_terms_by_name, now);
             let blocked = host.blocked_names.clone();
-            let connected_machine_ids: Vec<String> = host
+            let connected_machine_ids: Vec<CoreId> = host
                 .tracked_machines
                 .values()
                 .filter(|m| {
@@ -376,31 +371,29 @@ impl EnvironmentProjectionHub {
     pub(super) async fn apply_terminal_event(
         &self,
         session: &CoreSession,
-        host_core_id: &str,
+        host_core_id: &CoreId,
         seq: u64,
         event_type: CoreEventType,
-        terminal: String,
+        terminal: &str,
     ) -> Option<CoreTerminal> {
-        if terminal.is_empty() {
-            return None;
-        }
+        let terminal_id: TerminalId = terminal.parse().ok()?;
         // An agent says which one it is in its status, which can come after its title. The Inbox
         // reads the terminal on each status anyway and takes the one read here instead.
-        let target_is_interesting = match &event_type {
+        let target_is_interesting = matches!(
+            &event_type,
             CoreEventType::Removed
-            | CoreEventType::Created { .. }
-            | CoreEventType::Finished { .. }
-            | CoreEventType::Restarted
-            | CoreEventType::Keep
-            | CoreEventType::Status
-            | CoreEventType::Title(_)
-            | CoreEventType::Labels
-            | CoreEventType::Lost => true,
-            CoreEventType::Foreground(_) | CoreEventType::Exited | CoreEventType::Supplement => {
-                true
-            }
-            _ => false,
-        };
+                | CoreEventType::Created { .. }
+                | CoreEventType::Finished { .. }
+                | CoreEventType::Restarted
+                | CoreEventType::Keep
+                | CoreEventType::Status
+                | CoreEventType::Title(_)
+                | CoreEventType::Labels
+                | CoreEventType::Lost
+                | CoreEventType::Foreground(_)
+                | CoreEventType::Exited
+                | CoreEventType::Supplement
+        );
         if !target_is_interesting {
             return None;
         }
@@ -422,15 +415,15 @@ impl EnvironmentProjectionHub {
                 let machine_id = resolved?;
                 (machine_id, addr.to_owned(), true)
             } else {
-                (host_core_id.to_owned(), terminal.clone(), false)
+                (host_core_id.to_owned(), terminal.to_owned(), false)
             };
 
         if matches!(event_type, CoreEventType::Removed) {
             let delta = {
                 let mut g = self.inner.state.lock_unpoisoned();
                 if let Some(host) = g.hosts.get_mut(host_core_id) {
-                    host.removed_event_seqs.insert(terminal.clone(), seq);
-                    host.terminal_event_seqs.insert(terminal.clone(), seq);
+                    host.removed_event_seqs.insert(terminal_id.clone(), seq);
+                    host.terminal_event_seqs.insert(terminal_id.clone(), seq);
                     if is_machine {
                         if let Some(list) = host.machine_terminals.get_mut(&target_core_id) {
                             list.retain(|t| t.terminal_id != stripped_addr);
@@ -445,7 +438,7 @@ impl EnvironmentProjectionHub {
                 let delta = EnvironmentDelta {
                     revision: rev,
                     generation: g.generation,
-                    core_id: target_core_id,
+                    core_id: target_core_id.to_string(),
                     upserts: Vec::new(),
                     removes: vec![stripped_addr],
                     core: None,
@@ -476,7 +469,7 @@ impl EnvironmentProjectionHub {
             let delta = {
                 let mut g = self.inner.state.lock_unpoisoned();
                 let host = g.hosts.get_mut(host_core_id)?;
-                host.terminal_event_seqs.insert(terminal.clone(), seq);
+                host.terminal_event_seqs.insert(terminal_id.clone(), seq);
                 let list = if is_machine {
                     host.machine_terminals
                         .entry(target_core_id.clone())
@@ -494,7 +487,7 @@ impl EnvironmentProjectionHub {
                     let delta = EnvironmentDelta {
                         revision: rev,
                         generation: g.generation,
-                        core_id: target_core_id.clone(),
+                        core_id: target_core_id.to_string(),
                         upserts: vec![proj],
                         removes: Vec::new(),
                         core: None,
@@ -535,14 +528,14 @@ impl EnvironmentProjectionHub {
         } = event_type
         {
             let mut raw = (*parsed).clone();
-            raw.address.clone_from(&terminal);
+            terminal.clone_into(&mut raw.address);
             parsed.address.clone_from(&stripped_addr);
             (Some(project_core_terminal(&parsed)), Some(raw))
         } else {
-            match session.terminal_get(&terminal).await {
+            match session.terminal_get(terminal).await {
                 Ok(mut term) => {
                     let mut raw = term.clone();
-                    raw.address.clone_from(&terminal);
+                    terminal.clone_into(&mut raw.address);
                     term.address.clone_from(&stripped_addr);
                     let mut projected = project_core_terminal(&term);
                     if successful_finish_ms.is_some()
@@ -568,7 +561,7 @@ impl EnvironmentProjectionHub {
             let Some(host) = g.hosts.get_mut(host_core_id) else {
                 return raw_terminal;
             };
-            host.terminal_event_seqs.insert(terminal.clone(), seq);
+            host.terminal_event_seqs.insert(terminal_id.clone(), seq);
             let list = if is_machine {
                 host.machine_terminals
                     .entry(target_core_id.clone())
@@ -604,7 +597,7 @@ impl EnvironmentProjectionHub {
             let delta = EnvironmentDelta {
                 revision: rev,
                 generation: g.generation,
-                core_id: target_core_id,
+                core_id: target_core_id.to_string(),
                 upserts,
                 removes,
                 core: None,

@@ -72,7 +72,7 @@ async fn run_cancellable<T, F>(
     state: &ExplainerDeps,
     caller: &SessionCaller,
     ctx: &sigo_rpc::RpcContext,
-    operation_id: &str,
+    operation: Option<sigo_files::FilesOperationId>,
     deadline: Duration,
     make_fut: F,
 ) -> Result<T, Trailer>
@@ -85,7 +85,7 @@ where
     if let Some(relay) = caller.relay_context() {
         relay.record_activity(&state.access);
     }
-    let (op_tx, op_rx, _guard) = state.files.register_operation(operation_id);
+    let (op_tx, op_rx, _guard) = state.files.register_operation(operation);
     let fut = make_fut(op_rx);
     tokio::pin!(fut);
     tokio::select! {
@@ -140,7 +140,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             &session_caller,
             caller.call(),
-            &request.operation_id,
+            sigo_files::FilesOperationId::from_wire(&request.operation_id),
             DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
@@ -152,7 +152,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         .ok()
                         .flatten()
                         .filter(|link| link.ended.is_none());
-                    if linked.is_none_or(|link| link.account_id != request.account_id) {
+                    if linked.is_none_or(|link| link.account_id.as_str() != request.account_id) {
                         return Err(FilesError::new(
                             ErrorKind::PermissionDenied,
                             codes::PERMISSION_DENIED,
@@ -180,8 +180,10 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                 }
                                 let capability = save_authorization(
                                     &machine.state_dir,
-                                    &request.account_id,
-                                    device_id.as_str(),
+                                    &request.account_id.parse().map_err(|_| {
+                                        FilesError::unavailable("Invalid account ID.")
+                                    })?,
+                                    &device_id,
                                     &request.intent_digest,
                                     &request.repository_identity,
                                     &request.commit,
@@ -244,7 +246,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             caller.caller(),
             caller.call(),
-            &request.operation_id,
+            sigo_files::FilesOperationId::from_wire(&request.operation_id),
             DEADLINE,
             move |_cancel| {
                 Box::pin(async move {
@@ -253,10 +255,16 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
                     let (responder, busy) = probe_responder(
                         &machine,
-                        &request.core_id,
+                        &request
+                            .core_id
+                            .parse()
+                            .map_err(|_| FilesError::unavailable("Invalid core ID."))?,
                         &request.terminal_id,
                         &request.agent,
-                        &request.conversation_id,
+                        &request
+                            .conversation_id
+                            .parse()
+                            .map_err(|_| FilesError::unavailable("Invalid conversation ID."))?,
                     )
                     .await;
                     let kind = match responder {
@@ -287,7 +295,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             caller.caller(),
             caller.call(),
-            &request.operation_id,
+            sigo_files::FilesOperationId::from_wire(&request.operation_id),
             DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
@@ -354,7 +362,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             caller.caller(),
             caller.call(),
-            &request.operation_id,
+            sigo_files::FilesOperationId::from_wire(&request.operation_id),
             DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
@@ -434,13 +442,13 @@ fn validate_authorization_request(request: &AuthorizeFollowUpRequest) -> Result<
 }
 
 fn merge_authorization_checkouts(
-    default_core_id: &str,
+    default_core_id: &sigo_types::id::CoreId,
     registered: Vec<PathBuf>,
-    live_core_paths: Vec<(String, BTreeSet<PathBuf>)>,
-) -> Vec<(String, PathBuf)> {
+    live_core_paths: Vec<(sigo_types::id::CoreId, BTreeSet<PathBuf>)>,
+) -> Vec<(sigo_types::id::CoreId, PathBuf)> {
     let mut seen = HashSet::new();
     let mut candidates = Vec::new();
-    let mut live_by_path: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let mut live_by_path: BTreeMap<PathBuf, sigo_types::id::CoreId> = BTreeMap::new();
     for (core_id, paths) in live_core_paths {
         for path in paths {
             if path.is_absolute() {
@@ -455,7 +463,7 @@ fn merge_authorization_checkouts(
             let core_id = live_by_path
                 .get(&path)
                 .cloned()
-                .unwrap_or_else(|| default_core_id.to_owned());
+                .unwrap_or_else(|| default_core_id.clone());
             candidates.push((core_id, path));
             if candidates.len() >= MAX_ROOTS {
                 return candidates;
@@ -476,7 +484,7 @@ fn merge_authorization_checkouts(
 async fn authorization_checkouts(
     state: &ExplainerDeps,
     cancel: &mut watch::Receiver<bool>,
-) -> Result<Vec<(String, PathBuf)>, FilesError> {
+) -> Result<Vec<(sigo_types::id::CoreId, PathBuf)>, FilesError> {
     let mut cores = state.streams.live_core_sessions().await;
     cores.sort_by(|left, right| left.0.cmp(&right.0));
     let Some(default_core_id) = cores.first().map(|(core_id, _, _)| core_id.clone()) else {
@@ -644,32 +652,59 @@ mod tests {
         live_b.insert(PathBuf::from("/tmp/unrelated-00"));
 
         let merged = merge_authorization_checkouts(
-            "core-a",
+            &"core-a".parse().unwrap(),
             vec![
                 PathBuf::from("/tmp/registered-closed"),
                 PathBuf::from("/tmp/registered-open"),
             ],
-            vec![("core-a".into(), live_a), ("core-b".into(), live_b)],
+            vec![
+                ("core-a".parse().unwrap(), live_a),
+                ("core-b".parse().unwrap(), live_b),
+            ],
         );
 
         assert_eq!(merged.len(), MAX_ROOTS);
         assert_eq!(
             merged[0],
-            ("core-a".into(), PathBuf::from("/tmp/registered-closed"))
+            (
+                "core-a".parse().unwrap(),
+                PathBuf::from("/tmp/registered-closed")
+            )
         );
         assert_eq!(
             merged[1],
-            ("core-b".into(), PathBuf::from("/tmp/registered-open"))
+            (
+                "core-b".parse().unwrap(),
+                PathBuf::from("/tmp/registered-open")
+            )
         );
         assert_eq!(
             merged[2..],
             [
-                ("core-a".into(), PathBuf::from("/tmp/unrelated-00")),
-                ("core-a".into(), PathBuf::from("/tmp/unrelated-01")),
-                ("core-a".into(), PathBuf::from("/tmp/unrelated-02")),
-                ("core-a".into(), PathBuf::from("/tmp/unrelated-03")),
-                ("core-a".into(), PathBuf::from("/tmp/unrelated-04")),
-                ("core-a".into(), PathBuf::from("/tmp/unrelated-05")),
+                (
+                    "core-a".parse().unwrap(),
+                    PathBuf::from("/tmp/unrelated-00")
+                ),
+                (
+                    "core-a".parse().unwrap(),
+                    PathBuf::from("/tmp/unrelated-01")
+                ),
+                (
+                    "core-a".parse().unwrap(),
+                    PathBuf::from("/tmp/unrelated-02")
+                ),
+                (
+                    "core-a".parse().unwrap(),
+                    PathBuf::from("/tmp/unrelated-03")
+                ),
+                (
+                    "core-a".parse().unwrap(),
+                    PathBuf::from("/tmp/unrelated-04")
+                ),
+                (
+                    "core-a".parse().unwrap(),
+                    PathBuf::from("/tmp/unrelated-05")
+                ),
             ]
         );
     }

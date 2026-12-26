@@ -42,8 +42,8 @@ pub use constants::{
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};
 pub use ports::{
-    AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, NativeCallerPane,
-    TerminalPort, resolve_claude_home, schema_plan,
+    AccessPort, CallerContextPort, ChatTerminal, InboxPort, InputFailure, NativeCallerInput,
+    NativeCallerPane, TerminalPort, resolve_claude_home, schema_plan,
 };
 pub use screen::{AgentPrompt, AgentScreen, asks_silently, read_agent_screen};
 pub use service::{caller_context, caller_conversation, conversation_id};

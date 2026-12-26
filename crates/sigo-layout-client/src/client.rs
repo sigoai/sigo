@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use herdr_client::layout as core_layout;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sigo_environment_client::EnvironmentClient;
 use sigo_layout_machine::{
     AgentPreset, AgentState, CloseCoalescer, CloseDisposition, ClosedEntry,
@@ -28,6 +28,12 @@ use crate::proto_edge::EnvironmentLayoutTransport;
 use crate::types::{
     ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutReadResult,
     LayoutTopicCursor, MemoryClosedHistoryStore, SpaceRepositoryInfo, parse_repositories_value,
+};
+
+mod topic_view;
+use topic_view::{
+    build_topic_view_value, extract_pending_repositories_from_topic_view,
+    extract_places_from_topic_view,
 };
 
 /// Acyclic observable workbench scene snapshot broadcast by [`LayoutClient`].
@@ -627,7 +633,13 @@ impl LayoutClient {
                 return Ok(None);
             }
             let id = Uuid::new_v4().to_string();
-            let key = core_layout::layout_ids(&id).pane_id;
+            let key = id
+                .parse()
+                .ok()
+                .and_then(|id| core_layout::layout_ids(&id))
+                .ok_or_else(split_target_changed)?
+                .pane_id
+                .into_inner();
             let intent = LayoutIntent::CreateTerminal {
                 id: id.clone(),
                 placement: CreateTerminalPlacement::SplitCurrentDirectory {
@@ -800,7 +812,13 @@ impl LayoutClient {
                 direction,
                 title,
             };
-            let key = core_layout::layout_ids(&id).pane_id;
+            let key = id
+                .parse()
+                .ok()
+                .and_then(|id| core_layout::layout_ids(&id))
+                .ok_or_else(split_target_changed)?
+                .pane_id
+                .into_inner();
             on_queued(&key);
             let preview = self.queue_bound_preview(&mut state, intent.clone(), key, Some(target));
             (intent, preview)
@@ -2065,78 +2083,6 @@ impl LayoutClient {
     }
 }
 
-fn extract_places_from_topic_view(view: &Value) -> BTreeMap<String, String> {
-    let mut places = BTreeMap::new();
-    if let Some(obj) = view.get("places").and_then(Value::as_object) {
-        for (k, v) in obj {
-            if let Some(path) = v.as_str() {
-                places.insert(k.clone(), path.to_owned());
-            }
-        }
-    }
-    places
-}
-
-fn extract_pending_repositories_from_topic_view(view: &Value) -> Vec<String> {
-    view.get("pendingRepositories")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(ToOwned::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn build_topic_view_value(
-    doc: &VersionedLayoutDocument,
-    places: &BTreeMap<String, String>,
-    home: Option<&str>,
-    repositories: &BTreeMap<String, SpaceRepositoryInfo>,
-    pending_repositories: &[String],
-) -> Value {
-    let mut obj = Map::new();
-    obj.insert(String::from("version"), Value::from(doc.version));
-    obj.insert(
-        String::from("value"),
-        doc.raw.clone().unwrap_or(Value::Null),
-    );
-    if !places.is_empty() {
-        let mut p = Map::new();
-        for (k, v) in places {
-            p.insert(k.clone(), Value::String(v.clone()));
-        }
-        obj.insert(String::from("places"), Value::Object(p));
-    }
-    if let Some(h) = home {
-        obj.insert(String::from("home"), Value::String(h.to_owned()));
-    }
-    if !repositories.is_empty() {
-        let mut repos_obj = Map::new();
-        for (k, repo) in repositories {
-            if let Ok(val) = serde_json::to_value(repo) {
-                repos_obj.insert(k.clone(), val);
-            }
-        }
-        if !repos_obj.is_empty() {
-            obj.insert(String::from("repositories"), Value::Object(repos_obj));
-        }
-    }
-    if !pending_repositories.is_empty() {
-        obj.insert(
-            String::from("pendingRepositories"),
-            Value::Array(
-                pending_repositories
-                    .iter()
-                    .map(|id| Value::String(id.clone()))
-                    .collect(),
-            ),
-        );
-    }
-    Value::Object(obj)
-}
-
 fn selection(scene: &WorkbenchSceneMachine) -> (Option<String>, Option<String>, Option<String>) {
     (
         scene.active_space_id().map(str::to_owned),
@@ -2258,10 +2204,18 @@ fn project_pending_pane_edits(
             if document.model.locate_pane(&pending.key).is_some() {
                 continue;
             }
+            let (Ok(intent_id), Ok(space), Ok(tab), Ok(pane)) = (
+                id.parse(),
+                space_id.parse(),
+                tab_id.parse(),
+                pane_id.parse(),
+            ) else {
+                continue;
+            };
             let placement = core_layout::CreateTerminalPlacement::SplitCurrentDirectory {
-                space_id: space_id.clone(),
-                tab_id: tab_id.clone(),
-                pane_id: pane_id.clone(),
+                space_id: space,
+                tab_id: tab,
+                pane_id: pane,
                 direction: match direction {
                     SplitDirection::Right => core_layout::SplitDirection::Right,
                     SplitDirection::Down => core_layout::SplitDirection::Down,
@@ -2277,9 +2231,9 @@ fn project_pending_pane_edits(
                             .find_pane(pane_id)?
                             .terminal_id()
                     })
-                    .map(str::to_owned),
+                    .and_then(|terminal| terminal.parse().ok()),
             };
-            if let Some((raw, _)) = core_layout::preview_terminal_split(raw, id, &placement)
+            if let Some((raw, _)) = core_layout::preview_terminal_split(raw, &intent_id, &placement)
                 && let Ok(preview) =
                     VersionedLayoutDocument::from_value(document.version, Some(raw))
             {
@@ -2297,14 +2251,19 @@ fn project_pending_pane_edits(
         if is_close(&pending.intent)
             && let Some((space_id, tab_id, pane_id)) = bound_target(&pending.intent)
         {
+            let (Ok(space), Ok(tab), Ok(pane)) =
+                (space_id.parse(), tab_id.parse(), pane_id.parse())
+            else {
+                continue;
+            };
             let result = core_layout::edit_layout_document(
                 document.version,
                 Some(raw),
                 document.version,
                 &core_layout::LayoutIntent::ClosePane {
-                    space_id: space_id.to_owned(),
-                    tab_id: tab_id.to_owned(),
-                    pane_id: pane_id.to_owned(),
+                    space_id: space,
+                    tab_id: tab,
+                    pane_id: pane,
                     disposition: None,
                 },
                 None,
@@ -2481,7 +2440,10 @@ mod tests {
             Box::pin(async move {
                 let mut read = self.read_layout(core_id).await?;
                 if self.provide_create_proof {
-                    let pane_id = core_layout::layout_ids(operation_id).pane_id;
+                    let pane_id = core_layout::layout_ids(&operation_id.parse().unwrap())
+                        .unwrap()
+                        .pane_id
+                        .into_inner();
                     if let Some(terminal) = read
                         .document
                         .model

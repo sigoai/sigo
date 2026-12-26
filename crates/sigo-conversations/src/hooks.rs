@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::model::PermissionEntry;
 use crate::{CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL};
 
 const STATE_PREFIX: &str = "/<session-flags>/config.toml";
@@ -37,6 +38,18 @@ pub(crate) fn is_valid_chat_token(token: &str) -> bool {
 }
 
 /// Path where the Claude Code PermissionRequest hook for `token` writes its report.
+/// Reads the permission request a hook left in the file at `path`, dated by its mtime.
+pub(crate) fn read_permission_report(
+    path: &Path,
+    entry: impl FnOnce(&Value, i64) -> Option<PermissionEntry>,
+) -> Option<PermissionEntry> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime_ms = crate::words::system_ms(meta.modified().ok()?);
+    let json: Value = serde_json::from_str(&raw).ok()?;
+    entry(&json, mtime_ms)
+}
+
 pub(crate) fn claude_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
     is_valid_chat_token(token).then(|| reports.join(format!("claude-{token}.permission.json")))
 }

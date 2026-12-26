@@ -1,12 +1,10 @@
 //! What the Conversations domain needs from the Host daemon (ADR-0082 section 3).
 
-use std::any::Any;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_protocol::terminals::v1::TerminalRef as WireTerminal;
 use sigo_types::BoxFuture;
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use sigo_types::id::{AccountId, CoreId, EnvironmentId, TerminalId};
 use tokio::sync::mpsc;
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
@@ -22,19 +20,49 @@ pub enum InputFailure {
     Unknown,
 }
 
+/// A checked terminal address within one Environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatTerminal {
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
+}
+
+impl TryFrom<WireTerminal> for ChatTerminal {
+    type Error = sigo_types::id::IdError;
+
+    fn try_from(value: WireTerminal) -> Result<Self, Self::Error> {
+        Ok(Self {
+            environment_id: value.environment_id.parse()?,
+            core_id: value.core_id.parse()?,
+            terminal_id: value.terminal_id.parse()?,
+        })
+    }
+}
+
+impl From<ChatTerminal> for WireTerminal {
+    fn from(value: ChatTerminal) -> Self {
+        Self {
+            environment_id: value.environment_id.into_inner(),
+            core_id: value.core_id.into_inner(),
+            terminal_id: value.terminal_id.into_inner(),
+        }
+    }
+}
+
 /// A terminal as Chat reads it and types into it.
 pub trait TerminalPort: Send + Sync {
-    fn environment_id(&self) -> BoxFuture<'_, String>;
+    fn environment_id(&self) -> BoxFuture<'_, EnvironmentId>;
 
     /// None when there is no such terminal.
-    fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>>;
+    fn facts<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<TerminalFacts>>;
 
     /// The bytes that draw its whole screen, with styles and the cursor.
-    fn paint<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<String>>;
+    fn paint<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<String>>;
 
     fn keys<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         keys: Vec<String>,
     ) -> BoxFuture<'a, Result<(), InputFailure>>;
 
@@ -42,24 +70,24 @@ pub trait TerminalPort: Send + Sync {
     /// went to work within a few seconds; none when it does not report that.
     fn send<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         text: String,
         force: bool,
     ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>>;
 
     /// Interrupts the agent and tells whether it stopped.
-    fn stop<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Result<bool, InputFailure>>;
+    fn stop<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Result<bool, InputFailure>>;
 
     /// Says when core reports something new about the terminal. It ends when the receiver is dropped.
     fn changes<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
     ) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>>;
 
     /// Saves an image where the terminal's programs can read it, and gives its path as a shell argument.
     fn save_image<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         media_type: &'a str,
         data: &'a [u8],
     ) -> BoxFuture<'a, Result<String, InputFailure>>;
@@ -70,35 +98,45 @@ pub trait InboxPort: Send + Sync {
     /// This device is about to answer. Quick replies to this terminal wait until the guard is dropped.
     fn answering<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
-        session_id: &'a str,
+        terminal: &'a ChatTerminal,
+        session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, Box<dyn Send + 'a>>;
 
     /// This device typed into the terminal.
-    fn typed<'a>(&'a self, terminal: &'a TerminalRef, session_id: &'a str) -> BoxFuture<'a, ()>;
+    fn typed<'a>(
+        &'a self,
+        terminal: &'a ChatTerminal,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()>;
 
     /// This device answered the request the terminal has waited on since `blocked_at`.
     fn answered<'a>(
         &'a self,
-        terminal: &'a TerminalRef,
+        terminal: &'a ChatTerminal,
         turn: u64,
         blocked_at: u64,
-        session_id: &'a str,
+        session_id: &'a sigo_types::id::WorkbenchSession,
     ) -> BoxFuture<'a, ()>;
 }
 
 /// What the device behind a session may do, and its name.
 pub trait AccessPort: Send + Sync {
-    fn may_type<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, bool>;
+    fn may_type<'a>(
+        &'a self,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, bool>;
     /// As people know it: "MacBook Pro". Empty when it has none.
-    fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String>;
+    fn device_name<'a>(
+        &'a self,
+        session_id: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, String>;
 }
 
 /// Host-side native caller attribution input (daemon adapter).
 pub trait CallerContextPort: Send + Sync {
     fn native_caller_input(
         &self,
-        peer: Arc<dyn Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
     ) -> BoxFuture<'_, NativeCallerInput>;
 }
 
@@ -116,8 +154,8 @@ pub struct NativeCallerPane {
 #[derive(Debug, Clone, Default)]
 pub struct NativeCallerInput {
     pub is_native_unix: bool,
-    pub environment_id: Option<String>,
-    pub account_id: Option<String>,
+    pub environment_id: Option<EnvironmentId>,
+    pub account_id: Option<AccountId>,
     pub service_origin: Option<String>,
     pub pane: Option<NativeCallerPane>,
 }

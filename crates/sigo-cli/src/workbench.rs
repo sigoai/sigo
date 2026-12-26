@@ -2,6 +2,8 @@
 //! across the local Computer (via `WorkbenchService`) and linked remote Computers
 //! (via `PeerEnvironmentService`, ADR-0063, ADR-0072).
 
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
+use sigo_types::id::{IdError, TerminalId};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -36,12 +38,12 @@ const SCREEN_TIMEOUT: Duration = Duration::from_secs(16);
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpaceRow {
-    pub computer_id: String,
-    pub target_id: String,
+    pub computer_id: EnvironmentId,
+    pub target_id: CoreId,
     pub computer: String,
     pub target: Option<String>,
     pub selector: String,
-    pub id: String,
+    pub id: SpaceId,
     pub name: String,
 }
 
@@ -90,7 +92,7 @@ pub struct ProjectedWorkbenchCatalog {
 }
 
 pub(crate) struct LoadedComputer {
-    pub(crate) id: String,
+    pub(crate) id: EnvironmentId,
     pub(crate) name: String,
     pub(crate) local: bool,
     pub(crate) entry: Option<CatalogEntry>,
@@ -126,9 +128,7 @@ fn report_issues(output: &mut OutputWriter<'_>, issues: &[WorkbenchIssue]) {
         {
             parts.push(name.as_str());
         }
-        if let Some(ref target) = issue.target_id
-            && !target.is_empty()
-        {
+        if let Some(ref target) = issue.target_id {
             parts.push(target.as_str());
         }
         let label = parts.join(" / ");
@@ -147,7 +147,7 @@ pub fn project_workbench_catalog(
     resp: &EnvironmentCatalog,
     kind: Option<ResourceKind>,
     context: ReferenceContext,
-) -> ProjectedWorkbenchCatalog {
+) -> Result<ProjectedWorkbenchCatalog, CliError> {
     let mut projected = ProjectedWorkbenchCatalog {
         catalog: Vec::new(),
         terminal_rows: Vec::new(),
@@ -155,16 +155,16 @@ pub fn project_workbench_catalog(
         issues: Vec::new(),
         context,
     };
-    append_projected_computer(&mut projected, resp, kind);
-    projected
+    append_projected_computer(&mut projected, resp, kind)?;
+    Ok(projected)
 }
 
 fn append_projected_computer(
     projected: &mut ProjectedWorkbenchCatalog,
     resp: &EnvironmentCatalog,
     kind: Option<ResourceKind>,
-) {
-    let computer_id = resp.environment_id.clone();
+) -> Result<(), CliError> {
+    let computer_id: EnvironmentId = resp.environment_id.parse().map_err(invalid_catalog_id)?;
     let computer_name = if resp.name.is_empty() {
         "This computer".to_owned()
     } else {
@@ -175,35 +175,37 @@ fn append_projected_computer(
     let mut ref_targets = Vec::with_capacity(resp.targets.len());
 
     for (idx, target) in resp.targets.iter().enumerate() {
+        let target_id: CoreId = target.id.parse().map_err(invalid_catalog_id)?;
         let target_name = (!target.name.is_empty()).then(|| target.name.clone());
-        let mut placement: HashMap<String, String> = HashMap::new();
+        let mut placement: HashMap<TerminalId, String> = HashMap::new();
         let mut ref_spaces = Vec::with_capacity(target.spaces.len());
 
         for space in &target.spaces {
+            let space_id: SpaceId = space.id.parse().map_err(invalid_catalog_id)?;
             let mut ref_tabs = Vec::with_capacity(space.tabs.len());
             for tab in &space.tabs {
                 let mut ref_panes = Vec::with_capacity(tab.panes.len());
                 for pane in &tab.panes {
-                    placement
-                        .entry(pane.terminal_id.clone())
-                        .or_insert_with(|| {
-                            reference_selector(&ReferenceLocation {
-                                computer_id: computer_id.clone(),
-                                target_id: Some(target.id.clone()),
-                                space_id: Some(space.id.clone()),
-                                tab_id: Some(tab.id.clone()),
-                                pane_id: Some(pane.id.clone()),
-                                terminal_address: Some(pane.terminal_id.clone()),
-                            })
-                        });
+                    let address: TerminalId =
+                        pane.terminal_id.parse().map_err(invalid_catalog_id)?;
+                    placement.entry(address).or_insert_with(|| {
+                        reference_selector(&ReferenceLocation {
+                            computer_id: resp.environment_id.clone().into(),
+                            target_id: Some(target.id.clone().into()),
+                            space_id: Some(space.id.clone().into()),
+                            tab_id: Some(tab.id.clone().into()),
+                            pane_id: Some(pane.id.clone().into()),
+                            terminal_address: Some(pane.terminal_id.clone().into()),
+                        })
+                    });
                     ref_panes.push(ReferencePane {
-                        id: pane.id.clone(),
+                        id: pane.id.clone().into(),
                         name: (!pane.name.is_empty()).then(|| pane.name.clone()),
-                        terminal_address: Some(pane.terminal_id.clone()),
+                        terminal_address: Some(pane.terminal_id.clone().into()),
                     });
                 }
                 ref_tabs.push(ReferenceTab {
-                    id: tab.id.clone(),
+                    id: tab.id.clone().into(),
                     name: (!tab.name.is_empty()).then(|| tab.name.clone()),
                     panes: ref_panes,
                 });
@@ -216,23 +218,23 @@ fn append_projected_computer(
             };
             projected.space_rows.push(SpaceRow {
                 computer_id: computer_id.clone(),
-                target_id: target.id.clone(),
+                target_id: target_id.clone(),
                 computer: computer_name.clone(),
                 target: target_name.clone(),
                 selector: reference_selector(&ReferenceLocation {
-                    computer_id: computer_id.clone(),
-                    target_id: Some(target.id.clone()),
-                    space_id: Some(space.id.clone()),
+                    computer_id: resp.environment_id.clone().into(),
+                    target_id: Some(target.id.clone().into()),
+                    space_id: Some(space.id.clone().into()),
                     tab_id: None,
                     pane_id: None,
                     terminal_address: None,
                 }),
-                id: space.id.clone(),
+                id: space_id,
                 name: space_name,
             });
 
             ref_spaces.push(ReferenceSpace {
-                id: space.id.clone(),
+                id: space.id.clone().into(),
                 name: (!space.name.is_empty()).then(|| space.name.clone()),
                 checkout_directory: (!space.checkout_directory.is_empty())
                     .then(|| space.checkout_directory.clone()),
@@ -248,43 +250,44 @@ fn append_projected_computer(
 
         let mut unplaced_panes = Vec::new();
         for term in &target.terminals {
-            let selector = if let Some(sel) = placement.get(&term.terminal_id) {
+            let address: TerminalId = term.terminal_id.parse().map_err(invalid_catalog_id)?;
+            let selector = if let Some(sel) = placement.get(&address) {
                 sel.clone()
             } else {
                 unplaced_panes.push(ReferencePane {
-                    id: term.terminal_id.clone(),
+                    id: term.terminal_id.clone().into(),
                     name: Some(term.name.clone()),
-                    terminal_address: Some(term.terminal_id.clone()),
+                    terminal_address: Some(term.terminal_id.clone().into()),
                 });
                 reference_selector(&ReferenceLocation {
-                    computer_id: computer_id.clone(),
-                    target_id: Some(target.id.clone()),
-                    space_id: Some(unplaced_id.clone()),
-                    tab_id: Some("terminals".to_owned()),
-                    pane_id: Some(term.terminal_id.clone()),
-                    terminal_address: Some(term.terminal_id.clone()),
+                    computer_id: resp.environment_id.clone().into(),
+                    target_id: Some(target.id.clone().into()),
+                    space_id: Some(unplaced_id.clone().into()),
+                    tab_id: Some("terminals".to_owned().into()),
+                    pane_id: Some(term.terminal_id.clone().into()),
+                    terminal_address: Some(term.terminal_id.clone().into()),
                 })
             };
             projected.terminal_rows.push(TerminalRow {
                 computer_id: computer_id.clone(),
-                target_id: target.id.clone(),
+                target_id: target_id.clone(),
                 computer: computer_name.clone(),
                 target: target_name.clone(),
                 selector,
                 name: term.name.clone(),
                 title: term.title.clone(),
-                address: term.terminal_id.clone(),
+                address,
                 state: term.state.clone(),
             });
         }
 
         if kind != Some(ResourceKind::Space) && !unplaced_panes.is_empty() {
             ref_spaces.push(ReferenceSpace {
-                id: unplaced_id,
+                id: unplaced_id.into(),
                 name: Some("Unplaced Terminals".to_owned()),
                 checkout_directory: None,
                 tabs: vec![ReferenceTab {
-                    id: "terminals".to_owned(),
+                    id: "terminals".to_owned().into(),
                     name: None,
                     panes: unplaced_panes,
                 }],
@@ -308,13 +311,13 @@ fn append_projected_computer(
             projected.issues.push(WorkbenchIssue {
                 computer_id: Some(computer_id.clone()),
                 computer_name: Some(computer_name.clone()),
-                target_id: Some(target.id.clone()),
+                target_id: Some(target_id),
                 error: err,
             });
         }
 
         ref_targets.push(ReferenceTarget {
-            id: target.id.clone(),
+            id: target.id.clone().into(),
             name: target_name,
             default: default_target_idx == Some(idx),
             socket_path: (!target.socket_path.is_empty()).then(|| target.socket_path.clone()),
@@ -323,10 +326,19 @@ fn append_projected_computer(
     }
 
     projected.catalog.push(ReferenceComputer {
-        id: computer_id,
+        id: resp.environment_id.clone().into(),
         name: Some(computer_name),
         targets: ref_targets,
     });
+    Ok(())
+}
+
+fn invalid_catalog_id(_: IdError) -> CliError {
+    CliError::new(
+        ErrorCode::Failed,
+        "Unexpected Computer catalog reply.",
+        "sigo terminal list",
+    )
 }
 
 async fn fetch_local_catalog_raw(state_dir: &Path) -> Result<EnvironmentCatalog, CliError> {
@@ -484,7 +496,7 @@ pub(crate) async fn read_workbench_catalog(
     match &local_res {
         Ok(snap) => {
             computers.push(LoadedComputer {
-                id: snap.environment_id.clone(),
+                id: snap.environment_id.parse().map_err(invalid_catalog_id)?,
                 name: if snap.name.is_empty() {
                     "This computer".to_owned()
                 } else {
@@ -541,7 +553,7 @@ pub(crate) async fn read_workbench_catalog(
         let ref_catalog: Vec<ReferenceComputer> = computers
             .iter()
             .map(|c| ReferenceComputer {
-                id: c.id.clone(),
+                id: c.id.to_string().into(),
                 name: Some(c.name.clone()),
                 targets: Vec::new(),
             })
@@ -570,7 +582,7 @@ pub(crate) async fn read_workbench_catalog(
             Some(&ref_selector),
             command,
         )?;
-        computers.retain(|c| c.id == loc.computer_id);
+        computers.retain(|c| c.id.as_str() == loc.computer_id.as_str());
     } else if let Some(err) = account_err
         && (active_link.is_some() || err.code != ErrorCode::SignInRequired)
     {
@@ -617,7 +629,7 @@ pub(crate) async fn read_workbench_catalog(
                         .await
                     {
                         Ok(mut snap) => {
-                            if snap.environment_id == comp.id {
+                            if snap.environment_id == comp.id.as_str() {
                                 if !comp.name.is_empty() {
                                     snap.name.clone_from(&comp.name);
                                 }
@@ -684,7 +696,7 @@ pub(crate) async fn read_workbench_catalog(
     };
     for comp in &computers {
         if let Some(ref snap) = comp.snapshot {
-            append_projected_computer(&mut projected, snap, kind);
+            append_projected_computer(&mut projected, snap, kind)?;
         }
     }
 
@@ -796,14 +808,14 @@ pub async fn run_terminal_view(
 
         let loc =
             resolve_workbench_reference(&multi.projected, ResourceKind::Pane, reference, command)?;
-        let Some(target_id) = loc.target_id.as_deref() else {
+        let Some(target_id) = loc.target_id.as_ref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected Terminal is unavailable.",
                 "sigo terminal list",
             ));
         };
-        let Some(address) = loc.terminal_address.as_deref() else {
+        let Some(address) = loc.terminal_address.as_ref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected Terminal is unavailable.",
@@ -811,9 +823,9 @@ pub async fn run_terminal_view(
             ));
         };
         let Some(terminal) = multi.projected.terminal_rows.iter().find(|row| {
-            row.computer_id == loc.computer_id
-                && row.target_id == target_id
-                && row.address == address
+            row.computer_id.as_str() == loc.computer_id.as_str()
+                && row.target_id.as_str() == target_id.as_str()
+                && row.address.as_str() == address.as_str()
         }) else {
             return Err(CliError::new(
                 ErrorCode::Failed,
@@ -822,14 +834,17 @@ pub async fn run_terminal_view(
             ));
         };
 
-        let comp = multi.computers.iter().find(|c| c.id == loc.computer_id);
+        let comp = multi
+            .computers
+            .iter()
+            .find(|c| c.id.as_str() == loc.computer_id.as_str());
         let is_local = comp.is_some_and(|c| c.local);
 
         if let Some(flags) = open {
             let place = Place::Terminal {
-                environment_id: loc.computer_id.clone(),
-                core_id: target_id.to_owned(),
-                terminal_id: address.to_owned(),
+                environment_id: terminal.computer_id.clone(),
+                core_id: terminal.target_id.clone(),
+                terminal_id: terminal.address.clone(),
             };
             let account = multi.account.as_ref();
             return open_place(&place, &state_dir, account.map(|a| &a.service), flags)
@@ -839,9 +854,9 @@ pub async fn run_terminal_view(
 
         let req = ReadScreenRequest {
             reference: Some(TerminalRef {
-                environment_id: loc.computer_id.clone(),
-                core_id: target_id.to_owned(),
-                terminal_id: address.to_owned(),
+                environment_id: terminal.computer_id.to_string(),
+                core_id: terminal.target_id.to_string(),
+                terminal_id: terminal.address.to_string(),
             }),
             lines: 0,
         };
@@ -991,14 +1006,14 @@ pub async fn run_space_open(
 
         let loc =
             resolve_workbench_reference(&multi.projected, ResourceKind::Space, reference, command)?;
-        let Some(target_id) = loc.target_id.as_deref() else {
+        let Some(target_id) = loc.target_id.as_ref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected Space is unavailable.",
                 "sigo space list",
             ));
         };
-        let Some(space_id) = loc.space_id.as_deref() else {
+        let Some(space_id) = loc.space_id.as_ref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected Space is unavailable.",
@@ -1006,7 +1021,9 @@ pub async fn run_space_open(
             ));
         };
         let Some(space) = multi.projected.space_rows.iter().find(|row| {
-            row.computer_id == loc.computer_id && row.target_id == target_id && row.id == space_id
+            row.computer_id.as_str() == loc.computer_id.as_str()
+                && row.target_id.as_str() == target_id.as_str()
+                && row.id.as_str() == space_id.as_str()
         }) else {
             return Err(CliError::new(
                 ErrorCode::Failed,
@@ -1016,9 +1033,9 @@ pub async fn run_space_open(
         };
 
         let place = Place::Space {
-            environment_id: loc.computer_id.clone(),
-            core_id: target_id.to_owned(),
-            space_id: space_id.to_owned(),
+            environment_id: space.computer_id.clone(),
+            core_id: space.target_id.clone(),
+            space_id: space.id.clone(),
         };
         let account = multi.account.as_ref();
         let opened = open_place(&place, &state_dir, account.map(|a| &a.service), flags).await?;
@@ -1122,20 +1139,50 @@ mod tests {
             ],
         };
 
-        let pane_proj = project_workbench_catalog(&resp, None, ReferenceContext::default());
+        let pane_proj =
+            project_workbench_catalog(&resp, None, ReferenceContext::default()).unwrap();
         assert_eq!(pane_proj.terminal_rows.len(), 3);
-        assert_eq!(pane_proj.terminal_rows[2].target.as_deref(), Some("box"));
-        assert_eq!(pane_proj.terminal_rows[2].address, "t9");
+        assert_eq!(
+            pane_proj.terminal_rows.last().unwrap().target.as_deref(),
+            Some("box")
+        );
+        assert_eq!(
+            pane_proj.terminal_rows.last().unwrap().address.as_str(),
+            "t9"
+        );
         // Unplaced Terminals synthetic space is added for pane resolution.
-        assert_eq!(pane_proj.catalog[0].targets[0].spaces.len(), 2);
+        assert_eq!(
+            pane_proj
+                .catalog
+                .first()
+                .unwrap()
+                .targets
+                .first()
+                .unwrap()
+                .spaces
+                .len(),
+            2
+        );
 
         let space_proj = project_workbench_catalog(
             &resp,
             Some(ResourceKind::Space),
             ReferenceContext::default(),
-        );
+        )
+        .unwrap();
         assert_eq!(space_proj.space_rows.len(), 2);
         // Synthetic unplaced space is excluded when resolving spaces.
-        assert_eq!(space_proj.catalog[0].targets[0].spaces.len(), 1);
+        assert_eq!(
+            space_proj
+                .catalog
+                .first()
+                .unwrap()
+                .targets
+                .first()
+                .unwrap()
+                .spaces
+                .len(),
+            1
+        );
     }
 }

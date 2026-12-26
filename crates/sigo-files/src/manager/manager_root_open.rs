@@ -11,8 +11,8 @@ use serde_json::Value;
 use sigo_protocol::files::v1::{
     FilesRootInfo, FilesRootKind, FilesTerminalPathTarget, FilesTerminalResolveMode,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::error::codes;
+use sigo_types::id::{CoreId, SpaceId, TerminalId, TerminalRef};
 use tokio::sync::watch as sync_watch;
 
 use sigo_types::sync::MutexExt;
@@ -36,9 +36,9 @@ use crate::remote_machine::{
 use crate::terminal_resolve::{resolve_local_terminal_path, resolve_remote_terminal_path};
 
 impl FilesManager {
-    pub(super) async fn find_core(&self, core_id: &str) -> Option<CoreLookup> {
+    pub(super) async fn find_core(&self, core_id: &CoreId) -> Option<CoreLookup> {
         let cores = self.terminal_root.list_core_sessions().await;
-        if let Some(entry) = cores.iter().find(|entry| entry.core_id == core_id) {
+        if let Some(entry) = cores.iter().find(|entry| &entry.core_id == core_id) {
             return Some(CoreLookup::Local(entry.session.clone()));
         }
         for entry in cores {
@@ -47,11 +47,11 @@ impl FilesManager {
                 && let Some(machine) = machines
                     .machines
                     .into_iter()
-                    .find(|m| m.id == core_id && !m.name.is_empty())
+                    .find(|m| m.id == core_id.as_str() && !m.name.is_empty())
             {
                 return Some(CoreLookup::Remote {
                     session,
-                    machine_id: machine.id,
+                    machine_id: core_id.clone(),
                     machine_name: machine.name,
                     connected: machine.state == MachineState::Connected,
                 });
@@ -76,17 +76,7 @@ impl FilesManager {
         None
     }
 
-    async fn resolve_terminal_location(
-        &self,
-        environment_id: &str,
-        reference: &TerminalRef,
-    ) -> Option<TerminalLocation> {
-        if reference.environment_id != environment_id
-            || reference.core_id.is_empty()
-            || reference.terminal_id.is_empty()
-        {
-            return None;
-        }
+    async fn resolve_terminal_location(&self, reference: &TerminalRef) -> Option<TerminalLocation> {
         let lookup = self.find_core(&reference.core_id).await?;
         let (session, is_remote, machine_id, machine_name, connected, routed_addr) = match lookup {
             CoreLookup::Local(session) => (
@@ -95,7 +85,7 @@ impl FilesManager {
                 None,
                 None,
                 true,
-                reference.terminal_id.clone(),
+                reference.terminal_id.to_string(),
             ),
             CoreLookup::Remote {
                 session,
@@ -153,12 +143,11 @@ impl FilesManager {
 
     pub async fn open_root(
         &self,
-        environment_id: &str,
         reference: &TerminalRef,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<FilesRootInfo, FilesError> {
         let location = self
-            .resolve_terminal_location(environment_id, reference)
+            .resolve_terminal_location(reference)
             .await
             .ok_or_else(|| FilesError::terminal_not_found("Terminal could not be found."))?;
         if location.is_remote_machine {
@@ -191,18 +180,12 @@ impl FilesManager {
 
     pub async fn open_root_for_file(
         &self,
-        environment_id: &str,
-        core_id: &str,
+        core_id: &CoreId,
         file_path: &str,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<(FilesRootInfo, String), FilesError> {
         if !is_valid_absolute_path(file_path) {
             return Err(FilesError::invalid_path("Expected an absolute file path."));
-        }
-        if environment_id.is_empty() || core_id.is_empty() {
-            return Err(FilesError::root_not_found(
-                "Target core could not be found.",
-            ));
         }
         let lookup = self
             .find_core(core_id)
@@ -376,16 +359,10 @@ impl FilesManager {
 
     pub async fn open_root_for_space(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        space_id: &str,
+        core_id: &CoreId,
+        space_id: &SpaceId,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<FilesRootInfo, FilesError> {
-        if environment_id.is_empty() || core_id.is_empty() || space_id.is_empty() {
-            return Err(FilesError::root_not_found(
-                "Space folder could not be found.",
-            ));
-        }
         let lookup = self
             .find_core(core_id)
             .await
@@ -415,11 +392,11 @@ impl FilesManager {
             .and_then(|spaces| {
                 spaces
                     .iter()
-                    .find(|s| s.get("id").and_then(Value::as_str) == Some(space_id))
+                    .find(|s| s.get("id").and_then(Value::as_str) == Some(space_id.as_str()))
             })
             .ok_or_else(|| FilesError::root_not_found("Space folder could not be found."))?;
 
-        let mut cwds: HashMap<String, String> = HashMap::new();
+        let mut cwds: HashMap<TerminalId, String> = HashMap::new();
         let remote_prefix = remote_name.map(|n| format!("{n}/"));
         if let Ok(list) = session
             .terminal_list(TerminalListParams {
@@ -434,17 +411,19 @@ impl FilesManager {
                 }
                 let local_addr = if let Some(prefix) = &remote_prefix {
                     match term.address.strip_prefix(prefix) {
-                        Some(stripped) => stripped.to_owned(),
+                        Some(stripped) => stripped,
                         None => continue,
                     }
                 } else {
                     if term.address.contains('/') {
                         continue;
                     }
-                    term.address.clone()
+                    term.address.as_str()
                 };
-                if let Some(cwd) = terminal_effective_cwd(&term) {
-                    cwds.entry(local_addr).or_insert(cwd);
+                if let Ok(id) = local_addr.parse()
+                    && let Some(cwd) = terminal_effective_cwd(&term)
+                {
+                    cwds.entry(id).or_insert(cwd);
                 }
             }
         }
@@ -469,7 +448,7 @@ impl FilesManager {
                 }
                 let routed = match remote_name {
                     Some(name) => format!("{name}/{addr}"),
-                    None => addr,
+                    None => addr.to_string(),
                 };
                 if let Ok(term) = session.terminal_get(&routed).await
                     && let Some(cwd) = terminal_effective_cwd(&term)
@@ -502,14 +481,13 @@ impl FilesManager {
 
     pub async fn resolve_terminal_path(
         &self,
-        environment_id: &str,
         reference: &TerminalRef,
         target: &FilesTerminalPathTarget,
         mode: FilesTerminalResolveMode,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<TerminalResolveOutput, FilesError> {
         let location = self
-            .resolve_terminal_location(environment_id, reference)
+            .resolve_terminal_location(reference)
             .await
             .ok_or_else(|| FilesError::terminal_not_found("Terminal could not be found."))?;
 
@@ -557,7 +535,7 @@ impl FilesManager {
             let reg = self.registry.lock_unpoisoned();
             if let Some((root, rel)) = reg.find_open_root_containing_file(
                 location.is_remote_machine,
-                location.machine_id.as_deref(),
+                location.machine_id.as_ref(),
                 Path::new(&entry.path),
             ) {
                 return Ok(TerminalResolveOutput {

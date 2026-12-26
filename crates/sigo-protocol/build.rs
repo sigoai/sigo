@@ -84,6 +84,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .iter()
         .filter(|path| {
             !path.ends_with(Path::new("sigo/runtime/v1/internal.proto"))
+                && !path.ends_with(Path::new("sigo/handoff/v1/internal.proto"))
                 && !path
                     .components()
                     .any(|component| component.as_os_str() == "desktop_bridge")

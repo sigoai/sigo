@@ -19,8 +19,8 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
     PermissionReport, Setting, Settings, TerminalFacts, VersionRange,
 };
-use crate::claude::transcript::read_permission_report;
 use crate::hooks::codex_permission_path;
+use crate::hooks::read_permission_report;
 use crate::keys::{KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window, seconds};
 use crate::log::Source;

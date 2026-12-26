@@ -3,7 +3,10 @@
 
 use std::collections::HashSet;
 
+use super::read_device;
+use crate::ids::RegistrationId;
 use rusqlite::{OptionalExtension, params};
+use sigo_types::id::DeviceId;
 use sigo_types::secret::SecretString;
 
 use super::{GatewayCredentialRow, GatewaySyncRow, NotificationsStore, PushPlatform};
@@ -11,8 +14,8 @@ use super::{GatewayCredentialRow, GatewaySyncRow, NotificationsStore, PushPlatfo
 impl NotificationsStore {
     pub(crate) fn list_gateway_desired(
         &self,
-        trusted: &HashSet<String>,
-    ) -> Vec<(String, SecretString, PushPlatform)> {
+        trusted: &HashSet<DeviceId>,
+    ) -> Vec<(DeviceId, SecretString, PushPlatform)> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT device, token, platform FROM registrations
@@ -20,14 +23,16 @@ impl NotificationsStore {
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
+                    read_device(row, 0)?,
                     SecretString::new(row.get(1)?),
                     row.get::<_, String>(2)?,
                 ))
             })?;
             let mut out = Vec::new();
             for row in rows {
-                let (device, token, plat) = row?;
+                let Ok((device, token, plat)) = row else {
+                    continue;
+                };
                 if !trusted.contains(&device) {
                     continue;
                 }
@@ -47,7 +52,7 @@ impl NotificationsStore {
             let rows = stmt
                 .query_map([], |row| {
                     Ok(GatewaySyncRow {
-                        device: row.get(0)?,
+                        device: read_device(row, 0)?,
                         service: row.get(1)?,
                         token: SecretString::new(row.get(2)?),
                         platform: row.get(3)?,
@@ -62,7 +67,7 @@ impl NotificationsStore {
 
     pub(crate) fn upsert_gateway_synced(
         &self,
-        device: &str,
+        device: &DeviceId,
         service: &str,
         token: &str,
         platform: PushPlatform,
@@ -75,25 +80,25 @@ impl NotificationsStore {
                    service = excluded.service,
                    token = excluded.token,
                    platform = excluded.platform",
-                params![device, service, token, platform.as_str()],
+                params![device.as_str(), service, token, platform.as_str()],
             )
         });
     }
 
-    pub(crate) fn delete_gateway_synced(&self, device: &str) {
+    pub(crate) fn delete_gateway_synced(&self, device: &DeviceId) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "DELETE FROM gateway_registrations WHERE device = ?1",
-                params![device],
+                params![device.as_str()],
             )
         });
     }
 
-    pub(crate) fn is_gateway_synced(&self, device: &str, service: &str, token: &str) -> bool {
+    pub(crate) fn is_gateway_synced(&self, device: &DeviceId, service: &str, token: &str) -> bool {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT 1 FROM gateway_registrations WHERE device = ?1 AND service = ?2 AND token = ?3",
-                params![device, service, token],
+                params![device.as_str(), service, token],
                 |_| Ok(true),
             )
             .optional()
@@ -104,14 +109,14 @@ impl NotificationsStore {
 
     pub(crate) fn active_credential_route(
         &self,
-        device: &str,
-        registration: &str,
+        device: &DeviceId,
+        registration: &RegistrationId,
     ) -> Option<(String, SecretString)> {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT gateway, credential FROM gateway_credentials
                  WHERE device = ?1 AND registration = ?2 AND current = 1",
-                params![device, registration],
+                params![device.as_str(), registration],
                 |row| Ok((row.get(0)?, SecretString::new(row.get(1)?))),
             )
             .optional()
@@ -128,7 +133,7 @@ impl NotificationsStore {
                 .query_map([], |row| {
                     Ok(GatewayCredentialRow {
                         credential: SecretString::new(row.get(0)?),
-                        device: row.get(1)?,
+                        device: read_device(row, 1)?,
                         gateway: row.get(2)?,
                         registration: row.get(3)?,
                         current: row.get::<_, i64>(4)? != 0,
@@ -150,24 +155,24 @@ impl NotificationsStore {
         });
     }
 
-    pub(crate) fn registration_with_token(&self, device: &str) -> Option<String> {
+    pub(crate) fn registration_with_token(&self, device: &DeviceId) -> Option<RegistrationId> {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT registration FROM registrations WHERE device = ?1 AND token <> ''",
-                params![device],
-                |row| row.get::<_, String>(0),
+                params![device.as_str()],
+                |row| row.get::<_, RegistrationId>(0),
             )
             .optional()
         })
         .flatten()
     }
 
-    pub(crate) fn registration_any(&self, device: &str) -> Option<String> {
+    pub(crate) fn registration_any(&self, device: &DeviceId) -> Option<RegistrationId> {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT registration FROM registrations WHERE device = ?1",
-                params![device],
-                |row| row.get::<_, String>(0),
+                params![device.as_str()],
+                |row| row.get::<_, RegistrationId>(0),
             )
             .optional()
         })

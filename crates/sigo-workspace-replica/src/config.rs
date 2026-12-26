@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_types::BoxFuture;
-use sigo_types::id::AccountId;
+use sigo_types::id::{AccountId, ReceiptId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use tokio_util::task::TaskTracker;
@@ -20,8 +20,8 @@ const DEFAULT_SERVICE_DEADLINE_MS: u64 = 2_500;
 #[derive(Debug, Clone)]
 pub struct StoredReplicaCredential {
     pub bearer: SecretString,
-    pub account_id: String,
-    pub receipt_id: String,
+    pub account_id: AccountId,
+    pub receipt_id: ReceiptId,
 }
 
 /// Narrow port injected by the host shell to read stored account credentials lazily.

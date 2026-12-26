@@ -50,16 +50,10 @@ pub(crate) struct DaemonEnvironmentScope {
 
 impl EnvironmentScopePort for DaemonEnvironmentScope {
     fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
-        Box::pin(async move {
-            let info = self.account_linker.local_environment().await;
-            LocalEnvironment {
-                id: info.id,
-                name: info.name,
-            }
-        })
+        Box::pin(self.account_linker.local_environment())
     }
 
-    fn environment_id(&self) -> BoxFuture<'_, String> {
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
         Box::pin(resolve_local_environment_id(&self.state_dir))
     }
 }
@@ -93,7 +87,7 @@ impl AgentProjectionPort for DaemonAgentProjectionPort {
         rx
     }
 
-    fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String> {
+    fn terminal_cwds(&self, core_id: &sigo_types::id::CoreId) -> HashMap<String, String> {
         self.agents.terminal_cwds(core_id)
     }
 }

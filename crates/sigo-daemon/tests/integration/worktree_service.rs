@@ -197,7 +197,7 @@ async fn worktree_scratch_and_availability_end_to_end_with_zero_runtime_wakeups(
     let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
         .await
         .expect("connect core");
-    let core_id = core_session.core_id().to_owned();
+    let core_id = core_session.core_id().to_string();
     let main_term = core_session
         .terminal_list(herdr_client::types::TerminalListParams::default())
         .await
@@ -289,7 +289,7 @@ async fn worktree_scratch_and_availability_end_to_end_with_zero_runtime_wakeups(
     else {
         panic!("failed to start daemon")
     };
-    let env_id = daemon.streams.local_environment_id().await;
+    let env_id = daemon.streams.local_environment_id().await.to_string();
 
     let (_session, rpc) = connect_rpc(&daemon.socket_path).await;
     let call_opts = RpcCallOptions {
@@ -648,7 +648,7 @@ async fn removes_the_linked_worktree_of_a_space_and_never_the_main_checkout() {
         rpc.unary::<_, RemoveWorktreeResponse>(
             worktree_methods::REMOVE_WORKTREE,
             &RemoveWorktreeRequest {
-                core_id: core_session.core_id().to_owned(),
+                core_id: core_session.core_id().to_string(),
                 space_id: space_id.to_owned(),
                 check_only,
                 discard_changes,

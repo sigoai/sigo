@@ -13,7 +13,7 @@ use sigo_protocol::files::v1::{
 use sigo_rpc::{ResponseSink, RpcContext, Trailer};
 use tokio::sync::watch;
 
-use super::{SessionSlots, cancelled_trailer, resolve_session_id, revoked_trailer};
+use super::{SessionSlots, cancelled_trailer, revoked_trailer};
 use crate::classification::{FILES_CHUNK_BYTES, FILES_IMAGE_MAX_BYTES};
 use crate::config::WorkbenchCall;
 use crate::diff::FILES_DIFF_DEADLINE;
@@ -23,6 +23,7 @@ use crate::local_source::LocalFileBody;
 use crate::manager::{FILES_FILE_READ_DEADLINE, FilesManager};
 use crate::search::FILES_SEARCH_DEADLINE;
 use crate::watch::FILES_MAX_ACTIVE_WATCHES;
+use crate::{FilesOperationId, FilesSession};
 
 pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
     req: ReadFileRequest,
@@ -36,9 +37,7 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
     }
     caller.record_activity();
 
-    if req.root.is_empty() || req.root.len() > 128 {
-        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-    }
+    let root = req.root.parse().map_err(FilesError::into_trailer)?;
     let max_bytes = if req.has_max_bytes {
         if req.max_bytes == 0 || req.max_bytes > FILES_IMAGE_MAX_BYTES {
             return Err(FilesError::invalid_request("max_bytes is out of bounds.").into_trailer());
@@ -52,13 +51,14 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
         _ => FilesFileReadPurpose::Open,
     };
 
-    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
+    let (op_tx, mut op_rx, _op_guard) =
+        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
     let deadline_at = crate::numeric::instant_in(FILES_FILE_READ_DEADLINE);
 
     let prepared = {
         let mut prep_cancel = op_rx.clone();
         let prep_fut =
-            manager.prepare_read_file(&req.root, &req.path, max_bytes, purpose, &mut prep_cancel);
+            manager.prepare_read_file(&root, &req.path, max_bytes, purpose, &mut prep_cancel);
         tokio::select! {
             res = prep_fut => res.map_err(FilesError::into_trailer)?,
             () = tokio::time::sleep_until(deadline_at) => {
@@ -233,21 +233,20 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
     }
     caller.record_activity();
 
-    if req.root.is_empty() || req.root.len() > 128 {
-        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-    }
+    let root = req.root.parse().map_err(FilesError::into_trailer)?;
 
-    let session_id = resolve_session_id(&req.session_id, caller);
+    let session_id = FilesSession::for_call(&req.session_id, caller.session_id());
     let _slot = active_watches
         .acquire(&session_id, FILES_MAX_ACTIVE_WATCHES)
         .ok_or_else(|| {
             FilesError::limit_exceeded("Too many active Files watch subscriptions.").into_trailer()
         })?;
 
-    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
+    let (op_tx, mut op_rx, _op_guard) =
+        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
     let mut start_cancel = op_rx.clone();
     let (managed, mut watch_sub, mut agent_sub) = {
-        let start_fut = manager.watch_root(&req.root, session_id, &mut start_cancel);
+        let start_fut = manager.watch_root(&root, session_id, &mut start_cancel);
         tokio::select! {
             res = start_fut => res.map_err(FilesError::into_trailer)?,
             () = ctx.cancelled() => {
@@ -414,20 +413,19 @@ pub(super) async fn handle_watch_changes_stream<C: WorkbenchCall>(
     }
     caller.record_activity();
 
-    if req.root.is_empty() || req.root.len() > 128 {
-        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-    }
+    let root = req.root.parse().map_err(FilesError::into_trailer)?;
 
-    let session_id = resolve_session_id(&req.session_id, caller);
+    let session_id = FilesSession::for_call(&req.session_id, caller.session_id());
     let _slot = active_changes
         .acquire(&session_id, FILES_MAX_ACTIVE_CHANGES)
         .ok_or_else(|| {
             FilesError::limit_exceeded("Too many active Files change subscriptions.").into_trailer()
         })?;
 
-    let (_op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
+    let (_op_tx, mut op_rx, _op_guard) =
+        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
     let (_managed, mut sub) = manager
-        .watch_changes(&req.root, session_id)
+        .watch_changes(&root, session_id)
         .map_err(FilesError::into_trailer)?;
 
     let ready_frame = WatchChangesResponse {
@@ -489,16 +487,15 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
     }
     caller.record_activity();
 
-    if req.root.is_empty() || req.root.len() > 128 {
-        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-    }
+    let root = req.root.parse().map_err(FilesError::into_trailer)?;
 
-    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
+    let (op_tx, mut op_rx, _op_guard) =
+        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
     let deadline_at = crate::numeric::instant_in(FILES_DIFF_DEADLINE);
 
     let mut diff_cancel = op_rx.clone();
     let result = {
-        let diff_fut = manager.read_diff(&req.root, &req.path, &mut diff_cancel);
+        let diff_fut = manager.read_diff(&root, &req.path, &mut diff_cancel);
         tokio::select! {
             res = diff_fut => res.map_err(FilesError::into_trailer)?,
             () = tokio::time::sleep_until(deadline_at) => {
@@ -579,17 +576,16 @@ pub(super) async fn handle_search_stream<C: WorkbenchCall>(
     }
     caller.record_activity();
 
-    if req.root.is_empty() || req.root.len() > 128 {
-        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-    }
+    let root = req.root.parse().map_err(FilesError::into_trailer)?;
     let limit = req.has_limit.then_some(req.limit);
 
-    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
+    let (op_tx, mut op_rx, _op_guard) =
+        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
     let deadline_at = crate::numeric::instant_in(FILES_SEARCH_DEADLINE);
 
     let mut search_cancel = op_rx.clone();
     let chunks = {
-        let search_fut = manager.search(&req.root, &req.query, limit, &mut search_cancel);
+        let search_fut = manager.search(&root, &req.query, limit, &mut search_cancel);
         tokio::select! {
             res = search_fut => res.map_err(FilesError::into_trailer)?,
             () = tokio::time::sleep_until(deadline_at) => {

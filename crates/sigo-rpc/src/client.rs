@@ -14,7 +14,7 @@ use crate::framing::{
     ResponseFrame, decode_open_header, decode_response_frame, encode_open_header,
 };
 use crate::stream::{BidiStream, ClientRequestSink, ServerResponseStream};
-use crate::trace::outgoing_trace_id;
+use crate::trace::{TraceId, outgoing_trace_id};
 use crate::wire::{OpenHeader, StatusCode, Trailer};
 
 /// Options for an outgoing RPC call.
@@ -23,7 +23,7 @@ pub struct RpcCallOptions {
     /// Relative deadline, enforced by both peers. `0` means none.
     pub deadline_ms: u64,
     /// When empty, the call inherits the trace ID of the RPC handler making it, or gets a new one.
-    pub trace_id: String,
+    pub trace_id: TraceId,
     pub priority: StreamPriority,
     pub compressible: bool,
 }
@@ -32,7 +32,7 @@ impl Default for RpcCallOptions {
     fn default() -> Self {
         Self {
             deadline_ms: 0,
-            trace_id: String::new(),
+            trace_id: TraceId::default(),
             priority: StreamPriority::Control,
             compressible: false,
         }
@@ -238,7 +238,7 @@ impl RpcClient {
         let header = OpenHeader {
             method: method.into(),
             deadline_ms: options.deadline_ms,
-            trace_id: outgoing_trace_id(options.trace_id),
+            trace_id: outgoing_trace_id(options.trace_id).to_string(),
         };
         let metadata = encode_open_header(&header);
         let stream = self.session.open_stream(

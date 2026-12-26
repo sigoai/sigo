@@ -130,8 +130,8 @@ proptest! {
         let target = generate_sort_key_between(Some(&prev), None).expect("target key");
         prop_assert!(prev < target);
         let siblings = vec![
-            TaskSibling { id: "prev".to_owned(), sub_task_order_key: prev.clone() },
-            TaskSibling { id: "target".to_owned(), sub_task_order_key: target.clone() },
+            TaskSibling { id: "prev".parse().unwrap(), sub_task_order_key: prev.clone() },
+            TaskSibling { id: "target".parse().unwrap(), sub_task_order_key: target.clone() },
         ];
         if choose_tail {
             let keys = order_task_insertion(&siblings, count, None).expect("tail insertion");
@@ -141,7 +141,7 @@ proptest! {
             }
             prop_assert!(keys.first().expect("non-empty") > &target);
         } else {
-            let keys = order_task_insertion(&siblings, count, Some("target"))
+            let keys = order_task_insertion(&siblings, count, Some(&"target".parse().unwrap()))
                 .expect("before-target insertion");
             prop_assert_eq!(keys.len(), count);
             for pair in keys.windows(2) {
@@ -156,10 +156,10 @@ proptest! {
     fn prop_equal_bounds_return_empty_batch_insertion(base in base62_value()) {
         let key = generate_sort_key_between(Some(&base), None).expect("trailing");
         let siblings = vec![
-            TaskSibling { id: "prev".to_owned(), sub_task_order_key: key.clone() },
-            TaskSibling { id: "target".to_owned(), sub_task_order_key: key.clone() },
+            TaskSibling { id: "prev".parse().unwrap(), sub_task_order_key: key.clone() },
+            TaskSibling { id: "target".parse().unwrap(), sub_task_order_key: key.clone() },
         ];
-        prop_assert_eq!(order_task_insertion(&siblings, 3, Some("target")), None);
+        prop_assert_eq!(order_task_insertion(&siblings, 3, Some(&"target".parse().unwrap())), None);
         prop_assert!(generate_sort_key_between(Some(&key), Some(&key)).is_err());
     }
 }

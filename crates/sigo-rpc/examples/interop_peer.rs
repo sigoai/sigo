@@ -172,7 +172,10 @@ async fn run_peer(cfg: InteropConfig, carrier: sigo_channel::CarrierParts) -> Re
             let signer = AwsLcDeviceSigner::from_scalar(&dev_scalar).map_err(|e| e.to_string())?;
             let mut init_cfg = InitiatorConfig::new(
                 EnvironmentKey {
-                    environment_id: cfg.environment_id.clone(),
+                    environment_id: cfg
+                        .environment_id
+                        .parse()
+                        .map_err(|_| HandshakeError::InvalidIdentifier.to_string())?,
                     public_key: env_pub,
                 },
                 signer,
@@ -225,7 +228,10 @@ async fn run_peer(cfg: InteropConfig, carrier: sigo_channel::CarrierParts) -> Re
                 .public_point_from_scalar(&rs_scalar)
                 .map_err(|e| e.to_string())?;
             let static_key = StaticEnvironmentKey {
-                environment_id: cfg.environment_id.clone(),
+                environment_id: cfg
+                    .environment_id
+                    .parse()
+                    .map_err(|_| HandshakeError::InvalidIdentifier.to_string())?,
                 public_key: rs_pub,
                 private_scalar: rs_scalar.into(),
             };
@@ -679,7 +685,7 @@ impl ServiceDispatcher<InteropAuthorizer> for InteropService {
                     .map_err(|e| Trailer::error(StatusCode::InvalidArgument, "", e.to_string()))?;
                 let reply = HelloResponse {
                     app_version: request.app_version,
-                    features: vec![context.trace_id],
+                    features: vec![context.trace_id.to_string()],
                     ..Default::default()
                 }
                 .encode_to_vec();

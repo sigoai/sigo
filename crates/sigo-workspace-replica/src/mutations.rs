@@ -12,6 +12,7 @@ use crate::types::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_service_client::workspaces::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
+use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use sigo_types::time::UnixMs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -25,7 +26,7 @@ pub struct TaskFilters {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplicaMutation {
-    pub mutation_id: String,
+    pub mutation_id: WorkspaceMutationId,
     #[serde(rename = "type")]
     pub mutation_type: String,
     pub payload: Value,
@@ -33,7 +34,7 @@ pub struct ReplicaMutation {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutboxEntry {
-    pub workspace_id: String,
+    pub workspace_id: WorkspaceId,
     pub mutation: ReplicaMutation,
     pub queued_at: i64,
     pub first_attempt_at: Option<i64>,
@@ -160,7 +161,7 @@ pub fn parse_replica_entity(
                     what: "task row",
                     source,
                 })?;
-            if task.id.is_empty() || task.id.len() > 64 {
+            if task.id.as_str().len() > 64 {
                 return Err(ReplicaValidationError::Rule("invalid task id"));
             }
             let data_json = serde_json::to_string(&task).map_err(|source| {
@@ -171,7 +172,7 @@ pub fn parse_replica_entity(
             })?;
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: task.id,
+                id: task.id.into_inner(),
                 number: task.number,
                 data_json,
             }))
@@ -190,7 +191,7 @@ pub fn parse_replica_entity(
             })?;
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: status.id,
+                id: status.id.into_inner(),
                 number: None,
                 data_json,
             }))
@@ -209,7 +210,7 @@ pub fn parse_replica_entity(
             })?;
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: comment.id,
+                id: comment.id.into_inner(),
                 number: None,
                 data_json,
             }))
@@ -222,7 +223,7 @@ pub fn parse_replica_entity(
                         source,
                     }
                 })?;
-            if uuid::Uuid::parse_str(&doc.id).is_err() {
+            if uuid::Uuid::parse_str(doc.id.as_str()).is_err() {
                 return Err(ReplicaValidationError::Rule("invalid document id"));
             }
             let data_json = serde_json::to_string(&doc).map_err(|source| {
@@ -233,7 +234,7 @@ pub fn parse_replica_entity(
             })?;
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: doc.id,
+                id: doc.id.into_inner(),
                 number: None,
                 data_json,
             }))
@@ -245,7 +246,7 @@ pub fn parse_replica_entity(
                     source,
                 })?
                 .with_default_short_id();
-            if !is_strict_uuid(&project.id) {
+            if !is_strict_uuid(project.id.as_str()) {
                 return Err(ReplicaValidationError::Rule("invalid project id"));
             }
             let data_json = serde_json::to_string(&project).map_err(|source| {
@@ -256,7 +257,7 @@ pub fn parse_replica_entity(
             })?;
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: project.id,
+                id: project.id.into_inner(),
                 number: None,
                 data_json,
             }))
@@ -287,7 +288,7 @@ pub fn parse_replica_entity(
 
 /// Validates a Task mutation (`tasks.create`, `tasks.update`, `tasks.comment`) before enqueueing.
 pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), ReplicaValidationError> {
-    if uuid::Uuid::parse_str(&mutation.mutation_id).is_err() {
+    if uuid::Uuid::parse_str(mutation.mutation_id.as_str()).is_err() {
         return Err(ReplicaValidationError::Rule("mutationId must be a UUID"));
     }
     let Some(obj) = mutation.payload.as_object() else {

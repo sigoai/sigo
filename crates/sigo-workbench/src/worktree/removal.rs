@@ -6,8 +6,8 @@ use sigo_host_core::git_support::run_worktree_git;
 use super::{
     GIT_ADD_TIMEOUT, GitOutput, Path, RemoveWorktreeRequest, RemoveWorktreeResponse, StatusCode,
     Trailer, Value, WorktreeManager, WorktreeRemovalRefusal, canonicalize_path, codes,
-    collect_space_terminals, git_location, git_worktree_list, read_git, read_git_catalog,
-    read_layout_doc, space_places, validate_id, validate_path,
+    collect_space_terminals, git_location, git_worktree_list, invalid_req, read_git,
+    read_git_catalog, read_layout_doc, space_places, validate_id, validate_path,
 };
 
 /// What removing the checkout of one Space means, before anything changes.
@@ -162,7 +162,15 @@ impl WorktreeManager {
         may_control: bool,
     ) -> Result<RemoveWorktreeResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
+        let core_id = req
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?;
         validate_id(&req.space_id, "space_id")?;
+        let space_id: sigo_types::id::SpaceId = req
+            .space_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid space_id."))?;
         if let Some(path) = &req.expected_path {
             validate_path(path, "expected_path")?;
         }
@@ -173,10 +181,10 @@ impl WorktreeManager {
                 "Control permission is required to remove a worktree.",
             ));
         }
-        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+        let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
             for (_, _, session) in self.streams.live_core_sessions().await {
                 if let Ok(list) = session.machine_list().await
-                    && crate::layout::select_machine_by_id(&list.machines, &req.core_id).is_some()
+                    && crate::layout::select_machine_by_id(&list.machines, &core_id).is_some()
                 {
                     return Ok(
                         WorktreeRemoval::refused(WorktreeRemovalRefusal::RemoteMachine)
@@ -192,7 +200,7 @@ impl WorktreeManager {
         };
 
         // Opening and removing worktrees of one core take turns.
-        let lock = self.core_enter_lock(&req.core_id).await;
+        let lock = self.core_enter_lock(&core_id).await;
         let _guard = lock.lock().await;
 
         let snapshot = read_layout_doc(&session).await.map_err(|_| {
@@ -208,7 +216,7 @@ impl WorktreeManager {
             .and_then(|doc| doc.get("spaces")?.as_array())
             .into_iter()
             .flatten()
-            .find(|space| space.get("id").and_then(Value::as_str) == Some(&req.space_id));
+            .find(|space| space.get("id").and_then(Value::as_str) == Some(space_id.as_str()));
         let Some(space) = space else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
@@ -219,7 +227,7 @@ impl WorktreeManager {
         // `box/t1` runs on the machine `box`, so its folder says nothing about this disk.
         if collect_space_terminals(space)
             .iter()
-            .any(|address| address.contains('/'))
+            .any(|address| address.as_str().contains('/'))
         {
             return Ok(
                 WorktreeRemoval::refused(WorktreeRemovalRefusal::RemoteMachine)
@@ -227,16 +235,16 @@ impl WorktreeManager {
             );
         }
 
-        let cwds = self.collect_terminal_cwds(&req.core_id, &session).await;
+        let cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let places = space_places(snapshot.value.as_ref(), &cwds);
-        let Some(place) = places.get(&req.space_id) else {
+        let Some(place) = places.get(space_id.as_str()) else {
             return Ok(
                 WorktreeRemoval::refused(WorktreeRemovalRefusal::NoFolder).into_response(false)
             );
         };
         let others: Vec<&str> = places
             .iter()
-            .filter(|(id, _)| **id != req.space_id)
+            .filter(|(id, _)| **id != space_id.as_str())
             .map(|(_, place)| place.as_str())
             .collect();
         let mut removal = plan_worktree_removal(place, &others).await?;

@@ -10,7 +10,7 @@ use sigo_records::records::ClientInstanceId;
 
 use super::super::ControllerId;
 use super::*;
-use crate::handoff::HandoffControl;
+use crate::handoff::{HandoffControl, HandoffControlExt};
 
 #[derive(Default)]
 struct IoLog {
@@ -114,14 +114,14 @@ const DESKTOP: u8 = 2;
 const PHONE_OTHER_TAB: u8 = 4;
 
 fn client(n: u8) -> Client {
-    let device = |device_id: &str| ControllerId::Device {
-        device_id: device_id.into(),
+    let device = |digest: &str| ControllerId::Device {
+        device_id: digest.repeat(64).parse().unwrap(),
         enrollment: 1,
     };
     Client {
         caller: match n {
-            PHONE | PHONE_OTHER_TAB => device("phone"),
-            1 => device("tablet"),
+            PHONE | PHONE_OTHER_TAB => device("a"),
+            1 => device("b"),
             DESKTOP => ControllerId::Local {
                 pid: 100,
                 start_time_us: 1,

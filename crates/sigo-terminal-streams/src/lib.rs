@@ -35,7 +35,7 @@ pub use handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HANDOFF_STATE_FILE, HandoffControl,
     HandoffController, HandoffCore, HandoffCredit, HandoffDevice, HandoffEnvelope,
     HandoffGridError, HandoffGrids, HandoffLocal, HandoffSizeEvent, HandoffStream,
-    take_handoff_file, write_handoff_file,
+    HandoffStreamExt, take_handoff_file, write_handoff_file,
 };
 pub use image_format::{terminal_image_path_argument, valid_terminal_image};
 pub use manager::{DeviceObserveCallback, TerminalStreams};

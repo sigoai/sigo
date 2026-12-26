@@ -1,6 +1,7 @@
 //! What is different between the agents (ADR-0102): a table of facts and a few functions. How a
 //! Chat state is made from them is the same code for all.
 
+use sigo_types::id::{CliSessionId, ProviderToolId};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -76,12 +77,12 @@ pub(crate) struct Conversation {
 /// The file a permission hook writes, and what reads it for this conversation.
 pub(crate) struct PermissionReport {
     pub path: PathBuf,
-    pub read: fn(&Path, &str) -> Option<PermissionEntry>,
+    pub read: fn(&Path, &CliSessionId) -> Option<PermissionEntry>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentFile {
-    pub tool_use_id: String,
+    pub tool_use_id: ProviderToolId,
     pub path: PathBuf,
 }
 

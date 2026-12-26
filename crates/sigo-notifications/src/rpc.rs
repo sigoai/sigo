@@ -17,7 +17,6 @@ use sigo_types::time::UnixMs;
 
 use crate::crypto::{
     PushPlatform, is_valid_aes256_b64_key, is_valid_expo_token, is_valid_gateway_secret,
-    is_valid_uuid,
 };
 use crate::manager::NotificationsManager;
 use crate::store::{
@@ -74,10 +73,7 @@ fn validate_register_push(req: RegisterPushRequest) -> Result<PushRegistrationIn
             "Invalid push registration.",
         )
     };
-    if !is_valid_uuid(&req.registration)
-        || !is_valid_aes256_b64_key(&req.encryption_key)
-        || !is_valid_expo_token(&req.token)
-    {
+    if !is_valid_aes256_b64_key(&req.encryption_key) || !is_valid_expo_token(&req.token) {
         return Err(invalid());
     }
     let platform = match ProtoPushPlatform::try_from(req.platform).ok() {
@@ -92,11 +88,11 @@ fn validate_register_push(req: RegisterPushRequest) -> Result<PushRegistrationIn
     };
     let live_activity = match req.live_activity {
         Some(la) => {
-            if !is_valid_uuid(&la.installation) || !is_valid_aes256_b64_key(&la.display_key) {
+            if !is_valid_aes256_b64_key(&la.display_key) {
                 return Err(invalid());
             }
             Some(LiveActivityKeyInput {
-                installation: la.installation,
+                installation: la.installation.parse().map_err(|_| invalid())?,
                 display_key: SecretString::new(la.display_key),
             })
         }
@@ -117,7 +113,7 @@ fn validate_register_push(req: RegisterPushRequest) -> Result<PushRegistrationIn
         None => None,
     };
     Ok(PushRegistrationInput {
-        registration: req.registration,
+        registration: req.registration.parse().map_err(|_| invalid())?,
         encryption_key: SecretString::new(req.encryption_key),
         token: SecretString::new(req.token),
         platform,
@@ -161,20 +157,18 @@ where
         caller: A::WorkbenchCtx,
         request: OpenInboxFromPushRequest,
     ) -> Result<OpenInboxFromPushResponse, Trailer> {
-        let device_id = caller
-            .session_id()
-            .strip_prefix("relay:")
-            .and_then(|raw| DeviceId::try_from(raw.to_owned()).ok());
+        let session = caller.session_id();
+        let device_id = session.device_id();
 
         let (delivery_id, explicit_target) = match request.target {
             Some(open_inbox_from_push_request::Target::DeliveryId(id)) => {
-                if !is_valid_uuid(&id) {
-                    return Err(Trailer::error(
+                let id = id.parse().map_err(|_| {
+                    Trailer::error(
                         StatusCode::InvalidArgument,
                         codes::INVALID_REQUEST,
                         "Invalid delivery ID.",
-                    ));
-                }
+                    )
+                })?;
                 (Some(id), None)
             }
             Some(open_inbox_from_push_request::Target::Request(agent_req)) => {
@@ -216,7 +210,7 @@ where
 
         let result = self
             .manager
-            .open_inbox(device_id.as_ref(), delivery_id.as_deref(), explicit_target)
+            .open_inbox(device_id, delivery_id.as_ref(), explicit_target)
             .await
             .map_err(|code| match code {
                 "delivery_unavailable" => Trailer::error(
@@ -283,16 +277,16 @@ impl NotificationsRpcService {
     ) -> Result<ReportHandoffFocusResponse, Trailer> {
         let target = match request.terminal {
             Some(t) => {
-                if t.core_id.is_empty() || t.terminal_id.is_empty() {
-                    return Err(Trailer::error(
+                let invalid = |_| {
+                    Trailer::error(
                         StatusCode::InvalidArgument,
                         codes::INVALID_REQUEST,
                         "Invalid handoff terminal target.",
-                    ));
-                }
+                    )
+                };
                 Some(HandoffTarget {
-                    core_id: t.core_id,
-                    address: t.terminal_id,
+                    core_id: t.core_id.parse().map_err(invalid)?,
+                    address: t.terminal_id.parse().map_err(invalid)?,
                 })
             }
             None => None,
@@ -306,24 +300,19 @@ impl NotificationsRpcService {
 
     fn register_push_now(
         &self,
-        relay_device_id: &str,
+        relay_device_id: &DeviceId,
         request: RegisterPushRequest,
     ) -> Result<RegisterPushResponse, Trailer> {
         let input = validate_register_push(request)?;
-        let device = DeviceId::try_from(relay_device_id.to_owned()).map_err(|_| {
-            Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid device identity.",
-            )
-        })?;
-        self.manager.register_push(&device, &input).map_err(|err| {
-            Trailer::error(
-                StatusCode::Internal,
-                codes::INVALID_REQUEST,
-                err.to_string(),
-            )
-        })?;
+        self.manager
+            .register_push(relay_device_id, &input)
+            .map_err(|err| {
+                Trailer::error(
+                    StatusCode::Internal,
+                    codes::INVALID_REQUEST,
+                    err.to_string(),
+                )
+            })?;
         Ok(RegisterPushResponse { registered: true })
     }
 }

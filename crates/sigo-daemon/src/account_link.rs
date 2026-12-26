@@ -14,8 +14,8 @@ use sigo_host_core::{
     resolve_environment_origin_on,
 };
 use sigo_protocol::environment::v1::{
-    AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
-    LinkAccountResponse, LinkedAccountInfo,
+    AccountLinkLogin, ActiveComputer, GetAccountLinkStatusResponse, LinkAccountResponse,
+    LinkedAccountInfo,
 };
 use sigo_service_client::account::DeviceTokenPoll;
 use sigo_service_client::environment_origin::environment_link_message;
@@ -23,10 +23,12 @@ use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::id::{AccountId, EnvironmentId};
 
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
+#[cfg(test)]
 use uuid::Uuid;
 
 use crate::relay_link::RelayState;
@@ -36,7 +38,7 @@ const LINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Reads the persisted `environment.id` from `environment.sqlite` without creating files.
 #[cfg(test)]
-pub(crate) async fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
+pub(crate) async fn read_environment_id_if_exists(state_dir: &Path) -> Option<EnvironmentId> {
     EnvironmentStore::new(state_dir)
         .read_environment_id()
         .await
@@ -47,7 +49,7 @@ pub(crate) async fn read_environment_id_if_exists(state_dir: &Path) -> Option<St
 /// Loads or creates the canonical `environment.id` in `environment.sqlite`.
 pub(crate) async fn load_or_create_environment_id(
     state_dir: &Path,
-) -> Result<String, EnvironmentStoreError> {
+) -> Result<EnvironmentId, EnvironmentStoreError> {
     EnvironmentStore::new(state_dir)
         .load_or_create_environment_id()
         .await
@@ -61,7 +63,7 @@ async fn read_active_linked_info(state_dir: &Path) -> Option<LinkedAccountInfo> 
         .flatten()?;
     Some(LinkedAccountInfo {
         service: link.service,
-        account_id: link.account_id,
+        account_id: link.account_id.into_inner(),
         account_name: link.account_name,
     })
 }
@@ -167,14 +169,14 @@ impl AccountLinker {
         }
     }
 
-    pub async fn local_environment(&self) -> GetLocalEnvironmentResponse {
+    pub async fn local_environment(&self) -> sigo_workbench::LocalEnvironment {
         let id = load_or_create_environment_id(&self.inner.state_dir)
             .await
-            .unwrap_or_else(|_| Uuid::new_v4().to_string());
+            .unwrap_or_else(|_| sigo_host_core::new_environment_id());
         let name = EnvironmentStore::new(&self.inner.state_dir)
             .computer_name()
             .await;
-        GetLocalEnvironmentResponse { id, name }
+        sigo_workbench::LocalEnvironment { id, name }
     }
 
     pub async fn status(&self) -> GetAccountLinkStatusResponse {
@@ -411,15 +413,18 @@ impl AccountLinker {
         let Ok(host) = (self.inner.origin_host)() else {
             return RegistrationResult::Failed;
         };
+        let Ok(account_id) = account.id.parse::<AccountId>() else {
+            return RegistrationResult::Failed;
+        };
         let Ok(environment_origin) =
-            resolve_environment_origin_on(&store, origin.as_str(), &account.id, &host).await
+            resolve_environment_origin_on(&store, origin.as_str(), &account_id, &host).await
         else {
             return RegistrationResult::Failed;
         };
         let proof_msg = environment_link_message(
             origin.as_str(),
             &account.id,
-            &environment_id,
+            environment_id.as_str(),
             &environment_origin,
         );
         let Ok(proof) = identity.sign_b64u(proof_msg.as_bytes()) else {
@@ -445,7 +450,7 @@ impl AccountLinker {
             .link_environment(
                 bearer,
                 &EnvironmentLinkRequest {
-                    environment_id: environment_id.clone(),
+                    environment_id: environment_id.to_string(),
                     public_key: identity.public_key_b64u().to_owned(),
                     name: default_environment_name_on(&self.inner.state_dir, &host),
                     proof,
@@ -468,7 +473,7 @@ impl AccountLinker {
                 };
                 let mut guard = self.inner.round.lock().await;
                 if store
-                    .save_account_link(origin.as_str(), &account.id, Some(display_name))
+                    .save_account_link(origin.as_str(), &account_id, Some(display_name))
                     .await
                     .is_err()
                 {
@@ -658,7 +663,7 @@ mod tests {
         store.load_or_create_environment_id().await.unwrap();
         let signer = store.load_or_create_relay_identity().await.unwrap();
         store
-            .save_account_link(&origin, "acct-1", None)
+            .save_account_link(&origin, &"acct-1".parse().unwrap(), None)
             .await
             .unwrap();
         let snapshot = crate::relay_link::read_environment_snapshot(&dir)
@@ -720,7 +725,7 @@ mod tests {
         store.load_or_create_environment_id().await.unwrap();
         let signer = store.load_or_create_relay_identity().await.unwrap();
         store
-            .save_account_link(&origin, "acct-1", None)
+            .save_account_link(&origin, &"acct-1".parse().unwrap(), None)
             .await
             .unwrap();
         let snapshot = crate::relay_link::read_environment_snapshot(&dir)
@@ -760,7 +765,7 @@ mod tests {
         );
 
         // Linking again on the same Service address states the same origin.
-        let linked = resolve_environment_origin(&store, &origin, "acct-1")
+        let linked = resolve_environment_origin(&store, &origin, &"acct-1".parse().unwrap())
             .await
             .unwrap();
         assert_eq!(serde_json::to_value(&linked).unwrap(), reported);
@@ -810,7 +815,7 @@ mod tests {
         let linker = AccountLinker::new(dir.clone(), relay_state, shutdown_rx);
 
         let local = linker.local_environment().await;
-        assert_eq!(local.id, existing_id);
+        assert_eq!(local.id.as_str(), existing_id);
         assert_ne!(local.name, "");
 
         let before = linker.status().await;
@@ -838,7 +843,10 @@ mod tests {
         );
 
         // Persisted environment_id matches the original unlinked id.
-        assert_eq!(read_environment_id_if_exists(&dir).await, Some(existing_id));
+        assert_eq!(
+            read_environment_id_if_exists(&dir).await,
+            Some(existing_id.parse().unwrap())
+        );
 
         server.abort();
         let _ = fs::remove_dir_all(&dir);

@@ -19,7 +19,7 @@ use sigo_records::records::{ClientInstanceId, TerminalReference};
 use sigo_types::sync::MutexExt;
 
 use super::{Client, LastControl, PtyInstance};
-use crate::handoff::HandoffController;
+use crate::handoff::{HandoffController, HandoffControllerExt};
 
 const FILE: &str = "terminal-control.pb";
 /// Version 2 adds the client instance and the ended paste.
@@ -62,9 +62,9 @@ impl LastControlEntry {
     fn new(terminal: &TerminalReference, last: &LastControl) -> Option<Self> {
         Some(Self {
             controller: Some(HandoffController::from_id(&last.client.caller)?),
-            environment_id: terminal.environment_id.clone(),
-            core_id: terminal.core_id.clone(),
-            address: terminal.address.clone(),
+            environment_id: terminal.environment_id.to_string(),
+            core_id: terminal.core_id.to_string(),
+            address: terminal.address.to_string(),
             pty_pid: last.pty.map_or(0, |pty| pty.pid),
             pty_created_ms: last.pty.map_or(0, |pty| pty.created_ms),
             client_instance: last.client.instance.0.to_vec(),
@@ -73,15 +73,15 @@ impl LastControlEntry {
     }
 
     fn is_for(&self, terminal: &TerminalReference) -> bool {
-        self.address == terminal.address
-            && self.core_id == terminal.core_id
-            && self.environment_id == terminal.environment_id
+        self.address == terminal.address.as_str()
+            && self.core_id == terminal.core_id.as_str()
+            && self.environment_id == terminal.environment_id.as_str()
     }
 
     fn last_control(&self) -> Option<LastControl> {
         Some(LastControl {
             client: Client {
-                caller: self.controller.as_ref()?.to_id(),
+                caller: self.controller.as_ref()?.to_id()?,
                 instance: ClientInstanceId(self.client_instance.as_slice().try_into().ok()?),
             },
             pty: (self.pty_pid != 0).then_some(PtyInstance {
@@ -303,7 +303,7 @@ mod tests {
 
     fn phone() -> ControllerId {
         ControllerId::Device {
-            device_id: "phone".into(),
+            device_id: "a".repeat(64).parse().unwrap(),
             enrollment: 2,
         }
     }

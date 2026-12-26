@@ -67,7 +67,7 @@ async fn keep_prompt(
     reference: &TerminalReference,
 ) {
     // Only this computer's own sessions: the files of another machine are not here.
-    let Some((_, session)) = streams.find_core_session(reference.core_id.as_str()).await else {
+    let Some((_, session)) = streams.find_core_session(&reference.core_id).await else {
         return;
     };
     let address = reference.address.as_str();
@@ -176,6 +176,7 @@ time.sleep(600)
         let (stop, shutdown) = watch::channel(false);
         let agents = crate::inbox_wiring::wire_inbox_default(
             streams.local_environment_id().await,
+            "This computer".to_owned(),
             &root.join("state"),
             &streams,
             sigo_host_core::SupervisionRegistry::new(),

@@ -2,8 +2,10 @@ use super::{
     BTreeMap, Duration, HashMap, HashSet, LayoutCaughtUp, LayoutManager, LayoutPatch,
     MAX_WATCH_CORES, ResponseSink, RpcContext, StatusCode, Trailer, Value, VersionedSnapshot,
     WatchLayoutRequest, WatchLayoutResponse, build_layout_view_value, codes, diff_topic_value,
-    home_dir, mpsc, read_layout_doc, space_places, validate_id,
+    home_dir, invalid_req, mpsc, read_layout_doc, space_places, validate_id,
 };
+
+use sigo_types::id::CoreId;
 
 impl LayoutManager {
     /// Handles `LayoutService/WatchLayout` (server-streaming RPC).
@@ -14,33 +16,17 @@ impl LayoutManager {
         resp: &ResponseSink<WatchLayoutResponse>,
         ctx: &RpcContext,
     ) -> Result<(), Trailer> {
-        if req.core_ids.is_empty() || req.core_ids.len() > MAX_WATCH_CORES {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "WatchLayout requires between 1 and 64 core IDs.",
-            ));
-        }
-
-        let mut unique_ids = Vec::with_capacity(req.core_ids.len());
-        let mut seen = HashSet::new();
-        for id in req.core_ids {
-            validate_id(&id, "core_id")?;
-            if seen.insert(id.clone()) {
-                unique_ids.push(id);
-            }
-        }
-
+        let unique_ids = parse_watch_cores(req.core_ids)?;
         let topic_mode = req.resume_cursor.is_some();
         let mut topic_key = unique_ids.clone();
         topic_key.sort();
 
         let mut subs = Vec::new();
-        let mut last_sent = HashMap::<String, u64>::new();
-        let mut last_snapshots = HashMap::<String, VersionedSnapshot>::new();
+        let mut last_sent = HashMap::<CoreId, u64>::new();
+        let mut last_snapshots = HashMap::<CoreId, VersionedSnapshot>::new();
         let mut last_repo_fingerprints = HashMap::new();
-        let mut local_core_ids = HashSet::<String>::new();
-        let mut current_views = BTreeMap::<String, Value>::new();
+        let mut local_core_ids = HashSet::<CoreId>::new();
+        let mut current_views = BTreeMap::<CoreId, Value>::new();
         let mut initial_entries = Vec::new();
         let home = home_dir();
 
@@ -112,14 +98,14 @@ impl LayoutManager {
                                 && let Ok(patch_json) = serde_json::to_string(&ops)
                             {
                                 let patch_frame = WatchLayoutResponse {
-                                    core_id: core_id.clone(),
+                                    core_id: core_id.to_string(),
                                     snapshot: None,
                                     places: HashMap::new(),
                                     home: None,
                                     cursor: Some(initial_cursor.clone()),
                                     caught_up: None,
                                     patch: Some(LayoutPatch {
-                                        core_id: core_id.clone(),
+                                        core_id: core_id.to_string(),
                                         patch_json,
                                     }),
                                     repositories_json: HashMap::new(),
@@ -132,7 +118,7 @@ impl LayoutManager {
                             }
                         }
                         let full_frame = WatchLayoutResponse {
-                            core_id: core_id.clone(),
+                            core_id: core_id.to_string(),
                             snapshot: Some(fresh.to_proto()?),
                             places: places.clone(),
                             home: home.clone(),
@@ -152,7 +138,7 @@ impl LayoutManager {
                     &initial_entries
                 {
                     let initial_frame = WatchLayoutResponse {
-                        core_id: core_id.clone(),
+                        core_id: core_id.to_string(),
                         snapshot: Some(fresh.to_proto()?),
                         places: places.clone(),
                         home: home.clone(),
@@ -188,7 +174,7 @@ impl LayoutManager {
                 &initial_entries
             {
                 let initial_frame = WatchLayoutResponse {
-                    core_id: core_id.clone(),
+                    core_id: core_id.to_string(),
                     snapshot: Some(fresh.to_proto()?),
                     places: places.clone(),
                     home: home.clone(),
@@ -204,7 +190,7 @@ impl LayoutManager {
             }
         }
 
-        let (tx, mut rx) = mpsc::channel::<(String, VersionedSnapshot)>(32);
+        let (tx, mut rx) = mpsc::channel::<(CoreId, VersionedSnapshot)>(32);
         // Aborts the forwarders when this future is dropped, for example at the call deadline.
         let mut forwarders = tokio::task::JoinSet::new();
         for (core_id, mut sub) in subs {
@@ -258,7 +244,7 @@ impl LayoutManager {
                         current_views.insert(core_id.clone(), next_view);
                         let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
                         let frame = WatchLayoutResponse {
-                            core_id: core_id.clone(),
+                            core_id: core_id.to_string(),
                             snapshot: Some(snap.to_proto()?),
                             places,
                             home: home.clone(),
@@ -316,14 +302,14 @@ impl LayoutManager {
                         && let Ok(patch_json) = serde_json::to_string(&ops)
                     {
                         WatchLayoutResponse {
-                            core_id: core_id.clone(),
+                            core_id: core_id.to_string(),
                             snapshot: None,
                             places: HashMap::new(),
                             home: None,
                             cursor: Some(next_cursor),
                             caught_up: None,
                             patch: Some(LayoutPatch {
-                                core_id: core_id.clone(),
+                                core_id: core_id.to_string(),
                                 patch_json,
                             }),
                             repositories_json: HashMap::new(),
@@ -331,7 +317,7 @@ impl LayoutManager {
                         }
                     } else {
                         WatchLayoutResponse {
-                            core_id: core_id.clone(),
+                            core_id: core_id.to_string(),
                             snapshot: Some(snap.to_proto()?),
                             places,
                             home: home.clone(),
@@ -352,4 +338,26 @@ impl LayoutManager {
 
         Ok(())
     }
+}
+
+fn parse_watch_cores(core_ids: Vec<String>) -> Result<Vec<CoreId>, Trailer> {
+    if core_ids.is_empty() || core_ids.len() > MAX_WATCH_CORES {
+        return Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "WatchLayout requires between 1 and 64 core IDs.",
+        ));
+    }
+
+    let mut unique_ids = Vec::with_capacity(core_ids.len());
+    let mut seen = HashSet::new();
+    for id in core_ids {
+        validate_id(&id, "core_id")?;
+        let id: CoreId = id.parse().map_err(|_| invalid_req("Invalid core_id."))?;
+        if seen.insert(id.clone()) {
+            unique_ids.push(id);
+        }
+    }
+
+    Ok(unique_ids)
 }

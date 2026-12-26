@@ -10,6 +10,7 @@ use super::{
     summon_scratch_request, terminal_effective_cwd, terminal_unavailable, validate_id,
     validate_scratch_ref, watch,
 };
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
 
 impl WorktreeManager {
     /// Handles `WorktreeService/GetAgentAvailability` locally without waking `sigo-runtime`.
@@ -26,16 +27,19 @@ impl WorktreeManager {
             ));
         }
         validate_id(&req.core_id, "core_id")?;
+        let core_id = req
+            .core_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid core_id."))?;
 
-        let target = if let Some((_, session)) = self.streams.find_core_session(&req.core_id).await
-        {
+        let target = if let Some((_, session)) = self.streams.find_core_session(&core_id).await {
             Some((session, None))
         } else {
             let mut found = None;
             for (host_core_id, _, session) in self.streams.live_core_sessions().await {
                 if let Ok(machines) = session.machine_list().await
                     && let Some(machine) =
-                        crate::layout::select_machine_by_id(&machines.machines, &req.core_id)
+                        crate::layout::select_machine_by_id(&machines.machines, &core_id)
                 {
                     if machine.state == herdr_client::types::MachineState::Connected
                         && !self
@@ -63,14 +67,14 @@ impl WorktreeManager {
                 self.remembered_availability
                     .lock()
                     .await
-                    .insert(req.core_id, fresh);
+                    .insert(core_id, fresh);
                 return Ok(fresh);
             }
             if let Some(last_known) = self
                 .remembered_availability
                 .lock()
                 .await
-                .get(&req.core_id)
+                .get(&core_id)
                 .copied()
             {
                 return Ok(last_known);
@@ -94,7 +98,7 @@ impl WorktreeManager {
                     cached.last_background_refresh = Some(now);
                     let cache = Arc::clone(&self.local_availability);
                     let remembered = Arc::clone(&self.remembered_availability);
-                    let core_id = req.core_id.clone();
+                    let core_id = core_id.clone();
                     let tasks = self.config.tasks.clone();
                     tasks.spawn(async move {
                         if let Some(fresh) = probe_local_agent_availability().await {
@@ -120,7 +124,7 @@ impl WorktreeManager {
             self.remembered_availability
                 .lock()
                 .await
-                .insert(req.core_id, fresh);
+                .insert(core_id, fresh);
             return Ok(fresh);
         }
 
@@ -128,7 +132,7 @@ impl WorktreeManager {
             .remembered_availability
             .lock()
             .await
-            .get(&req.core_id)
+            .get(&core_id)
             .copied()
         {
             return Ok(last_known);
@@ -145,7 +149,7 @@ impl WorktreeManager {
     pub async fn summon_scratch(
         &self,
         req: SummonScratchRequest,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         may_control: bool,
     ) -> Result<SummonScratchResponse, Trailer> {
         if !may_control {
@@ -164,18 +168,18 @@ impl WorktreeManager {
                 let Some(reference) = term_target.reference else {
                     return Err(invalid_req("Missing terminal reference."));
                 };
-                validate_scratch_ref(&reference)?;
-                if reference.environment_id != environment_id {
+                let terminal = validate_scratch_ref(&reference)?;
+                if reference.environment_id != environment_id.as_str() {
                     return Err(terminal_unavailable());
                 }
-                let Some((_, session)) = self.streams.find_core_session(&reference.core_id).await
+                let Some((_, session)) = self.streams.find_core_session(&terminal.core_id).await
                 else {
                     return Err(terminal_unavailable());
                 };
-                let cwd = resolve_terminal_cwd(&session, &reference.terminal_id)
+                let cwd = resolve_terminal_cwd(&session, &terminal.terminal_id)
                     .await
                     .ok_or_else(terminal_unavailable)?;
-                self.summon_for_cwd(environment_id, &reference.core_id, &session, &cwd)
+                self.summon_for_cwd(environment_id, &terminal.core_id, &session, &cwd)
                     .await
             }
             summon_scratch_request::Target::File(file_target) => {
@@ -184,11 +188,14 @@ impl WorktreeManager {
                 if !is_valid_absolute_file_path(&file_target.path) {
                     return Err(invalid_req("Invalid absolute file path."));
                 }
-                if file_target.environment_id != environment_id {
+                let core_id: CoreId = file_target
+                    .core_id
+                    .parse()
+                    .map_err(|_| invalid_req("Invalid core_id."))?;
+                if file_target.environment_id != environment_id.as_str() {
                     return Err(terminal_unavailable());
                 }
-                let Some((_, session)) = self.streams.find_core_session(&file_target.core_id).await
-                else {
+                let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
                     return Err(terminal_unavailable());
                 };
                 if !authorize_file_pane_target(&session, &file_target.path).await {
@@ -199,26 +206,35 @@ impl WorktreeManager {
                     ));
                 }
                 let parent_dir = parent_directory_of_file(&file_target.path);
-                self.summon_for_cwd(environment_id, &file_target.core_id, &session, &parent_dir)
+                self.summon_for_cwd(environment_id, &core_id, &session, &parent_dir)
                     .await
             }
             summon_scratch_request::Target::Space(space_target) => {
                 validate_id(&space_target.environment_id, "environment_id")?;
                 validate_id(&space_target.core_id, "core_id")?;
                 validate_id(&space_target.space_id, "space_id")?;
-                if space_target.environment_id != environment_id {
+                let core_id: CoreId = space_target
+                    .core_id
+                    .parse()
+                    .map_err(|_| invalid_req("Invalid core_id."))?;
+                if space_target.environment_id != environment_id.as_str() {
                     return Err(terminal_unavailable());
                 }
-                let Some((_, session)) =
-                    self.streams.find_core_session(&space_target.core_id).await
-                else {
+                let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
                     return Err(terminal_unavailable());
                 };
                 let cwd = self
-                    .resolve_space_cwd(&space_target.core_id, &session, &space_target.space_id)
+                    .resolve_space_cwd(
+                        &core_id,
+                        &session,
+                        &space_target
+                            .space_id
+                            .parse()
+                            .map_err(|_| invalid_req("Invalid space_id."))?,
+                    )
                     .await
                     .ok_or_else(terminal_unavailable)?;
-                self.summon_for_cwd(environment_id, &space_target.core_id, &session, &cwd)
+                self.summon_for_cwd(environment_id, &core_id, &session, &cwd)
                     .await
             }
         }
@@ -226,8 +242,8 @@ impl WorktreeManager {
 
     pub(super) async fn summon_for_cwd(
         &self,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         session: &CoreSession,
         cwd: &str,
     ) -> Result<SummonScratchResponse, Trailer> {
@@ -281,7 +297,7 @@ impl WorktreeManager {
     pub async fn remove_scratch(
         &self,
         req: RemoveScratchRequest,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         may_control: bool,
     ) -> Result<RemoveScratchResponse, Trailer> {
         if !may_control {
@@ -294,15 +310,15 @@ impl WorktreeManager {
         let Some(reference) = req.reference else {
             return Err(invalid_req("Missing terminal reference."));
         };
-        validate_scratch_ref(&reference)?;
-        if reference.environment_id != environment_id {
+        let terminal = validate_scratch_ref(&reference)?;
+        if reference.environment_id != environment_id.as_str() {
             return Err(terminal_unavailable());
         }
-        let Some((_, session)) = self.streams.find_core_session(&reference.core_id).await else {
+        let Some((_, session)) = self.streams.find_core_session(&terminal.core_id).await else {
             return Err(terminal_unavailable());
         };
 
-        let term = match session.terminal_get(&reference.terminal_id).await {
+        let term = match session.terminal_get(terminal.terminal_id.as_str()).await {
             Ok(t) => t,
             Err(CoreError::Rpc(ref rpc_err)) if rpc_err.is_not_found() => {
                 return Err(terminal_unavailable());
@@ -331,7 +347,7 @@ impl WorktreeManager {
             return Err(terminal_unavailable());
         }
 
-        match kill_and_rm_terminal(&session, &reference.terminal_id).await {
+        match kill_and_rm_terminal(&session, terminal.terminal_id.as_str()).await {
             Ok(()) => Ok(RemoveScratchResponse { removed: true }),
             Err(err) if err.is_write_outcome_unknown() => Err(Trailer::error(
                 StatusCode::DeadlineExceeded,
@@ -348,7 +364,7 @@ impl WorktreeManager {
 
     pub(super) async fn collect_terminal_cwds(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
     ) -> HashMap<String, String> {
         let mut cwds = self.config.agent_projection.terminal_cwds(core_id);
@@ -373,9 +389,9 @@ impl WorktreeManager {
 
     pub(super) async fn resolve_space_cwd(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         session: &CoreSession,
-        space_id: &str,
+        space_id: &SpaceId,
     ) -> Option<String> {
         let snapshot = read_layout_doc(session).await.ok()?;
         let doc = snapshot.value.as_ref()?;
@@ -383,11 +399,11 @@ impl WorktreeManager {
             .get("spaces")?
             .as_array()?
             .iter()
-            .find(|sp| sp.get("id").and_then(Value::as_str) == Some(space_id))?;
+            .find(|sp| sp.get("id").and_then(Value::as_str) == Some(space_id.as_str()))?;
 
         let cwds = self.collect_terminal_cwds(core_id, session).await;
         let places = space_places(Some(doc), &cwds);
-        if let Some(place) = places.get(space_id) {
+        if let Some(place) = places.get(space_id.as_str()) {
             return Some(place.clone());
         }
 

@@ -62,13 +62,13 @@ fn direct_expo_config(state_dir: &Path, clock: Arc<dyn Clock>, tasks: TaskTracke
 fn sample_registration(with_live_activity: bool) -> PushRegistrationInput {
     let key_b64 = STANDARD.encode([5u8; 32]);
     PushRegistrationInput {
-        registration: Uuid::new_v4().to_string(),
+        registration: Uuid::new_v4().to_string().parse().unwrap(),
         encryption_key: key_b64.into(),
         token: "ExpoPushToken[clock-test]".to_owned().into(),
         platform: PushPlatform::Ios,
         done_only_when_away: true,
         live_activity: with_live_activity.then(|| LiveActivityKeyInput {
-            installation: Uuid::new_v4().to_string(),
+            installation: Uuid::new_v4().to_string().parse().unwrap(),
             display_key: STANDARD.encode([6u8; 32]).into(),
         }),
         gateway_credential: None,

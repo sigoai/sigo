@@ -63,9 +63,9 @@ async fn resolve_local_working_agents(
     if core_sessions.is_empty() {
         return Vec::new();
     }
-    let local_core_ids: std::collections::HashSet<String> =
+    let local_core_ids: std::collections::HashSet<sigo_types::id::CoreId> =
         core_sessions.iter().map(|(id, _, _)| id.clone()).collect();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut active = Vec::new();
 
     if let Some(projected) = agents.current() {
@@ -76,14 +76,17 @@ async fn resolve_local_working_agents(
             if entry.reference.address.as_str().contains('/') {
                 continue;
             }
-            let key = format!("{}:{}", entry.reference.core_id, entry.reference.address);
+            let key = sigo_types::id::TerminalRef {
+                core_id: entry.reference.core_id.clone(),
+                terminal_id: entry.reference.address.clone(),
+            };
             seen.insert(key.clone());
             if entry.state != Some(AgentState::Working) {
                 continue;
             }
             let cwd = entry.cwd.or_else(|| {
                 agents
-                    .terminal_cwds(entry.reference.core_id.as_str())
+                    .terminal_cwds(&entry.reference.core_id)
                     .remove(entry.reference.address.as_str())
             });
             let Some(cwd) = cwd.filter(|c| !c.is_empty()) else {
@@ -110,7 +113,13 @@ async fn resolve_local_working_agents(
             if term.address.contains('/') || term.state != TerminalState::Live {
                 continue;
             }
-            let key = format!("{core_id}:{}", term.address);
+            let Ok(terminal_id) = term.address.parse() else {
+                continue;
+            };
+            let key = sigo_types::id::TerminalRef {
+                core_id: core_id.clone(),
+                terminal_id,
+            };
             if seen.contains(&key) {
                 continue;
             }
@@ -153,7 +162,7 @@ impl AgentActivityPort for DaemonAgentActivityPort {
 pub(crate) fn new_files_manager(
     streams: &TerminalStreamManager,
     agents: &AgentProjectionManager,
-    environment_id: impl Into<String>,
+    environment_id: sigo_types::id::EnvironmentId,
     tasks: TaskTracker,
 ) -> FilesManager {
     let config = Config::new(environment_id, tasks).with_clock(Arc::new(SystemClock));

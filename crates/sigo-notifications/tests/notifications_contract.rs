@@ -26,6 +26,16 @@ use tokio_util::task::TaskTracker;
 use url::Url;
 use uuid::Uuid;
 
+fn stored_delivery(state_dir: &Path, delivery: &str) -> (String, String) {
+    let conn = Connection::open(state_dir.join("notifications.sqlite")).unwrap();
+    conn.query_row(
+        "SELECT request_key, request FROM deliveries WHERE id = ?1",
+        [delivery],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap()
+}
+
 fn notifications_has_registration(state_dir: &Path, device: &DeviceId) -> bool {
     let conn = Connection::open(state_dir.join("notifications.sqlite")).unwrap();
     conn.busy_timeout(Duration::from_secs(5)).unwrap();
@@ -104,12 +114,12 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
 
     let key_bytes = [9u8; 32];
     let key_b64 = STANDARD.encode(key_bytes);
-    let reg_id = Uuid::new_v4().to_string();
+    let reg_id = "550E8400-E29B-41D4-A716-446655440000".to_owned();
     manager
         .register_push(
             &device,
             &PushRegistrationInput {
-                registration: reg_id.clone(),
+                registration: reg_id.parse().unwrap(),
                 encryption_key: key_b64.clone().into(),
                 token: "ExpoPushToken[test-1]".to_owned().into(),
                 platform: PushPlatform::Ios,
@@ -158,6 +168,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert!(!first_send.contains("secret-branch"));
     assert!(!first_send.contains("secret-diff"));
     let first_json: Value = serde_json::from_str(&first_send).unwrap();
+    assert_eq!(first_json["data"]["registration"], reg_id);
     assert_eq!(first_json["title"], "Sigo");
     assert_eq!(first_json["mutableContent"], true);
     assert_eq!(first_json["interruptionLevel"], "time-sensitive");
@@ -172,7 +183,18 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert_eq!(decrypted["title"], "private-agent");
     assert_eq!(decrypted["message"], "Force push secret-branch?");
     assert_eq!(decrypted["tail"], json!(["screen-line: secret-diff +42"]));
-    let delivery_id = decrypted["deliveryId"].as_str().unwrap().to_owned();
+    let delivery_id: sigo_notifications::DeliveryId =
+        decrypted["deliveryId"].as_str().unwrap().parse().unwrap();
+
+    let expected_request = format!(
+        r#"{{"reference":{{"environmentId":"env-1","coreId":"core-1","address":"t1"}},"createdAt":{created_ms},"turn":1,"blockedAt":{t0}}}"#
+    );
+    assert_eq!(decrypted["request"].to_string(), expected_request);
+    let expected_key = format!(r#"["env-1","core-1","t1",{created_ms},1]"#);
+    assert_eq!(
+        stored_delivery(&state_dir, delivery_id.as_str()),
+        (expected_key.clone(), expected_request)
+    );
 
     // Receipt check drives the delivery to provider_accepted.
     wait_for(Duration::from_secs(5), || {
@@ -218,7 +240,14 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         &reg_id,
         second_json["data"]["sealed"].as_str().unwrap(),
     );
-    assert_ne!(second_decrypted["deliveryId"], delivery_id);
+    assert_ne!(second_decrypted["deliveryId"], delivery_id.as_str());
+
+    let (reminder, _) =
+        stored_delivery(&state_dir, second_decrypted["deliveryId"].as_str().unwrap());
+    assert_eq!(
+        reminder,
+        format!(r#"[{expected_key:?},"remind",{}]"#, t0 + 250)
+    );
 
     // OpenInboxFromPush with deliveryId (device) -> Current + provider_accepted + read_at set.
     let opened = manager
@@ -249,8 +278,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     let handoff_now = t0 + 250;
     manager.report_handoff_focus(
         Some(sigo_notifications::HandoffTarget {
-            core_id: CORE_ID.to_owned(),
-            address: "t1".to_owned(),
+            core_id: CoreId::from_static(CORE_ID),
+            address: TerminalId::from_static("t1"),
         }),
         UnixMs(i64::try_from(handoff_now).unwrap() - 30_000 - 5_000),
     );
@@ -322,12 +351,12 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         .count();
     let stub_bots = Arc::new(StubBots {
         alerts: Mutex::new(vec![BotPushAlert {
-            key: "bot:env:b1:c1:v1".to_owned(),
+            key: "bot:env:b1:c1:v1".parse().unwrap(),
             category: BotPushCategory::Question,
-            environment_id: ENV_ID.to_owned(),
-            bot_id: "b1".to_owned(),
+            environment_id: ENV_ID.parse().unwrap(),
+            bot_id: "b1".parse().unwrap(),
             bot_name: "Deploy Bot".to_owned(),
-            card_id: "c1".to_owned(),
+            card_id: "c1".parse().unwrap(),
             card_version: 1,
             task_id: None,
             task_number: None,
@@ -335,7 +364,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
             message: "Ship to staging?".to_owned(),
             tail: vec!["diff --stat".to_owned()],
             options: vec![BotPushOption {
-                key: "1".to_owned(),
+                key: "1".into(),
                 label: "Yes".to_owned(),
             }],
             created_at: UnixMs(i64::try_from(handoff_now).unwrap()),
@@ -377,8 +406,11 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         &reg_id,
         bot_json["data"]["sealed"].as_str().unwrap(),
     );
-    assert_eq!(bot_plain["bot"]["botId"], "b1");
-    assert_eq!(bot_plain["bot"]["category"], "question");
+    let expected_target = r#"{"environmentId":"env-1","botId":"b1","botName":"Deploy Bot","cardId":"c1","cardVersion":1,"category":"question","options":[{"key":"1","label":"Yes"}]}"#;
+    assert_eq!(bot_plain["bot"].to_string(), expected_target);
+    let (key, target) = stored_delivery(&state_dir, bot_plain["deliveryId"].as_str().unwrap());
+    assert_eq!(key, "bot:env:b1:c1:v1");
+    assert_eq!(target, expected_target);
 
     let _ = shutdown_tx.send(true);
     let _ = notif_task.await;
@@ -460,13 +492,13 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
         .register_push(
             &device,
             &PushRegistrationInput {
-                registration: reg_id,
+                registration: reg_id.parse().unwrap(),
                 encryption_key: key_b64.into(),
                 token: "ExpoPushToken[gw-token]".to_owned().into(),
                 platform: PushPlatform::Ios,
                 done_only_when_away: true,
                 live_activity: Some(LiveActivityKeyInput {
-                    installation: inst_id,
+                    installation: inst_id.parse().unwrap(),
                     display_key: la_key_b64.into(),
                 }),
                 gateway_credential: None,

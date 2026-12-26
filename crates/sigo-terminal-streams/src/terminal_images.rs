@@ -7,6 +7,7 @@
 //!   and buffered transfer to `hc machine` targets (`terminal.put` with 30s timeout).
 //! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_uploads, dispose.
 
+use sigo_types::id::CoreId;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -37,7 +38,7 @@ const CORE_FILE_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone)]
 pub(crate) struct TerminalLandingRoute {
     pub socket_path: PathBuf,
-    pub core_id: String,
+    pub core_id: CoreId,
     pub address: String,
     pub pid: u32,
     pub created_ms: u64,
@@ -47,7 +48,7 @@ pub(crate) struct TerminalLandingRoute {
 /// Additional routing metadata when the terminal lives on a remote `hc machine`.
 #[derive(Debug, Clone)]
 pub(crate) struct MachineLandingTarget {
-    pub host_core_id: String,
+    pub host_core_id: CoreId,
     pub machine_name: String,
 }
 
@@ -88,7 +89,7 @@ struct LocalCoreFileTransfer {
     expected_pid: u32,
     expected_created_ms: u64,
     total_bytes: u32,
-    transfer_id: String,
+    transfer_id: sigo_types::id::TransferId,
     begun: bool,
 }
 
@@ -113,7 +114,11 @@ impl LocalCoreFileTransfer {
             expected_pid: route.pid,
             expected_created_ms: route.created_ms,
             total_bytes: total,
-            transfer_id: uuid::Uuid::new_v4().simple().to_string(),
+            transfer_id: uuid::Uuid::new_v4()
+                .simple()
+                .to_string()
+                .parse()
+                .map_err(|_| FileLandingError::Rejected("Invalid transfer identity"))?,
             begun: false,
         };
         transfer.verify_instance().await?;
@@ -870,12 +875,12 @@ mod tests {
     fn machine_route() -> TerminalLandingRoute {
         TerminalLandingRoute {
             socket_path: PathBuf::from("/nonexistent"),
-            core_id: "core".to_owned(),
+            core_id: "core".parse().unwrap(),
             address: "t1".to_owned(),
             pid: 1,
             created_ms: 1,
             machine: Some(MachineLandingTarget {
-                host_core_id: "host".to_owned(),
+                host_core_id: "host".parse().unwrap(),
                 machine_name: "machine".to_owned(),
             }),
         }
