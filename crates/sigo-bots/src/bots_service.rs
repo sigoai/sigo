@@ -182,8 +182,8 @@ impl BotsServiceState {
         self.core.current_revision()
     }
 
-    pub(crate) async fn summaries(&self) -> Result<Vec<BotSummary>, BotError> {
-        Ok(self.core.bot_store.list_bots().await?)
+    pub async fn summaries(&self) -> Result<Vec<BotSummary>, StoreError> {
+        self.core.bot_store.list_bots().await
     }
 
     pub(crate) async fn create(&self, req: BotDraft) -> Result<BotOverview, BotError> {

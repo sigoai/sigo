@@ -47,7 +47,7 @@ pub use snapshots::crypto::{
 pub use snapshots::migration::{BotMigrationBundle, BotMigrationGrantRecord};
 pub use snapshots::publisher::{
     BotSnapshotPublisher, DEFAULT_ARCHIVE_PAGE_SIZE, DEFAULT_HOT_WINDOW_SIZE,
-    DEFAULT_PUBLISH_DEBOUNCE_MS, RevocationEpochPort, SnapshotPublisherConfig,
+    DEFAULT_PUBLISH_DEBOUNCE_MS, PublishResult, RevocationEpochPort, SnapshotPublisherConfig,
     split_conversation_archive_pages,
 };
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};

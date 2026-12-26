@@ -26,7 +26,11 @@ fn parse_bot_id(value: &str, message: &'static str) -> Result<BotId, Trailer> {
 
 impl BotsServiceState {
     pub async fn list_bots(&self) -> Result<ListBotsResponse, Trailer> {
-        let bots = self.summaries().await.map_err(trailer)?;
+        let bots = self
+            .summaries()
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?;
         Ok(ListBotsResponse {
             environment_id: self.core.environment_id.to_string(),
             revision: self.current_revision(),
