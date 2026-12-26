@@ -16,6 +16,8 @@ sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-types.workspace = true
 tokio-util.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

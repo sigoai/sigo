@@ -3903,6 +3903,7 @@ dependencies = [
  "sigo-rpc",
  "sigo-service-client",
  "sigo-types",
+ "thiserror",
  "tokio",
  "tokio-util",
  "uuid",

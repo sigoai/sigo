@@ -4,23 +4,43 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sigo_protocol::environment::v1::{
-    EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
-    MutateEnvironmentResponse, RefreshLinkResponse,
-};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
+use sigo_types::id::EnvironmentId;
+use sigo_types::secret::SecretString;
 
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use sigo_environment_store::{EndedLink, EnvironmentStore, LinkEnd};
 
 const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 
-fn error_response(code: &str) -> MutateEnvironmentResponse {
-    MutateEnvironmentResponse {
-        outcome: EnvironmentMutationOutcome::Error as i32,
-        error_code: code.to_owned(),
-    }
+#[derive(Clone, Copy)]
+pub(crate) enum Action {
+    Rename,
+    Unlink,
+    Invalid,
+}
+
+#[derive(Clone)]
+pub(crate) struct Mutation {
+    pub action: Action,
+    pub environment_id: Option<EnvironmentId>,
+    pub name: String,
+    pub service_origin: String,
+    pub bearer: SecretString,
+    pub generation: String,
+}
+
+pub(crate) enum Outcome {
+    Renamed,
+    Unlinked,
+    Error(String),
+}
+
+pub(crate) struct LinkStatus {
+    pub link_state: String,
+    pub environment_id: Option<EnvironmentId>,
+    pub service_origin: String,
 }
 
 /// Executes `EnvironmentService/MutateEnvironment` (rename/unlink with remote-write gating).
@@ -28,47 +48,41 @@ pub(crate) async fn handle_mutate_environment(
     state_dir: &Path,
     allow_remote_writes: bool,
     relay_state: &RelayState,
-    req: MutateEnvironmentRequest,
-) -> MutateEnvironmentResponse {
-    let action = match EnvironmentMutationAction::try_from(req.action) {
-        Ok(EnvironmentMutationAction::Rename) => EnvironmentMutationAction::Rename,
-        Ok(EnvironmentMutationAction::Unlink) => EnvironmentMutationAction::Unlink,
-        _ => return error_response(codes::FAILED),
-    };
-
+    req: Mutation,
+) -> Outcome {
     let Some(link) = read_environment_snapshot(state_dir).await.ok().flatten() else {
-        return error_response(codes::ACCOUNT_MISMATCH);
+        return Outcome::Error(codes::ACCOUNT_MISMATCH.to_owned());
     };
     if link.ended.is_some() || link.service_origin != req.service_origin {
-        return error_response(codes::ACCOUNT_MISMATCH);
+        return Outcome::Error(codes::ACCOUNT_MISMATCH.to_owned());
     }
 
-    let Ok(environment_id) = req.environment_id.parse::<sigo_types::id::EnvironmentId>() else {
-        return error_response(codes::FAILED);
+    let Some(environment_id) = req.environment_id else {
+        return Outcome::Error(codes::FAILED.to_owned());
     };
     let is_local = environment_id == link.environment_id;
     if !is_local && !allow_remote_writes {
-        return error_response(codes::REMOTE_WRITE_DISABLED);
+        return Outcome::Error(codes::REMOTE_WRITE_DISABLED.to_owned());
     }
 
     let Ok(origin) = ServiceOrigin::parse(&req.service_origin) else {
-        return error_response(codes::FAILED);
+        return Outcome::Error(codes::FAILED.to_owned());
     };
     let Ok(client) = ServiceClient::with_timeout(origin, Duration::from_secs(12)) else {
-        return error_response(codes::FAILED);
+        return Outcome::Error(codes::FAILED.to_owned());
     };
 
     // Verify caller's bearer token belongs to the same Account linked to this Computer.
-    match client.get_session(&req.bearer).await {
+    match client.get_session(req.bearer.expose_secret()).await {
         Ok(Some(session)) => {
             if session.user.id != link.account_id {
-                return error_response(codes::ACCOUNT_MISMATCH);
+                return Outcome::Error(codes::ACCOUNT_MISMATCH.to_owned());
             }
         }
         Ok(None) | Err(ServiceError::Unauthorized) => {
-            return error_response(codes::SIGN_IN_REQUIRED);
+            return Outcome::Error(codes::SIGN_IN_REQUIRED.to_owned());
         }
-        Err(_) => return error_response(codes::FAILED),
+        Err(_) => return Outcome::Error(codes::FAILED.to_owned()),
     }
 
     let lock_store = EnvironmentStore::new(state_dir);
@@ -76,47 +90,53 @@ pub(crate) async fn handle_mutate_environment(
         .acquire_account_link_lock(ACCOUNT_LINK_LOCK_TIMEOUT)
         .await
     else {
-        return error_response(codes::FAILED);
+        return Outcome::Error(codes::FAILED.to_owned());
     };
 
     // Re-check local account link under lock (CAS fence).
     let Some(current) = read_environment_snapshot(state_dir).await.ok().flatten() else {
-        return error_response(codes::LINK_CHANGED);
+        return Outcome::Error(codes::LINK_CHANGED.to_owned());
     };
     if current.ended.is_some()
         || current.service_origin != link.service_origin
         || current.account_id != link.account_id
         || current.linked_at != link.linked_at
     {
-        return error_response(codes::LINK_CHANGED);
+        return Outcome::Error(codes::LINK_CHANGED.to_owned());
     }
 
-    match action {
-        EnvironmentMutationAction::Rename => {
+    match req.action {
+        Action::Rename => {
             match client
-                .rename_environment(&req.bearer, &environment_id, &req.generation, &req.name)
+                .rename_environment(
+                    req.bearer.expose_secret(),
+                    &environment_id,
+                    &req.generation,
+                    &req.name,
+                )
                 .await
             {
                 Ok(()) => {
                     if is_local {
                         relay_state.notify_link_changed();
                     }
-                    MutateEnvironmentResponse {
-                        outcome: EnvironmentMutationOutcome::Renamed as i32,
-                        error_code: String::new(),
-                    }
+                    Outcome::Renamed
                 }
-                Err(ServiceError::Unauthorized) => error_response(codes::SIGN_IN_REQUIRED),
-                Err(ServiceError::PreconditionFailed) => error_response(codes::LINK_CHANGED),
+                Err(ServiceError::Unauthorized) => {
+                    Outcome::Error(codes::SIGN_IN_REQUIRED.to_owned())
+                }
+                Err(ServiceError::PreconditionFailed) => {
+                    Outcome::Error(codes::LINK_CHANGED.to_owned())
+                }
                 Err(ServiceError::Status {
                     code: Some(code), ..
-                }) if code == codes::LINK_CHANGED => error_response(codes::LINK_CHANGED),
-                Err(_) => error_response(codes::UNCONFIRMED),
+                }) if code == codes::LINK_CHANGED => Outcome::Error(codes::LINK_CHANGED.to_owned()),
+                Err(_) => Outcome::Error(codes::UNCONFIRMED.to_owned()),
             }
         }
-        EnvironmentMutationAction::Unlink => {
+        Action::Unlink => {
             match client
-                .unlink_environment(&req.bearer, &environment_id, &req.generation)
+                .unlink_environment(req.bearer.expose_secret(), &environment_id, &req.generation)
                 .await
             {
                 Ok(()) => {
@@ -131,40 +151,38 @@ pub(crate) async fn handle_mutate_environment(
                             .await;
                         relay_state.notify_link_changed();
                     }
-                    MutateEnvironmentResponse {
-                        outcome: EnvironmentMutationOutcome::Unlinked as i32,
-                        error_code: String::new(),
-                    }
+                    Outcome::Unlinked
                 }
-                Err(ServiceError::Unauthorized) => error_response(codes::SIGN_IN_REQUIRED),
-                Err(ServiceError::PreconditionFailed) => error_response(codes::LINK_CHANGED),
+                Err(ServiceError::Unauthorized) => {
+                    Outcome::Error(codes::SIGN_IN_REQUIRED.to_owned())
+                }
+                Err(ServiceError::PreconditionFailed) => {
+                    Outcome::Error(codes::LINK_CHANGED.to_owned())
+                }
                 Err(ServiceError::Status {
                     code: Some(code), ..
                 }) if code == codes::LINK_CHANGED || code == codes::UNLINK_PENDING => {
-                    error_response(&code)
+                    Outcome::Error(code)
                 }
-                Err(_) => error_response(codes::UNCONFIRMED),
+                Err(_) => Outcome::Error(codes::UNCONFIRMED.to_owned()),
             }
         }
-        EnvironmentMutationAction::Unspecified => error_response(codes::FAILED),
+        Action::Invalid => Outcome::Error(codes::FAILED.to_owned()),
     }
 }
 
 /// Executes `EnvironmentService/RefreshLink`: wakes the Relay supervisor to re-read `environment.sqlite`.
-pub(crate) async fn handle_refresh_link(
-    state_dir: &Path,
-    relay_state: &RelayState,
-) -> RefreshLinkResponse {
+pub(crate) async fn handle_refresh_link(state_dir: &Path, relay_state: &RelayState) -> LinkStatus {
     relay_state.notify_link_changed();
     match read_environment_snapshot(state_dir).await.ok().flatten() {
-        None => RefreshLinkResponse {
+        None => LinkStatus {
             link_state: "not_linked".to_owned(),
-            environment_id: String::new(),
+            environment_id: None,
             service_origin: String::new(),
         },
-        Some(snap) => RefreshLinkResponse {
+        Some(snap) => LinkStatus {
             link_state: EndedLink::link_state(snap.ended).to_owned(),
-            environment_id: snap.environment_id.into_inner(),
+            environment_id: Some(snap.environment_id),
             service_origin: snap.service_origin,
         },
     }

@@ -6,7 +6,6 @@
 //! operations (tracked in an owned `JoinSet`). It deterministically escalates shutdown as
 //! `Drain -> SIGTERM -> SIGKILL` and reaps the child before returning.
 
-use std::collections::HashMap;
 use std::io::Write as _;
 #[cfg(test)]
 use std::path::Path;
@@ -30,15 +29,15 @@ use sigo_protocol::environment::v1::HostActivity;
 use sigo_protocol::runtime::v1::{
     DrainRequest, FlushSnapshotsRequest, IdleCheckRequest, PrepareLivePreviewRequest,
     PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalServiceClient,
-    RuntimeStateSnapshot, WakeRequest, WakeResponse, WakeSource, WatchRuntimeStateRequest,
+    RuntimeStateSnapshot, WakeRequest, WakeResponse, WatchRuntimeStateRequest,
     WatchRuntimeStateResponse, WebhookDeliverRequest, WebhookDeliverResponse,
 };
 use sigo_protocol::runtime_state::{merge_runtime_state_update, read_runtime_state};
 use sigo_rpc::{
-    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, RpcError, ServerResponseStream,
-    StatusCode, Trailer, encode_open_header, encode_trailer_frame, in_rpc_span, new_trace_id,
+    OpenHeader, RpcCallOptions, RpcClient, RpcError, ServerResponseStream, StatusCode, Trailer,
+    encode_open_header, in_rpc_span, new_trace_id,
 };
-use sigo_types::error::{DomainError, codes};
+use sigo_types::error::codes;
 use sigo_types::id::{BotId, ProofId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -68,50 +67,6 @@ const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS: u64 = 3_000;
 const DEFAULT_RUNTIME_SIGTERM_GRACE_MS: u64 = 2_000;
 
-/// Trigger source for waking the on-demand Runtime process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RuntimeWakeSource {
-    Request,
-    Schedule,
-    Webhook,
-}
-
-impl RuntimeWakeSource {
-    fn into_proto(self) -> WakeSource {
-        match self {
-            Self::Request => WakeSource::Request,
-            Self::Schedule => WakeSource::Schedule,
-            Self::Webhook => WakeSource::Webhook,
-        }
-    }
-}
-
-/// Classified Runtime child exit categories (ADR-0068).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RuntimeExitClass {
-    /// Expected idle exit or planned daemon shutdown (exit code 0).
-    CleanIdle,
-    /// Invalid configuration or CLI usage (exit code 2): degrade without tight retry loops.
-    FatalConfig,
-    /// Unexpected crash, signal (`SIGKILL`), or non-zero failure: degrade and apply backoff.
-    Crash,
-}
-
-/// Classifies a Runtime process exit under ADR-0068 rules.
-pub(crate) fn classify_runtime_exit(
-    expected_exit: bool,
-    exit_code: Option<i32>,
-) -> RuntimeExitClass {
-    if expected_exit && exit_code == Some(0) {
-        RuntimeExitClass::CleanIdle
-    } else if exit_code == Some(2) {
-        RuntimeExitClass::FatalConfig
-    } else {
-        RuntimeExitClass::Crash
-    }
-}
-
-/// Snapshot of durable Runtime demand read from `<state_dir>/runtime-state.pb`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg(test)]
 pub(crate) struct RuntimeDemand {
@@ -135,39 +90,8 @@ pub(crate) fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeD
     }
 }
 
-/// Why the Runtime process does not answer.
-#[derive(Debug, Clone, thiserror::Error)]
-pub(crate) enum RuntimeUnavailable {
-    /// It could not be started or reached. Another try can help.
-    #[error("{message}")]
-    Unavailable {
-        message: String,
-        retry_after_ms: Option<u64>,
-    },
-    /// Starting it would be unsafe.
-    #[error(transparent)]
-    Refused(DomainError),
-}
-
-impl RuntimeUnavailable {
-    pub(crate) fn into_trailer(self) -> Trailer {
-        let (message, retry_after_ms) = match self {
-            Self::Refused(refusal) => return refusal.into(),
-            Self::Unavailable {
-                message,
-                retry_after_ms,
-            } => (message, retry_after_ms),
-        };
-        let mut trailer =
-            Trailer::error(StatusCode::Unavailable, codes::RUNTIME_UNAVAILABLE, message);
-        if let Some(retry_ms) = retry_after_ms {
-            let mut details = HashMap::new();
-            details.insert("retry_after_ms".to_owned(), retry_ms.to_string());
-            trailer = trailer.with_details(details);
-        }
-        trailer
-    }
-}
+use sigo_runtime_supervisor::{RuntimeExitClass, classify_runtime_exit};
+pub(crate) use sigo_runtime_supervisor::{RuntimeUnavailable, RuntimeWakeSource};
 
 /// Callback notified whenever Bot or Routine state changes inside `sigo-runtime`.
 pub(crate) type BotsChangedHook = Arc<dyn Fn() + Send + Sync>;
@@ -1119,7 +1043,7 @@ impl RuntimeSupervisorActor {
             RUNTIME_BOOT_TIMEOUT,
             internal.wake(
                 &WakeRequest {
-                    source: WakeSource::Request as i32,
+                    source: RuntimeWakeSource::Request.into_proto() as i32,
                     detail: Some("boot".to_owned()),
                 },
                 RpcCallOptions {
@@ -1367,124 +1291,7 @@ impl RuntimeSupervisorActor {
     }
 }
 
-async fn forward_streams(incoming: MuxStream, upstream: MuxStream, call_token: CancellationToken) {
-    let incoming = Arc::new(incoming);
-    let upstream = Arc::new(upstream);
-    let mut forwarders = JoinSet::new();
-
-    let c2r_in = Arc::clone(&incoming);
-    let c2r_up = Arc::clone(&upstream);
-    let c2r_cancel = call_token.clone();
-    forwarders.spawn(async move {
-        loop {
-            tokio::select! {
-                biased;
-                () = c2r_cancel.cancelled() => {
-                    c2r_up.reset();
-                    break;
-                }
-                received = c2r_in.recv() => match received {
-                    Ok(Some(frame)) => {
-                        if c2r_up.send(frame).await.is_err() {
-                            break;
-                        }
-                    }
-                    Ok(None) => {
-                        c2r_up.close();
-                        break;
-                    }
-                    Err(_) => {
-                        c2r_up.reset();
-                        break;
-                    }
-                }
-            }
-        }
-        false
-    });
-
-    let r2c_in = Arc::clone(&incoming);
-    let r2c_up = Arc::clone(&upstream);
-    let r2c_cancel = call_token.clone();
-    forwarders.spawn(async move {
-        let mut saw_trailer = false;
-        loop {
-            let received = tokio::select! {
-                biased;
-                () = r2c_cancel.cancelled() => {
-                    r2c_up.reset();
-                    r2c_in.reset();
-                    return true;
-                }
-                () = r2c_in.cancelled() => {
-                    r2c_up.reset();
-                    return true;
-                }
-                received = r2c_up.recv() => received,
-            };
-            match received {
-                Ok(Some(frame)) => {
-                    if frame.first() == Some(&FRAME_TRAILER) {
-                        saw_trailer = true;
-                    }
-                    if r2c_in.send(frame).await.is_err() {
-                        r2c_up.reset();
-                        return true;
-                    }
-                }
-                Ok(None) => {
-                    if saw_trailer {
-                        r2c_in.close();
-                    } else {
-                        send_trailer_and_close(
-                            &r2c_in,
-                            &Trailer::error(
-                                StatusCode::Unavailable,
-                                codes::RUNTIME_UNAVAILABLE,
-                                "Runtime process exited before completing the request.",
-                            ),
-                        )
-                        .await;
-                    }
-                    return true;
-                }
-                Err(_) => {
-                    if saw_trailer {
-                        r2c_in.close();
-                    } else {
-                        send_trailer_and_close(
-                            &r2c_in,
-                            &Trailer::error(
-                                StatusCode::Unavailable,
-                                codes::RUNTIME_UNAVAILABLE,
-                                "Runtime process disconnected mid-request.",
-                            ),
-                        )
-                        .await;
-                    }
-                    return true;
-                }
-            }
-        }
-    });
-
-    while let Some(res) = forwarders.join_next().await {
-        if matches!(res, Ok(true)) {
-            call_token.cancel();
-            forwarders.abort_all();
-            while forwarders.join_next().await.is_some() {}
-            break;
-        }
-    }
-}
-
-async fn send_trailer_and_close(stream: &MuxStream, trailer: &Trailer) {
-    if stream.is_cancelled() {
-        return;
-    }
-    let _ = stream.send(encode_trailer_frame(trailer)).await;
-    stream.close_and_flush().await;
-}
+use sigo_runtime_supervisor::{forward_streams, send_trailer_and_close};
 
 /// Emits human-readable Runtime lifecycle notices to stdout when running foreground
 /// `sigo daemon run` without `--json`.

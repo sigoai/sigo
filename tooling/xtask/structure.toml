@@ -49,7 +49,6 @@ sigo-native = { lines = 41294, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/layout.rs#LayoutController::apply_layout_intent" = { lines = 795, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/lib.rs#root" = { lines = 272, ticket = "SIGO-1250" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs#WebSurfaceController::dispatch_bridge_frame" = { lines = 290, ticket = "SIGO-1255" }
-"crates/herdr-client/src/session.rs#run_driver" = { lines = 263, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 253, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/snapshots/migration_helpers.rs#import_bot_core_tx" = { lines = 345, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/turns/adapters/mod.rs#invoke_coding_plan_cli" = { lines = 542, ticket = "SIGO-1258" }

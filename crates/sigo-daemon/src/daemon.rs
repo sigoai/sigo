@@ -7,8 +7,13 @@ use std::sync::{Arc, OnceLock};
 
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
-use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
-use sigo_protocol::environment::v1::{CoreDiagnostics, PrepareRestartResponse};
+mod rpc;
+#[derive(Clone, Copy)]
+pub struct RestartReceipt {
+    pub new_pid: u64,
+    pub transferred_streams: u32,
+    pub listener_inherited: bool,
+}
 use sigo_store::maintenance::Database;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, SchemaPlan};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
@@ -187,11 +192,6 @@ impl RunningDaemon {
         Arc::clone(&self.router)
     }
 
-    /// Probes `herdr-core` on demand.
-    pub async fn probe_core(&self) -> CoreDiagnostics {
-        self.streams.core_manager().probe_diagnostics().await
-    }
-
     /// Waits for an incoming planned restart RPC request (`TerminalService/PrepareRestart`).
     pub(crate) async fn recv_restart_request(&mut self) -> Option<RestartRequest> {
         self.restart_rx.recv().await
@@ -214,8 +214,8 @@ impl RunningDaemon {
     pub async fn perform_planned_restart(
         self,
         next_executable: Option<String>,
-        reply: Option<tokio::sync::oneshot::Sender<Result<PrepareRestartResponse, RestartError>>>,
-    ) -> Result<PrepareRestartResponse, RestartError> {
+        reply: Option<tokio::sync::oneshot::Sender<Result<RestartReceipt, RestartError>>>,
+    ) -> Result<RestartReceipt, RestartError> {
         self.perform_planned_restart_with_config(next_executable, reply, DrainConfig::from_env())
             .await
     }
@@ -225,9 +225,9 @@ impl RunningDaemon {
     pub async fn perform_planned_restart_with_config(
         mut self,
         next_executable: Option<String>,
-        reply: Option<tokio::sync::oneshot::Sender<Result<PrepareRestartResponse, RestartError>>>,
+        reply: Option<tokio::sync::oneshot::Sender<Result<RestartReceipt, RestartError>>>,
         drain_config: DrainConfig,
-    ) -> Result<PrepareRestartResponse, RestartError> {
+    ) -> Result<RestartReceipt, RestartError> {
         use tokio::time::Instant as TokioInstant;
 
         let deadline = DrainDeadline::start(drain_config);
@@ -348,7 +348,7 @@ impl RunningDaemon {
             }
         };
 
-        let response = PrepareRestartResponse {
+        let response = RestartReceipt {
             new_pid: u64::from(child.id()),
             transferred_streams,
             listener_inherited,
@@ -390,11 +390,6 @@ impl RunningDaemon {
         if unlink_socket {
             let _ = std::fs::remove_file(&self.socket_path);
         }
-    }
-
-    /// Current Relay health snapshot (host status).
-    pub fn relay_health(&self) -> sigo_protocol::environment::v1::RelayHealthState {
-        self.relay_state.get()
     }
 
     /// Number of successful Relay (re)connections since startup (host status).
@@ -542,7 +537,7 @@ pub enum DaemonRestartOutcome {
 /// 6. Records `daemon-health.json` = `serving` (in managed mode) and spawns supervised non-core
 ///    modules in the background.
 pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
-    start_daemon_speaking(options, SUPPORTED_PROTOCOL_VERSIONS).await
+    start_daemon_speaking(options, rpc::supported_protocol_versions()).await
 }
 
 /// Starts a Host daemon that negotiates `protocol_versions` instead of those of this build, to

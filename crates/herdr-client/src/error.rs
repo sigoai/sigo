@@ -63,10 +63,7 @@ impl PartialEq for CoreProtocolError {
 impl Eq for CoreProtocolError {}
 
 impl CoreProtocolError {
-    pub(crate) fn with_source(
-        mut self,
-        source: impl std::error::Error + Send + Sync + 'static,
-    ) -> Self {
+    pub fn with_source(mut self, source: impl std::error::Error + Send + Sync + 'static) -> Self {
         self.source = Some(Arc::new(source));
         self
     }

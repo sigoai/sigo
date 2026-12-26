@@ -180,14 +180,70 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     ) -> BoxFuture<'static, Result<(), Trailer>> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
+            let reference = request.reference.ok_or_else(|| {
+                Trailer::error(
+                    sigo_rpc::StatusCode::InvalidArgument,
+                    "",
+                    "Missing agent terminal reference.",
+                )
+            })?;
+            let target = TerminalReference::try_new(
+                reference.environment_id,
+                reference.core_id,
+                reference.terminal_id,
+            )
+            .ok_or_else(|| {
+                Trailer::error(
+                    sigo_rpc::StatusCode::InvalidArgument,
+                    "",
+                    "Invalid agent terminal reference.",
+                )
+            })?;
             state
                 .agents
-                .wait_agent_mapped(request, responses, &ctx, |resp| WaitTargetAgentResponse {
-                    kind: resp.kind,
-                    entry: resp.entry,
-                    error_code: resp.error_code,
-                })
+                .wait_agent_native(
+                    target,
+                    request.has_created_at.then_some(request.created_at),
+                    request.timeout_ms,
+                    &ctx,
+                    |event| {
+                        let responses = responses.clone();
+                        async move {
+                            use sigo_protocol::terminals::v1::WaitAgentEventKind;
+                            let (kind, entry, error_code) = match event {
+                                sigo_inbox::AgentEvent::Agent(entry) => (
+                                    WaitAgentEventKind::Agent,
+                                    Some(sigo_inbox::entry_to_proto(&entry)),
+                                    String::new(),
+                                ),
+                                sigo_inbox::AgentEvent::Done(entry) => (
+                                    WaitAgentEventKind::Done,
+                                    Some(sigo_inbox::entry_to_proto(&entry)),
+                                    String::new(),
+                                ),
+                                sigo_inbox::AgentEvent::Error(code) => {
+                                    (WaitAgentEventKind::Error, None, code)
+                                }
+                            };
+                            responses
+                                .send(&WaitTargetAgentResponse {
+                                    kind: kind as i32,
+                                    entry,
+                                    error_code,
+                                })
+                                .await
+                                .map_err(|_| {
+                                    sigo_types::error::DomainError::new(
+                                        sigo_types::error::ErrorKind::Cancelled,
+                                        "",
+                                        "Agent stream ended.",
+                                    )
+                                })
+                        }
+                    },
+                )
                 .await
+                .map_err(Into::into)
         })
     }
 
