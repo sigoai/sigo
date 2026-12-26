@@ -3528,6 +3528,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sigo-types",
  "thiserror",
 ]
 
@@ -3903,6 +3904,7 @@ name = "sigo-terminal-machine"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "sigo-types",
 ]
 
 [[package]]
@@ -3982,6 +3984,7 @@ dependencies = [
  "sigo-terminal-input",
  "sigo-terminal-machine",
  "sigo-terminal-renderer",
+ "sigo-types",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

@@ -10,9 +10,9 @@
 //! - divider hit-testing, and
 //! - pane drag drop-zone hit-testing (SIGO-1110).
 
-use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use sigo_types::id::{PaneId, SplitChildId, SplitId};
 
 use serde::{Deserialize, Serialize};
 
@@ -91,7 +91,7 @@ impl StageRect {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolvedPaneRect {
-    pub pane_id: String,
+    pub pane_id: PaneId,
     pub rect: StageRect,
     pub visible: bool,
     pub zoomed: bool,
@@ -101,7 +101,7 @@ pub struct SolvedPaneRect {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolvedDividerRect {
-    pub split_id: String,
+    pub split_id: SplitId,
     pub axis: SplitAxis,
     pub divider_index: usize,
     pub rect: StageRect,
@@ -122,16 +122,16 @@ pub struct SolvedLayoutGeometry {
 impl SolvedLayoutGeometry {
     /// Looks up a solved pane rectangle by `pane_id`.
     #[must_use]
-    pub fn pane(&self, pane_id: &str) -> Option<&SolvedPaneRect> {
-        self.panes.iter().find(|entry| entry.pane_id == pane_id)
+    pub fn pane(&self, pane_id: &PaneId) -> Option<&SolvedPaneRect> {
+        self.panes.iter().find(|entry| entry.pane_id == *pane_id)
     }
 
     /// Looks up a solved divider rectangle by `(split_id, divider_index)`.
     #[must_use]
-    pub fn divider(&self, split_id: &str, divider_index: usize) -> Option<&SolvedDividerRect> {
+    pub fn divider(&self, split_id: &SplitId, divider_index: usize) -> Option<&SolvedDividerRect> {
         self.dividers
             .iter()
-            .find(|entry| entry.split_id == split_id && entry.divider_index == divider_index)
+            .find(|entry| entry.split_id == *split_id && entry.divider_index == divider_index)
     }
 }
 
@@ -149,7 +149,7 @@ pub fn minimum_stage_size(root: &SplitNode, gap: f64) -> StageSize {
 pub fn solve_layout_geometry(
     root: &SplitNode,
     stage: StageSize,
-    zoomed_pane_id: Option<&str>,
+    zoomed_pane_id: Option<&PaneId>,
 ) -> SolvedLayoutGeometry {
     solve_layout_geometry_with_overrides(root, stage, zoomed_pane_id, &[])
 }
@@ -160,8 +160,8 @@ pub fn solve_layout_geometry(
 pub fn solve_layout_geometry_with_overrides(
     root: &SplitNode,
     stage: StageSize,
-    zoomed_pane_id: Option<&str>,
-    live: &[(&str, &[(String, f64)])],
+    zoomed_pane_id: Option<&PaneId>,
+    live: &[(&SplitId, &[(SplitChildId, f64)])],
 ) -> SolvedLayoutGeometry {
     let mut leaves: Vec<&PaneNode> = Vec::new();
     root.collect_panes(&mut leaves);
@@ -183,10 +183,10 @@ pub fn solve_layout_geometry_with_overrides(
     solve_node(root, bounds, gap, live, &mut panes, &mut dividers);
 
     if let Some(zid) = zoomed_pane_id
-        && panes.iter().any(|entry| entry.pane_id == zid)
+        && panes.iter().any(|entry| entry.pane_id == *zid)
     {
         for entry in &mut panes {
-            if entry.pane_id == zid {
+            if entry.pane_id == *zid {
                 entry.rect = bounds;
                 entry.visible = true;
                 entry.zoomed = true;
@@ -311,11 +311,15 @@ fn subtree_min_size(node: &SplitNode, gap: f64) -> (f64, f64) {
     }
 }
 
-fn child_weight(split_id: &str, child: &SplitNode, live: &[(&str, &[(String, f64)])]) -> f64 {
+fn child_weight(
+    split_id: &SplitId,
+    child: &SplitNode,
+    live: &[(&SplitId, &[(SplitChildId, f64)])],
+) -> f64 {
     if let Some((_, w)) = live
         .iter()
         .find(|(id, _)| *id == split_id)
-        .and_then(|(_, weights)| weights.iter().find(|(id, _)| id == child.id()))
+        .and_then(|(_, weights)| weights.iter().find(|(id, _)| *id == child.id()))
     {
         return normalize_weight(*w);
     }
@@ -439,7 +443,7 @@ fn solve_node(
     node: &SplitNode,
     bounds: StageRect,
     gap: f64,
-    live: &[(&str, &[(String, f64)])],
+    live: &[(&SplitId, &[(SplitChildId, f64)])],
     panes_out: &mut Vec<SolvedPaneRect>,
     dividers_out: &mut Vec<SolvedDividerRect>,
 ) {
@@ -535,18 +539,18 @@ mod tests {
 
     fn leaf(id: &str, weight: f64) -> SplitNode {
         SplitNode::Pane(PaneNode {
-            id: id.to_owned(),
+            id: id.parse().unwrap(),
             title: None,
             weight,
             content: PaneContent::Terminal {
-                terminal_id: format!("t-{id}"),
+                terminal_id: format!("t-{id}").parse().unwrap(),
             },
         })
     }
 
     fn split(id: &str, axis: SplitAxis, weight: f64, children: Vec<SplitNode>) -> SplitNode {
         SplitNode::Split {
-            id: id.to_owned(),
+            id: id.parse().unwrap(),
             axis,
             title: None,
             weight,
@@ -629,11 +633,19 @@ mod tests {
             1.0,
             vec![leaf("p1", 1.0), leaf("p2", 1.0)],
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1000.0, 600.0), Some("p2"));
+        let solved = solve_layout_geometry(
+            &root,
+            StageSize::new(1000.0, 600.0),
+            Some(&PaneId::from_static("p2")),
+        );
         assert_eq!(solved.panes.len(), 2);
         assert_eq!(solved.dividers, Vec::<SolvedDividerRect>::new());
-        let p1 = solved.pane("p1").expect("p1 preserved");
-        let p2 = solved.pane("p2").expect("p2 preserved");
+        let p1 = solved
+            .pane(&PaneId::from_static("p1"))
+            .expect("p1 preserved");
+        let p2 = solved
+            .pane(&PaneId::from_static("p2"))
+            .expect("p2 preserved");
         assert!(!p1.visible);
         assert!(!p1.zoomed);
         assert!(p2.visible);

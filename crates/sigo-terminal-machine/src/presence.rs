@@ -7,6 +7,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use sigo_types::id::PaneId;
 
 /// Identity of another client currently observing a terminal.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -60,7 +61,7 @@ pub fn format_viewers_label(viewers: &[ViewerPresence]) -> Option<String> {
 /// the same terminal across split panes, matching `viewer-presence.spec.ts`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PresenceRoster {
-    by_pane: BTreeMap<String, Vec<ViewerPresence>>,
+    by_pane: BTreeMap<PaneId, Vec<ViewerPresence>>,
 }
 
 impl PresenceRoster {
@@ -71,17 +72,16 @@ impl PresenceRoster {
     }
 
     /// Replaces the viewer list for `pane_id`.
-    pub fn set_pane_viewers(&mut self, pane_id: impl Into<String>, viewers: Vec<ViewerPresence>) {
-        let key = pane_id.into();
+    pub fn set_pane_viewers(&mut self, pane_id: PaneId, viewers: Vec<ViewerPresence>) {
         if viewers.is_empty() {
-            let _ = self.by_pane.remove(&key);
+            let _ = self.by_pane.remove(&pane_id);
         } else {
-            let _ = self.by_pane.insert(key, dedup_viewers(viewers));
+            let _ = self.by_pane.insert(pane_id, dedup_viewers(viewers));
         }
     }
 
     /// Removes `pane_id` from the roster (e.g., on unmount or leaving terminal view).
-    pub fn remove_pane(&mut self, pane_id: &str) {
+    pub fn remove_pane(&mut self, pane_id: &PaneId) {
         let _ = self.by_pane.remove(pane_id);
     }
 
@@ -106,7 +106,7 @@ impl PresenceRoster {
 
     /// Returns the deduplicated viewers restricted to `pane_ids`.
     #[must_use]
-    pub fn viewers_for_panes(&self, pane_ids: &[&str]) -> Vec<ViewerPresence> {
+    pub fn viewers_for_panes(&self, pane_ids: &[&PaneId]) -> Vec<ViewerPresence> {
         let mut merged = Vec::new();
         for pane_id in pane_ids {
             if let Some(list) = self.by_pane.get(*pane_id) {
@@ -128,7 +128,7 @@ impl PresenceRoster {
 
     /// Formats the canonical observer presence label for a subset of panes (e.g., the active tab).
     #[must_use]
-    pub fn label_for_panes(&self, pane_ids: &[&str]) -> Option<String> {
+    pub fn label_for_panes(&self, pane_ids: &[&PaneId]) -> Option<String> {
         format_viewers_label(&self.viewers_for_panes(pane_ids))
     }
 }
@@ -195,21 +195,24 @@ mod tests {
         let phone = ViewerPresence::Device {
             name: Some(String::from("Ada's iPhone")),
         };
-        roster.set_pane_viewers("pane-a", vec![phone.clone()]);
-        roster.set_pane_viewers("pane-b", vec![phone.clone()]);
+        let a = PaneId::from_static("pane-a");
+        let b = PaneId::from_static("pane-b");
+        roster.set_pane_viewers(a.clone(), vec![phone.clone()]);
+        roster.set_pane_viewers(b.clone(), vec![phone.clone()]);
         assert_eq!(roster.active_viewers(), vec![phone]);
         assert_eq!(
             roster.label(),
             Some(String::from("Ada's iPhone is observing"))
         );
 
-        roster.remove_pane("pane-a");
+        roster.remove_pane(&a);
+        assert_eq!(roster.label_for_panes(&[&a]), None);
         assert_eq!(
             roster.label(),
             Some(String::from("Ada's iPhone is observing"))
         );
 
-        roster.remove_pane("pane-b");
+        roster.remove_pane(&b);
         assert_eq!(roster.label(), None);
         assert_eq!(roster.active_viewers(), Vec::<ViewerPresence>::new());
     }

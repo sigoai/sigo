@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
+use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, SplitChildId, SplitId, TabId};
 
 use crate::edit::{
     CloseCoalescer, CloseDisposition, CreateTerminalPlacement, LayoutIntent, PureEditOutcome,
@@ -97,12 +98,11 @@ fn seed_layout() -> Value {
     })
 }
 
-fn first_split_in_node(node: &SplitNode) -> Option<(String, Vec<String>)> {
+fn first_split_in_node(node: &SplitNode) -> Option<(SplitId, Vec<SplitChildId>)> {
     match node {
-        SplitNode::Split { id, children, .. } if children.len() >= 2 => Some((
-            id.clone(),
-            children.iter().map(|c| c.id().to_owned()).collect(),
-        )),
+        SplitNode::Split { id, children, .. } if children.len() >= 2 => {
+            Some((id.clone(), children.iter().map(|c| c.id()).collect()))
+        }
         SplitNode::Split { children, .. } => children.iter().find_map(first_split_in_node),
         SplitNode::Pane(_) | SplitNode::Unknown { .. } => None,
     }
@@ -125,11 +125,11 @@ fn build_intent_for_client(
             let pane = panes.get(target_idx % panes.len().max(1))?;
             Some((
                 LayoutIntent::SplitPane {
-                    id: uuid,
+                    id: uuid.parse().unwrap(),
                     space_id: space.id.clone(),
                     tab_id: tab.id.clone(),
                     pane_id: pane.id.clone(),
-                    terminal: format!("t-{client_id}-{seq}"),
+                    terminal: format!("t-{client_id}-{seq}").parse().unwrap(),
                     direction: *dir,
                     title: None,
                 },
@@ -199,7 +199,7 @@ fn build_intent_for_client(
         }
         OpKind::CreateTab { name } => Some((
             LayoutIntent::CreateTerminal {
-                id: uuid,
+                id: uuid.parse().unwrap(),
                 placement: CreateTerminalPlacement::Tab {
                     space_id: space.id.clone(),
                 },
@@ -209,12 +209,12 @@ fn build_intent_for_client(
                 name: Some(name.clone()),
             },
             Some(StartedTerminal {
-                address: format!("tc-{client_id}-{seq}"),
+                address: format!("tc-{client_id}-{seq}").parse().unwrap(),
                 cwd: Some(String::from("/tmp/main")),
             }),
         )),
         OpKind::ReorderSpacesReverse => {
-            let mut order: Vec<String> = model.spaces.iter().map(|s| s.id.clone()).collect();
+            let mut order: Vec<SpaceId> = model.spaces.iter().map(|s| s.id.clone()).collect();
             order.reverse();
             Some((LayoutIntent::ReorderSpaces { order }, None))
         }
@@ -343,7 +343,7 @@ proptest! {
         let mut machine = WorkbenchSceneMachine::new();
         let doc = VersionedLayoutDocument::from_value(1, Some(seed_layout())).unwrap();
         machine.apply_document(doc);
-        prop_assert!(machine.begin_divider_drag("row-root", 0, writer_mode));
+        prop_assert!(machine.begin_divider_drag(&SplitId::from_static("row-root"), 0, writer_mode));
 
         for d in deltas {
             let drag = machine.update_divider_drag(d).unwrap();
@@ -368,15 +368,15 @@ proptest! {
         };
         let mut coalescer = CloseCoalescer::new();
         coalescer.push(LayoutIntent::ClosePane {
-            space_id: String::from("sp-main"),
-            tab_id: String::from("tb-main"),
-            pane_id: String::from("p-a"),
+            space_id: SpaceId::from_static("sp-main"),
+            tab_id: TabId::from_static("tb-main"),
+            pane_id: PaneId::from_static("p-a"),
             disposition: disp,
         });
         coalescer.push(LayoutIntent::ClosePane {
-            space_id: String::from("sp-main"),
-            tab_id: String::from("tb-main"),
-            pane_id: String::from("p-b"),
+            space_id: SpaceId::from_static("sp-main"),
+            tab_id: TabId::from_static("tb-main"),
+            pane_id: PaneId::from_static("p-b"),
             disposition: disp,
         });
         let drained = coalescer.drain_coalesced(Some(&doc));
@@ -384,16 +384,16 @@ proptest! {
         let is_close_tab = matches!(
             &drained[0],
             LayoutIntent::CloseTab { space_id, tab_id, disposition }
-            if space_id == "sp-main" && tab_id == "tb-main" && *disposition == disp
+            if space_id.as_str() == "sp-main" && tab_id.as_str() == "tb-main" && *disposition == disp
         );
         prop_assert!(is_close_tab);
 
         // Capture + close + restore roundtrip preserves exact pane count.
         let entry = capture_closed_entry(
             &doc,
-            String::from("00000000-0000-4000-8000-000000000001"),
-            "sp-main",
-            "tb-main",
+            LayoutIntentId::from_static("00000000-0000-4000-8000-000000000001"),
+            &SpaceId::from_static("sp-main"),
+            &TabId::from_static("tb-main"),
             None,
             |_| None,
         ).unwrap();
