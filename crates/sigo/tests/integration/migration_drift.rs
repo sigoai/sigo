@@ -44,6 +44,25 @@ fn repair(state_dir: &Path, database: &str, namespace: &str) {
         .unwrap();
 }
 
+/// Takes the routines out of the file, so that every migration of them is pending again.
+fn forget_routines(bots: &Path) {
+    let conn = Connection::open(bots).unwrap();
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name GLOB 'routine_*'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!tables.is_empty());
+    conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+    for table in tables {
+        conn.execute_batch(&format!("DROP TABLE {table};")).unwrap();
+    }
+    conn.execute_batch("DELETE FROM schema_migrations WHERE namespace = 'routines';")
+        .unwrap();
+}
+
 struct Core {
     hc: PathBuf,
     dir: PathBuf,
@@ -287,10 +306,7 @@ fn drift_in_one_namespace_does_not_fail_the_migration_rehearsal_of_an_update() {
         ("environment.sqlite", "environment"),
     ] {
         // A healthy namespace of the same file still gets its pending migrations rehearsed.
-        Connection::open(&bots)
-            .unwrap()
-            .execute_batch("DELETE FROM schema_migrations WHERE namespace = 'routines';")
-            .unwrap();
+        forget_routines(&bots);
         drift(&root, database, namespace);
         let out = rehearse();
         let stderr = String::from_utf8_lossy(&out.stderr);
