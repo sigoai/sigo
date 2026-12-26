@@ -39,22 +39,19 @@ test("Appearance changes both windows and remembers preferences when Settings re
   await app.window("settings").pressClose();
 });
 
-test("the main window is out of focus only while Settings is in front of it", async () => {
+test("the main window stays sharp and usable while Settings is open", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
   await app.waitFor("id:desktop-shell-root");
-  expect(app.shows("id:desk-out-of-focus")).toBe(false);
   await app.press("id:sidebar-settings");
-  await app.waitFor("id:desk-out-of-focus");
+  await app.waitFor("id:desk-settings-content");
+  expect(app.shows("id:desk-out-of-focus")).toBe(false);
 
-  // Using the main window brings it forward, and Settings stays open.
+  // Using the main window leaves Settings open.
   await app.press("id:workbench-sidebar-toggle");
-  await app.waitUntil(() => !app.shows("id:desk-out-of-focus"));
+  await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
   expect(app.windowIds()).toEqual(["main", "settings"]);
 
-  await app.keyboard.press("mod+,");
-  await app.waitFor("id:desk-out-of-focus");
   await app.window("settings").pressClose();
-  expect(app.shows("id:desk-out-of-focus")).toBe(false);
   // The native side would keep the sidebar hidden for the next test.
   await app.press("id:workbench-sidebar-toggle");
   await app.waitFor("id:workbench-sidebar");
