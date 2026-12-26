@@ -1,0 +1,2 @@
+ALTER TABLE `explainer_reports` ADD `retry_after` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE INDEX `explainer_reports_retry_idx` ON `explainer_reports` (`completed_at`,`decision`,`retry_after`,`created_at`);

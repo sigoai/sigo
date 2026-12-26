@@ -1,0 +1,1 @@
+ALTER TABLE `environment_links` ADD `channel_key_certificate` text;

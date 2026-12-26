@@ -1,0 +1,1 @@
+ALTER TABLE `accounts` ADD `deleting` integer DEFAULT false NOT NULL;
