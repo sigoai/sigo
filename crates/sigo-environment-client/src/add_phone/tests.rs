@@ -20,7 +20,8 @@ impl PairingPort for SignedOut {
 #[tokio::test]
 async fn last_view_close_invalidates_the_attempt_and_publishes_checking() {
     let (phone, actor) = PhonePairing::new(Arc::new(SignedOut), CancellationToken::new());
-    let task = tokio::spawn(actor);
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(actor);
     let mut updates = phone.subscribe();
     phone.open();
     phone.open();
@@ -36,7 +37,7 @@ async fn last_view_close_invalidates_the_attempt_and_publishes_checking() {
         .await
         .unwrap();
     drop(phone);
-    task.await.unwrap();
+    tasks.join_next().await.unwrap().unwrap();
 }
 #[test]
 fn pairing_matrix_decodes_to_the_mobile_link_contract() {
@@ -120,7 +121,8 @@ fn label_removes_direction_controls_and_keeps_whole_characters() {
 #[tokio::test]
 async fn no_approval_without_a_live_review_even_when_views_reopen() {
     let (phone, actor) = PhonePairing::new(Arc::new(SignedOut), CancellationToken::new());
-    let task = tokio::spawn(actor);
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(actor);
     phone.open();
     let id: DeviceId = "1".repeat(64).parse().unwrap();
     assert!(
@@ -137,7 +139,7 @@ async fn no_approval_without_a_live_review_even_when_views_reopen() {
     phone.open();
     assert!(!phone.approve(id, "K7QM-2XFD".into(), i64::MAX).await);
     drop(phone);
-    task.await.unwrap();
+    tasks.join_next().await.unwrap().unwrap();
 }
 
 #[test]
@@ -225,7 +227,8 @@ async fn close_and_reopen_discard_the_previous_sessions_result() {
         signed_in: std::sync::atomic::AtomicBool::new(true),
     });
     let (phone, actor) = PhonePairing::new(port.clone(), CancellationToken::new());
-    let task = tokio::spawn(actor);
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(actor);
     let mut updates = phone.subscribe();
     phone.open();
     port.requested.notified().await;
@@ -239,5 +242,5 @@ async fn close_and_reopen_discard_the_previous_sessions_result() {
         .await
         .unwrap();
     drop(phone);
-    task.await.unwrap();
+    tasks.join_next().await.unwrap().unwrap();
 }
