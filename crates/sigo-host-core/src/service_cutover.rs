@@ -493,9 +493,9 @@ mod tests {
             self.log.borrow_mut().push(format!("failed {version}"));
         }
 
-        async fn holder_pid(&self) -> Option<u32> {
+        fn holder_pid(&self) -> impl Future<Output = Option<u32>> {
             let service_pid = || self.service().status().ok()?.pid;
-            self.stray.get().map(|stray| stray.pid).or_else(service_pid)
+            std::future::ready(self.stray.get().map(|stray| stray.pid).or_else(service_pid))
         }
 
         fn serving(&self) -> impl Future<Output = Option<Serving>> {

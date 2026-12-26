@@ -90,6 +90,7 @@ pub(super) fn write_bundle(
     Ok(path)
 }
 
+/// Inserts `key` into the reference object, leaving other values unchanged.
 fn set_json_field(object: &mut serde_json::Value, key: &str, value: serde_json::Value) {
     if let Some(fields) = object.as_object_mut() {
         fields.insert(key.to_owned(), value);
