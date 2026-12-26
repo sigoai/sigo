@@ -1,15 +1,15 @@
 use super::{
     BUILT_IN_INTERPRETERS, BUILT_IN_PROGRAMS, BUILT_IN_SHELLS, BuiltInProgramSpec,
     CHAT_BRIDGE_LABEL, CODEX_CHAT_LABEL, CoreTerminal, HashMap, MAX_PREVIEW_CHARS, MachineView,
-    PROGRAM_TEXT_MAX, ProjectedMachineTarget, ProjectedTerminal, ProjectedTerminalProgram,
-    ProjectedTerminalScratch, SCRATCH_LABEL, TerminalPreviewDelta, TerminalState,
+    PROGRAM_TEXT_MAX, PreviewDelta, ProjectedMachineTarget, ProjectedTerminal,
+    ProjectedTerminalProgram, ProjectedTerminalScratch, SCRATCH_LABEL, TerminalState,
 };
 
 // --- Terminal projection helpers (program resolution, title spinner stripping, preview trim) ---
 
-pub(super) fn project_machine(m: &MachineView) -> ProjectedMachineTarget {
+pub(super) fn project_machine(m: &MachineView, id: super::CoreId) -> ProjectedMachineTarget {
     ProjectedMachineTarget {
-        id: m.id.clone(),
+        id,
         name: m.name.clone(),
         state: m.state.as_str().to_owned(),
         raw_state: None,
@@ -26,7 +26,11 @@ pub(super) fn project_machine(m: &MachineView) -> ProjectedMachineTarget {
 
 pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
     let is_finished = term.state != TerminalState::Live;
-    let state = if is_finished { "finished" } else { "live" };
+    let state = if is_finished {
+        super::TerminalLifecycle::Finished
+    } else {
+        super::TerminalLifecycle::Live
+    };
     let name = term
         .name
         .as_deref()
@@ -91,7 +95,7 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
         terminal_id: term.address.clone(),
         name,
         title: herdr_client::tab_label::session_title(&term.title, &term.labels),
-        state: state.to_owned(),
+        state,
         cwd,
         exit_code: if is_finished { term.exit_code } else { None },
         finished_at_ms: if is_finished {
@@ -252,7 +256,7 @@ pub fn trim_preview_screen(text: &str, max_lines: usize) -> String {
 pub(super) fn diff_preview_maps(
     before: &HashMap<String, String>,
     after: &HashMap<String, String>,
-) -> Option<TerminalPreviewDelta> {
+) -> Option<PreviewDelta> {
     let mut upserts = HashMap::new();
     let mut removes = Vec::new();
     for (k, v) in after {
@@ -269,6 +273,6 @@ pub(super) fn diff_preview_maps(
         None
     } else {
         removes.sort();
-        Some(TerminalPreviewDelta { upserts, removes })
+        Some(PreviewDelta { upserts, removes })
     }
 }

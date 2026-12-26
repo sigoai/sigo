@@ -3,12 +3,10 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sigo_protocol::terminals::v1::{
-    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
-};
+use crate::{CommandError, ExecProgram, ProgramOutput, SendInput};
 pub use sigo_rpc::TerminalOwnerCall;
-use sigo_rpc::Trailer;
 use sigo_types::BoxFuture;
+use sigo_types::error::DomainError;
 use tokio::sync::watch;
 
 use crate::TerminalStreams;
@@ -62,15 +60,15 @@ pub trait TerminalApprovalPort: Send + Sync {
         &self,
         peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: SendInputRequest,
-    ) -> BoxFuture<'static, Result<SendInputResponse, Trailer>>;
+        request: SendInput,
+    ) -> BoxFuture<'static, Result<Result<(), CommandError>, DomainError>>;
 
     fn admit_exec_program(
         &self,
         peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: ExecProgramRequest,
-    ) -> BoxFuture<'static, Result<ExecProgramResponse, Trailer>>;
+        request: ExecProgram,
+    ) -> BoxFuture<'static, Result<Result<ProgramOutput, CommandError>, DomainError>>;
 }
 
 /// Default keepalive/probe timing used by the core connection pool.

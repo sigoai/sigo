@@ -1,7 +1,6 @@
 use super::{
-    DEFAULT_PREVIEW_LINES, DirectoryTarget, HashSet, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE,
-    MAX_PREVIEW_BATCH, MAX_PREVIEW_LINES, MAX_REF_PART_LEN, OnceLock, Path, StatusCode,
-    TerminalImageType, TerminalRef, Trailer, codes,
+    DomainError, ErrorKind, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, MAX_REF_PART_LEN, OnceLock, Path,
+    TerminalImageType, codes,
 };
 
 // --- Validation helpers ---
@@ -10,55 +9,6 @@ pub(super) fn is_valid_ref_part(part: &str) -> bool {
     !part.is_empty()
         && part.len() <= MAX_REF_PART_LEN
         && !part.chars().any(|ch| ch.is_control() || ch.is_whitespace())
-}
-
-pub(super) fn validate_terminal_ref(
-    reference: Option<&TerminalRef>,
-) -> Result<DirectoryTarget, Trailer> {
-    let Some(r) = reference else {
-        return Err(invalid_request_trailer("Missing terminal reference."));
-    };
-    if !is_valid_ref_part(&r.environment_id)
-        || !is_valid_ref_part(&r.core_id)
-        || !is_valid_ref_part(&r.terminal_id)
-    {
-        return Err(invalid_request_trailer("Invalid terminal reference."));
-    }
-    let invalid = || invalid_request_trailer("Invalid terminal reference.");
-    Ok(DirectoryTarget {
-        environment: r.environment_id.parse().map_err(|_| invalid())?,
-        core_id: r.core_id.parse().map_err(|_| invalid())?,
-        terminal_id: r.terminal_id.parse().map_err(|_| invalid())?,
-    })
-}
-
-pub(super) fn validate_preview_request(
-    references: &[TerminalRef],
-    lines: Option<u32>,
-) -> Result<(Vec<DirectoryTarget>, usize), Trailer> {
-    if references.is_empty() || references.len() > MAX_PREVIEW_BATCH {
-        return Err(invalid_request_trailer(
-            "Preview batch must contain 1..=16 references.",
-        ));
-    }
-    let max_lines = match lines {
-        None => DEFAULT_PREVIEW_LINES,
-        Some(n) if (1..=MAX_PREVIEW_LINES).contains(&(n as usize)) => n as usize,
-        Some(_) => {
-            return Err(invalid_request_trailer(
-                "Preview lines must be between 1 and 40.",
-            ));
-        }
-    };
-    let mut seen = HashSet::with_capacity(references.len());
-    let mut unique = Vec::with_capacity(references.len());
-    for raw in references {
-        let valid = validate_terminal_ref(Some(raw))?;
-        if seen.insert(valid.clone()) {
-            unique.push(valid);
-        }
-    }
-    Ok((unique, max_lines))
 }
 
 /// Validates a staged upload file name (`contexts/terminals/src/file-upload-contract.ts`).
@@ -329,29 +279,29 @@ pub fn valid_terminal_image(bytes: &[u8], image_type: TerminalImageType) -> bool
     }
 }
 
-pub(super) fn invalid_request_trailer(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+pub(super) fn invalid_request_error(message: impl Into<String>) -> DomainError {
+    DomainError::new(ErrorKind::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
-pub(super) fn terminal_unavailable_trailer() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
+pub(super) fn terminal_unavailable_error() -> DomainError {
+    DomainError::new(
+        ErrorKind::NotFound,
         codes::TERMINAL_UNAVAILABLE,
         "The selected Terminal is unavailable.",
     )
 }
 
-pub(super) fn core_unavailable_trailer() -> Trailer {
-    Trailer::error(
-        StatusCode::Unavailable,
+pub(super) fn core_unavailable_error() -> DomainError {
+    DomainError::new(
+        ErrorKind::Unavailable,
         codes::CORE_UNAVAILABLE,
         "No reachable herdr-core instance.",
     )
 }
 
-pub(super) fn session_required_trailer() -> Trailer {
-    Trailer::error(
-        StatusCode::Unauthenticated,
+pub(super) fn session_required_error() -> DomainError {
+    DomainError::new(
+        ErrorKind::Unauthenticated,
         codes::SESSION_REQUIRED,
         "Trusted device session required.",
     )

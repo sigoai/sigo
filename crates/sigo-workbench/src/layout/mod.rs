@@ -31,18 +31,9 @@ use herdr_client::types::{
     TerminalState,
 };
 use serde_json::Value;
-use sigo_protocol::layout::v1::{
-    AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
-    LayoutCaughtUp, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutPatch,
-    LayoutReleaseFailure, LayoutRestored, LayoutService, LayoutTerminalCreated, LayoutTopicCursor,
-    MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest, ReadLayoutResponse, RestoreClosedIntent,
-    SplitDirection as ProtoSplitDirection, VersionedLayoutDocument, WatchLayoutRequest,
-    WatchLayoutResponse, edit_layout_request, edit_layout_response, terminal_launch,
-    terminal_placement,
-};
-use sigo_rpc::{ResponseSink, RpcAuthorizer, RpcContext, StatusCode, Trailer, WorkbenchCall};
 use sigo_terminal_streams::TerminalStreams;
 use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
@@ -87,23 +78,10 @@ pub struct VersionedSnapshot {
     pub value: Option<Value>,
 }
 
-impl VersionedSnapshot {
-    fn to_proto(&self) -> Result<VersionedLayoutDocument, Trailer> {
-        let value_json = match &self.value {
-            Some(v) => Some(serde_json::to_string(v).map_err(|err| {
-                Trailer::error(
-                    StatusCode::Internal,
-                    codes::LAYOUT_UNAVAILABLE,
-                    format!("Failed to serialize layout document: {err}"),
-                )
-            })?),
-            None => None,
-        };
-        Ok(VersionedLayoutDocument {
-            version: self.version,
-            value_json,
-        })
-    }
+#[derive(Clone)]
+struct LayoutTopicCursor {
+    generation: String,
+    seq: u64,
 }
 
 struct LayoutTopicCheckpoint {
@@ -366,22 +344,24 @@ impl Drop for FeedSubscription {
     }
 }
 
+mod core;
 mod edit;
 mod read_rpc;
-mod service;
+mod rpc;
 mod watch_rpc;
 
-pub use service::LayoutRpcService;
+pub use rpc::LayoutRpcService;
 mod wire;
+use wire::validate_id;
 
-pub(crate) use wire::kill_and_rm_terminal;
+pub(crate) use core::kill_and_rm_terminal;
 
-use wire::{
-    CloseMode, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
-    ParsedTerminalLaunch, conflict_response, home_dir, invalid_req, is_existing_dir, login_shell,
-    map_layout_core_error, nothing_runs_in, parse_proto_intent, read_layout_doc,
-    read_remote_terminal_cwd, read_terminal_cwd, reclaim_terminal, rejected_response,
-    release_closed_terminals, remote_is_existing_dir, route_terminal_address, run_session_terminal,
-    settled_response, strip_machine_address, terminal_created_response, validate_id,
-    write_layout_doc,
+use core::{
+    CloseMode, LayoutEditSettled, LayoutRestored, LayoutResult, ParsedAgentPreset,
+    ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed, ParsedTerminalLaunch,
+    conflict_response, home_dir, invalid_req, is_existing_dir, login_shell, map_layout_core_error,
+    nothing_runs_in, read_layout_doc, read_remote_terminal_cwd, read_terminal_cwd,
+    reclaim_terminal, rejected_response, release_closed_terminals, remote_is_existing_dir,
+    route_terminal_address, run_session_terminal, settled_response, strip_machine_address,
+    terminal_created_response, write_layout_doc,
 };

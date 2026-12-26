@@ -160,12 +160,8 @@ fn mounting(
     id: u64,
     client: Client,
     tasks: &TaskTracker,
-) -> (
-    Viewer,
-    ViewerRuntime,
-    mpsc::UnboundedReceiver<DownstreamRecord>,
-) {
-    let (control_tx, control_rx) = mpsc::unbounded_channel();
+) -> (Viewer, ViewerRuntime, mpsc::Receiver<DownstreamRecord>) {
+    let (control_tx, control_rx) = mpsc::channel(64);
     let holder = match client.caller {
         ControllerId::Device { .. } => ControlHolder::Device {
             name: Some("Phone".into()),
@@ -182,6 +178,7 @@ fn mounting(
     let runtime = ViewerRuntime {
         mount_id: u32::try_from(id).unwrap_or(0),
         control_tx,
+        overflow: tokio_util::sync::CancellationToken::new(),
         images: Arc::new(StdMutex::new(MountImages::new(
             Arc::new(NoLanding),
             tasks.clone(),
@@ -236,7 +233,7 @@ impl Harness {
         }
     }
 
-    async fn mount(&self, id: u64, client: Client) -> mpsc::UnboundedReceiver<DownstreamRecord> {
+    async fn mount(&self, id: u64, client: Client) -> mpsc::Receiver<DownstreamRecord> {
         let (viewer, runtime, control_rx) = mounting(id, client, &self.tasks);
         self.control
             .connect(viewer, runtime)
@@ -276,7 +273,7 @@ impl Harness {
     }
 }
 
-fn last_owner(rx: &mut mpsc::UnboundedReceiver<DownstreamRecord>) -> Option<ControlOwner> {
+fn last_owner(rx: &mut mpsc::Receiver<DownstreamRecord>) -> Option<ControlOwner> {
     let mut owner = None;
     while let Ok(record) = rx.try_recv() {
         if let DownstreamRecord::Control { owner: next, .. } = record {
@@ -547,7 +544,7 @@ async fn a_correction_core_did_not_answer_is_read_again() {
 }
 
 /// The sizes a holder was told about, each with the resize it follows.
-fn sizes_told(rx: &mut mpsc::UnboundedReceiver<DownstreamRecord>) -> Vec<(u32, u16)> {
+fn sizes_told(rx: &mut mpsc::Receiver<DownstreamRecord>) -> Vec<(u32, u16)> {
     let mut told = Vec::new();
     while let Ok(record) = rx.try_recv() {
         if let DownstreamRecord::Moved { seq, cols, .. } = record {

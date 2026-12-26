@@ -1,14 +1,13 @@
 use super::{
     Arc, BROADCAST_CAPACITY, BTreeMap, Clock, CoreSession, CoreStatePort, CoreTerminal,
-    DirectoryFreshness, Duration, EnvironmentCaughtUp, EnvironmentDelta, EnvironmentExplainerReady,
+    DirectoryFreshness, Duration, EnvironmentDelta, EnvironmentEvent, EnvironmentExplainerReady,
     EnvironmentProjectionHub, EnvironmentProjectionHubInner, EnvironmentScopePort,
     EnvironmentSnapshot, EnvironmentSnapshotReason, EnvironmentStatusUpdate,
-    EnvironmentTopicCursor, HISTORY_CAPACITY, HashMap, HashSet, ListDirectoryResponse,
-    LocalCoreConnectionState, LocalCoreStatus, MachineView, Mutex, MutexExt, Notify,
-    ProjectedTerminal, ProjectionHubState, RETRY_DELAY, SharedCoreFeedEvent, SharedFeedOrigin,
-    StdMutex, StreamEnvironmentResponse, SystemClock, TaskTracker, TerminalListener,
-    TerminalStreams, Uuid, VecDeque, broadcast, mpsc, project_core_terminal,
-    stream_environment_response, watch,
+    EnvironmentTopicCursor, HISTORY_CAPACITY, HashMap, HashSet, LocalCoreConnectionState,
+    LocalCoreStatus, MachineView, Mutex, MutexExt, Notify, ProjectedTerminal, ProjectionHubState,
+    RETRY_DELAY, SharedCoreFeedEvent, SharedFeedOrigin, StdMutex, SystemClock, TaskTracker,
+    TerminalListener, TerminalStreams, Uuid, VecDeque, broadcast, mpsc, project_core_terminal,
+    watch,
 };
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
@@ -43,7 +42,7 @@ impl EnvironmentProjectionHub {
                 watch_guard: Mutex::new(None),
                 shutdown_tx,
                 watcher_exited: Notify::new(),
-                feed_listeners: StdMutex::new(Vec::new()),
+                feed: broadcast::channel(BROADCAST_CAPACITY).0,
                 terminal_listeners: StdMutex::new(Vec::new()),
                 ready_tx,
                 ready_rx,
@@ -65,9 +64,9 @@ impl EnvironmentProjectionHub {
                 g.reconnect_attempt = g.reconnect_attempt.saturating_add(1);
                 let rev = g.revision;
                 let local_core = LocalCoreStatus {
-                    state: LocalCoreConnectionState::Reconnecting as i32,
+                    state: LocalCoreConnectionState::Reconnecting,
                     generation: g.generation,
-                    freshness: DirectoryFreshness::Stale as i32,
+                    freshness: DirectoryFreshness::Stale,
                     last_synced_at_ms: Some(g.synced_at_ms),
                     last_error_stage: g.last_error_stage.clone(),
                     last_error_code: g.last_error_code.clone(),
@@ -80,13 +79,11 @@ impl EnvironmentProjectionHub {
                     revision: rev,
                     generation: g.generation,
                     local_core: Some(local_core),
-                    freshness: DirectoryFreshness::Stale as i32,
+                    freshness: DirectoryFreshness::Stale,
                     machines: Vec::new(),
                     has_machines: false,
                 };
-                let resp = StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::Status(update)),
-                };
+                let resp = EnvironmentEvent::Status(update);
                 g.record_history(rev, resp.clone());
                 Some(resp)
             } else {
@@ -102,21 +99,20 @@ impl EnvironmentProjectionHub {
     /// Sends a ready Explainer to the streams open now. It has no revision and is not recorded, so
     /// a stream that opens or resumes later does not see it.
     pub fn announce_explainer_ready(&self, ready: EnvironmentExplainerReady) {
-        let _ = self.inner.tx.send(StreamEnvironmentResponse {
-            event: Some(stream_environment_response::Event::ExplainerReady(ready)),
-        });
+        let _ = self.inner.tx.send(EnvironmentEvent::ExplainerReady(ready));
     }
 
     pub(super) fn emit_feed_event(&self, event: &SharedCoreFeedEvent) {
-        let mut listeners = self.inner.feed_listeners.lock_unpoisoned();
-        listeners.retain(|tx| tx.send(event.clone()).is_ok());
-        drop(listeners);
+        let _ = self.inner.feed.send(event.clone());
         self.inner
             .terminal_listeners
             .lock_unpoisoned()
             .retain(|listener| {
                 if listener.hears(event) {
-                    listener.tx.send(()).is_ok()
+                    !matches!(
+                        listener.tx.try_send(()),
+                        Err(mpsc::error::TrySendError::Closed(()))
+                    )
                 } else {
                     !listener.tx.is_closed()
                 }
@@ -124,12 +120,9 @@ impl EnvironmentProjectionHub {
     }
 
     /// Says when the shared feed reports something about one terminal, for as long as the receiver is kept.
-    pub fn terminal_changes(
-        &self,
-        core_id: &CoreId,
-        terminal: &TerminalId,
-    ) -> mpsc::UnboundedReceiver<()> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    pub fn terminal_changes(&self, core_id: &CoreId, terminal: &TerminalId) -> mpsc::Receiver<()> {
+        // A pending wake already covers any further changes until the next read.
+        let (tx, rx) = mpsc::channel(1);
         self.inner
             .terminal_listeners
             .lock_unpoisoned()
@@ -149,27 +142,14 @@ impl EnvironmentProjectionHub {
         streams: &TerminalStreams,
         environment_id: EnvironmentId,
         mut shutdown: watch::Receiver<bool>,
-    ) -> mpsc::UnboundedReceiver<SharedCoreFeedEvent> {
-        let (tx, rx) = mpsc::unbounded_channel();
-        {
-            let state = self.inner.state.lock_unpoisoned();
-            let mut listeners = self.inner.feed_listeners.lock_unpoisoned();
-            for host in state.hosts.values() {
-                if let Some(ref snap) = host.last_feed_snapshot {
-                    let _ = tx.send(SharedCoreFeedEvent::Snapshot {
-                        core_id: snap.core_id.clone(),
-                        core_name: snap.core_name.clone(),
-                        session: snap.session.clone(),
-                        seq: snap.seq,
-                        terminals: snap.terminals.clone(),
-                        machines: snap.machines.clone(),
-                        machine_ids: snap.machine_ids.clone(),
-                        origin: SharedFeedOrigin::Initial,
-                    });
-                }
-            }
-            listeners.push(tx);
-        }
+    ) -> SharedCoreFeed {
+        let mut feed = SharedCoreFeed {
+            hub: self.clone(),
+            rx: self.inner.feed.subscribe(),
+            known: HashSet::new(),
+            pending: VecDeque::new(),
+        };
+        feed.load_snapshots(SharedFeedOrigin::Initial);
         // Forward caller shutdown into the hub's supervisor shutdown channel.
         let shutdown_tx = self.inner.shutdown_tx.clone();
         self.inner.tasks.spawn(async move {
@@ -177,7 +157,7 @@ impl EnvironmentProjectionHub {
             shutdown_tx.send_replace(true);
         });
         self.ensure_started(streams, environment_id).await;
-        rx
+        feed
     }
 
     /// Ensures the shared background watcher is running, waits for the initial snapshot (if
@@ -192,10 +172,10 @@ impl EnvironmentProjectionHub {
         environment_id: &EnvironmentId,
         resume_cursor: Option<&EnvironmentTopicCursor>,
     ) -> Option<(
-        Vec<StreamEnvironmentResponse>,
+        Vec<EnvironmentEvent>,
         u64,
         u64,
-        broadcast::Receiver<StreamEnvironmentResponse>,
+        broadcast::Receiver<EnvironmentEvent>,
     )> {
         self.ensure_started(streams, environment_id.to_owned())
             .await;
@@ -232,9 +212,9 @@ impl EnvironmentProjectionHub {
             let rev = g.revision;
             let generation = g.generation;
             let lost_status = LocalCoreStatus {
-                state: LocalCoreConnectionState::Reconnecting as i32,
+                state: LocalCoreConnectionState::Reconnecting,
                 generation,
-                freshness: DirectoryFreshness::Stale as i32,
+                freshness: DirectoryFreshness::Stale,
                 last_synced_at_ms: Some(g.synced_at_ms),
                 last_error_stage: g.last_error_stage.clone(),
                 last_error_code: g.last_error_code.clone(),
@@ -247,24 +227,16 @@ impl EnvironmentProjectionHub {
             snap.generation = generation;
             snap.local_core = Some(lost_status.clone());
             if let Some(ref mut dir) = snap.directory {
-                dir.freshness = DirectoryFreshness::Stale as i32;
+                dir.freshness = DirectoryFreshness::Stale;
                 dir.core_status = Some(lost_status);
             }
             let current_cursor = EnvironmentTopicCursor {
                 generation: g.incarnation.clone(),
                 seq: rev,
             };
-            let mut frames = vec![StreamEnvironmentResponse {
-                event: Some(stream_environment_response::Event::Snapshot(snap)),
-            }];
+            let mut frames = vec![EnvironmentEvent::Snapshot(snap)];
             if resume_cursor.is_some() {
-                frames.push(StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::CaughtUp(
-                        EnvironmentCaughtUp {
-                            cursor: Some(current_cursor),
-                        },
-                    )),
-                });
+                frames.push(EnvironmentEvent::CaughtUp(current_cursor));
             }
             return Some((frames, rev, generation, rx));
         }
@@ -281,17 +253,11 @@ impl EnvironmentProjectionHub {
             && resume.seq <= rev
         {
             if resume.seq == rev {
-                let caught_up = StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::CaughtUp(
-                        EnvironmentCaughtUp {
-                            cursor: Some(current_cursor),
-                        },
-                    )),
-                };
+                let caught_up = EnvironmentEvent::CaughtUp(current_cursor);
                 return Some((vec![caught_up], rev, generation, rx));
             }
             let expected_start = resume.seq.saturating_add(1);
-            let mut catchup: Vec<StreamEnvironmentResponse> = Vec::new();
+            let mut catchup: Vec<EnvironmentEvent> = Vec::new();
             let mut next_expected = expected_start;
             let mut all_deltas = true;
             for (entry_rev, resp) in &g.history {
@@ -302,10 +268,7 @@ impl EnvironmentProjectionHub {
                     all_deltas = false;
                     break;
                 }
-                if matches!(
-                    resp.event,
-                    Some(stream_environment_response::Event::Snapshot(_))
-                ) {
+                if matches!(resp, EnvironmentEvent::Snapshot(_)) {
                     all_deltas = false;
                     break;
                 }
@@ -313,29 +276,15 @@ impl EnvironmentProjectionHub {
                 next_expected = next_expected.saturating_add(1);
             }
             if all_deltas && next_expected == rev.saturating_add(1) {
-                catchup.push(StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::CaughtUp(
-                        EnvironmentCaughtUp {
-                            cursor: Some(current_cursor),
-                        },
-                    )),
-                });
+                catchup.push(EnvironmentEvent::CaughtUp(current_cursor));
                 return Some((catchup, rev, generation, rx));
             }
         }
 
         let snap = g.build_snapshot(environment_id, &name, EnvironmentSnapshotReason::Initial);
-        let mut frames = vec![StreamEnvironmentResponse {
-            event: Some(stream_environment_response::Event::Snapshot(snap)),
-        }];
+        let mut frames = vec![EnvironmentEvent::Snapshot(snap)];
         if resume_cursor.is_some() {
-            frames.push(StreamEnvironmentResponse {
-                event: Some(stream_environment_response::Event::CaughtUp(
-                    EnvironmentCaughtUp {
-                        cursor: Some(current_cursor),
-                    },
-                )),
-            });
+            frames.push(EnvironmentEvent::CaughtUp(current_cursor));
         }
         Some((frames, rev, generation, rx))
     }
@@ -346,26 +295,23 @@ impl EnvironmentProjectionHub {
         &self,
         streams: &TerminalStreams,
         environment_id: &EnvironmentId,
-    ) -> Option<(
-        EnvironmentSnapshot,
-        broadcast::Receiver<StreamEnvironmentResponse>,
-    )> {
+    ) -> Option<(EnvironmentSnapshot, broadcast::Receiver<EnvironmentEvent>)> {
         let (frames, _, _, rx) = self
             .subscribe_with_resume(streams, environment_id, None)
             .await?;
-        let snap = frames.into_iter().find_map(|f| match f.event {
-            Some(stream_environment_response::Event::Snapshot(s)) => Some(s),
+        let snap = frames.into_iter().find_map(|f| match f {
+            EnvironmentEvent::Snapshot(s) => Some(s),
             _ => None,
         })?;
         Some((snap, rx))
     }
 
-    /// Returns the currently projected `ListDirectoryResponse` without issuing any `terminal.list` RPC.
+    /// Returns the currently projected directory without issuing any `terminal.list` RPC.
     pub async fn current_directory(
         &self,
         environment_id: &EnvironmentId,
         _name: &str,
-    ) -> Option<ListDirectoryResponse> {
+    ) -> Option<super::EnvironmentDirectory> {
         let name = self.inner.environment_scope.local_environment().await.name;
         let g = self.inner.state.lock_unpoisoned();
         if !g.ready || g.hosts.is_empty() {
@@ -373,11 +319,9 @@ impl EnvironmentProjectionHub {
         }
         let snap = g.build_snapshot(environment_id, &name, EnvironmentSnapshotReason::Initial);
         let mut dir = snap.directory?;
-        environment_id.as_str().clone_into(&mut dir.environment_id);
+        dir.environment_id = environment_id.clone();
         dir.name = name;
-        Some(ListDirectoryResponse {
-            directory: Some(dir),
-        })
+        Some(dir)
     }
 
     /// The local core that a machine belongs to and its name there, also when its identity changed.
@@ -411,9 +355,9 @@ impl EnvironmentProjectionHub {
             g.revision = g.revision.saturating_add(1);
             let rev = g.revision;
             let local_core = LocalCoreStatus {
-                state: LocalCoreConnectionState::Connected as i32,
+                state: LocalCoreConnectionState::Connected,
                 generation: g.generation,
-                freshness: DirectoryFreshness::Stale as i32,
+                freshness: DirectoryFreshness::Stale,
                 last_synced_at_ms: Some(g.synced_at_ms),
                 last_error_stage: None,
                 last_error_code: None,
@@ -426,13 +370,11 @@ impl EnvironmentProjectionHub {
                 revision: rev,
                 generation: g.generation,
                 local_core: Some(local_core),
-                freshness: DirectoryFreshness::Stale as i32,
+                freshness: DirectoryFreshness::Stale,
                 machines: Vec::new(),
                 has_machines: false,
             };
-            let resp = StreamEnvironmentResponse {
-                event: Some(stream_environment_response::Event::Status(update)),
-            };
+            let resp = EnvironmentEvent::Status(update);
             g.record_history(rev, resp.clone());
             resp
         };
@@ -547,16 +489,14 @@ impl EnvironmentProjectionHub {
                 let delta = EnvironmentDelta {
                     revision: rev,
                     generation: g.generation,
-                    core_id: host_core_id.to_string(),
+                    core_id: host_core_id.clone(),
                     upserts: local_upserts,
                     removes: Vec::new(),
                     core: None,
                     remove_core: false,
-                    freshness: DirectoryFreshness::Fresh as i32,
+                    freshness: DirectoryFreshness::Fresh,
                 };
-                let resp = StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::Delta(delta)),
-                };
+                let resp = EnvironmentEvent::Delta(delta);
                 g.record_history(rev, resp.clone());
                 out.push(resp);
             }
@@ -566,16 +506,14 @@ impl EnvironmentProjectionHub {
                 let delta = EnvironmentDelta {
                     revision: rev,
                     generation: g.generation,
-                    core_id: machine_id.into_inner(),
+                    core_id: machine_id,
                     upserts,
                     removes: Vec::new(),
                     core: None,
                     remove_core: false,
-                    freshness: DirectoryFreshness::Fresh as i32,
+                    freshness: DirectoryFreshness::Fresh,
                 };
-                let resp = StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::Delta(delta)),
-                };
+                let resp = EnvironmentEvent::Delta(delta);
                 g.record_history(rev, resp.clone());
                 out.push(resp);
             }
@@ -680,9 +618,9 @@ impl EnvironmentProjectionHub {
                             g.reconnect_attempt = g.reconnect_attempt.saturating_add(1);
                             let rev = g.revision;
                             let local_core = LocalCoreStatus {
-                                state: LocalCoreConnectionState::Reconnecting as i32,
+                                state: LocalCoreConnectionState::Reconnecting,
                                 generation: g.generation,
-                                freshness: DirectoryFreshness::Stale as i32,
+                                freshness: DirectoryFreshness::Stale,
                                 last_synced_at_ms: Some(g.synced_at_ms),
                                 last_error_stage: g
                                     .last_error_stage
@@ -701,15 +639,11 @@ impl EnvironmentProjectionHub {
                                 revision: rev,
                                 generation: g.generation,
                                 local_core: Some(local_core),
-                                freshness: DirectoryFreshness::Stale as i32,
+                                freshness: DirectoryFreshness::Stale,
                                 machines: Vec::new(),
                                 has_machines: false,
                             };
-                            let resp = StreamEnvironmentResponse {
-                                event: Some(stream_environment_response::Event::Status(
-                                    update.clone(),
-                                )),
-                            };
+                            let resp = EnvironmentEvent::Status(update.clone());
                             g.record_history(rev, resp.clone());
                             Some(resp)
                         } else {
@@ -806,7 +740,7 @@ impl EnvironmentProjectionHub {
 struct SourceWatch {
     #[cfg(unix)]
     _handles: Vec<sigo_platform::fs_watch::FsWatch>,
-    rx: mpsc::UnboundedReceiver<()>,
+    rx: mpsc::Receiver<()>,
 }
 
 /// Watches candidate core socket directories for filesystem changes that can add or remove a
@@ -820,7 +754,8 @@ fn start_source_watch(roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
     if roots.is_empty() {
         return None;
     }
-    let (tx, rx) = mpsc::unbounded_channel();
+    // Overflow coalesces into the pending full socket-directory rescan.
+    let (tx, rx) = mpsc::channel(1);
     let sink: FsEventSink = Arc::new(move |event| {
         let relevant = match &event {
             FsEvent::Overflow => true,
@@ -838,7 +773,7 @@ fn start_source_watch(roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
             }
         };
         if relevant {
-            let _ = tx.send(());
+            let _ = tx.try_send(());
         }
     });
     let mut handles = Vec::new();
@@ -864,4 +799,69 @@ fn start_source_watch(roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
 #[cfg(not(unix))]
 fn start_source_watch(_roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
     None
+}
+
+/// A slow consumer resynchronizes from the current core list without blocking
+/// the shared subscription or creating another events.subscribe connection.
+pub struct SharedCoreFeed {
+    hub: EnvironmentProjectionHub,
+    rx: broadcast::Receiver<SharedCoreFeedEvent>,
+    known: HashSet<CoreId>,
+    pending: VecDeque<SharedCoreFeedEvent>,
+}
+
+impl SharedCoreFeed {
+    fn load_snapshots(&mut self, origin: SharedFeedOrigin) {
+        let state = self.hub.inner.state.lock_unpoisoned();
+        self.pending.clear();
+        for core_id in &self.known {
+            if !state.hosts.contains_key(core_id) {
+                self.pending.push_back(SharedCoreFeedEvent::Removed {
+                    core_id: core_id.clone(),
+                });
+            }
+        }
+        for host in state.hosts.values() {
+            if let Some(snap) = &host.last_feed_snapshot {
+                self.pending.push_back(SharedCoreFeedEvent::Snapshot {
+                    core_id: snap.core_id.clone(),
+                    core_name: snap.core_name.clone(),
+                    session: snap.session.clone(),
+                    seq: snap.seq,
+                    terminals: snap.terminals.clone(),
+                    machines: snap.machines.clone(),
+                    machine_ids: snap.machine_ids.clone(),
+                    origin,
+                });
+            }
+        }
+    }
+
+    pub async fn recv(&mut self) -> Option<SharedCoreFeedEvent> {
+        loop {
+            let event = if let Some(event) = self.pending.pop_front() {
+                event
+            } else {
+                match self.rx.recv().await {
+                    Ok(event) => event,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        self.rx = self.hub.inner.feed.subscribe();
+                        self.load_snapshots(SharedFeedOrigin::Missed);
+                        continue;
+                    }
+                }
+            };
+            match &event {
+                SharedCoreFeedEvent::Snapshot { core_id, .. } => {
+                    self.known.insert(core_id.clone());
+                }
+                SharedCoreFeedEvent::Removed { core_id } => {
+                    self.known.remove(core_id);
+                }
+                SharedCoreFeedEvent::Event { .. } => {}
+            }
+            return Some(event);
+        }
+    }
 }

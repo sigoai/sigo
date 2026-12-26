@@ -20,15 +20,8 @@ use herdr_client::session::CoreSession;
 use herdr_client::types::{
     EventsSubscribeParams, MachineState, MachineView, Terminal as CoreTerminal, TerminalListParams,
 };
-use sigo_protocol::environment::v1::{
-    EnvironmentCaughtUp, EnvironmentDelta, EnvironmentExplainerReady, EnvironmentSnapshot,
-    EnvironmentSnapshotReason, EnvironmentStatusUpdate, EnvironmentTopicCursor,
-    MachineTargetConnectionState, StreamEnvironmentResponse, stream_environment_response,
-};
-use sigo_protocol::terminals::v1::{
-    DirectoryFreshness, EnvironmentDirectory, ListDirectoryResponse, LocalCoreConnectionState,
-    LocalCoreStatus, ProjectedCoreDirectory, ProjectedTerminal,
-};
+mod model;
+pub use model::*;
 use sigo_terminal_streams::TerminalStreams;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -80,7 +73,7 @@ pub enum SharedCoreFeedEvent {
 struct TerminalListener {
     core_id: CoreId,
     terminal: TerminalId,
-    tx: mpsc::UnboundedSender<()>,
+    tx: mpsc::Sender<()>,
 }
 
 impl TerminalListener {
@@ -167,7 +160,7 @@ struct ProjectionHubState {
     revision: u64,
     synced_at_ms: i64,
     hosts: BTreeMap<CoreId, HostProjectionState>,
-    history: VecDeque<(u64, StreamEnvironmentResponse)>,
+    history: VecDeque<(u64, EnvironmentEvent)>,
     ready: bool,
     had_connected: bool,
     last_snapshot: Option<EnvironmentSnapshot>,
@@ -177,7 +170,7 @@ struct ProjectionHubState {
 }
 
 impl ProjectionHubState {
-    fn record_history(&mut self, revision: u64, response: StreamEnvironmentResponse) {
+    fn record_history(&mut self, revision: u64, response: EnvironmentEvent) {
         self.history.push_back((revision, response));
         while self.history.len() > HISTORY_CAPACITY {
             self.history.pop_front();
@@ -199,9 +192,9 @@ impl ProjectionHubState {
             DirectoryFreshness::Fresh
         };
         let local_core = LocalCoreStatus {
-            state: LocalCoreConnectionState::Connected as i32,
+            state: LocalCoreConnectionState::Connected,
             generation: self.generation,
-            freshness: overall_freshness as i32,
+            freshness: overall_freshness,
             last_synced_at_ms: Some(self.synced_at_ms),
             last_error_stage: None,
             last_error_code: None,
@@ -226,10 +219,10 @@ impl ProjectionHubState {
                 host.freshness
             };
             cores.push(ProjectedCoreDirectory {
-                core_id: host.core_id.to_string(),
+                core_id: host.core_id.clone(),
                 name: host.core_name.clone(),
                 machine: None,
-                freshness: host_freshness as i32,
+                freshness: host_freshness,
                 terminals: host.local_terminals.clone(),
             });
             for tracked in host.tracked_machines.values() {
@@ -240,10 +233,10 @@ impl ProjectionHubState {
                     .cloned()
                     .unwrap_or_default();
                 cores.push(ProjectedCoreDirectory {
-                    core_id: tracked.id.to_string(),
+                    core_id: tracked.id.clone(),
                     name: tracked.name.clone(),
                     machine: Some(tracked.to_projected_machine()),
-                    freshness: tracked.freshness as i32,
+                    freshness: tracked.freshness,
                     terminals: terms,
                 });
             }
@@ -252,12 +245,12 @@ impl ProjectionHubState {
         EnvironmentSnapshot {
             revision: self.revision,
             generation: self.generation,
-            reason: reason as i32,
+            reason,
             incarnation: Some(self.incarnation.clone()),
             directory: Some(EnvironmentDirectory {
-                environment_id: environment_id.to_string(),
+                environment_id: environment_id.clone(),
                 name: environment_name.to_owned(),
-                freshness: overall_freshness as i32,
+                freshness: overall_freshness,
                 core_status: Some(local_core.clone()),
                 cores,
             }),
@@ -278,11 +271,11 @@ struct EnvironmentProjectionHubInner {
     environment_scope: Arc<dyn EnvironmentScopePort>,
     tasks: TaskTracker,
     state: StdMutex<ProjectionHubState>,
-    tx: broadcast::Sender<StreamEnvironmentResponse>,
+    tx: broadcast::Sender<EnvironmentEvent>,
     watch_guard: Mutex<Option<tokio::task::JoinHandle<()>>>,
     shutdown_tx: watch::Sender<bool>,
     watcher_exited: Notify,
-    feed_listeners: StdMutex<Vec<mpsc::UnboundedSender<SharedCoreFeedEvent>>>,
+    feed: broadcast::Sender<SharedCoreFeedEvent>,
     terminal_listeners: StdMutex<Vec<TerminalListener>>,
     ready_tx: watch::Sender<bool>,
     ready_rx: watch::Receiver<bool>,
@@ -290,6 +283,7 @@ struct EnvironmentProjectionHubInner {
 
 mod conversion;
 mod hub;
+pub use hub::SharedCoreFeed;
 mod machines;
 mod watch_core;
 

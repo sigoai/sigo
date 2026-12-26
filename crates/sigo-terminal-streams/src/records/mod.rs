@@ -70,7 +70,7 @@ const MAX_JOINED_BYTES: usize = 64 * 1024;
 /// waits up to [`ECHO_WAIT`] for the echo, which would otherwise arrive a whole round trip later.
 /// With an output budget, output goes alone, so nothing else waits for the budget.
 async fn next_message(
-    rx: &mut mpsc::UnboundedReceiver<OutboundFrame>,
+    rx: &mut mpsc::Receiver<OutboundFrame>,
     held: &mut Option<OutboundFrame>,
     budgeted: impl Fn() -> bool,
 ) -> Option<OutboundFrame> {
@@ -109,22 +109,54 @@ async fn next_message(
 
 #[derive(Clone)]
 pub(crate) struct ChannelOutboundTx {
-    pub tx: mpsc::UnboundedSender<OutboundFrame>,
+    pub tx: mpsc::Sender<OutboundFrame>,
     pub backlog: Arc<ChannelBacklog>,
+    overflow: tokio_util::sync::CancellationToken,
 }
 
 impl ChannelOutboundTx {
+    fn new() -> (Self, mpsc::Receiver<OutboundFrame>) {
+        let (tx, rx) = mpsc::channel(256);
+        let sender = Self {
+            tx,
+            backlog: Arc::new(ChannelBacklog::new()),
+            overflow: tokio_util::sync::CancellationToken::new(),
+        };
+        (sender, rx)
+    }
+
     pub(crate) fn send(
         &self,
         frame: OutboundFrame,
-    ) -> Result<usize, mpsc::error::SendError<OutboundFrame>> {
+    ) -> Result<usize, mpsc::error::TrySendError<OutboundFrame>> {
         let len = frame.bytes.len();
         let pending = self.backlog.add(len);
-        if let Err(err) = self.tx.send(frame) {
+        if let Err(err) = self.tx.try_send(frame) {
+            // Records (including credit and receipts) cannot be discarded. Reset
+            // the stalled channel so clients reconnect using their last cursor.
+            if matches!(err, mpsc::error::TrySendError::Full(_)) {
+                self.overflow.cancel();
+            }
             self.backlog.sub(len);
             return Err(err);
         }
         Ok(pending)
+    }
+
+    async fn finish(self, stream: &MuxStream, mut writer_task: tokio::task::JoinHandle<()>) {
+        let overflow = self.overflow.clone();
+        drop(self);
+        tokio::select! {
+            biased;
+            () = overflow.cancelled() => {
+                stream.reset();
+                writer_task.abort();
+                let _ = writer_task.await;
+                return;
+            }
+            _ = &mut writer_task => {}
+        }
+        stream.close();
     }
 
     pub(crate) fn peak_pending_bytes(&self) -> usize {
@@ -300,12 +332,8 @@ impl TerminalStreams {
         let channel_epoch = Instant::now();
         let now_ms = move || u64::try_from(channel_epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
 
-        let (raw_out_tx, mut out_rx) = mpsc::unbounded_channel::<OutboundFrame>();
-        let backlog = Arc::new(ChannelBacklog::new());
-        let out_tx = ChannelOutboundTx {
-            tx: raw_out_tx,
-            backlog: Arc::clone(&backlog),
-        };
+        let (out_tx, mut out_rx) = ChannelOutboundTx::new();
+        let backlog = Arc::clone(&out_tx.backlog);
 
         let mut state = ChannelState {
             mounts: HashMap::new(),
@@ -406,6 +434,7 @@ impl TerminalStreams {
                     }
                     break;
                 }
+                () = out_tx.overflow.cancelled() => break,
                 item = stream.recv() => item,
             };
 
@@ -493,7 +522,9 @@ impl TerminalStreams {
 
                         let viewer =
                             ViewerId(self.inner.next_viewer_id.fetch_add(1, Ordering::Relaxed));
-                        let (ctrl_tx, ctrl_rx) = mpsc::unbounded_channel();
+                        // A stalled viewer must not block other viewers of the same
+                        // terminal. Overflow resets its records channel.
+                        let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
                         let mount_control = Arc::new(OnceLock::new());
                         let images = Arc::new(StdMutex::new(MountImages::new(
                             Arc::new(MountCallbacksImpl {
@@ -528,6 +559,7 @@ impl TerminalStreams {
                                 ViewerRuntime {
                                     mount_id,
                                     control_tx: ctrl_tx,
+                                    overflow: out_tx.overflow.clone(),
                                     images: Arc::clone(&images),
                                 },
                             )
@@ -836,9 +868,7 @@ impl TerminalStreams {
         if revoked_access {
             self.evict_resume_scope(&resume_scope).await;
         }
-        drop(out_tx);
-        let _ = writer_task.await;
-        stream.close();
+        out_tx.finish(&stream, writer_task).await;
     }
 }
 
@@ -858,9 +888,9 @@ mod tests {
     }
 
     async fn messages(frames: Vec<OutboundFrame>, budgeted: bool) -> Vec<Vec<u8>> {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = mpsc::channel(64);
         for frame in frames {
-            assert!(tx.send(frame).is_ok());
+            assert!(tx.try_send(frame).is_ok());
         }
         drop(tx);
         let mut held = None;
@@ -909,11 +939,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_receipt_waits_for_the_echo_it_causes() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        assert!(tx.send(receipt()).is_ok());
+        let (tx, mut rx) = mpsc::channel(64);
+        assert!(tx.try_send(receipt()).is_ok());
         let echo = tokio::spawn(async move {
             tokio::time::sleep(ECHO_WAIT / 2).await;
-            assert!(tx.send(frame("e", true)).is_ok());
+            assert!(tx.try_send(frame("e", true)).is_ok());
             // The channel stays open: the message must not wait for it to end.
             tokio::time::sleep(ECHO_WAIT * 10).await;
         });
@@ -927,8 +957,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_receipt_without_an_echo_goes_alone_soon() {
         for (budgeted, wait) in [(false, ECHO_WAIT), (true, Duration::ZERO)] {
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            assert!(tx.send(receipt()).is_ok());
+            let (tx, mut rx) = mpsc::channel(64);
+            assert!(tx.try_send(receipt()).is_ok());
             let started = tokio::time::Instant::now();
             let message = next_message(&mut rx, &mut None, || budgeted).await;
             assert_eq!(message.map(|m| m.bytes), Some(b"r".to_vec()));

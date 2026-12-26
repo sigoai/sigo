@@ -1,10 +1,10 @@
 use super::{
-    CoreId, CreateProgress, HashMap, LayoutIntentId, LayoutManager, ReadLayoutRequest,
-    ReadLayoutResponse, StatusCode, Trailer, codes, created_terminal_position, home_dir,
-    invalid_req, map_layout_core_error, read_layout_doc, space_places, validate_id,
+    CoreId, CreateProgress, HashMap, LayoutIntentId, LayoutManager, MutexExt, codes,
+    created_terminal_position, home_dir, invalid_req, map_layout_core_error, read_layout_doc,
+    space_places, validate_id,
 };
-use sigo_types::sync::MutexExt;
-
+use sigo_protocol::layout::v1::{ReadLayoutRequest, ReadLayoutResponse};
+use sigo_rpc::{StatusCode, Trailer};
 impl LayoutManager {
     /// Handles `LayoutService/ReadLayout`.
     pub async fn read_layout(&self, req: ReadLayoutRequest) -> Result<ReadLayoutResponse, Trailer> {

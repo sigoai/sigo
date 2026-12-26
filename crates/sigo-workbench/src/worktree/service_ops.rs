@@ -1,19 +1,16 @@
 use super::{
-    Arc, BTreeMap, Config, CoreError, CreateTerminalPlacement, EnterWorktreeRequest,
-    EnterWorktreeResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
-    HERDR_APP_DOC_NAME, HERDR_SEEN_LABEL, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet,
-    LayoutEditOutcome, LayoutIntent, LayoutManager, MAX_BRANCH_LEN, Mutex, StartedTerminal,
-    StatusCode, TerminalRunParams, TerminalStreams, Trailer, VersionedSnapshot,
-    WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind, WorktreeLocation,
-    WorktreeManager, WorktreeSource, WorktreeSpaceRef, branch_intent_to_proto,
-    build_enter_response, codes, compute_branch_intent, deterministic_worktree_intent_id,
-    edit_layout_document, enter_worktree_request, find_spaces_for_checkouts, git_location,
-    invalid_req, layout_has_space, layout_ids, login_shell, path_basename, read_git_catalog,
-    read_layout_doc, reclaim_terminal, recover_worktree_terminal,
-    resolve_or_create_branch_checkout, space_places, validate_id, validate_path,
+    Arc, BTreeMap, Catalog, Choice, Config, CoreError, CoreId, CreateTerminalPlacement,
+    DomainError, EnteredWorktree, ErrorKind, HERDR_APP_DOC_NAME, HERDR_SEEN_LABEL,
+    HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, LayoutEditOutcome, LayoutIntent,
+    LayoutManager, Mutex, SpaceId, StartedTerminal, TerminalRunParams, TerminalStreams,
+    VersionedSnapshot, WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeLocation,
+    WorktreeManager, build_enter_response, codes, compute_branch_intent,
+    deterministic_worktree_intent_id, edit_layout_document, enter_support,
+    find_spaces_for_checkouts, git_location, invalid_req, layout_has_space, layout_ids,
+    login_shell, path_basename, read_git_catalog, read_layout_doc, reclaim_terminal,
+    recover_worktree_terminal, resolve_or_create_branch_checkout, space_places,
     verify_git_checkout,
 };
-use sigo_types::id::{CoreId, SpaceId};
 
 impl WorktreeManager {
     pub fn new(config: Config, streams: TerminalStreams, layout: LayoutManager) -> Self {
@@ -39,41 +36,24 @@ impl WorktreeManager {
     }
 
     /// Handles `WorktreeService/GetWorktreeCatalog`.
-    pub async fn get_worktree_catalog(
+    pub(super) async fn get_worktree_catalog(
         &self,
-        req: GetWorktreeCatalogRequest,
-    ) -> Result<GetWorktreeCatalogResponse, Trailer> {
-        validate_id(&req.core_id, "core_id")?;
-        let core_id = req
-            .core_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid core_id."))?;
-        validate_id(&req.space_id, "space_id")?;
-        let space_id: SpaceId = req
-            .space_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid space_id."))?;
-        if let Some(ref src) = req.source {
-            validate_path(&src.common_dir, "source.common_dir")?;
-            validate_path(&src.checkout, "source.checkout")?;
-        }
-        if let Some(ref branch) = req.branch
-            && (branch.is_empty() || branch.len() > MAX_BRANCH_LEN)
-        {
-            return Err(invalid_req("Invalid branch."));
-        }
-
+        core_id: CoreId,
+        space_id: SpaceId,
+        expected: Option<WorktreeLocation>,
+        branch: Option<String>,
+    ) -> Result<Catalog, DomainError> {
         let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
                 codes::CORE_UNAVAILABLE,
-                format!("Core `{}` is unavailable.", req.core_id),
+                format!("Core `{core_id}` is unavailable."),
             ));
         };
 
         let snapshot = read_layout_doc(&session).await.map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Could not read layout document.",
             )
@@ -81,28 +61,28 @@ impl WorktreeManager {
         let cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let places = space_places(snapshot.value.as_ref(), &cwds);
         let Some(source_cwd) = places.get(space_id.as_str()) else {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Space checkout unavailable.",
             ));
         };
 
         let source = git_location(source_cwd).await.map_err(|()| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Could not inspect repository checkout.",
             )
         })?;
 
-        if let Some(expected) = req.source {
+        if let Some(expected) = expected {
             let matches = source.as_ref().is_some_and(|s| {
                 s.common_dir == expected.common_dir && s.checkout == expected.checkout
             });
             if !matches {
-                return Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
                     codes::WORKTREE_SOURCE_CHANGED,
                     "The source checkout changed.",
                 ));
@@ -110,34 +90,28 @@ impl WorktreeManager {
         }
 
         let Some(source) = source else {
-            return Ok(GetWorktreeCatalogResponse {
-                kind: WorktreeCatalogKind::NotGit as i32,
-                source: None,
-                main: String::new(),
-                checkouts: Vec::new(),
-                intent: None,
-            });
+            return Ok(Catalog::NotGit);
         };
 
         let catalog = read_git_catalog(&source).await.map_err(|()| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Could not list repository worktrees.",
             )
         })?;
 
-        let (intent, existing_spaces) = if let Some(ref branch) = req.branch {
+        let (intent, existing_spaces) = if let Some(ref branch) = branch {
             let computed = compute_branch_intent(&catalog, branch)
                 .await
                 .map_err(|()| {
-                    Trailer::error(
-                        StatusCode::Unavailable,
+                    DomainError::new(
+                        ErrorKind::Unavailable,
                         codes::WORKTREE_CATALOG_UNAVAILABLE,
                         "Could not resolve branch intent.",
                     )
                 })?;
-            (Some(branch_intent_to_proto(&computed)), HashMap::new())
+            (Some(computed), HashMap::new())
         } else {
             let paths: HashSet<String> = catalog.checkouts.iter().map(|c| c.path.clone()).collect();
             let found = find_spaces_for_checkouts(
@@ -160,10 +134,7 @@ impl WorktreeManager {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .map_or_else(|| path_basename(&entry.path), ToOwned::to_owned);
-                    WorktreeSpaceRef {
-                        id: id.to_string(),
-                        name: display,
-                    }
+                    (id.clone(), display)
                 });
                 WorktreeCatalogCheckout {
                     path: entry.path,
@@ -174,54 +145,28 @@ impl WorktreeManager {
             })
             .collect();
 
-        Ok(GetWorktreeCatalogResponse {
-            kind: WorktreeCatalogKind::Repository as i32,
-            source: Some(WorktreeSource {
-                common_dir: catalog.source.common_dir,
-                checkout: catalog.source.checkout,
-            }),
+        Ok(Catalog::Repository {
+            source: catalog.source,
             main: catalog.main,
             checkouts,
             intent,
         })
     }
 
-    /// Handles `WorktreeService/EnterWorktree`.
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
-    pub async fn enter_worktree(
+    pub(super) async fn enter_worktree(
         &self,
-        req: EnterWorktreeRequest,
+        core_id: CoreId,
+        space_id: SpaceId,
+        source: WorktreeLocation,
+        choice: Choice,
         may_control: bool,
-    ) -> Result<EnterWorktreeResponse, Trailer> {
-        validate_id(&req.core_id, "core_id")?;
-        let core_id = req
-            .core_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid core_id."))?;
-        validate_id(&req.space_id, "space_id")?;
-        let space_id: SpaceId = req
-            .space_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid space_id."))?;
-        let Some(source_proto) = req.source else {
-            return Err(invalid_req("Missing source."));
-        };
-        validate_path(&source_proto.common_dir, "source.common_dir")?;
-        validate_path(&source_proto.checkout, "source.checkout")?;
-        let source = WorktreeLocation {
-            common_dir: source_proto.common_dir,
-            checkout: source_proto.checkout,
-        };
-        let Some(choice) = req.choice else {
-            return Err(invalid_req("Missing choice."));
-        };
-        validate_choice(&choice)?;
-
+    ) -> Result<EnteredWorktree, DomainError> {
         let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
                 codes::CORE_UNAVAILABLE,
-                format!("Core `{}` is unavailable.", req.core_id),
+                format!("Core `{core_id}` is unavailable."),
             ));
         };
 
@@ -229,8 +174,8 @@ impl WorktreeManager {
         let _guard = lock.lock().await;
 
         let initial_snapshot = read_layout_doc(&session).await.map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_OPEN_FAILED,
                 "Could not read layout document.",
             )
@@ -238,65 +183,64 @@ impl WorktreeManager {
         let initial_cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let initial_places = space_places(initial_snapshot.value.as_ref(), &initial_cwds);
         let Some(source_cwd) = initial_places.get(space_id.as_str()) else {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_OPEN_FAILED,
                 "Space checkout unavailable.",
             ));
         };
         let current = git_location(source_cwd).await.map_err(|()| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_OPEN_FAILED,
                 "Could not inspect source checkout.",
             )
         })?;
         if current.as_ref() != Some(&source) {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::WORKTREE_SOURCE_CHANGED,
                 "The source checkout changed.",
             ));
         }
 
         let catalog = read_git_catalog(&source).await.map_err(|()| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_OPEN_FAILED,
                 "Could not read repository worktree catalog.",
             )
         })?;
 
         let target_path = match choice {
-            enter_worktree_request::Choice::Open(open) => {
-                if catalog.checkouts.iter().any(|c| c.path == open.path) {
-                    open.path
+            Choice::Open(path) => {
+                if catalog.checkouts.iter().any(|c| c.path == path) {
+                    path
                 } else {
-                    return Err(Trailer::error(
-                        StatusCode::FailedPrecondition,
+                    return Err(DomainError::new(
+                        ErrorKind::FailedPrecondition,
                         codes::INVALID_WORKTREE,
                         "This checkout is no longer available.",
                     ));
                 }
             }
-            enter_worktree_request::Choice::Branch(br) => {
-                let Some(expected) = br.expected else {
-                    return Err(invalid_req("Missing choice.branch.expected."));
-                };
-                let expected_kind = WorktreeBranchPlanKind::try_from(expected.kind)
-                    .unwrap_or(WorktreeBranchPlanKind::Unspecified);
+            Choice::Branch {
+                branch,
+                kind: expected_kind,
+                path,
+            } => {
                 if expected_kind != WorktreeBranchPlanKind::Open && !may_control {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
+                    return Err(DomainError::new(
+                        ErrorKind::PermissionDenied,
                         codes::CONTROL_DENIED,
                         "Control permission is required to create a worktree.",
                     ));
                 }
                 resolve_or_create_branch_checkout(
                     &catalog,
-                    &br.branch,
+                    &branch,
                     expected_kind,
-                    &expected.path,
+                    &path,
                     may_control,
                 )
                 .await?
@@ -309,8 +253,8 @@ impl WorktreeManager {
 
         for _attempt in 0..5 {
             let snapshot = read_layout_doc(&session).await.map_err(|_| {
-                Trailer::error(
-                    StatusCode::Unavailable,
+                DomainError::new(
+                    ErrorKind::Unavailable,
                     codes::WORKTREE_OPEN_FAILED,
                     "Could not read layout document.",
                 )
@@ -330,15 +274,15 @@ impl WorktreeManager {
             let verified = verify_git_checkout(&source, &target_path)
                 .await
                 .map_err(|()| {
-                    Trailer::error(
-                        StatusCode::Unavailable,
+                    DomainError::new(
+                        ErrorKind::Unavailable,
                         codes::WORKTREE_OPEN_FAILED,
                         "Could not verify checkout.",
                     )
                 })?;
             let Some(verified_path) = verified else {
-                return Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
                     codes::INVALID_WORKTREE,
                     "This checkout is no longer available.",
                 ));
@@ -354,12 +298,16 @@ impl WorktreeManager {
 
             if let Some(existing_space_id) = matched_space_id {
                 self.uncertain_launches.lock().await.remove(&launch_key);
-                return build_enter_response(existing_space_id, verified_path, &snapshot);
+                return Ok(build_enter_response(
+                    existing_space_id,
+                    verified_path,
+                    &snapshot,
+                ));
             }
 
             if !may_control {
-                return Err(Trailer::error(
-                    StatusCode::PermissionDenied,
+                return Err(DomainError::new(
+                    ErrorKind::PermissionDenied,
                     codes::CONTROL_DENIED,
                     "Control permission is required to open a worktree Space.",
                 ));
@@ -378,8 +326,8 @@ impl WorktreeManager {
                 (addr, true)
             } else {
                 if self.uncertain_launches.lock().await.contains(&launch_key) {
-                    return Err(Trailer::error(
-                        StatusCode::DeadlineExceeded,
+                    return Err(DomainError::new(
+                        ErrorKind::DeadlineExceeded,
                         codes::OUTCOME_UNKNOWN,
                         "Worktree terminal launch outcome is uncertain.",
                     ));
@@ -398,31 +346,30 @@ impl WorktreeManager {
                     ..Default::default()
                 };
                 match session.terminal_run(params).await {
-                    Ok(res) => (
-                        super::enter_support::parse_worktree_address(&res.address)?,
-                        false,
-                    ),
+                    Ok(res) => (enter_support::parse_worktree_address(&res.address)?, false),
                     Err(err) if err.is_write_outcome_unknown() => {
                         self.uncertain_launches
                             .lock()
                             .await
                             .insert(launch_key.clone());
-                        return Err(Trailer::error(
-                            StatusCode::DeadlineExceeded,
+                        return Err(DomainError::new(
+                            ErrorKind::DeadlineExceeded,
                             codes::OUTCOME_UNKNOWN,
                             "Worktree terminal launch outcome is unknown.",
                         ));
                     }
-                    Err(CoreError::Rpc(ref rpc_err)) if rpc_err.kind.as_str() == "spawn_failed" => {
-                        return Err(Trailer::error(
-                            StatusCode::Unavailable,
+                    Err(CoreError::Rpc(ref rpc_err))
+                        if rpc_err.kind == herdr_client::types::CoreErrorKind::SpawnFailed =>
+                    {
+                        return Err(DomainError::new(
+                            ErrorKind::Unavailable,
                             codes::WORKTREE_SPAWN_FAILED,
                             "Could not start worktree shell.",
                         ));
                     }
                     Err(_) => {
-                        return Err(Trailer::error(
-                            StatusCode::Unavailable,
+                        return Err(DomainError::new(
+                            ErrorKind::Unavailable,
                             codes::WORKTREE_OPEN_FAILED,
                             "Could not open worktree.",
                         ));
@@ -456,8 +403,8 @@ impl WorktreeManager {
                 if matches!(edited.outcome, LayoutEditOutcome::Conflict) {
                     continue;
                 }
-                return Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
                     codes::INVALID_WORKTREE,
                     "Could not place worktree Space.",
                 ));
@@ -474,7 +421,11 @@ impl WorktreeManager {
                     };
                     self.layout.notify(&core_id, committed.clone());
                     self.uncertain_launches.lock().await.remove(&launch_key);
-                    return build_enter_response(ids.space_id, verified_path, &committed);
+                    return Ok(build_enter_response(
+                        ids.space_id,
+                        verified_path,
+                        &committed,
+                    ));
                 }
                 // A conflict retries the loop with a fresh snapshot.
                 Err(err) if err.is_conflict() => {
@@ -483,8 +434,8 @@ impl WorktreeManager {
                     }
                 }
                 Err(err) if err.is_write_outcome_unknown() => {
-                    return Err(Trailer::error(
-                        StatusCode::DeadlineExceeded,
+                    return Err(DomainError::new(
+                        ErrorKind::DeadlineExceeded,
                         codes::OUTCOME_UNKNOWN,
                         "Worktree layout commit outcome is unknown.",
                     ));
@@ -493,8 +444,8 @@ impl WorktreeManager {
                     if !adopted {
                         reclaim_terminal(&session, &address).await;
                     }
-                    return Err(Trailer::error(
-                        StatusCode::Unavailable,
+                    return Err(DomainError::new(
+                        ErrorKind::Unavailable,
                         codes::WORKTREE_OPEN_FAILED,
                         "Could not commit worktree Space.",
                     ));
@@ -502,34 +453,10 @@ impl WorktreeManager {
             }
         }
 
-        Err(Trailer::error(
-            StatusCode::Unavailable,
+        Err(DomainError::new(
+            ErrorKind::Unavailable,
             codes::LAYOUT_UNAVAILABLE,
             "Layout kept changing while opening worktree.",
         ))
     }
-}
-
-fn validate_choice(choice: &enter_worktree_request::Choice) -> Result<(), Trailer> {
-    match choice {
-        enter_worktree_request::Choice::Open(open) => {
-            validate_path(&open.path, "choice.open.path")?;
-        }
-        enter_worktree_request::Choice::Branch(br) => {
-            if br.branch.is_empty() || br.branch.len() > MAX_BRANCH_LEN {
-                return Err(invalid_req("Invalid branch."));
-            }
-            let Some(ref expected) = br.expected else {
-                return Err(invalid_req("Missing choice.branch.expected."));
-            };
-            validate_path(&expected.path, "choice.branch.expected.path")?;
-            let plan_kind = WorktreeBranchPlanKind::try_from(expected.kind)
-                .unwrap_or(WorktreeBranchPlanKind::Unspecified);
-            if plan_kind == WorktreeBranchPlanKind::Unspecified {
-                return Err(invalid_req("Invalid choice.branch.expected.kind."));
-            }
-        }
-    }
-
-    Ok(())
 }
