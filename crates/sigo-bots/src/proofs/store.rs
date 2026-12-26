@@ -93,14 +93,18 @@ impl ProofStore {
         }
     }
 
-    pub(crate) fn get_proof(&self, proof_id: &str) -> Result<Option<BotDeliveryProof>, StoreError> {
+    pub(crate) async fn get_proof(
+        &self,
+        proof_id: &str,
+    ) -> Result<Option<BotDeliveryProof>, StoreError> {
         let proof_id = proof_id.to_owned();
         let env_id = self.environment_id.clone();
         self.sqlite
-            .read(move |conn| query_proof_by_id(conn, &proof_id, &env_id))
+            .read_async(move |conn| query_proof_by_id(conn, &proof_id, &env_id))
+            .await
     }
 
-    pub(crate) fn list_proofs(
+    pub(crate) async fn list_proofs(
         &self,
         bot_id: &str,
         task_id: Option<&str>,
@@ -108,10 +112,11 @@ impl ProofStore {
         let bot_id = bot_id.to_owned();
         let task_id = task_id.map(ToOwned::to_owned);
         let env_id = self.environment_id.clone();
-        self.sqlite.read(move |conn| {
-            let mut out = Vec::new();
-            if let Some(tid) = task_id {
-                let mut stmt = conn.prepare(
+        self.sqlite
+            .read_async(move |conn| {
+                let mut out = Vec::new();
+                if let Some(tid) = task_id {
+                    let mut stmt = conn.prepare(
                     "SELECT id, bot_id, task_id, task_number, run_id, card_id, title, elapsed_ms,
                             additions, deletions, summary_json, criteria_json, checks_json,
                             media_json, preview_json, files_json, total_files, pr_url, pr_label,
@@ -121,13 +126,13 @@ impl ProofStore {
                      WHERE bot_id = ?1 AND task_id = ?2
                      ORDER BY created_at DESC, rowid DESC",
                 )?;
-                let rows =
-                    stmt.query_map(params![bot_id, tid], |row| map_proof_row(row, &env_id))?;
-                for r in rows {
-                    out.push(r?);
-                }
-            } else {
-                let mut stmt = conn.prepare(
+                    let rows =
+                        stmt.query_map(params![bot_id, tid], |row| map_proof_row(row, &env_id))?;
+                    for r in rows {
+                        out.push(r?);
+                    }
+                } else {
+                    let mut stmt = conn.prepare(
                     "SELECT id, bot_id, task_id, task_number, run_id, card_id, title, elapsed_ms,
                             additions, deletions, summary_json, criteria_json, checks_json,
                             media_json, preview_json, files_json, total_files, pr_url, pr_label,
@@ -137,23 +142,25 @@ impl ProofStore {
                      WHERE bot_id = ?1
                      ORDER BY created_at DESC, rowid DESC",
                 )?;
-                let rows = stmt.query_map(params![bot_id], |row| map_proof_row(row, &env_id))?;
-                for r in rows {
-                    out.push(r?);
+                    let rows =
+                        stmt.query_map(params![bot_id], |row| map_proof_row(row, &env_id))?;
+                    for r in rows {
+                        out.push(r?);
+                    }
                 }
-            }
-            Ok(out)
-        })
+                Ok(out)
+            })
+            .await
     }
 
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
-    pub(crate) fn commit_delivery_proof(
+    pub(crate) async fn commit_delivery_proof(
         &self,
         input: CommitDeliveryProofInput,
     ) -> Result<CommitDeliveryProofOutcome, CommitDeliveryProofError> {
         let env_id = self.environment_id.clone();
         self.sqlite
-            .write(move |conn| {
+            .write_async(move |conn| {
                 let tx = conn.transaction()?;
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
                     return Ok(Err(CommitDeliveryProofError::BotNotFound));
@@ -436,13 +443,13 @@ impl ProofStore {
                     task: updated_task,
                     bot: updated_bot,
                 }))
-            })
+            }).await
             .map_err(CommitDeliveryProofError::Store)?
     }
 
     /// Updates a proof's Live Preview state and mirrors the updated `previewState` / `previewTitle`
     /// / `previewNote` onto its pending Delivery DecisionCard (if still pending).
-    pub(crate) fn update_proof_preview(
+    pub(crate) async fn update_proof_preview(
         &self,
         bot_id: &str,
         proof_id: &str,
@@ -452,7 +459,7 @@ impl ProofStore {
         let bot_id = bot_id.to_owned();
         let proof_id = proof_id.to_owned();
         let env_id = self.environment_id.clone();
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let Some(existing) = query_proof_by_id(&tx, &proof_id, &env_id)? else {
                 return Ok(None);
@@ -507,7 +514,7 @@ impl ProofStore {
                 card: updated_card,
                 bot,
             }))
-        })
+        }).await
     }
 }
 

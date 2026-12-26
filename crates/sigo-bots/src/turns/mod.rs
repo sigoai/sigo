@@ -179,7 +179,7 @@ pub struct TurnEngine {
 }
 
 impl TurnEngine {
-    pub(crate) fn new(
+    pub(crate) async fn new(
         core: Arc<BotCore>,
         ports: TurnEnginePorts,
         supervisor: TurnSupervisor,
@@ -202,6 +202,7 @@ impl TurnEngine {
             .core
             .turn_store
             .reconcile_on_startup(engine.core.now_ms(), computer_name)
+            .await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
         {
             tracing::info!(

@@ -17,10 +17,10 @@ impl TaskCoordinator {
         cwd: Option<&str>,
         branch: Option<&str>,
     ) -> Result<Option<(BotTask, BotSummary)>, StartRunError> {
-        let Some(task) = self.task_store.get_task(task_id)? else {
+        let Some(task) = self.task_store.get_task(task_id).await? else {
             return Ok(None);
         };
-        let Some(bot) = self.core.bot_store.get_bot(&task.bot_id)? else {
+        let Some(bot) = self.core.bot_store.get_bot(&task.bot_id).await? else {
             return Ok(None);
         };
 
@@ -50,7 +50,7 @@ impl TaskCoordinator {
             space_id: None,
         };
 
-        let ts = self.task_store.clone();
+        let ts = &self.task_store;
         let run_input = InsertRunInput {
             id: run_id,
             task_id: task.id.clone(),
@@ -66,11 +66,10 @@ impl TaskCoordinator {
             started_at,
         };
         let (updated_task, _run, updated_bot) =
-            tokio::task::spawn_blocking(move || ts.attach_spawned_run(run_input, terminal_ref))
-                .await??;
+            ts.attach_spawned_run(run_input, terminal_ref).await?;
 
-        self.emit_bot_and_task(&updated_bot, &updated_task);
-        self.refresh_active_lease();
+        self.emit_bot_and_task(&updated_bot, &updated_task).await;
+        self.refresh_active_lease().await;
 
         // Probe immediately after SQLite commit so ultra-fast commands (e.g. `exit 2`) can never
         // race ahead of `attach_spawned_run` and lose their `Finished` event!
@@ -86,6 +85,7 @@ impl TaskCoordinator {
         let Ok(Some(run)) = self
             .task_store
             .find_run_by_terminal(core_id, &terminal.address)
+            .await
         else {
             return;
         };
@@ -178,7 +178,7 @@ impl TaskCoordinator {
     }
 
     pub(super) async fn handle_terminal_lost(self: &Arc<Self>, core_id: &str, address: &str) {
-        let Ok(Some(run)) = self.task_store.find_run_by_terminal(core_id, address) else {
+        let Ok(Some(run)) = self.task_store.find_run_by_terminal(core_id, address).await else {
             return;
         };
         if matches!(run.status.as_str(), "succeeded" | "failed" | "canceled") {
@@ -199,7 +199,7 @@ impl TaskCoordinator {
         prompt_key: &str,
         request: RunRequest,
     ) {
-        let Ok(Some(run)) = self.task_store.get_run(run_id) else {
+        let Ok(Some(run)) = self.task_store.get_run(run_id).await else {
             return;
         };
         if matches!(run.status.as_str(), "succeeded" | "failed" | "canceled") {
@@ -208,23 +208,26 @@ impl TaskCoordinator {
         if run.last_prompt_key.as_deref() == Some(prompt_key) {
             return;
         }
-        let Ok(Some(task)) = self.task_store.get_task(&run.task_id) else {
+        let Ok(Some(task)) = self.task_store.get_task(&run.task_id).await else {
             return;
         };
-        let Ok(Some(bot)) = self.core.bot_store.get_bot(&run.bot_id) else {
+        let Ok(Some(bot)) = self.core.bot_store.get_bot(&run.bot_id).await else {
             return;
         };
 
         let now_ms = self.core.now_ms();
         let run_elapsed_ms = (now_ms - run.started_at).max(0);
-        let _ = self.task_store.update_run(
-            &run.id,
-            RunPatch {
-                status: Some("blocked".to_owned()),
-                last_prompt_key: Patch::Set(Some(prompt_key.to_owned())),
-                ..Default::default()
-            },
-        );
+        let _ = self
+            .task_store
+            .update_run(
+                &run.id,
+                RunPatch {
+                    status: Some("blocked".to_owned()),
+                    last_prompt_key: Patch::Set(Some(prompt_key.to_owned())),
+                    ..Default::default()
+                },
+            )
+            .await;
 
         let terminal_ref = BotTerminalRef {
             environment_id: self.core.environment_id.clone(),
@@ -256,15 +259,18 @@ impl TaskCoordinator {
                     }
                     None => self.supervisor.send_run_input(&terminal_ref, &answer).await,
                 };
-                let _ = self.task_store.update_run(
-                    &run.id,
-                    RunPatch {
-                        status: Some("running".to_owned()),
-                        ..Default::default()
-                    },
-                );
+                let _ = self
+                    .task_store
+                    .update_run(
+                        &run.id,
+                        RunPatch {
+                            status: Some("running".to_owned()),
+                            ..Default::default()
+                        },
+                    )
+                    .await;
 
-                let ts = self.task_store.clone();
+                let ts = &self.task_store;
                 let del_input = InsertDelegatedInput {
                     bot_id: bot.id.clone(),
                     task_id: task.id.clone(),
@@ -275,11 +281,8 @@ impl TaskCoordinator {
                     policy_reason,
                     created_at: now_ms,
                 };
-                if let Ok(Ok(Some((delegated, item, latest_bot)))) =
-                    tokio::task::spawn_blocking(move || {
-                        ts.record_delegated_answer(del_input, run_elapsed_ms)
-                    })
-                    .await
+                if let Ok(Some((delegated, item, latest_bot))) =
+                    async { ts.record_delegated_answer(del_input, run_elapsed_ms).await }.await
                 {
                     let rev = self.core.next_revision();
                     self.core.emit_event(
@@ -306,7 +309,7 @@ impl TaskCoordinator {
                             "bot": bot_summary_to_json(&latest_bot),
                         }),
                     );
-                    self.core.emit_bots_updated();
+                    self.core.emit_bots_updated().await;
                 }
             }
             RunInterruptionDecision::Guardrail {
@@ -373,29 +376,32 @@ impl TaskCoordinator {
         reason: &str,
         detail: Option<&str>,
     ) {
-        let Ok(Some(run)) = self.task_store.get_run(run_id) else {
+        let Ok(Some(run)) = self.task_store.get_run(run_id).await else {
             return;
         };
         if matches!(run.status.as_str(), "succeeded" | "failed" | "canceled") {
             return;
         }
-        let Ok(Some(task)) = self.task_store.get_task(&run.task_id) else {
+        let Ok(Some(task)) = self.task_store.get_task(&run.task_id).await else {
             return;
         };
-        let Ok(Some(bot)) = self.core.bot_store.get_bot(&run.bot_id) else {
+        let Ok(Some(bot)) = self.core.bot_store.get_bot(&run.bot_id).await else {
             return;
         };
 
         let now_ms = self.core.now_ms();
-        let _ = self.task_store.update_run(
-            &run.id,
-            RunPatch {
-                status: Some("failed".to_owned()),
-                finished_at: Patch::Set(Some(now_ms)),
-                exit_summary: Patch::Set(Some(reason.to_owned())),
-                ..Default::default()
-            },
-        );
+        let _ = self
+            .task_store
+            .update_run(
+                &run.id,
+                RunPatch {
+                    status: Some("failed".to_owned()),
+                    finished_at: Patch::Set(Some(now_ms)),
+                    exit_summary: Patch::Set(Some(reason.to_owned())),
+                    ..Default::default()
+                },
+            )
+            .await;
 
         let tried_tail = {
             let mut map = self.run_retry_history.lock_unpoisoned();
@@ -411,23 +417,23 @@ impl TaskCoordinator {
 
         if task.retry_count < task.max_retries {
             let next_retry = task.retry_count + 1;
-            let ts = self.task_store.clone();
+            let ts = &self.task_store;
             let tid = task.id.clone();
-            if let Ok(Ok(Some((updated_task, updated_bot)))) =
-                tokio::task::spawn_blocking(move || {
-                    ts.update_task(
-                        &tid,
-                        TaskPatch {
-                            retry_count: Some(next_retry),
-                            status: Some("in_progress".to_owned()),
-                            updated_at: now_ms,
-                            ..Default::default()
-                        },
-                    )
-                })
+            if let Ok(Some((updated_task, updated_bot))) = async {
+                ts.update_task(
+                    &tid,
+                    TaskPatch {
+                        retry_count: Some(next_retry),
+                        status: Some("in_progress".to_owned()),
+                        updated_at: now_ms,
+                        ..Default::default()
+                    },
+                )
                 .await
+            }
+            .await
             {
-                self.emit_bot_and_task(&updated_bot, &updated_task);
+                self.emit_bot_and_task(&updated_bot, &updated_task).await;
             }
 
             let activity_entry = serde_json::json!({
@@ -441,13 +447,14 @@ impl TaskCoordinator {
                 ),
                 "createdAt": now_ms,
             });
-            let ts2 = self.task_store.clone();
+            let ts2 = &self.task_store;
             let bid = bot.id.clone();
             let retry_turn_id = format!("retry_{}", run.id);
             let elapsed = (now_ms - run.started_at).max(1000);
-            if let Ok(Ok(Some((item, _)))) = tokio::task::spawn_blocking(move || {
+            if let Ok(Some((item, _))) = async {
                 ts2.append_activity_entry(&bid, &retry_turn_id, activity_entry, elapsed, now_ms)
-            })
+                    .await
+            }
             .await
             {
                 let rev = self.core.next_revision();
@@ -462,7 +469,7 @@ impl TaskCoordinator {
                         "item": bot_item_to_json(&item),
                     }),
                 );
-                self.core.emit_bots_updated();
+                self.core.emit_bots_updated().await;
             }
 
             let retry_cwd = run.repo_root.as_deref().or(run.worktree_path.as_deref());
@@ -509,17 +516,17 @@ impl TaskCoordinator {
         let intent_key = format!("{}:error:{}", task.id, run.attempt);
         self.open_and_broadcast_card(&bot.id, "error", &intent_key, payload, now_ms)
             .await;
-        self.refresh_active_lease();
+        self.refresh_active_lease().await;
     }
 
     pub async fn handle_run_succeeded(self: &Arc<Self>, run_id: &str, summary: Option<&str>) {
-        let Ok(Some(run)) = self.task_store.get_run(run_id) else {
+        let Ok(Some(run)) = self.task_store.get_run(run_id).await else {
             return;
         };
         if matches!(run.status.as_str(), "succeeded" | "canceled") {
             return;
         }
-        let Ok(Some(task)) = self.task_store.get_task(&run.task_id) else {
+        let Ok(Some(task)) = self.task_store.get_task(&run.task_id).await else {
             return;
         };
 
@@ -532,16 +539,19 @@ impl TaskCoordinator {
                 capture_worktree_diff(Path::new(wt_path), CaptureWorktreeDiffOptions::default())
                     .await;
             if !captured.unavailable && captured.total_files > 0 {
-                let _ = self.task_store.update_run(
-                    &run.id,
-                    RunPatch {
-                        status: Some("succeeded".to_owned()),
-                        finished_at: Patch::Set(Some(now_ms)),
-                        exit_summary: summary
-                            .map_or(Patch::Keep, |s| Patch::Set(Some(s.to_owned()))),
-                        ..Default::default()
-                    },
-                );
+                let _ = self
+                    .task_store
+                    .update_run(
+                        &run.id,
+                        RunPatch {
+                            status: Some("succeeded".to_owned()),
+                            finished_at: Patch::Set(Some(now_ms)),
+                            exit_summary: summary
+                                .map_or(Patch::Keep, |s| Patch::Set(Some(s.to_owned()))),
+                            ..Default::default()
+                        },
+                    )
+                    .await;
                 let terminal_ref = BotTerminalRef {
                     environment_id: self.core.environment_id.clone(),
                     core_id: run.core_id.clone(),
@@ -591,30 +601,28 @@ impl TaskCoordinator {
                     terminal_ref: Some(terminal_ref),
                     now_ms,
                 };
-                let _ = tokio::task::spawn_blocking(move || {
-                    proofs.submit_captured_run_proof(proof_input)
-                })
-                .await;
-                self.refresh_active_lease();
+                let _ = async { proofs.submit_captured_run_proof(proof_input).await }.await;
+                self.refresh_active_lease().await;
                 return;
             }
         }
 
-        let ts = self.task_store.clone();
+        let ts = &self.task_store;
         let rid = run_id.to_owned();
         let sum = summary.map(ToOwned::to_owned);
-        if let Ok(Ok(Some((task, bot)))) = tokio::task::spawn_blocking(move || {
+        if let Ok(Some((task, bot))) = async {
             ts.mark_run_and_task_succeeded(&rid, sum.as_deref(), now_ms)
-        })
+                .await
+        }
         .await
         {
-            self.emit_bot_and_task(&bot, &task);
+            self.emit_bot_and_task(&bot, &task).await;
         }
-        self.refresh_active_lease();
+        self.refresh_active_lease().await;
     }
 
     pub async fn check_active_run_durations(self: &Arc<Self>) {
-        let Ok(active_runs) = self.task_store.list_active_runs() else {
+        let Ok(active_runs) = self.task_store.list_active_runs().await else {
             return;
         };
         let now_ms = self.core.now_ms();
@@ -622,7 +630,7 @@ impl TaskCoordinator {
             if run.status != "running" {
                 continue;
             }
-            let Ok(Some(bot)) = self.core.bot_store.get_bot(&run.bot_id) else {
+            let Ok(Some(bot)) = self.core.bot_store.get_bot(&run.bot_id).await else {
                 continue;
             };
             let Some(rule) = bot
@@ -658,13 +666,14 @@ impl TaskCoordinator {
         payload: Value,
         now_ms: i64,
     ) {
-        let ts = self.task_store.clone();
+        let ts = &self.task_store;
         let bid = bot_id.to_owned();
         let kind_s = kind.to_owned();
         let ikey = intent_key.to_owned();
-        let Ok(Ok(Some(outcome))) = tokio::task::spawn_blocking(move || {
+        let Ok(Some(outcome)) = async {
             ts.open_task_decision_card(&bid, &kind_s, &ikey, payload, None, now_ms)
-        })
+                .await
+        }
         .await
         else {
             return;
@@ -700,6 +709,6 @@ impl TaskCoordinator {
                 }),
             );
         }
-        self.core.emit_bots_updated();
+        self.core.emit_bots_updated().await;
     }
 }

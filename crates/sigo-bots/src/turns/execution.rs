@@ -34,9 +34,11 @@ impl TurnEngine {
                 };
             };
             let out = if tool_name == "read_skill" {
-                skills.execute_read_skill(bot_id, args)
+                skills.execute_read_skill(bot_id, args).await
             } else {
-                skills.execute_save_skill(bot_id, turn_id, tainted, args)
+                skills
+                    .execute_save_skill(bot_id, turn_id, tainted, args)
+                    .await
             };
             return tools::ExecutedToolOutcome {
                 result: ToolExecutionResult {
@@ -50,7 +52,7 @@ impl TurnEngine {
             };
         }
         if tool_name == "connectors_open_settings_card" {
-            return self.execute_connect_services_card_tool(bot_id, args);
+            return self.execute_connect_services_card_tool(bot_id, args).await;
         }
         if matches!(
             tool_name,
@@ -59,7 +61,7 @@ impl TurnEngine {
                 | "propose_routine_update"
                 | "propose_routine_delete"
         ) {
-            return self.execute_routine_tool(bot_id, tool_name, args);
+            return self.execute_routine_tool(bot_id, tool_name, args).await;
         }
         Box::pin(execute_builtin_tool(
             &self.core.bot_store,
@@ -74,7 +76,7 @@ impl TurnEngine {
         .await
     }
 
-    pub(super) fn execute_routine_tool(
+    pub(super) async fn execute_routine_tool(
         &self,
         bot_id: &str,
         tool_name: &str,
@@ -92,15 +94,22 @@ impl TurnEngine {
                 tainted_output: false,
             };
         };
-        let open_card = |proposal_id: &str, payload: &Value| -> Result<String, AutomationError> {
-            let intent_key = format!("automation:{proposal_id}");
-            let card = self
-                .open_decision_card(bot_id, "setting", &intent_key, payload, false)?
-                .ok_or(AutomationError::BotNotFound)?;
-            Ok(card.id)
+        let engine = self.clone();
+        let card_bot_id = bot_id.to_owned();
+        let open_card: &crate::config::ProposalCardOpener<'_> = &move |proposal_id, payload| {
+            let engine = engine.clone();
+            let bot_id = card_bot_id.clone();
+            Box::pin(async move {
+                let intent_key = format!("automation:{proposal_id}");
+                let card = engine
+                    .open_decision_card(&bot_id, "setting", &intent_key, payload, false)
+                    .await?
+                    .ok_or(AutomationError::BotNotFound)?;
+                Ok(card.id)
+            })
         };
         let result = match tool_name {
-            "list_routines" => match routines.list_routines_for_bot(bot_id) {
+            "list_routines" => match routines.list_routines_for_bot(bot_id).await {
                 Ok(list) if list.is_empty() => ToolExecutionResult {
                     text: "This Bot has no standing routines configured yet.".to_owned(),
                     is_error: false,
@@ -131,7 +140,10 @@ impl TurnEngine {
                 },
             },
             "propose_routine_create" => {
-                match routines.propose_create_from_tool(bot_id, args, &open_card) {
+                match routines
+                    .propose_create_from_tool(bot_id, args, open_card)
+                    .await
+                {
                     Ok((proposal_id, card_id)) => ToolExecutionResult {
                         text: format!(
                             "Opened an automation confirmation card ({}) for this routine. Confirm it to activate.",
@@ -147,36 +159,40 @@ impl TurnEngine {
                     },
                 }
             }
-            "propose_routine_update" => match routines.propose_update_from_tool(args, &open_card) {
-                Ok((proposal_id, card_id)) => ToolExecutionResult {
-                    text: format!(
-                        "Opened an automation update confirmation card ({}).",
-                        card_id.as_deref().unwrap_or(&proposal_id)
-                    ),
-                    is_error: false,
-                    details: None,
-                },
-                Err(err) => ToolExecutionResult {
-                    text: err.to_string(),
-                    is_error: true,
-                    details: None,
-                },
-            },
-            "propose_routine_delete" => match routines.propose_delete_from_tool(args, &open_card) {
-                Ok((proposal_id, card_id)) => ToolExecutionResult {
-                    text: format!(
-                        "Opened an automation delete confirmation card ({}).",
-                        card_id.as_deref().unwrap_or(&proposal_id)
-                    ),
-                    is_error: false,
-                    details: None,
-                },
-                Err(err) => ToolExecutionResult {
-                    text: err.to_string(),
-                    is_error: true,
-                    details: None,
-                },
-            },
+            "propose_routine_update" => {
+                match routines.propose_update_from_tool(args, open_card).await {
+                    Ok((proposal_id, card_id)) => ToolExecutionResult {
+                        text: format!(
+                            "Opened an automation update confirmation card ({}).",
+                            card_id.as_deref().unwrap_or(&proposal_id)
+                        ),
+                        is_error: false,
+                        details: None,
+                    },
+                    Err(err) => ToolExecutionResult {
+                        text: err.to_string(),
+                        is_error: true,
+                        details: None,
+                    },
+                }
+            }
+            "propose_routine_delete" => {
+                match routines.propose_delete_from_tool(args, open_card).await {
+                    Ok((proposal_id, card_id)) => ToolExecutionResult {
+                        text: format!(
+                            "Opened an automation delete confirmation card ({}).",
+                            card_id.as_deref().unwrap_or(&proposal_id)
+                        ),
+                        is_error: false,
+                        details: None,
+                    },
+                    Err(err) => ToolExecutionResult {
+                        text: err.to_string(),
+                        is_error: true,
+                        details: None,
+                    },
+                }
+            }
             _ => ToolExecutionResult {
                 text: format!("Unknown routine tool \"{tool_name}\"."),
                 is_error: true,
@@ -191,7 +207,7 @@ impl TurnEngine {
         }
     }
 
-    pub(super) fn execute_connect_services_card_tool(
+    pub(super) async fn execute_connect_services_card_tool(
         &self,
         bot_id: &str,
         args: &Value,
@@ -241,7 +257,9 @@ impl TurnEngine {
         });
         let intent_key = format!("conversation:connect:{bot_id}:{}", short_hex_12());
         let names = connector_ids.join(", ");
-        let result = match self.open_decision_card(bot_id, "setting", &intent_key, &payload, false)
+        let result = match self
+            .open_decision_card(bot_id, "setting", &intent_key, &payload, false)
+            .await
         {
             Ok(Some(card)) => ToolExecutionResult {
                 text: format!("Opened Connect services card ({}) for: {names}.", card.id),
@@ -267,7 +285,7 @@ impl TurnEngine {
         }
     }
 
-    pub(super) fn build_completed_history_prompt(
+    pub(super) async fn build_completed_history_prompt(
         &self,
         bot_id: &str,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
@@ -281,7 +299,7 @@ impl TurnEngine {
             .files
             .read_document(bot_id, "memory")?
             .unwrap_or_default();
-        let mirror = self.core.turn_store.get_compaction_mirror(bot_id)?;
+        let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
         let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
@@ -298,11 +316,8 @@ impl TurnEngine {
                 render_compaction_mirror_section(m)
             ));
         }
-        if let Some(skill_catalog) = self
-            .ports
-            .skills
-            .as_ref()
-            .and_then(|s| s.prompt_section_for_bot(bot_id))
+        if let Some(skills) = &self.ports.skills
+            && let Some(skill_catalog) = skills.prompt_section_for_bot(bot_id).await
         {
             sys_sections.push(format!(
                 "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
@@ -311,7 +326,7 @@ impl TurnEngine {
         let system_prompt = sys_sections.join("\n\n");
 
         let mut messages = Vec::new();
-        let items = self.core.bot_store.list_items(bot_id)?;
+        let items = self.core.bot_store.list_items(bot_id).await?;
         for item in items {
             if item.seq <= after_seq {
                 continue;
@@ -346,7 +361,7 @@ impl TurnEngine {
         Ok((system_prompt, messages, epoch))
     }
 
-    pub(super) fn build_mcp_toolset_for_bot(
+    pub(super) async fn build_mcp_toolset_for_bot(
         &self,
         bot_id: &str,
     ) -> Result<(Vec<BrainToolSpec>, McpToolRouting), ConnectorsError> {
@@ -357,7 +372,7 @@ impl TurnEngine {
         let Some(connectors) = self.ports.connectors.as_ref() else {
             return Ok((specs, routing));
         };
-        let catalog = connectors.bot_tools(bot_id)?;
+        let catalog = connectors.bot_tools(bot_id).await?;
         for tool in catalog.tools {
             if !seen.insert(tool.name.clone()) {
                 continue;
@@ -433,7 +448,7 @@ impl TurnEngine {
         let flow = if tool_effect_for_name(&name).is_some() {
             self.handle_tool_call(bot_id, turn_id, call, None).await
         } else {
-            match self.resolve_connector_call(call, routing) {
+            match self.resolve_connector_call(call, routing).await {
                 Ok(call) => self.handle_connector_call(bot_id, turn_id, &call).await,
                 Err(err) => return bridge_error(err.to_string()),
             }
@@ -446,7 +461,7 @@ impl TurnEngine {
                 ))
             }
             Ok(ToolCallFlow::Continue) => {
-                match self.core.turn_store.get_tool_call(bot_id, &call_id) {
+                match self.core.turn_store.get_tool_call(bot_id, &call_id).await {
                     Ok(Some(ToolIdempotencyRecord {
                         result: Some(result),
                         ..
@@ -464,7 +479,7 @@ impl TurnEngine {
     }
 
     /// Turns a declared connector tool name and its arguments into the action to run.
-    fn resolve_connector_call(
+    async fn resolve_connector_call(
         &self,
         call: ModelToolCall,
         routing: &McpToolRouting,
@@ -544,6 +559,7 @@ impl TurnEngine {
         };
         let tainted = store
             .load_bot_durable_state(bot_id)
+            .await
             .map_err(not_run)?
             .is_none_or(|state| state.context_tainted());
         let args_json = canonical_json(&call.args);
@@ -561,6 +577,7 @@ impl TurnEngine {
                 tainted,
                 self.core.now_ms(),
             )
+            .await
             .map_err(not_run)?;
         wait_at_barrier("before_tool_exec").await;
 
@@ -583,12 +600,9 @@ impl TurnEngine {
                 let text = match text {
                     Ok(text) => text,
                     Err(too_long) => {
-                        return self.commit_refused_call(
-                            bot_id,
-                            turn_id,
-                            call,
-                            &too_long.to_string(),
-                        );
+                        return self
+                            .commit_refused_call(bot_id, turn_id, call, &too_long.to_string())
+                            .await;
                     }
                 };
                 let signal_key = format!("gate:{turn_id}:{}", call.call_id);
@@ -628,11 +642,13 @@ impl TurnEngine {
                         expires_at: None,
                         now_ms: self.core.now_ms(),
                     })
+                    .await
                     .map_err(not_run)?;
                 let Some(parked) = parked else {
                     return Ok(ToolCallFlow::Continue);
                 };
-                self.emit_parked(bot_id, parked.card_item.as_ref(), &parked.card, &parked.bot);
+                self.emit_parked(bot_id, parked.card_item.as_ref(), &parked.card, &parked.bot)
+                    .await;
                 return Ok(ToolCallFlow::Parked);
             }
         };
@@ -647,6 +663,7 @@ impl TurnEngine {
                 executed.tainted_output,
                 self.core.now_ms(),
             )
+            .await
             .map_err(|reason| ToolRunError::ResultNotSaved {
                 tool: call.tool_name.clone(),
                 reason: reason.into(),
@@ -656,7 +673,7 @@ impl TurnEngine {
 
     /// Closes the write-ahead record of a connector call that did not run, with the reason for the
     /// model.
-    fn commit_refused_call(
+    async fn commit_refused_call(
         &self,
         bot_id: &str,
         turn_id: &str,
@@ -678,6 +695,7 @@ impl TurnEngine {
                 false,
                 self.core.now_ms(),
             )
+            .await
             .map_err(|reason| ToolRunError::NotRun {
                 tool: call.tool_name.clone(),
                 reason: reason.into(),
@@ -746,10 +764,11 @@ impl TurnEngine {
         if response.tainted {
             // Saving the result latches the taint; this only adds where it came from.
             let source = format!("connector:{connection_id}:{tool_name}");
-            let _ =
-                self.core
-                    .turn_store
-                    .mark_turn_tainted(turn_id, Some(&source), self.core.now_ms());
+            let _ = self
+                .core
+                .turn_store
+                .mark_turn_tainted(turn_id, Some(&source), self.core.now_ms())
+                .await;
         }
         if response.ok {
             return finished(response.text, false, response.tainted);
@@ -764,7 +783,7 @@ impl TurnEngine {
     }
 
     /// Announces the Decision card a turn has just parked behind.
-    pub(super) fn emit_parked(
+    pub(super) async fn emit_parked(
         &self,
         bot_id: &str,
         card_item: Option<&BotConversationItem>,
@@ -798,10 +817,10 @@ impl TurnEngine {
                 "bot": bot_summary_to_json(bot),
             }),
         );
-        self.emit_bots_updated();
+        self.emit_bots_updated().await;
     }
 
-    pub(crate) fn build_turn_prompt(
+    pub(crate) async fn build_turn_prompt(
         &self,
         bot_id: &str,
         turn_id: &str,
@@ -816,7 +835,7 @@ impl TurnEngine {
             .files
             .read_document(bot_id, "memory")?
             .unwrap_or_default();
-        let mirror = self.core.turn_store.get_compaction_mirror(bot_id)?;
+        let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
         let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
@@ -833,11 +852,8 @@ impl TurnEngine {
                 render_compaction_mirror_section(m)
             ));
         }
-        if let Some(skill_catalog) = self
-            .ports
-            .skills
-            .as_ref()
-            .and_then(|s| s.prompt_section_for_bot(bot_id))
+        if let Some(skills) = &self.ports.skills
+            && let Some(skill_catalog) = skills.prompt_section_for_bot(bot_id).await
         {
             sys_sections.push(format!(
                 "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
@@ -846,7 +862,7 @@ impl TurnEngine {
         let system_prompt = sys_sections.join("\n\n");
 
         let mut messages = Vec::new();
-        let items = self.core.bot_store.list_items(bot_id)?;
+        let items = self.core.bot_store.list_items(bot_id).await?;
         for item in items {
             if item.seq <= after_seq {
                 continue;
@@ -883,7 +899,11 @@ impl TurnEngine {
             }
         }
 
-        let turn_msgs = self.core.turn_store.list_turn_messages(bot_id, turn_id)?;
+        let turn_msgs = self
+            .core
+            .turn_store
+            .list_turn_messages(bot_id, turn_id)
+            .await?;
         for tm in turn_msgs {
             messages.push(BrainMessage {
                 role: tm.role,

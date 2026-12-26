@@ -22,7 +22,7 @@ use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::codes;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
+use crate::bots_service::{BotsServiceState, invalid_request};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
 use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
 
@@ -38,10 +38,7 @@ impl BotsRpc {
 }
 
 async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trailer> {
-    let state = Arc::clone(state);
-    tokio::task::spawn_blocking(move || state.tasks.inbox_entries())
-        .await
-        .map_err(internal_err)?
+    state.tasks.inbox_entries().await
 }
 
 /// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
@@ -50,13 +47,13 @@ async fn snapshot_frame(
     target_bot: Option<String>,
     sent_inbox: Option<&mut SentInbox>,
 ) -> Result<StreamBotsResponse, Trailer> {
-    let st = Arc::clone(state);
-    let snapshot = tokio::task::spawn_blocking(move || {
-        st.turns
-            .build_snapshot_event(target_bot.as_deref(), |bot| st.build_documents(bot))
-    })
-    .await
-    .map_err(internal_err)??;
+    let snapshot = async {
+        state
+            .turns
+            .build_snapshot_event(target_bot.as_deref(), |bot| state.build_documents(bot))
+            .await
+    }
+    .await?;
     let inbox = match sent_inbox {
         Some(sent) => Some(sent.reset(read_inbox(state).await?)),
         None => None,
@@ -79,11 +76,9 @@ where
         _caller: A::WorkbenchCtx,
         _request: ListBotsRequest,
     ) -> Result<ListBotsResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.list_bots())
-            .await
-            .map_err(internal_err)?
+        state.list_bots().await
     }
 
     async fn create_bot(
@@ -91,11 +86,9 @@ where
         _caller: A::WorkbenchCtx,
         request: CreateBotRequest,
     ) -> Result<CreateBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.create_bot(request))
-            .await
-            .map_err(internal_err)?
+        state.create_bot(request).await
     }
 
     async fn get_bot(
@@ -103,11 +96,9 @@ where
         _caller: A::WorkbenchCtx,
         request: GetBotRequest,
     ) -> Result<GetBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_bot(&request))
-            .await
-            .map_err(internal_err)?
+        state.get_bot(&request).await
     }
 
     async fn update_bot(
@@ -115,11 +106,9 @@ where
         _caller: A::WorkbenchCtx,
         request: UpdateBotRequest,
     ) -> Result<UpdateBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.update_bot(&request))
-            .await
-            .map_err(internal_err)?
+        state.update_bot(&request).await
     }
 
     async fn delete_bot(
@@ -127,12 +116,10 @@ where
         _caller: A::WorkbenchCtx,
         request: DeleteBotRequest,
     ) -> Result<DeleteBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
         state.tasks.cleanup_bot(&request.bot_id).await;
-        tokio::task::spawn_blocking(move || state.delete_bot(request))
-            .await
-            .map_err(internal_err)?
+        state.delete_bot(request).await
     }
 
     async fn get_bot_document(
@@ -140,11 +127,9 @@ where
         _caller: A::WorkbenchCtx,
         request: GetBotDocumentRequest,
     ) -> Result<GetBotDocumentResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_document(&request))
-            .await
-            .map_err(internal_err)?
+        state.get_document(&request).await
     }
 
     async fn save_bot_document(
@@ -152,11 +137,9 @@ where
         _caller: A::WorkbenchCtx,
         request: SaveBotDocumentRequest,
     ) -> Result<SaveBotDocumentResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.save_document(request))
-            .await
-            .map_err(internal_err)?
+        state.save_document(request).await
     }
 
     async fn send_bot_message(
@@ -182,11 +165,9 @@ where
         _caller: A::WorkbenchCtx,
         request: MarkBotReadRequest,
     ) -> Result<MarkBotReadResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.turns.mark_read(&request))
-            .await
-            .map_err(internal_err)?
+        state.turns.mark_read(&request).await
     }
 
     async fn answer_decision_card(
@@ -213,7 +194,7 @@ where
         req: StreamBotsRequest,
         responses: ResponseSink<StreamBotsResponse>,
     ) -> Result<(), Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         if req.protocol_version != 0 && req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
@@ -323,11 +304,9 @@ where
         _caller: A::WorkbenchCtx,
         request: ListBotTasksRequest,
     ) -> Result<ListBotTasksResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.list_tasks(&request.bot_id))
-            .await
-            .map_err(internal_err)?
+        state.tasks.list_tasks(&request.bot_id).await
     }
 
     async fn create_bot_task(
@@ -362,11 +341,9 @@ where
         _caller: A::WorkbenchCtx,
         request: UpdateBotPolicyRequest,
     ) -> Result<UpdateBotPolicyResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.update_policy(&request))
-            .await
-            .map_err(internal_err)?
+        state.tasks.update_policy(&request).await
     }
 
     async fn get_bot_inbox(
@@ -374,11 +351,9 @@ where
         _caller: A::WorkbenchCtx,
         _request: GetBotInboxRequest,
     ) -> Result<GetBotInboxResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.get_inbox())
-            .await
-            .map_err(internal_err)?
+        state.tasks.get_inbox().await
     }
 
     async fn submit_delivery_proof(
@@ -386,11 +361,9 @@ where
         _caller: A::WorkbenchCtx,
         request: SubmitDeliveryProofRequest,
     ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(&request))
-            .await
-            .map_err(internal_err)?
+        state.proofs.submit_delivery_proof(&request).await
     }
 
     async fn list_delivery_proofs(
@@ -398,11 +371,9 @@ where
         _caller: A::WorkbenchCtx,
         request: ListDeliveryProofsRequest,
     ) -> Result<ListDeliveryProofsResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(&request))
-            .await
-            .map_err(internal_err)?
+        state.proofs.list_delivery_proofs(&request).await
     }
 
     async fn get_proof_diff(
@@ -410,10 +381,8 @@ where
         _caller: A::WorkbenchCtx,
         request: GetProofDiffRequest,
     ) -> Result<GetProofDiffResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(&request))
-            .await
-            .map_err(internal_err)?
+        state.proofs.get_proof_diff(&request).await
     }
 }

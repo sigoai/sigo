@@ -324,7 +324,9 @@ pub(crate) async fn execute_builtin_tool(
                 }
             };
             let note_count = count_memory_notes(&content);
-            let _ = store.record_document_saved(bot_id, "memory", "bot", now_ms, Some(note_count));
+            let _ = store
+                .record_document_saved(bot_id, "memory", "bot", now_ms, Some(note_count))
+                .await;
             let summary = args
                 .get("summary")
                 .and_then(Value::as_str)

@@ -44,7 +44,7 @@ pub struct BotsServiceState {
 }
 
 impl BotsServiceState {
-    pub fn open(config: Config) -> Result<Self, BotsOpenError> {
+    pub async fn open(config: Config) -> Result<Self, BotsOpenError> {
         let core = BotCore::new(
             config.environment_id.clone(),
             config.environment_name.clone(),
@@ -60,7 +60,7 @@ impl BotsServiceState {
             config.run_supervisor_token.clone(),
             config.tracker.clone(),
         );
-        tasks.recover_on_startup();
+        tasks.recover_on_startup().await;
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
             &config.tracker.clone(),
@@ -78,7 +78,8 @@ impl BotsServiceState {
             },
             supervisor,
             config.active_turns_token.clone(),
-        );
+        )
+        .await;
         Ok(Self {
             environment_id: config.environment_id,
             environment_name: config.environment_name,
@@ -106,8 +107,8 @@ impl BotsServiceState {
         self.turns.wait_for_active_turns().await;
     }
 
-    pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
-        self.core.store.has_pending_durable_work()
+    pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
+        self.core.store.has_pending_durable_work().await
     }
 
     /// Exposes the read-only Task store handle to Runtime command adapters.
@@ -116,21 +117,21 @@ impl BotsServiceState {
     }
 
     /// Decision cards in the four pushable categories for the Runtime state snapshot.
-    pub fn list_push_decision_cards(
+    pub async fn list_push_decision_cards(
         &self,
     ) -> Result<Vec<crate::turns::store::DecisionCardView>, StoreError> {
-        self.core.turn_store.list_push_decision_cards()
+        self.core.turn_store.list_push_decision_cards().await
     }
 
-    pub fn publish_model_readiness(&self, bot_ids: Option<&[String]>) {
-        self.turns.publish_model_readiness(bot_ids);
+    pub async fn publish_model_readiness(&self, bot_ids: Option<&[String]>) {
+        self.turns.publish_model_readiness(bot_ids).await;
     }
 
-    pub fn prepare_live_preview(
+    pub async fn prepare_live_preview(
         &self,
         request: &sigo_protocol::runtime::v1::PrepareLivePreviewRequest,
     ) -> Result<sigo_protocol::runtime::v1::PrepareLivePreviewResponse, Trailer> {
-        self.proofs.prepare_live_preview(request)
+        self.proofs.prepare_live_preview(request).await
     }
 
     pub fn subscribe_events(
@@ -174,8 +175,13 @@ impl BotsServiceState {
         self.core.current_revision()
     }
 
-    pub fn list_bots(&self) -> Result<ListBotsResponse, Trailer> {
-        let bots = self.core.bot_store.list_bots().map_err(internal_err)?;
+    pub async fn list_bots(&self) -> Result<ListBotsResponse, Trailer> {
+        let bots = self
+            .core
+            .bot_store
+            .list_bots()
+            .await
+            .map_err(internal_err)?;
         Ok(ListBotsResponse {
             environment_id: self.core.environment_id.clone(),
             revision: self.current_revision(),
@@ -183,7 +189,7 @@ impl BotsServiceState {
         })
     }
 
-    pub fn create_bot(&self, req: CreateBotRequest) -> Result<CreateBotResponse, Trailer> {
+    pub async fn create_bot(&self, req: CreateBotRequest) -> Result<CreateBotResponse, Trailer> {
         let name = req.name.trim();
         let name_len = name.chars().count();
         if name_len == 0 || name_len > MAX_BOT_NAME_CHARS {
@@ -287,7 +293,7 @@ impl BotsServiceState {
             opening_preview,
         };
 
-        let (bot, items) = match self.core.bot_store.insert_bot_with_opening(record) {
+        let (bot, items) = match self.core.bot_store.insert_bot_with_opening(record).await {
             Ok(pair) => pair,
             Err(err) => {
                 let _ = self.core.files.delete_bot_files(&bot_id);
@@ -296,36 +302,43 @@ impl BotsServiceState {
         };
 
         if let Some(skills) = self.skills.as_ref() {
-            skills.bind_preset_official_skill(&bot.id, &bot.preset);
+            skills
+                .bind_preset_official_skill(&bot.id, &bot.preset)
+                .await;
         }
-        self.turns.auto_assign_ready_coding_plan(&bot.id);
+        self.turns.auto_assign_ready_coding_plan(&bot.id).await;
         let (bot, items) = if bot.preset == "blank" {
             (bot, items)
         } else {
             let onboarding_payload = build_onboarding_connect_payload(&bot.preset);
-            let _ = self.turns.open_decision_card(
-                &bot.id,
-                "setting",
-                &format!("onboarding:connect:{}", bot.id),
-                &onboarding_payload,
-                true,
-            );
+            let _ = self
+                .turns
+                .open_decision_card(
+                    &bot.id,
+                    "setting",
+                    &format!("onboarding:connect:{}", bot.id),
+                    &onboarding_payload,
+                    true,
+                )
+                .await;
             let refreshed_bot = self
                 .core
                 .bot_store
                 .get_bot(&bot.id)
+                .await
                 .map_err(internal_err)?
                 .unwrap_or(bot);
             let refreshed_items = self
                 .core
                 .bot_store
                 .list_items(&refreshed_bot.id)
+                .await
                 .map_err(internal_err)?;
             (refreshed_bot, refreshed_items)
         };
-        self.turns.emit_bots_updated();
+        self.turns.emit_bots_updated().await;
         let documents = self.build_documents(&bot)?;
-        let model_readiness_json = self.turns.model_readiness_json(&bot.id);
+        let model_readiness_json = self.turns.model_readiness_json(&bot.id).await;
         Ok(CreateBotResponse {
             bot: Some(bot),
             items,
@@ -334,7 +347,7 @@ impl BotsServiceState {
         })
     }
 
-    pub fn get_bot(&self, req: &GetBotRequest) -> Result<GetBotResponse, Trailer> {
+    pub async fn get_bot(&self, req: &GetBotRequest) -> Result<GetBotResponse, Trailer> {
         if !is_valid_bot_id(&req.bot_id) {
             return Err(invalid_request("Invalid botId."));
         }
@@ -349,6 +362,7 @@ impl BotsServiceState {
             .core
             .bot_store
             .get_bot(&req.bot_id)
+            .await
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
@@ -357,23 +371,26 @@ impl BotsServiceState {
             .core
             .bot_store
             .list_items(&req.bot_id)
+            .await
             .map_err(internal_err)?;
         let documents = self.build_documents(&bot)?;
         let cards = self
             .turns
             .turn_store()
             .list_decision_cards(&req.bot_id)
+            .await
             .map_err(internal_err)?;
         let decision_cards_json: Vec<String> = cards
             .iter()
             .filter_map(|c| serde_json::to_string(c).ok())
             .collect();
         let active_turn_json = self.turns.active_turn_json(&req.bot_id);
-        let model_readiness_json = self.turns.model_readiness_json(&req.bot_id);
+        let model_readiness_json = self.turns.model_readiness_json(&req.bot_id).await;
         let tasks_json: Vec<String> = self
             .tasks
             .task_store()
             .list_tasks(Some(&req.bot_id))
+            .await
             .map_err(internal_err)?
             .iter()
             .filter_map(|t| serde_json::to_string(t).ok())
@@ -382,6 +399,7 @@ impl BotsServiceState {
             .tasks
             .task_store()
             .list_delegated_answers(&req.bot_id)
+            .await
             .map_err(internal_err)?
             .iter()
             .filter_map(|d| serde_json::to_string(d).ok())
@@ -390,6 +408,7 @@ impl BotsServiceState {
             .proofs
             .proof_store()
             .list_proofs(&req.bot_id, None)
+            .await
             .map_err(internal_err)?
             .iter()
             .filter_map(|p| serde_json::to_string(p).ok())
@@ -408,7 +427,7 @@ impl BotsServiceState {
         })
     }
 
-    pub fn update_bot(&self, req: &UpdateBotRequest) -> Result<UpdateBotResponse, Trailer> {
+    pub async fn update_bot(&self, req: &UpdateBotRequest) -> Result<UpdateBotResponse, Trailer> {
         if !is_valid_bot_id(&req.bot_id) {
             return Err(invalid_request("Invalid botId."));
         }
@@ -418,11 +437,13 @@ impl BotsServiceState {
                 .core
                 .bot_store
                 .set_status(&req.bot_id, "paused", now_ms)
+                .await
                 .map_err(internal_err)?,
             "resume" => self
                 .core
                 .bot_store
                 .set_status(&req.bot_id, "active", now_ms)
+                .await
                 .map_err(internal_err)?,
             "rename" => {
                 let trimmed = req.name.trim();
@@ -435,6 +456,7 @@ impl BotsServiceState {
                 self.core
                     .bot_store
                     .rename_bot(&req.bot_id, trimmed, now_ms)
+                    .await
                     .map_err(internal_err)?
             }
             _ => return Err(invalid_request("Invalid update action.")),
@@ -442,11 +464,11 @@ impl BotsServiceState {
         let Some(bot) = updated else {
             return Err(bot_not_found());
         };
-        self.turns.emit_bots_updated();
+        self.turns.emit_bots_updated().await;
         Ok(UpdateBotResponse { bot: Some(bot) })
     }
 
-    pub fn delete_bot(&self, req: DeleteBotRequest) -> Result<DeleteBotResponse, Trailer> {
+    pub async fn delete_bot(&self, req: DeleteBotRequest) -> Result<DeleteBotResponse, Trailer> {
         if !is_valid_bot_id(&req.bot_id) {
             return Err(invalid_request("Invalid botId."));
         }
@@ -454,22 +476,23 @@ impl BotsServiceState {
             .core
             .bot_store
             .delete_bot(&req.bot_id)
+            .await
             .map_err(internal_err)?;
         if !deleted {
             return Err(bot_not_found());
         }
         let _ = self.core.files.delete_bot_files(&req.bot_id);
         if let Some(skills) = self.skills.as_ref() {
-            skills.delete_bot_bindings(&req.bot_id);
+            skills.delete_bot_bindings(&req.bot_id).await;
         }
-        self.turns.emit_bot_deleted(&req.bot_id);
+        self.turns.emit_bot_deleted(&req.bot_id).await;
         Ok(DeleteBotResponse {
             deleted: true,
             bot_id: req.bot_id,
         })
     }
 
-    pub fn get_document(
+    pub async fn get_document(
         &self,
         req: &GetBotDocumentRequest,
     ) -> Result<GetBotDocumentResponse, Trailer> {
@@ -480,6 +503,7 @@ impl BotsServiceState {
             .core
             .bot_store
             .get_bot(&req.bot_id)
+            .await
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
@@ -494,7 +518,7 @@ impl BotsServiceState {
         })
     }
 
-    pub fn save_document(
+    pub async fn save_document(
         &self,
         req: SaveBotDocumentRequest,
     ) -> Result<SaveBotDocumentResponse, Trailer> {
@@ -510,6 +534,7 @@ impl BotsServiceState {
             .core
             .bot_store
             .get_bot(&req.bot_id)
+            .await
             .map_err(internal_err)?
             .is_none()
         {
@@ -527,13 +552,14 @@ impl BotsServiceState {
             .core
             .bot_store
             .record_document_saved(&req.bot_id, &req.kind, "user", now_ms, note_count)
+            .await
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
         };
         let all_docs = self.build_documents(&updated)?;
         self.turns.emit_documents_updated(&updated, &all_docs);
-        self.turns.emit_bots_updated();
+        self.turns.emit_bots_updated().await;
 
         let file_name = document_file_name(&req.kind)
             .unwrap_or("SOUL.md")

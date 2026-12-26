@@ -96,73 +96,75 @@ impl TurnStore {
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
     ///    `Error` DecisionCard naming any uncertain external actions.
     /// 3. Preserves every `parked_decision` turn and its non-expired `pending` DecisionCard intact.
-    pub fn reconcile_on_startup(
+    pub async fn reconcile_on_startup(
         &self,
         now_ms: i64,
         computer_name: &str,
     ) -> Result<StartupRecoveryReport, StoreError> {
         let computer_name = computer_name.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let mut report = StartupRecoveryReport::default();
-            complete_old_approval_cards(&tx, now_ms)?;
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let mut report = StartupRecoveryReport::default();
+                complete_old_approval_cards(&tx, now_ms)?;
 
-            let bot_ids: Vec<String> = {
-                let mut stmt =
-                    tx.prepare("SELECT id FROM bot_bots ORDER BY created_at ASC, id ASC")?;
-                let rows = stmt.query_map([], |row| row.get(0))?;
-                let mut ids = Vec::new();
-                for row in rows {
-                    ids.push(row?);
-                }
-                ids
-            };
-
-            for bot_id in bot_ids {
-                let Some(state) = load_bot_state_conn(&tx, &bot_id, &computer_name)? else {
-                    continue;
-                };
-                let effects = reconcile_machine(state, UnixMs(now_ms));
-                for effect in effects {
-                    match &effect {
-                        TurnEffect::ExpireDecisionCard { card, .. } => {
-                            report.expired_cards.push(card.id.clone());
-                        }
-                        TurnEffect::InterruptTurn {
-                            turn,
-                            uncertain_tool_calls,
-                            ..
-                        } => {
-                            report.interrupted_turns.push(turn.id.clone());
-                            for call in uncertain_tool_calls {
-                                report
-                                    .uncertain_tools
-                                    .push((call.call_id.clone(), call.tool_name.clone()));
-                            }
-                        }
-                        _ => {}
+                let bot_ids: Vec<String> = {
+                    let mut stmt =
+                        tx.prepare("SELECT id FROM bot_bots ORDER BY created_at ASC, id ASC")?;
+                    let rows = stmt.query_map([], |row| row.get(0))?;
+                    let mut ids = Vec::new();
+                    for row in rows {
+                        ids.push(row?);
                     }
-                    apply_effect_tx(&tx, &effect)?;
-                }
-            }
+                    ids
+                };
 
-            let preserved_parked: Vec<String> = {
-                let mut stmt = tx.prepare(
-                    "SELECT id FROM bot_turns
+                for bot_id in bot_ids {
+                    let Some(state) = load_bot_state_conn(&tx, &bot_id, &computer_name)? else {
+                        continue;
+                    };
+                    let effects = reconcile_machine(state, UnixMs(now_ms));
+                    for effect in effects {
+                        match &effect {
+                            TurnEffect::ExpireDecisionCard { card, .. } => {
+                                report.expired_cards.push(card.id.clone());
+                            }
+                            TurnEffect::InterruptTurn {
+                                turn,
+                                uncertain_tool_calls,
+                                ..
+                            } => {
+                                report.interrupted_turns.push(turn.id.clone());
+                                for call in uncertain_tool_calls {
+                                    report
+                                        .uncertain_tools
+                                        .push((call.call_id.clone(), call.tool_name.clone()));
+                                }
+                            }
+                            _ => {}
+                        }
+                        apply_effect_tx(&tx, &effect)?;
+                    }
+                }
+
+                let preserved_parked: Vec<String> = {
+                    let mut stmt = tx.prepare(
+                        "SELECT id FROM bot_turns
                      WHERE status = 'parked_decision'
                      ORDER BY started_at ASC",
-                )?;
-                let rows = stmt.query_map(params![], |row| row.get(0))?;
-                let mut ids = Vec::new();
-                for row in rows {
-                    ids.push(row?);
-                }
-                ids
-            };
-            report.preserved_parked_turns = preserved_parked;
+                    )?;
+                    let rows = stmt.query_map(params![], |row| row.get(0))?;
+                    let mut ids = Vec::new();
+                    for row in rows {
+                        ids.push(row?);
+                    }
+                    ids
+                };
+                report.preserved_parked_turns = preserved_parked;
 
-            tx.commit()?;
-            Ok(report)
-        })
+                tx.commit()?;
+                Ok(report)
+            })
+            .await
     }
 }
