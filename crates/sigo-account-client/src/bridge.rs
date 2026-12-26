@@ -555,9 +555,9 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
         Some(web_to_native::Payload::OpenTerminalPane(intent)) => {
             BridgeIncoming::OpenTerminalPane {
                 request_id,
-                environment_id: decode_id(&intent.environment_id)?,
+                environment_id: optional_id(&intent.environment_id)?,
                 terminal_id: decode_id(&intent.terminal_id)?,
-                core_id: decode_id(&intent.core_id)?,
+                core_id: optional_id(&intent.core_id)?,
                 peek: intent.peek,
             }
         }
@@ -955,6 +955,35 @@ mod tests {
     fn malformed_frame_retains_protobuf_cause() {
         let error = decode_bridge_incoming(&[0xff]).unwrap_err();
         assert!(std::error::Error::source(&error).is_some());
+    }
+
+    #[test]
+    fn open_terminal_accepts_an_implicit_local_target_but_requires_a_terminal() {
+        let frame = |terminal_id: &str, environment_id: &str, core_id: &str| WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::OpenTerminalPane(
+                sigo_protocol::desktop_bridge::v1::OpenTerminalPaneIntent {
+                    terminal_id: terminal_id.into(),
+                    environment_id: environment_id.into(),
+                    core_id: core_id.into(),
+                    peek: false,
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&frame("t7", "", "")).unwrap(),
+            BridgeIncoming::OpenTerminalPane {
+                request_id: None,
+                terminal_id: "t7".parse().unwrap(),
+                environment_id: None,
+                core_id: None,
+                peek: false,
+            }
+        );
+        assert!(decode_bridge_incoming(&frame("", "", "")).is_err());
+        assert!(decode_bridge_incoming(&frame("t7", "\n", "")).is_err());
+        assert!(decode_bridge_incoming(&frame("t7", "", "\n")).is_err());
     }
 
     #[test]
