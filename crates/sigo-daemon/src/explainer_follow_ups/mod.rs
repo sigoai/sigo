@@ -507,7 +507,7 @@ async fn deliver(
         .await
         .map_err(Into::into);
     };
-    if !state.access.is_trusted(&device_id) {
+    if !state.access.is_trusted_async(&device_id).await {
         return fail(
             &state.state_dir,
             scope,
@@ -683,7 +683,7 @@ async fn advance_waiting_original(
         .await
         .map_err(Into::into);
     };
-    if !state.access.is_trusted(&device_id) {
+    if !state.access.is_trusted_async(&device_id).await {
         return fail(
             &state.state_dir,
             scope,
@@ -784,9 +784,10 @@ async fn deliver_to_original_terminal(
     if current_link(&state.state_dir)
         .await
         .is_none_or(|current| ledger::scope(&current) != scope)
-        || !device_id
-            .as_ref()
-            .is_some_and(|id| state.access.is_trusted(id))
+        || match device_id.as_ref() {
+            Some(id) => !state.access.is_trusted_async(id).await,
+            None => true,
+        }
     {
         return fail(
             &state.state_dir,
@@ -916,7 +917,7 @@ async fn launch_new_agent(
     if current_link(&state.state_dir)
         .await
         .is_none_or(|current| ledger::scope(&current) != scope)
-        || !state.access.is_trusted(&device_id)
+        || !state.access.is_trusted_async(&device_id).await
     {
         return fail(
             &state.state_dir,
@@ -927,7 +928,11 @@ async fn launch_new_agent(
         .await
         .map_err(Into::into);
     }
-    let mut watcher = state.access.watch_device(&device_id);
+    let mut watcher = state
+        .access
+        .watch_device_async(&device_id)
+        .await
+        .map_err(io::Error::other)?;
     let prompt = follow_up_prompt(bundle, prior.kind);
     let cwd = source
         .repo

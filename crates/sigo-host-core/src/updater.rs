@@ -1,6 +1,8 @@
 //! Signed runtime store management, consistent SQLite snapshot migration rehearsal,
 //! seamless `PrepareRestart` upgrade cutover, and automatic rollback (ADR-0062, ADR-0068, ADR-0072).
 
+mod worker;
+
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
@@ -135,11 +137,11 @@ fn format_rollback_suffix(rolled_back_to: Option<&str>) -> String {
 }
 
 /// Platform signature verifier callback (defaults to Apple Developer ID + notarization on macOS).
-pub type PlatformVerifier = Box<dyn Fn(&Path) -> Result<(), UpdateError> + Send + Sync>;
+pub type PlatformVerifier = Arc<dyn Fn(&Path) -> Result<(), UpdateError> + Send + Sync>;
 
 /// Returns the default platform verifier enforcing Apple Developer ID + notarization on macOS.
 pub fn default_platform_verifier() -> PlatformVerifier {
-    Box::new(|exe: &Path| {
+    Arc::new(|exe: &Path| {
         verify_runtime_signature(exe)
             .map_err(|err| UpdateError::PlatformVerificationFailed(err.to_string()))
     })
@@ -147,7 +149,7 @@ pub fn default_platform_verifier() -> PlatformVerifier {
 
 /// Returns a no-op platform verifier for isolated loopback test feeds and unsigned dev fixtures.
 pub fn noop_platform_verifier() -> PlatformVerifier {
-    Box::new(|_exe: &Path| Ok(()))
+    Arc::new(|_exe: &Path| Ok(()))
 }
 
 /// Outcome of rehearsing candidate store migrations on an isolated SQLite online-backup snapshot.
@@ -1083,7 +1085,7 @@ enum Supervision {
 /// Finds whether the installed service for `state_dir` runs the daemon process `pid`.
 async fn supervision_of(state_dir: &Path, pid: u32) -> Supervision {
     let state_dir = state_dir.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    worker::run(move || {
         let reg = daemon_registration(&state_dir).ok()?;
         let status = query_service_status(&reg).ok()?;
         (status.pid == Some(pid)).then_some(reg)
@@ -1114,7 +1116,7 @@ fn refresh_service_definition(state_dir: &Path) {
 /// Restarts the service so the service manager launches the selected runtime. Returns the new
 /// process when the manager already reports it.
 async fn restart_supervised_daemon(reg: ServiceRegistration) -> Result<Option<u32>, CutoverError> {
-    tokio::task::spawn_blocking(move || run_selected_runtime(&reg))
+    worker::run(move || run_selected_runtime(&reg))
         .await
         .map_err(|err| CutoverError::ServiceRestart(err.to_string()))?
         .map(|status| status.pid)
@@ -1154,6 +1156,33 @@ pub fn stage_and_rehearse_verified_archive(
     verify_platform: &PlatformVerifier,
     on_progress: Option<&mut dyn FnMut(&str)>,
 ) -> Result<StagedCandidateHandoff, UpdateError> {
+    let (_, staged) = stage_archive(
+        home,
+        state_dir,
+        version,
+        minimum_version,
+        archive_path,
+        artifact,
+        verify_platform,
+        on_progress,
+    )?;
+    Ok(staged)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared staging inputs for local and remote updates"
+)]
+fn stage_archive(
+    home: &Path,
+    state_dir: &Path,
+    version: &str,
+    minimum_version: Option<SemVer>,
+    archive_path: &Path,
+    artifact: &ReleaseArtifact,
+    verify_platform: &PlatformVerifier,
+    on_progress: Option<&mut dyn FnMut(&str)>,
+) -> Result<(RuntimeStoreTransaction, StagedCandidateHandoff), UpdateError> {
     let candidate_semver = SemVer::parse(version)?;
     if let Some(min_ver) = minimum_version
         && candidate_semver < min_ver
@@ -1195,12 +1224,43 @@ pub fn stage_and_rehearse_verified_archive(
         None
     };
 
-    Ok(StagedCandidateHandoff {
-        version: candidate_semver.to_string(),
-        previous_rel,
-        changed,
-        migration_duration_ms,
+    Ok((
+        tx,
+        StagedCandidateHandoff {
+            version: candidate_semver.to_string(),
+            previous_rel,
+            changed,
+            migration_duration_ms,
+        },
+    ))
+}
+
+/// Remote updates own the downloaded archive until staging finishes, including
+/// the cancellation path. The helper starts only after the update lock is released.
+pub async fn stage_downloaded_archive(
+    home: PathBuf,
+    state_dir: PathBuf,
+    version: String,
+    minimum_version: Option<SemVer>,
+    archive: PathBuf,
+    artifact: ReleaseArtifact,
+    verifier: PlatformVerifier,
+) -> std::io::Result<Result<StagedCandidateHandoff, UpdateError>> {
+    worker::run(move || {
+        let result = stage_and_rehearse_verified_archive(
+            &home,
+            &state_dir,
+            &version,
+            minimum_version,
+            &archive,
+            &artifact,
+            &verifier,
+            None,
+        );
+        let _ = fs::remove_file(archive);
+        result
     })
+    .await
 }
 
 /// Spawns a detached `--internal-runtime-cutover` helper process after staging, verification,
@@ -1284,58 +1344,54 @@ pub async fn install_verified_archive_release(
     cutover_options: &CutoverOptions,
     on_progress: Option<&mut dyn FnMut(&str)>,
 ) -> Result<RuntimeInstallResult, UpdateError> {
-    let candidate_semver = SemVer::parse(version)?;
-    if let Some(min_ver) = minimum_version
-        && candidate_semver < min_ver
-    {
-        return Err(UpdateError::DowngradeRejected {
-            installed: min_ver,
-            candidate: candidate_semver,
-        });
-    }
-
-    let tx = RuntimeStoreTransaction::acquire(home)?;
-    if let Some(installed) = installed_runtime_version(home)
-        && candidate_semver < installed
-    {
-        return Err(UpdateError::DowngradeRejected {
-            installed,
-            candidate: candidate_semver,
-        });
-    }
-
-    let previous = tx.read_current_link()?;
-    let target_rel = format!("versions/{candidate_semver}");
-    let changed = previous.as_deref() != Some(target_rel.as_str());
-
-    let candidate_exe = stage_verified_archive(
-        &tx,
-        &candidate_semver.to_string(),
-        archive_path,
-        artifact,
-        verify_platform,
-    )?;
-
-    let migration_duration_ms = if changed {
-        let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
-        opts.on_progress = on_progress;
-        let rehearsal = rehearse_store_migrations_on_copy(opts)?;
-        Some(rehearsal.duration_ms)
-    } else {
-        None
-    };
-
+    let home = home.to_owned();
+    let state = state_dir.to_owned();
+    let version = version.to_owned();
+    let archive_path = archive_path.to_owned();
+    let artifact = artifact.clone();
+    let verifier = Arc::clone(verify_platform);
+    let mut on_progress = on_progress;
+    let (tx, staged) = worker::progress(
+        move |events| {
+            let mut progress = |message: &str| {
+                let _ = events.blocking_send(message.to_owned());
+            };
+            stage_archive(
+                &home,
+                &state,
+                &version,
+                minimum_version,
+                &archive_path,
+                &artifact,
+                &verifier,
+                Some(&mut progress),
+            )
+        },
+        |message: String| {
+            if let Some(report) = on_progress.as_mut() {
+                report(&message);
+            }
+        },
+    )
+    .await
+    .map_err(|err| UpdateError::MigrationRehearsalFailed(err.to_string()))??;
+    let StagedCandidateHandoff {
+        version,
+        previous_rel,
+        changed,
+        migration_duration_ms,
+    } = staged;
     if changed {
         let outcome = activate_staged_candidate(
             &tx,
             state_dir,
-            &candidate_semver.to_string(),
-            previous.as_deref(),
+            &version,
+            previous_rel.as_deref(),
             cutover_options,
         )
         .await?;
         Ok(RuntimeInstallResult {
-            version: candidate_semver.to_string(),
+            version,
             changed: true,
             active: outcome.active,
             migration_duration_ms,
@@ -1343,15 +1399,9 @@ pub async fn install_verified_archive_release(
             service: None,
         })
     } else {
-        let active = converge_serving_daemon(
-            &tx,
-            state_dir,
-            &candidate_semver.to_string(),
-            cutover_options,
-        )
-        .await?;
+        let active = converge_serving_daemon(&tx, state_dir, &version, cutover_options).await?;
         Ok(RuntimeInstallResult {
-            version: candidate_semver.to_string(),
+            version,
             changed: false,
             active,
             migration_duration_ms: None,
@@ -1416,38 +1466,69 @@ pub async fn install_bundled_runtime(
     cutover_options: &CutoverOptions,
     on_progress: &mut dyn FnMut(UpdateProgress),
 ) -> Result<RuntimeInstallResult, UpdateError> {
-    let bundled_semver = SemVer::parse(version)?;
-    verify_platform(source_executable)?;
+    let home = home.to_owned();
+    let state = state_dir.to_owned();
+    let version = version.to_owned();
+    let source_executable = source_executable.to_owned();
+    let source_web_dir = source_web_dir.map(Path::to_owned);
+    let verifier = Arc::clone(verify_platform);
+    let (tx, previous, installed, selected, bundled_semver, migration_duration_ms) =
+        worker::progress(
+            move |events| {
+                let report = |progress| {
+                    let _ = events.blocking_send(progress);
+                };
+                let verify_platform = &verifier;
+                let source_executable = source_executable.as_path();
+                let source_web_dir = source_web_dir.as_deref();
+                let state_dir = state.as_path();
 
-    let tx = RuntimeStoreTransaction::acquire(home)?;
-    let previous = tx.read_current_link()?;
-    let installed = installed_runtime_version(home);
-    let selected = installed.filter(|installed| *installed >= bundled_semver);
+                let bundled_semver = SemVer::parse(&version)?;
+                verify_platform(source_executable)?;
 
-    let migration_duration_ms = if selected.is_some() {
-        None
-    } else {
-        on_progress(UpdateProgress::new(
-            UpdateStage::Installing,
-            format!("Installing Sigo {bundled_semver}."),
-        ));
-        let candidate_exe = stage_bundled_release(
-            &tx,
-            &bundled_semver.to_string(),
-            source_executable,
-            source_web_dir,
-            verify_platform,
-        )?;
-        on_progress(UpdateProgress::new(
-            UpdateStage::CheckingData,
-            "Checking that your data works with this version.",
-        ));
-        let mut on_migration =
-            |message: &str| on_progress(UpdateProgress::new(UpdateStage::CheckingData, message));
-        let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
-        opts.on_progress = Some(&mut on_migration);
-        Some(rehearse_store_migrations_on_copy(opts)?.duration_ms)
-    };
+                let tx = RuntimeStoreTransaction::acquire(&home)?;
+                let previous = tx.read_current_link()?;
+                let installed = installed_runtime_version(&home);
+                let selected = installed.filter(|installed| *installed >= bundled_semver);
+
+                let migration_duration_ms = if selected.is_some() {
+                    None
+                } else {
+                    report(UpdateProgress::new(
+                        UpdateStage::Installing,
+                        format!("Installing Sigo {bundled_semver}."),
+                    ));
+                    let candidate_exe = stage_bundled_release(
+                        &tx,
+                        &bundled_semver.to_string(),
+                        source_executable,
+                        source_web_dir,
+                        verify_platform,
+                    )?;
+                    report(UpdateProgress::new(
+                        UpdateStage::CheckingData,
+                        "Checking that your data works with this version.",
+                    ));
+                    let mut on_migration = |message: &str| {
+                        report(UpdateProgress::new(UpdateStage::CheckingData, message))
+                    };
+                    let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
+                    opts.on_progress = Some(&mut on_migration);
+                    Some(rehearse_store_migrations_on_copy(opts)?.duration_ms)
+                };
+                Ok::<_, UpdateError>((
+                    tx,
+                    previous,
+                    installed,
+                    selected,
+                    bundled_semver,
+                    migration_duration_ms,
+                ))
+            },
+            &mut *on_progress,
+        )
+        .await
+        .map_err(|err| UpdateError::MigrationRehearsalFailed(err.to_string()))??;
     let version = selected.unwrap_or(bundled_semver);
     let result = |active, new_pid, service| RuntimeInstallResult {
         version: version.to_string(),

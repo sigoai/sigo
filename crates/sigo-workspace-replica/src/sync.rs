@@ -83,7 +83,7 @@ pub(crate) fn parse_snapshot_item(
             collection,
             entity_id.as_deref(),
             error,
-        )
+        );
     })
 }
 

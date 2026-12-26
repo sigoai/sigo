@@ -25,7 +25,6 @@ use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::secret::{SecretBytes, SecretString};
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
-use url::Url;
 use uuid::Uuid;
 
 use crate::environment_origin::default_environment_name;

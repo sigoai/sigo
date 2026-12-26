@@ -86,6 +86,6 @@ pub use updater::{
     install_verified_archive_release, installed_runtime_version, is_valid_version_link,
     noop_platform_verifier, register_remote_updater, rehearse_store_migrations_on_copy,
     rollback_failed_activation, run_internal_runtime_cutover, spawn_detached_runtime_cutover,
-    stage_and_rehearse_verified_archive, stage_bundled_release, stage_verified_archive,
-    swap_symlink, unregister_remote_updater,
+    stage_and_rehearse_verified_archive, stage_bundled_release, stage_downloaded_archive,
+    stage_verified_archive, swap_symlink, unregister_remote_updater,
 };

@@ -503,9 +503,11 @@ pub(crate) async fn accept_relay_channel_with_token(
         return;
     };
     let initial_watch = if peer_device.admission == PeerAdmission::Trusted {
-        let watch = rpc_state.access.watch_device(&device_id);
-        let enrollment = rpc_state.access.device_enrollment(&device_id);
-        if let (false, Some(added_at)) = (watch.is_revoked(), enrollment) {
+        let watch = rpc_state.access.watch_device_async(&device_id).await;
+        let enrollment = rpc_state.access.device_enrollment(&device_id).await;
+        if let (Ok(watch), Some(added_at)) = (watch, enrollment)
+            && !watch.is_revoked()
+        {
             Some((watch, added_at))
         } else {
             session_token.cancel();
