@@ -311,6 +311,47 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
 }
 
 #[tokio::test]
+async fn routed_sessions_can_call_back_before_replying() {
+    let (host, runtime) = support::session_pair();
+    let client = RpcClient::for_routed_session(host.clone());
+    let callback = RpcClient::for_routed_session(runtime.clone());
+    let host_router = test_router(
+        TestService::new(SERVICE).handle_unary_bytes("Echo", |req, _| async move { Ok(req) }),
+    );
+    let runtime_router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        move |req, _| {
+            let callback = callback.clone();
+            async move {
+                callback
+                    .unary_bytes("/sigo.test.v1.Test/Echo", req, RpcCallOptions::default())
+                    .await
+                    .map_err(|_| {
+                        Trailer::error(StatusCode::Unavailable, "callback", "Callback failed.")
+                    })
+            }
+        },
+    ));
+    let host_task = host_router.spawn_dispatch(host.clone(), Arc::new("host"));
+    let runtime_task = runtime_router.spawn_dispatch(runtime, Arc::new("runtime"));
+    let result = tokio::time::timeout(
+        Duration::from_secs(2),
+        client.unary_bytes(
+            support::METHOD,
+            b"reverse".to_vec(),
+            RpcCallOptions::default(),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(result, b"reverse");
+    host.close("test complete");
+    host_task.await.unwrap();
+    runtime_task.await.unwrap();
+}
+
+#[tokio::test]
 async fn one_router_serves_streams_from_independent_sessions() {
     let router = test_router(
         TestService::new(SERVICE).handle_unary_bytes("Echo", |req, _ctx| async move { Ok(req) }),

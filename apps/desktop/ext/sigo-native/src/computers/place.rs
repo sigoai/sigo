@@ -365,6 +365,21 @@ mod tests {
             replaced(own("this-mac")),
             Some(("notInAccount".into(), "MacBook Pro".into(), "g2".into()))
         );
+        assert_eq!(
+            replaced(ReportedEnvironmentOrigin::Development {
+                host_key: "this-mac".into(),
+                label: "main".into(),
+            }),
+            Some((
+                "notInAccount".into(),
+                "MacBook Pro (main)".into(),
+                "g1".into()
+            ))
+        );
+        assert_eq!(
+            asked(Some(PlaceConflict::replaced(&list, None))),
+            Some(("notInAccount".into(), String::new(), String::new()))
+        );
         // The other one was removed in the meantime.
         assert_eq!(
             replaced(own("gone")),

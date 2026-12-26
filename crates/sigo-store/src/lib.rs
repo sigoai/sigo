@@ -4,6 +4,7 @@ pub mod checkouts;
 pub mod error;
 pub mod instance_lock;
 mod ledger;
+pub mod maintenance;
 pub mod migrations;
 pub mod permissions;
 mod registration;

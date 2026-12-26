@@ -26,7 +26,7 @@ pub use bots_rpc::BotsRpc;
 pub use bots_service::BotsServiceState;
 pub use config::{
     ActivityLease, ActivityPort, Config, ConnectorsPort, ModelAccessPort, ProposalCardOpener,
-    RoutinesPort, SkillsPort,
+    RoutinesPort, SavedCoreSelectionPort, SkillsPort,
 };
 pub use error::BotsOpenError;
 pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;

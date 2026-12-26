@@ -15,13 +15,14 @@ use sigo_types::error::codes;
 use uuid::Uuid;
 
 use crate::explainer_follow_ups::ExplainerDeps;
+use crate::inbox_wiring::account_link_scope;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use sigo_inbox::{AgentContext, CallerPane};
 use sigo_inbox::{
     ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
-    OperationApprovalFacts, account_link_scope, sanitize_display,
+    OperationApprovalFacts, sanitize_display,
 };
 
 /// Generated `sigo.conversations.v1.NativeExplainerService` implementation mounted on

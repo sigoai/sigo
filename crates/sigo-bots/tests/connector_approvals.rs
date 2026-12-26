@@ -194,6 +194,7 @@ async fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsSer
         CancellationToken::new(),
         CancellationToken::new(),
         TaskTracker::new(),
+        Arc::new(common::SavedSocket(None)),
     )
     .with_clock(clock())
     .with_model_access(Arc::new(CliModelAccess {

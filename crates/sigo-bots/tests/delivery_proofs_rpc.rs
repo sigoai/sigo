@@ -35,6 +35,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         Some("Proof Mac"),
         &activity,
         Some(clock()),
+        common::SavedSocket(None),
     )
     .await;
     let (revocation, revocation_rx) = watch::channel(false);

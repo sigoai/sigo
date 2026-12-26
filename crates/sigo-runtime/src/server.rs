@@ -46,6 +46,7 @@ use tokio_util::task::TaskTracker;
 use crate::domain_ports::{
     AccessRevocationEpoch, BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort,
 };
+use crate::host_rpc::HostClient;
 use crate::namespace::{BOTS_DB_FILE, BotsDatabase, DriftedService, Namespace};
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
 use crate::runtime_ports::{
@@ -369,6 +370,13 @@ impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorize
     }
 }
 
+fn migration_blocked(database: &BotsDatabase) -> Option<DomainError> {
+    [&database.connectors, &database.routines, &database.skills]
+        .into_iter()
+        .find_map(Namespace::drift)
+        .map(|drift| DomainError::from(drift.clone()))
+}
+
 /// Runs the Runtime host over an already-connected private `UnixStream` until drained,
 /// parent-disconnected, or signalled.
 pub async fn serve_runtime_unix_stream(
@@ -378,7 +386,10 @@ pub async fn serve_runtime_unix_stream(
     serve_runtime_unix_stream_with_lifecycle(stream, config, RuntimeLifecycle::new()).await
 }
 
-async fn open_bots_services(config: BotsConfig) -> Result<BotsServices, RuntimeHostError> {
+async fn open_bots_services(
+    config: BotsConfig,
+    host: Arc<HostClient>,
+) -> Result<BotsServices, RuntimeHostError> {
     let state_dir = config.state_dir.clone();
     let state = Arc::new(BotsServiceState::open(config).await?);
     let revocations = Arc::new(AccessRevocationEpoch::new(&state_dir));
@@ -387,6 +398,7 @@ async fn open_bots_services(config: BotsConfig) -> Result<BotsServices, RuntimeH
         Arc::clone(&state),
         SnapshotPublisherConfig::from_env(),
         revocations,
+        host,
     )
     .await
     .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
@@ -423,12 +435,12 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     config: RuntimeHostConfig,
     lifecycle: RuntimeLifecycle,
 ) -> Result<(), RuntimeHostError> {
+    let session =
+        MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
+    let host = Arc::new(HostClient::new(session.clone()));
     let database = BotsDatabase::open(&config.state_dir.join(BOTS_DB_FILE))?;
+    let migration_blocked = migration_blocked(&database);
     let sqlite = database.sqlite;
-    let migration_blocked = [&database.connectors, &database.routines, &database.skills]
-        .into_iter()
-        .find_map(Namespace::drift)
-        .map(|drift| DomainError::from(drift.clone()));
     let bots_store = database.bots;
     let activity = RuntimeActivityTracker::new();
     let model_access_state = database
@@ -457,6 +469,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 sqlite.clone(),
                 Arc::new(activity.clone()),
                 Arc::new(BotStoreDirectory::new(bots_store.clone())),
+                Arc::<HostClient>::clone(&host),
             ))
             .await
             .map(Arc::new)
@@ -511,6 +524,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 lifecycle.active_turns_token.clone(),
                 lifecycle.run_supervisor_token.clone(),
                 lifecycle.tracker.clone(),
+                Arc::<HostClient>::clone(&host),
             )
             .with_migration_blocked(migration_blocked);
             if let Some(state) = model_access_state.ready() {
@@ -529,7 +543,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 bots_config = bots_config
                     .with_connectors(Arc::new(ConnectorsAdapter::new(Arc::clone(state))));
             }
-            open_bots_services(bots_config).await
+            open_bots_services(bots_config, Arc::clone(&host)).await
         })
         .await?;
     if let (Some(bots), Some(model_access)) = (bots_services.ready(), model_access_state.ready()) {
@@ -637,8 +651,6 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     };
     let router = Arc::new(router);
 
-    let session =
-        MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let rpc_session_token = lifecycle.runtime_token.child_token();
     {
         let session = session.clone();

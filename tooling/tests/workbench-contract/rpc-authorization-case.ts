@@ -107,6 +107,9 @@ const MIGRATED_SERVICES = [
 ] as const;
 
 const RUNTIME_INTERNAL_METHODS = [
+  "/sigo.runtime.v1.RuntimeHostService/GetLinkedIdentity",
+  "/sigo.runtime.v1.RuntimeHostService/AuthorizeRelayRequest",
+  "/sigo.runtime.v1.RuntimeHostService/GetSavedCoreSocket",
   "/sigo.runtime.v1.RuntimeInternalService/Wake",
   "/sigo.runtime.v1.RuntimeInternalService/IdleCheck",
   "/sigo.runtime.v1.RuntimeInternalService/Drain",

@@ -3,7 +3,7 @@
     reason = "shared by several test targets; each target uses a different subset"
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -50,12 +50,23 @@ impl ActivityPort for FakeActivity {
     }
 }
 
+pub(crate) struct SavedSocket(pub Option<PathBuf>);
+
+impl sigo_bots::SavedCoreSelectionPort for SavedSocket {
+    fn saved_core_socket(
+        &self,
+    ) -> sigo_types::BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
+        Box::pin(async { Ok(self.0.clone()) })
+    }
+}
+
 pub(crate) async fn open_state(
     state_dir: &Path,
     environment_id: &str,
     environment_name: Option<&str>,
     activity: &FakeActivity,
     clock: Option<Arc<FakeClock>>,
+    saved: SavedSocket,
 ) -> Arc<BotsServiceState> {
     let store = BotsStore::open_in_state_dir(state_dir).unwrap();
     let mut config = Config::new(
@@ -67,6 +78,7 @@ pub(crate) async fn open_state(
         CancellationToken::new(),
         CancellationToken::new(),
         TaskTracker::new(),
+        Arc::new(saved),
     );
     if let Some(clock) = clock {
         config = config.with_clock(clock);

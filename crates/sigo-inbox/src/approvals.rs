@@ -10,11 +10,9 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use sigo_environment_store::EnvironmentStore;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
@@ -220,33 +218,18 @@ pub fn sanitize_display(value: &str, fallback: &str) -> String {
     }
 }
 
-/// Computes the account-link scope string used to fence pending Operation Approvals across
-/// unlink/re-link transitions (mirrors `daemon-workbench-services.ts`).
-pub async fn account_link_scope(state_dir: &Path) -> String {
-    match EnvironmentStore::new(state_dir).read_link_snapshot().await {
-        Ok(Some(snap)) => format!(
-            "{}\0{}\0{}\0{:?}",
-            snap.service_origin,
-            snap.account_id,
-            snap.linked_at,
-            snap.ended.map(|ended| ended.at)
-        ),
-        _ => String::new(),
-    }
-}
-
 /// The authorization fence sampled before and after classification and before execution.
 #[derive(Clone)]
 pub enum ApprovalScope {
     /// The CLI can update the link in another process. Read the durable value at every guard.
-    AccountLink(PathBuf),
+    AccountLink(Arc<dyn Fn() -> BoxFuture<'static, String> + Send + Sync>),
     Watched(watch::Receiver<String>),
 }
 
 impl ApprovalScope {
     async fn current(&self) -> String {
         match self {
-            Self::AccountLink(state_dir) => account_link_scope(state_dir).await,
+            Self::AccountLink(read) => read().await,
             Self::Watched(scope) => scope.borrow().clone(),
         }
     }

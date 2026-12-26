@@ -18,7 +18,6 @@ use sigo_bots::{BotsRpc, BotsServiceState};
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, BotsServiceServer,
     CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotTaskRequest, GetBotInboxRequest,
@@ -90,13 +89,6 @@ impl Drop for IsolatedCore {
             .env("XDG_STATE_HOME", &self.core_dir)
             .output();
     }
-}
-
-async fn write_core_selection(state_dir: &Path, socket: &Path) {
-    EnvironmentStore::new(state_dir)
-        .save_core_selection(&socket.to_string_lossy())
-        .await
-        .unwrap();
 }
 
 async fn poll_until<F, Fut, T>(timeout: Duration, mut f: F) -> T
@@ -195,7 +187,6 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
     }
 
     let core = IsolatedCore::start(hc_bin, &root);
-    write_core_selection(&state_dir, &core.socket).await;
 
     let activity = FakeActivity::new();
     let state = open_state(
@@ -204,6 +195,7 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
         Some("Test Mac"),
         &activity,
         Some(clock()),
+        common::SavedSocket(Some(core.socket.clone())),
     )
     .await;
     let (bots, client_session, revocation, dispatch) = start_rpc(&state);
@@ -428,6 +420,7 @@ sys.exit(0)
         Some("Test Mac"),
         &activity,
         Some(clock()),
+        common::SavedSocket(Some(core.socket.clone())),
     )
     .await;
     let (bots2, client_session2, revocation2, dispatch2) = start_rpc(&state2);

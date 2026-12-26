@@ -12,6 +12,7 @@ sigo-channel.workspace = true
 sigo-host-state.workspace = true
 sigo-protocol.workspace = true
 sigo-rpc.workspace = true
+sigo-service-client.workspace = true
 sigo-types.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "time"] }

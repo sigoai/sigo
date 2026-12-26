@@ -124,6 +124,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         Some("Contract Mac"),
         &activity,
         Some(Arc::clone(&fake_clock)),
+        common::SavedSocket(None),
     )
     .await;
 
@@ -205,6 +206,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
         Some("Err Mac"),
         &activity,
         Some(clock()),
+        common::SavedSocket(None),
     )
     .await;
     let bot_id = create_blank_bot(&state, "ErrorBot").await;
@@ -282,6 +284,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
         active_turns_token.clone(),
         CancellationToken::new(),
         TaskTracker::new(),
+        Arc::new(common::SavedSocket(None)),
     )
     .with_clock(clock())
     .with_model_access(Arc::new(SlowModelAccess {

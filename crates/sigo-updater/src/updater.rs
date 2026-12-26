@@ -28,7 +28,7 @@ use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags};
 use sigo_release::{
     ArchiveLimits, ReleaseArtifact, ReleaseError, SemVer, verify_and_extract_archive,
 };
-use sigo_store::{StoreError, snapshot_sqlite_database, verify_existing_wal_database};
+use sigo_store::{StoreError, maintenance::Database};
 use sigo_types::sync::MutexExt;
 use sigo_types::version::InvalidSemVer;
 use thiserror::Error;
@@ -58,14 +58,14 @@ const ENV_CUTOVER_FALLBACK_EXE: &str = "SIGO_CUTOVER_FALLBACK_EXE";
 pub const MIGRATION_PROGRESS_PREFIX: &str = "SIGO_MIGRATION_PROGRESS:";
 
 /// Persisted SQLite stores rehearsed on consistent online-backup snapshots before cutover (ADR-0068).
-pub const REHEARSED_SQLITE_STORES: &[&str] = &[
-    "environment.sqlite",
-    "access.sqlite",
-    "inbox.sqlite",
-    "notifications.sqlite",
-    "bots.sqlite",
-    "workspace-replica.sqlite",
-    "daemon-state.sqlite",
+pub const REHEARSED_SQLITE_STORES: &[Database] = &[
+    Database::Environment,
+    Database::Access,
+    Database::Inbox,
+    Database::Notifications,
+    Database::Bots,
+    Database::WorkspaceReplica,
+    Database::DaemonState,
 ];
 
 const REHEARSED_STATE_FILES: &[&str] = &["account-link.json"];
@@ -469,23 +469,25 @@ fn rehearse_store_migrations_on_copy(
     let copy_dir = TempRehearsalDir::create()?;
     let mut present_stores = Vec::new();
 
-    for &store in REHEARSED_SQLITE_STORES {
+    for &database in REHEARSED_SQLITE_STORES {
+        let store = database.filename();
         let src = options.state_dir.join(store);
         if !src.exists() {
             continue;
         }
-        let dst = copy_dir.path().join(store);
-        snapshot_sqlite_database(&src, &dst).map_err(|err| {
-            UpdateError::MigrationRehearsalFailed(format!(
-                "Failed to snapshot {store} for migration rehearsal: {err}"
-            ))
-        })?;
-        verify_existing_wal_database(&dst).map_err(|err| {
+        database
+            .snapshot(options.state_dir, copy_dir.path())
+            .map_err(|err| {
+                UpdateError::MigrationRehearsalFailed(format!(
+                    "Failed to snapshot {store} for migration rehearsal: {err}"
+                ))
+            })?;
+        database.verify(copy_dir.path()).map_err(|err| {
             UpdateError::MigrationRehearsalFailed(format!(
                 "Store migration rehearsal failed pre-migration integrity check for {store}: {err}"
             ))
         })?;
-        present_stores.push(store.to_owned());
+        present_stores.push(database);
     }
 
     for &file in REHEARSED_STATE_FILES {
@@ -514,9 +516,9 @@ fn rehearse_store_migrations_on_copy(
         },
     )?;
 
-    for store in &present_stores {
-        let dst = copy_dir.path().join(store);
-        verify_existing_wal_database(&dst).map_err(|err| {
+    for &database in &present_stores {
+        let store = database.filename();
+        database.verify(copy_dir.path()).map_err(|err| {
             UpdateError::MigrationRehearsalFailed(format!(
                 "Store migration rehearsal failed post-migration integrity check for {store}: {err}"
             ))
@@ -537,7 +539,10 @@ fn rehearse_store_migrations_on_copy(
 
     Ok(MigrationRehearsalResult {
         duration_ms,
-        checked_stores: present_stores,
+        checked_stores: present_stores
+            .into_iter()
+            .map(|db| db.filename().to_owned())
+            .collect(),
     })
 }
 

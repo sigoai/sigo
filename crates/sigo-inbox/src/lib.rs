@@ -30,8 +30,7 @@ pub use approvals::{
     APPROVAL_MAX_EXECUTION_MS, APPROVAL_REQUEST_LIFETIME_MS, APPROVAL_SETTLED_LIFETIME_MS,
     ApprovalAuthority, ApprovalExecutionOutcome, ApprovalScope, ExplainerApprovalTarget,
     MAX_APPROVAL_REQUESTS, OperationAdmissionError, OperationApproval, OperationApprovalDecision,
-    OperationApprovalFacts, OperationApprovalState, OperationApprovals, account_link_scope,
-    sanitize_display,
+    OperationApprovalFacts, OperationApprovalState, OperationApprovals, sanitize_display,
 };
 pub use cache::{
     CachedLocalAgent, CachedLocalAgentsSnapshot, LOCAL_AGENT_CACHE_FILE, MAX_CACHE_BYTES,
@@ -68,3 +67,8 @@ pub use projection::{
 };
 pub use proto::{entry_from_proto, entry_to_proto};
 pub use service::{InboxRpcService, InboxService};
+
+/// Apply this store's migrations to the updater's isolated copy.
+pub fn rehearse_store(copy_dir: &std::path::Path) -> Result<(), sigo_store::StoreError> {
+    sigo_store::maintenance::Database::Inbox.rehearse(copy_dir, &schema_plan())
+}

@@ -11,6 +11,7 @@ service CoreManagementService {
 
   rpc GetLocalEnvironment(GetLocalEnvironmentRequest) returns (GetLocalEnvironmentResponse);
   rpc GetAccountLinkStatus(GetAccountLinkStatusRequest) returns (GetAccountLinkStatusResponse);
+  rpc GetReportedEnvironmentOrigin(GetReportedEnvironmentOriginRequest) returns (GetReportedEnvironmentOriginResponse);
   rpc LinkAccount(LinkAccountRequest) returns (LinkAccountResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -60,6 +61,18 @@ message GetAccountLinkStatusRequest {}
 message GetAccountLinkStatusResponse {
   optional LinkedAccountInfo linked = 1;
   optional AccountLinkLogin login = 2;
+}
+
+// What this Environment would report on linking to this Account, even when unlinked.
+message GetReportedEnvironmentOriginRequest {
+  string service = 1;
+  string account_id = 2;
+}
+
+message GetReportedEnvironmentOriginResponse {
+  string host_key = 1;
+  // Present only for a development Environment. Installed Environments have no label.
+  optional string development_label = 2;
 }
 
 message LinkAccountRequest {

@@ -29,7 +29,6 @@ mod relay_responder;
 mod rpc_auth;
 mod rpc_router;
 mod rpc_server;
-mod runtime_bot_push;
 mod runtime_supervisor;
 mod session_prompts;
 mod snapshot_key_rotation;
@@ -115,7 +114,7 @@ mod tests {
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_router::DaemonWiring;
-    use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+    use sigo_daemon_client::{LocalClientError, LocalDaemonClient, LocalHost};
     use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
@@ -207,6 +206,37 @@ mod tests {
                 .unwrap();
         assert_eq!(status.link_state, "not_linked");
         assert_eq!(status.workbench_origin, "");
+
+        assert!(LocalHost::account_link(&state).await.is_none());
+        let service = sigo_service_client::ServiceOrigin::parse("https://api.sigo.test").unwrap();
+        let account = "acct-1".parse().unwrap();
+        let origin = LocalHost::reported_environment_origin(&state, &service, &account)
+            .await
+            .unwrap();
+        let timeout = Duration::from_secs(2);
+        assert_eq!(
+            origin,
+            client
+                .reported_environment_origin(&service, &account, timeout)
+                .await
+                .unwrap()
+        );
+        let other = sigo_service_client::ServiceOrigin::parse("https://other.sigo.test").unwrap();
+        assert_ne!(
+            origin,
+            client
+                .reported_environment_origin(&other, &account, timeout)
+                .await
+                .unwrap()
+        );
+        assert_ne!(
+            origin,
+            client
+                .reported_environment_origin(&service, &"acct-2".parse().unwrap(), timeout)
+                .await
+                .unwrap()
+        );
+        assert!(LocalHost::account_link(&state).await.is_none());
 
         let diag =
             sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())

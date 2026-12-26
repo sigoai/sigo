@@ -14,16 +14,17 @@ use sigo_protocol::access::v1::{
 };
 use sigo_protocol::environment::v1::{
     CoreManagementServiceClient, EnvironmentServiceClient, GetAccountLinkStatusRequest,
-    GetLocalEnvironmentRequest, HelloRequest, HelloResponse, LinkAccountRequest, PingRequest,
-    PrepareRestartRequest,
+    GetLocalEnvironmentRequest, GetReportedEnvironmentOriginRequest, HelloRequest, HelloResponse,
+    LinkAccountRequest, PingRequest, PrepareRestartRequest,
 };
 use sigo_protocol::{METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS};
 use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, encode_open_header,
     new_trace_id,
 };
+use sigo_service_client::{ServiceOrigin, environment_origin::ReportedEnvironmentOrigin};
 use sigo_types::error::codes;
-use sigo_types::id::{ApprovalRequestId, DeviceId};
+use sigo_types::id::{AccountId, ApprovalRequestId, DeviceId};
 use thiserror::Error;
 use tokio::net::UnixStream;
 
@@ -75,6 +76,69 @@ fn deadline(timeout: Duration) -> RpcCallOptions {
     RpcCallOptions {
         deadline_ms: deadline_ms(timeout),
         ..Default::default()
+    }
+}
+
+pub const HOST_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// A negotiated owner session. Dropping it closes the socket even on cancellation.
+pub struct LocalHost {
+    pub client: LocalDaemonClient,
+}
+
+impl LocalHost {
+    /// Read the active link if the daemon is reachable.
+    pub async fn account_link(state_dir: &Path) -> Option<LocalAccountLink> {
+        Self::lookup(state_dir, async |client| {
+            client.local_account_link(HOST_TIMEOUT).await
+        })
+        .await
+        .flatten()
+    }
+
+    /// Resolve the prospective origin, or leave it unknown when the daemon cannot answer.
+    pub async fn reported_environment_origin(
+        state_dir: &Path,
+        service: &ServiceOrigin,
+        account_id: &AccountId,
+    ) -> Option<ReportedEnvironmentOrigin> {
+        Self::lookup(state_dir, async |client| {
+            client
+                .reported_environment_origin(service, account_id, HOST_TIMEOUT)
+                .await
+        })
+        .await
+    }
+
+    /// Probe an existing daemon within one deadline, including the handshake.
+    async fn lookup<T>(
+        state_dir: &Path,
+        request: impl AsyncFnOnce(&LocalDaemonClient) -> Result<T, LocalClientError>,
+    ) -> Option<T> {
+        tokio::time::timeout(HOST_TIMEOUT, async {
+            let host = Self::connect(state_dir).await?;
+            request(&host.client).await
+        })
+        .await
+        .ok()?
+        .ok()
+    }
+
+    /// Connect to a running daemon and negotiate the local protocol.
+    pub async fn connect(state_dir: &Path) -> Result<Self, LocalClientError> {
+        let host = Self {
+            client: LocalDaemonClient::connect(state_dir, HOST_TIMEOUT).await?,
+        };
+        host.client
+            .hello(env!("CARGO_PKG_VERSION"), Vec::new(), HOST_TIMEOUT)
+            .await?;
+        Ok(host)
+    }
+}
+
+impl Drop for LocalHost {
+    fn drop(&mut self) {
+        self.client.close();
     }
 }
 
@@ -243,6 +307,26 @@ impl LocalDaemonClient {
             .linked
             .map(LocalAccountLink::from_wire)
             .transpose()
+    }
+
+    /// Resolves the local Computer's origin for a prospective link, without linking it.
+    pub async fn reported_environment_origin(
+        &self,
+        service: &ServiceOrigin,
+        account_id: &AccountId,
+        timeout: Duration,
+    ) -> Result<ReportedEnvironmentOrigin, LocalClientError> {
+        let response = CoreManagementServiceClient::new(self.rpc.clone())
+            .get_reported_environment_origin(
+                &GetReportedEnvironmentOriginRequest {
+                    service: service.as_str().to_owned(),
+                    account_id: account_id.to_string(),
+                },
+                deadline(timeout),
+            )
+            .await
+            .map_err(map_rpc_error)?;
+        conversions::reported_environment_origin(response)
     }
 
     /// Links the local Computer using the current Account session.

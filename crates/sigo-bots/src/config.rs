@@ -32,6 +32,25 @@ use crate::store::BotsStore;
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Bot work.
 pub type ActivityLease = Box<dyn Send + Sync + 'static>;
 
+/// Reads the Host's current saved core socket for each discovery attempt.
+pub trait SavedCoreSelectionPort: Send + Sync {
+    fn saved_core_socket(
+        &self,
+    ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>>;
+}
+
+#[cfg(test)]
+pub(crate) struct NoSavedCore;
+
+#[cfg(test)]
+impl SavedCoreSelectionPort for NoSavedCore {
+    fn saved_core_socket(
+        &self,
+    ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
 /// Narrow port for Runtime activity leases.
 pub trait ActivityPort: Send + Sync + 'static {
     fn acquire_lease(&self) -> ActivityLease;
@@ -161,6 +180,7 @@ pub trait RoutinesPort: Send + Sync + 'static {
 pub struct Config {
     pub store: BotsStore,
     pub state_dir: PathBuf,
+    pub saved_core: Arc<dyn SavedCoreSelectionPort>,
     pub environment_id: EnvironmentId,
     pub environment_name: Option<String>,
     pub clock: Arc<dyn Clock>,
@@ -191,9 +211,11 @@ impl Config {
         active_turns_token: CancellationToken,
         run_supervisor_token: CancellationToken,
         tracker: TaskTracker,
+        saved_core: Arc<dyn SavedCoreSelectionPort>,
     ) -> Self {
         Self {
             state_dir: state_dir.into(),
+            saved_core,
             environment_id,
             environment_name,
             store,

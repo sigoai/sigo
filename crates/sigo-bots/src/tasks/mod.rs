@@ -200,6 +200,7 @@ impl TaskCoordinator {
         proofs: Arc<ProofCoordinator>,
         run_supervisor_token: CancellationToken,
         tracker: TaskTracker,
+        saved_core: Arc<dyn crate::SavedCoreSelectionPort>,
     ) -> Arc<Self> {
         let task_store = core.task_store.clone();
         let state_dir = core.state_dir.clone();
@@ -209,6 +210,7 @@ impl TaskCoordinator {
             run_supervisor_token.clone(),
             &tracker,
             events_tx,
+            saved_core,
         );
         let coordinator = Arc::new(Self {
             task_store,

@@ -24,6 +24,24 @@ use sigo_access::AccessManager;
 use sigo_host_state::SupervisionRegistry;
 use sigo_notifications::NotificationsManager;
 
+/// Computes the account-link scope string used to fence pending Operation Approvals across
+/// unlink/re-link transitions (mirrors `daemon-workbench-services.ts`).
+pub(crate) async fn account_link_scope(state_dir: &Path) -> String {
+    match sigo_environment_store::EnvironmentStore::new(state_dir)
+        .read_link_snapshot()
+        .await
+    {
+        Ok(Some(snap)) => format!(
+            "{}\0{}\0{}\0{:?}",
+            snap.service_origin,
+            snap.account_id,
+            snap.linked_at,
+            snap.ended.map(|ended| ended.at)
+        ),
+        _ => String::new(),
+    }
+}
+
 /// Host daemon narrow terminal-core port over `TerminalStreamManager`.
 #[derive(Clone)]
 pub(crate) struct DaemonTerminalCorePort {
@@ -351,7 +369,13 @@ pub(crate) fn build_inbox_stack(
             core: Arc::clone(&core),
         }),
         origin,
-        ApprovalScope::AccountLink(state_dir.to_path_buf()),
+        ApprovalScope::AccountLink(Arc::new({
+            let state_dir = state_dir.to_owned();
+            move || {
+                let state_dir = state_dir.clone();
+                Box::pin(async move { account_link_scope(&state_dir).await })
+            }
+        })),
         shutdown_rx,
     );
     let notifications = make_notifications(&agents, &marks, &access, &handoff);

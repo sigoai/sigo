@@ -72,7 +72,7 @@ impl Module {
 
 // Expand grouped imports once per lexical scope. A nested module must not shadow its
 // sibling's aliases, and an aliased call must still resolve to its original function.
-fn imports(prefix: &str, tree: &UseTree, add: &mut impl FnMut(String, String)) {
+pub(super) fn imports(prefix: &str, tree: &UseTree, add: &mut impl FnMut(String, String)) {
     match tree {
         UseTree::Path(path) => imports(&format!("{prefix}{}::", path.ident), &path.tree, add),
         UseTree::Group(group) => {

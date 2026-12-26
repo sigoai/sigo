@@ -15,3 +15,29 @@ pub use environment_store::{
     LinkedEnvironmentSigner, StoredChannelKey, StoredChannelKeyPair, StoredRelayIdentity,
     new_environment_id, normalize_environment_name,
 };
+
+/// Reads or creates the stable local environment identifier for `state_dir`.
+pub async fn resolve_local_environment_id(
+    state_dir: &std::path::Path,
+) -> sigo_types::id::EnvironmentId {
+    use environment_store::EnvironmentStore;
+
+    let store = EnvironmentStore::new(state_dir);
+    // The SQLite `environment.id` is canonical; load or create it atomically so concurrent
+    // startup callers never mint different IDs before the database row exists.
+    if let Ok(id) = store.load_or_create_environment_id().await {
+        return id;
+    }
+    if let Ok(Some(id)) = store.read_environment_id().await {
+        return id;
+    }
+    if let Ok(Some(snapshot)) = store.read_link_snapshot().await {
+        return snapshot.environment_id;
+    }
+    store.fallback_environment_id().await
+}
+
+/// Apply this store's migrations to the updater's isolated copy.
+pub fn rehearse_store(copy_dir: &std::path::Path) -> Result<(), sigo_store::StoreError> {
+    sigo_store::maintenance::Database::Environment.rehearse(copy_dir, &ENVIRONMENT_SCHEMA_PLAN)
+}

@@ -17,8 +17,7 @@ use sigo_protocol::runtime::v1::{RuntimeBotPushAlert, RuntimeStateSnapshot};
 use sigo_protocol::runtime_state::read_runtime_state;
 use sigo_types::time::UnixMs;
 
-use crate::clock::now_ms_u64;
-use crate::runtime_supervisor::RuntimeSupervisor;
+use sigo_host_state::now_ms_u64;
 
 fn parse_push_category(kind: &str) -> Option<BotPushCategory> {
     match kind {
@@ -67,15 +66,17 @@ fn map_alert(alert: &RuntimeBotPushAlert, now_ms: u64) -> Option<BotPushAlert> {
 /// `BotPushSnapshotPort` backed by the Runtime `runtime-state.pb` snapshot or the Host daemon's
 /// live `WatchRuntimeState` cache (never opens SQLite and never starts Runtime).
 #[derive(Clone)]
-pub(crate) struct RuntimeStateBotPushSource {
+pub struct RuntimeStateBotPushSource {
     read_state: Arc<dyn Fn() -> Option<RuntimeStateSnapshot> + Send + Sync>,
 }
 
 impl RuntimeStateBotPushSource {
     /// Live source backed by the supervisor's incrementally updated snapshot cache.
-    pub(crate) fn new(supervisor: RuntimeSupervisor) -> Self {
+    pub fn new(
+        read_state: impl Fn() -> Option<RuntimeStateSnapshot> + Send + Sync + 'static,
+    ) -> Self {
         Self {
-            read_state: Arc::new(move || supervisor.runtime_state()),
+            read_state: Arc::new(read_state),
         }
     }
 

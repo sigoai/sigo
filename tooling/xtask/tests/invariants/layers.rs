@@ -105,6 +105,8 @@ fn disallowed_edges_are_reported() {
         ("sigo-terminal-client", "sigo-workbench"),
         ("sigo-cli", "sigo-daemon"),
         ("sigo-runtime", "sigo-cli"),
+        ("sigo-runtime", "sigo-runtime-supervisor"),
+        ("sigo-runtime-supervisor", "sigo-runtime"),
         ("sigo-cli", "sigo-vt"),
         ("sigo-terminal-client", "sigo-layout-client"),
         ("sigo-native", "sigo-protocol"),

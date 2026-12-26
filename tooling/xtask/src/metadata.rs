@@ -30,6 +30,7 @@ pub(crate) struct Package {
 /// A declared dependency of a package.
 #[derive(Deserialize)]
 pub(crate) struct Dependency {
+    pub(crate) kind: Option<String>,
     /// Package name, also when the dependency is renamed.
     pub(crate) name: String,
     /// `cfg(...)` expression or target triple of a `[target.*]` table.

@@ -5,6 +5,7 @@ use sigo_types::id::{BotId, EnvironmentId};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sigo_service_client::runtime_relay::RuntimeRelay;
 use sigo_store::SqliteStore;
 use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
@@ -35,6 +36,7 @@ pub struct Config {
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn RoutineActivityPort>,
     pub bots: Arc<dyn BotDirectoryPort>,
+    pub relay: Arc<dyn RuntimeRelay>,
 }
 
 impl Config {
@@ -44,6 +46,7 @@ impl Config {
         sqlite: SqliteStore,
         activity: Arc<dyn RoutineActivityPort>,
         bots: Arc<dyn BotDirectoryPort>,
+        relay: Arc<dyn RuntimeRelay>,
     ) -> Self {
         Self {
             state_dir: state_dir.into(),
@@ -52,6 +55,7 @@ impl Config {
             clock: Arc::new(SystemClock),
             activity,
             bots,
+            relay,
         }
     }
 

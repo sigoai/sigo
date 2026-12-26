@@ -203,19 +203,17 @@ impl RuntimeStatePublisher {
         let live_activity = build_live_activity(&bots_map, &muted, &tasks, &cards);
 
         let degraded_connectors: Vec<RuntimeConnectorDegradation> =
-            sigo_connectors::ConnectorsServiceState::inspect_connector_degradations_async(
-                &self.inner.state_dir,
-            )
-            .await
-            .into_iter()
-            .map(|item| RuntimeConnectorDegradation {
-                connection_id: item.connection_id.into_inner(),
-                connector_id: item.connector_id.into_inner(),
-                display_name: item.display_name,
-                message: item.message,
-                recovery_action: item.recovery_action,
-            })
-            .collect();
+            crate::namespace::inspect_connectors_async(&self.inner.state_dir)
+                .await
+                .into_iter()
+                .map(|item| RuntimeConnectorDegradation {
+                    connection_id: item.connection_id.into_inner(),
+                    connector_id: item.connector_id.into_inner(),
+                    display_name: item.display_name,
+                    message: item.message,
+                    recovery_action: item.recovery_action,
+                })
+                .collect();
 
         // A Routine runs as a turn of its Bot, so without readable Bots none is due.
         let routines_runnable = bots_state.is_some();

@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 sigo-host-state.workspace = true
-sigo-environment-store.workspace = true
 herdr-client.workspace = true
 prost.workspace = true
 rusqlite.workspace = true

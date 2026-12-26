@@ -31,13 +31,33 @@ use sigo_rpc::{
     RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcError, RpcRouter,
     StatusCode, Trailer,
 };
+use sigo_service_client::ServiceResult;
+use sigo_service_client::runtime_relay::{RelayIdentity, RelayOperation, RuntimeRelay};
 use sigo_store::{SqliteStore, StoreConfig};
 use sigo_types::error::DomainError;
 use sigo_types::error::codes;
 use sigo_types::id::BotId;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
+use sigo_types::{BoxFuture, secret::SecretString};
 use tokio::sync::watch;
 use uuid::Uuid;
+
+struct Unlinked;
+
+impl RuntimeRelay for Unlinked {
+    fn linked_identity(&self) -> BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn authorize(
+        &self,
+        _: RelayIdentity,
+        _: RelayOperation,
+        _: [u8; 32],
+    ) -> BoxFuture<'_, ServiceResult<SecretString>> {
+        unreachable!("an unlinked Environment cannot authorize requests")
+    }
+}
 
 struct FakeActivity {
     leases: AtomicUsize,
@@ -72,7 +92,7 @@ impl BotDirectoryPort for FakeBots {
     fn is_bot_active<'a>(
         &'a self,
         _bot_id: &'a BotId,
-    ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>> {
+    ) -> BoxFuture<'a, Result<bool, DomainError>> {
         Box::pin(async move { Ok(self.active) })
     }
 }
@@ -129,6 +149,7 @@ async fn open_state(
         sqlite,
         Arc::new(FakeActivity::new()),
         Arc::new(FakeBots { active }),
+        Arc::new(Unlinked),
     )
     .with_clock(Arc::<FakeClock>::clone(clock));
     RoutinesServiceState::open(config).await.unwrap()

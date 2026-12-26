@@ -12,6 +12,7 @@ pub mod origin;
 pub mod pat;
 pub mod push;
 pub mod relay;
+pub mod runtime_relay;
 pub mod signing;
 mod sync_contract;
 pub mod webhooks;

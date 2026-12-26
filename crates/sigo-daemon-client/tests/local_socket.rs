@@ -9,7 +9,10 @@ use prost::Message;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
 use sigo_host_state::{DAEMON_SOCKET_FILE, ensure_private_socket_dir};
-use sigo_protocol::environment::v1::{PingResponse, environment_service};
+use sigo_protocol::environment::v1::{
+    GetAccountLinkStatusResponse, LinkedAccountInfo, PingResponse, core_management_service,
+    environment_service,
+};
 use sigo_rpc::{Trailer, decode_open_header, encode_message_frame, encode_trailer_frame};
 use tokio::net::UnixListener;
 use uuid::Uuid;
@@ -47,12 +50,45 @@ async fn local_daemon_client_connects_over_unix_socket_and_executes_ping() {
             .await
             .unwrap();
         rpc_stream.close();
+
+        for account_name in [Some("Ada".into()), None] {
+            let stream = session.accept_stream().await.unwrap();
+            let header = decode_open_header(&stream.options().metadata).unwrap();
+            assert_eq!(
+                header.method,
+                core_management_service::methods::GET_ACCOUNT_LINK_STATUS
+            );
+            let _req_frame = stream.recv().await.unwrap();
+            let body = GetAccountLinkStatusResponse {
+                linked: Some(LinkedAccountInfo {
+                    service: "https://api.sigo.test".into(),
+                    account_id: "acct-1".into(),
+                    account_name,
+                }),
+                login: None,
+            }
+            .encode_to_vec();
+            stream.send(encode_message_frame(&body)).await.unwrap();
+            stream
+                .send(encode_trailer_frame(&Trailer::ok()))
+                .await
+                .unwrap();
+            stream.close();
+        }
     });
 
     let client = LocalDaemonClient::connect(&dir, Duration::from_secs(2))
         .await
         .unwrap();
     let () = client.ping(Duration::from_secs(2)).await.unwrap();
+    for expected in [Some("Ada"), None] {
+        let link = client
+            .local_account_link(Duration::from_secs(2))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(link.account_name.as_deref(), expected);
+    }
     client.close();
     server.await.unwrap();
 

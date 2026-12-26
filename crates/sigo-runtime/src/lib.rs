@@ -4,6 +4,7 @@
 //! over a private inherited Unix socketpair.
 
 mod domain_ports;
+mod host_rpc;
 mod internal_runtime;
 mod namespace;
 mod rpc_auth;
@@ -83,7 +84,7 @@ fn connector_degradations(state_dir: &std::path::Path) -> Vec<sigo_host_state::D
             })
             .collect();
     }
-    sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(state_dir)
+    namespace::inspect_connectors(state_dir)
         .into_iter()
         .map(|item| DegradedCapability {
             module: format!("connector:{}", item.connection_id),

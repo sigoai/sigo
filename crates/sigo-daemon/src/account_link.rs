@@ -18,12 +18,14 @@ use sigo_protocol::environment::v1::{
     LinkedAccountInfo,
 };
 use sigo_service_client::account::DeviceTokenPoll;
-use sigo_service_client::environment_origin::environment_link_message;
+use sigo_service_client::environment_origin::{
+    ReportedEnvironmentOrigin, environment_link_message,
+};
 use sigo_service_client::environments::{
     EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentTakenReason,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::id::EnvironmentId;
+use sigo_types::id::{AccountId, EnvironmentId};
 
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
@@ -177,6 +179,16 @@ impl AccountLinker {
             .computer_name()
             .await;
         sigo_workbench::LocalEnvironment { id, name }
+    }
+
+    pub(crate) async fn reported_environment_origin(
+        &self,
+        service: &ServiceOrigin,
+        account_id: &AccountId,
+    ) -> Result<ReportedEnvironmentOrigin, EnvironmentStoreError> {
+        let store = EnvironmentStore::new(&self.inner.state_dir);
+        let host = (self.inner.origin_host)()?;
+        resolve_environment_origin_on(&store, service.as_str(), account_id, &host).await
     }
 
     pub async fn status(&self) -> GetAccountLinkStatusResponse {

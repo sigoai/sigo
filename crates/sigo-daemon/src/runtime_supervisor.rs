@@ -8,7 +8,9 @@
 
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,7 +39,7 @@ use sigo_rpc::{
     StatusCode, Trailer, encode_open_header, encode_trailer_frame, in_rpc_span, new_trace_id,
 };
 use sigo_types::error::{DomainError, codes};
-use sigo_types::id::{BotId, EnvironmentId, ProofId};
+use sigo_types::id::{BotId, ProofId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixStream;
@@ -49,23 +51,10 @@ use tokio_util::task::TaskTracker;
 
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
-use sigo_host_state::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DegradedCode, SupervisionRegistry,
-    startup_retry_delay_ms_with_bounds,
-};
-
-/// Default Runtime idle exit window (7 minutes — within the ADR-0072 5..10 min range).
-pub(crate) const DEFAULT_RUNTIME_IDLE_MS: u64 = 7 * 60 * 1000;
-
-/// Environment variable overriding the Runtime idle exit timeout in milliseconds (for testing).
-pub(crate) const ENV_RUNTIME_IDLE_MS: &str = "SIGO_RUNTIME_IDLE_MS";
-
-/// Environment variable overriding the Runtime executable path (for crash/unavailability testing).
-pub(crate) const ENV_RUNTIME_EXECUTABLE: &str = "SIGO_RUNTIME_EXECUTABLE";
-
-/// Environment variables overriding ADR-0068 Runtime crash backoff bounds in milliseconds.
-pub(crate) const ENV_RUNTIME_RETRY_BASE_MS: &str = "SIGO_RUNTIME_RETRY_BASE_MS";
-pub(crate) const ENV_RUNTIME_RETRY_MAX_MS: &str = "SIGO_RUNTIME_RETRY_MAX_MS";
+use sigo_host_state::{DegradedCode, SupervisionRegistry, startup_retry_delay_ms_with_bounds};
+pub(crate) use sigo_runtime_supervisor::RuntimeSupervisorConfig;
+#[cfg(test)]
+use sigo_runtime_supervisor::has_webhook_endpoints;
 
 /// Environment override for the deterministic Drain deadline in milliseconds (default 3000).
 pub(crate) const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
@@ -146,22 +135,6 @@ pub(crate) fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeD
     }
 }
 
-/// Reports whether the Runtime snapshot records configured Bots or Routines.
-pub(crate) fn has_configured_work(state_dir: &Path) -> bool {
-    read_runtime_state(state_dir)
-        .ok()
-        .flatten()
-        .is_some_and(|snapshot| snapshot.has_configured_work)
-}
-
-/// Reports whether the Runtime snapshot contains any persisted Routine webhook endpoints.
-pub(crate) fn has_webhook_endpoints(state_dir: &Path) -> bool {
-    read_runtime_state(state_dir)
-        .ok()
-        .flatten()
-        .is_some_and(|snapshot| snapshot.has_webhook_endpoints)
-}
-
 /// Why the Runtime process does not answer.
 #[derive(Debug, Clone, thiserror::Error)]
 pub(crate) enum RuntimeUnavailable {
@@ -193,50 +166,6 @@ impl RuntimeUnavailable {
             trailer = trailer.with_details(details);
         }
         trailer
-    }
-}
-
-/// Configuration for [`RuntimeSupervisor`].
-#[derive(Debug, Clone)]
-pub(crate) struct RuntimeSupervisorConfig {
-    pub state_dir: PathBuf,
-    pub fallback_environment_id: EnvironmentId,
-    pub executable: Option<PathBuf>,
-    pub idle_timeout: Duration,
-    pub retry_base_ms: u64,
-    pub retry_max_ms: u64,
-}
-
-impl RuntimeSupervisorConfig {
-    pub(crate) fn from_env(state_dir: PathBuf, fallback_environment_id: EnvironmentId) -> Self {
-        let idle_ms = std::env::var(ENV_RUNTIME_IDLE_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(DEFAULT_RUNTIME_IDLE_MS)
-            .max(50);
-        let executable = std::env::var_os(ENV_RUNTIME_EXECUTABLE)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        let retry_base_ms = std::env::var(ENV_RUNTIME_RETRY_BASE_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(DEFAULT_FIRST_RETRY_MS);
-        let retry_max_ms = std::env::var(ENV_RUNTIME_RETRY_MAX_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v >= retry_base_ms)
-            .unwrap_or(DEFAULT_MAX_RETRY_MS.max(retry_base_ms));
-
-        Self {
-            state_dir,
-            fallback_environment_id,
-            executable,
-            idle_timeout: Duration::from_millis(idle_ms),
-            retry_base_ms,
-            retry_max_ms,
-        }
     }
 }
 
@@ -464,6 +393,7 @@ struct RuntimeSupervisorActor {
     activity_tx: watch::Sender<HostActivity>,
     commands_rx: mpsc::UnboundedReceiver<Command>,
     ops: JoinSet<OperationCompletion>,
+    host_requests: TaskTracker,
     state: ActorState,
     drain_timeout: Duration,
     sigterm_grace: Duration,
@@ -518,6 +448,7 @@ impl RuntimeSupervisorActor {
             activity_tx,
             commands_rx,
             ops: JoinSet::new(),
+            host_requests: TaskTracker::new(),
             drain_timeout: env_millis(ENV_RUNTIME_DRAIN_MS, DEFAULT_RUNTIME_DRAIN_TIMEOUT_MS),
             sigterm_grace: env_millis(
                 ENV_RUNTIME_SIGTERM_GRACE_MS,
@@ -595,6 +526,8 @@ impl RuntimeSupervisorActor {
         }
         self.ops.abort_all();
         while self.ops.join_next().await.is_some() {}
+        self.host_requests.close();
+        self.host_requests.wait().await;
     }
 
     /// A turn runs in the Runtime process, so without a process there is no turn.
@@ -1181,6 +1114,26 @@ impl RuntimeSupervisorActor {
     }
 
     #[cfg(unix)]
+    async fn wake_on_boot(internal: &RuntimeInternalServiceClient) -> bool {
+        let boot_res = tokio::time::timeout(
+            RUNTIME_BOOT_TIMEOUT,
+            internal.wake(
+                &WakeRequest {
+                    source: WakeSource::Request as i32,
+                    detail: Some("boot".to_owned()),
+                },
+                RpcCallOptions {
+                    deadline_ms: u64::try_from(RUNTIME_BOOT_TIMEOUT.as_millis())
+                        .unwrap_or(u64::MAX),
+                    ..Default::default()
+                },
+            ),
+        )
+        .await;
+        matches!(boot_res, Ok(Ok(resp)) if resp.accepted)
+    }
+
+    #[cfg(unix)]
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
         // The Runtime writes the Environment ID into its rows. While the store that holds the ID
         // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
@@ -1254,24 +1207,15 @@ impl RuntimeSupervisorActor {
             child.start_kill();
             self.record_failure(format!("Could not start Runtime mux: {err}"), false)
         })?;
-        let internal = RuntimeInternalServiceClient::new(RpcClient::new(session.clone()));
+        self.host_requests
+            .spawn(sigo_runtime_supervisor::serve_runtime_requests(
+                session.clone(),
+                self.config.state_dir.clone(),
+            ));
+        let internal =
+            RuntimeInternalServiceClient::new(RpcClient::for_routed_session(session.clone()));
 
-        let boot_res = tokio::time::timeout(
-            RUNTIME_BOOT_TIMEOUT,
-            internal.wake(
-                &WakeRequest {
-                    source: WakeSource::Request as i32,
-                    detail: Some("boot".to_owned()),
-                },
-                RpcCallOptions {
-                    deadline_ms: u64::try_from(RUNTIME_BOOT_TIMEOUT.as_millis())
-                        .unwrap_or(u64::MAX),
-                    ..Default::default()
-                },
-            ),
-        )
-        .await;
-        let boot_ok = matches!(boot_res, Ok(Ok(resp)) if resp.accepted);
+        let boot_ok = Self::wake_on_boot(&internal).await;
         if !boot_ok {
             session.close("runtime boot failed");
             if pid > 0 {
@@ -1656,6 +1600,13 @@ impl RuntimeSupervisor {
     /// Returns the Host daemon's lazily-started Live Preview broker.
     pub(crate) fn live_preview(&self) -> &LivePreviewBroker {
         &self.inner.live_preview
+    }
+
+    pub(crate) fn bot_push_source(&self) -> Arc<dyn sigo_notifications::BotPushSnapshotPort> {
+        let supervisor = self.clone();
+        Arc::new(sigo_runtime_supervisor::RuntimeStateBotPushSource::new(
+            move || supervisor.runtime_state(),
+        ))
     }
 
     /// Latest Runtime state snapshot from the WatchRuntimeState push cache or the on-disk file.

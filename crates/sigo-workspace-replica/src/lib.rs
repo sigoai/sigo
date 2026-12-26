@@ -103,3 +103,8 @@ pub use types::{
 pub const fn schema_plan() -> &'static sigo_store::SchemaPlan {
     &schema::REPLICA_SCHEMA_PLAN
 }
+
+/// Apply this store's migrations to the updater's isolated copy.
+pub fn rehearse_store(copy_dir: &std::path::Path) -> Result<(), sigo_store::StoreError> {
+    sigo_store::maintenance::Database::WorkspaceReplica.rehearse(copy_dir, schema_plan())
+}

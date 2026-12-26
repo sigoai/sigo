@@ -15,6 +15,7 @@ mod nsh;
 mod panic_lints;
 mod protocol;
 mod repository;
+mod sqlite;
 mod string_errors;
 mod structure;
 mod support;

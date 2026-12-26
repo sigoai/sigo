@@ -91,7 +91,7 @@ impl RoutinesServiceState {
     pub async fn open(config: Config) -> Result<Self, RoutinesOpenError> {
         let vault = RoutineVault::load_or_create(&config.state_dir)?;
         let store = RoutineStore::open(config.sqlite.clone(), vault);
-        let relay = RelayWebhookHttpClient::new(config.state_dir.clone());
+        let relay = RelayWebhookHttpClient::new(config.relay);
         let state = Self {
             environment_id: config.environment_id,
             store,

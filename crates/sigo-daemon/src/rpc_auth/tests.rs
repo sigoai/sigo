@@ -576,6 +576,7 @@ async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_befor
     let cases: &[(&str, &str)] = &[
         (core_m::GET_LOCAL_ENVIRONMENT, "LocalOwner"),
         (core_m::GET_ACCOUNT_LINK_STATUS, "LocalOwner"),
+        (core_m::GET_REPORTED_ENVIRONMENT_ORIGIN, "LocalOwner"),
         (core_m::LINK_ACCOUNT, "LocalOwner"),
         (core_m::GET_CORE_STATE, "LocalOwner"),
         (core_m::SELECT_CORE, "LocalOwner"),
@@ -1477,6 +1478,9 @@ async fn every_public_proto_method_is_served_by_singleton_router_and_internal_ru
     }
 
     for internal in [
+        sigo_protocol::runtime::v1::runtime_host_service::methods::GET_LINKED_IDENTITY,
+        sigo_protocol::runtime::v1::runtime_host_service::methods::AUTHORIZE_RELAY_REQUEST,
+        sigo_protocol::runtime::v1::runtime_host_service::methods::GET_SAVED_CORE_SOCKET,
         runtime_internal_service::methods::WAKE,
         runtime_internal_service::methods::IDLE_CHECK,
         runtime_internal_service::methods::DRAIN,

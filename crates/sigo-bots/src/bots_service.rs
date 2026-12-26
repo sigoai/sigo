@@ -60,6 +60,7 @@ impl BotsServiceState {
             Arc::<ProofCoordinator>::clone(&proofs),
             config.run_supervisor_token.clone(),
             config.tracker.clone(),
+            config.saved_core,
         );
         tasks.recover_on_startup().await;
         let supervisor = TurnSupervisor::new(

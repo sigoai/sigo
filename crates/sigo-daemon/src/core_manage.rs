@@ -17,15 +17,10 @@ use sigo_host_state::{DegradedCode, scan_local_core_sockets};
 use sigo_logging::MAX_LOG_ENTRIES;
 use sigo_logging::{CoreLog, CoreLogRecord};
 use sigo_protocol::environment::v1::{
-    CoreCandidate, CoreDiagnostics, CoreHealthState, CoreManagementService, CorePowerEventKind,
-    CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
-    GetAccountLinkStatusRequest, GetAccountLinkStatusResponse, GetCoreLogRequest,
-    GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse, GetHostDaemonStatusRequest,
-    GetHostDaemonStatusResponse, GetLocalEnvironmentRequest, GetLocalEnvironmentResponse,
-    LinkAccountRequest, LinkAccountResponse, ReportCorePowerRequest, ReportCorePowerResponse,
-    SelectCoreRequest, SelectCoreResponse,
+    CoreCandidate, CoreDiagnostics, CoreHealthState, CorePowerEventKind, CorePowerState,
+    CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind, GetCoreLogResponse,
+    GetCoreStateResponse, ReportCorePowerResponse, SelectCoreResponse,
 };
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
@@ -33,10 +28,10 @@ use thiserror::Error;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-use crate::account_link::AccountLinkError;
 use crate::core_probe::CoreConfig;
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::streams::TerminalStreamManager;
+
+mod rpc;
 
 const MAX_CORE_SOCKET_PATH: usize = 4096;
 const CORE_CONNECT_TIMEOUT: Duration = Duration::from_millis(2_000);
@@ -607,124 +602,6 @@ impl CoreManagement {
     }
 }
 
-impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
-    async fn get_local_environment(
-        &self,
-        _caller: LocalOwnerCtx,
-        _request: GetLocalEnvironmentRequest,
-    ) -> Result<GetLocalEnvironmentResponse, Trailer> {
-        Ok(self
-            .state
-            .streams
-            .account_linker()
-            .local_environment()
-            .await
-            .into())
-    }
-
-    async fn get_account_link_status(
-        &self,
-        _caller: LocalOwnerCtx,
-        _request: GetAccountLinkStatusRequest,
-    ) -> Result<GetAccountLinkStatusResponse, Trailer> {
-        Ok(self.state.streams.account_linker().status().await)
-    }
-
-    async fn link_account(
-        &self,
-        _caller: LocalOwnerCtx,
-        request: LinkAccountRequest,
-    ) -> Result<LinkAccountResponse, Trailer> {
-        self.state
-            .streams
-            .account_linker()
-            .link(
-                &request.service,
-                request.bearer.as_deref(),
-                request.replaces.as_deref(),
-            )
-            .await
-            .map_err(|err| match err {
-                AccountLinkError::InvalidRequest(msg) => {
-                    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
-                }
-            })
-    }
-
-    async fn get_core_state(
-        &self,
-        _caller: LocalOwnerCtx,
-        _request: GetCoreStateRequest,
-    ) -> Result<GetCoreStateResponse, Trailer> {
-        Ok(self.state.streams.core_manager().get_core_state().await)
-    }
-
-    async fn select_core(
-        &self,
-        _caller: LocalOwnerCtx,
-        request: SelectCoreRequest,
-    ) -> Result<SelectCoreResponse, Trailer> {
-        self.state
-            .streams
-            .core_manager()
-            .select_core(&request.socket)
-            .await
-            .map_err(|err| Trailer::from(DomainError::from(err)))
-    }
-
-    fn get_core_log(
-        &self,
-        _caller: LocalOwnerCtx,
-        _request: GetCoreLogRequest,
-    ) -> impl Future<Output = Result<GetCoreLogResponse, Trailer>> + Send {
-        std::future::ready(Ok(self.state.streams.core_manager().get_core_log()))
-    }
-
-    async fn report_core_power(
-        &self,
-        _caller: LocalOwnerCtx,
-        request: ReportCorePowerRequest,
-    ) -> Result<ReportCorePowerResponse, Trailer> {
-        let event = match CorePowerEventKind::try_from(request.event) {
-            Ok(CorePowerEventKind::Suspend) => CorePowerEventKind::Suspend,
-            Ok(CorePowerEventKind::Resume) => CorePowerEventKind::Resume,
-            _ => {
-                return Err(Trailer::error(
-                    StatusCode::InvalidArgument,
-                    codes::INVALID_REQUEST,
-                    "Invalid power event kind.",
-                ));
-            }
-        };
-        if request.at_ms < 0 {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid power event timestamp.",
-            ));
-        }
-        Ok(self
-            .state
-            .streams
-            .core_manager()
-            .report_power(event, request.at_ms)
-            .await)
-    }
-
-    fn get_host_daemon_status(
-        &self,
-        _caller: LocalOwnerCtx,
-        _request: GetHostDaemonStatusRequest,
-    ) -> impl Future<Output = Result<GetHostDaemonStatusResponse, Trailer>> + Send {
-        std::future::ready(Ok(GetHostDaemonStatusResponse {
-            host: self.state.host.clone(),
-            pid: self.state.pid,
-            started_at_ms: self.state.started_at_ms,
-            app_version: self.state.app_version.clone(),
-        }))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::os::unix::net::UnixListener;
@@ -928,9 +805,12 @@ mod tests {
         use prost::Message;
         use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
         use sigo_protocol::environment::v1::{
-            CoreManagementServiceClient, core_management_service::methods as core_methods,
+            CoreManagementServiceClient, GetAccountLinkStatusRequest, GetCoreLogRequest,
+            GetCoreStateRequest, GetHostDaemonStatusRequest, GetLocalEnvironmentRequest,
+            GetReportedEnvironmentOriginRequest, LinkAccountRequest, ReportCorePowerRequest,
+            SelectCoreRequest, core_management_service::methods as core_methods,
         };
-        use sigo_rpc::{RpcCallOptions, RpcClient};
+        use sigo_rpc::{RpcCallOptions, RpcClient, StatusCode};
         use sigo_types::error::codes;
         use tokio::net::UnixStream;
 
@@ -1031,6 +911,14 @@ mod tests {
                 GetAccountLinkStatusRequest {}.encode_to_vec(),
             ),
             (
+                core_methods::GET_REPORTED_ENVIRONMENT_ORIGIN,
+                GetReportedEnvironmentOriginRequest {
+                    service: "https://api.sigo.test".into(),
+                    account_id: "acct-1".into(),
+                }
+                .encode_to_vec(),
+            ),
+            (
                 core_methods::LINK_ACCOUNT,
                 LinkAccountRequest {
                     service: "http://127.0.0.1:9".to_owned(),
@@ -1069,7 +957,7 @@ mod tests {
         ];
 
         // 1. Remote Trusted device (`SessionCaller::Relay`) must be rejected with
-        //    PermissionDenied + domain_code `owner_only` on all 8 RPCs.
+        //    PermissionDenied + domain_code `owner_only` on all CoreManagement RPCs.
         {
             let (client_io, server_io) = UnixStream::pair().unwrap();
             let client_session = MuxSession::open_local(
@@ -1174,6 +1062,22 @@ mod tests {
                 .unwrap();
             assert_eq!(status_resp.pid, 4242);
             assert_eq!(status_resp.host, "cli");
+
+            for (service, account) in [("invalid", "acct-1"), ("https://api.sigo.test", "")] {
+                let error = core_client
+                    .get_reported_environment_origin(
+                        &GetReportedEnvironmentOriginRequest {
+                            service: service.into(),
+                            account_id: account.into(),
+                        },
+                        RpcCallOptions::default(),
+                    )
+                    .await
+                    .unwrap_err();
+                assert!(
+                    matches!(error, sigo_rpc::RpcError::Status { domain_code, .. } if domain_code == codes::INVALID_REQUEST)
+                );
+            }
 
             client_session.close("done");
             srv_task.abort();
