@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigo_protocol::files::v1::{FilesAgentWrite, FilesWatchEventKind};
+use crate::model::{AgentWrite, WatchEventKind};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::config::{ActiveAgentTerminal, AgentActivityPort};
@@ -32,17 +32,9 @@ fn normalize_local_path(raw: &str) -> PathBuf {
     std::fs::canonicalize(raw).unwrap_or_else(|_| PathBuf::from(raw))
 }
 
-#[derive(Debug, Clone)]
-struct ActiveWriteEntry {
-    path: String,
-    agent_name: Option<String>,
-    updated_at: u64,
-    expires_at: u64,
-}
-
 struct RootAgentState {
-    listeners: HashMap<u64, mpsc::UnboundedSender<Vec<FilesAgentWrite>>>,
-    active: HashMap<String, ActiveWriteEntry>,
+    listeners: HashMap<u64, watch::Sender<Option<Vec<AgentWrite>>>>,
+    active: HashMap<String, AgentWrite>,
     expiry_notify: Arc<Notify>,
     expiry_running: bool,
 }
@@ -61,17 +53,18 @@ pub struct FilesAgentWriteTracker {
     inner: Arc<TrackerInner>,
 }
 
-/// RAII subscription receiving authoritative `Vec<FilesAgentWrite>` snapshots for a watched root.
+/// RAII subscription receiving authoritative `Vec<AgentWrite>` snapshots for a watched root.
 pub struct AgentWriteSubscription {
     root_path: PathBuf,
     listener_id: u64,
-    rx: mpsc::UnboundedReceiver<Vec<FilesAgentWrite>>,
+    rx: watch::Receiver<Option<Vec<AgentWrite>>>,
     inner: Arc<TrackerInner>,
 }
 
 impl AgentWriteSubscription {
-    pub async fn recv(&mut self) -> Option<Vec<FilesAgentWrite>> {
-        self.rx.recv().await
+    pub async fn recv(&mut self) -> Option<Vec<AgentWrite>> {
+        self.rx.changed().await.ok()?;
+        self.rx.borrow_and_update().clone()
     }
 }
 
@@ -87,22 +80,13 @@ impl Drop for AgentWriteSubscription {
     }
 }
 
-fn snapshot_writes(active: &HashMap<String, ActiveWriteEntry>) -> Vec<FilesAgentWrite> {
-    let mut entries: Vec<&ActiveWriteEntry> = active.values().collect();
+fn snapshot_writes(active: &HashMap<String, AgentWrite>) -> Vec<AgentWrite> {
+    let mut entries: Vec<&AgentWrite> = active.values().collect();
     entries.sort_by(|a, b| a.path.cmp(&b.path));
-    entries
-        .into_iter()
-        .map(|e| FilesAgentWrite {
-            path: e.path.clone(),
-            agent_name: e.agent_name.clone().unwrap_or_default(),
-            has_agent_name: e.agent_name.is_some(),
-            updated_at: e.updated_at,
-            expires_at: e.expires_at,
-        })
-        .collect()
+    entries.into_iter().cloned().collect()
 }
 
-fn enforce_max_entries(active: &mut HashMap<String, ActiveWriteEntry>) {
+fn enforce_max_entries(active: &mut HashMap<String, AgentWrite>) {
     while active.len() > FILES_WATCH_MAX_AGENT_WRITES {
         let oldest = active
             .iter()
@@ -123,7 +107,7 @@ fn emit_root_snapshot(inner: &TrackerInner, root_path: &Path) {
             return;
         };
         let writes = snapshot_writes(&state.active);
-        let senders: Vec<mpsc::UnboundedSender<Vec<FilesAgentWrite>>> =
+        let senders: Vec<watch::Sender<Option<Vec<AgentWrite>>>> =
             state.listeners.values().cloned().collect();
         if state.listeners.is_empty() && state.active.is_empty() {
             roots.remove(root_path);
@@ -131,7 +115,7 @@ fn emit_root_snapshot(inner: &TrackerInner, root_path: &Path) {
         (writes, senders)
     };
     for tx in senders {
-        let _ = tx.send(writes.clone());
+        tx.send_replace(Some(writes.clone()));
     }
 }
 
@@ -236,7 +220,8 @@ impl FilesAgentWriteTracker {
     /// Observes authoritative active agent-write snapshots for `root_path`.
     pub fn observe(&self, root_path: PathBuf) -> AgentWriteSubscription {
         let listener_id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = mpsc::unbounded_channel();
+        // Only the newest complete snapshot matters when a subscriber falls behind.
+        let (tx, rx) = watch::channel(None);
         {
             let mut roots = self.inner.roots.lock_unpoisoned();
             let state = roots
@@ -258,28 +243,19 @@ impl FilesAgentWriteTracker {
     }
 
     /// Synchronously returns currently active (non-expired) agent writes for `root_path`.
-    pub fn get_active_writes(&self, root_path: &Path) -> Vec<FilesAgentWrite> {
+    pub fn get_active_writes(&self, root_path: &Path) -> Vec<AgentWrite> {
         let roots = self.inner.roots.lock_unpoisoned();
         let Some(state) = roots.get(root_path) else {
             return Vec::new();
         };
         let now = u64::try_from(self.inner.clock.now().0).unwrap_or(0);
-        let mut entries: Vec<&ActiveWriteEntry> = state
+        let mut entries: Vec<&AgentWrite> = state
             .active
             .values()
             .filter(|e| e.expires_at > now)
             .collect();
         entries.sort_by(|a, b| a.path.cmp(&b.path));
-        entries
-            .into_iter()
-            .map(|e| FilesAgentWrite {
-                path: e.path.clone(),
-                agent_name: e.agent_name.clone().unwrap_or_default(),
-                has_agent_name: e.agent_name.is_some(),
-                updated_at: e.updated_at,
-                expires_at: e.expires_at,
-            })
-            .collect()
+        entries.into_iter().cloned().collect()
     }
 }
 
@@ -293,7 +269,7 @@ async fn process_watch_notification(inner: Arc<TrackerInner>, notification: Watc
             return;
         };
         for change in &notification.files {
-            if change.kind == FilesWatchEventKind::Delete as i32 {
+            if change.kind == WatchEventKind::Delete {
                 if state.active.remove(&change.path).is_some() {
                     removed_existing = true;
                 }
@@ -345,7 +321,7 @@ async fn process_watch_notification(inner: Arc<TrackerInner>, notification: Watc
         for path in written_paths {
             state.active.insert(
                 path.clone(),
-                ActiveWriteEntry {
+                AgentWrite {
                     path,
                     agent_name: agent_name.clone(),
                     updated_at,

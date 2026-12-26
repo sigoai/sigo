@@ -3,7 +3,7 @@
 use crate::RootHandle;
 use std::time::Duration;
 
-use sigo_protocol::files::v1::{FilesFileKind, FilesFileReadMeta, FilesFileReadPurpose};
+use crate::model::{FileKind, FileReadMeta, ReadPurpose};
 use tokio::sync::watch;
 
 use super::exec::{exec_on_machine, read_core_file_on_machine};
@@ -32,7 +32,7 @@ pub(crate) struct RemoteFileReadRequest<'a> {
     pub revision: u64,
     pub relative_path: &'a str,
     pub max_bytes: Option<u64>,
-    pub purpose: FilesFileReadPurpose,
+    pub purpose: ReadPurpose,
     pub timeout_secs: u32,
 }
 
@@ -44,7 +44,7 @@ struct RemoteTextReplyArgs<'a> {
     abs_path: &'a str,
     first_read: RemoteFileReadResult,
     max_bytes: Option<u64>,
-    purpose: FilesFileReadPurpose,
+    purpose: ReadPurpose,
     sensitive: bool,
     timeout: Duration,
 }
@@ -83,7 +83,7 @@ pub(crate) async fn prepare_remote_file_read(
         return Err(FilesError::not_file("Path is a directory."));
     }
     let sensitive = is_sensitive_file_path(checked);
-    if purpose == FilesFileReadPurpose::Prefetch && sensitive {
+    if purpose == ReadPurpose::Prefetch && sensitive {
         return Err(FilesError::sensitive_prefetch_denied());
     }
 
@@ -146,7 +146,6 @@ pub(crate) async fn prepare_remote_file_read(
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn prepare_remote_text_reply(
     machine: &ConnectedRemoteMachine,
     args: RemoteTextReplyArgs<'_>,
@@ -167,18 +166,15 @@ async fn prepare_remote_text_reply(
     let first_bytes = first_read.text.as_bytes();
     if first_read.lines == 0 && first_bytes.is_empty() {
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: 0,
-                kind: FilesFileKind::Text as i32,
+                kind: FileKind::Text,
                 mime: "text/plain".to_owned(),
-                line_count: 0,
-                has_line_count: true,
-                total_line_count: 0,
-                has_total_line_count: true,
+                line_count: Some(0),
+                total_line_count: Some(0),
                 truncated: false,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -197,7 +193,7 @@ async fn prepare_remote_text_reply(
     };
 
     // SVG files are valid UTF-8 text so core `file.read` succeeds; classify them as images.
-    if classified.kind == FilesFileKind::Image && classified.mime == "image/svg+xml" {
+    if classified.kind == FileKind::Image && classified.mime == "image/svg+xml" {
         if platform == RemotePlatform::Windows {
             return Err(FilesError::remote_machine_unsupported());
         }
@@ -212,18 +208,15 @@ async fn prepare_remote_text_reply(
         };
         if svg_bytes.len() as u64 > FILES_IMAGE_MAX_BYTES {
             return Ok(LocalFileReadPrepared {
-                meta: FilesFileReadMeta {
-                    root: root_handle.as_str().to_owned(),
+                meta: FileReadMeta {
+                    root: root_handle.clone(),
                     path: checked.to_owned(),
                     size: svg_bytes.len() as u64,
-                    kind: FilesFileKind::Binary as i32,
+                    kind: FileKind::Binary,
                     mime: "image/svg+xml".to_owned(),
-                    line_count: 0,
-                    has_line_count: false,
-                    total_line_count: 0,
-                    has_total_line_count: false,
+                    line_count: None,
+                    total_line_count: None,
                     truncated: false,
-                    git_state: String::new(),
                     revision,
                     mtime_ms: 0,
                     sensitive,
@@ -236,18 +229,15 @@ async fn prepare_remote_text_reply(
         let limit = max_bytes.map_or(total, |m| total.min(saturating_usize(m)));
         let partial = max_bytes.is_some_and(|m| saturating_usize(m) < total);
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: total as u64,
-                kind: FilesFileKind::Image as i32,
+                kind: FileKind::Image,
                 mime: "image/svg+xml".to_owned(),
-                line_count: 0,
-                has_line_count: false,
-                total_line_count: 0,
-                has_total_line_count: false,
+                line_count: None,
+                total_line_count: None,
                 truncated: false,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -268,18 +258,15 @@ async fn prepare_remote_text_reply(
             let slice = byte_prefix(first_bytes, limit).to_vec();
             let line_count = count_text_lines(&slice);
             return Ok(LocalFileReadPrepared {
-                meta: FilesFileReadMeta {
-                    root: root_handle.as_str().to_owned(),
+                meta: FileReadMeta {
+                    root: root_handle.clone(),
                     path: checked.to_owned(),
                     size: total_size,
-                    kind: FilesFileKind::Text as i32,
+                    kind: FileKind::Text,
                     mime: text_mime.to_owned(),
-                    line_count,
-                    has_line_count: true,
-                    total_line_count: if partial { 0 } else { first_read.lines },
-                    has_total_line_count: !partial,
+                    line_count: Some(line_count),
+                    total_line_count: (!partial).then_some(first_read.lines),
                     truncated: false,
-                    git_state: String::new(),
                     revision,
                     mtime_ms: 0,
                     sensitive,
@@ -289,7 +276,7 @@ async fn prepare_remote_text_reply(
             });
         }
 
-        let is_prefetch_window = purpose == FilesFileReadPurpose::Prefetch && max_bytes.is_some();
+        let is_prefetch_window = purpose == ReadPurpose::Prefetch && max_bytes.is_some();
         let preview = if let Some(m) = max_bytes.filter(|_| is_prefetch_window) {
             byte_prefix(first_bytes, saturating_usize(m)).to_vec()
         } else {
@@ -297,22 +284,15 @@ async fn prepare_remote_text_reply(
         };
         let line_count = count_text_lines(&preview);
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: total_size,
-                kind: FilesFileKind::Text as i32,
+                kind: FileKind::Text,
                 mime: text_mime.to_owned(),
-                line_count,
-                has_line_count: true,
-                total_line_count: if is_prefetch_window {
-                    0
-                } else {
-                    first_read.lines
-                },
-                has_total_line_count: !is_prefetch_window,
+                line_count: Some(line_count),
+                total_line_count: (!is_prefetch_window).then_some(first_read.lines),
                 truncated: true,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -323,24 +303,21 @@ async fn prepare_remote_text_reply(
     }
 
     // Case 2: file has > 2,000 lines.
-    if purpose == FilesFileReadPurpose::Prefetch
+    if purpose == ReadPurpose::Prefetch
         && let Some(m) = max_bytes
     {
         let slice = byte_prefix(first_bytes, saturating_usize(m)).to_vec();
         let line_count = count_text_lines(&slice);
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: first_bytes.len() as u64,
-                kind: FilesFileKind::Text as i32,
+                kind: FileKind::Text,
                 mime: text_mime.to_owned(),
-                line_count,
-                has_line_count: true,
-                total_line_count: 0,
-                has_total_line_count: false,
+                line_count: Some(line_count),
+                total_line_count: None,
                 truncated: true,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -354,18 +331,15 @@ async fn prepare_remote_text_reply(
         let preview = trim_preview_budget(first_bytes);
         let line_count = count_text_lines(&preview);
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: first_bytes.len() as u64,
-                kind: FilesFileKind::Text as i32,
+                kind: FileKind::Text,
                 mime: text_mime.to_owned(),
-                line_count,
-                has_line_count: true,
-                total_line_count: first_read.lines,
-                has_total_line_count: true,
+                line_count: Some(line_count),
+                total_line_count: Some(first_read.lines),
                 truncated: true,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -379,10 +353,7 @@ async fn prepare_remote_text_reply(
     let full_bytes =
         match read_core_file_on_machine(machine, abs_path, None, None, timeout, cancel).await {
             Ok(full) => Some(full.text.into_bytes()),
-            Err(CoreFileReadFailure::Error(err))
-                if err.code == sigo_types::error::codes::CANCELLED
-                    || err.message.contains("disconnected") =>
-            {
+            Err(CoreFileReadFailure::Error(err)) if super::interrupted(&err) => {
                 return Err(err);
             }
             Err(_) => None,
@@ -392,18 +363,15 @@ async fn prepare_remote_text_reply(
         && full.len() as u64 <= FILES_TEXT_MAX_BYTES
     {
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: full.len() as u64,
-                kind: FilesFileKind::Text as i32,
+                kind: FileKind::Text,
                 mime: text_mime.to_owned(),
-                line_count: first_read.lines,
-                has_line_count: true,
-                total_line_count: first_read.lines,
-                has_total_line_count: true,
+                line_count: Some(first_read.lines),
+                total_line_count: Some(first_read.lines),
                 truncated: false,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -419,18 +387,15 @@ async fn prepare_remote_text_reply(
         .as_ref()
         .map_or(first_bytes.len() as u64, |b| b.len() as u64);
     Ok(LocalFileReadPrepared {
-        meta: FilesFileReadMeta {
-            root: root_handle.as_str().to_owned(),
+        meta: FileReadMeta {
+            root: root_handle.clone(),
             path: checked.to_owned(),
             size,
-            kind: FilesFileKind::Text as i32,
+            kind: FileKind::Text,
             mime: text_mime.to_owned(),
-            line_count,
-            has_line_count: true,
-            total_line_count: first_read.lines,
-            has_total_line_count: true,
+            line_count: Some(line_count),
+            total_line_count: Some(first_read.lines),
             truncated: true,
-            git_state: String::new(),
             revision,
             mtime_ms: 0,
             sensitive,
@@ -461,18 +426,15 @@ async fn prepare_remote_binary_or_image(
             return Err(FilesError::remote_machine_unsupported());
         }
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: 0,
-                kind: FilesFileKind::Binary as i32,
+                kind: FileKind::Binary,
                 mime: "application/octet-stream".to_owned(),
-                line_count: 0,
-                has_line_count: false,
-                total_line_count: 0,
-                has_total_line_count: false,
+                line_count: None,
+                total_line_count: None,
                 truncated: false,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -520,7 +482,7 @@ async fn prepare_remote_binary_or_image(
     let sniff = byte_prefix(&raw_bytes, SNIFF_BYTES);
     let classified = classify_file_bytes(sniff, total_size);
 
-    if classified.kind == FilesFileKind::Image
+    if classified.kind == FileKind::Image
         && !exec_res.truncated
         && (raw_bytes.len() as u64) <= FILES_IMAGE_MAX_BYTES
     {
@@ -528,18 +490,15 @@ async fn prepare_remote_binary_or_image(
         let limit = max_bytes.map_or(total, |m| total.min(saturating_usize(m)));
         let partial = max_bytes.is_some_and(|m| saturating_usize(m) < total);
         return Ok(LocalFileReadPrepared {
-            meta: FilesFileReadMeta {
-                root: root_handle.as_str().to_owned(),
+            meta: FileReadMeta {
+                root: root_handle.clone(),
                 path: checked.to_owned(),
                 size: total as u64,
-                kind: FilesFileKind::Image as i32,
+                kind: FileKind::Image,
                 mime: classified.mime.to_owned(),
-                line_count: 0,
-                has_line_count: false,
-                total_line_count: 0,
-                has_total_line_count: false,
+                line_count: None,
+                total_line_count: None,
                 truncated: false,
-                git_state: String::new(),
                 revision,
                 mtime_ms: 0,
                 sensitive,
@@ -549,24 +508,21 @@ async fn prepare_remote_binary_or_image(
         });
     }
 
-    let mime = if classified.kind == FilesFileKind::Text {
+    let mime = if classified.kind == FileKind::Text {
         "application/octet-stream"
     } else {
         classified.mime
     };
     Ok(LocalFileReadPrepared {
-        meta: FilesFileReadMeta {
-            root: root_handle.as_str().to_owned(),
+        meta: FileReadMeta {
+            root: root_handle.clone(),
             path: checked.to_owned(),
             size: raw_bytes.len() as u64,
-            kind: FilesFileKind::Binary as i32,
+            kind: FileKind::Binary,
             mime: mime.to_owned(),
-            line_count: 0,
-            has_line_count: false,
-            total_line_count: 0,
-            has_total_line_count: false,
+            line_count: None,
+            total_line_count: None,
             truncated: false,
-            git_state: String::new(),
             revision,
             mtime_ms: 0,
             sensitive,

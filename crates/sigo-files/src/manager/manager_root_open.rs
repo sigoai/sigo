@@ -3,14 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crate::model::{RootInfo, RootKind, TerminalPathTarget, TerminalResolveMode};
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
     DocGetParams, DocGetResult, METHOD_DOC_GET, MachineState, TerminalListParams, TerminalState,
 };
 use serde_json::Value;
-use sigo_protocol::files::v1::{
-    FilesRootInfo, FilesRootKind, FilesTerminalPathTarget, FilesTerminalResolveMode,
-};
 use sigo_types::error::codes;
 use sigo_types::id::{CoreId, SpaceId, TerminalId, TerminalRef};
 use tokio::sync::watch as sync_watch;
@@ -145,7 +143,7 @@ impl FilesManager {
         &self,
         reference: &TerminalRef,
         cancel: &mut sync_watch::Receiver<bool>,
-    ) -> Result<FilesRootInfo, FilesError> {
+    ) -> Result<RootInfo, FilesError> {
         let location = self
             .resolve_terminal_location(reference)
             .await
@@ -183,7 +181,7 @@ impl FilesManager {
         core_id: &CoreId,
         file_path: &str,
         cancel: &mut sync_watch::Receiver<bool>,
-    ) -> Result<(FilesRootInfo, String), FilesError> {
+    ) -> Result<(RootInfo, String), FilesError> {
         if !is_valid_absolute_path(file_path) {
             return Err(FilesError::invalid_path("Expected an absolute file path."));
         }
@@ -228,18 +226,17 @@ impl FilesManager {
                     })?;
 
                 let mut reg = self.registry.lock_unpoisoned();
-                let root =
-                    if resolved.kind == FilesRootKind::Directory && auth == FilePaneAuth::Layout {
-                        reg.register_scoped_file_root(
-                            resolved,
-                            false,
-                            None,
-                            None,
-                            relative_path.clone(),
-                        )
-                    } else {
-                        reg.register_root(resolved, false, None, None)
-                    };
+                let root = if resolved.kind == RootKind::Directory && auth == FilePaneAuth::Layout {
+                    reg.register_scoped_file_root(
+                        resolved,
+                        false,
+                        None,
+                        None,
+                        relative_path.clone(),
+                    )
+                } else {
+                    reg.register_root(resolved, false, None, None)
+                };
                 Ok((root, relative_path))
             }
             CoreLookup::Remote {
@@ -362,7 +359,7 @@ impl FilesManager {
         core_id: &CoreId,
         space_id: &SpaceId,
         cancel: &mut sync_watch::Receiver<bool>,
-    ) -> Result<FilesRootInfo, FilesError> {
+    ) -> Result<RootInfo, FilesError> {
         let lookup = self
             .find_core(core_id)
             .await
@@ -482,8 +479,8 @@ impl FilesManager {
     pub async fn resolve_terminal_path(
         &self,
         reference: &TerminalRef,
-        target: &FilesTerminalPathTarget,
-        mode: FilesTerminalResolveMode,
+        target: &TerminalPathTarget,
+        mode: TerminalResolveMode,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<TerminalResolveOutput, FilesError> {
         let location = self
@@ -521,7 +518,7 @@ impl FilesManager {
             });
         };
 
-        if mode == FilesTerminalResolveMode::Check {
+        if mode == TerminalResolveMode::Check {
             return Ok(TerminalResolveOutput {
                 found: true,
                 root: None,
@@ -584,7 +581,7 @@ impl FilesManager {
                             });
                         }
                     }
-                    Err(err) if err.code == codes::CANCELLED || err.code == codes::TIMEOUT => {
+                    Err(err) if err.code() == codes::CANCELLED || err.code() == codes::TIMEOUT => {
                         return Err(err);
                     }
                     Err(_) => {}
@@ -606,7 +603,7 @@ impl FilesManager {
                         });
                     }
                 }
-                Err(err) if err.code == codes::CANCELLED || err.code == codes::TIMEOUT => {
+                Err(err) if err.code() == codes::CANCELLED || err.code() == codes::TIMEOUT => {
                     return Err(err);
                 }
                 Err(_) => {}
@@ -645,7 +642,7 @@ impl FilesManager {
         let scoped_resolved = ResolvedLocalRoot {
             root_path: PathBuf::from(&parent_dir),
             name: parent_dir,
-            kind: FilesRootKind::Directory,
+            kind: RootKind::Directory,
             branch: None,
         };
         let mut reg = self.registry.lock_unpoisoned();
