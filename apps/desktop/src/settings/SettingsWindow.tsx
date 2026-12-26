@@ -45,8 +45,6 @@ type SettingsWindowProps = Omit<
 > & {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly confirmationActive?: Accessor<boolean>;
-  /** The window came to the front. */
-  readonly onFront?: () => void;
 };
 
 function settingsWindowPlacement() {
@@ -120,9 +118,6 @@ export function SettingsWindow(props: SettingsWindowProps) {
       minSize={placement().minSize}
       maxSize={placement().maxSize}
       onBoundsChange={({ bounds }) => keepHeight(bounds.size.height)}
-      onFocusChange={({ focused }) => {
-        if (focused) props.onFront?.();
-      }}
       minimizable={false}
       maximizable={false}
       movable
