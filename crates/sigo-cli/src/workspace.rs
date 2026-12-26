@@ -11,10 +11,11 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_host_state::SocketPermissionError;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
@@ -358,7 +359,7 @@ pub async fn workspace_request(
             .unwrap_or_default(),
     };
 
-    match LocalDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
+    match CliDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
         Ok(client) => {
             let result = call_daemon_replica(&client, credential, &action).await;
             client.close();

@@ -4,9 +4,10 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
 use sigo_access::{AccessPolicy, Config, DeviceId, OfflineAccess};
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ListOwnerDevicesResponse, PendingApproval, RevokedDevice,
     TrustedDevice,
@@ -214,8 +215,8 @@ pub(crate) fn offline_owner_devices(
     })
 }
 
-async fn connect_daemon_for_access(state_dir: &Path) -> Option<LocalDaemonClient> {
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+async fn connect_daemon_for_access(state_dir: &Path) -> Option<CliDaemonClient> {
+    let client = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
         .await
         .ok()?;
     let _ = client

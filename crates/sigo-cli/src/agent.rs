@@ -6,8 +6,9 @@ use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_host_state::now_ms_u64;
 use sigo_inbox::{
     AgentState, InboxEntry, InboxGroup, InboxRequest, effective_agent_state_label, entry_from_proto,
@@ -166,7 +167,7 @@ async fn load_agents(
             continue;
         }
         let list_res = if comp.local {
-            match LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT).await {
+            match CliDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT).await {
                 Ok(client) => {
                     let resp = client
                         .list_agents(AGENT_REQUEST_TIMEOUT)
@@ -660,7 +661,7 @@ pub async fn run_reply(
             .iter()
             .find(|c| c.id == selected.row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client
@@ -795,7 +796,7 @@ pub async fn run_stop(
             .iter()
             .find(|c| c.id == selected.row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client
@@ -910,7 +911,7 @@ pub async fn run_wait(
         .find(|c| c.id == row.computer_id);
 
     if comp.is_some_and(|c| c.local) {
-        let client = match LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT).await {
+        let client = match CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT).await {
             Ok(c) => c,
             Err(err) => return output.failure(&map_daemon_connect_error(err)),
         };

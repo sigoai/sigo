@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_environment_store::{EndedLink, LinkEnd};
 use sigo_host_state::now_ms_u64;
 use sigo_inbox::read_local_agents_cache;
@@ -89,7 +90,7 @@ fn format_needs_you_lines(needs_you: &[String]) -> Vec<String> {
 
 /// Queries the running Host daemon for cached status and live `Needs you` agents.
 async fn query_daemon_status(state_dir: &std::path::Path) -> Result<DaemonCachedStatus, CliError> {
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let app_version = crate::update::current_app_version();

@@ -52,7 +52,7 @@ async fn local_daemon_client_connects_over_unix_socket_and_executes_ping() {
     let client = LocalDaemonClient::connect(&dir, Duration::from_secs(2))
         .await
         .unwrap();
-    let _pong = client.ping(Duration::from_secs(2)).await.unwrap();
+    let () = client.ping(Duration::from_secs(2)).await.unwrap();
     client.close();
     server.await.unwrap();
 

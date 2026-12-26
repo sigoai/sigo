@@ -5,8 +5,9 @@ use sigo_types::secret::SecretString;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_environment_store::LinkEnd;
 use sigo_host_state::{
     SocketPermissionError, StartupHealth, degraded_code_str, inspect_native_socket,
@@ -471,7 +472,7 @@ async fn native_checks(
     }
 
     let probe = async {
-        let client = LocalDaemonClient::connect(state_dir, NATIVE_TIMEOUT).await?;
+        let client = CliDaemonClient::connect(state_dir, NATIVE_TIMEOUT).await?;
         let hello = client
             .hello(
                 &current_app_version(),

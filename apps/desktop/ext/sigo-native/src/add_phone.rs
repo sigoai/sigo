@@ -302,7 +302,7 @@ impl PhonePairing {
             .client
             .approve_reviewed_device(&device_id, code, expires_at_ms, HOST_TIMEOUT)
             .await
-            .is_ok_and(|response| response.done)
+            .unwrap_or(false)
     }
 
     fn start(&self, runtime: &ShellRuntime, intent: Intent) {
@@ -693,19 +693,12 @@ impl PhonePairing {
                     });
                 }
                 OwnerAddDeviceStatus::Pending(approval) => {
-                    let Ok(device_id) = approval.device_id.parse() else {
-                        return Some(View::Reconnecting {
-                            target: context.target.clone(),
-                            approval_pending: true,
-                            retry_available: true,
-                        });
-                    };
                     awaiting_review = true;
                     self.publish(
                         generation,
                         View::Pending {
                             target: context.target.clone(),
-                            device_id,
+                            device_id: approval.device_id,
                             device_name: display_label(&approval.name, "Your phone"),
                             code: approval.code,
                             expires_at_ms: approval.expires_at_ms,

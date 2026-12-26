@@ -4,5 +4,5 @@ mod client;
 
 pub use client::{
     IssuedAddDeviceCode, LocalAccountLink, LocalClientError, LocalComputerIdentity,
-    LocalDaemonClient, OwnerAddDeviceStatus,
+    LocalDaemonClient, OwnerAddDeviceStatus, PendingDeviceApproval,
 };

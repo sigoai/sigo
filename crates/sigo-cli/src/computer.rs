@@ -7,8 +7,9 @@ use std::io::{BufRead, IsTerminal};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_environment_store::{
     EndedLink, EnvironmentStore, LinkEnd, default_environment_name, resolve_environment_origin,
 };
@@ -455,7 +456,7 @@ fn report_remote_mutation_error(code: &str, id: &EnvironmentId) -> CliError {
 }
 
 async fn notify_daemon_refresh_link_best_effort(state_dir: &Path) {
-    if let Ok(client) = LocalDaemonClient::connect(state_dir, REFRESH_LINK_TIMEOUT).await {
+    if let Ok(client) = CliDaemonClient::connect(state_dir, REFRESH_LINK_TIMEOUT).await {
         let _ = client
             .hello(
                 &current_app_version(),
@@ -756,7 +757,7 @@ async fn mutate_computer(
                     "sigo computer link",
                 ));
             }
-            let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+            let client = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
                 .await
                 .map_err(|_| {
                     CliError::new(
@@ -1673,7 +1674,7 @@ pub async fn run_device_list(
     if is_remote {
         // Remote device listing routes through the local Computer service; report computer_offline
         // when the local daemon is not running (matches `apps/cli/src/computer-remote.ts`).
-        let client = LocalDaemonClient::connect(&state_dir, LOCAL_RPC_TIMEOUT)
+        let client = CliDaemonClient::connect(&state_dir, LOCAL_RPC_TIMEOUT)
             .await
             .map_err(|_| {
                 CliError::new(
@@ -1758,7 +1759,7 @@ pub async fn run_device_list(
 }
 
 async fn query_local_devices(state_dir: &Path) -> Result<ListOwnerDevicesResponse, CliError> {
-    if let Ok(client) = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT).await {
+    if let Ok(client) = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT).await {
         let _ = client
             .hello(
                 &current_app_version(),
@@ -1795,7 +1796,7 @@ pub(crate) async fn validate_local_device_computer(
                 "sigo computer link",
             ));
         }
-        let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+        let client = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
             .await
             .map_err(|_| {
                 CliError::new(

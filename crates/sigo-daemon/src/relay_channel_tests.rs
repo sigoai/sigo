@@ -239,7 +239,17 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     let local_rpc = LocalDaemonClient::connect(&state_dir, Duration::from_secs(2))
         .await
         .unwrap();
-    let diag = local_rpc.diagnostics(Duration::from_secs(2)).await.unwrap();
+    let diag =
+        sigo_protocol::environment::v1::EnvironmentServiceClient::new(local_rpc.rpc().clone())
+            .diagnostics(
+                &sigo_protocol::environment::v1::DiagnosticsRequest {},
+                sigo_rpc::RpcCallOptions {
+                    deadline_ms: 2_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
     assert_eq!(diag.relay, RelayHealthState::Connected as i32);
     local_rpc.close();
 
@@ -540,7 +550,17 @@ impl Checkout {
         let client = LocalDaemonClient::connect(&self.0, Duration::from_secs(2))
             .await
             .unwrap();
-        let status = client.status(Duration::from_secs(2)).await.unwrap();
+        let status =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .status(
+                    &sigo_protocol::environment::v1::StatusRequest {},
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         client.close();
         status.link_state
     }

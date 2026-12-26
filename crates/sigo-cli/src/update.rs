@@ -11,8 +11,9 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 
+use crate::daemon_rpc::CliDaemonClient;
 use reqwest::redirect::Policy;
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_environment_store::account_state_dir;
 use sigo_host_state::{canonical_path, installed_state_dir};
 use sigo_os_service::{
@@ -780,7 +781,7 @@ pub async fn maybe_update_older_local_daemon_if_running(
     }
 
     let probe: Result<Option<String>, ()> = async {
-        let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
+        let Ok(client) = CliDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
             return Err(());
         };
         let hello = client

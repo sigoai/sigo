@@ -1,7 +1,8 @@
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde_json::Value;
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest, ListDocumentsRequest,
     ListProjectsRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
@@ -27,7 +28,7 @@ fn required_workspace(entry: Option<WorkspaceEntry>) -> Result<Workspace, LocalC
 }
 
 pub(super) async fn call_daemon_replica(
-    client: &LocalDaemonClient,
+    client: &CliDaemonClient,
     credential: ReplicaScopeCredential,
     action: &WorkspaceOperation,
 ) -> Result<WorkspaceReply, LocalClientError> {
@@ -268,7 +269,7 @@ pub(super) async fn call_daemon_replica(
 }
 
 async fn mutate(
-    client: &LocalDaemonClient,
+    client: &CliDaemonClient,
     credential: ReplicaScopeCredential,
     workspace_id: &sigo_types::id::WorkspaceId,
     mutation: &sigo_workspace_replica::ReplicaMutation,

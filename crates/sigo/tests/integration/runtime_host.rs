@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_daemon_client::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotImports, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
@@ -169,7 +169,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
 
@@ -453,7 +453,7 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
         ],
     );
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
 
@@ -530,7 +530,7 @@ async fn doctor_compares_release_versions_of_the_cli_and_the_daemon() {
         &missing_core,
         &[("SIGO_RUNTIME_RELEASE_VERSION", "0.1.30")],
     );
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
     client.close();
@@ -631,7 +631,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         &[("SIGO_RUNTIME_IDLE_MS", "30000")],
     );
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
 

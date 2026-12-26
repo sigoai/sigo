@@ -478,7 +478,7 @@ async fn request_daemon_prepare_restart(
         .await
         .map_err(CutoverError::PrepareRestart)?;
     client.close();
-    u32::try_from(resp.new_pid).map_err(|_| CutoverError::InvalidPid)
+    u32::try_from(resp).map_err(|_| CutoverError::InvalidPid)
 }
 
 pub(crate) async fn probe_daemon_hello(
@@ -486,24 +486,9 @@ pub(crate) async fn probe_daemon_hello(
     timeout: Duration,
 ) -> Result<(u32, String), LocalClientError> {
     let client = LocalDaemonClient::connect(state_dir, timeout).await?;
-    let hello = client
-        .hello("0.0.0", vec!["status".to_owned()], timeout)
-        .await?;
+    let identity = client.daemon_identity(timeout).await;
     client.close();
-    // A pid outside `u32` is not a real process id, so it reads as unknown (0).
-    let pid = hello
-        .daemon
-        .as_ref()
-        .and_then(|d| u32::try_from(d.pid).ok())
-        .unwrap_or(0);
-    let version = hello
-        .daemon
-        .as_ref()
-        .map(|d| d.app_version.as_str())
-        .filter(|v| !v.is_empty())
-        .unwrap_or(hello.app_version.as_str())
-        .to_owned();
-    Ok((pid, version))
+    identity
 }
 
 pub(crate) async fn wait_for_healthy_daemon(

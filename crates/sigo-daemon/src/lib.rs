@@ -161,14 +161,21 @@ mod tests {
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))
             .await
             .unwrap();
-        let hello = client
-            .hello(
-                "0.1.0",
-                vec!["diagnostics".to_owned()],
-                Duration::from_secs(2),
-            )
-            .await
-            .unwrap();
+        let hello =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .hello(
+                    &sigo_protocol::environment::v1::HelloRequest {
+                        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                        app_version: "0.1.0".to_owned(),
+                        features: vec!["diagnostics".to_owned()],
+                    },
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         let elapsed = started.elapsed();
 
         assert_eq!(
@@ -187,11 +194,31 @@ mod tests {
             "start->hello took {elapsed:?}"
         );
 
-        let status = client.status(Duration::from_secs(2)).await.unwrap();
+        let status =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .status(
+                    &sigo_protocol::environment::v1::StatusRequest {},
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         assert_eq!(status.link_state, "not_linked");
         assert_eq!(status.workbench_origin, "");
 
-        let diag = client.diagnostics(Duration::from_secs(2)).await.unwrap();
+        let diag =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .diagnostics(
+                    &sigo_protocol::environment::v1::DiagnosticsRequest {},
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         assert_eq!(
             diag.core.unwrap().state,
             sigo_protocol::environment::v1::CoreHealthState::Unreachable as i32
@@ -259,7 +286,16 @@ mod tests {
                 if domain_code == codes::UPDATE_DAEMON
         ));
         // The refusal ends no session: other calls need no hello.
-        client.status(Duration::from_secs(2)).await.unwrap();
+        sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+            .status(
+                &sigo_protocol::environment::v1::StatusRequest {},
+                sigo_rpc::RpcCallOptions {
+                    deadline_ms: 2_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
         assert_eq!(hello(&[1]).await.unwrap().protocol_version, 1);
 
         client.close();
@@ -295,10 +331,21 @@ mod tests {
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))
             .await
             .unwrap();
-        let hello = client
-            .hello("0.1.0", vec![], Duration::from_secs(2))
-            .await
-            .unwrap();
+        let hello =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .hello(
+                    &sigo_protocol::environment::v1::HelloRequest {
+                        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                        app_version: "0.1.0".to_owned(),
+                        features: vec![],
+                    },
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
 
         let degraded = hello
             .degraded

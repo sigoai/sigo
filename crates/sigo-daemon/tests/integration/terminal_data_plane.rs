@@ -206,12 +206,19 @@ fn open_records_on_mux(session: &MuxSession) -> MuxStream {
 
 async fn find_terminal_ref(client: &LocalDaemonClient, name: &str) -> TerminalReference {
     for _ in 0..40 {
-        let catalog = client
-            .get_workbench_catalog(Duration::from_secs(2))
-            .await
-            .expect("get workbench catalog")
-            .catalog
-            .expect("catalog payload");
+        let catalog =
+            sigo_protocol::terminals::v1::WorkbenchServiceClient::new(client.rpc().clone())
+                .get_catalog(
+                    &sigo_protocol::terminals::v1::GetCatalogRequest {},
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("get workbench catalog")
+                .catalog
+                .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == name) {
                 return TerminalReference {

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use sigo_access::{AccessPolicy, Config, OfflineAccess};
-use sigo_daemon_client::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::access::v1::{ListOwnerDevicesRequest, OwnerAccessServiceClient};
 use sigo_protocol::bots::v1::{BotsServiceClient, ListBotsRequest};
@@ -95,7 +95,7 @@ impl Drop for Core {
 }
 
 /// Mounts the ticking terminal and waits for its live output.
-async fn assert_terminal_streams(client: &LocalDaemonClient) {
+async fn assert_terminal_streams(client: &CliDaemonClient) {
     let catalog = client
         .get_workbench_catalog(Duration::from_secs(3))
         .await
@@ -169,26 +169,26 @@ async fn drift_in_one_store_keeps_terminals_and_the_other_capabilities() {
     };
     let start = || SpawnedDaemon::start(&root, &state_dir, &core.socket(), &[]);
     let connect = || async {
-        LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+        CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
             .await
             .unwrap()
     };
-    let list_bots = async |client: &LocalDaemonClient| {
+    let list_bots = async |client: &CliDaemonClient| {
         BotsServiceClient::new(client.rpc().clone())
             .list_bots(&ListBotsRequest {}, RpcCallOptions::default())
             .await
     };
-    let list_skills = async |client: &LocalDaemonClient| {
+    let list_skills = async |client: &CliDaemonClient| {
         SkillsServiceClient::new(client.rpc().clone())
             .list_skills(&ListSkillsRequest::default(), RpcCallOptions::default())
             .await
     };
-    let list_devices = async |client: &LocalDaemonClient| {
+    let list_devices = async |client: &CliDaemonClient| {
         OwnerAccessServiceClient::new(client.rpc().clone())
             .list_owner_devices(&ListOwnerDevicesRequest {}, RpcCallOptions::default())
             .await
     };
-    let degraded = async |client: &LocalDaemonClient| -> Vec<(String, String)> {
+    let degraded = async |client: &CliDaemonClient| -> Vec<(String, String)> {
         client
             .hello(env!("CARGO_PKG_VERSION"), vec![], Duration::from_secs(2))
             .await

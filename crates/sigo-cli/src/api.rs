@@ -6,11 +6,12 @@ use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_inbox::{AgentState, InboxEntry, entry_from_proto};
 use sigo_inbox::{MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text};
 use sigo_protocol::access::v1::{
@@ -400,7 +401,7 @@ async fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<
                 };
                 let resp = match remote_target {
                     None => {
-                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                             .await
                             .map_err(map_api_connect_error)?;
                         let r = client
@@ -437,7 +438,7 @@ async fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<
                 };
                 let resp = match remote_target {
                     None => {
-                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                             .await
                             .map_err(map_api_connect_error)?;
                         let r = client
@@ -610,7 +611,7 @@ async fn run_scoped_agent_command(
             ApiAgentOperation::List => {
                 let (computer_id, resp) = match remote_target {
                     None => {
-                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                             .await
                             .map_err(map_api_connect_error)?;
                         let r = client
@@ -666,7 +667,7 @@ async fn run_scoped_agent_command(
                 let call_timeout = Duration::from_millis(timeout_ms) + Duration::from_secs(25);
                 match remote_target {
                     None => {
-                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                             .await
                             .map_err(map_api_connect_error)?;
                         let mut stream = match client.wait_agent(&req, call_timeout).await {
@@ -820,7 +821,7 @@ async fn run_scoped_agent_command(
                 };
                 let resp = match remote_target {
                     None => {
-                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                             .await
                             .map_err(map_api_connect_error)?;
                         let r = client
@@ -876,7 +877,7 @@ async fn run_scoped_agent_command(
                 };
                 let resp = match remote_target {
                     None => {
-                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                             .await
                             .map_err(map_api_connect_error)?;
                         let r = client
@@ -1030,7 +1031,7 @@ async fn run_scoped_owner_device(
 
     let state_dir = cli_state_dir();
     let res = async {
-        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
             .await
             .map_err(map_api_connect_error)?;
         let out: Result<Value, LocalClientError> = match parsed {
@@ -1232,7 +1233,7 @@ pub async fn run_api(procedure: &str, yes: bool, output: &mut OutputWriter<'_>) 
 
     let state_dir = cli_state_dir();
     let call_result = async {
-        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+        let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
             .await
             .map_err(map_api_connect_error)?;
 

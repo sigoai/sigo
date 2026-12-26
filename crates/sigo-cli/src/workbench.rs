@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_daemon_client::LocalDaemonClient;
 use sigo_protocol::terminals::v1::{EnvironmentCatalog, ReadScreenRequest, TerminalRef};
 use sigo_records::reference::{
     ReferenceComputer, ReferenceContext, ReferenceLocation, ReferencePane, ReferenceResolution,
@@ -342,7 +342,7 @@ fn invalid_catalog_id(_: IdError) -> CliError {
 }
 
 async fn fetch_local_catalog_raw(state_dir: &Path) -> Result<EnvironmentCatalog, CliError> {
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
         .await
         .map_err(map_daemon_connect_error)?;
     let resp = client.get_workbench_catalog(CATALOG_TIMEOUT).await;
@@ -862,7 +862,7 @@ pub async fn run_terminal_view(
         };
 
         let text = if is_local {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let resp = client.read_workbench_screen(&req, SCREEN_TIMEOUT).await;

@@ -7,8 +7,9 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_protocol::terminals::v1::{
     EnvironmentCatalog, ExecProgramRequest, SendInputRequest, TerminalRef,
@@ -149,7 +150,7 @@ pub fn project_local_catalog(
 }
 
 pub async fn fetch_local_catalog(state_dir: &Path) -> Result<ProjectedCatalog, CliError> {
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
         .await
         .map_err(map_daemon_connect_error)?;
     let resp = client
@@ -366,7 +367,7 @@ pub async fn run_send(reference: &str, text: String, output: &mut OutputWriter<'
         };
         let comp = multi.computers.iter().find(|c| c.id == row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client
@@ -464,7 +465,7 @@ pub async fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCod
         };
         let comp = multi.computers.iter().find(|c| c.id == row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client

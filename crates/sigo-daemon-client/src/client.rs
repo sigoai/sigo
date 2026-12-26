@@ -3,53 +3,24 @@
 use std::path::Path;
 use std::time::Duration;
 
-use prost::Message;
 use sigo_channel::MuxError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::access::v1::{
     AddDeviceCodeState, ApproveOwnerDeviceRequest, ApproveOwnerDeviceResponse,
-    CancelAddDeviceCodeRequest, CancelAddDeviceCodeResponse, ConfirmOwnerDeviceRequest,
-    ConfirmOwnerDeviceResponse, DenyOwnerDeviceRequest, DenyOwnerDeviceResponse,
-    GetAddDeviceCodeStatusRequest, GetAddDeviceCodeStatusResponse, IssueAddDeviceCodeRequest,
-    IssueAddDeviceCodeResponse, ListOwnerDevicesRequest, ListOwnerDevicesResponse,
-    RestoreOwnerDeviceRequest, RestoreOwnerDeviceResponse, RevokeOwnerDeviceRequest,
-    RevokeOwnerDeviceResponse, SetOwnerPolicyRequest, SetOwnerPolicyResponse, owner_access_service,
-};
-use sigo_protocol::conversations::v1::{
-    ConversationsServiceClient, GetCallerContextRequest, GetCallerContextResponse,
-    native_explainer_service,
+    CancelAddDeviceCodeRequest, CancelAddDeviceCodeResponse, GetAddDeviceCodeStatusRequest,
+    GetAddDeviceCodeStatusResponse, IssueAddDeviceCodeRequest, IssueAddDeviceCodeResponse,
+    owner_access_service,
 };
 use sigo_protocol::environment::v1::{
-    CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectPeerEnvironmentRequest,
-    ConnectPeerEnvironmentResponse, CoreManagementServiceClient, DiagnosticsRequest,
-    DiagnosticsResponse, EnvironmentServiceClient, ExecRemoteTerminalProgramRequest,
-    ExecRemoteTerminalProgramResponse, GetAccountLinkStatusRequest, GetLocalEnvironmentRequest,
-    HelloRequest, HelloResponse, LinkAccountRequest, ListRemoteAgentsRequest,
-    ListRemoteAgentsResponse, ListRemoteDevicesRequest, ListRemoteDevicesResponse,
-    MutateEnvironmentRequest, MutateEnvironmentResponse, PeerEnvironmentServiceClient, PingRequest,
-    PingResponse, PrepareRestartRequest, PrepareRestartResponse, RefreshLinkRequest,
-    RefreshLinkResponse, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
-    ReplyRemoteAgentRequest, ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest,
-    SendRemoteTerminalInputResponse, StatusRequest, StatusResponse, StopRemoteAgentRequest,
-    StopRemoteAgentResponse, UpdatePeerEnvironmentRequest, UpdatePeerEnvironmentResponse,
-    WaitRemoteAgentRequest, WaitRemoteAgentResponse, WatchActivityRequest, WatchActivityResponse,
-    environment_service,
+    CoreManagementServiceClient, EnvironmentServiceClient, GetAccountLinkStatusRequest,
+    GetLocalEnvironmentRequest, HelloRequest, HelloResponse, LinkAccountRequest, PingRequest,
+    PrepareRestartRequest,
 };
-use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, explainer_service};
-use sigo_protocol::terminals::v1::{
-    AgentServiceClient, ExecProgramRequest, ExecProgramResponse, GetCatalogRequest,
-    GetCatalogResponse, ListAgentsRequest, ListAgentsResponse, ReadScreenRequest,
-    ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, SendInputRequest, SendInputResponse,
-    StopAgentRequest, StopAgentResponse, TerminalServiceClient, WaitAgentRequest,
-    WaitAgentResponse, WorkbenchServiceClient,
-};
-use sigo_protocol::{
-    METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS,
-};
+use sigo_protocol::{METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS};
 use sigo_rpc::{
-    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, ServerResponseStream,
-    encode_open_header, new_trace_id,
+    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, encode_open_header,
+    new_trace_id,
 };
 use sigo_types::error::codes;
 use sigo_types::id::{ApprovalRequestId, DeviceId};
@@ -90,9 +61,9 @@ pub enum LocalClientError {
 }
 
 mod conversions;
-mod workspace;
 pub use conversions::{
     IssuedAddDeviceCode, LocalAccountLink, LocalComputerIdentity, OwnerAddDeviceStatus,
+    PendingDeviceApproval,
 };
 
 /// RPC deadline in milliseconds, saturating at `u64::MAX` (about 584 million years).
@@ -139,202 +110,41 @@ impl LocalDaemonClient {
         &self.rpc
     }
 
-    /// Negotiates `EnvironmentService/Hello`.
-    pub async fn hello(
-        &self,
-        app_version: &str,
-        features: Vec<String>,
-        timeout: Duration,
-    ) -> Result<HelloResponse, LocalClientError> {
-        let req = HelloRequest {
-            protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
-            app_version: app_version.to_owned(),
-            features,
-        };
-        self.rpc
-            .unary(environment_service::methods::HELLO, &req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Resolves the terminal and conversation of this native caller when available.
-    pub async fn caller_context(
+    /// Read the running daemon's process identity for the updater.
+    pub async fn daemon_identity(
         &self,
         timeout: Duration,
-    ) -> Result<GetCallerContextResponse, LocalClientError> {
-        let options = RpcCallOptions {
-            deadline_ms: deadline_ms(timeout),
-            ..Default::default()
-        };
-        ConversationsServiceClient::new(self.rpc.clone())
-            .get_caller_context(&GetCallerContextRequest {}, options)
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Accepts an explicit answer or clarifying question from an assigned local Explainer follow-up agent.
-    pub async fn answer_explainer(
-        &self,
-        answer: String,
-        needs_you: bool,
-        choices: Vec<String>,
-        checked: bool,
-        timeout: Duration,
-    ) -> Result<AnswerResponse, LocalClientError> {
-        let options = RpcCallOptions {
-            deadline_ms: deadline_ms(timeout),
-            ..Default::default()
-        };
-        self.rpc
-            .unary(
-                explainer_service::methods::ANSWER,
-                &AnswerRequest {
-                    answer,
-                    needs_you,
-                    choices,
-                    checked,
+    ) -> Result<(u32, String), LocalClientError> {
+        let hello: HelloResponse = EnvironmentServiceClient::new(self.rpc.clone())
+            .hello(
+                &HelloRequest {
+                    protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                    app_version: "0.0.0".to_owned(),
+                    features: vec!["status".to_owned()],
                 },
-                options,
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    pub async fn native_explainer(
-        &self,
-        request: &sigo_protocol::conversations::v1::NativeExplainerServiceExecuteRequest,
-        timeout: Duration,
-    ) -> Result<
-        sigo_protocol::conversations::v1::NativeExplainerServiceExecuteResponse,
-        LocalClientError,
-    > {
-        let options = RpcCallOptions {
-            deadline_ms: deadline_ms(timeout),
-            ..Default::default()
-        };
-        self.rpc
-            .unary(native_explainer_service::methods::EXECUTE, request, options)
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Watches `EnvironmentService/WatchActivity`: the current activity, then every change of it.
-    pub async fn watch_activity(
-        &self,
-    ) -> Result<ServerResponseStream<WatchActivityResponse>, LocalClientError> {
-        EnvironmentServiceClient::new(self.rpc.clone())
-            .watch_activity(&WatchActivityRequest {}, RpcCallOptions::default())
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Queries `EnvironmentService/Status` (returns cached status from daemon).
-    pub async fn status(&self, timeout: Duration) -> Result<StatusResponse, LocalClientError> {
-        let opts = RpcCallOptions {
-            deadline_ms: deadline_ms(timeout).max(1),
-            ..Default::default()
-        };
-        self.rpc
-            .unary(
-                environment_service::methods::STATUS,
-                &StatusRequest {},
-                opts,
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Queries `EnvironmentService/Diagnostics` (live core/relay/degraded modules).
-    pub async fn diagnostics(
-        &self,
-        timeout: Duration,
-    ) -> Result<DiagnosticsResponse, LocalClientError> {
-        self.rpc
-            .unary(
-                environment_service::methods::DIAGNOSTICS,
-                &DiagnosticsRequest {},
                 deadline(timeout),
             )
             .await
-            .map_err(map_rpc_error)
+            .map_err(map_rpc_error)?;
+        let pid = hello
+            .daemon
+            .as_ref()
+            .and_then(|d| u32::try_from(d.pid).ok())
+            .unwrap_or(0);
+        let version = hello
+            .daemon
+            .map(|d| d.app_version)
+            .filter(|v| !v.is_empty())
+            .unwrap_or(hello.app_version);
+        Ok((pid, version))
     }
 
     /// Executes `EnvironmentService/Ping` (typed liveness check).
-    pub async fn ping(&self, timeout: Duration) -> Result<PingResponse, LocalClientError> {
+    pub async fn ping(&self, timeout: Duration) -> Result<(), LocalClientError> {
         EnvironmentServiceClient::new(self.rpc.clone())
             .ping(&PingRequest {}, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Executes `TerminalService/SendInput` (exact UTF-8 bytes without pressing Enter).
-    pub async fn send_terminal_input(
-        &self,
-        req: &SendInputRequest,
-        timeout: Duration,
-    ) -> Result<SendInputResponse, LocalClientError> {
-        TerminalServiceClient::new(self.rpc.clone())
-            .send_input(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Executes `TerminalService/ExecProgram` in the terminal's foreground working directory.
-    pub async fn exec_terminal_program(
-        &self,
-        req: &ExecProgramRequest,
-        timeout: Duration,
-    ) -> Result<ExecProgramResponse, LocalClientError> {
-        TerminalServiceClient::new(self.rpc.clone())
-            .exec_program(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Queries `AgentService/ListAgents` for projected local agents.
-    pub async fn list_agents(
-        &self,
-        timeout: Duration,
-    ) -> Result<ListAgentsResponse, LocalClientError> {
-        AgentServiceClient::new(self.rpc.clone())
-            .list_agents(&ListAgentsRequest {}, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Opens an `AgentService/WaitAgent` server-streaming RPC call.
-    pub async fn wait_agent(
-        &self,
-        req: &WaitAgentRequest,
-        timeout: Duration,
-    ) -> Result<ServerResponseStream<WaitAgentResponse>, LocalClientError> {
-        AgentServiceClient::new(self.rpc.clone())
-            .wait_agent(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Executes `AgentService/ReplyAgent` to answer a verified blocked Request.
-    pub async fn reply_agent(
-        &self,
-        req: &ReplyAgentRequest,
-        timeout: Duration,
-    ) -> Result<ReplyAgentResponse, LocalClientError> {
-        AgentServiceClient::new(self.rpc.clone())
-            .reply_agent(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Executes `AgentService/StopAgent` to stop an agent's current turn.
-    pub async fn stop_agent(
-        &self,
-        req: &StopAgentRequest,
-        timeout: Duration,
-    ) -> Result<StopAgentResponse, LocalClientError> {
-        AgentServiceClient::new(self.rpc.clone())
-            .stop_agent(req, deadline(timeout))
-            .await
+            .map(|_| ())
             .map_err(map_rpc_error)
     }
 
@@ -343,60 +153,15 @@ impl LocalDaemonClient {
         &self,
         next_executable: Option<String>,
         timeout: Duration,
-    ) -> Result<PrepareRestartResponse, LocalClientError> {
+    ) -> Result<u64, LocalClientError> {
         let req = PrepareRestartRequest {
             next_executable: next_executable.unwrap_or_default(),
         };
         EnvironmentServiceClient::new(self.rpc.clone())
             .prepare_restart(&req, deadline(timeout))
             .await
+            .map(|response| response.new_pid)
             .map_err(map_rpc_error)
-    }
-
-    /// Calls `EnvironmentService/MutateEnvironment` (rename or unlink through the local daemon).
-    pub async fn mutate_environment(
-        &self,
-        req: &MutateEnvironmentRequest,
-        timeout: Duration,
-    ) -> Result<MutateEnvironmentResponse, LocalClientError> {
-        EnvironmentServiceClient::new(self.rpc.clone())
-            .mutate_environment(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `EnvironmentService/RefreshLink` to wake the Relay supervisor immediately.
-    pub async fn refresh_link(
-        &self,
-        timeout: Duration,
-    ) -> Result<RefreshLinkResponse, LocalClientError> {
-        EnvironmentServiceClient::new(self.rpc.clone())
-            .refresh_link(&RefreshLinkRequest {}, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Queries `WorkbenchService/GetCatalog` for local targets (including Remote machines),
-    /// Spaces, and Terminals.
-    pub async fn get_workbench_catalog(
-        &self,
-        timeout: Duration,
-    ) -> Result<GetCatalogResponse, LocalClientError> {
-        WorkbenchServiceClient::new(self.rpc.clone())
-            .get_catalog(&GetCatalogRequest {}, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Queries `WorkbenchService/ReadScreen` for a local or Remote machine Terminal's screen text.
-    pub async fn read_workbench_screen(
-        &self,
-        req: &ReadScreenRequest,
-        timeout: Duration,
-    ) -> Result<ReadScreenResponse, RpcError> {
-        WorkbenchServiceClient::new(self.rpc.clone())
-            .read_screen(req, deadline(timeout))
-            .await
     }
 
     /// Invokes any unary RPC method by full path with raw Protobuf payloads, preserving structured
@@ -534,7 +299,8 @@ impl LocalDaemonClient {
             }),
             Some(AddDeviceCodeState::Pending) => response
                 .approval
-                .map(OwnerAddDeviceStatus::Pending)
+                .map(|approval| approval.try_into().map(OwnerAddDeviceStatus::Pending))
+                .transpose()?
                 .ok_or_else(|| {
                     LocalClientError::Rpc("The pending request has no approval details".into())
                 }),
@@ -568,318 +334,27 @@ impl LocalDaemonClient {
         Ok(())
     }
 
-    /// Calls `OwnerAccessService/ListOwnerDevices`.
-    pub async fn list_owner_devices(
-        &self,
-        timeout: Duration,
-    ) -> Result<ListOwnerDevicesResponse, LocalClientError> {
-        self.rpc
-            .unary(
-                owner_access_service::methods::LIST_OWNER_DEVICES,
-                &ListOwnerDevicesRequest {},
-                deadline(timeout),
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `OwnerAccessService/SetOwnerPolicy`.
-    pub async fn set_owner_policy(
-        &self,
-        policy: &str,
-        timeout: Duration,
-    ) -> Result<SetOwnerPolicyResponse, LocalClientError> {
-        self.rpc
-            .unary(
-                owner_access_service::methods::SET_OWNER_POLICY,
-                &SetOwnerPolicyRequest {
-                    policy: policy.to_owned(),
-                },
-                deadline(timeout),
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
     pub async fn approve_reviewed_device(
         &self,
         device_id: &DeviceId,
         code: String,
         expires_at_ms: i64,
         timeout: Duration,
-    ) -> Result<ApproveOwnerDeviceResponse, LocalClientError> {
-        self.approve_owner_device(
-            &ApproveOwnerDeviceRequest {
-                device_id: device_id.to_string(),
-                has_expected_approval: true,
-                expected_code: code,
-                expected_expires_at_ms: expires_at_ms,
-            },
-            timeout,
-        )
-        .await
-    }
-
-    /// Calls `OwnerAccessService/ApproveOwnerDevice`.
-    pub async fn approve_owner_device(
-        &self,
-        req: &ApproveOwnerDeviceRequest,
-        timeout: Duration,
-    ) -> Result<ApproveOwnerDeviceResponse, LocalClientError> {
+    ) -> Result<bool, LocalClientError> {
         self.rpc
-            .unary(
+            .unary::<_, ApproveOwnerDeviceResponse>(
                 owner_access_service::methods::APPROVE_OWNER_DEVICE,
-                req,
-                deadline(timeout),
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `OwnerAccessService/DenyOwnerDevice`.
-    pub async fn deny_owner_device(
-        &self,
-        device_id: &DeviceId,
-        timeout: Duration,
-    ) -> Result<DenyOwnerDeviceResponse, LocalClientError> {
-        self.rpc
-            .unary(
-                owner_access_service::methods::DENY_OWNER_DEVICE,
-                &DenyOwnerDeviceRequest {
+                &ApproveOwnerDeviceRequest {
                     device_id: device_id.to_string(),
+                    has_expected_approval: true,
+                    expected_code: code,
+                    expected_expires_at_ms: expires_at_ms,
                 },
                 deadline(timeout),
             )
             .await
+            .map(|response| response.done)
             .map_err(map_rpc_error)
-    }
-
-    /// Calls `OwnerAccessService/ConfirmOwnerDevice`.
-    pub async fn confirm_owner_device(
-        &self,
-        device_id: &DeviceId,
-        timeout: Duration,
-    ) -> Result<ConfirmOwnerDeviceResponse, LocalClientError> {
-        self.rpc
-            .unary(
-                owner_access_service::methods::CONFIRM_OWNER_DEVICE,
-                &ConfirmOwnerDeviceRequest {
-                    device_id: device_id.to_string(),
-                },
-                deadline(timeout),
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `OwnerAccessService/RevokeOwnerDevice`.
-    pub async fn revoke_owner_device(
-        &self,
-        device_id: &DeviceId,
-        timeout: Duration,
-    ) -> Result<RevokeOwnerDeviceResponse, LocalClientError> {
-        self.rpc
-            .unary(
-                owner_access_service::methods::REVOKE_OWNER_DEVICE,
-                &RevokeOwnerDeviceRequest {
-                    device_id: device_id.to_string(),
-                },
-                deadline(timeout),
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `OwnerAccessService/RestoreOwnerDevice`.
-    pub async fn restore_owner_device(
-        &self,
-        device_id: &DeviceId,
-        timeout: Duration,
-    ) -> Result<RestoreOwnerDeviceResponse, LocalClientError> {
-        self.rpc
-            .unary(
-                owner_access_service::methods::RESTORE_OWNER_DEVICE,
-                &RestoreOwnerDeviceRequest {
-                    device_id: device_id.to_string(),
-                },
-                deadline(timeout),
-            )
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/ConnectPeerEnvironment` on the local Host daemon.
-    pub async fn connect_peer_environment(
-        &self,
-        req: &ConnectPeerEnvironmentRequest,
-        timeout: Duration,
-    ) -> Result<ConnectPeerEnvironmentResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .connect_peer_environment(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/ListRemoteDevices` on the local Host daemon.
-    pub async fn list_remote_devices(
-        &self,
-        req: &ListRemoteDevicesRequest,
-        timeout: Duration,
-    ) -> Result<ListRemoteDevicesResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .list_remote_devices(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/CallRemoteWorkbench` on the local Host daemon.
-    pub async fn call_remote_workbench(
-        &self,
-        req: &CallRemoteWorkbenchRequest,
-        timeout: Duration,
-    ) -> Result<CallRemoteWorkbenchResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .call_remote_workbench(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/ListRemoteAgents` on the local Host daemon.
-    pub async fn list_remote_agents(
-        &self,
-        req: &ListRemoteAgentsRequest,
-        timeout: Duration,
-    ) -> Result<ListRemoteAgentsResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .list_remote_agents(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Opens a `PeerEnvironmentService/WaitRemoteAgent` server-streaming RPC call on the local Host daemon.
-    pub async fn wait_remote_agent(
-        &self,
-        req: &WaitRemoteAgentRequest,
-        timeout: Duration,
-    ) -> Result<ServerResponseStream<WaitRemoteAgentResponse>, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .wait_remote_agent(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/ReplyRemoteAgent` on the local Host daemon.
-    pub async fn reply_remote_agent(
-        &self,
-        req: &ReplyRemoteAgentRequest,
-        timeout: Duration,
-    ) -> Result<ReplyRemoteAgentResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .reply_remote_agent(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/StopRemoteAgent` on the local Host daemon.
-    pub async fn stop_remote_agent(
-        &self,
-        req: &StopRemoteAgentRequest,
-        timeout: Duration,
-    ) -> Result<StopRemoteAgentResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .stop_remote_agent(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/SendRemoteTerminalInput` on the local Host daemon.
-    pub async fn send_remote_terminal_input(
-        &self,
-        req: &SendRemoteTerminalInputRequest,
-        timeout: Duration,
-    ) -> Result<SendRemoteTerminalInputResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .send_remote_terminal_input(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/ExecRemoteTerminalProgram` on the local Host daemon.
-    pub async fn exec_remote_terminal_program(
-        &self,
-        req: &ExecRemoteTerminalProgramRequest,
-        timeout: Duration,
-    ) -> Result<ExecRemoteTerminalProgramResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .exec_remote_terminal_program(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `PeerEnvironmentService/UpdatePeerEnvironment` on the local Host daemon.
-    pub async fn update_peer_environment(
-        &self,
-        req: &UpdatePeerEnvironmentRequest,
-        timeout: Duration,
-    ) -> Result<UpdatePeerEnvironmentResponse, LocalClientError> {
-        PeerEnvironmentServiceClient::new(self.rpc.clone())
-            .update_peer_environment(req, deadline(timeout))
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Opens a raw local Unix socket mux stream for remote CLI terminal attach bridged over Relay,
-    /// performs the `RemoteTerminalAttachInit` / `RemoteTerminalAttachReply` handshake, and returns
-    /// the ready stream plus handshake reply (`InteractiveTerminal` priority, uncompressed).
-    pub async fn open_remote_terminal_attach(
-        &self,
-        init: &RemoteTerminalAttachInit,
-        timeout: Duration,
-    ) -> Result<(MuxStream, RemoteTerminalAttachReply), LocalClientError> {
-        let header = OpenHeader {
-            method: METHOD_PEER_ENVIRONMENT_ATTACH.to_owned(),
-            deadline_ms: 0,
-            trace_id: new_trace_id().to_string(),
-        };
-        let stream = self
-            .session
-            .open_stream(
-                &StreamOptions::new(StreamPriority::InteractiveTerminal)
-                    .with_compressible(false)
-                    .with_metadata(encode_open_header(&header)),
-            )
-            .map_err(|err| LocalClientError::Rpc(err.to_string()))?;
-
-        if let Err(err) = stream.send(init.encode_to_vec()).await {
-            stream.reset();
-            return Err(LocalClientError::Rpc(err.to_string()));
-        }
-
-        let reply_bytes = match tokio::time::timeout(timeout, stream.recv()).await {
-            Ok(Ok(Some(bytes))) => bytes,
-            Ok(Ok(None)) => {
-                stream.reset();
-                return Err(LocalClientError::Rpc(
-                    "remote attach stream closed".to_owned(),
-                ));
-            }
-            Ok(Err(err)) => {
-                stream.reset();
-                return Err(LocalClientError::Rpc(err.to_string()));
-            }
-            Err(_) => {
-                stream.reset();
-                return Err(LocalClientError::Rpc(
-                    "timed out waiting for remote attach reply".to_owned(),
-                ));
-            }
-        };
-
-        let reply = RemoteTerminalAttachReply::decode(reply_bytes.as_slice()).map_err(|err| {
-            stream.reset();
-            LocalClientError::Rpc(format!("invalid remote attach reply: {err}"))
-        })?;
-        Ok((stream, reply))
     }
 
     /// Opens a dedicated raw mux stream speaking revision 10 binary terminal records
@@ -920,6 +395,12 @@ impl LocalDaemonClient {
 
     pub fn close(&self) {
         self.session.close("client done");
+    }
+}
+
+impl From<RpcError> for LocalClientError {
+    fn from(err: RpcError) -> Self {
+        map_rpc_error(err)
     }
 }
 

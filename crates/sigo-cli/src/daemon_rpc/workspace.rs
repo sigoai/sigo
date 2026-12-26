@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::{LocalClientError, LocalDaemonClient, deadline, map_rpc_error};
+use super::{CliDaemonClient, LocalClientError, deadline};
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
     GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
@@ -11,17 +11,17 @@ use sigo_protocol::workspaces::v1::{
     SelectWorkspaceResponse, WorkspaceReplicaServiceClient,
 };
 
-impl LocalDaemonClient {
+impl CliDaemonClient {
     /// Calls `WorkspaceReplicaService/Catalog`.
     pub async fn workspace_catalog(
         &self,
         req: &CatalogRequest,
         timeout: Duration,
     ) -> Result<CatalogResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .catalog(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/SelectWorkspace`.
@@ -30,10 +30,10 @@ impl LocalDaemonClient {
         req: &SelectWorkspaceRequest,
         timeout: Duration,
     ) -> Result<SelectWorkspaceResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .select_workspace(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/ListTasks`.
@@ -42,10 +42,10 @@ impl LocalDaemonClient {
         req: &ListTasksRequest,
         timeout: Duration,
     ) -> Result<ListTasksResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .list_tasks(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/GetTask`.
@@ -54,10 +54,10 @@ impl LocalDaemonClient {
         req: &GetTaskRequest,
         timeout: Duration,
     ) -> Result<GetTaskResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .get_task(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/ListDocuments`.
@@ -66,10 +66,10 @@ impl LocalDaemonClient {
         req: &ListDocumentsRequest,
         timeout: Duration,
     ) -> Result<ListDocumentsResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .list_documents(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/GetDocument`.
@@ -78,10 +78,10 @@ impl LocalDaemonClient {
         req: &GetDocumentRequest,
         timeout: Duration,
     ) -> Result<GetDocumentResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .get_document(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/ListProjects`.
@@ -90,10 +90,10 @@ impl LocalDaemonClient {
         req: &ListProjectsRequest,
         timeout: Duration,
     ) -> Result<ListProjectsResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .list_projects(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/GetProject`.
@@ -102,10 +102,10 @@ impl LocalDaemonClient {
         req: &GetProjectRequest,
         timeout: Duration,
     ) -> Result<GetProjectResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .get_project(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/Mutate`.
@@ -114,10 +114,10 @@ impl LocalDaemonClient {
         req: &MutateRequest,
         timeout: Duration,
     ) -> Result<MutateResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .mutate(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 
     /// Calls `WorkspaceReplicaService/Forget`.
@@ -126,9 +126,9 @@ impl LocalDaemonClient {
         req: &ForgetRequest,
         timeout: Duration,
     ) -> Result<ForgetResponse, LocalClientError> {
-        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+        WorkspaceReplicaServiceClient::new(self.rpc().clone())
             .forget(req, deadline(timeout))
             .await
-            .map_err(map_rpc_error)
+            .map_err(Into::into)
     }
 }
