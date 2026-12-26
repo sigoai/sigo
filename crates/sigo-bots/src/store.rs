@@ -11,12 +11,11 @@ use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary,
 };
 use sigo_store::{
-    Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, verify_migration_ledger,
+    Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, rehearse_and_apply,
+    verify_migration_ledger,
 };
 
-use crate::presets::{
-    AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, RETIRED_GUARDRAIL, create_default_bot_guardrails,
-};
+use crate::presets::{AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
 /// Counts what waits for the owner and what is being worked on, inside an existing transaction.
 pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result<(), StoreError> {
@@ -332,7 +331,7 @@ CREATE INDEX IF NOT EXISTS bot_delivery_proofs_task_idx
     ON bot_delivery_proofs (task_id, created_at DESC);
 ";
 
-const BOTS_MIGRATIONS: &[Migration] = &[
+pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
         name: "create_bot_core_tables",
@@ -383,7 +382,15 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         name: "lend_terminals",
         sql: crate::attempts::LEND_TERMINALS,
     },
+    Migration {
+        version: MOVES_TASKS,
+        name: "move_bot_tasks_to_local_tasks",
+        sql: crate::earlier_tasks::MOVE_TO_LOCAL_TASKS,
+    },
 ];
+
+/// The migration that writes into the `tasks` namespace.
+const MOVES_TASKS: u32 = 11;
 
 /// Taint used to end with its turn, and a failed remote call left none. Marks every turn that called
 /// a connector, then every checkpoint of a Bot with a tainted turn, so existing conversations start
@@ -536,6 +543,26 @@ fn repair_pre_rust_bots_schema(path: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Brings `bots` to this build. Migration 11 moves the old Tasks into the `task_` tables, so those
+/// are brought up to date first. While they have drifted nothing can be moved, and `bots` stays as
+/// it is. Once the Tasks are moved, drift there is no matter of `bots`.
+fn migrate(path: &Path, conn: &mut Connection) -> Result<(), StoreError> {
+    let tasks = rehearse_and_apply(path, conn, &sigo_tasks::schema_plan());
+    if !matches!(tasks, Err(StoreError::MigrationDrift(_))) || !has_moved_tasks(conn)? {
+        tasks?;
+    }
+    rehearse_and_apply(path, conn, &BOTS_SCHEMA_PLAN)?;
+    Ok(())
+}
+
+fn has_moved_tasks(conn: &Connection) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE namespace = 'bots' AND version = ?1)",
+        [MOVES_TASKS],
+        |row| row.get(0),
+    )?)
+}
+
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
 pub(crate) const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "bots",
@@ -651,7 +678,9 @@ impl BotStore {
             reader_pool_size: 2,
             ..StoreConfig::default()
         };
-        let sqlite = SqliteStore::open(path, Some(&BOTS_SCHEMA_PLAN), config)?;
+        let sqlite = SqliteStore::open(path, None, config)?;
+        let path = sqlite.path().to_path_buf();
+        sqlite.write(move |conn| migrate(&path, conn))?;
         Ok(Self { sqlite })
     }
 
@@ -717,7 +746,7 @@ impl BotStore {
                     last_message_seq, read_seq, needs_you_count, in_progress_count,
                     paused_at, soul_updated_at, soul_updated_by,
                     memory_updated_at, memory_updated_by, memory_note_count,
-                    autonomy_level, guardrails_json, next_task_number
+                    autonomy_level, guardrails_json
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6,
                     ?7, ?8, ?9, 'active',
@@ -725,7 +754,7 @@ impl BotStore {
                     2, 2, 0, 0,
                     NULL, ?10, 'user',
                     ?10, 'user', ?12,
-                    ?13, ?14, 1
+                    ?13, ?14
                 )",
                 params![
                     input.id,
@@ -811,6 +840,34 @@ impl BotStore {
             if changed == 0 {
                 return Ok(None);
             }
+            query_bot_by_id(conn, &bot_id)
+        })
+    }
+
+    pub(crate) fn update_policy(
+        &self,
+        bot_id: &str,
+        level: Option<AutonomyLevel>,
+        guardrails: Option<&[BotGuardrailRule]>,
+        now_ms: i64,
+    ) -> Result<Option<BotSummary>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        let guardrails = guardrails
+            .map(|rules| {
+                let rules: Vec<_> = rules.iter().map(StoredGuardrailRule::from).collect();
+                serde_json::to_string(&rules)
+            })
+            .transpose()
+            .map_err(|error| StoreError::Io(std::io::Error::other(error)))?;
+        self.sqlite.write(move |conn| {
+            conn.execute(
+                "UPDATE bot_bots
+                 SET autonomy_level = COALESCE(?1, autonomy_level),
+                     guardrails_json = COALESCE(?2, guardrails_json),
+                     updated_at = ?3
+                 WHERE id = ?4",
+                params![level.map(AutonomyLevel::as_str), guardrails, now_ms, bot_id],
+            )?;
             query_bot_by_id(conn, &bot_id)
         })
     }
@@ -1013,13 +1070,7 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     let guardrails: Vec<BotGuardrailRule> =
         serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw).map_or_else(
             |_| create_default_bot_guardrails(),
-            |items| {
-                items
-                    .into_iter()
-                    .filter(|rule| rule.id != RETIRED_GUARDRAIL)
-                    .map(BotGuardrailRule::from)
-                    .collect()
-            },
+            |items| items.into_iter().map(BotGuardrailRule::from).collect(),
         );
 
     Ok(BotSummary {
@@ -1318,22 +1369,15 @@ mod tests {
     }
 
     #[test]
-    fn upgrade_adds_attempts_and_leaves_the_old_task_tables_alone() {
+    fn a_bot_from_before_attempts_takes_on_a_local_task() {
         const BEFORE_ATTEMPTS: SchemaPlan = SchemaPlan {
             namespace: "bots",
             migrations: BOTS_MIGRATIONS.split_at(5).0,
         };
-        const OLD_TABLES: &str = "SELECT group_concat(name || sql, char(10)) FROM
-            (SELECT name, sql FROM sqlite_master WHERE tbl_name LIKE 'bot_task%'
-                AND tbl_name NOT IN ('bot_task_work', 'bot_task_terminals')
-                AND sql IS NOT NULL ORDER BY name)";
         let dir = std::env::temp_dir().join(format!("sigo-bots-attempts-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
         let path = dir.join(BOTS_SQLITE_FILE);
         let old = SqliteStore::open(path, Some(&BEFORE_ATTEMPTS), StoreConfig::default()).unwrap();
-        let before: String = old
-            .read(|conn| Ok(conn.query_row(OLD_TABLES, [], |r| r.get(0))?))
-            .unwrap();
         old.write(|conn| {
             conn.execute(
                 "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
@@ -1350,12 +1394,6 @@ mod tests {
         old.close();
 
         let upgraded = BotStore::open_in_state_dir(&dir).unwrap();
-        let after: String = upgraded
-            .sqlite()
-            .read(|conn| Ok(conn.query_row(OLD_TABLES, [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(after, before);
-        // The Bot from before the upgrade takes on a Local Task.
         let work = LocalTaskWork::open(upgraded.sqlite(), Arc::new(SystemClock))
             .unwrap()
             .unwrap();

@@ -11,9 +11,7 @@ use tokio::sync::broadcast;
 
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
-use crate::proofs::store::ProofStore;
 use crate::store::{BotStore, BotsStore};
-use crate::tasks::store::TaskStore;
 use crate::turns::store::TurnStore;
 use crate::turns::{StreamEventEnvelope, bot_document_to_json, bot_summary_to_json};
 
@@ -23,8 +21,6 @@ pub(crate) struct BotCore {
     pub store: BotsStore,
     pub bot_store: BotStore,
     pub turn_store: TurnStore,
-    pub task_store: TaskStore,
-    pub proof_store: ProofStore,
     pub files: BotFileStore,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -43,9 +39,7 @@ impl BotCore {
     ) -> Arc<Self> {
         let sqlite = store.sqlite().clone();
         let bot_store = store.inner().clone();
-        let turn_store = TurnStore::new(sqlite.clone());
-        let task_store = TaskStore::new(sqlite.clone(), environment_id.clone());
-        let proof_store = ProofStore::new(sqlite, environment_id.clone());
+        let turn_store = TurnStore::new(sqlite);
         let files = BotFileStore::new(state_dir.join("bots"));
         let (events_tx, _) = broadcast::channel(512);
         Arc::new(Self {
@@ -54,8 +48,6 @@ impl BotCore {
             store,
             bot_store,
             turn_store,
-            task_store,
-            proof_store,
             files,
             clock,
             activity,
@@ -95,16 +87,6 @@ impl BotCore {
                 event_json,
             });
         }
-    }
-
-    pub(crate) fn emit_raw_event(
-        &self,
-        kind: &str,
-        revision: i64,
-        bot_id: Option<&str>,
-        payload: &Value,
-    ) {
-        self.emit_event(kind, revision, bot_id, payload);
     }
 
     pub(crate) fn emit_bots_updated(&self) {

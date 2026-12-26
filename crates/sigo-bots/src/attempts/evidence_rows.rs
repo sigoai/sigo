@@ -129,6 +129,21 @@ impl Attempts {
             .optional()?)
     }
 
+    /// The change of `path` that Sigo keeps as text, for a result whose repository has no snapshot.
+    pub(crate) fn kept_patch_in(
+        conn: &Connection,
+        attempt: &AttemptId,
+        path: &str,
+    ) -> Result<Option<String>, AttemptsError> {
+        Ok(conn
+            .query_row(
+                "SELECT patch FROM bot_delivery_patches WHERE attempt_id = ?1 AND path = ?2",
+                [attempt.as_str(), path],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub(crate) fn set_checks(
         conn: &Connection,
         attempt: &AttemptId,

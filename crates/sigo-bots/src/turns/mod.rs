@@ -79,7 +79,6 @@ use crate::core::BotCore;
 use crate::foreman::AttemptTerminalsPort;
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
-use crate::tasks::list_bot_tasks_for_snapshot;
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]

@@ -17,10 +17,6 @@ pub(crate) const MAX_BOT_NAME_CHARS: usize = 80;
 /// Maximum character count for a Bot's responsibility statement.
 pub(crate) const MAX_BOT_RESPONSIBILITY_CHARS: usize = 2_000;
 
-/// A time limit that older versions stored with every Bot. It is dropped wherever rules are read:
-/// Sigo wakes the Bot for a long Attempt and stops nothing (ADR-0104).
-pub(crate) const RETIRED_GUARDRAIL: &str = "max_run_duration";
-
 /// Default autonomy level for newly created Bots.
 pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "answer_for_me";
 
@@ -41,10 +37,9 @@ impl AutonomyLevel {
         }
     }
 
-    /// Reads a stored level. SIGO-1330 moves the two levels from before ADR-0103, which both let
-    /// the Bot answer; until then this is the only place that knows them.
+    /// Reads a stored level. A Bot decides nothing on a level that this build does not know.
     pub(crate) fn of_stored(level: &str) -> Self {
-        Self::parse(level).unwrap_or_default()
+        Self::parse(level).unwrap_or(Self::AskEverything)
     }
 
     pub(crate) const fn as_str(self) -> &'static str {

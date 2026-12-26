@@ -45,7 +45,8 @@ pub(crate) async fn read_result(
         read.task_id,
         read.attempt_id.clone(),
     );
-    let (items, evidence) = tokio::task::spawn_blocking(move || {
+    let file = read.file.clone();
+    let (items, evidence, kept) = tokio::task::spawn_blocking(move || {
         let foreman = Foreman {
             work: &work,
             bot: &bot,
@@ -57,19 +58,27 @@ pub(crate) async fn read_result(
         let found = attempts.snapshot(|conn| {
             let (state, _) = attempts.read_in(conn, &task)?;
             match state.attempt(&attempt) {
-                Some(_) => Attempts::evidence_in(conn, &attempt),
+                Some(_) => {
+                    let kept = file
+                        .as_deref()
+                        .map(|file| Attempts::kept_patch_in(conn, &attempt, file));
+                    let evidence = Attempts::evidence_in(conn, &attempt)?;
+                    Ok(evidence.zip(Some(kept.transpose()?.flatten())))
+                }
                 None => Ok(None),
             }
         })?;
-        let evidence = found.ok_or_else(|| ForemanError::NoResult(attempt.as_str().to_owned()))?;
+        let (evidence, kept) =
+            found.ok_or_else(|| ForemanError::NoResult(attempt.as_str().to_owned()))?;
         let asked = attempts.requirements_of(&task, &attempt)?;
         let items = asked.description.checklist();
         let items: Vec<String> = items.into_iter().map(ToOwned::to_owned).collect();
-        Ok::<_, ForemanError>((items, evidence))
+        Ok::<_, ForemanError>((items, evidence, kept))
     })
     .await
     .map_err(crate::attempts::AttemptsError::from)??;
     let text = match (&read.file, &read.command) {
+        (Some(_), _) if kept.is_some() => kept.unwrap_or_default(),
         (Some(file), _) => change(&evidence, file).await,
         (None, Some(command)) => output(&evidence, command),
         (None, None) => overview(&items, &evidence),

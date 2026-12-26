@@ -34,6 +34,8 @@ use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::{DomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::attempt_machine::AttemptId;
+use crate::attempts::Attempts;
 use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
 use crate::evidence::{Changes, NoPatch};
 use crate::local_tasks::{LocalTaskWork, read_report, trailer};
@@ -66,7 +68,7 @@ async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trail
     let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
         Ok(InboxEntries {
-            bot_tasks: state.tasks.inbox_entries()?,
+            bot_tasks: Vec::new(),
             local_tasks: local_task_inbox(&state)?,
         })
     })
@@ -356,16 +358,12 @@ where
         self.state.turns.start_clean_context(request).await
     }
 
-    async fn list_bot_tasks(
+    fn list_bot_tasks(
         &self,
         _caller: A::WorkbenchCtx,
-        request: ListBotTasksRequest,
-    ) -> Result<ListBotTasksResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.list_tasks(&request.bot_id))
-            .await
-            .map_err(internal_err)?
+        _request: ListBotTasksRequest,
+    ) -> impl Future<Output = Result<ListBotTasksResponse, Trailer>> + Send {
+        std::future::ready(Err(invalid_request("Gone.")))
     }
 
     fn create_bot_task(
@@ -380,22 +378,20 @@ where
         )))
     }
 
-    async fn update_bot_task(
+    fn update_bot_task(
         &self,
         _caller: A::WorkbenchCtx,
-        request: UpdateBotTaskRequest,
-    ) -> Result<UpdateBotTaskResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.tasks.update_task(request).await
+        _request: UpdateBotTaskRequest,
+    ) -> impl Future<Output = Result<UpdateBotTaskResponse, Trailer>> + Send {
+        std::future::ready(Err(invalid_request("Gone.")))
     }
 
-    async fn correct_delegated_answer(
+    fn correct_delegated_answer(
         &self,
         _caller: A::WorkbenchCtx,
-        request: CorrectDelegatedAnswerRequest,
-    ) -> Result<CorrectDelegatedAnswerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.tasks.correct_delegated_answer(request).await
+        _request: CorrectDelegatedAnswerRequest,
+    ) -> impl Future<Output = Result<CorrectDelegatedAnswerResponse, Trailer>> + Send {
+        std::future::ready(Err(invalid_request("Gone.")))
     }
 
     async fn update_bot_policy(
@@ -405,7 +401,7 @@ where
     ) -> Result<UpdateBotPolicyResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.update_policy(&request))
+        tokio::task::spawn_blocking(move || state.update_policy(&request))
             .await
             .map_err(internal_err)?
     }
@@ -418,48 +414,39 @@ where
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
         tokio::task::spawn_blocking(move || {
-            let mut inbox = state.tasks.get_inbox()?;
-            inbox.local_tasks = Some(local_task_inbox(&state)?);
-            Ok(inbox)
+            Ok(GetBotInboxResponse {
+                environment_id: state.environment_id.clone(),
+                revision: state.core.current_revision(),
+                entries_json: Vec::new(),
+                local_tasks: Some(local_task_inbox(&state)?),
+            })
         })
         .await
         .map_err(internal_err)?
     }
 
-    async fn submit_delivery_proof(
+    fn submit_delivery_proof(
         &self,
         _caller: A::WorkbenchCtx,
-        request: SubmitDeliveryProofRequest,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(&request))
-            .await
-            .map_err(internal_err)?
+        _request: SubmitDeliveryProofRequest,
+    ) -> impl Future<Output = Result<SubmitDeliveryProofResponse, Trailer>> + Send {
+        std::future::ready(Err(invalid_request("Gone.")))
     }
 
-    async fn list_delivery_proofs(
+    fn list_delivery_proofs(
         &self,
         _caller: A::WorkbenchCtx,
-        request: ListDeliveryProofsRequest,
-    ) -> Result<ListDeliveryProofsResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(&request))
-            .await
-            .map_err(internal_err)?
+        _request: ListDeliveryProofsRequest,
+    ) -> impl Future<Output = Result<ListDeliveryProofsResponse, Trailer>> + Send {
+        std::future::ready(Err(invalid_request("Gone.")))
     }
 
-    async fn get_proof_diff(
+    fn get_proof_diff(
         &self,
         _caller: A::WorkbenchCtx,
-        request: GetProofDiffRequest,
-    ) -> Result<GetProofDiffResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(&request))
-            .await
-            .map_err(internal_err)?
+        _request: GetProofDiffRequest,
+    ) -> impl Future<Output = Result<GetProofDiffResponse, Trailer>> + Send {
+        std::future::ready(Err(invalid_request("Gone.")))
     }
 
     async fn list_local_tasks(
@@ -632,10 +619,21 @@ where
             attempt_id,
             path,
         } = request;
-        let changes = with_local_tasks(&self.state, move |tasks| {
-            tasks.changes_of(task_id, attempt_id)
+        let wanted = path.clone();
+        let (changes, kept) = with_local_tasks(&self.state, move |tasks| {
+            let changes = tasks.changes_of(task_id, attempt_id.clone())?;
+            let attempt = AttemptId::new(attempt_id);
+            let kept = tasks
+                .attempts
+                .snapshot(|conn| Attempts::kept_patch_in(conn, &attempt, &wanted));
+            Ok((changes, kept.map_err(trailer)?))
         })
         .await?;
+        if let Some(patch) = kept {
+            return Ok(ReadDeliveryChangeResponse {
+                result: Some(ShownChange::Patch(patch)),
+            });
+        }
         let Changes::Captured(changes) = changes else {
             return Err(invalid_request(
                 "The changes of this result were not captured.",

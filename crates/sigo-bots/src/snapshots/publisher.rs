@@ -30,7 +30,6 @@ use crate::snapshots::crypto::{
     load_or_create_snapshot_key, sha256_hex_str, snapshot_read_token, write_snapshot_key,
 };
 use crate::snapshots::migration::build_migration_bundle;
-use crate::snapshots::migration_helpers::list_proofs_json_for_bot;
 use crate::turns::{bot_document_to_json, bot_item_to_json, bot_summary_to_json};
 
 pub const DEFAULT_HOT_WINDOW_SIZE: usize = 80;
@@ -525,35 +524,12 @@ impl BotSnapshotPublisher {
         let Ok(docs_proto) = self.inner.bots.build_documents(&bot) else {
             return published;
         };
-        let tasks = self
-            .inner
-            .bots
-            .core
-            .task_store
-            .list_tasks(Some(bot_id))
-            .unwrap_or_default();
         let cards = self
             .inner
             .bots
             .core
             .turn_store
             .list_decision_cards(bot_id)
-            .unwrap_or_default();
-        let delegated = self
-            .inner
-            .bots
-            .core
-            .task_store
-            .list_delegated_answers(bot_id)
-            .unwrap_or_default();
-        let bid_for_proofs = bot_id.to_owned();
-        let proofs = self
-            .inner
-            .bots
-            .core
-            .store
-            .sqlite()
-            .read(move |conn| list_proofs_json_for_bot(conn, &bid_for_proofs))
             .unwrap_or_default();
 
         let env_id = if creds.environment_id.is_empty() {
@@ -662,10 +638,7 @@ impl BotSnapshotPublisher {
             "items": split.hot_items,
             "archivePages": archive_pages,
             "documents": docs_json,
-            "tasks": tasks,
             "decisionCards": cards,
-            "delegatedAnswers": delegated,
-            "proofs": proofs,
         });
         let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
         let Ok(ciphertext) =

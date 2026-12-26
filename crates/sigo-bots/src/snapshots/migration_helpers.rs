@@ -1,6 +1,8 @@
 use super::migration::{
     BotCoreMigrationData, ContextMigrationData, SkillsMigrationBinding, SkillsMigrationBundle,
 };
+use super::moved_work::write_moved_rows;
+use crate::earlier_tasks::{self, SnapshotWork};
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, count_memory_notes};
 use crate::store::query_bot_by_id;
 use sigo_rpc::{StatusCode, Trailer};
@@ -39,97 +41,6 @@ pub(super) fn invalid_request(msg: impl Into<String>) -> Trailer {
 
 pub(super) fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
-pub(crate) fn table_exists(conn: &Connection, table_name: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        params![table_name],
-        |_| Ok(true),
-    )
-    .unwrap_or(false)
-}
-
-/// Reads all delivery proofs for `bot_id` when `bot_delivery_proofs` exists in `bots.sqlite`.
-pub(crate) fn list_proofs_json_for_bot(
-    conn: &Connection,
-    bot_id: &str,
-) -> Result<Vec<Value>, StoreError> {
-    if !table_exists(conn, "bot_delivery_proofs") {
-        return Ok(Vec::new());
-    }
-    let mut stmt = conn.prepare(
-        "SELECT id, bot_id, task_id, task_number, run_id, card_id, title, elapsed_ms,
-                additions, deletions, summary_json, criteria_json, checks_json, media_json,
-                preview_json, files_json, total_files, pr_url, pr_label,
-                terminal_core_id, terminal_address, terminal_space_id, created_at, updated_at
-         FROM bot_delivery_proofs
-         WHERE bot_id = ?1
-         ORDER BY created_at DESC",
-    )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
-        let id: String = row.get(0)?;
-        let bid: String = row.get(1)?;
-        let task_id: String = row.get(2)?;
-        let task_number: u32 = row.get(3)?;
-        let run_id: Option<String> = row.get(4)?;
-        let card_id: Option<String> = row.get(5)?;
-        let title: String = row.get(6)?;
-        let elapsed_ms: i64 = row.get(7)?;
-        let additions: i64 = row.get(8)?;
-        let deletions: i64 = row.get(9)?;
-        let summary_json: String = row.get(10)?;
-        let criteria_json: String = row.get(11)?;
-        let checks_json: String = row.get(12)?;
-        let media_json: String = row.get(13)?;
-        let preview_json: String = row.get(14)?;
-        let files_json: String = row.get(15)?;
-        let total_files: i64 = row.get(16)?;
-        let pr_url: Option<String> = row.get(17)?;
-        let pr_label: Option<String> = row.get(18)?;
-        let created_at: i64 = row.get(22)?;
-        let updated_at: i64 = row.get(23)?;
-
-        let mut obj = json!({
-            "id": id,
-            "botId": bid,
-            "taskId": task_id,
-            "taskNumber": task_number,
-            "title": title,
-            "elapsedMs": elapsed_ms,
-            "additions": additions,
-            "deletions": deletions,
-            "summary": serde_json::from_str::<Value>(&summary_json).unwrap_or_else(|_| json!([])),
-            "criteria": serde_json::from_str::<Value>(&criteria_json).unwrap_or_else(|_| json!([])),
-            "checks": serde_json::from_str::<Value>(&checks_json).unwrap_or_else(|_| json!([])),
-            "media": serde_json::from_str::<Value>(&media_json).unwrap_or_else(|_| json!([])),
-            "preview": serde_json::from_str::<Value>(&preview_json).unwrap_or(Value::Null),
-            "files": serde_json::from_str::<Value>(&files_json).unwrap_or_else(|_| json!([])),
-            "totalFiles": total_files,
-            "createdAt": created_at,
-            "updatedAt": updated_at,
-        });
-        if let Some(map) = obj.as_object_mut() {
-            if let Some(v) = run_id {
-                map.insert("runId".to_owned(), Value::String(v));
-            }
-            if let Some(v) = card_id {
-                map.insert("cardId".to_owned(), Value::String(v));
-            }
-            if let Some(v) = pr_url {
-                map.insert("prUrl".to_owned(), Value::String(v));
-            }
-            if let Some(v) = pr_label {
-                map.insert("prLabel".to_owned(), Value::String(v));
-            }
-        }
-        Ok(obj)
-    })?;
-    let mut out = Vec::new();
-    for r in rows {
-        out.push(r?);
-    }
-    Ok(out)
 }
 
 pub(super) fn routine_trigger_to_json(trigger: &RoutineTrigger) -> Value {
@@ -269,6 +180,10 @@ pub(super) fn import_bot_core_tx(
             .unwrap_or("this computer")
     };
 
+    tx.execute(
+        "DELETE FROM task_tasks WHERE id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)",
+        params![bot_id],
+    )?;
     tx.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
     tx.execute(
         "DELETE FROM bot_decision_cards WHERE scope_id = ?1",
@@ -291,10 +206,15 @@ pub(super) fn import_bot_core_tx(
         .and_then(|a| a.get("tone"))
         .and_then(Value::as_i64)
         .unwrap_or(1);
-    let guardrails_json = b
-        .get("guardrails")
-        .and_then(|g| serde_json::to_string(g).ok())
-        .unwrap_or_else(|| "[]".to_owned());
+    let guardrails = b.get("guardrails").cloned().unwrap_or_else(|| json!([]));
+    let autonomy_level = json_str(b, "autonomyLevel", DEFAULT_AUTONOMY_LEVEL);
+    let (autonomy_level, guardrails) = match core.work {
+        Some(_) => (autonomy_level, guardrails),
+        None => (
+            earlier_tasks::autonomy_level(autonomy_level),
+            earlier_tasks::without_time_limit(&guardrails),
+        ),
+    };
     let last_activity_at = json_i64(b, "lastActivityAt", timestamp).max(timestamp);
 
     tx.execute(
@@ -305,7 +225,7 @@ pub(super) fn import_bot_core_tx(
             last_message_seq, read_seq, needs_you_count, in_progress_count,
             paused_at, soul_updated_at, soul_updated_by,
             memory_updated_at, memory_updated_by, memory_note_count,
-            autonomy_level, guardrails_json, next_task_number
+            autonomy_level, guardrails_json
          ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6,
             ?7, ?8, ?9, ?10,
@@ -313,7 +233,7 @@ pub(super) fn import_bot_core_tx(
             ?15, ?16, ?17, ?18,
             ?19, ?20, ?21,
             ?22, ?23, ?24,
-            ?25, ?26, ?27
+            ?25, ?26
          )",
         params![
             bot_id,
@@ -340,9 +260,8 @@ pub(super) fn import_bot_core_tx(
             json_i64(b, "memoryUpdatedAt", timestamp),
             json_str(b, "memoryUpdatedBy", "user"),
             count_memory_notes(&core.memory),
-            json_str(b, "autonomyLevel", DEFAULT_AUTONOMY_LEVEL),
-            guardrails_json,
-            core.next_task_number.max(1),
+            autonomy_level,
+            guardrails.to_string(),
         ],
     )?;
 
@@ -382,46 +301,6 @@ pub(super) fn import_bot_core_tx(
         )?;
     }
 
-    for task in &core.tasks {
-        let criteria_json = task
-            .get("acceptanceCriteria")
-            .and_then(|v| serde_json::to_string(v).ok())
-            .unwrap_or_else(|| "[]".to_owned());
-        let read_flag = i32::from(task.get("read").and_then(Value::as_bool).unwrap_or(false));
-        tx.execute(
-            "INSERT INTO bot_tasks (
-                id, bot_id, number, title, source, acceptance_criteria_json,
-                status, waiting_reason, attempt_count, retry_count, max_retries,
-                active_core_id, active_terminal_address, active_space_id,
-                pr_url, pr_label, read, created_at, updated_at, completed_at
-             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6,
-                ?7, ?8, ?9, ?10, ?11,
-                NULL, NULL, NULL,
-                ?12, ?13, ?14, ?15, ?16, ?17
-             )",
-            params![
-                json_str(task, "id", ""),
-                bot_id,
-                json_i64(task, "number", 1),
-                json_str(task, "title", ""),
-                json_str(task, "source", "conversation"),
-                criteria_json,
-                json_str(task, "status", "planned"),
-                json_opt_str(task, "waitingReason"),
-                json_i64(task, "attemptCount", 0),
-                json_i64(task, "retryCount", 0),
-                json_i64(task, "maxRetries", 2),
-                json_opt_str(task, "prUrl"),
-                json_opt_str(task, "prLabel"),
-                read_flag,
-                json_i64(task, "createdAt", timestamp),
-                json_i64(task, "updatedAt", timestamp),
-                json_opt_i64(task, "completedAt"),
-            ],
-        )?;
-    }
-
     for card in &core.decision_cards {
         let card_id = json_str(card, "id", "");
         let payload_json = card
@@ -457,92 +336,18 @@ pub(super) fn import_bot_core_tx(
         )?;
     }
 
-    for delegated in &core.delegated_answers {
-        let corrected = i32::from(
-            delegated
-                .get("corrected")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        );
-        tx.execute(
-            "INSERT INTO bot_delegated_answers (
-                id, bot_id, task_id, task_number, run_id, question, answer, policy_reason,
-                corrected, correction_text, corrected_at, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![
-                json_str(delegated, "id", ""),
-                bot_id,
-                json_str(delegated, "taskId", ""),
-                json_i64(delegated, "taskNumber", 1),
-                json_opt_str(delegated, "runId"),
-                json_str(delegated, "question", ""),
-                json_str(delegated, "answer", ""),
-                json_str(delegated, "policyReason", ""),
-                corrected,
-                json_opt_str(delegated, "correctionText"),
-                json_opt_i64(delegated, "correctedAt"),
-                json_i64(delegated, "createdAt", timestamp),
-            ],
-        )?;
-    }
-
-    if table_exists(tx, "bot_delivery_proofs") {
-        for proof in &core.proofs {
-            tx.execute(
-                "INSERT INTO bot_delivery_proofs (
-                    id, bot_id, task_id, task_number, run_id, card_id, title, elapsed_ms,
-                    additions, deletions, summary_json, criteria_json, checks_json, media_json,
-                    preview_json, files_json, total_files, pr_url, pr_label,
-                    terminal_core_id, terminal_address, terminal_space_id, created_at, updated_at
-                 ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                    ?9, ?10, ?11, ?12, ?13, ?14,
-                    ?15, ?16, ?17, ?18, ?19,
-                    NULL, NULL, NULL, ?20, ?21
-                 )",
-                params![
-                    json_str(proof, "id", ""),
-                    bot_id,
-                    json_str(proof, "taskId", ""),
-                    json_i64(proof, "taskNumber", 1),
-                    json_opt_str(proof, "runId"),
-                    json_opt_str(proof, "cardId"),
-                    json_str(proof, "title", ""),
-                    json_i64(proof, "elapsedMs", 0),
-                    json_i64(proof, "additions", 0),
-                    json_i64(proof, "deletions", 0),
-                    proof
-                        .get("summary")
-                        .and_then(|v| serde_json::to_string(v).ok())
-                        .unwrap_or_else(|| "[]".to_owned()),
-                    proof
-                        .get("criteria")
-                        .and_then(|v| serde_json::to_string(v).ok())
-                        .unwrap_or_else(|| "[]".to_owned()),
-                    proof
-                        .get("checks")
-                        .and_then(|v| serde_json::to_string(v).ok())
-                        .unwrap_or_else(|| "[]".to_owned()),
-                    proof
-                        .get("media")
-                        .and_then(|v| serde_json::to_string(v).ok())
-                        .unwrap_or_else(|| "[]".to_owned()),
-                    proof
-                        .get("preview")
-                        .and_then(|v| serde_json::to_string(v).ok())
-                        .unwrap_or_else(|| "null".to_owned()),
-                    proof
-                        .get("files")
-                        .and_then(|v| serde_json::to_string(v).ok())
-                        .unwrap_or_else(|| "[]".to_owned()),
-                    json_i64(proof, "totalFiles", 0),
-                    json_opt_str(proof, "prUrl"),
-                    json_opt_str(proof, "prLabel"),
-                    json_i64(proof, "createdAt", timestamp),
-                    json_i64(proof, "updatedAt", timestamp),
-                ],
-            )?;
-        }
+    match &core.work {
+        Some(work) => write_moved_rows(tx, bot_id, work, timestamp)?,
+        None => earlier_tasks::import(
+            tx,
+            bot_id,
+            &SnapshotWork {
+                tasks: &core.tasks,
+                answers: &core.delegated_answers,
+                results: &core.proofs,
+            },
+            timestamp,
+        )?,
     }
 
     let context = core

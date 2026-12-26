@@ -1,5 +1,3 @@
-use crate::tasks::answer_of_reply;
-
 use super::{
     AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
     CompactBotContextRequest, CompactBotContextResponse, DecisionCardView, Duration,
@@ -626,12 +624,12 @@ impl TurnEngine {
 
         // A reply quoted from an open card can settle it (decision 0141).
         if let Some(answer) = answer_of_reply(&card, text) {
-            let task_store = self.core.task_store.clone();
+            let store = self.core.turn_store.clone();
             let bid = bot_id.to_owned();
             let card_clone = card.clone();
             let text_owned = text.to_owned();
             let user_item_and_bot = tokio::task::spawn_blocking(move || {
-                task_store.append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
+                store.append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
             })
             .await
             .map_err(internal_err)?
@@ -818,4 +816,10 @@ fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a 
     }
     let text = answer.get("text").or_else(|| answer.get("label"))?;
     text.as_str()
+}
+
+/// The answer that a quoted reply gives to an open card, or `None` when it only sends the text.
+fn answer_of_reply(card: &DecisionCardView, text: &str) -> Option<Value> {
+    (card.status == "pending" && card.kind == "question")
+        .then(|| serde_json::json!({ "kind": "text", "text": text }))
 }

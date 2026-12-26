@@ -5,8 +5,7 @@ use super::{
     ProviderStreamEvent, ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport,
     StatusCode, StoreError, StreamEventEnvelope, Trailer, TurnEngine, Value, WAKE_TURN_KIND,
     bot_document_to_json, bot_item_to_json, bot_not_found, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, internal_err, list_bot_tasks_for_snapshot,
-    model_readiness_to_json,
+    compute_cli_cursor_prefix_hash, internal_err, model_readiness_to_json,
 };
 
 impl TurnEngine {
@@ -229,13 +228,6 @@ impl TurnEngine {
                 .turn_store
                 .list_decision_cards(target_id)
                 .map_err(internal_err)?;
-            let (tasks, delegated_answers) =
-                list_bot_tasks_for_snapshot(&self.core.task_store, target_id);
-            let proofs = self
-                .core
-                .proof_store
-                .list_proofs(target_id, None)
-                .unwrap_or_default();
             let active_turn = self.active_turn_value(target_id);
             let readiness = self.model_readiness_value(target_id);
 
@@ -243,10 +235,7 @@ impl TurnEngine {
                 "bot": bot_summary_to_json(&bot),
                 "items": items.iter().map(bot_item_to_json).collect::<Vec<_>>(),
                 "documents": documents.iter().map(bot_document_to_json).collect::<Vec<_>>(),
-                "tasks": tasks,
                 "decisionCards": cards,
-                "delegatedAnswers": delegated_answers,
-                "proofs": proofs,
                 "activeTurn": active_turn,
             });
             if let Some(r) = readiness

@@ -47,9 +47,17 @@ message ExportMigrationRequest {
   string encryption_key_base64_url = 7;
 }
 
+// A Local Task whose agent has not finished.
+message RunningLocalTask {
+  string task_id = 1;
+  string title = 2;
+}
+
 message ExportMigrationResponse {
+  reserved 2;
+  reserved "active_tasks_json";
+
   string status = 1;
-  repeated string active_tasks_json = 2;
   uint32 pending_acceptance_count = 3;
   string migration_id = 4;
   string bot_id = 5;
@@ -60,6 +68,7 @@ message ExportMigrationResponse {
   string key_base64_url = 10;
   repeated string interrupted_task_ids = 11;
   uint32 pending_acceptance_preserved_count = 12;
+  repeated RunningLocalTask active_tasks = 13;
 }
 
 message ImportMigrationRequest {
