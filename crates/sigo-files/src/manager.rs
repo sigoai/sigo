@@ -6,12 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::id::{FilesOperationId, FilesSession, RootHandle};
+use crate::model::{ChangesSnapshot, ReadPurpose, RootInfo, SearchChunk};
 use herdr_client::session::CoreSession;
 use herdr_client::types::Terminal;
 use serde_json::Value;
-use sigo_protocol::files::v1::{
-    FilesChangesSnapshot, FilesFileReadPurpose, FilesRootInfo, SearchResponse,
-};
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch as sync_watch;
@@ -70,7 +68,7 @@ pub enum UnifiedChangesSubscription {
 }
 
 impl UnifiedChangesSubscription {
-    pub async fn recv(&mut self) -> Option<FilesChangesSnapshot> {
+    pub async fn recv(&mut self) -> Option<ChangesSnapshot> {
         match self {
             Self::Local(s) => s.recv().await,
             Self::Remote(s) => s.recv().await,
@@ -140,7 +138,7 @@ enum FilePaneAuth {
 #[derive(Debug, Clone)]
 pub struct TerminalResolveOutput {
     pub found: bool,
-    pub root: Option<FilesRootInfo>,
+    pub root: Option<RootInfo>,
     pub relative_path: Option<String>,
     pub matched_literal: bool,
 }
@@ -357,7 +355,7 @@ impl FilesManager {
         query: &str,
         limit: Option<u32>,
         cancel: &mut sync_watch::Receiver<bool>,
-    ) -> Result<Vec<SearchResponse>, FilesError> {
+    ) -> Result<Vec<SearchChunk>, FilesError> {
         let managed = self
             .get_root(root_handle)
             .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
@@ -455,7 +453,7 @@ impl FilesManager {
     }
 
     /// Registers a local directory directly (used by unit/integration tests without a live core).
-    pub fn register_resolved_local_root(&self, resolved: ResolvedLocalRoot) -> FilesRootInfo {
+    pub fn register_resolved_local_root(&self, resolved: ResolvedLocalRoot) -> RootInfo {
         let mut reg = self.registry.lock_unpoisoned();
         reg.register_root(resolved, false, None, None)
     }
@@ -511,16 +509,14 @@ impl FilesManager {
         root_handle: &RootHandle,
         relative_path: &str,
         max_bytes: Option<u64>,
-        purpose: FilesFileReadPurpose,
+        purpose: ReadPurpose,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<LocalFileReadPrepared, FilesError> {
         let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
         if checked.is_empty() {
             return Err(FilesError::not_file("Path is a directory."));
         }
-        if purpose == FilesFileReadPurpose::Prefetch
-            && crate::paths::is_sensitive_file_path(checked)
-        {
+        if purpose == ReadPurpose::Prefetch && crate::paths::is_sensitive_file_path(checked) {
             return Err(FilesError::sensitive_prefetch_denied());
         }
         let managed = {

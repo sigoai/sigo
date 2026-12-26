@@ -16,11 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigo_git::{GitRunOutcome, run_readonly_git_full};
-use sigo_protocol::files::v1::{
-    FilesEntryKind, FilesRootKind, FilesSearchEntry, FilesSearchMatchSpan, FilesWatchEventKind,
-    SearchResponse,
+use crate::model::{
+    EntryKind, RootKind, SearchChunk, SearchEntry, SearchMatchSpan, WatchEventKind,
 };
+use sigo_git::{GitRunOutcome, run_readonly_git_full};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, watch};
 use tokio_util::task::TaskTracker;
@@ -36,7 +35,7 @@ pub(crate) const FILES_SEARCH_MAX_RESULTS: usize = 2_000;
 pub(crate) const FILES_SEARCH_DEADLINE: Duration = Duration::from_secs(15);
 /// Maximum accepted search query length in UTF-16 code units.
 pub(crate) const FILES_SEARCH_MAX_QUERY_LENGTH: usize = 512;
-/// Default number of matching entries batched into a single `SearchResponse` chunk.
+/// Default number of matching entries batched into a single `SearchChunk` chunk.
 pub(crate) const FILES_SEARCH_CHUNK_SIZE: usize = 200;
 /// Maximum number of files indexed by the bounded non-repository filesystem walk.
 pub(crate) const FILES_SEARCH_NON_REPO_MAX_FILES: usize = 50_000;
@@ -56,7 +55,7 @@ pub(crate) struct IndexedPathEntry {
     pub path: String,
     pub lower_path: String,
     pub base_start: usize,
-    pub kind: FilesEntryKind,
+    pub kind: EntryKind,
     pub is_ascii: bool,
 }
 
@@ -77,10 +76,10 @@ pub(crate) struct ParsedSearchQuery {
 #[derive(Debug, Clone)]
 pub(crate) struct MatchedCandidate {
     pub tier: u8,
-    pub entry: FilesSearchEntry,
+    pub entry: SearchEntry,
 }
 
-fn to_indexed_entry(rel_path: String, kind: FilesEntryKind) -> IndexedPathEntry {
+fn to_indexed_entry(rel_path: String, kind: EntryKind) -> IndexedPathEntry {
     let is_ascii = rel_path.is_ascii();
     let lower_path = if is_ascii {
         rel_path.to_ascii_lowercase()
@@ -174,11 +173,11 @@ fn collect_token_spans(
     first
 }
 
-fn merge_spans(mut raw: Vec<(u32, u32)>) -> Vec<FilesSearchMatchSpan> {
+fn merge_spans(mut raw: Vec<(u32, u32)>) -> Vec<SearchMatchSpan> {
     if raw.len() <= 1 {
         return raw
             .into_iter()
-            .map(|(start, end)| FilesSearchMatchSpan { start, end })
+            .map(|(start, end)| SearchMatchSpan { start, end })
             .collect();
     }
     raw.sort_unstable();
@@ -199,7 +198,7 @@ fn merge_spans(mut raw: Vec<(u32, u32)>) -> Vec<FilesSearchMatchSpan> {
     }
     merged
         .into_iter()
-        .map(|(start, end)| FilesSearchMatchSpan { start, end })
+        .map(|(start, end)| SearchMatchSpan { start, end })
         .collect()
 }
 
@@ -234,9 +233,9 @@ pub(crate) fn match_indexed_path(
         };
         return Some(MatchedCandidate {
             tier,
-            entry: FilesSearchEntry {
+            entry: SearchEntry {
                 path: entry.path.clone(),
-                kind: entry.kind as i32,
+                kind: entry.kind,
                 matches: merge_spans(spans),
             },
         });
@@ -258,9 +257,9 @@ pub(crate) fn match_indexed_path(
 
     Some(MatchedCandidate {
         tier: if all_in_base { 1 } else { 2 },
-        entry: FilesSearchEntry {
+        entry: SearchEntry {
             path: entry.path.clone(),
-            kind: entry.kind as i32,
+            kind: entry.kind,
             matches: merge_spans(spans),
         },
     })
@@ -288,7 +287,7 @@ pub(crate) fn collect_ancestor_dirs(paths: &[String], seen: &mut HashSet<String>
     added
 }
 
-fn estimate_entry_bytes(entry: &FilesSearchEntry) -> usize {
+fn estimate_entry_bytes(entry: &SearchEntry) -> usize {
     entry
         .path
         .len()
@@ -302,9 +301,7 @@ pub(crate) fn should_invalidate_from_watch(notice: &WatchNotification) -> bool {
         return true;
     }
     for file in &notice.files {
-        if file.kind == FilesWatchEventKind::Create as i32
-            || file.kind == FilesWatchEventKind::Delete as i32
-        {
+        if file.kind == WatchEventKind::Create || file.kind == WatchEventKind::Delete {
             return true;
         }
         if file.path == ".gitignore" || file.path.ends_with("/.gitignore") {
@@ -372,7 +369,7 @@ async fn build_git_path_index(
                 }
                 let owned = checked.to_owned();
                 if seen.insert(owned.clone()) {
-                    entries.push(to_indexed_entry(owned, FilesEntryKind::File));
+                    entries.push(to_indexed_entry(owned, EntryKind::File));
                 }
             }
             Ok(RootPathIndex {
@@ -405,8 +402,9 @@ async fn build_non_repo_path_index(
                 depth: usize,
             }
 
-            let root_real = fs::canonicalize(&root_owned)
-                .map_err(|_| FilesError::unavailable("Could not inspect Files root."))?;
+            let root_real = fs::canonicalize(&root_owned).map_err(|err| {
+                FilesError::unavailable("Could not inspect Files root.").with_source(err)
+            })?;
 
             let mut entries = Vec::new();
             let mut index_truncated = false;
@@ -455,10 +453,7 @@ async fn build_non_repo_path_index(
                     };
                     if ft.is_symlink() {
                         // List symlinks without recursing into symlinked directories.
-                        child_files.push(to_indexed_entry(
-                            checked.to_owned(),
-                            FilesEntryKind::Symlink,
-                        ));
+                        child_files.push(to_indexed_entry(checked.to_owned(), EntryKind::Symlink));
                     } else if ft.is_dir() {
                         if current.depth.saturating_add(1) < max_depth {
                             let abs_child = current.abs_dir.join(&name);
@@ -471,8 +466,7 @@ async fn build_non_repo_path_index(
                             }
                         }
                     } else {
-                        child_files
-                            .push(to_indexed_entry(checked.to_owned(), FilesEntryKind::File));
+                        child_files.push(to_indexed_entry(checked.to_owned(), EntryKind::File));
                     }
                 }
 
@@ -677,7 +671,7 @@ impl FilesPathIndex {
 
                 tasks.spawn(async move {
                     let scans = watcher_bg.scans();
-                    let built = if kind_bg == FilesRootKind::Git {
+                    let built = if kind_bg == RootKind::Git {
                         build_git_path_index(scans, &root_bg, deadline, &mut build_cancel_rx).await
                     } else {
                         build_non_repo_path_index(
@@ -741,7 +735,7 @@ impl FilesPathIndex {
         }
     }
 
-    /// Runs a path-indexed search and returns chunked `SearchResponse` frames ready to stream.
+    /// Runs a path-indexed search and returns chunked `SearchChunk` frames ready to stream.
     pub async fn search(
         &self,
         root_handle: &RootHandle,
@@ -750,7 +744,7 @@ impl FilesPathIndex {
         limit: Option<u32>,
         deadline: Duration,
         cancel: &mut watch::Receiver<bool>,
-    ) -> Result<Vec<SearchResponse>, FilesError> {
+    ) -> Result<Vec<SearchChunk>, FilesError> {
         if *cancel.borrow() {
             return Err(FilesError::cancelled());
         }
@@ -761,8 +755,8 @@ impl FilesPathIndex {
         }
 
         let Some(parsed) = parse_search_query(query) else {
-            return Ok(vec![SearchResponse {
-                root: root_handle.as_str().to_owned(),
+            return Ok(vec![SearchChunk {
+                root: root_handle.clone(),
                 seq: 0,
                 entries: Vec::new(),
                 ancestors: Vec::new(),
@@ -782,14 +776,14 @@ impl FilesPathIndex {
             return Err(FilesError::cancelled());
         }
 
-        let root_handle_owned = root_handle.as_str().to_owned();
+        let root_handle_owned = root_handle.clone();
         let cancel_scan = cancel.clone();
         let scans = self.watcher.scans();
         scans
-            .run(move || -> Result<Vec<SearchResponse>, FilesError> {
-                let mut tier0: Vec<FilesSearchEntry> = Vec::new();
-                let mut tier1: Vec<FilesSearchEntry> = Vec::new();
-                let mut tier2: Vec<FilesSearchEntry> = Vec::new();
+            .run(move || -> Result<Vec<SearchChunk>, FilesError> {
+                let mut tier0: Vec<SearchEntry> = Vec::new();
+                let mut tier1: Vec<SearchEntry> = Vec::new();
+                let mut tier2: Vec<SearchEntry> = Vec::new();
                 let mut total_matches = 0u64;
 
                 for (i, indexed) in index.entries.iter().enumerate() {
@@ -819,7 +813,7 @@ impl FilesPathIndex {
                     }
                 }
 
-                let mut selected: Vec<FilesSearchEntry> = Vec::with_capacity(
+                let mut selected: Vec<SearchEntry> = Vec::with_capacity(
                     usize::try_from(total_matches)
                         .map_or(effective_limit, |total| effective_limit.min(total)),
                 );
@@ -837,7 +831,7 @@ impl FilesPathIndex {
 
                 let truncated = total_matches > selected.len() as u64;
                 if selected.is_empty() {
-                    return Ok(vec![SearchResponse {
+                    return Ok(vec![SearchChunk {
                         root: root_handle_owned,
                         seq: 0,
                         entries: Vec::new(),
@@ -879,7 +873,7 @@ impl FilesPathIndex {
 
                     let ancestors = collect_ancestor_dirs(&batch_paths, &mut seen_ancestors);
                     let done = cursor >= selected.len();
-                    chunks.push(SearchResponse {
+                    chunks.push(SearchChunk {
                         root: root_handle_owned.clone(),
                         seq,
                         entries: batch_entries,
@@ -923,10 +917,10 @@ mod tests {
     #[test]
     fn match_ranks_basename_prefix_over_basename_over_dir_and_computes_utf16_spans() {
         let q = parse_search_query("pane").unwrap();
-        let e_prefix = to_indexed_entry("apps/ui/pane-frame.tsx".into(), FilesEntryKind::File);
-        let e_base = to_indexed_entry("apps/ui/my-pane.tsx".into(), FilesEntryKind::File);
-        let e_dir = to_indexed_entry("pane/index.ts".into(), FilesEntryKind::File);
-        let e_cjk = to_indexed_entry("笔记/测试-Pane.md".into(), FilesEntryKind::File);
+        let e_prefix = to_indexed_entry("apps/ui/pane-frame.tsx".into(), EntryKind::File);
+        let e_base = to_indexed_entry("apps/ui/my-pane.tsx".into(), EntryKind::File);
+        let e_dir = to_indexed_entry("pane/index.ts".into(), EntryKind::File);
+        let e_cjk = to_indexed_entry("笔记/测试-Pane.md".into(), EntryKind::File);
 
         let m0 = match_indexed_path(&e_prefix, &q).unwrap();
         let m1 = match_indexed_path(&e_base, &q).unwrap();
@@ -951,7 +945,7 @@ mod tests {
     #[test]
     fn multi_token_search_merges_overlapping_spans() {
         let q = parse_search_query("web pane").unwrap();
-        let e = to_indexed_entry("apps/web/src/pane-drop.ts".into(), FilesEntryKind::File);
+        let e = to_indexed_entry("apps/web/src/pane-drop.ts".into(), EntryKind::File);
         let m = match_indexed_path(&e, &q).unwrap();
         assert_eq!(m.tier, 2);
         assert_eq!(m.entry.matches.len(), 2);
@@ -995,7 +989,7 @@ mod tests {
         let resolved_repo = ResolvedLocalRoot {
             root_path: repo_real,
             name: "repo".into(),
-            kind: FilesRootKind::Git,
+            kind: RootKind::Git,
             branch: Some("main".into()),
         };
 
@@ -1041,14 +1035,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ignored[0].total_matches, 0);
-        assert_eq!(ignored[0].entries, Vec::<FilesSearchEntry>::new());
+        assert_eq!(ignored[0].entries, Vec::<SearchEntry>::new());
 
         // Non-repo bounded walk finds nested file.
         let plain_real = fs::canonicalize(&plain).unwrap();
         let resolved_plain = ResolvedLocalRoot {
             root_path: plain_real,
             name: "plain".into(),
-            kind: FilesRootKind::Directory,
+            kind: RootKind::Directory,
             branch: None,
         };
         let plain_chunks = index

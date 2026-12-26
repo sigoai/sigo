@@ -4,10 +4,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::model::{TerminalPathTarget, TerminalPathTargetKind};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use herdr_client::session::CoreSession;
-use sigo_protocol::files::v1::{FilesTerminalPathTarget, FilesTerminalPathTargetKind};
 use tokio::sync::watch;
 
 use crate::error::FilesError;
@@ -165,16 +165,15 @@ fn local_host_matches(expected_host: &str) -> bool {
 }
 
 fn build_candidate(
-    target: &FilesTerminalPathTarget,
+    target: &TerminalPathTarget,
     local: bool,
     value: &str,
 ) -> Option<ParsedCandidate> {
     if value.is_empty() || has_control_chars(value) {
         return None;
     }
-    let kind = FilesTerminalPathTargetKind::try_from(target.kind).ok()?;
-    match kind {
-        FilesTerminalPathTargetKind::Path => {
+    match target.kind {
+        TerminalPathTargetKind::Path => {
             if value.starts_with('/') {
                 return Some(ParsedCandidate {
                     path: value.to_owned(),
@@ -202,7 +201,7 @@ fn build_candidate(
             }
             None
         }
-        FilesTerminalPathTargetKind::FileUri => {
+        TerminalPathTargetKind::FileUri => {
             let (raw_host, raw_path) = parse_file_uri(value)?;
             let decoded = decode_file_uri_path(raw_path)?;
             Some(ParsedCandidate {
@@ -211,7 +210,7 @@ fn build_candidate(
                 expand_home: false,
             })
         }
-        FilesTerminalPathTargetKind::Relative => {
+        TerminalPathTargetKind::Relative => {
             if value.starts_with('/') || value.starts_with("~/") {
                 return None;
             }
@@ -233,12 +232,12 @@ fn build_candidate(
                 expand_home: false,
             })
         }
-        FilesTerminalPathTargetKind::Unspecified => None,
+        TerminalPathTargetKind::Unspecified => None,
     }
 }
 
-fn literal_value_for(target: &FilesTerminalPathTarget) -> Option<&str> {
-    if target.kind == FilesTerminalPathTargetKind::FileUri as i32 {
+fn literal_value_for(target: &TerminalPathTarget) -> Option<&str> {
+    if target.kind == TerminalPathTargetKind::FileUri {
         return None;
     }
     if target.raw_value.is_empty() || target.raw_value == target.value {
@@ -264,7 +263,7 @@ fn resolve_local_candidate_sync(candidate: Option<ParsedCandidate>) -> Option<St
 /// Resolves an existing regular file on the local computer for a local terminal target.
 pub(crate) async fn resolve_local_terminal_path(
     scans: &crate::scans::Scans,
-    target: &FilesTerminalPathTarget,
+    target: &TerminalPathTarget,
     cancel: &watch::Receiver<bool>,
 ) -> Result<Option<ResolvedTerminalFile>, FilesError> {
     if *cancel.borrow() {
@@ -301,7 +300,7 @@ pub(crate) async fn resolve_remote_terminal_path(
     session: &CoreSession,
     machine_name: &str,
     cwd: &str,
-    target: &FilesTerminalPathTarget,
+    target: &TerminalPathTarget,
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Option<ResolvedTerminalFile>, FilesError> {
@@ -350,7 +349,7 @@ pub(crate) async fn resolve_remote_terminal_path(
                     | herdr_client::types::CoreErrorKind::Unavailable
             ) =>
         {
-            return Err(FilesError::unavailable("Remote machine is disconnected."));
+            return Err(FilesError::unavailable("Remote machine is disconnected.").with_source(rpc));
         }
         Err(_) => return Ok(None),
     };
@@ -411,8 +410,8 @@ mod tests {
         let (_tx, cancel) = watch::channel(false);
 
         // Literal raw_value wins over stripped value when literal exists.
-        let target_lit = FilesTerminalPathTarget {
-            kind: FilesTerminalPathTargetKind::Path as i32,
+        let target_lit = TerminalPathTarget {
+            kind: TerminalPathTargetKind::Path,
             value: sample.to_string_lossy().into_owned(),
             raw_value: literal.to_string_lossy().into_owned(),
             directory_uri: String::new(),
@@ -426,8 +425,8 @@ mod tests {
         assert_eq!(resolved.path, literal.to_string_lossy());
 
         // Relative target using kitty-shell-cwd:// directory_uri.
-        let target_rel = FilesTerminalPathTarget {
-            kind: FilesTerminalPathTargetKind::Relative as i32,
+        let target_rel = TerminalPathTarget {
+            kind: TerminalPathTargetKind::Relative,
             value: "hello.rs".to_owned(),
             raw_value: String::new(),
             directory_uri: format!("kitty-shell-cwd://localhost{}", real_dir.display()),
@@ -441,8 +440,8 @@ mod tests {
         assert_eq!(resolved_rel.path, sample.to_string_lossy());
 
         // Directory itself must return None (regular files only).
-        let target_dir = FilesTerminalPathTarget {
-            kind: FilesTerminalPathTargetKind::Path as i32,
+        let target_dir = TerminalPathTarget {
+            kind: TerminalPathTargetKind::Path,
             value: real_dir.to_string_lossy().into_owned(),
             raw_value: String::new(),
             directory_uri: String::new(),

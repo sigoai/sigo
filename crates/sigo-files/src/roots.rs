@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::RootHandle;
-use sigo_protocol::files::v1::FilesRootInfo;
+use crate::model::RootInfo;
 use sigo_types::id::CoreId;
 
 use crate::local_source::ResolvedLocalRoot;
@@ -23,17 +23,15 @@ pub struct ManagedFilesRoot {
 }
 
 impl ManagedFilesRoot {
-    pub fn info(&self) -> FilesRootInfo {
+    pub fn info(&self) -> RootInfo {
         let root_path = self.resolved.root_path.to_string_lossy().into_owned();
-        FilesRootInfo {
-            handle: self.handle.as_str().to_owned(),
+        RootInfo {
+            handle: self.handle.clone(),
             name: self.resolved.name.clone(),
-            kind: self.resolved.kind as i32,
-            branch: self.resolved.branch.clone().unwrap_or_default(),
-            has_branch: self.resolved.branch.is_some(),
+            kind: self.resolved.kind,
+            branch: self.resolved.branch.clone(),
             is_machine_target: self.is_remote_machine,
             revision: self.revision,
-            has_root_path: !root_path.is_empty(),
             root_path,
         }
     }
@@ -66,7 +64,7 @@ impl RootRegistry {
         is_remote_machine: bool,
         machine_id: Option<CoreId>,
         remote_platform: Option<RemotePlatform>,
-    ) -> FilesRootInfo {
+    ) -> RootInfo {
         let key = Self::canonical_key(is_remote_machine, machine_id.as_ref(), &resolved.root_path);
         if let Some(existing_handle) = self.handles_by_canonical_key.get(&key).cloned()
             && let Some(existing) = self.roots_by_handle.get_mut(&existing_handle)
@@ -98,7 +96,7 @@ impl RootRegistry {
         machine_id: Option<CoreId>,
         remote_platform: Option<RemotePlatform>,
         scoped_file_path: String,
-    ) -> FilesRootInfo {
+    ) -> RootInfo {
         let base_key =
             Self::canonical_key(is_remote_machine, machine_id.as_ref(), &resolved.root_path);
         let scoped_key = format!("{base_key}\0{scoped_file_path}");
@@ -128,8 +126,8 @@ impl RootRegistry {
         is_remote: bool,
         machine_id: Option<&CoreId>,
         file_path: &Path,
-    ) -> Option<(FilesRootInfo, String)> {
-        let mut best: Option<(FilesRootInfo, String, usize)> = None;
+    ) -> Option<(RootInfo, String)> {
+        let mut best: Option<(RootInfo, String, usize)> = None;
         for managed in self.roots_by_handle.values() {
             if managed.scoped_file_path.is_some() {
                 continue;
