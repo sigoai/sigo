@@ -17,6 +17,8 @@ use sigo_terminal_streams::{
     HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
 };
 
+use crate::hop_latency;
+
 struct TempDirGuard(PathBuf);
 
 impl TempDirGuard {
@@ -123,20 +125,6 @@ impl Drop for IsolatedHc {
             .stderr(Stdio::null())
             .status();
     }
-}
-
-fn nearest_rank_percentile(sorted: &[u64], pct: f64) -> u64 {
-    if sorted.is_empty() {
-        return 0;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss,
-        reason = "nearest-rank percentile over a few thousand latency samples"
-    )]
-    let idx = ((sorted.len() as f64) * pct).ceil() as usize;
-    sorted[idx.saturating_sub(1).min(sorted.len() - 1)]
 }
 
 /// Checks for `READY` in raw or ANSI-CSI-stripped terminal output (handles initial screen paints
@@ -259,7 +247,7 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
 async fn in_daemon_hop_latency_within_one_ms_p99() {
     let dir = TempDirGuard::new("sigo-lat-bench");
     let Some(hc) = IsolatedHc::start(dir.path()) else {
-        eprintln!("skipping real-hc latency test: `hc` binary not found");
+        hop_latency::skip("`hc` binary not found");
         return;
     };
 
@@ -453,38 +441,8 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         );
     }
 
-    let (mut input_hops, mut output_hops) = daemon.streams.tracer().snapshot();
-    assert!(input_hops.len() >= 300, "collected input samples");
-    assert!(output_hops.len() >= 300, "collected output samples");
-    // Drop initial 20 warm-up samples.
-    input_hops.drain(..20);
-    output_hops.drain(..20);
-    input_hops.sort_unstable();
-    output_hops.sort_unstable();
-
-    let in_p50_us = Duration::from_nanos(nearest_rank_percentile(&input_hops, 0.50)).as_secs_f64()
-        * 1_000_000.0;
-    let in_p99_us = Duration::from_nanos(nearest_rank_percentile(&input_hops, 0.99)).as_secs_f64()
-        * 1_000_000.0;
-    let out_p50_us = Duration::from_nanos(nearest_rank_percentile(&output_hops, 0.50))
-        .as_secs_f64()
-        * 1_000_000.0;
-    let out_p99_us = Duration::from_nanos(nearest_rank_percentile(&output_hops, 0.99))
-        .as_secs_f64()
-        * 1_000_000.0;
-
-    eprintln!(
-        "DAEMON_HOP_LATENCY input: p50={in_p50_us:.1}us p99={in_p99_us:.1}us | output: p50={out_p50_us:.1}us p99={out_p99_us:.1}us"
-    );
-
-    assert!(
-        in_p99_us <= 1_000.0,
-        "in-daemon input hop p99 {in_p99_us:.1}us exceeded 1000us (1 ms) budget"
-    );
-    assert!(
-        out_p99_us <= 1_000.0,
-        "in-daemon output hop p99 {out_p99_us:.1}us exceeded 1000us (1 ms) budget"
-    );
+    let (input_hops, output_hops) = daemon.streams.tracer().snapshot();
+    hop_latency::check("daemon", input_hops, output_hops, 300);
 
     stream.close();
     client.close();

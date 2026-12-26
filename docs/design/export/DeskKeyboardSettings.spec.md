@@ -3,7 +3,7 @@
 # Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:722dde330844caf0`
+- Source hash: `sha256:06a8ad0c7df0dbed`
 - Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900

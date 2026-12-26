@@ -2,9 +2,9 @@ import { type Accessor, computed, type JSX, View } from "nsh";
 import { SigoShell } from "sigo-native";
 
 /**
- * The main window's content, out of focus while Settings or a dialog is in front of it (decisions
- * 0167 and 0197). The system window controls are outside the content, so they stay sharp, and so
- * does a dialog, which the toolkit draws beside it.
+ * The main window's content, out of focus while a dialog is over it (decision 0197). Settings is a
+ * window of its own and leaves it sharp (decision 0210). The system window controls are outside the
+ * content, so they stay sharp, and so does a dialog, which the toolkit draws beside it.
  */
 export function OutOfFocus(props: {
   readonly active: Accessor<boolean>;

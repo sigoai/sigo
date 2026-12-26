@@ -1,6 +1,6 @@
 // Gate 10: Formal packaged Desktop idle/recovery baseline (ADR-0093, SIGO-1140).
 // Runs the ten required scenarios over an isolated core/Host daemon/app stack, measures a
-// five-minute warm steady-state window per scenario, attributes CPU/wakeups/physical memory to
+// warm steady-state window per scenario (five minutes idle, one minute recovery), attributes CPU/wakeups/physical memory to
 // Dashboard roles + WebKit helpers, records WindowServer/external load separately, and binds
 // evidence to candidate commit/package identity.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -21,7 +21,12 @@ import {
   runHostDaemonRestart,
   runSleepWake,
 } from "../lib/idle-scenarios-recovery.ts";
-import { IDLE_SCENARIO_IDS, evaluateGate10 } from "../lib/idle-thresholds.ts";
+import {
+  IDLE_SCENARIO_IDS,
+  evaluateGate10,
+  idleWindowSec,
+  type IdleWindows,
+} from "../lib/idle-thresholds.ts";
 import type {
   CandidateIdentity,
   Gate10Result,
@@ -36,7 +41,7 @@ export interface Gate10Options {
   readonly appBundlePath: string;
   readonly appMode: "release" | "automation";
   readonly daemonBin?: string;
-  readonly durationSec: number;
+  readonly windows: IdleWindows;
   readonly warmupSec: number;
   readonly scenarios?: readonly IdleScenarioId[];
   readonly candidate: CandidateIdentity;
@@ -68,7 +73,6 @@ export async function runGate10(options: Gate10Options): Promise<Gate10Result> {
     outDir,
     appBundlePath: options.appBundlePath,
     appMode: options.appMode,
-    durationSec: options.durationSec,
     warmupSec: options.warmupSec,
     ...(options.daemonBin !== undefined && { daemonBin: options.daemonBin }),
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
@@ -76,10 +80,11 @@ export async function runGate10(options: Gate10Options): Promise<Gate10Result> {
   };
   for (const id of IDLE_SCENARIO_IDS) {
     if (!requestedScenarios.includes(id)) continue;
+    const durationSec = idleWindowSec(id, options.windows);
     console.error(
-      `\n[idle-recovery] === Scenario ${id} (${options.durationSec}s steady, ${options.warmupSec}s warmup) ===`,
+      `\n[idle-recovery] === Scenario ${id} (${durationSec}s steady, ${options.warmupSec}s warmup) ===`,
     );
-    const raw = await RUNNERS[id](contextBase, outDir);
+    const raw = await RUNNERS[id]({ ...contextBase, durationSec }, outDir);
     scenarioResults.push(raw);
   }
   const quiet = mergeQuietMetadata(
@@ -100,7 +105,8 @@ export async function runGate10(options: Gate10Options): Promise<Gate10Result> {
     verdict: finalEvaluation.verdict,
     reasons: finalEvaluation.reasons,
     candidate: options.candidate,
-    steadyDurationSec: options.durationSec,
+    steadyDurationSec: options.windows.steadyDurationSec,
+    recoveryDurationSec: options.windows.recoveryDurationSec,
     warmupSec: options.warmupSec,
     requestedScenarios: [...requestedScenarios],
     scenarios: withVerdicts,

@@ -23,9 +23,19 @@ See [CI task cache](./ci-task-cache.md) for Turbo task hashing and cache isolati
 
 ## Security boundary: release jobs restore no caches
 
-Any run on `main`, and any run on the same tag, can write an Actions cache entry, and nothing checks the entry when it is restored. A pnpm store, Zig or NSH CLI from it would run next to signing keys or end up in a signed build. So every job in a workflow that signs, publishes or deploys sets `cache: "false"` on `setup`, `setup-nsh` and `setup-terminal-vt`, and downloads or builds its tools from pinned sources instead. The NSH CLI alone adds about 28 minutes to a Desktop package run. `tooling/check/ci-workflow.test.mjs` lists those workflows and follows their local actions.
+Any run on `main`, and any run on the same tag, can write an Actions cache entry, and nothing checks the entry when it is restored. A pnpm store, Zig or NSH CLI from it would run next to signing keys or end up in a signed build. So every job in a workflow that signs, publishes or deploys sets `cache: "false"` on `setup`, `setup-nsh` and `setup-terminal-vt`, and downloads or builds its tools from pinned sources instead. Compiling the NSH CLI adds 9 to 28 minutes to a Desktop package run, so `setup-nsh` downloads a build of it that is pinned by SHA-256 in `apps/desktop/nsh-cli-prebuilt.json` when there is one ([ADR-0106](../adr/0106-desktop-release-candidates-before-the-tag.md)). `tooling/check/ci-workflow.test.mjs` lists those workflows and follows their local actions.
 
 The same test requires every external action in `.github` to be pinned by commit, with its tag in a comment. To update one, resolve the tag with `git ls-remote https://github.com/<owner>/<repo> 'refs/tags/<tag>*'` and use the `^{}` commit when the tag is annotated.
+
+### Prebuilt NSH CLI
+
+After changing `"nsh"` in `apps/desktop/nsh.json`:
+
+1. Set `version` in `apps/desktop/nsh-cli-prebuilt.json` to the new version and empty `sha256`. CI now compiles the CLI.
+2. Dispatch the build on the branch: `gh workflow run nsh-cli.yml --ref <branch>`. It publishes the prerelease `nsh-cli-v<version>` and never replaces an existing one.
+3. Copy the SHA-256 from the run summary into `sha256` as `"macOS-ARM64": "<sha256>"` and commit it. Take it from the run, not from the downloaded file.
+
+A download that fails falls back to compiling. Content that does not match the pin fails the job: do not change the pin to make it pass, find out what replaced the archive.
 
 ## Developer setup (`~/.zshrc` or `~/.bashrc`)
 
