@@ -65,6 +65,7 @@ test("parseArgs returns English usage errors for invalid commands, flags, values
     ["close", "SIGO-1", "--attachment"],
     ["start", "SIGO-1", "--attachment", "outside.png"],
     ["close", "SIGO-1", "--in-review", "--blocked", "x"],
+    ["close", "SIGO-1", "--defer-check"],
     ["check", "SIGO-1"],
   ]) {
     assert.ok(parseArgs(argv).error, argv.join(" "));

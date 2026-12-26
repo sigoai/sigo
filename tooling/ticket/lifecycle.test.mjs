@@ -253,6 +253,39 @@ test("close supports legacy Chinese ticket and legacy Chinese evidence end-to-en
   );
 });
 
+test("deferred review records pending verification without running a gate or permitting completion", () => {
+  const tracker = fakeTracker([issue(1)]);
+  const dir = startTicket(tracker, "SIGO-1");
+  commitFeature(dir, "SIGO-1");
+  fillEvidence(dir, "SIGO-1");
+  const unexpectedCheck = () => assert.fail("review must not run a quality gate");
+  const options = {
+    cwd: dir,
+    tracker,
+    processes: noProcesses,
+    deferCheck: true,
+    fastCheck: unexpectedCheck,
+    ciCheck: unexpectedCheck,
+  };
+  assert.throws(() => close("SIGO-1", options), /requires --in-review/);
+  const report = close("SIGO-1", { ...options, inReview: true });
+  assert.equal(report.exitCode, 0, report.text);
+  assert.equal(tracker.issues.get("SIGO-1").status, "in_review");
+  assert.match(tracker.comments("SIGO-1")[0].content, /Quality gate: .*pnpm check.*deferred/);
+  assert.equal(quickCheckProof(dir).ok, false);
+  assert.throws(
+    () =>
+      close("SIGO-1", {
+        ...options,
+        deferCheck: false,
+        ciCheck: () => null,
+        fastCheck: () => false,
+      }),
+    /pnpm check failed/,
+  );
+  assert.equal(tracker.issues.get("SIGO-1").status, "in_review");
+});
+
 test("close rejects failing check and missing commits; unverified criteria require --in-review", () => {
   const tracker = fakeTracker([issue(1)]);
   const dir = startTicket(tracker, "SIGO-1");
