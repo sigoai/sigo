@@ -6,24 +6,24 @@
 
 #[cfg(test)]
 use crate::bindings::shortcuts::palette::PaletteVisit;
+#[cfg(any(test, feature = "automation"))]
+use crate::bindings::shortcuts::palette::{Favorites, PaletteMemory};
+use crate::bindings::shortcuts::preferences::KeyboardPreferences;
 pub use crate::bindings::shortcuts::snapshot::*;
-use crate::bindings::shortcuts::{
-    palette::{Favorites, PaletteMemory},
-    preferences::KeyboardPreferences,
-};
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use crate::ShellRuntime;
-use serde::{Deserialize, Serialize};
 pub use sigo_command_client::ShortcutError;
 use sigo_command_client::{Action, Command, Controller, Direction, DispatchPort, Layout};
 use sigo_layout_client::{CloseDisposition, SplitDirection};
 #[cfg(test)]
 use sigo_terminal_client::KeyMods;
 use sigo_types::id::{PaneId, SpaceId};
-use tokio::sync::watch;
 
-use crate::binding_id::{JsId, OptionalJsId};
+#[cfg(any(test, feature = "automation"))]
+use crate::binding_id::OptionalJsId;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_probe::MenuItemId;
 use crate::scratch::ScratchController;
@@ -35,32 +35,9 @@ pub use sigo_command_client::normalize_keystroke;
 use sigo_command_client::{EDITOR_PROTECTED_KEYSTROKES, MACOS_RESERVED_KEYSTROKES};
 use sigo_web_surface_client::PageZoom;
 
-/// Result returned when invoking a native menu item (`DP-108`, `DP-110`, `DP-111`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MenuInvokeResult {
-    pub item_id: JsId<MenuItemId>,
-    pub outcome: String,
-    pub executed: bool,
-    pub menu_generation: u64,
-    pub target_space_id: OptionalJsId<SpaceId>,
-}
-
 pub use sigo_command_client::ShortcutKeyEvent;
 use sigo_command_client::encode_and_send_terminal_key;
 use sigo_types::BoxFuture;
-
-/// Outcome of dispatching a shortcut key event.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeyDispatchOutcome {
-    pub handled_by: String,
-    pub action: String,
-    pub keystroke: String,
-    pub consumed: bool,
-    pub sent_to_pty: bool,
-    pub snapshot: ShortcutsSnapshot,
-}
 
 /// Native composition adapter for the single command owner and its effect ports.
 #[derive(Clone)]
@@ -111,25 +88,17 @@ impl ShortcutsController {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn client(&self) -> &Controller {
         &self.client
     }
 
-    fn scratch_owns_focus(&self) -> Option<&ScratchController> {
-        let scratch = self.scratch.as_ref()?;
-        let snap = scratch.snapshot();
-        (snap.open && crate::scratch::owns_scratch_focus(&snap.focus_target)).then_some(scratch)
+    pub(crate) async fn apply(&self, command: Command) -> Result<ShortcutsSnapshot, ShortcutError> {
+        self.client.apply(command).await.map(Into::into)
     }
 
     #[must_use]
     pub fn snapshot(&self) -> ShortcutsSnapshot {
         self.client.snapshot().into()
-    }
-
-    #[must_use]
-    pub fn subscribe(&self) -> watch::Receiver<sigo_command_client::ShortcutsSnapshot> {
-        self.client.subscribe()
     }
 
     #[must_use]
@@ -143,21 +112,61 @@ impl ShortcutsController {
         }
     }
 
-    #[must_use]
-    pub fn subscribe_terminal_commands(
+    pub async fn set_scratch_menu_state(&self, open: bool, can_open: bool, foreground_busy: bool) {
+        if let Err(error) = self
+            .client
+            .apply(Command::ScratchMenu {
+                open,
+                can_open,
+                foreground_busy,
+            })
+            .await
+        {
+            tracing::warn!(%error, "failed to sync the Scratch menu");
+        }
+    }
+
+    /// Invokes a native menu item by ID with stale-handle generation and target-Space guards
+    /// (`DP-108`, `DP-110`, `DP-111`).
+    pub async fn invoke_menu_item(
         &self,
-    ) -> watch::Receiver<sigo_command_client::TerminalCommandQueue> {
-        self.client.subscribe_terminal_commands()
+        item_id: &MenuItemId,
+        expected_generation: Option<u64>,
+        expected_space_id: Option<&SpaceId>,
+        layout: &LayoutController,
+        workbench: &WorkbenchManager,
+    ) -> Result<MenuInvokeResult, ShortcutError> {
+        let port = DesktopPort {
+            shortcuts: self,
+            layout,
+            workbench,
+        };
+        self.client
+            .invoke_menu_item(item_id, expected_generation, expected_space_id, &port)
+            .await
+            .map(Into::into)
     }
 
-    pub async fn ack_terminal_commands(&self, sequence: u64) -> Result<(), ShortcutError> {
-        self.client.ack_terminal_commands(sequence).await
+    pub async fn dispatch_key_event(
+        &self,
+        event: ShortcutKeyEvent,
+        layout: &LayoutController,
+        workbench: &WorkbenchManager,
+    ) -> Result<KeyDispatchOutcome, ShortcutError> {
+        let port = DesktopPort {
+            shortcuts: self,
+            layout,
+            workbench,
+        };
+        self.client
+            .dispatch_key_event(&event, &port)
+            .await
+            .map(Into::into)
     }
+}
 
-    async fn apply(&self, command: Command) -> Result<ShortcutsSnapshot, ShortcutError> {
-        self.client.apply(command).await.map(Into::into)
-    }
-
+#[cfg(any(test, feature = "automation"))]
+impl ShortcutsController {
     pub async fn save_preferences(
         &self,
         preferences: KeyboardPreferences,
@@ -166,8 +175,10 @@ impl ShortcutsController {
             .await
     }
 
+    #[cfg(test)]
     pub async fn export_preferences(&self, path: &Path) -> Result<(), ShortcutError> {
-        self.apply(Command::ExportPreferences(path.to_path_buf()))
+        self.client
+            .apply(Command::ExportPreferences(path.to_path_buf()))
             .await
             .map(|_| ())
     }
@@ -219,12 +230,6 @@ impl ShortcutsController {
         self.apply(Command::Settings { open, section }).await
     }
 
-    pub fn try_set_settings_state(&self, open: bool, section: String) {
-        if let Err(error) = self.client.try_send(Command::Settings { open, section }) {
-            tracing::warn!(%error, "failed to queue settings request");
-        }
-    }
-
     pub async fn open_palette(
         &self,
         scope: &str,
@@ -242,94 +247,22 @@ impl ShortcutsController {
     }
 
     pub async fn record_space_visit(&self, id: &SpaceId) -> Result<(), ShortcutError> {
-        self.apply(Command::Visit(id.clone())).await.map(|_| ())
-    }
-
-    pub async fn set_scratch_menu_state(&self, open: bool, can_open: bool, foreground_busy: bool) {
-        if let Err(error) = self
-            .apply(Command::ScratchMenu {
-                open,
-                can_open,
-                foreground_busy,
-            })
+        self.client
+            .apply(Command::Visit(id.clone()))
             .await
-        {
-            tracing::warn!(%error, "failed to sync the Scratch menu");
-        }
+            .map(|_| ())
     }
 
     pub async fn close_new_terminal_dialog(&self) -> Result<ShortcutsSnapshot, ShortcutError> {
-        self.apply(Command::NewTerminal(None)).await
-    }
-
-    pub async fn set_new_terminal_dialog_state(
-        &self,
-        open: bool,
-        target: Option<&SpaceId>,
-    ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        if open && target.is_none() {
-            return Ok(self.snapshot());
-        }
-        self.apply(Command::NewTerminal(if open {
-            target.cloned()
-        } else {
-            None
-        }))
+        self.apply(Command::SetNewTerminalDialog {
+            open: false,
+            target: None,
+        })
         .await
     }
 
     pub async fn handle_window_blur(&self) -> Result<ShortcutsSnapshot, ShortcutError> {
         self.apply(Command::WindowBlur).await
-    }
-
-    /// Invokes a native menu item by ID with stale-handle generation and target-Space guards
-    /// (`DP-108`, `DP-110`, `DP-111`).
-    pub async fn invoke_menu_item(
-        &self,
-        item_id: &MenuItemId,
-        expected_generation: Option<u64>,
-        expected_space_id: Option<&SpaceId>,
-        layout: &LayoutController,
-        workbench: &WorkbenchManager,
-    ) -> Result<MenuInvokeResult, ShortcutError> {
-        let port = DesktopPort {
-            shortcuts: self,
-            layout,
-            workbench,
-        };
-        let result = self
-            .client
-            .invoke_menu_item(item_id, expected_generation, expected_space_id, &port)
-            .await?;
-        Ok(MenuInvokeResult {
-            item_id: item_id.clone().into(),
-            outcome: result.outcome.to_owned(),
-            executed: result.outcome == "executed",
-            menu_generation: result.menu_generation,
-            target_space_id: result.target_space_id.into(),
-        })
-    }
-
-    pub async fn dispatch_key_event(
-        &self,
-        event: ShortcutKeyEvent,
-        layout: &LayoutController,
-        workbench: &WorkbenchManager,
-    ) -> Result<KeyDispatchOutcome, ShortcutError> {
-        let port = DesktopPort {
-            shortcuts: self,
-            layout,
-            workbench,
-        };
-        let outcome = self.client.dispatch_key_event(&event, &port).await?;
-        Ok(KeyDispatchOutcome {
-            handled_by: outcome.handled_by.to_owned(),
-            action: outcome.action,
-            keystroke: outcome.keystroke,
-            consumed: outcome.consumed,
-            sent_to_pty: outcome.sent_to_pty,
-            snapshot: outcome.snapshot.into(),
-        })
     }
 }
 
@@ -360,7 +293,10 @@ impl DesktopPort<'_> {
                 .filter_map(|pane| pane.terminal_id.into_inner())
                 .collect(),
             can_split: self.layout.can_split_focused_terminal(),
-            scratch_focused: self.shortcuts.scratch_owns_focus().is_some(),
+            scratch_focused: self.shortcuts.scratch.as_ref().is_some_and(|scratch| {
+                let snap = scratch.snapshot();
+                snap.open && crate::scratch::owns_scratch_focus(&snap.focus_target)
+            }),
         }
     }
 }
@@ -592,8 +528,8 @@ mod tests {
         .unwrap();
         let selected =
             serde_json::to_value(controller.sync_palette_state(update).await.unwrap()).unwrap();
-        assert_eq!(selected["paletteSelectedId"], "terminal:t-1");
-        assert_eq!(selected["paletteRestorePaneId"], "pane-1");
+        assert_eq!(selected.get("paletteSelectedId").unwrap(), "terminal:t-1");
+        assert_eq!(selected.get("paletteRestorePaneId").unwrap(), "pane-1");
 
         let update = serde_json::from_value(serde_json::json!({
             "open": false,
@@ -603,8 +539,8 @@ mod tests {
         .unwrap();
         let cleared =
             serde_json::to_value(controller.sync_palette_state(update).await.unwrap()).unwrap();
-        assert_eq!(cleared["paletteSelectedId"], "");
-        assert_eq!(cleared["paletteRestorePaneId"], "");
+        assert_eq!(cleared.get("paletteSelectedId").unwrap(), "");
+        assert_eq!(cleared.get("paletteRestorePaneId").unwrap(), "");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -646,31 +582,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test]
-    async fn new_terminal_dialog_state_opens_for_target_space_and_ignores_missing_space() {
-        let dir = temp_dir("new-terminal-dialog");
-        let controller = TestController::new(dir.clone());
-
-        let ignored = controller
-            .set_new_terminal_dialog_state(true, None)
-            .await
-            .unwrap();
-        assert!(!ignored.dialogs.new_terminal_dialog_open);
-        assert_eq!(ignored.new_terminal_target_space_id.as_str(), "");
-
-        let opened = controller
-            .set_new_terminal_dialog_state(true, Some(&SpaceId::from_static("sp-1")))
-            .await
-            .unwrap();
-        assert!(opened.dialogs.new_terminal_dialog_open);
-        assert_eq!(opened.new_terminal_target_space_id.as_str(), "sp-1");
-
-        let closed = controller.close_new_terminal_dialog().await.unwrap();
-        assert!(!closed.dialogs.new_terminal_dialog_open);
-        assert_eq!(closed.new_terminal_target_space_id.as_str(), "");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
     #[test]
     fn typed_shortcuts_preserve_saved_discriminants_and_reject_invalid_values() {
         let backup = serde_json::json!({
@@ -686,7 +597,7 @@ mod tests {
         let parsed: KeyboardPreferences = serde_json::from_value(backup.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), backup);
         let mut invalid = backup;
-        invalid["bindings"][0]["trigger"]["kind"] = serde_json::json!("other");
+        *invalid.pointer_mut("/bindings/0/trigger/kind").unwrap() = serde_json::json!("other");
         assert!(serde_json::from_value::<KeyboardPreferences>(invalid).is_err());
     }
 
@@ -762,7 +673,7 @@ mod tests {
 
         let reset = reloaded.reset_all_preferences().await.unwrap();
         assert!(!reset.preferences.auto_copy);
-        assert!(reset.preferences.bindings.is_empty());
+        assert_eq!(reset.preferences.bindings, []);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -889,7 +800,33 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stale.outcome, "stale");
+        assert_eq!(
+            serde_json::to_value(&stale).unwrap(),
+            serde_json::json!({
+                "itemId": "new-terminal",
+                "outcome": "stale",
+                "executed": false,
+                "menuGeneration": controller.snapshot().menu_generation,
+                "targetSpaceId": "sp-new"
+            })
+        );
         assert!(!stale.executed);
+        assert_eq!(controller.snapshot().command_dispatch_count, 0);
+        assert_eq!(controller.snapshot().last_command_outcome, "stale");
+        let result = controller
+            .invoke_menu_item(
+                &"settings".parse().unwrap(),
+                Some(stale.menu_generation),
+                None,
+                &layout,
+                &workbench,
+            )
+            .await
+            .unwrap();
+        assert!(result.executed);
+        assert_eq!(result.outcome, "executed");
+        assert_eq!(controller.snapshot().command_dispatch_count, 1);
+        assert_eq!(controller.snapshot().last_command_outcome, "executed");
         assert!(!controller.snapshot().dialogs.new_terminal_dialog_open);
 
         // Diagnostic focus records `Cmd+=` and clears the record on blur.

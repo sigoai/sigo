@@ -80,6 +80,10 @@ rules! {
     NshVersion => Check::Files(rules::nsh::check),
     /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0097 section 1).
     LockAgreement => Check::Files(rules::locks::check),
+    /// Process shells assemble services, and AppKit stays behind ports (ADR-0103 sections 3 and 4).
+    Assembly => Check::Source(rules::assembly::check),
+    /// Generated messages and services have one owning crate (ADR-0103 section 5).
+    ProtocolGeneration => Check::Metadata(rules::protocol::generators),
     /// Client crates keep `sigo_protocol` out of their public API; `sigo-native` never names it
     /// (ADR-0087 section 10).
     ProtocolLeakage => Check::Source(rules::protocol::check),
@@ -89,7 +93,7 @@ rules! {
     SqliteDependencies => Check::Metadata(rules::sqlite::dependencies),
     /// SQLite opens belong to their store owner (ADR-0103 sections 2 and 8).
     SqliteOwnership => Check::Source(rules::sqlite::check),
-    /// Layer 3 crate roots do not export their `store` or `rpc` modules (ADR-0082).
+    /// Layer 3 and 4 crate roots keep their `store` and `rpc` modules private (ADR-0103).
     FacadeEncapsulation => Check::Source(rules::facade::check),
     /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
     StringErrors => Check::Source(rules::string_errors::check),

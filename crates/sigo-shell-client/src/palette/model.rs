@@ -181,7 +181,8 @@ pub struct PaletteResultRow {
     pub pane_id: Option<PaneId>,
     /// What `Copy terminal ID` copies: `<machine>/<id>` for a terminal of a Remote machine
     /// (Decision 0144). `None` on every row that is not a terminal.
-    pub copy_id: Option<String>,
+    #[serde(rename = "copyId")]
+    pub copy_text: Option<String>,
     #[serde(default, with = "optional_id")]
     pub environment_id: Option<EnvironmentId>,
     /// The core of a Space row or of a terminal in the index. `None` on every other row; a terminal

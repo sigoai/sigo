@@ -207,14 +207,15 @@ impl FakeInbox {
         let _ = self.inner.version_tx.send(next);
     }
 
-    pub(crate) fn mark_snooze(&self, identity: &InboxEntryIdentity) {
+    pub(crate) async fn mark_snooze(&self, identity: &InboxEntryIdentity) {
         self.inner
             .marks
             .mark(PersistedMarkAction::Snooze, identity)
+            .await
             .unwrap();
     }
 
-    pub(crate) fn settle(&self) {
+    pub(crate) async fn settle(&self) {
         let projected = self
             .inner
             .current
@@ -222,7 +223,7 @@ impl FakeInbox {
             .as_ref()
             .map(|(p, _)| p.clone());
         if let Some(projected) = projected {
-            let _ = self.inner.marks.settle(&projected);
+            let _ = self.inner.marks.settle(&projected).await;
         }
     }
 
@@ -239,8 +240,8 @@ impl FakeInbox {
         self.inner.handoff.current()
     }
 
-    pub(crate) fn close(&self) {
-        self.inner.marks.close();
+    pub(crate) async fn close(&self) {
+        self.inner.marks.close().await;
         self.inner.handoff.close();
     }
 }
@@ -270,16 +271,16 @@ impl InboxPort for FakeInbox {
         self.inner.handoff.subscribe()
     }
 
-    fn decorate(&self, inbox: &TerminalInbox) -> TerminalInbox {
-        self.inner.marks.decorate(inbox)
+    fn decorate<'a>(&'a self, inbox: &'a TerminalInbox) -> BoxFuture<'a, TerminalInbox> {
+        Box::pin(self.inner.marks.decorate(inbox))
     }
 
-    fn mark(
-        &self,
+    fn mark<'a>(
+        &'a self,
         action: PersistedMarkAction,
-        identity: &InboxEntryIdentity,
-    ) -> Result<(), sigo_types::error::DomainError> {
-        self.inner.marks.mark(action, identity)
+        identity: &'a InboxEntryIdentity,
+    ) -> BoxFuture<'a, Result<(), sigo_types::error::DomainError>> {
+        Box::pin(self.inner.marks.mark(action, identity))
     }
 
     fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>> {

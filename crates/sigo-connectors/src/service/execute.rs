@@ -231,12 +231,12 @@ impl ConnectorsServiceState {
                 }));
             }
             PolicyDecision::ParkForDecision {
-                rule_id,
+                rule_code,
                 intent_hash,
                 detail,
             } => {
                 return Ok(ConnectorToolResult::NeedsApproval(ConnectorApproval {
-                    code: rule_id.to_owned(),
+                    code: rule_code.to_owned(),
                     message: detail,
                     intent_hash,
                 }));

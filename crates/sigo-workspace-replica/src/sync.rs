@@ -55,13 +55,13 @@ pub(crate) enum PullOutcome {
 fn log_invalid_row(
     workspace_id: &WorkspaceId,
     collection: &str,
-    entity_id: Option<&str>,
+    invalid_reference: Option<&str>,
     error: &ReplicaValidationError,
 ) {
     tracing::error!(
         workspace_id = workspace_id.as_str(),
         collection,
-        entity_id,
+        entity_id = invalid_reference,
         contract_version = WORKSPACE_SYNC_CONTRACT_VERSION,
         %error,
         "unreadable Workspace sync row"

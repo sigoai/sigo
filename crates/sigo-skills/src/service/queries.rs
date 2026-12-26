@@ -86,20 +86,16 @@ impl SkillsServiceState {
 
     pub(super) async fn get_skill(
         &self,
-        slug_or_id: &str,
+        reference: &str,
         bot_id: Option<&BotId>,
         checkout_root: Option<&str>,
     ) -> Result<SkillDetail, SkillError> {
-        let slug_or_id = slug_or_id.trim();
-        if slug_or_id.is_empty() || slug_or_id.len() > 128 {
-            return Err(SkillError::InvalidRequest("Invalid slugOrId.".to_owned()));
-        }
         let Some(skill) = self
-            .get_skill_detail(slug_or_id, bot_id, checkout_root)
+            .get_skill_detail(reference, bot_id, checkout_root)
             .await?
         else {
             return Err(SkillError::NotFound(format!(
-                "Skill \"{slug_or_id}\" not found."
+                "Skill \"{reference}\" not found."
             )));
         };
         Ok(skill)

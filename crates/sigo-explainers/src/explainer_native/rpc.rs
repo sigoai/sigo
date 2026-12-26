@@ -1,5 +1,6 @@
 use super::{
-    Action, NativeExplainer, NativeExplainerClient, Request, check_caller_context, execute, invalid,
+    Action, NativeExplainer, NativeExplainerClient, Request, check_caller_context, execute,
+    invalid, link_unavailable,
 };
 use sigo_access::{DaemonAuthorizer, LocalOwnerCtx};
 use sigo_protocol::conversations::v1::{
@@ -36,8 +37,12 @@ impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
         let request = Request {
             id: request.id,
             version: request.version,
-            workspace_id: request.workspace_id,
-            account_id: request.account_id,
+            workspace_id: request
+                .workspace_id
+                .map(TryInto::try_into)
+                .transpose()
+                .map_err(|_| invalid("A Workspace ID is required."))?,
+            account_id: request.account_id.parse().map_err(|_| link_unavailable())?,
             service_origin: request.service_origin,
             confirmed: request.confirmed,
         };

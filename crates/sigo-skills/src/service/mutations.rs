@@ -313,16 +313,12 @@ impl SkillsServiceState {
 
     pub(super) async fn export_skill(
         &self,
-        slug_or_id: &str,
+        reference: &str,
         target_directory: Option<&str>,
     ) -> Result<(SkillBundle, Option<String>), SkillError> {
-        let slug_or_id = slug_or_id.trim();
-        if slug_or_id.is_empty() || slug_or_id.len() > 128 {
-            return Err(SkillError::InvalidRequest("Invalid slugOrId.".to_owned()));
-        }
-        let Some(detail) = self.get_skill_detail(slug_or_id, None, None).await? else {
+        let Some(detail) = self.get_skill_detail(reference, None, None).await? else {
             return Err(SkillError::NotFound(format!(
-                "Skill \"{slug_or_id}\" not found."
+                "Skill \"{reference}\" not found."
             )));
         };
         let summary = detail.summary;

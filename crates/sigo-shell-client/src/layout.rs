@@ -2,10 +2,13 @@
 
 mod actions;
 mod closing;
+pub mod follow;
 pub mod history;
 pub mod input;
 pub mod mounts;
+pub mod row_actions;
 pub mod sidebar;
+pub mod targets;
 pub use actions::{LayoutActionError, LayoutEffect, terminal_launch};
 pub use closing::{
     CloseKind, CloseQuestion, CloseQuestions, StaleCloseQuestion, pane_to_close, terminal_at,
@@ -26,6 +29,15 @@ use sigo_types::id::{
 pub struct LayoutTarget {
     pub environment_id: EnvironmentId,
     pub core_id: CoreId,
+}
+
+impl From<&sigo_environment_client::ConnectedCoreHandle> for LayoutTarget {
+    fn from(handle: &sigo_environment_client::ConnectedCoreHandle) -> Self {
+        Self {
+            environment_id: handle.environment_id.clone(),
+            core_id: handle.core_id.clone(),
+        }
+    }
 }
 
 /// Typed layout intents dispatched from TSX (`SigoLayout.dispatch`) or the automation seam.

@@ -1,6 +1,8 @@
 //! SQLite ownership (ADR-0103 sections 2 and 8).
 
-use std::collections::BTreeMap;
+mod sync;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -73,6 +75,10 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
 pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
     let mut errors = Vec::new();
     for krate in &sources.crates {
+        let mut fields = sync::Fields::default();
+        for (_, ast) in krate.production() {
+            fields.visit_file(ast);
+        }
         for (file, ast) in krate.production() {
             let mut checks = Opens {
                 krate: &krate.name,
@@ -84,6 +90,10 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                 function: String::new(),
                 constants: BTreeMap::new(),
                 names: BTreeMap::new(),
+                fields: &fields.names,
+                stores: BTreeSet::new(),
+                returns_store: BTreeSet::new(),
+                offline: false,
                 errors: &mut errors,
             };
             checks.visit_file(ast);
@@ -99,6 +109,10 @@ struct Opens<'a> {
     function: String,
     constants: BTreeMap<String, String>,
     names: BTreeMap<String, String>,
+    fields: &'a BTreeSet<String>,
+    stores: BTreeSet<String>,
+    returns_store: BTreeSet<String>,
+    offline: bool,
     errors: &'a mut Vec<Violation>,
 }
 
@@ -133,7 +147,7 @@ fn owner(krate: &str, file: &str, function: &str) -> Option<&'static str> {
         (
             "sigo-store",
             "src/store.rs",
-            "open"
+            "open_writer"
             | "write_once_async"
             | "open_query_only_existing"
             | "checkout"
@@ -186,7 +200,7 @@ fn owner(krate: &str, file: &str, function: &str) -> Option<&'static str> {
             "workspace-replica.sqlite"
         }
         ("sigo-workspace-replica", "src/store/backend.rs", "open_in_memory") => "in-memory replica",
-        ("sigo-bots", "src/store.rs", "open_path" | "repair_pre_rust_bots_schema")
+        ("sigo-bots", "src/store.rs", "open_path" | "repair_bots_for_rehearsal")
         | (
             "sigo-runtime",
             "src/namespace.rs",
@@ -243,6 +257,7 @@ impl<'ast> Visit<'ast> for Opens<'_> {
     }
 
     fn visit_local(&mut self, local: &'ast syn::Local) {
+        self.local_store(local);
         if let syn::Pat::Ident(name) = &local.pat
             && let Some(init) = &local.init
         {
@@ -259,32 +274,44 @@ impl<'ast> Visit<'ast> for Opens<'_> {
         visit::visit_item_type(self, item);
     }
 
+    fn visit_field(&mut self, field: &'ast syn::Field) {
+        if let Some(name) = &field.ident
+            && self.store_type(&field.ty)
+        {
+            self.stores.insert(name.to_string());
+        }
+    }
+
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
         let names = self.names.clone();
         let constants = self.constants.clone();
+        let stores = self.stores.clone();
         visit::visit_item_mod(self, item);
         self.names = names;
         self.constants = constants;
+        self.stores = stores;
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
         let names = self.names.clone();
         let constants = self.constants.clone();
+        let stores = self.stores.clone();
         visit::visit_block(self, block);
         self.names = names;
         self.constants = constants;
+        self.stores = stores;
     }
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
-        let previous = std::mem::replace(&mut self.function, item.sig.ident.to_string());
-        visit::visit_item_fn(self, item);
-        self.function = previous;
+        self.function_scope(&item.sig, &item.block, |checks| {
+            visit::visit_item_fn(checks, item);
+        });
     }
 
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
-        let previous = std::mem::replace(&mut self.function, item.sig.ident.to_string());
-        visit::visit_impl_item_fn(self, item);
-        self.function = previous;
+        self.function_scope(&item.sig, &item.block, |checks| {
+            visit::visit_impl_item_fn(checks, item);
+        });
     }
 
     fn visit_item_extern_crate(&mut self, item: &'ast syn::ItemExternCrate) {
@@ -341,8 +368,22 @@ impl<'ast> Visit<'ast> for Opens<'_> {
         visit::visit_expr_call(self, call);
     }
 
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        let method = call.method.to_string();
+        if matches!(method.as_str(), "read" | "write" | "close") && self.store_expr(&call.receiver)
+        {
+            self.sync_access(line(call.method.span()), &method);
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+
     fn visit_expr_path(&mut self, expr: &'ast syn::ExprPath) {
         let path = self.resolve(&expr.path);
+        if let Some((ty, method)) = path.rsplit_once("::")
+            && sync::is_store(ty)
+        {
+            self.sync_access(line(expr.span()), method);
+        }
         if path.starts_with("sigo_store::maintenance::Database::")
             && !maintenance_owner(self.krate, self.relative, &path)
         {
@@ -354,7 +395,11 @@ impl<'ast> Visit<'ast> for Opens<'_> {
                 ),
             ));
         }
-        if raw_open(&path) && owner(self.krate, self.relative, &self.function).is_none() {
+        let synchronous_store_open = path.strip_suffix("::open").is_some_and(sync::is_store);
+        if raw_open(&path)
+            && !synchronous_store_open
+            && owner(self.krate, self.relative, &self.function).is_none()
+        {
             self.errors.push(Violation::new(self.file, line(expr.span()), format!("unclassified SQLite open {path}; use the owning store's API (ADR-0103 section 8)")));
         }
         if (path.ends_with("AccessStore::new")
@@ -412,11 +457,12 @@ struct Paths<'a> {
 
 impl<'ast> Visit<'ast> for Paths<'_> {
     fn visit_lit_str(&mut self, value: &'ast syn::LitStr) {
-        if value.value().ends_with(".sqlite")
-            || value.value().ends_with(".sqlite3")
-            || value.value().ends_with(".lock")
-        {
-            self.files.push(value.value());
+        let value = value.value();
+        if matches!(
+            value.rsplit_once('.'),
+            Some((_, "sqlite" | "sqlite3" | "lock"))
+        ) {
+            self.files.push(value);
         }
     }
 

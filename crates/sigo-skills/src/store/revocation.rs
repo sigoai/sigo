@@ -91,13 +91,13 @@ impl SkillStore {
                 .affected_skills
                 .iter()
                 .map(|a| AffectedRevocationJson {
-                    skill_id: a.skill_id.as_str(),
+                    skill_id: &a.skill_id,
                     slug: &a.slug,
                     name: &a.name,
-                    current_version_id: a.current_version_id.as_str(),
+                    current_version_id: &a.current_version_id,
                     current_version_number: a.current_version_number,
                     action: a.action(),
-                    revert_to_version_id: a.revert_to.as_ref().map(|(id, _)| id.as_str()),
+                    revert_to_version_id: a.revert_to.as_ref().map(|(id, _)| id),
                     revert_to_version_number: a.revert_to.as_ref().map(|(_, number)| *number),
                     depth: a.depth,
                     taint_source: a.taint_source.as_deref(),

@@ -252,10 +252,21 @@ fn member_violations(workspace: &Workspace, member: &Member) -> Vec<Violation> {
         .map(|target| target.package.name.as_str())
         .filter(|&to| to != from)
         .collect();
+    let production: BTreeSet<_> = member
+        .package
+        .dependencies
+        .iter()
+        .filter(|dep| dep.kind.as_deref() != Some("dev"))
+        .map(|dep| dep.name.as_str())
+        .collect();
     targets
         .into_iter()
         .filter_map(|to| {
-            let message = edge_violation(from, from_layer, to)?;
+            let message = edge_violation(from, from_layer, to).or_else(|| {
+                (production.contains(to) && !owner_dependency(from, to)).then(|| format!(
+                    "forbidden production edge '{from} -> {to}' (ADR-0103 sections 2-4): use the owner's allowed dependencies or update the architecture decision"
+                ))
+            })?;
             Some(Violation::new(
                 manifest.path.as_str(),
                 manifest.dependency_line(to),
@@ -304,8 +315,6 @@ fn forbidden(from: &str, to: &str) -> bool {
             ))
         || (to == "sigo-web-bindings" && from != "sigo-web-bindings")
         || (DESKTOP_BRANCH_CRATES.contains(&from) && DAEMON_BRANCH_CRATES.contains(&to))
-        || (from == "sigo-host-state" && !matches!(to, "sigo-types" | "sigo-platform"))
-        || (from == "sigo-git")
         || (from == "sigo-web-bindings"
             && !matches!(
                 to,
@@ -317,4 +326,157 @@ fn forbidden(from: &str, to: &str) -> bool {
             ))
         || (from == "sigo-daemon" && RUNTIME_DOMAIN_CRATES.contains(&to))
         || (DAEMON_BRANCH_CRATES.contains(&from) && DESKTOP_BRANCH_CRATES.contains(&to))
+}
+
+// Product owners have narrower production dependencies than the layer DAG permits.
+// The DAG itself still applies to every dependency kind.
+fn owner_dependency(from: &str, to: &str) -> bool {
+    let allowed: &[&str] = match from {
+        "sigo-host-state" | "sigo-logging" => &["sigo-types", "sigo-platform"],
+        "sigo-git" => &[],
+        "sigo-environment-store" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-host-state",
+            "sigo-store",
+            "sigo-service-client",
+        ],
+        "sigo-daemon-client" => &[
+            "sigo-types",
+            "sigo-host-state",
+            "sigo-channel",
+            "sigo-rpc",
+            "sigo-protocol",
+            "sigo-service-client",
+        ],
+        "sigo-os-service" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-host-state",
+            "sigo-logging",
+            "sigo-service-client",
+        ],
+        "sigo-updater" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-host-state",
+            "sigo-store",
+            "sigo-release",
+            "sigo-daemon-client",
+            "sigo-os-service",
+        ],
+        "sigo-explainers" => &[
+            "sigo-types",
+            "sigo-protocol",
+            "sigo-rpc",
+            "sigo-access",
+            "sigo-conversations",
+            "sigo-files",
+            "sigo-inbox",
+            "sigo-terminal-streams",
+            "sigo-environment-store",
+            "sigo-explainer-capture",
+            "sigo-git",
+            "sigo-service-client",
+            "sigo-store",
+            "sigo-platform",
+            "herdr-client",
+        ],
+        "sigo-live-preview" => &["sigo-types", "sigo-protocol", "sigo-rpc", "sigo-access"],
+        "sigo-relay-host" => &[
+            "sigo-types",
+            "sigo-protocol",
+            "sigo-rpc",
+            "sigo-access",
+            "sigo-environment-store",
+            "sigo-channel",
+            "sigo-host-state",
+            "sigo-service-client",
+            "sigo-platform",
+            "sigo-live-preview",
+        ],
+        "sigo-environment" => &[
+            "sigo-types",
+            "sigo-protocol",
+            "sigo-rpc",
+            "sigo-access",
+            "sigo-inbox",
+            "sigo-terminal-streams",
+            "sigo-workbench",
+            "sigo-environment-store",
+            "sigo-host-state",
+            "sigo-logging",
+            "sigo-service-client",
+            "herdr-client",
+            "sigo-explainers",
+            "sigo-relay-host",
+        ],
+        "sigo-runtime-supervisor" => &[
+            "sigo-types",
+            "sigo-protocol",
+            "sigo-rpc",
+            "sigo-access",
+            "sigo-notifications",
+            "sigo-service-client",
+            "sigo-environment-store",
+            "sigo-host-state",
+            "sigo-channel",
+            "sigo-platform",
+            "sigo-live-preview",
+            "sigo-relay-host",
+        ],
+        "sigo-desktop-updater" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-release",
+            "sigo-service-client",
+            "sigo-environment-client",
+        ],
+        "sigo-desktop-supervisor" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-store",
+            "sigo-host-state",
+            "sigo-os-service",
+            "sigo-daemon-client",
+            "sigo-environment-client",
+        ],
+        "sigo-scratch-client" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-environment-client",
+            "sigo-terminal-client",
+            "sigo-layout-client",
+        ],
+        "sigo-command-client" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-terminal-client",
+            "sigo-layout-client",
+        ],
+        "sigo-web-surface-client" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-account-client",
+            "sigo-environment-client",
+            "sigo-layout-machine",
+        ],
+        "sigo-live-preview-client" => &[
+            "sigo-types",
+            "sigo-service-client",
+            "sigo-environment-client",
+        ],
+        "sigo-shell-client" => &[
+            "sigo-types",
+            "sigo-platform",
+            "sigo-host-state",
+            "sigo-service-client",
+            "sigo-environment-client",
+            "sigo-layout-client",
+            "sigo-layout-machine",
+            "sigo-terminal-client",
+        ],
+        _ => return true,
+    };
+    allowed.contains(&to)
 }

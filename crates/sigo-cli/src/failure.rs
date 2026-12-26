@@ -17,7 +17,7 @@ use sigo_types::id::{DocumentId, EnvironmentId, WorkspaceMutationId};
 use crate::api::API_HELP;
 use crate::codes::ErrorCode;
 use crate::credential_store::CredentialKind;
-use crate::output::CliError;
+use crate::output::{CliError, RequestId};
 use crate::workspace::sanitize_display;
 
 // Codes for failures that happen on this side of the local daemon connection. The prefix keeps them
@@ -372,7 +372,11 @@ fn approval(error: &DomainError) -> Option<CliError> {
                 "The operation requires approval in Inbox.",
                 "Open Inbox to review the Request.",
             );
-            mapped.request_id = error.details.get(DETAIL_REQUEST_ID).cloned();
+            mapped.request_id = error
+                .details
+                .get(DETAIL_REQUEST_ID)
+                .and_then(|value| value.parse().ok())
+                .map(RequestId::Approval);
             Some(mapped)
         }
         "caller_identity_unavailable" => Some(failed(
@@ -634,7 +638,9 @@ fn api_call(mut error: DomainError) -> CliError {
         error.message
     };
     let mut mapped = CliError::new(code, message, next);
-    mapped.request_id = request_id;
+    mapped.request_id = request_id
+        .and_then(|value| value.parse().ok())
+        .map(RequestId::Approval);
     mapped
 }
 
@@ -820,7 +826,7 @@ fn workspace_replica(
 
 fn unconfirmed_write(message: &str, mutation_id: &WorkspaceMutationId) -> CliError {
     let mut mapped = failed(message, "sigo task list");
-    mapped.request_id = Some(mutation_id.to_string());
+    mapped.request_id = Some(RequestId::Mutation(mutation_id.clone()));
     mapped
 }
 
@@ -1049,7 +1055,13 @@ mod tests {
         );
         assert_eq!(approval.code, ErrorCode::ApprovalRequired);
         assert_eq!(approval.code.exit_code(), ExitCode::ApprovalRequired);
-        assert_eq!(approval.request_id.as_deref(), Some("req-123"));
+        assert_eq!(
+            serde_json::to_value(&approval)
+                .unwrap()
+                .get("requestId")
+                .and_then(serde_json::Value::as_str),
+            Some("req-123")
+        );
 
         let offline = map_trailer(
             StatusCode::Unavailable,

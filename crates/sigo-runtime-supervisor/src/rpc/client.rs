@@ -9,7 +9,7 @@ use sigo_protocol::runtime::v1::{
 use sigo_protocol::runtime_state::{merge_runtime_state_update, read_runtime_state};
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, ServerResponseStream, StatusCode, Trailer};
 use sigo_types::error::codes;
-use sigo_types::id::{BotId, ProofId};
+use sigo_types::id::{BotId, ProofId, WebhookDeliveryId};
 use std::path::Path;
 
 #[derive(Clone)]
@@ -27,7 +27,7 @@ pub struct IdleStatus {
 
 pub struct WebhookResult {
     pub ack: bool,
-    pub delivery_id: String,
+    pub delivery_id: WebhookDeliveryId,
     pub next_wake_at_ms: Option<i64>,
 }
 
@@ -39,6 +39,8 @@ pub enum PreviewError {
     Unavailable(#[from] RuntimeUnavailable),
     #[error(transparent)]
     Rpc(#[from] RpcError),
+    #[error("Runtime returned an invalid Live Preview identifier: {0}")]
+    InvalidId(#[from] sigo_types::id::IdError),
 }
 
 impl From<PreviewError> for Trailer {
@@ -56,6 +58,11 @@ impl From<PreviewError> for Trailer {
                 message,
                 details,
             },
+            PreviewError::InvalidId(error) => Self::error(
+                StatusCode::Unavailable,
+                codes::RUNTIME_UNAVAILABLE,
+                format!("Runtime returned an invalid Live Preview identifier: {error}"),
+            ),
             PreviewError::Rpc(other) => Self::error(
                 StatusCode::Unavailable,
                 codes::RUNTIME_UNAVAILABLE,
@@ -115,7 +122,9 @@ impl RuntimeClient {
             .await?;
         Ok(WebhookResult {
             ack: response.ack,
-            delivery_id: response.delivery_id,
+            delivery_id: response.delivery_id.parse().map_err(|error| {
+                RpcError::Protocol(format!("Invalid Runtime webhook delivery ID: {error}"))
+            })?,
             next_wake_at_ms: response.next_wake_at_ms,
         })
     }
@@ -148,11 +157,17 @@ impl RuntimeClient {
             ok: response.ok,
             reason: response.reason,
             note: response.note,
-            proof_id: response.proof_id,
+            proof_id: response.proof_id.map(TryInto::try_into).transpose()?,
             title: response.title,
             target_url: response.target_url,
-            terminal_core_id: response.terminal_core_id,
-            terminal_address: response.terminal_address,
+            terminal_core_id: response
+                .terminal_core_id
+                .map(TryInto::try_into)
+                .transpose()?,
+            terminal_address: response
+                .terminal_address
+                .map(TryInto::try_into)
+                .transpose()?,
         })
     }
 

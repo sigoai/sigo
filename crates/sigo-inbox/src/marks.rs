@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -16,8 +16,8 @@ use rusqlite::{OptionalExtension, params};
 use sigo_host_state::DegradedCode;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use sigo_types::error::DomainError;
-use sigo_types::sync::MutexExt;
-use tokio::sync::{Notify, watch};
+use sigo_types::id::{CoreId, TerminalId};
+use tokio::sync::{Mutex, Notify, OwnedMutexGuard, watch};
 
 use crate::config::{Config, INBOX_DB_FILE, InboxEvent};
 use crate::error::InboxError;
@@ -118,8 +118,8 @@ impl MarkKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct MarkRow {
-    core_id: String,
-    address: String,
+    core_id: CoreId,
+    address: TerminalId,
     kind: MarkKind,
     created_at: Option<u64>,
     turn: Option<u64>,
@@ -192,7 +192,7 @@ struct InboxMarksInner {
     environment_id: sigo_types::id::EnvironmentId,
     snooze_ms: u64,
     supervision: SupervisionRegistry,
-    state: Mutex<StoreState>,
+    state: Arc<Mutex<StoreState>>,
     version_tx: watch::Sender<u64>,
     loop_wake: Notify,
 }
@@ -222,25 +222,29 @@ impl InboxMarksStore {
         let db_path = config.state_dir.join(INBOX_DB_FILE);
         let environment_id = config.environment_id.clone();
         let (version_tx, _) = watch::channel(0u64);
-        let instance = Self {
+        Self {
             inner: Arc::new(InboxMarksInner {
                 config,
-                db_path: db_path.clone(),
+                db_path,
                 environment_id,
                 snooze_ms: snooze_ms.max(1),
                 supervision,
-                state: Mutex::new(StoreState {
+                state: Arc::new(Mutex::new(StoreState {
                     store: None,
                     rows_cache: None,
-                }),
+                })),
                 version_tx,
                 loop_wake: Notify::new(),
             }),
-        };
-        if db_path.exists() {
-            let _ = instance.ensure_open();
         }
-        instance
+    }
+
+    /// Open an existing database before serving requests. An absent file stays absent until a write.
+    pub async fn initialize(&self) {
+        if self.inner.db_path.exists() {
+            let mut state = self.inner.state.lock().await;
+            let _ = self.ensure_open(&mut state).await;
+        }
     }
 
     /// Subscribes to monotonic mark-change version ticks.
@@ -252,16 +256,17 @@ impl InboxMarksStore {
         self.inner.config.now_ms()
     }
 
-    fn ensure_open(&self) -> Result<SqliteStore, StoreError> {
-        let mut guard = self.inner.state.lock_unpoisoned();
+    async fn ensure_open(&self, guard: &mut StoreState) -> Result<SqliteStore, StoreError> {
         if let Some(ref existing) = guard.store {
             return Ok(existing.clone());
         }
-        match SqliteStore::open(
-            &self.inner.db_path,
+        match SqliteStore::open_async(
+            self.inner.db_path.clone(),
             Some(&INBOX_MARKS_SCHEMA),
             StoreConfig::default(),
-        ) {
+        )
+        .await
+        {
             Ok(store) => {
                 self.inner.supervision.recover(INBOX_MARKS_MODULE);
                 guard.store = Some(store.clone());
@@ -288,9 +293,8 @@ impl InboxMarksStore {
         }
     }
 
-    fn load_rows(&self) -> Result<Vec<MarkRow>, StoreError> {
+    async fn load_rows(&self, guard: &mut StoreState) -> Result<Vec<MarkRow>, StoreError> {
         {
-            let guard = self.inner.state.lock_unpoisoned();
             if let Some(ref cached) = guard.rows_cache {
                 return Ok(cached.clone());
             }
@@ -298,77 +302,94 @@ impl InboxMarksStore {
                 return Ok(Vec::new());
             }
         }
-        let store = self.ensure_open()?;
-        let rows = store.read(|conn| {
-            let has_table: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'inbox_marks'",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if has_table.is_none() {
-                return Ok(Vec::new());
-            }
-            let mut stmt = conn.prepare(
-                "SELECT core_id, address, kind, created_at, turn, state, since, until, fired
+        let store = self.ensure_open(guard).await?;
+        let rows = store
+            .read_async(|conn| {
+                let has_table: Option<i32> = conn
+                    .query_row(
+                        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'inbox_marks'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if has_table.is_none() {
+                    return Ok(Vec::new());
+                }
+                let mut stmt = conn.prepare(
+                    "SELECT core_id, address, kind, created_at, turn, state, since, until, fired
                  FROM inbox_marks",
-            )?;
-            let mapped = stmt.query_map([], |row| {
-                let core_id: String = row.get(0)?;
-                let address: String = row.get(1)?;
-                let kind_str: String = row.get(2)?;
-                let created_at: Option<i64> = row.get(3)?;
-                let turn: Option<i64> = row.get(4)?;
-                let state_str: Option<String> = row.get(5)?;
-                let since: Option<i64> = row.get(6)?;
-                let until: Option<i64> = row.get(7)?;
-                let fired_int: i64 = row.get(8)?;
-                Ok((
-                    core_id, address, kind_str, created_at, turn, state_str, since, until,
-                    fired_int,
-                ))
-            })?;
-            let mut out = Vec::new();
-            for item in mapped {
-                let (
-                    core_id,
-                    address,
-                    kind_str,
-                    created_at,
-                    turn,
-                    state_str,
-                    since,
-                    until,
-                    fired_int,
-                ) = item?;
-                let Some(kind) = MarkKind::parse(&kind_str) else {
-                    continue;
-                };
-                out.push(MarkRow {
-                    core_id,
-                    address,
-                    kind,
-                    created_at: from_sql_opt_u64(created_at),
-                    turn: from_sql_opt_u64(turn),
-                    state: state_str.as_deref().and_then(str_to_state),
-                    since: from_sql_opt_u64(since),
-                    until: from_sql_opt_u64(until),
-                    fired: fired_int != 0,
-                });
-            }
-            Ok(out)
-        })?;
-        let mut guard = self.inner.state.lock_unpoisoned();
+                )?;
+                let mapped = stmt.query_map([], |row| {
+                    let core_id = sigo_store::row_id::<CoreId>(row, 0)?;
+                    let address = sigo_store::row_id::<TerminalId>(row, 1)?;
+                    let kind_str: String = row.get(2)?;
+                    let created_at: Option<i64> = row.get(3)?;
+                    let turn: Option<i64> = row.get(4)?;
+                    let state_str: Option<String> = row.get(5)?;
+                    let since: Option<i64> = row.get(6)?;
+                    let until: Option<i64> = row.get(7)?;
+                    let fired_int: i64 = row.get(8)?;
+                    Ok((
+                        core_id, address, kind_str, created_at, turn, state_str, since, until,
+                        fired_int,
+                    ))
+                })?;
+                let mut out = Vec::new();
+                for item in mapped {
+                    let (
+                        core_id,
+                        address,
+                        kind_str,
+                        created_at,
+                        turn,
+                        state_str,
+                        since,
+                        until,
+                        fired_int,
+                    ) = item?;
+                    let Some(kind) = MarkKind::parse(&kind_str) else {
+                        continue;
+                    };
+                    out.push(MarkRow {
+                        core_id,
+                        address,
+                        kind,
+                        created_at: from_sql_opt_u64(created_at),
+                        turn: from_sql_opt_u64(turn),
+                        state: state_str.as_deref().and_then(str_to_state),
+                        since: from_sql_opt_u64(since),
+                        until: from_sql_opt_u64(until),
+                        fired: fired_int != 0,
+                    });
+                }
+                Ok(out)
+            })
+            .await?;
         guard.rows_cache = Some(rows.clone());
         Ok(rows)
     }
 
+    // A caller can time out after the FIFO accepts a write. Keep exclusive access to
+    // the cached rows through commit and publish from the writer even if the reply is lost.
+    async fn write_change(
+        &self,
+        mut state: OwnedMutexGuard<StoreState>,
+        operation: impl FnOnce(&mut rusqlite::Connection) -> Result<(), StoreError> + Send + 'static,
+    ) -> Result<(), DomainError> {
+        let store = self.ensure_open(&mut state).await.map_err(domain_error)?;
+        let owner = self.clone();
+        store
+            .write_async(move |conn| {
+                operation(conn)?;
+                state.rows_cache = None;
+                owner.notify_changed();
+                Ok(())
+            })
+            .await
+            .map_err(domain_error)
+    }
+
     fn notify_changed(&self) {
-        {
-            let mut guard = self.inner.state.lock_unpoisoned();
-            guard.rows_cache = None;
-        }
         let next = self.inner.version_tx.borrow().wrapping_add(1);
         let _ = self.inner.version_tx.send(next);
         self.inner.loop_wake.notify_one();
@@ -376,14 +397,14 @@ impl InboxMarksStore {
     }
 
     /// Records a persisted user mark action (`read`, `unread`, `snooze`, `mute`, `unmute`).
-    pub fn mark(
+    pub async fn mark(
         &self,
         action: PersistedMarkAction,
         entry: &InboxEntryIdentity,
     ) -> Result<(), DomainError> {
-        let store = self.ensure_open().map_err(domain_error)?;
-        let core_id = entry.reference.core_id.to_string();
-        let address = entry.reference.address.to_string();
+        let guard = Arc::clone(&self.inner.state).lock_owned().await;
+        let core_id = entry.reference.core_id.clone();
+        let address = entry.reference.address.clone();
         let now = self.now_ms();
         let snooze_ms = self.inner.snooze_ms;
         let created_at = to_sql_opt_u64(entry.created_at);
@@ -391,24 +412,24 @@ impl InboxMarksStore {
         let state = entry.state.map(|s| state_to_str(s).to_owned());
         let since = to_sql_opt_u64(entry.since);
 
-        store.write(move |conn| {
+        self.write_change(guard, move |conn| {
             match action {
                 PersistedMarkAction::Unmute => {
                     conn.execute(
                         "DELETE FROM inbox_marks WHERE core_id = ?1 AND address = ?2 AND kind = 'mute'",
-                        params![core_id, address],
+                        params![core_id.as_str(), address.as_str()],
                     )?;
                 }
                 PersistedMarkAction::Unread => {
                     conn.execute(
                         "DELETE FROM inbox_marks WHERE core_id = ?1 AND address = ?2 AND kind = 'read'",
-                        params![core_id, address],
+                        params![core_id.as_str(), address.as_str()],
                     )?;
                 }
                 PersistedMarkAction::Unsnooze => {
                     conn.execute(
                         "DELETE FROM inbox_marks WHERE core_id = ?1 AND address = ?2 AND kind = 'snooze'",
-                        params![core_id, address],
+                        params![core_id.as_str(), address.as_str()],
                     )?;
                 }
                 PersistedMarkAction::Mute => {
@@ -416,7 +437,7 @@ impl InboxMarksStore {
                         "INSERT OR REPLACE INTO inbox_marks
                            (core_id, address, kind, created_at, turn, state, since, until, fired, marked_at)
                          VALUES (?1, ?2, 'mute', ?3, NULL, NULL, NULL, NULL, 0, ?4)",
-                        params![core_id, address, created_at, to_sql_u64(now)],
+                        params![core_id.as_str(), address.as_str(), created_at, to_sql_u64(now)],
                     )?;
                 }
                 PersistedMarkAction::Read => {
@@ -425,8 +446,8 @@ impl InboxMarksStore {
                            (core_id, address, kind, created_at, turn, state, since, until, fired, marked_at)
                          VALUES (?1, ?2, 'read', ?3, ?4, ?5, ?6, NULL, 0, ?7)",
                         params![
-                            core_id,
-                            address,
+                            core_id.as_str(),
+                            address.as_str(),
                             created_at,
                             turn,
                             state,
@@ -442,8 +463,8 @@ impl InboxMarksStore {
                            (core_id, address, kind, created_at, turn, state, since, until, fired, marked_at)
                          VALUES (?1, ?2, 'snooze', ?3, ?4, ?5, ?6, ?7, 0, ?8)",
                         params![
-                            core_id,
-                            address,
+                            core_id.as_str(),
+                            address.as_str(),
                             created_at,
                             turn,
                             state,
@@ -455,18 +476,16 @@ impl InboxMarksStore {
                 }
             }
             Ok(())
-        }).map_err(domain_error)?;
-
-        self.notify_changed();
-        Ok(())
+        }).await
     }
 
     /// Applies stored Environment-side marks onto a projected `TerminalInbox`.
     ///
     /// Inspects only cached rows and entries without checking the clock (due transitions are
     /// written back by `settle`).
-    pub fn decorate(&self, inbox: &TerminalInbox) -> TerminalInbox {
-        let rows = match self.load_rows() {
+    pub async fn decorate(&self, inbox: &TerminalInbox) -> TerminalInbox {
+        let mut state = self.inner.state.lock().await;
+        let rows = match self.load_rows(&mut state).await {
             Ok(rows) if !rows.is_empty() => rows,
             _ => return inbox.clone(),
         };
@@ -509,8 +528,9 @@ impl InboxMarksStore {
     /// - When a snooze is due (or already fired) and its entry changed, deletes the snooze row.
     /// - When a terminal is gone (`TerminalUnavailable` with a connected core), deletes all marks
     ///   for that terminal (including `mute`). Leaves marks untouched while core is disconnected.
-    pub fn settle(&self, projected: &ProjectedInbox) -> Result<bool, DomainError> {
-        let rows = self.load_rows().map_err(domain_error)?;
+    pub async fn settle(&self, projected: &ProjectedInbox) -> Result<bool, DomainError> {
+        let mut state = Arc::clone(&self.inner.state).lock_owned().await;
+        let rows = self.load_rows(&mut state).await.map_err(domain_error)?;
         if rows.is_empty() {
             return Ok(false);
         }
@@ -530,21 +550,18 @@ impl InboxMarksStore {
             })
             .collect();
 
-        let mut deletions: Vec<(String, String, &'static str)> = Vec::new();
-        let mut fires: Vec<(String, String)> = Vec::new();
+        let mut deletions: Vec<(CoreId, TerminalId, &'static str)> = Vec::new();
+        let mut fires: Vec<(CoreId, TerminalId)> = Vec::new();
 
         for row in &rows {
             let key = (row.core_id.as_str(), row.address.as_str());
             let entry = entries_by_terminal.get(&key).copied();
             let gone = entry.is_none()
-                && TerminalReference::try_new(
-                    self.inner.environment_id.to_string(),
-                    row.core_id.clone(),
-                    row.address.clone(),
-                )
-                .is_some_and(|reference| {
-                    projected.resolve_reference(&reference) == InboxResolution::TerminalUnavailable
-                });
+                && projected.resolve_reference(&TerminalReference {
+                    environment_id: self.inner.environment_id.clone(),
+                    core_id: row.core_id.clone(),
+                    address: row.address.clone(),
+                }) == InboxResolution::TerminalUnavailable;
             if gone {
                 deletions.push((row.core_id.clone(), row.address.clone(), row.kind.as_str()));
                 continue;
@@ -577,35 +594,33 @@ impl InboxMarksStore {
             return Ok(false);
         }
 
-        let store = self.ensure_open().map_err(domain_error)?;
-        store.write(move |conn| {
+        self.write_change(state, move |conn| {
             let tx = conn.transaction()?;
             for (core_id, address, kind) in &deletions {
                 tx.execute(
                     "DELETE FROM inbox_marks WHERE core_id = ?1 AND address = ?2 AND kind = ?3",
-                    params![core_id, address, kind],
+                    params![core_id.as_str(), address.as_str(), kind],
                 )?;
             }
             for (core_id, address) in &fires {
                 tx.execute(
                     "UPDATE inbox_marks SET fired = 1 WHERE core_id = ?1 AND address = ?2 AND kind = 'snooze'",
-                    params![core_id, address],
+                    params![core_id.as_str(), address.as_str()],
                 )?;
             }
             tx.commit()?;
             Ok(())
-        }).map_err(domain_error)?;
-
-        self.notify_changed();
+        }).await?;
         Ok(true)
     }
 
     /// Returns the earliest pending (unfired, future) snooze due timestamp in UNIX milliseconds.
     ///
     /// Returns `None` when no future snooze is scheduled so the background loop sets NO timer.
-    pub fn next_due_ms(&self) -> Option<u64> {
+    pub async fn next_due_ms(&self) -> Option<u64> {
         let now = self.now_ms();
-        let rows = self.load_rows().ok()?;
+        let mut state = self.inner.state.lock().await;
+        let rows = self.load_rows(&mut state).await.ok()?;
         rows.iter()
             .filter(|r| r.kind == MarkKind::Snooze && !r.fired)
             .filter_map(|r| r.until)
@@ -631,12 +646,12 @@ impl InboxMarksStore {
                     break;
                 }
                 if let Some(projected) = agents.current()
-                    && let Err(err) = store.settle(&projected)
+                    && let Err(err) = store.settle(&projected).await
                 {
                     tracing::debug!(error = %err, "inbox marks settle failed; will retry on next change");
                 }
 
-                match store.next_due_ms() {
+                match store.next_due_ms().await {
                     Some(due_ms) => {
                         let wait_ms = due_ms.saturating_sub(store.now_ms()).saturating_add(1);
                         let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
@@ -668,10 +683,10 @@ impl InboxMarksStore {
     }
 
     /// Closes the underlying SQLite store if it was opened.
-    pub fn close(&self) {
-        let mut guard = self.inner.state.lock_unpoisoned();
+    pub async fn close(&self) {
+        let mut guard = self.inner.state.lock().await;
         if let Some(store) = guard.store.take() {
-            store.close();
+            store.close_async().await;
         }
         guard.rows_cache = None;
     }
@@ -771,8 +786,48 @@ mod tests {
         )
     }
 
-    #[test]
-    fn read_mark_tracks_entry_identity_and_resets_on_new_turn_or_state() {
+    #[tokio::test]
+    async fn an_accepted_mark_invalidates_cached_rows_even_when_the_caller_is_cancelled() {
+        let dir = temp_dir("cancelled-mark");
+        let store = InboxMarksStore::new(
+            Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new()),
+            SupervisionRegistry::new(),
+        );
+        let mut changed = store.subscribe();
+        let mut state = Arc::clone(&store.inner.state).lock_owned().await;
+        store.ensure_open(&mut state).await.unwrap();
+        assert!(store.load_rows(&mut state).await.unwrap().is_empty());
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::sync_channel(1);
+        let owner = store.clone();
+        let task = tokio::spawn(async move {
+            owner.write_change(state, move |conn| {
+                let _ = started.send(());
+                resume.recv().unwrap();
+                conn.execute(
+                    "INSERT INTO inbox_marks (core_id, address, kind, marked_at) VALUES ('core-1', 't1', 'mute', 1)",
+                    [],
+                )?;
+                Ok(())
+            }).await
+        });
+        ready.await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), changed.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut state = store.inner.state.lock().await;
+        assert_eq!(store.load_rows(&mut state).await.unwrap().len(), 1);
+        drop(state);
+        store.close().await;
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn read_mark_tracks_entry_identity_and_resets_on_new_turn_or_state() {
         let dir = temp_dir("read-id");
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_snooze_ms(
@@ -787,33 +842,34 @@ mod tests {
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
         let id = InboxEntryIdentity::from_entry(&p1.inbox.entries[0]);
-        store.mark(PersistedMarkAction::Read, &id).unwrap();
+        store.mark(PersistedMarkAction::Read, &id).await.unwrap();
 
-        let dec = store.decorate(&p1.inbox);
+        let dec = store.decorate(&p1.inbox).await;
         assert!(dec.entries[0].mark.read);
 
         // New turn resets read state.
         let p_new_turn = projected_from(vec![make_terminal("t1", "blocked", 2, 100, 1000)]);
-        assert!(!store.decorate(&p_new_turn.inbox).entries[0].mark.read);
+        assert!(!store.decorate(&p_new_turn.inbox).await.entries[0].mark.read);
 
         // State change resets read state.
         let p_working = projected_from(vec![make_terminal("t1", "working", 1, 100, 2000)]);
-        assert!(!store.decorate(&p_working.inbox).entries[0].mark.read);
+        assert!(!store.decorate(&p_working.inbox).await.entries[0].mark.read);
 
         // New terminal at same address resets read state.
         let p_new_term = projected_from(vec![make_terminal("t1", "blocked", 1, 200, 1000)]);
-        assert!(!store.decorate(&p_new_term.inbox).entries[0].mark.read);
+        assert!(!store.decorate(&p_new_term.inbox).await.entries[0].mark.read);
 
         // Explicit unread clears read row.
-        store.mark(PersistedMarkAction::Unread, &id).unwrap();
-        assert!(!store.decorate(&p1.inbox).entries[0].mark.read);
+        store.mark(PersistedMarkAction::Unread, &id).await.unwrap();
+        assert!(!store.decorate(&p1.inbox).await.entries[0].mark.read);
 
-        store.close();
+        store.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn snooze_hides_until_due_then_returns_unread_with_reminded_at_and_discards_when_handled() {
+    #[tokio::test]
+    async fn snooze_hides_until_due_then_returns_unread_with_reminded_at_and_discards_when_handled()
+    {
         let dir = temp_dir("snooze");
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_snooze_ms(
@@ -828,56 +884,66 @@ mod tests {
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
         let id = InboxEntryIdentity::from_entry(&p1.inbox.entries[0]);
-        store.mark(PersistedMarkAction::Read, &id).unwrap();
-        store.mark(PersistedMarkAction::Snooze, &id).unwrap();
+        store.mark(PersistedMarkAction::Read, &id).await.unwrap();
+        store.mark(PersistedMarkAction::Snooze, &id).await.unwrap();
 
-        let dec = store.decorate(&p1.inbox);
+        let dec = store.decorate(&p1.inbox).await;
         assert!(dec.entries[0].mark.read);
         assert_eq!(dec.entries[0].mark.snoozed_until, Some(70_000));
         assert_eq!(dec.entries[0].mark.reminded_at, None);
-        assert_eq!(store.next_due_ms(), Some(70_000));
+        assert_eq!(store.next_due_ms().await, Some(70_000));
 
         // Cancelled: back at once, still read, and nothing is due.
-        store.mark(PersistedMarkAction::Unsnooze, &id).unwrap();
-        let cancelled = store.decorate(&p1.inbox);
+        store
+            .mark(PersistedMarkAction::Unsnooze, &id)
+            .await
+            .unwrap();
+        let cancelled = store.decorate(&p1.inbox).await;
         assert_eq!(cancelled.entries[0].mark.snoozed_until, None);
         assert!(cancelled.entries[0].mark.read);
-        assert_eq!(store.next_due_ms(), None);
-        store.mark(PersistedMarkAction::Snooze, &id).unwrap();
+        assert_eq!(store.next_due_ms().await, None);
+        store.mark(PersistedMarkAction::Snooze, &id).await.unwrap();
 
         // 1ms before due: still snoozed.
         clock.set(UnixMs(69_999));
-        assert!(!store.settle(&p1).unwrap());
+        assert!(!store.settle(&p1).await.unwrap());
         assert_eq!(
-            store.decorate(&p1.inbox).entries[0].mark.snoozed_until,
+            store.decorate(&p1.inbox).await.entries[0]
+                .mark
+                .snoozed_until,
             Some(70_000)
         );
 
         // At due time: returns unread + reminded_at set, next_due_ms becomes None (zero idle timer).
         clock.set(UnixMs(70_000));
-        assert!(store.settle(&p1).unwrap());
-        let after = store.decorate(&p1.inbox);
+        assert!(store.settle(&p1).await.unwrap());
+        let after = store.decorate(&p1.inbox).await;
         assert!(!after.entries[0].mark.read);
         assert_eq!(after.entries[0].mark.snoozed_until, None);
         assert_eq!(after.entries[0].mark.reminded_at, Some(70_000));
-        assert_eq!(store.next_due_ms(), None);
+        assert_eq!(store.next_due_ms().await, None);
 
         // Once handled (enters working), reminded_at clears.
         let p_working = projected_from(vec![make_terminal("t1", "working", 1, 100, 80_000)]);
-        assert!(store.settle(&p_working).unwrap());
+        assert!(store.settle(&p_working).await.unwrap());
         assert_eq!(
-            store.decorate(&p_working.inbox).entries[0].mark.reminded_at,
+            store.decorate(&p_working.inbox).await.entries[0]
+                .mark
+                .reminded_at,
             None
         );
         // Reappearing original blocked state does not re-remind because snooze row was deleted.
-        assert_eq!(store.decorate(&p1.inbox).entries[0].mark.reminded_at, None);
+        assert_eq!(
+            store.decorate(&p1.inbox).await.entries[0].mark.reminded_at,
+            None
+        );
 
-        store.close();
+        store.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn mute_persists_across_turns_and_clears_when_terminal_exits() {
+    #[tokio::test]
+    async fn mute_persists_across_turns_and_clears_when_terminal_exits() {
         let dir = temp_dir("mute");
         let store = InboxMarksStore::with_snooze_ms(
             Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new())
@@ -888,32 +954,32 @@ mod tests {
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
         let id = InboxEntryIdentity::from_entry(&p1.inbox.entries[0]);
-        store.mark(PersistedMarkAction::Mute, &id).unwrap();
+        store.mark(PersistedMarkAction::Mute, &id).await.unwrap();
 
         // Survives new turn on same terminal.
         let p_turn5 = projected_from(vec![make_terminal("t1", "blocked", 5, 100, 2000)]);
-        assert!(store.decorate(&p_turn5.inbox).entries[0].mark.muted);
+        assert!(store.decorate(&p_turn5.inbox).await.entries[0].mark.muted);
 
         // Does not apply to a new terminal with different created_ms at same address.
         let p_new = projected_from(vec![make_terminal("t1", "blocked", 1, 300, 1000)]);
-        assert!(!store.decorate(&p_new.inbox).entries[0].mark.muted);
+        assert!(!store.decorate(&p_new.inbox).await.entries[0].mark.muted);
 
         // Core disconnected (empty target list): marks stay untouched.
         let p_disconnected = project_inbox(&"env-1".parse().unwrap(), &[]);
-        assert!(!store.settle(&p_disconnected).unwrap());
-        assert!(store.decorate(&p1.inbox).entries[0].mark.muted);
+        assert!(!store.settle(&p_disconnected).await.unwrap());
+        assert!(store.decorate(&p1.inbox).await.entries[0].mark.muted);
 
         // Core connected, terminal gone: mute row is deleted from SQLite.
         let p_empty_core = projected_from(vec![]);
-        assert!(store.settle(&p_empty_core).unwrap());
-        assert!(!store.decorate(&p1.inbox).entries[0].mark.muted);
+        assert!(store.settle(&p_empty_core).await.unwrap());
+        assert!(!store.decorate(&p1.inbox).await.entries[0].mark.muted);
 
-        store.close();
+        store.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
+    #[tokio::test]
+    async fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
         let dir = temp_dir("corrupt");
         fs::write(dir.join(INBOX_DB_FILE), b"corrupt sqlite bytes").unwrap();
         let supervision = SupervisionRegistry::new();
@@ -921,13 +987,14 @@ mod tests {
             Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new()),
             supervision.clone(),
         );
+        store.initialize().await;
         let degraded = supervision.snapshot();
         assert_eq!(degraded.len(), 1);
         assert_eq!(degraded[0].module, INBOX_MARKS_MODULE);
         // Decorate gracefully falls back to unmarked inbox without panicking.
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
-        assert_eq!(store.decorate(&p1.inbox), p1.inbox);
-        store.close();
+        assert_eq!(store.decorate(&p1.inbox).await, p1.inbox);
+        store.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 }

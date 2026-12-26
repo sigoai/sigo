@@ -137,7 +137,7 @@ async fn execute_open_or_wake_preview(
 
     let target_url = prep.target_url.unwrap_or_default();
     let title = prep.title.unwrap_or_else(|| "Live preview".to_owned());
-    let resolved_proof_id = prep.proof_id.unwrap_or_else(|| proof_id.into_inner());
+    let resolved_proof_id = prep.proof_id.unwrap_or(proof_id).into_inner();
 
     // Only start the dedicated isolated loopback listener for Local callers (Remote Trusted devices
     // load via Relay's `/v1/environments/:id/preview/*` tunnel and never touch loopback).
@@ -168,7 +168,11 @@ async fn execute_open_or_wake_preview(
         redeem_path: grant.redeem_path.expose_secret().to_owned(),
         preview_origin: grant.preview_origin.unwrap_or_default(),
         expires_at: grant.expires_at,
-        terminal_core_id: prep.terminal_core_id.unwrap_or_default(),
-        terminal_address: prep.terminal_address.unwrap_or_default(),
+        terminal_core_id: prep
+            .terminal_core_id
+            .map_or_else(String::new, sigo_types::id::CoreId::into_inner),
+        terminal_address: prep
+            .terminal_address
+            .map_or_else(String::new, sigo_types::id::TerminalId::into_inner),
     })
 }

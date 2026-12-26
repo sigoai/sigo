@@ -36,10 +36,7 @@ impl Baseline {
     fn parse(manifest: &Toml) -> Result<Self, Violation> {
         let mut baseline = Self::default();
         for (group, table) in manifest.root() {
-            let Some(table) = table
-                .as_table()
-                .filter(|_| matches!(group, "files" | "functions" | "shells"))
-            else {
+            let Some(table) = table.as_table().filter(|_| group == "shells") else {
                 return Err(invalid(manifest.key_line(manifest.root(), group)));
             };
             for (key, item) in table {
@@ -100,6 +97,6 @@ fn invalid(line: usize) -> Violation {
     Violation::new(
         PATH,
         line,
-        "expected files, functions or shells with entries of the form { lines = 1001, ticket = \"SIGO-1258\" }; fix the baseline (ADR-0103 section 8)",
+        "expected shells with entries of the form { lines = 1001, ticket = \"SIGO-1258\" }; fix the baseline (ADR-0103 section 8)",
     )
 }

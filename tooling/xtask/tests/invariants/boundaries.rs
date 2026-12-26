@@ -3,12 +3,11 @@
 use crate::support::Fixture;
 use xtask::Rule;
 
-const BASELINE: &str = "tooling/xtask/boundaries.toml";
 const FILE: &str = "crates/sigo-files/src/lib.rs";
 
 fn fixture(name: &str) -> Fixture {
     let fixture = Fixture::new(name);
-    fixture.member("sigo-files", "").write(BASELINE, "");
+    fixture.member("sigo-files", "");
     fixture
 }
 
@@ -70,7 +69,7 @@ fn run() {
 }
 
 #[test]
-fn visible_signatures_and_fields_use_typed_ids() {
+fn signatures_and_fields_use_typed_ids() {
     let fixture = fixture("boundaries-ids");
     fixture.write(FILE, r"
 pub struct Session { pub core_id: String, pub(crate) terminal_id: std::string::String, private_id: String }
@@ -99,8 +98,70 @@ mod domain { pub fn parse(session_id: &str) {} }
             "pub fn decode(core_id: &str) {}",
         );
     let errors = violations(&fixture);
+    assert_eq!(errors.len(), 9, "{errors:?}");
+    assert!(errors.iter().all(|error| error.contains("newtype")));
+}
+
+#[test]
+fn private_signatures_and_enum_fields_reject_optional_strings() {
+    let fixture = fixture("boundaries-private-ids");
+    fixture.write(
+        FILE,
+        r"
+struct State { pub(super) session_id: Option<String> }
+pub enum Action { Open { core_id: String }, Close { pane_id: std::option::Option<String> } }
+fn close(terminal_id: Option<&str>) {}
+impl State { fn activate(&self, space_id: Option<String>) {} }
+trait Reader { fn read(file_id: String); }
+impl Reader for State { fn read(file_id: String) {} }
+struct Parsed { core_id: Option<CoreId>, text: Option<String> }
+mod rpc { enum Wire { Show { core_id: Option<String> } } }
+mod rows { struct Row { core_id: Option<String> } }
+",
+    );
+    let errors = violations(&fixture);
     assert_eq!(errors.len(), 7, "{errors:?}");
     assert!(errors.iter().all(|error| error.contains("newtype")));
+}
+
+#[test]
+fn wire_fields_do_not_exempt_nearby_domain_fields_or_signatures() {
+    let fixture = fixture("boundaries-wire-ids");
+    fixture.write(
+        FILE,
+        r#"
+#[derive(prost::Message)]
+struct Persisted {
+    #[prost(string, tag = "1")]
+    core_id: String,
+    session_id: String,
+    #[prost(string, tag = "2")]
+    pub account_id: String,
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Notice {
+    #[serde(default)]
+    request_id: Option<String>,
+    local_id: Option<String>,
+}
+impl Notice { fn read(&self, file_id: &str) {} }
+#[derive(Serialize)]
+pub struct Domain { #[serde(default)] pub core_id: Option<String> }
+#[derive(Deserialize)]
+struct State { device_id: String }
+#[derive(JsObject)]
+struct NonNative { pane_id: String }
+"#,
+    );
+    fixture.member("sigo-native", "").write(
+        "crates/sigo-native/src/lib.rs",
+        "struct State { pane_id: String } #[derive(JsObject)] struct Row { pane_id: String }",
+    );
+    let errors = violations(&fixture);
+    assert_eq!(errors.len(), 9, "{errors:?}");
+    assert!(errors.iter().all(|error| error.contains("newtype")));
+    assert!(errors.iter().any(|error| error.contains("request_id")));
 }
 
 #[test]
@@ -194,66 +255,26 @@ mod rpc { fn handle(_: sigo_rpc::Trailer) {} }
 }
 
 #[test]
-fn a_committed_baseline_can_only_shrink_and_must_match_the_code() {
-    let fixture = fixture("boundaries-ratchet");
-    let entry = |count| {
-        format!("[blocking.sigo-files]\nticket = \"SIGO-1238\"\n\"src/lib.rs\" = {count}\n")
-    };
-    let source = "fn run() { tokio::task::spawn_blocking(work); }\n";
-    fixture.write(FILE, source).write(BASELINE, &entry(1));
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    let git = |args: &[&str]| {
-        let result = std::process::Command::new("git")
-            .args(args)
-            .current_dir(fixture.root())
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{result:?}");
-    };
-    git(&["init", "-q"]);
-    git(&["add", "--", BASELINE]);
-    git(&[
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "-qm",
-        "initial baseline",
-    ]);
-    fixture
-        .write(FILE, &source.repeat(2))
-        .write(BASELINE, &entry(2));
+fn boxed_future_aliases_have_one_owner() {
+    let fixture = fixture("boundaries-future");
+    fixture.write(FILE, r"
+use sigo_types::BoxFuture as Shared;
+use std::{future::Future as Work, pin::Pin as Fixed};
+type Alias<'a, T> = Shared<'a, T>;
+type Duplicate<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
+type Renamed<'a> = Fixed<Box<dyn Work<Output = ()> + Send + 'a>>;
+type Callback = Box<dyn Fn() -> Shared<'static, ()>>;
+#[cfg(test)] type TestFuture = Shared<'static, ()>;
+")
+    .write("crates/sigo-types/src/lib.rs", "pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;")
+    .member("sigo-rpc", "")
+    .write("crates/sigo-rpc/src/lib.rs", "use sigo_types::BoxFuture; pub type RawStreamFuture = BoxFuture<'static, ()>; pub type RpcHandlerFuture = BoxFuture<'static, Result<(), Trailer>>;");
     let errors = violations(&fixture);
+    assert_eq!(errors.len(), 3, "{errors:?}");
     assert!(
         errors
             .iter()
-            .any(|error| error.contains("committed limit 1")),
-        "{errors:?}"
-    );
-    fixture.write(FILE, "").write(BASELINE, &entry(1));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("stale"))
-    );
-    fixture.write(BASELINE, "");
-    assert_eq!(violations(&fixture), Vec::<String>::new());
-    fixture
-        .write("crates/sigo-files/src/new.rs", source)
-        .write(BASELINE, &entry(1).replace("lib.rs", "new.rs"));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("committed limit 0"))
-    );
-    fixture.write(BASELINE, &entry(1).replace("SIGO-1238", "later"));
-    assert!(
-        violations(&fixture)
-            .iter()
-            .any(|error| error.contains("ticket"))
+            .all(|error| error.contains("sigo_types::BoxFuture"))
     );
 }
 

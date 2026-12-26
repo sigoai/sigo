@@ -127,7 +127,7 @@ async fn schema_plan_owns_notifications_sqlite_and_registration_uses_injected_cl
         .unwrap();
     assert_eq!(live_activity_keys, 1);
 
-    inbox.close();
+    inbox.close().await;
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -168,7 +168,7 @@ async fn device_revoked_event_deletes_registration_immediately_while_running() {
 
     shutdown_tx.cancel();
     let _ = notif_task.await;
-    inbox.close();
+    inbox.close().await;
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -200,7 +200,7 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
         assert_eq!(registration_count(&state_dir, &device), 1);
         access.revoke(&device);
         manager.shutdown().await;
-        inbox.close();
+        inbox.close().await;
     }
 
     // Immediate restart: the new daemon reconciles registrations against current trusted devices.
@@ -226,7 +226,7 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
 
     shutdown_tx.cancel();
     let _ = notif_task.await;
-    inbox2.close();
+    inbox2.close().await;
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -288,7 +288,7 @@ async fn a_database_from_before_the_ledger_becomes_its_baseline() {
         manager
             .register_push(&device, &sample_registration(true))
             .unwrap();
-        inbox.close();
+        inbox.close().await;
     }
 
     let conn = Connection::open(&path).unwrap();
@@ -336,7 +336,7 @@ async fn a_drifted_database_is_refused_and_left_alone() {
     manager
         .register_push(&device, &sample_registration(false))
         .unwrap();
-    inbox.close();
+    inbox.close().await;
     drop(manager);
     let conn = Connection::open(state_dir.join(NOTIFICATIONS_DB_FILE)).unwrap();
     conn.execute("UPDATE schema_migrations SET checksum = 'other'", [])
@@ -356,6 +356,6 @@ async fn a_drifted_database_is_refused_and_left_alone() {
         })
         .unwrap();
     assert_eq!(live_activity_keys, 0);
-    inbox.close();
+    inbox.close().await;
     let _ = fs::remove_dir_all(&root);
 }

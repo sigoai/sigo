@@ -358,7 +358,7 @@ impl TryFrom<PaletteQueryResult> for PaletteResult {
                     target_route: row.target_route,
                     inbox_target: row.inbox_target.map(Into::into),
                     pane_id: row.pane_id.map(Into::into),
-                    copy_id: row.copy_id,
+                    copy_id: row.copy_text,
                     environment_id: row.environment_id.into(),
                     core_id: row.core_id.map(Into::into),
                     space_id: row.space_id.map(Into::into),

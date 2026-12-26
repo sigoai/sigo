@@ -36,12 +36,7 @@ pub struct PaletteMemory {
 
 impl Default for PaletteMemory {
     fn default() -> Self {
-        Self {
-            version: 1,
-            account_id: AccountId::from_static("local").into(),
-            visits: Vec::new(),
-            choices: Vec::new(),
-        }
+        client::PaletteMemory::default().into()
     }
 }
 
@@ -62,11 +57,7 @@ pub struct Favorites {
 
 impl Default for Favorites {
     fn default() -> Self {
-        Self {
-            version: 1,
-            account_id: AccountId::from_static("local").into(),
-            items: Vec::new(),
-        }
+        client::Favorites::default().into()
     }
 }
 

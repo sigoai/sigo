@@ -9,6 +9,17 @@ use sigo_layout_machine::{
 use sigo_types::id::{PaneId, SpaceId, TabId, TerminalId};
 
 impl LayoutClient {
+    /// The first read can predate a newly created Space. Wait for the stream before selecting it.
+    pub async fn select_new_space(&self, space_id: &SpaceId) {
+        let mut views = self.subscribe();
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            views.wait_for(|view| view.model.space(space_id).is_some()),
+        )
+        .await;
+        self.select_space(space_id);
+    }
+
     /// Local scene selection / navigation mutations (synchronous, zero RPCs).
     pub fn select_space(&self, space_id: &SpaceId) -> LayoutSceneView {
         let mut state = self

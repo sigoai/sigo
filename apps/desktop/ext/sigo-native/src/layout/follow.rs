@@ -1,16 +1,14 @@
-use super::row_actions::target_of;
+use super::LayoutTarget;
 use super::{INPUT_REFUSED, LayoutController, METADATA_COALESCE_INTERVAL, PEEK_PANE_ID};
 use crate::runtime::RuntimeSpawner;
 use crate::state::ShellError;
 use crate::workbench::{ActiveCatalog, ConnectedCoreHandle};
 use sigo_environment_client::EnvironmentClient;
-use sigo_layout_client::{
-    ClosedHistoryStore, LayoutClient, LayoutClientConfig, LayoutIntent, PeekControlMode,
-};
-use sigo_shell_client::layout::history::{
-    FileClosedHistoryStore, last_space_key, load_last_spaces, save_last_space,
-};
+use sigo_layout_client::LayoutClient;
+use sigo_shell_client::layout::follow::{FollowChange, LayoutFollow};
+use sigo_shell_client::layout::history::{last_space_key, save_last_space};
 use sigo_types::id::PaneId;
+#[cfg(target_os = "macos")]
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -23,61 +21,20 @@ impl LayoutController {
         };
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
-        let mut connected_rx = self.inner.workbench.subscribe_connected_core();
-        let mut window_rx = self.inner.workbench.window_demand().subscribe();
-
+        let mut follow = LayoutFollow::new(&self.inner.workbench);
         runtime.spawn_tracked(async move {
-            let mut attached_handle: Option<ConnectedCoreHandle> = None;
             loop {
-                if shutdown.is_cancelled() {
-                    break;
-                }
-                if !*window_rx.borrow_and_update() {
-                    controller.pause_window_work().await;
-                    attached_handle = None;
-                    tokio::select! {
-                        () = shutdown.cancelled() => break,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break;
-                            }
-                        }
-                    }
-                    continue;
-                }
-
-                let next_handle = connected_rx.borrow_and_update().clone();
-                match next_handle {
-                    Some(handle) => {
-                        let already_attached = attached_handle
-                            .as_ref()
-                            .is_some_and(|current| same_connected_core(current, &handle));
-                        if !already_attached {
-                            // Reopen must resume terminal streams before mounting/reconciling panes.
-                            let _ = controller.inner.workbench.resume_window_work().await;
-                            let _ = controller.attach_connected_core(handle.clone(), None).await;
-                            attached_handle = Some(handle);
-                        }
-                    }
-                    None => {
-                        if attached_handle.is_some() {
-                            controller.pause_window_work().await;
-                            attached_handle = None;
-                        }
-                    }
-                }
-
-                tokio::select! {
+                let change = tokio::select! {
                     () = shutdown.cancelled() => break,
-                    changed = window_rx.changed() => {
-                        if changed.is_err() {
-                            break;
-                        }
-                    }
-                    changed = connected_rx.changed() => {
-                        if changed.is_err() {
-                            break;
-                        }
+                    change = follow.next() => change,
+                };
+                match change {
+                    None => break,
+                    Some(FollowChange::Pause) => controller.pause_window_work().await,
+                    Some(FollowChange::Attach(handle)) => {
+                        // Resume terminal streams before mounting panes on reopen.
+                        let _ = controller.inner.workbench.resume_window_work().await;
+                        let _ = controller.attach_connected_core(handle, None).await;
                     }
                 }
             }
@@ -91,17 +48,7 @@ impl LayoutController {
         event: &sigo_environment_client::EnvironmentStreamEvent,
         spawner: &RuntimeSpawner,
     ) {
-        let in_use = |current: Option<EnvironmentClient>| {
-            current.is_some_and(|current| current.same_client(env))
-        };
-        let front = self.inner.workbench.connected_core().map(|core| core.env);
-        if !in_use(self.inner.workbench.active_environment()) && !in_use(front) {
-            return;
-        }
-        self.inner.sessions.completions().ingest(env, event);
-        if let Some(handle) = self.inner.workbench.connected_core()
-            && handle.env.same_client(env)
-        {
+        if let Some(handle) = self.inner.workbench.observe_shell_completion(env, event) {
             self.collapse_retained_shells(&handle, spawner);
         }
     }
@@ -111,55 +58,16 @@ impl LayoutController {
         handle: &ConnectedCoreHandle,
         spawner: &RuntimeSpawner,
     ) {
-        let Some(client) = self.client_for_target(handle) else {
-            return;
-        };
-        let intents = client.with_current_view(|view| {
-            self.inner
-                .sessions
-                .completions()
-                .take_matches(&handle.env, view)
-        });
-        for intent in intents {
+        for intent in self.inner.workbench.retained_shells(handle) {
             let controller = self.clone();
-            let client = client.clone();
             let handle = handle.clone();
             spawner.spawn_tracked(async move {
-                let LayoutIntent::CollapseFinishedShell {
-                    space_id, tab_id, ..
-                } = &intent
-                else {
-                    return;
-                };
-                let result = client
-                    .collapse_finished_shell_if(intent.clone(), || {
-                        let selected_core = controller
-                            .inner
-                            .workbench
-                            .connected_core()
-                            .is_some_and(|connected| {
-                                connected.core_id == handle.core_id
-                                    && connected.env.same_client(&handle.env)
-                            });
-                        client.with_current_view(|view| {
-                            let selected_tab = view.active_space_id.as_ref() == Some(space_id)
-                                && view.active_tab_id.as_ref() == Some(tab_id);
-                            controller.inner.sessions.completions().update_claim(
-                                &handle.env,
-                                &handle.core_id,
-                                &intent,
-                                selected_core && selected_tab,
-                            )
-                        })
-                    })
-                    .await;
-                controller.inner.sessions.completions().update_claim(
-                    &handle.env,
-                    &handle.core_id,
-                    &intent,
-                    false,
-                );
-                if result.is_err() && controller.client_for_target(&handle).is_some() {
+                if controller
+                    .inner
+                    .workbench
+                    .collapse_retained_shell(&handle, intent)
+                    .await
+                {
                     controller.record_pane_edit_notice(
                         "Could not close the exited shell. Close the pane to dismiss it.",
                     );
@@ -243,31 +151,12 @@ impl LayoutController {
         let spawner = self.inner.spawner.as_ref().ok_or_else(|| {
             ShellError::Workbench(String::from("Desktop layout is starting. Try again."))
         })?;
-        let store: Arc<dyn ClosedHistoryStore> = Arc::new(FileClosedHistoryStore::new(&handle));
-        let hub = self.watch_hub(&handle.env).ok_or_else(|| {
-            ShellError::Workbench(String::from("The workbench window is closed."))
-        })?;
-        let client = LayoutClient::connect_with_ports(
-            handle.core_id.clone(),
-            hub.transport(),
-            store,
-            LayoutClientConfig::default(),
-        )
-        .await
-        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-
-        let preferred = self.inner.sessions.theme();
-        client.set_theme(preferred);
-        let names = Arc::downgrade(&self.inner);
-        let at = target_of(&handle);
-        client.set_terminal_title(move |terminal_id| {
-            let inner = names.upgrade()?;
-            inner.sidebar.title_on_screen(&at, terminal_id)
-        });
-        // The Space used last is in front again (decision 0179); one that is gone changes nothing.
-        if let Some(space_id) = load_last_spaces(&handle.state_dir).get(&last_space_key(&handle)) {
-            client.select_space(space_id);
-        }
+        let client = self
+            .inner
+            .workbench
+            .connect_layout(&handle, &self.inner.sidebar)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
         let task_cancel = CancellationToken::new();
         #[cfg(target_os = "macos")]
         {
@@ -301,8 +190,8 @@ impl LayoutController {
         };
         if let Some(old) = old {
             // Its notice goes with it. On the same core it only connected again.
-            let left = target_of(&old.handle);
-            if left != target_of(&handle) {
+            let left = LayoutTarget::from(&old.handle);
+            if left != LayoutTarget::from(&handle) {
                 old.client.dismiss_undo_toast(None);
                 self.end_closed_programs(left, old.handle.env.clone(), old.client.clone());
             }
@@ -349,29 +238,9 @@ impl LayoutController {
                         let Some(active_client) = controller.client_for_target(&handle) else {
                             break;
                         };
-                        let current = active_client.snapshot();
                         #[cfg(target_os = "macos")]
                         active_client.with_current_view(|view| controller.drain_pending_input(view));
-                        // Detect first frame arrival on active Peek automatically (covers both
-                        // live PTY output chunks and initial VT snapshot delivery).
-                        if let Some(peek) = &current.peek
-                            && peek.loading
-                            && let Some(pane) = controller.inner.workbench.terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
-                            && (pane.view_model().output_bytes > 0 || pane.dirty_generation() > 0)
-                        {
-                            active_client.mark_peek_frame_arrived();
-                            continue;
-                        }
-                        // The first key in the Peek takes control inside the terminal client.
-                        if let Some(peek) = &current.peek
-                            && peek.control_mode == PeekControlMode::Observing
-                            && controller
-                                .inner
-                                .workbench
-                                .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
-                                .is_some_and(|pane| pane.control_snapshot().is_controlled)
-                        {
-                            active_client.peek_take_control();
+                        if controller.inner.workbench.update_peek(&active_client) {
                             continue;
                         }
                         let _reconcile = controller.inner.reconcile_lock.lock().await;
@@ -393,8 +262,4 @@ impl LayoutController {
         });
         Ok(client)
     }
-}
-
-fn same_connected_core(a: &ConnectedCoreHandle, b: &ConnectedCoreHandle) -> bool {
-    a.core_id == b.core_id && a.state_dir == b.state_dir && a.env.same_client(&b.env)
 }

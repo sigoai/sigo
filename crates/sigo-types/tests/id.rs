@@ -7,8 +7,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::id::{
     AccountId, BotId, ConnectionId, CoreId, DecisionCardId, DeviceId, DocumentId, EnvironmentId,
-    IdError, PaneId, ProjectId, RoutineId, SkillId, SpaceId, TabId, TaskId, TerminalId,
-    TerminalRef, ToolCallId, TurnId, WorkspaceId,
+    IdError, PaneId, ProjectId, ProviderTaskId, RoutineId, SkillId, SpaceId, TabId, TaskId,
+    TerminalId, TerminalRef, ToolCallId, TurnId, WorkspaceId,
 };
 use sigo_types::test_support::PropTier;
 
@@ -228,6 +228,15 @@ proptest! {
         prop_assert!(check_round_trip::<RoutineId>(&slug, "routine"));
         prop_assert!(check_round_trip::<ConnectionId>(&connection, "conn"));
     }
+}
+
+#[test]
+fn cloned_provider_task_ids_share_storage_and_keep_the_wire_text() {
+    let id: ProviderTaskId = "agent-task-01".parse().unwrap();
+    let cloned = id.clone();
+    assert!(std::ptr::eq(id.as_str(), cloned.as_str()));
+    assert_eq!(serde_json::to_string(&id).unwrap(), r#""agent-task-01""#);
+    assert!("".parse::<ProviderTaskId>().is_err());
 }
 
 #[test]

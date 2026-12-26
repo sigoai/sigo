@@ -484,7 +484,10 @@ impl From<client::ShortcutsSnapshot> for ShortcutsSnapshot {
                 .collect(),
             terminal_pass_chords: value.terminal_pass_chords,
             last_command_action: value.last_command_action,
-            last_command_outcome: value.last_command_outcome,
+            last_command_outcome: value
+                .last_command_outcome
+                .map_or("", client::CommandOutcome::as_str)
+                .to_owned(),
             command_dispatch_count: value.command_dispatch_count,
         }
     }
@@ -538,5 +541,53 @@ impl From<DiagnosticStateUpdate> for client::DiagnosticStateUpdate {
 impl Default for ShortcutsSnapshot {
     fn default() -> Self {
         client::ShortcutsSnapshot::default().into()
+    }
+}
+
+/// Result returned when invoking a native menu item (`DP-108`, `DP-110`, `DP-111`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuInvokeResult {
+    pub item_id: JsId<MenuItemId>,
+    pub outcome: String,
+    pub executed: bool,
+    pub menu_generation: u64,
+    pub target_space_id: OptionalJsId<SpaceId>,
+}
+
+/// Outcome of dispatching a shortcut key event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyDispatchOutcome {
+    pub handled_by: String,
+    pub action: String,
+    pub keystroke: String,
+    pub consumed: bool,
+    pub sent_to_pty: bool,
+    pub snapshot: ShortcutsSnapshot,
+}
+
+impl From<client::MenuResult> for MenuInvokeResult {
+    fn from(result: client::MenuResult) -> Self {
+        Self {
+            item_id: result.item_id.into(),
+            outcome: result.outcome.as_str().to_owned(),
+            executed: result.outcome.executed(),
+            menu_generation: result.menu_generation,
+            target_space_id: result.target_space_id.into(),
+        }
+    }
+}
+
+impl From<client::KeyOutcome> for KeyDispatchOutcome {
+    fn from(outcome: client::KeyOutcome) -> Self {
+        Self {
+            handled_by: outcome.handled_by.to_owned(),
+            action: outcome.action,
+            keystroke: outcome.keystroke,
+            consumed: outcome.consumed,
+            sent_to_pty: outcome.sent_to_pty,
+            snapshot: outcome.snapshot.into(),
+        }
     }
 }

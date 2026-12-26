@@ -79,8 +79,8 @@ fn projected_from(terminals: Vec<herdr_client::types::Terminal>) -> sigo_inbox::
     )
 }
 
-#[test]
-fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
+#[tokio::test]
+async fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
     let plan = schema_plan();
     assert_eq!(plan.namespace, "inbox_marks");
     assert_eq!(INBOX_DB_FILE, "inbox.sqlite");
@@ -95,7 +95,10 @@ fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
 
     let first = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
     let identity = InboxEntryIdentity::from_entry(&first.inbox.entries[0]);
-    store.mark(PersistedMarkAction::Read, &identity).unwrap();
+    store
+        .mark(PersistedMarkAction::Read, &identity)
+        .await
+        .unwrap();
     assert!(matches!(
         events.try_recv(),
         Ok(sigo_inbox::InboxEvent::MarkChanged)
@@ -103,57 +106,69 @@ fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
     assert!(dir.join(INBOX_DB_FILE).exists());
     assert!(!dir.join("notifications.sqlite").exists());
 
-    let decorated = store.decorate(&first.inbox);
+    let decorated = store.decorate(&first.inbox).await;
     assert!(decorated.entries[0].mark.read);
 
     let new_turn = projected_from(vec![make_terminal("t1", "blocked", 2, 100, 1000)]);
-    assert!(!store.decorate(&new_turn.inbox).entries[0].mark.read);
+    assert!(!store.decorate(&new_turn.inbox).await.entries[0].mark.read);
 
     // Snooze hides until due, then returns unread with reminded_at set.
-    store.mark(PersistedMarkAction::Read, &identity).unwrap();
-    store.mark(PersistedMarkAction::Snooze, &identity).unwrap();
+    store
+        .mark(PersistedMarkAction::Read, &identity)
+        .await
+        .unwrap();
+    store
+        .mark(PersistedMarkAction::Snooze, &identity)
+        .await
+        .unwrap();
     assert_eq!(
-        store.decorate(&first.inbox).entries[0].mark.snoozed_until,
+        store.decorate(&first.inbox).await.entries[0]
+            .mark
+            .snoozed_until,
         Some(70_000)
     );
-    assert_eq!(store.next_due_ms(), Some(70_000));
+    assert_eq!(store.next_due_ms().await, Some(70_000));
     clock.set(UnixMs(69_999));
-    assert!(!store.settle(&first).unwrap());
+    assert!(!store.settle(&first).await.unwrap());
     clock.set(UnixMs(70_000));
-    assert!(store.settle(&first).unwrap());
-    let after = store.decorate(&first.inbox);
+    assert!(store.settle(&first).await.unwrap());
+    let after = store.decorate(&first.inbox).await;
     assert!(!after.entries[0].mark.read);
     assert_eq!(after.entries[0].mark.snoozed_until, None);
     assert_eq!(after.entries[0].mark.reminded_at, Some(70_000));
 
     // Mute persists across turns and clears when the terminal exits.
-    store.mark(PersistedMarkAction::Mute, &identity).unwrap();
+    store
+        .mark(PersistedMarkAction::Mute, &identity)
+        .await
+        .unwrap();
     let turn_five = projected_from(vec![make_terminal("t1", "blocked", 5, 100, 2000)]);
-    assert!(store.decorate(&turn_five.inbox).entries[0].mark.muted);
+    assert!(store.decorate(&turn_five.inbox).await.entries[0].mark.muted);
     let disconnected = project_inbox(&"env-1".parse().unwrap(), &[]);
-    assert!(!store.settle(&disconnected).unwrap());
-    assert!(store.decorate(&turn_five.inbox).entries[0].mark.muted);
+    assert!(!store.settle(&disconnected).await.unwrap());
+    assert!(store.decorate(&turn_five.inbox).await.entries[0].mark.muted);
     let empty_core = projected_from(vec![]);
-    assert!(store.settle(&empty_core).unwrap());
-    assert!(!store.decorate(&turn_five.inbox).entries[0].mark.muted);
+    assert!(store.settle(&empty_core).await.unwrap());
+    assert!(!store.decorate(&turn_five.inbox).await.entries[0].mark.muted);
 
-    store.close();
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
+#[tokio::test]
+async fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
     let dir = temp_dir("corrupt");
     fs::write(dir.join(INBOX_DB_FILE), b"corrupt sqlite bytes").unwrap();
     let supervision = SupervisionRegistry::new();
     let config = Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new());
     let store = InboxMarksStore::new(config, supervision.clone());
+    store.initialize().await;
     let degraded = supervision.snapshot();
     assert_eq!(degraded.len(), 1);
     assert_eq!(degraded[0].module, INBOX_MARKS_MODULE);
     let projected = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
-    assert_eq!(store.decorate(&projected.inbox), projected.inbox);
-    store.close();
+    assert_eq!(store.decorate(&projected.inbox).await, projected.inbox);
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -134,8 +134,8 @@ impl<'a> Ends<'a> {
             },
             None if result
                 .task_id
-                .as_deref()
-                .is_some_and(|id| self.stopped.contains(id)) =>
+                .as_ref()
+                .is_some_and(|id| self.stopped.contains(id.as_str())) =>
             {
                 ChatWorkState::Stopped
             }
@@ -1123,7 +1123,7 @@ mod tests {
     fn background_work_runs_until_it_says_that_it_ended() {
         let mut started = result("2", ToolResultStatus::Done, 2);
         started.background = true;
-        started.task_id = Some("t1".into());
+        started.task_id = Some("t1".parse().unwrap());
         let mut entries = vec![
             you("1", "Watch it", 0),
             Entry::ToolCall(call("2", ToolKind::Command, "Bash", "pnpm dev", 1)),

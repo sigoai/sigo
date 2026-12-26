@@ -54,19 +54,16 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                 path: &file.path,
                 lines: &lines,
                 limit,
-                baseline: &mut baseline,
+                violations: &mut baseline.violations,
                 scope: Vec::new(),
-                paired: BTreeSet::new(),
             }
             .visit_file(ast);
-            baseline.check(
-                "files",
-                &file.path,
-                (&file.path, 1),
-                "file",
-                lines.len(),
-                FILE_LIMIT,
-            );
+            if lines.len() > FILE_LIMIT {
+                baseline.violations.push(Violation::new(
+                    &file.path, 1,
+                    format!("file has {} production lines, limit {FILE_LIMIT}; split by responsibility (ADR-0103 section 8)", lines.len()),
+                ));
+            }
             if krate.name != "sigo-native" || !file.path.starts_with(&appkit) {
                 total += lines.len();
             }

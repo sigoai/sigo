@@ -1,2 +1,0 @@
-# Exact production findings by rule, crate and file (ADR-0103 sections 6 and 8).
-# Lower counts as violations disappear, then remove empty groups. SIGO-1259 removes this file.

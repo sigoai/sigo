@@ -290,7 +290,11 @@ impl NotificationsManager {
                 state: Some(AgentState::Blocked),
                 since: Some(req.blocked_at),
             };
-            let _ = self.inner.inbox.mark(PersistedMarkAction::Read, &identity);
+            let _ = self
+                .inner
+                .inbox
+                .mark(PersistedMarkAction::Read, &identity)
+                .await;
         }
 
         let delivery = if let (Some(dev), Some(del_id)) = (device, delivery_id) {

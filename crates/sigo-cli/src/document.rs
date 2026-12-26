@@ -28,7 +28,7 @@ use crate::child_env::{EditorError, MAX_DOCUMENT_MARKDOWN_BYTES, launch_editor};
 use crate::codes::ErrorCode;
 use crate::failure::{FailureContext, service_failure};
 use crate::local_state::cli_state_dir;
-use crate::output::{CliError, OutputWriter};
+use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
     DocumentListData, MutationData, PickerOption, Workspace, WorkspaceOperation, WorkspaceReply,
     cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
@@ -548,7 +548,7 @@ async fn create_with_parent_id(
             code: ErrorCode::Failed,
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo document list".to_owned(),
-            request_id: Some(mutation_id.to_string()),
+            request_id: Some(RequestId::Mutation(mutation_id.clone())),
             required_version: None,
         });
     };
@@ -562,7 +562,7 @@ async fn create_with_parent_id(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo document list".to_owned(),
-                    request_id: Some(mutation_id.to_string()),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }
@@ -587,7 +587,7 @@ async fn create_with_parent_id(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo document list".to_owned(),
-                    request_id: Some(mutation_id.to_string()),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }

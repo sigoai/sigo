@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::codes::ErrorCode;
 use crate::local_state::cli_state_dir;
-use crate::output::{CliError, OutputWriter};
+use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
     MutationData, PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply,
     cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
@@ -481,7 +481,7 @@ async fn write_task(
             code: ErrorCode::Failed,
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo task list".to_owned(),
-            request_id: Some(mutation_id.to_string()),
+            request_id: Some(RequestId::Mutation(mutation_id.clone())),
             required_version: None,
         });
     };
@@ -495,7 +495,7 @@ async fn write_task(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo task list".to_owned(),
-                    request_id: Some(mutation_id.to_string()),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }
@@ -521,7 +521,7 @@ async fn write_task(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo task list".to_owned(),
-                    request_id: Some(mutation_id.to_string()),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }

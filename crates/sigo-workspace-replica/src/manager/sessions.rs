@@ -462,24 +462,13 @@ impl WorkspaceReplicaManager {
         {
             return Err(ReplicaError::sign_in_required());
         }
-        let key = self.begin_scope_request(&credential);
-        if store
-            .next_mutation(&credential.scope)
-            .await
-            .ok()
-            .flatten()
-            .is_some()
-        {
-            self.ensure_outbox(&store, &credential).await;
-        }
-        Ok((
-            store,
-            credential,
-            ScopeGuard {
-                manager: self.clone(),
-                key,
-            },
-        ))
+        // Every await after admission can be cancelled, including the pending outbox lookup.
+        let guard = ScopeGuard {
+            manager: self.clone(),
+            key: self.begin_scope_request(&credential),
+        };
+        self.ensure_outbox(&store, &credential).await;
+        Ok((store, credential, guard))
     }
 
     pub(crate) async fn ensure_catalog_fresh(

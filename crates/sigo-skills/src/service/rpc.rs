@@ -17,6 +17,17 @@ fn trailer(error: SkillError) -> Trailer {
     error.into_domain_error().into()
 }
 
+/// A Skill may be addressed by its ID, slug or qualified source reference.
+fn skill_reference(raw: &str) -> Result<&str, Trailer> {
+    let reference = raw.trim();
+    if reference.is_empty() || reference.len() > 128 {
+        return Err(trailer(SkillError::InvalidRequest(
+            "Invalid slugOrId.".to_owned(),
+        )));
+    }
+    Ok(reference)
+}
+
 /// Generated RPC service adapter for `sigo.skills.v1.SkillsService`.
 pub struct SkillsRpc {
     state: Arc<SkillsServiceState>,
@@ -68,7 +79,7 @@ where
             .filter(|root| !root.is_empty());
         let skill = self
             .state
-            .get_skill(&request.slug_or_id, bot.as_ref(), root)
+            .get_skill(skill_reference(&request.slug_or_id)?, bot.as_ref(), root)
             .await
             .map_err(trailer)?;
         Ok(GetSkillResponse {
@@ -173,7 +184,10 @@ where
         let _lease = self.state.activity.acquire_lease();
         let (bundle, exported_path) = self
             .state
-            .export_skill(&request.slug_or_id, request.target_directory.as_deref())
+            .export_skill(
+                skill_reference(&request.slug_or_id)?,
+                request.target_directory.as_deref(),
+            )
             .await
             .map_err(trailer)?;
         Ok(ExportSkillResponse {

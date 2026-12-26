@@ -72,16 +72,16 @@ impl InboxPort for DaemonInboxPort {
         self.handoff.subscribe()
     }
 
-    fn decorate(&self, inbox: &TerminalInbox) -> TerminalInbox {
-        self.marks.decorate(inbox)
+    fn decorate<'a>(&'a self, inbox: &'a TerminalInbox) -> BoxFuture<'a, TerminalInbox> {
+        Box::pin(self.marks.decorate(inbox))
     }
 
-    fn mark(
-        &self,
+    fn mark<'a>(
+        &'a self,
         action: PersistedMarkAction,
-        identity: &InboxEntryIdentity,
-    ) -> Result<(), DomainError> {
-        self.marks.mark(action, identity)
+        identity: &'a InboxEntryIdentity,
+    ) -> BoxFuture<'a, Result<(), DomainError>> {
+        Box::pin(self.marks.mark(action, identity))
     }
 
     fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>> {

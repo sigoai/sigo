@@ -173,14 +173,14 @@ struct StoredReferenceJson {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AffectedRevocationJson<'a> {
-    skill_id: &'a str,
+    skill_id: &'a SkillId,
     slug: &'a str,
     name: &'a str,
-    current_version_id: &'a str,
+    current_version_id: &'a SkillVersionId,
     current_version_number: u32,
     action: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    revert_to_version_id: Option<&'a str>,
+    revert_to_version_id: Option<&'a SkillVersionId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     revert_to_version_number: Option<u32>,
     depth: u32,

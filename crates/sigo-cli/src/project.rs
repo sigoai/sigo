@@ -17,7 +17,7 @@ use sigo_workspace_replica::{
 
 use crate::codes::ErrorCode;
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
-use crate::output::{CliError, OutputWriter};
+use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
     MutationData, PickerOption, ProjectViewData, Workspace, WorkspaceOperation, WorkspaceReply,
     cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
@@ -344,7 +344,7 @@ async fn write_project(
             code: ErrorCode::Failed,
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo project list".to_owned(),
-            request_id: Some(mutation_id.to_string()),
+            request_id: Some(RequestId::Mutation(mutation_id.clone())),
             required_version: None,
         });
     };
@@ -358,7 +358,7 @@ async fn write_project(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo project list".to_owned(),
-                    request_id: Some(mutation_id.to_string()),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }
@@ -384,7 +384,7 @@ async fn write_project(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo project list".to_owned(),
-                    request_id: Some(mutation_id.to_string()),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }
