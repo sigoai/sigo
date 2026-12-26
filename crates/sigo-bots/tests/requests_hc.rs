@@ -210,8 +210,10 @@ fn judges(when: &str, answer: Value) -> Reply {
         "taskId": { "copy": r"on Task (\S+) waits for an answer" },
         "requestId": { "copy": r"for the request ID (\S+)\." },
     });
-    let all = arguments.as_object_mut().unwrap();
-    all.extend(answer.as_object().unwrap().clone());
+    let Value::Object(answer) = answer else {
+        panic!("an answer is an object");
+    };
+    arguments.as_object_mut().unwrap().extend(answer);
     Reply::when(when)
         .call("bot_answer_request", arguments)
         .say("Decided.")
@@ -236,8 +238,8 @@ impl Office {
         let state = open_state_with_terminals(
             &bench.state_dir(),
             bench.brain_program(),
-            desk.clone(),
-            clock.clone(),
+            Arc::<Desk>::clone(&desk),
+            Arc::<FakeClock>::clone(&clock),
         );
         let (client, session, revocation, _dispatch) = start_rpc(&state);
         Self {
@@ -666,7 +668,7 @@ fn a_judgement_that_a_restart_cut_off_goes_to_the_owner() {
                 .shows(question("q1", "Which color?", &["Red", "Blue"]));
             judge.event("prompted").await;
             // The time runs on while the Runtime is down.
-            let clock = office.clock.clone();
+            let clock = Arc::clone(&office.clock);
             office.stop();
             clock.advance(Duration::from_secs(181));
             let office = office.restart(&bench).await;
