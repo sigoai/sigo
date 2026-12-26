@@ -20,7 +20,7 @@ pub mod automation;
 mod automation_terminal;
 pub mod binding_id;
 mod bindings;
-mod bundled_runtime;
+use sigo_desktop_supervisor::bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
 mod composition;
@@ -36,7 +36,8 @@ mod fake_host;
 pub mod files;
 pub mod files_root;
 pub mod handoff;
-pub mod host_service;
+pub use sigo_desktop_supervisor::host_service;
+#[cfg(target_os = "macos")]
 mod host_service_port;
 pub mod inbox;
 pub mod keychain;
@@ -52,13 +53,10 @@ pub mod local_files;
 pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
-pub mod models;
 pub mod native_metrics;
 mod numeric;
 mod operation_approvals;
 pub mod owner_devices;
-pub mod page_zoom;
-pub mod power;
 pub mod presence;
 pub mod projection;
 pub mod runtime;
@@ -70,10 +68,7 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod terminal_keys;
 pub mod updater;
-mod updater_schedule;
-pub mod web_host;
 pub mod web_surface;
-pub mod window;
 pub mod workbench;
 mod worker;
 
@@ -81,6 +76,9 @@ mod worker;
 pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::bindings::computer::snapshot::LoginItemIssue;
+pub use crate::bindings::web_surface::snapshot::{WebHostFailure, WebHostPhase};
+pub use crate::bindings::window::snapshot::WindowLifecycleSnapshot;
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 pub use crate::chat::{ChatController, ChatRowVm, ChatViewModesSnapshot};
 pub use crate::computers::{
@@ -113,7 +111,7 @@ pub use crate::layout::{
     UndoToastVm, WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
 pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindowVm};
-pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
+pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::MenuBarController;
 pub use crate::menu_probe::{
     AlertRecord, MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
@@ -124,7 +122,6 @@ pub use crate::native_metrics::{
 pub use crate::owner_devices::{
     OwnerDevice, OwnerDeviceApproval, OwnerDevices, RevokedOwnerDevice,
 };
-pub use crate::power::{PowerEventStream, PowerEvents, PowerMonitor};
 pub use crate::presence::PresenceSources;
 pub use crate::projection::{
     BotAvatarSliceVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm,
@@ -156,9 +153,7 @@ pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
-pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
-pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 pub use bindings::{
     account::SigoAccount, add_phone::SigoAddPhone, chat::SigoChat, computer::SigoComputer,
@@ -180,6 +175,8 @@ pub(crate) use composition::{
 #[cfg(target_os = "macos")]
 use nsh_core::prelude::native_components;
 use nsh_core::prelude::{Registry, native_module};
+pub use sigo_environment_client::{PowerEventStream, PowerEvents, PowerMonitor};
+pub use sigo_environment_client::{WindowDemand, WindowWorkLease};
 
 /// What `apps/desktop/src` imports from `sigo-native`.
 #[native_module("sigo-native")]

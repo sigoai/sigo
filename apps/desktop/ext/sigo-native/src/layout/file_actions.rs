@@ -54,9 +54,9 @@ impl LayoutController {
         let scene = client.snapshot();
         let origin = resolve_files_root_target(&self.inner.workbench, self, None)
             .and_then(|target| {
-                let pane = target.origin_pane_id.into_option()?;
+                let pane = target.origin_pane_id?;
                 scene.model.locate_pane(&pane)?;
-                Some((target.space_id, target.tab_id.into_option()?, pane))
+                Some((target.space_id, target.tab_id?, pane))
             })
             .or_else(|| {
                 Some((

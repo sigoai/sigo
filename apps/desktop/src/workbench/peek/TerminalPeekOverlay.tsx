@@ -1,3 +1,4 @@
+import type { LayoutCommand } from "sigo-native";
 import {
   type Accessor,
   cleanup,
@@ -50,7 +51,7 @@ export interface TerminalPeekOverlayProps {
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed: Accessor<boolean>;
   readonly onBrowseInbox?: (target: TerminalTargetVm) => void;
-  readonly onDispatchIntent?: (intent: Record<string, unknown>) => void;
+  readonly onDispatchIntent?: (intent: LayoutCommand) => void;
 }
 
 /**
@@ -83,12 +84,12 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const opacityAnim = createAnimatedValue(props.layout().peek.open ? 1 : 0);
   let lastOpen = props.layout().peek.open;
 
-  const dispatch = (intent: Record<string, unknown>) => {
+  const dispatch = (intent: LayoutCommand) => {
     if (props.onDispatchIntent) {
       props.onDispatchIntent(intent);
       return;
     }
-    void SigoLayout.dispatch(JSON.stringify(intent)).catch(() => {
+    void SigoLayout.dispatch(intent).catch(() => {
       // Non-fatal in standalone fixtures.
     });
   };
@@ -128,8 +129,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   };
 
   const closeSearch = () => {
-    void SigoShell.dispatch(
-      JSON.stringify({ type: "setPaneSearchOpen", paneId: peek().paneId, open: false }),
+    void SigoShell.dispatch({ type: "setPaneSearchOpen", paneId: peek().paneId, open: false },
     ).catch(() => {
       // Non-fatal in standalone fixtures.
     });

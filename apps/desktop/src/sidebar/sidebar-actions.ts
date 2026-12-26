@@ -1,3 +1,4 @@
+import type { LayoutCommand } from "sigo-native";
 import {
   SigoAccount,
   SigoComputers,
@@ -100,8 +101,8 @@ const targetFailed = {
   botTask: refused("Could not open the Bot"),
 } as const satisfies Readonly<Record<InboxTargetVm["kind"], unknown>>;
 
-function layout(intent: Readonly<Record<string, unknown>>) {
-  return SigoLayout.dispatch(JSON.stringify(intent));
+function layout(intent: LayoutCommand) {
+  return SigoLayout.dispatch(intent);
 }
 
 /** Ends agents. One that is gone already counts as deleted. */

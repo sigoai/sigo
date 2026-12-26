@@ -53,7 +53,7 @@ export function ChangedFile(props: {
 }
 
 const LOOKS: Readonly<
-  Record<number, { readonly row: string; readonly text: string; readonly sign: string }>
+  Record<string, { readonly row: string; readonly text: string; readonly sign: string }>
 > = {
   [LINE.added]: { row: "bg-fill-diff-added", text: "text-fg", sign: "+" },
   [LINE.removed]: { row: "bg-fill-diff-removed", text: "text-fg", sign: "−" },

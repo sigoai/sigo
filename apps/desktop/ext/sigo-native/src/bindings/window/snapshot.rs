@@ -14,3 +14,14 @@ pub struct WindowLifecycleSnapshot {
     /// Stable labels of window-only resources currently held.
     pub active_work: Vec<String>,
 }
+
+impl From<sigo_environment_client::WindowLifecycleState> for WindowLifecycleSnapshot {
+    fn from(state: sigo_environment_client::WindowLifecycleState) -> Self {
+        Self {
+            open: state.open,
+            releases: state.releases,
+            reopens: state.reopens,
+            active_work: state.active_work,
+        }
+    }
+}

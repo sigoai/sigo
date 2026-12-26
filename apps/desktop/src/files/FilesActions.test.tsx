@@ -1,4 +1,5 @@
 import { type App, expect, open, test } from "nsh/test";
+import type { LayoutCommand } from "sigo-native";
 
 const COMPUTER = ["env-local", "core-local"];
 const PEEKED = "apps/web/src/features/workbench/workbench-layout.tsx";
@@ -29,8 +30,8 @@ async function openActions(dispatch: () => unknown = () => ({})) {
     modules: {
       nsh: { "Clipboard.writeText": () => Promise.reject(new Error("no pasteboard")) },
       "sigo-native": {
-        "SigoLayout.dispatch": (intent: string) => {
-          calls.intents.push(JSON.parse(intent));
+        "SigoLayout.dispatch": (intent: LayoutCommand) => {
+          calls.intents.push(intent);
           return dispatch();
         },
         "SigoFiles.closeFilePeek": record("close"),

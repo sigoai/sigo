@@ -5,6 +5,7 @@
 //! view models published via equality-checked NSH `signal<T: PartialEq>` (`set`), names the
 //! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
+use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::files::snapshot::*;
 use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,7 +53,10 @@ impl From<FilesRailEntrySlice> for FilesRailEntrySliceVm {
             loading: s.loading,
             listed: s.listed,
             depth: s.depth,
-            git_status: s.git_status,
+            git_status: s
+                .git_status
+                .as_deref()
+                .and_then(FileChangeStatus::from_code),
             contains_changes: s.contains_changes,
             ignored: s.ignored,
             live_agent: s.live_agent,
@@ -68,7 +72,7 @@ impl From<FilesChangeEntrySlice> for FilesChangeEntrySliceVm {
             path: s.path,
             name: s.name,
             dir: s.dir,
-            status: s.status,
+            status: FileChangeStatus::from_code(&s.status).unwrap_or_default(),
             untracked: s.untracked,
             added: s.added,
             removed: s.removed,
@@ -82,7 +86,7 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
     fn from(s: FilesRailSlice) -> Self {
         Self {
             open: s.open,
-            active_tab: s.active_tab,
+            active_tab: s.active_tab.as_str().into(),
             environment_id: s.environment_id.into(),
             core_id: s.core_id.into(),
             space_id: s.space_id.into(),
@@ -105,7 +109,7 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
             selected_path: s.selected_path,
             entries: s.entries.into_iter().map(Into::into).collect(),
             changes: s.changes.into_iter().map(Into::into).collect(),
-            changes_state: s.changes_state,
+            changes_state: s.changes_state.as_str().into(),
             changes_file_count: s.changes_file_count,
             changes_added: s.changes_added,
             changes_removed: s.changes_removed,
@@ -127,7 +131,7 @@ impl From<FilePeekSlice> for FilePeekSliceVm {
     fn from(s: FilePeekSlice) -> Self {
         Self {
             open: s.open,
-            source: s.source,
+            source: s.source.as_str().into(),
             environment_id: s.environment_id.into(),
             core_id: s.core_id.into(),
             root_handle: s.root_handle,
@@ -135,11 +139,15 @@ impl From<FilePeekSlice> for FilePeekSliceVm {
             resolved_path: s.resolved_path,
             name: s.name,
             dir: s.dir,
-            view_mode: s.view_mode,
+            view_mode: s.view_mode.as_str().into(),
             has_diff: s.has_diff,
             is_markdown: s.is_markdown,
-            kind: s.kind,
-            freshness: s.freshness.label().to_owned(),
+            kind: s.kind.as_str().into(),
+            freshness: match s.freshness {
+                sigo_shell_client::FileFreshness::Live => FileFreshnessVm::Live,
+                sigo_shell_client::FileFreshness::Offline => FileFreshnessVm::Offline,
+                sigo_shell_client::FileFreshness::Deleted => FileFreshnessVm::Deleted,
+            },
             mime: s.mime,
             content: s.content,
             image_id: s.image_id,
@@ -799,13 +807,13 @@ impl FilesController {
 
 /// The account that owns the snapshots, or `None` while a sign-in is not decided.
 fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
-    match account.phase.as_str() {
-        "signedIn" => Some(format!(
+    match account.phase {
+        AccountStatus::SignedIn => Some(format!(
             "account {} {}",
             account.service_origin,
             account.account_id.as_str()
         )),
-        "signedOut" => Some(String::from("signed-out")),
+        AccountStatus::SignedOut => Some(String::from("signed-out")),
         _ => None,
     }
 }
@@ -835,7 +843,7 @@ fn lost_computers(
         .map(|computer| {
             (
                 computer.environment_id.as_ref().clone(),
-                computer.status == "refused",
+                computer.status == crate::computers::ComputerStatus::Refused,
             )
         })
         .collect();

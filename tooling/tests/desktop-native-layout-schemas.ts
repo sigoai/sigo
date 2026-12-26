@@ -129,7 +129,7 @@ export const layoutSnapshotSchema = z.object({
   spaces: z.array(spaceSummarySchema),
   tabs: z.array(tabSummarySchema),
   panes: z.array(paneChromeSchema),
-  activeTreeJson: z.string(),
+
   stagePanes: z.array(stagePaneRectSchema).optional(),
   stageDividers: z.array(stageDividerRectSchema).optional(),
   stageGap: z.number().optional(),

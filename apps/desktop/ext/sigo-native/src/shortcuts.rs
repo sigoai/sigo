@@ -4,25 +4,31 @@
 //! Kept completely separate from `ShellSnapshot` so palette/shortcut updates never trigger
 //! terminal pane re-renders. Contains zero `unsafe` code and zero `sigo-protocol` types.
 
+#[cfg(test)]
+use crate::bindings::shortcuts::palette::PaletteVisit;
 pub use crate::bindings::shortcuts::snapshot::*;
+use crate::bindings::shortcuts::{
+    palette::{Favorites, PaletteMemory},
+    preferences::KeyboardPreferences,
+};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use sigo_layout_client::{CloseDisposition, SplitDirection};
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, keys};
-use sigo_types::id::{PaletteItemId, PaneId, SpaceId};
+use sigo_types::id::{PaneId, SpaceId};
 use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_probe::MenuItemId;
-use crate::page_zoom::PageZoom;
 use crate::scratch::ScratchController;
 use crate::sidebar_chrome::SidebarChromeController;
-use crate::terminal_keys::{TERMINAL_ONLY_WHEN, TerminalKeyRoute, resolve_terminal_key};
+use crate::terminal_keys::{TerminalKeyRoute, resolve_terminal_key};
 use crate::workbench::WorkbenchManager;
+use sigo_web_surface_client::PageZoom;
 
 mod palette;
 use palette::{palette_key, step_selection};
@@ -31,11 +37,6 @@ const PREFERENCES_FILE: &str = "keyboard-preferences.json";
 const PALETTE_MEMORY_FILE: &str = "palette-memory.json";
 const PALETTE_FAVORITES_FILE: &str = "palette-favorites.json";
 const MAX_KEYBOARD_BACKUP_BYTES: usize = 32_768;
-
-const DEFAULT_PREFERENCES_JSON: &str =
-    r#"{"version":3,"host":"desktop","platform":"macos","autoCopy":false,"bindings":[]}"#;
-const DEFAULT_PALETTE_MEMORY_JSON: &str = r#"{"version":1,"visits":[],"choices":[]}"#;
-const DEFAULT_PALETTE_FAVORITES_JSON: &str = r#"{"version":1,"items":[]}"#;
 
 /// Editor keystrokes that MUST NEVER be registered with `when: "always"` so TipTap / native text
 /// fields keep formatting and editing shortcuts (ADR-0087 Gate 4, SIGO-1057, SIGO-1059).
@@ -83,16 +84,16 @@ impl From<std::io::Error> for ShortcutError {
 impl Default for ShortcutsSnapshot {
     fn default() -> Self {
         Self {
-            preferences_json: String::from(DEFAULT_PREFERENCES_JSON),
-            palette_memory_json: String::from(DEFAULT_PALETTE_MEMORY_JSON),
-            palette_favorites_json: String::from(DEFAULT_PALETTE_FAVORITES_JSON),
+            preferences: KeyboardPreferences::default(),
+            palette_memory: PaletteMemory::default(),
+            palette_favorites: Favorites::default(),
             palette_open: false,
             palette_initial_scope: String::new(),
             palette_query: String::new(),
             palette_scope_stack: Vec::new(),
             palette_selected_id: OptionalJsId::default(),
             palette_actions_open: false,
-            palette_quick_switch_phase: String::from("idle"),
+            palette_quick_switch_phase: QuickSwitchPhase::Idle,
             palette_restore_pane_id: OptionalJsId::default(),
             settings_open: false,
             settings_section: String::from("general"),
@@ -102,7 +103,7 @@ impl Default for ShortcutsSnapshot {
             new_terminal_target_space_id: OptionalJsId::default(),
             diagnostic_open: false,
             diagnostic_focused: false,
-            diagnostic_context: String::from("terminal-input"),
+            diagnostic_context: DiagnosticContext::TerminalInput,
             diagnostic_last_chord: String::new(),
             diagnostic_last_owner: String::new(),
             diagnostic_last_action: String::new(),
@@ -120,59 +121,6 @@ impl Default for ShortcutsSnapshot {
             revision: 0,
         }
     }
-}
-
-/// Payload sent from TSX `DesktopShortcutsBootstrap` to sync live keymap + native menu tables.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeSyncPayload {
-    pub menu_items: Vec<NativeMenuItemVm>,
-    pub registered_bindings: Vec<RegisteredKeyBindingVm>,
-    #[serde(default)]
-    pub terminal_pass_chords: Vec<String>,
-    #[serde(default)]
-    pub target_space_id: OptionalJsId<SpaceId>,
-    #[serde(default)]
-    pub target_pane_id: OptionalJsId<PaneId>,
-}
-
-/// Payload sent from TSX palette UI to mirror palette state into `ShortcutsSnapshot`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteStateUpdate {
-    pub open: bool,
-    #[serde(default)]
-    pub initial_scope: String,
-    #[serde(default)]
-    pub query: String,
-    #[serde(default)]
-    pub scope_stack: Vec<String>,
-    #[serde(default)]
-    pub selected_id: OptionalJsId<PaletteItemId>,
-    #[serde(default)]
-    pub actions_open: bool,
-    #[serde(default)]
-    pub quick_switch_phase: String,
-    #[serde(default)]
-    pub restore_pane_id: OptionalJsId<PaneId>,
-}
-
-/// Payload sent from TSX Shortcut Diagnostic view to sync trial-press state.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiagnosticStateUpdate {
-    pub open: bool,
-    pub focused: bool,
-    #[serde(default)]
-    pub context: String,
-    #[serde(default)]
-    pub last_chord: String,
-    #[serde(default)]
-    pub last_owner: String,
-    #[serde(default)]
-    pub last_action: String,
-    #[serde(default)]
-    pub last_executable: bool,
 }
 
 /// Result returned when invoking a native menu item (`DP-108`, `DP-110`, `DP-111`).
@@ -230,7 +178,7 @@ fn default_focus_surface() -> String {
 }
 
 /// Outcome of dispatching a shortcut key event.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyDispatchOutcome {
     pub handled_by: String,
@@ -304,13 +252,13 @@ impl ShortcutsController {
     pub fn new(data_dir: PathBuf) -> Self {
         let mut snapshot = ShortcutsSnapshot::default();
         if let Some(raw) = load_validated_preferences(&data_dir.join(PREFERENCES_FILE)) {
-            snapshot.preferences_json = raw;
+            snapshot.preferences = raw;
         }
         if let Some(raw) = load_json_object(&data_dir.join(PALETTE_MEMORY_FILE)) {
-            snapshot.palette_memory_json = raw;
+            snapshot.palette_memory = raw;
         }
         if let Some(raw) = load_json_object(&data_dir.join(PALETTE_FAVORITES_FILE)) {
-            snapshot.palette_favorites_json = raw;
+            snapshot.palette_favorites = raw;
         }
         let (tx, _rx) = watch::channel(snapshot.clone());
         Self {
@@ -446,57 +394,75 @@ impl ShortcutsController {
         updated
     }
 
-    /// Validates and persists keyboard preferences JSON with `0600` permissions on Unix.
-    pub fn save_preferences(&self, raw_json: &str) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_preferences_json(raw_json)?;
-        let path = self.preferences_path();
-        write_private_file(&path, &normalized)?;
-        Ok(self.commit(|inner| {
-            inner.snapshot.preferences_json = normalized;
-        }))
+    /// Validates and persists keyboard preferences with private file permissions.
+    pub fn save_preferences(
+        &self,
+        preferences: KeyboardPreferences,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let encoded = serialize_preferences(&preferences)?;
+        write_private_file(&self.preferences_path(), &encoded)?;
+        Ok(self.commit(|inner| inner.snapshot.preferences = preferences))
     }
 
-    /// Writes the current keyboard preferences to a file the user chose.
     pub fn export_preferences(&self, path: &Path) -> Result<(), ShortcutError> {
-        Ok(write_private_file(path, &self.snapshot().preferences_json)?)
+        write_private_file(path, &serialize_preferences(&self.snapshot().preferences)?)?;
+        Ok(())
     }
 
-    /// Resets all keyboard preferences to macOS desktop defaults while preserving `Shift+Escape` exit.
     pub fn reset_all_preferences(&self) -> Result<ShortcutsSnapshot, ShortcutError> {
-        self.save_preferences(DEFAULT_PREFERENCES_JSON)
+        self.save_preferences(KeyboardPreferences::default())
     }
 
-    /// Persists `@sigo/commands` palette memory JSON (`0600`).
-    pub fn save_palette_memory(&self, raw_json: &str) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_json_object(raw_json, "palette memory")?;
-        let path = self
-            .inner
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .data_dir
-            .join(PALETTE_MEMORY_FILE);
-        write_private_file(&path, &normalized)?;
-        Ok(self.commit(|inner| {
-            inner.snapshot.palette_memory_json = normalized;
-        }))
+    pub fn save_palette_memory(
+        &self,
+        memory: PaletteMemory,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        if memory.version != 1
+            || memory.visits.iter().any(|visit| {
+                !visit.score.is_finite() || visit.score < 0.0 || !visit.visited_at.is_finite()
+            })
+            || memory
+                .choices
+                .iter()
+                .any(|choice| !choice.chosen_at.is_finite())
+        {
+            return Err(ShortcutError::InvalidPaletteData(
+                "Invalid palette memory. Reload the palette and try again.".into(),
+            ));
+        }
+        self.persist_palette_data(PALETTE_MEMORY_FILE, &memory)?;
+        Ok(self.commit(|inner| inner.snapshot.palette_memory = memory))
     }
 
-    /// Persists `@sigo/commands` favorites JSON (`0600`).
     pub fn save_palette_favorites(
         &self,
-        raw_json: &str,
+        favorites: Favorites,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_json_object(raw_json, "palette favorites")?;
+        if favorites.version != 1 {
+            return Err(ShortcutError::InvalidPaletteData(
+                "Invalid favorites version. Reload the palette and try again.".into(),
+            ));
+        }
+        self.persist_palette_data(PALETTE_FAVORITES_FILE, &favorites)?;
+        Ok(self.commit(|inner| inner.snapshot.palette_favorites = favorites))
+    }
+
+    fn persist_palette_data(&self, file: &str, data: &impl Serialize) -> Result<(), ShortcutError> {
         let path = self
             .inner
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .data_dir
-            .join(PALETTE_FAVORITES_FILE);
-        write_private_file(&path, &normalized)?;
-        Ok(self.commit(|inner| {
-            inner.snapshot.palette_favorites_json = normalized;
-        }))
+            .join(file);
+        let encoded = serde_json::to_string(data)
+            .map_err(|err| ShortcutError::InvalidPaletteData(err.to_string()))?;
+        if encoded.len() > 262_144 {
+            return Err(ShortcutError::InvalidPaletteData(
+                "Palette data exceeds the size limit. Remove entries and try again.".into(),
+            ));
+        }
+        write_private_file(&path, &encoded)?;
+        Ok(())
     }
 
     /// Synchronizes live NSH `keymap.bind(...)` registrations and native macOS menu items from TSX.
@@ -514,7 +480,7 @@ impl ShortcutsController {
                     "{canonical} is reserved by macOS and NSH"
                 )));
             }
-            if is_editor_protected_keystroke(&canonical) && binding.when == "always" {
+            if is_editor_protected_keystroke(&canonical) && binding.when == ShortcutWhen::Always {
                 return Err(ShortcutError::ForbiddenBinding(format!(
                     "editor key {canonical} must never be bound with when=\"always\""
                 )));
@@ -592,11 +558,7 @@ impl ShortcutsController {
             inner.snapshot.palette_scope_stack = update.scope_stack;
             inner.snapshot.palette_selected_id = update.selected_id;
             inner.snapshot.palette_actions_open = update.actions_open;
-            inner.snapshot.palette_quick_switch_phase = if update.quick_switch_phase.is_empty() {
-                String::from("idle")
-            } else {
-                update.quick_switch_phase
-            };
+            inner.snapshot.palette_quick_switch_phase = update.quick_switch_phase;
             inner.snapshot.palette_restore_pane_id = update.restore_pane_id;
         })
     }
@@ -625,9 +587,7 @@ impl ShortcutsController {
         self.commit(|inner| {
             inner.snapshot.diagnostic_open = update.open;
             inner.snapshot.diagnostic_focused = update.open && update.focused;
-            if !update.context.is_empty() {
-                inner.snapshot.diagnostic_context = update.context;
-            }
+            inner.snapshot.diagnostic_context = update.context;
             if !update.open || !update.focused {
                 clear_diagnostic_result(&mut inner.snapshot);
             } else {
@@ -656,9 +616,9 @@ impl ShortcutsController {
                 vec![scope.to_owned()]
             };
             inner.snapshot.palette_quick_switch_phase = if scope == "spaces" {
-                String::from("held")
+                QuickSwitchPhase::Held
             } else {
-                String::from("idle")
+                QuickSwitchPhase::Idle
             };
             if !restore_pane_id.is_empty() {
                 inner.snapshot.palette_restore_pane_id = restore_pane_id;
@@ -675,7 +635,7 @@ impl ShortcutsController {
             inner.snapshot.palette_scope_stack.clear();
             inner.snapshot.palette_selected_id = OptionalJsId::default();
             inner.snapshot.palette_actions_open = false;
-            inner.snapshot.palette_quick_switch_phase = String::from("idle");
+            inner.snapshot.palette_quick_switch_phase = QuickSwitchPhase::Idle;
         })
     }
 
@@ -765,10 +725,10 @@ impl ShortcutsController {
     pub fn handle_window_blur(&self) -> ShortcutsSnapshot {
         self.commit(|inner| {
             if matches!(
-                inner.snapshot.palette_quick_switch_phase.as_str(),
-                "held" | "switching"
+                inner.snapshot.palette_quick_switch_phase,
+                QuickSwitchPhase::Held | QuickSwitchPhase::Switching
             ) {
-                inner.snapshot.palette_quick_switch_phase = String::from("open");
+                inner.snapshot.palette_quick_switch_phase = QuickSwitchPhase::Open;
             }
             if inner.snapshot.diagnostic_focused {
                 inner.snapshot.diagnostic_focused = false;
@@ -879,11 +839,11 @@ impl ShortcutsController {
         // 1. IME composition always owns keys; cancels armed quick-switch without committing (`DP-105`).
         if event.composing {
             let updated = if matches!(
-                snap.palette_quick_switch_phase.as_str(),
-                "held" | "switching"
+                snap.palette_quick_switch_phase,
+                QuickSwitchPhase::Held | QuickSwitchPhase::Switching
             ) {
                 self.commit(|inner| {
-                    inner.snapshot.palette_quick_switch_phase = String::from("open");
+                    inner.snapshot.palette_quick_switch_phase = QuickSwitchPhase::Open;
                 })
             } else {
                 snap
@@ -1007,11 +967,11 @@ impl ShortcutsController {
         layout: &LayoutController,
     ) -> Result<KeyDispatchOutcome, ShortcutError> {
         let snap = self.snapshot();
-        match snap.palette_quick_switch_phase.as_str() {
-            "held" => {
+        match snap.palette_quick_switch_phase {
+            QuickSwitchPhase::Held => {
                 // Releasing Cmd after a single Cmd+P keeps the Spaces scope open for typing/Enter (`DP-105`).
                 let updated = self.commit(|inner| {
-                    inner.snapshot.palette_quick_switch_phase = String::from("open");
+                    inner.snapshot.palette_quick_switch_phase = QuickSwitchPhase::Open;
                 });
                 Ok(KeyDispatchOutcome::consumed(
                     "palette-quick-switch",
@@ -1020,7 +980,7 @@ impl ShortcutsController {
                     updated,
                 ))
             }
-            "switching" => {
+            QuickSwitchPhase::Switching => {
                 if let Some(target_space) = layout.snapshot().spaces.into_iter().find_map(|space| {
                     (space.id.as_str() == snap.palette_selected_id.as_str())
                         .then(|| space.id.into_inner())
@@ -1114,7 +1074,7 @@ impl ShortcutsController {
             let ordered = self.ordered_spaces(layout);
             let next = step_selection(&ordered, snap.palette_selected_id.as_str(), 1);
             let updated = self.commit(|inner| {
-                inner.snapshot.palette_quick_switch_phase = String::from("switching");
+                inner.snapshot.palette_quick_switch_phase = QuickSwitchPhase::Switching;
                 if let Some(sel) = next {
                     inner.snapshot.palette_selected_id = palette_key(&sel);
                 }
@@ -1153,7 +1113,7 @@ impl ShortcutsController {
                         .palette_scope_stack
                         .push(format!("inside:{space_id}"));
                     inner.snapshot.palette_selected_id = first_tab;
-                    inner.snapshot.palette_quick_switch_phase = String::from("idle");
+                    inner.snapshot.palette_quick_switch_phase = QuickSwitchPhase::Idle;
                 });
                 return handled("palette-grammar", "push-scope", updated);
             }
@@ -1162,7 +1122,7 @@ impl ShortcutsController {
         // DP-104 / DP-105 / DP-106: `Escape` cancels armed quick-switch (closing palette),
         // closes Actions panel, clears query, pops scope, or closes palette restoring terminal focus.
         if event.key == "Escape" && !event.ctrl && !event.alt && !event.shift {
-            if snap.palette_quick_switch_phase == "switching" {
+            if snap.palette_quick_switch_phase == QuickSwitchPhase::Switching {
                 let restore = snap.palette_restore_pane_id;
                 let updated = self.close_palette();
                 if let Some(pane) = restore.as_ref() {
@@ -1185,7 +1145,7 @@ impl ShortcutsController {
             if !snap.palette_scope_stack.is_empty() {
                 let updated = self.commit(|inner| {
                     inner.snapshot.palette_scope_stack.pop();
-                    inner.snapshot.palette_quick_switch_phase = String::from("idle");
+                    inner.snapshot.palette_quick_switch_phase = QuickSwitchPhase::Idle;
                 });
                 return handled("palette-grammar", "pop-scope", updated);
             }
@@ -1248,10 +1208,10 @@ impl ShortcutsController {
                 (
                     String::from("app"),
                     String::from("Back to output area"),
-                    snap.diagnostic_context == "terminal-input",
+                    snap.diagnostic_context == DiagnosticContext::TerminalInput,
                 )
             } else if is_macos_reserved_keystroke(keystroke)
-                || (snap.diagnostic_context != "terminal-input"
+                || (snap.diagnostic_context != DiagnosticContext::TerminalInput
                     && PageZoom::from_keystroke(keystroke).is_some())
             {
                 (String::from("host"), String::from("Handled by host"), false)
@@ -1260,15 +1220,17 @@ impl ShortcutsController {
                 .iter()
                 .find(|b| normalize_keystroke(&b.keystroke) == keystroke)
             {
-                let scope_matches = binding.scope == "application"
-                    || (binding.scope == "workbench" && snap.diagnostic_context == "workbench")
-                    || (binding.scope == "terminal" && snap.diagnostic_context == "terminal-input");
+                let scope_matches = binding.scope == ShortcutScope::Application
+                    || (binding.scope == ShortcutScope::Workbench
+                        && snap.diagnostic_context == DiagnosticContext::Workbench)
+                    || (binding.scope == ShortcutScope::Terminal
+                        && snap.diagnostic_context == DiagnosticContext::TerminalInput);
                 (String::from("app"), binding.action.clone(), scope_matches)
             } else {
                 (
                     String::from("terminal"),
                     String::from("Passed to terminal"),
-                    snap.diagnostic_context == "terminal-input",
+                    snap.diagnostic_context == DiagnosticContext::TerminalInput,
                 )
             };
 
@@ -1641,14 +1603,15 @@ fn find_matching_binding(
         if normalize_keystroke(&binding.keystroke) != keystroke {
             return None;
         }
-        if binding.when == TERMINAL_ONLY_WHEN || (is_editing && binding.when == "notEditing") {
+        if binding.when == ShortcutWhen::Terminal
+            || (is_editing && binding.when == ShortcutWhen::NotEditing)
+        {
             return None;
         }
-        let scope_ok = match binding.scope.as_str() {
-            "workbench" => focus != "terminal",
-            "terminal" => focus == "terminal",
-            // "application" and unknown scopes.
-            _ => true,
+        let scope_ok = match binding.scope {
+            ShortcutScope::Workbench => focus != "terminal",
+            ShortcutScope::Terminal => focus == "terminal",
+            ShortcutScope::Application => true,
         };
         if !scope_ok {
             return None;
@@ -1798,85 +1761,37 @@ fn apply_scratch_item_state(
     item.generation = generation;
 }
 
-fn validate_preferences_json(raw: &str) -> Result<String, ShortcutError> {
-    if raw.len() > MAX_KEYBOARD_BACKUP_BYTES {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "payload exceeds 32768 byte limit",
-        )));
+pub(crate) fn serialize_preferences(
+    preferences: &KeyboardPreferences,
+) -> Result<String, ShortcutError> {
+    if preferences.version != 3 || preferences.bindings.len() > 64 {
+        return Err(ShortcutError::InvalidPreferences(
+            "Use a version 3 keyboard backup with at most 64 bindings.".into(),
+        ));
     }
-    let value: serde_json::Value = serde_json::from_str(raw)
+    let encoded = serde_json::to_string(preferences)
         .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
-    let Some(obj) = value.as_object() else {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "expected JSON object",
-        )));
-    };
-    if obj.get("version").and_then(serde_json::Value::as_u64) != Some(3) {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "version must be 3",
-        )));
+    if encoded.len() > MAX_KEYBOARD_BACKUP_BYTES {
+        return Err(ShortcutError::InvalidPreferences(
+            "Use a keyboard backup of at most 32768 bytes.".into(),
+        ));
     }
-    if obj.get("host").and_then(serde_json::Value::as_str) != Some("desktop") {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "host must be \"desktop\"",
-        )));
-    }
-    if !obj
-        .get("platform")
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|p| matches!(p, "macos" | "windows" | "linux" | "other"))
-    {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "invalid platform",
-        )));
-    }
-    if obj
-        .get("autoCopy")
-        .and_then(serde_json::Value::as_bool)
-        .is_none()
-    {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "autoCopy must be boolean",
-        )));
-    }
-    let Some(bindings) = obj.get("bindings").and_then(serde_json::Value::as_array) else {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "bindings must be array",
-        )));
-    };
-    if bindings.len() > 64 {
-        return Err(ShortcutError::InvalidPreferences(String::from(
-            "bindings exceeds 64 entries",
-        )));
-    }
-    serde_json::to_string(&value).map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))
+    Ok(encoded)
 }
 
-fn validate_json_object(raw: &str, label: &str) -> Result<String, ShortcutError> {
+fn load_validated_preferences(path: &Path) -> Option<KeyboardPreferences> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let preferences = serde_json::from_str(&raw).ok()?;
+    serialize_preferences(&preferences).ok()?;
+    Some(preferences)
+}
+
+fn load_json_object<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let raw = std::fs::read_to_string(path).ok()?;
     if raw.len() > 262_144 {
-        return Err(ShortcutError::InvalidPaletteData(format!(
-            "{label} exceeds size limit"
-        )));
+        return None;
     }
-    let value: serde_json::Value = serde_json::from_str(raw)
-        .map_err(|err| ShortcutError::InvalidPaletteData(format!("{label}: {err}")))?;
-    if !value.is_object() {
-        return Err(ShortcutError::InvalidPaletteData(format!(
-            "{label} must be a JSON object"
-        )));
-    }
-    serde_json::to_string(&value)
-        .map_err(|err| ShortcutError::InvalidPaletteData(format!("{label}: {err}")))
-}
-
-fn load_validated_preferences(path: &Path) -> Option<String> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    validate_preferences_json(&raw).ok()
-}
-
-fn load_json_object(path: &Path) -> Option<String> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    validate_json_object(&raw, "persisted palette data").ok()
+    serde_json::from_str(&raw).ok()
 }
 
 /// Replaces a `0600` file in one step, so a reader never sees half of it.
@@ -1918,7 +1833,10 @@ mod tests {
             .unwrap();
         assert_eq!(ime.handled_by, "ime");
         assert_eq!(ime.action, "");
-        assert_eq!(ime.snapshot.palette_quick_switch_phase, "open");
+        assert_eq!(
+            ime.snapshot.palette_quick_switch_phase,
+            QuickSwitchPhase::Open
+        );
         assert!(!ime.consumed && !ime.sent_to_pty);
 
         event.composing = false;
@@ -2001,6 +1919,48 @@ mod tests {
     }
 
     #[test]
+    fn typed_shortcuts_preserve_saved_discriminants_and_reject_invalid_values() {
+        let backup = serde_json::json!({
+            "version": 3, "host": "desktop", "platform": "macos", "autoCopy": true,
+            "optionMode": "leftAlt", "terminalExit": "F12",
+            "bindings": [
+                {"action":"toggle-sidebar","scope":"workbench","kind":"bind",
+                    "trigger":{"kind":"physical","code":"KeyY","modifiers":["Control","Shift"]}},
+                {"action":"paste","scope":"terminal","kind":"terminal",
+                    "triggers":[{"kind":"named","key":"Escape","modifiers":[]}]}
+            ]
+        });
+        let parsed: KeyboardPreferences = serde_json::from_value(backup.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), backup);
+        let mut invalid = backup;
+        invalid["bindings"][0]["trigger"]["kind"] = serde_json::json!("other");
+        assert!(serde_json::from_value::<KeyboardPreferences>(invalid).is_err());
+    }
+
+    #[test]
+    fn typed_palette_data_round_trips_without_rounding_visit_scores() {
+        let dir = temp_dir("palette");
+        let controller = ShortcutsController::new(dir.clone());
+        let memory = PaletteMemory {
+            visits: vec![PaletteVisit {
+                item_id: sigo_types::id::PaletteItemId::from_static("command").into(),
+                owner: "local".into(),
+                score: 0.125,
+                visited_at: 1_700_000_000_000.0,
+            }],
+            ..PaletteMemory::default()
+        };
+        controller.save_palette_memory(memory.clone()).unwrap();
+        assert_eq!(
+            ShortcutsController::new(dir.clone())
+                .snapshot()
+                .palette_memory,
+            memory
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn persists_preferences_with_0600_permissions_and_reloads_across_restart() {
         let dir = temp_dir("persist");
         let controller = ShortcutsController::new(dir.clone());
@@ -2016,10 +1976,12 @@ mod tests {
             .unwrap();
             unrelated
         };
-        let saved = controller.save_preferences(custom).unwrap();
+        let saved = controller
+            .save_preferences(serde_json::from_str(custom).unwrap())
+            .unwrap();
         #[cfg(unix)]
         assert_eq!(std::fs::read_to_string(unrelated).unwrap(), "untouched");
-        assert!(saved.preferences_json.contains("\"autoCopy\":true"));
+        assert!(saved.preferences.auto_copy);
 
         #[cfg(unix)]
         {
@@ -2033,18 +1995,18 @@ mod tests {
         }
 
         let reloaded = ShortcutsController::new(dir.clone());
-        assert_eq!(reloaded.snapshot().preferences_json, saved.preferences_json);
+        assert_eq!(reloaded.snapshot().preferences, saved.preferences);
 
         let backup = dir.join("backup.json");
         reloaded.export_preferences(&backup).unwrap();
         assert_eq!(
             std::fs::read_to_string(&backup).unwrap(),
-            saved.preferences_json
+            serialize_preferences(&saved.preferences).unwrap()
         );
 
         let reset = reloaded.reset_all_preferences().unwrap();
-        assert!(reset.preferences_json.contains("\"autoCopy\":false"));
-        assert!(reset.preferences_json.contains("\"bindings\":[]"));
+        assert!(!reset.preferences.auto_copy);
+        assert!(reset.preferences.bindings.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2060,9 +2022,9 @@ mod tests {
                     registered_bindings: vec![RegisteredKeyBindingVm {
                         action: String::from("toggle-sidebar"),
                         keystroke: (*editor_key).to_owned(),
-                        when: String::from("always"),
+                        when: ShortcutWhen::Always,
                         repeat: false,
-                        scope: String::from("application"),
+                        scope: ShortcutScope::Application,
                         label: String::from("⌘B"),
                     }],
                     terminal_pass_chords: Vec::new(),
@@ -2080,9 +2042,9 @@ mod tests {
                 registered_bindings: vec![RegisteredKeyBindingVm {
                     action: String::from("toggle-sidebar"),
                     keystroke: String::from("cmd+b"),
-                    when: String::from("notEditing"),
+                    when: ShortcutWhen::NotEditing,
                     repeat: false,
-                    scope: String::from("application"),
+                    scope: ShortcutScope::Application,
                     label: String::from("⌘B"),
                 }],
                 terminal_pass_chords: Vec::new(),
@@ -2099,9 +2061,9 @@ mod tests {
                     registered_bindings: vec![RegisteredKeyBindingVm {
                         action: String::from("toggle-sidebar"),
                         keystroke: (*reserved).to_owned(),
-                        when: String::from("notEditing"),
+                        when: ShortcutWhen::NotEditing,
                         repeat: false,
-                        scope: String::from("workbench"),
+                        scope: ShortcutScope::Workbench,
                         label: String::new(),
                     }],
                     terminal_pass_chords: Vec::new(),
@@ -2127,7 +2089,7 @@ mod tests {
             .sync_runtime_bindings(RuntimeSyncPayload {
                 menu_items: vec![NativeMenuItemVm {
                     id: "new-terminal".parse().unwrap(),
-                    menu: String::from("terminal"),
+                    menu: ShortcutMenu::Terminal,
                     title: String::from("New terminal"),
                     shortcut_label: String::new(),
                     display_label: String::from("New terminal"),
@@ -2173,7 +2135,7 @@ mod tests {
         let _ = controller.sync_diagnostic_state(DiagnosticStateUpdate {
             open: true,
             focused: true,
-            context: String::from("workbench"),
+            context: DiagnosticContext::Workbench,
             last_chord: String::new(),
             last_owner: String::new(),
             last_action: String::new(),
@@ -2204,7 +2166,7 @@ mod tests {
         let _ = controller.sync_diagnostic_state(DiagnosticStateUpdate {
             open: true,
             focused: false,
-            context: String::from("workbench"),
+            context: DiagnosticContext::Workbench,
             last_chord: String::new(),
             last_owner: String::new(),
             last_action: String::new(),
@@ -2222,7 +2184,7 @@ mod tests {
             .sync_runtime_bindings(RuntimeSyncPayload {
                 menu_items: vec![NativeMenuItemVm {
                     id: "toggle-scratch".parse().unwrap(),
-                    menu: String::from("view"),
+                    menu: ShortcutMenu::View,
                     title: String::from("Toggle Scratch"),
                     shortcut_label: String::from("⌘J"),
                     display_label: String::from("Toggle Scratch  ⌘J"),

@@ -70,7 +70,7 @@ export function fallbackPaneSliceFromLegacy(
     isAgent: false,
     agentState: layoutPane?.agentState ?? null,
     chatAvailable: false,
-    controlState: layoutPane?.controlState ?? livePane?.controlState ?? "Controlling",
+    controlState: layoutPane?.controlState ?? livePane?.controlState ?? "Controlled",
     otherHolder: livePane?.otherHolder ?? "",
     viewerPresence: livePane?.viewerPresenceLabel ?? "",
     viewers: livePane?.viewers ? [...livePane.viewers] : [],

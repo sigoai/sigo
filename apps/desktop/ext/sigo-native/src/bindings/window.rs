@@ -21,11 +21,11 @@ impl SigoWindow {
 
     /// Updates the window-demand bit from the controlled `<Window open>` callback or tray reopen.
     pub fn set_open(open: bool) -> Result<WindowLifecycleSnapshot, ShellError> {
-        Ok(root()?.workbench.window_demand().set_open(open))
+        Ok(root()?.workbench.window_demand().set_open(open).into())
     }
 
     /// Returns the current window-demand lifecycle snapshot for diagnostics.
     pub fn lifecycle() -> Result<WindowLifecycleSnapshot, ShellError> {
-        Ok(root()?.workbench.window_demand().snapshot())
+        Ok(root()?.workbench.window_demand().snapshot().into())
     }
 }

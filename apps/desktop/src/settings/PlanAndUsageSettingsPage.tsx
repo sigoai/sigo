@@ -18,7 +18,6 @@ import {
   formatPlanName,
   formatResetTime,
   NEAR_LIMIT,
-  parseCloudUsageJson,
 } from "./plan-usage-helpers.ts";
 import type { DesktopSettingsSection } from "./settings-sections.ts";
 import { SettingsPageFrame } from "./SettingsPageFrame.tsx";
@@ -63,7 +62,7 @@ export function PlanAndUsageSettingsPage(props: PlanAndUsageSettingsPageProps) {
     try {
       const data = props.onLoadUsage
         ? await props.onLoadUsage()
-        : parseCloudUsageJson(await SigoAccount.fetchCloudUsage());
+        : await SigoAccount.fetchCloudUsage();
       if (!loadCounter.isCurrent(gen)) return;
       usage.set(data);
     } catch (err) {

@@ -1,8 +1,63 @@
+use super::{
+    palette::{Favorites, PaletteMemory},
+    preferences::KeyboardPreferences,
+};
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::menu_probe::MenuItemId;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{PaletteItemId, PaneId, SpaceId};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum QuickSwitchPhase {
+    #[default]
+    Idle,
+    Held,
+    Open,
+    Switching,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutWhen {
+    #[default]
+    NotEditing,
+    Always,
+    Terminal,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutScope {
+    #[default]
+    Application,
+    Workbench,
+    Terminal,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutMenu {
+    #[default]
+    App,
+    View,
+    Terminal,
+    Navigation,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum DiagnosticContext {
+    #[default]
+    #[prop(rename = "terminal-input")]
+    #[serde(rename = "terminal-input")]
+    TerminalInput,
+    #[prop(rename = "terminal-output")]
+    #[serde(rename = "terminal-output")]
+    TerminalOutput,
+    Workbench,
+}
 
 /// One live native macOS menu item synchronized from `@sigo/commands` + `@sigo/keymap`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -10,7 +65,7 @@ use sigo_types::id::{PaletteItemId, PaneId, SpaceId};
 pub struct NativeMenuItemVm {
     pub id: JsId<MenuItemId>,
     /// `"app"`, `"view"`, `"terminal"`, or `"navigation"`.
-    pub menu: String,
+    pub menu: ShortcutMenu,
     pub title: String,
     pub shortcut_label: String,
     /// Full display label shown in native menus (e.g. `"Collapse sidebar  ⌘B"`).
@@ -33,10 +88,10 @@ pub struct RegisteredKeyBindingVm {
     pub keystroke: String,
     /// `"always"`, `"notEditing"`, or `"terminal"` (never an NSH binding; only a focused native
     /// terminal takes it).
-    pub when: String,
+    pub when: ShortcutWhen,
     pub repeat: bool,
     /// `"application"`, `"workbench"`, or `"terminal"`.
-    pub scope: String,
+    pub scope: ShortcutScope,
     /// Human-readable macOS shortcut label (e.g. `"⌘K"`, `"⌃⇧Y"`).
     pub label: String,
 }
@@ -58,23 +113,23 @@ pub struct TerminalCommandQueue {
 }
 
 /// Acyclic view-model snapshot exposed from Rust to NSH TSX as `SigoShortcuts.snapshot()`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
 )]
 pub struct ShortcutsSnapshot {
-    pub preferences_json: String,
-    pub palette_memory_json: String,
-    pub palette_favorites_json: String,
+    pub preferences: KeyboardPreferences,
+    pub palette_memory: PaletteMemory,
+    pub palette_favorites: Favorites,
     pub palette_open: bool,
     pub palette_initial_scope: String,
     pub palette_query: String,
     pub palette_scope_stack: Vec<String>,
     pub palette_selected_id: OptionalJsId<PaletteItemId>,
     pub palette_actions_open: bool,
-    pub palette_quick_switch_phase: String,
+    pub palette_quick_switch_phase: QuickSwitchPhase,
     pub palette_restore_pane_id: OptionalJsId<PaneId>,
     pub settings_open: bool,
     pub settings_section: String,
@@ -84,7 +139,7 @@ pub struct ShortcutsSnapshot {
     pub new_terminal_target_space_id: OptionalJsId<SpaceId>,
     pub diagnostic_open: bool,
     pub diagnostic_focused: bool,
-    pub diagnostic_context: String,
+    pub diagnostic_context: DiagnosticContext,
     pub diagnostic_last_chord: String,
     pub diagnostic_last_owner: String,
     pub diagnostic_last_action: String,
@@ -100,4 +155,72 @@ pub struct ShortcutsSnapshot {
     pub last_command_outcome: String,
     pub command_dispatch_count: u64,
     pub revision: u64,
+}
+
+/// Payload sent from TSX `DesktopShortcutsBootstrap` to sync live keymap + native menu tables.
+#[derive(Debug, Clone, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeSyncPayload {
+    pub menu_items: Vec<NativeMenuItemVm>,
+    pub registered_bindings: Vec<RegisteredKeyBindingVm>,
+    #[serde(default)]
+    #[prop(default)]
+    pub terminal_pass_chords: Vec<String>,
+    #[serde(default)]
+    #[prop(default)]
+    pub target_space_id: OptionalJsId<SpaceId>,
+    #[serde(default)]
+    #[prop(default)]
+    pub target_pane_id: OptionalJsId<PaneId>,
+}
+
+/// Payload sent from TSX palette UI to mirror palette state into `ShortcutsSnapshot`.
+#[derive(Debug, Clone, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteStateUpdate {
+    pub open: bool,
+    #[serde(default)]
+    #[prop(default)]
+    pub initial_scope: String,
+    #[serde(default)]
+    #[prop(default)]
+    pub query: String,
+    #[serde(default)]
+    #[prop(default)]
+    pub scope_stack: Vec<String>,
+    #[serde(default)]
+    #[prop(default)]
+    pub selected_id: OptionalJsId<PaletteItemId>,
+    #[serde(default)]
+    #[prop(default)]
+    pub actions_open: bool,
+    #[serde(default)]
+    #[prop(default)]
+    pub quick_switch_phase: QuickSwitchPhase,
+    #[serde(default)]
+    #[prop(default)]
+    pub restore_pane_id: OptionalJsId<PaneId>,
+}
+
+/// Payload sent from TSX Shortcut Diagnostic view to sync trial-press state.
+#[derive(Debug, Clone, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticStateUpdate {
+    pub open: bool,
+    pub focused: bool,
+    #[serde(default)]
+    #[prop(default)]
+    pub context: DiagnosticContext,
+    #[serde(default)]
+    #[prop(default)]
+    pub last_chord: String,
+    #[serde(default)]
+    #[prop(default)]
+    pub last_owner: String,
+    #[serde(default)]
+    #[prop(default)]
+    pub last_action: String,
+    #[serde(default)]
+    #[prop(default)]
+    pub last_executable: bool,
 }

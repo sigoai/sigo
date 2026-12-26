@@ -8,7 +8,7 @@ impl From<CoreLogEntryInfo> for CoreLogEntryVm {
     fn from(entry: CoreLogEntryInfo) -> Self {
         Self {
             at_ms: entry.at_ms,
-            kind: entry.kind,
+            kind: entry.kind.as_str().into(),
             detail: entry.detail,
             scope: entry.scope,
             stage: entry.stage,

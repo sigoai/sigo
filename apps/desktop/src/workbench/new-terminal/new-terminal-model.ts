@@ -1,3 +1,4 @@
+import type { LayoutCommand } from "sigo-native";
 import type { AgentAvailabilityVm } from "sigo-native";
 
 import { spaceIntent, type SpaceRef } from "../../shell/space-ref.ts";
@@ -52,7 +53,7 @@ export function missingAgentsHint(
 }
 
 /** The `SigoLayout.dispatch` payload that opens the terminal. */
-export function buildCreateTerminalIntent(input: NewTerminalSubmitInput): Record<string, unknown> {
+export function buildCreateTerminalIntent(input: NewTerminalSubmitInput): LayoutCommand {
   const command = input.command.trim();
   const name = input.name.trim();
   const runs = { ...(command && { command }), ...(name && { name }) };

@@ -16,7 +16,7 @@ let asked = 0;
  */
 export function askBeforeClosing(
   layout: Accessor<LayoutShellSnapshot>,
-  dispatch: (intentJson: string) => Promise<unknown> = (intent) => SigoLayout.dispatch(intent),
+  dispatch: (intent: Parameters<typeof SigoLayout.dispatch>[0]) => Promise<unknown> = (intent) => SigoLayout.dispatch(intent),
 ): void {
   effect(() => {
     const question = layout().closeQuestion;
@@ -24,7 +24,7 @@ export function askBeforeClosing(
     const { seq } = question;
     asked = seq;
     const close = async () => {
-      await dispatch(JSON.stringify({ type: "answerCloseQuestion", seq, close: true }));
+      await dispatch({ type: "answerCloseQuestion", seq, close: true });
     };
     if (!untracked(asksBeforeClosing)) {
       void close().catch(() => toast({ title: FAILED, tone: "danger" }));

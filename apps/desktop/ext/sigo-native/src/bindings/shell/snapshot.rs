@@ -1,6 +1,8 @@
+use super::command::{KeyboardAccess, TerminalColorScheme, TerminalOptionAsAlt};
 use crate::binding_id::{JsId, OptionalJsId};
+use crate::bindings::labels::{ConnectionLabel, ControlLabel};
 use crate::menu_probe::MenuItemId;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{EnvironmentId, PaneId, TerminalId};
 
@@ -29,7 +31,7 @@ pub struct PaneSummarySnapshot {
     /// Whether this pane currently holds focus.
     pub focused: bool,
     /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
-    pub control_state: String,
+    pub control_state: ControlLabel,
     /// Whether this pane is suppressing input while the terminal reconnects.
     pub input_gated: bool,
     /// Display name of the other holder when `Observing` (empty when none or controlled).
@@ -44,7 +46,7 @@ pub struct PaneSummarySnapshot {
     pub at_bottom: bool,
     /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
     /// at the retention limit, or empty away from the top and without scrollable history.
-    pub history_boundary: String,
+    pub history_boundary: HistoryEdge,
     /// Whether the in-pane search bar is open.
     pub search_open: bool,
     /// Current search query string.
@@ -62,7 +64,7 @@ pub struct PaneSummarySnapshot {
     /// Whether the VT currently reports password/no-echo input (`NT-10`).
     pub password_input: bool,
     /// Active keyboard access mode (`"input"` or `"output"`, `DP-101`).
-    pub keyboard_access: String,
+    pub keyboard_access: KeyboardAccess,
     /// Whether this pane targets a Remote machine (`hc machine` alias).
     pub is_remote_machine: bool,
     /// Active Kitty graphics placements currently tracked in `sigo-vt`.
@@ -96,7 +98,7 @@ pub struct ShellSnapshot {
     /// Whether the test-only automation seam is compiled in and active.
     pub automation_active: bool,
     /// Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`).
-    pub connection_state: String,
+    pub connection_state: ConnectionLabel,
     /// Connected local environment identifier, or empty while disconnected.
     pub environment_id: OptionalJsId<EnvironmentId>,
     /// Connected Host daemon PID, or `0` while disconnected.
@@ -106,9 +108,9 @@ pub struct ShellSnapshot {
     /// Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`).
     pub terminal_font_size_px: u16,
     /// macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`).
-    pub terminal_option_as_alt: String,
+    pub terminal_option_as_alt: TerminalOptionAsAlt,
     /// Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme).
-    pub terminal_color_scheme: String,
+    pub terminal_color_scheme: TerminalColorScheme,
     /// Whether finishing a mouse selection in a terminal copies it.
     pub terminal_copy_on_select: bool,
     /// Whether macOS Secure Keyboard Entry is currently active (`NT-10`).
@@ -130,7 +132,7 @@ pub struct TrayItemProjection {
     /// Whether the item is enabled.
     pub enabled: bool,
     /// Canonical action key dispatched for a click on this displayed item.
-    pub action: String,
+    pub action: TrayItemAction,
 }
 
 /// Typed latest-value tray projection; excludes revisions, labels cache and click diagnostics.
@@ -143,4 +145,49 @@ pub struct TrayProjection {
     pub dimmed: bool,
     /// Ordered displayed menu items.
     pub items: Vec<TrayItemProjection>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrayItemAction {
+    None,
+    #[prop(rename = "open-window")]
+    OpenWindow,
+    #[prop(rename = "turn-off")]
+    TurnOff,
+    #[prop(rename = "turn-on")]
+    TurnOn,
+    Reconnect,
+    #[prop(rename = "sign-in")]
+    SignIn,
+    #[prop(rename = "new-agent")]
+    NewAgent,
+    #[prop(rename = "update-download")]
+    UpdateDownload,
+    #[prop(rename = "update-install")]
+    UpdateInstall,
+    #[prop(rename = "update-open-download")]
+    UpdateOpenDownload,
+    Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryEdge {
+    #[prop(rename = "")]
+    #[serde(rename = "")]
+    None,
+    Earliest,
+    Trimmed,
+}
+
+impl From<Option<sigo_terminal_client::HistoryBoundary>> for HistoryEdge {
+    fn from(boundary: Option<sigo_terminal_client::HistoryBoundary>) -> Self {
+        use sigo_terminal_client::HistoryBoundary;
+        match boundary {
+            None => Self::None,
+            Some(HistoryBoundary::Earliest) => Self::Earliest,
+            Some(HistoryBoundary::Trimmed) => Self::Trimmed,
+        }
+    }
 }

@@ -28,7 +28,7 @@ use nsh_platform_macos::objc2_foundation::{
 use crate::appkit::webview::bridge_script::BRIDGE_HANDLER_NAME;
 use crate::appkit::webview::policy::{self, NavigationDecision, WebOriginMode};
 use crate::appkit::webview::window_drag::{self, WINDOW_DRAG_HANDLER_NAME};
-use crate::web_host::WebHostFailure;
+use sigo_web_surface_client::WebHostFailure;
 
 pub(crate) struct DelegateIvars {
     cx: ComponentContext,

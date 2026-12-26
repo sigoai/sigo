@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { LayoutCommand } from "sigo-native";
 
 const TARGET = { environmentId: "mini", coreId: "core-fixture" };
 
@@ -10,8 +11,8 @@ async function openComputers() {
     platform: "macos",
     modules: {
       "sigo-native": {
-        "SigoLayout.dispatch": (intent: string) => {
-          calls.push(JSON.parse(intent));
+        "SigoLayout.dispatch": (intent: LayoutCommand) => {
+          calls.push(intent);
           return {};
         },
         "SigoInbox.endTerminal": (target: unknown) => {

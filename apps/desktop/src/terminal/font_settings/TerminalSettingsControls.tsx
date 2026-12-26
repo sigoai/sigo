@@ -1,3 +1,4 @@
+import type { ShellCommand } from "sigo-native";
 import { TERMINAL_SCHEME_NAMES, terminalPalette, type TerminalScheme } from "@sigo/design-tokens";
 import { type Accessor, Text, View } from "nsh";
 import { type ShellSnapshot, SigoShell } from "sigo-native";
@@ -32,8 +33,8 @@ const PREVIEW_LINE_HEIGHT = 1.5;
 const ANSI_GREEN = 2;
 const ANSI_YELLOW = 3;
 
-function dispatch(intent: Readonly<Record<string, unknown>>) {
-  void SigoShell.dispatch(JSON.stringify(intent));
+function dispatch(intent: ShellCommand) {
+  void SigoShell.dispatch(intent);
 }
 
 interface TerminalSettingsProps {

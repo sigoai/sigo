@@ -6,6 +6,7 @@
 //! unconditionally changing timestamps.
 
 mod coalesce;
+mod computer_place;
 mod error;
 mod features;
 pub mod files;
@@ -18,6 +19,10 @@ mod slices;
 pub use coalesce::{
     FRAME_COALESCE_INTERVAL_MS, MetadataCoalescer, TITLE_COALESCE_INTERVAL_MS,
     TerminalCoalescedMetadata,
+};
+pub use computer_place::{
+    AccountPlace, ComputerConflict, ComputerConflictKind, LinkAnswer, LocalLink, OtherSigo,
+    PlaceConflict, PlaceStep,
 };
 pub use error::ShellClientError;
 pub use features::{FeatureProblem, ShellFeaturesPort};

@@ -102,7 +102,7 @@ const windowChrome = signal<WindowChromeSliceVm>({
 const emptySpace: SidebarSpaceSliceVm = {
   ...makeFixtureSidebarSpaces().computers[0]!.spaces[0]!,
   tabCount: 0,
-  highestAgentState: "",
+  highestAgentState: null,
 };
 
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
