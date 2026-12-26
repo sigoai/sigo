@@ -222,11 +222,11 @@ class Agent:
         self.log("exited", code=code)
         sys.exit(code)
 
-    def do_stop(self):
+    def do_stop(self, state="done"):
         """Ends the turn and stays open. The next message starts the next one."""
         self.log("stopped")
         self.draw_field()
-        self.reports("done")
+        self.reports(state)
         draft = ""
         while True:
             for kind, what in self.keyboard.read():
@@ -345,12 +345,23 @@ def brain():
     log("prompted", prompt=prompt)
     for step in script["steps"]:
         if step["do"] == "call":
-            log("called", tool=step["tool"], reply=call_tool(step["tool"], step["arguments"]))
+            arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
+            log("called", tool=step["tool"], arguments=arguments, reply=call_tool(step["tool"], arguments))
         else:
             item = {"type": "agent_message", "text": step["text"]}
             print(json.dumps({"type": "item.completed", "item": item}), flush=True)
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
     log("replied")
+
+
+def from_prompt(prompt, value):
+    """A model copies IDs from what it reads: `{"copy": <pattern>}` is what the last match caught."""
+    if not isinstance(value, dict) or set(value) != {"copy"}:
+        return value
+    found = re.findall(value["copy"], prompt)
+    if not found:
+        refuse(f"nothing in the prompt matches {value['copy']}: " + prompt[-2000:])
+    return found[-1]
 
 
 def call_tool(name, arguments):

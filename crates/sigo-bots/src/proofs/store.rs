@@ -15,14 +15,15 @@ use super::{
     format_delivery_elapsed,
 };
 use crate::presets::truncate_preview;
+use crate::store::sync_bot_task_counts_tx;
 use crate::store::{map_item_row, query_bot_by_id};
-use crate::tasks::store::{BotTask, BotTaskCriterion, BotTerminalRef, sync_bot_task_counts_tx};
+use crate::tasks::store::{BotTask, BotTaskCriterion, BotTerminalRef};
 use crate::turns::store::DecisionCardView;
 
 /// Input to atomically persist a Delivery Proof, expire stale prior Delivery cards for the same
 /// task, create the linked Delivery DecisionCard, append the conversation item, and update task
 /// status to `needs_you`.
-pub struct CommitDeliveryProofInput {
+pub(crate) struct CommitDeliveryProofInput {
     pub bot_id: String,
     pub task_id: String,
     pub run_id: Option<String>,

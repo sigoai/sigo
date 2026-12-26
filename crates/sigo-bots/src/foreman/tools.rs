@@ -1,0 +1,394 @@
+//! The commands a Bot has for its Tasks.
+
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTextError, TaskTitle};
+use sigo_types::id::{BotId, TaskId};
+use thiserror::Error;
+use uuid::Uuid;
+
+use super::state;
+use crate::attempt_machine::{
+    AttemptId, AttemptInput, AttemptTerminal, BotCommand, EventId, TaskWork, WorkDirectory,
+};
+use crate::attempts::{Attempts, AttemptsError, check_directory};
+use crate::local_tasks::{LocalTaskWork, of_task};
+use crate::turns::provider::BrainToolSpec;
+
+/// Names the Decision card that asks the owner where a Task belongs.
+pub(crate) const PLACE_QUESTION: &str = "task_place";
+
+const REPOSITORY: &str = "Full path of the Git repository to work on. The agent gets a new Worktree of it, and nothing in the owner's checkout changes. Give this one unless the owner asked for a certain directory.";
+const DIRECTORY: &str = "Full path of a directory the owner named. The agent works right in it. Do not give it together with repository.";
+
+/// What a tool call came to.
+pub(crate) struct ForemanAnswer {
+    pub text: String,
+    pub details: Option<Value>,
+    /// Whether `text` holds untrusted content.
+    pub untrusted: bool,
+    /// The Task that has no place to work in yet, with its title.
+    pub place_missing: Option<(TaskId, String)>,
+}
+
+impl ForemanAnswer {
+    fn plain(text: String, details: Value) -> Self {
+        Self {
+            text,
+            details: Some(details),
+            untrusted: false,
+            place_missing: None,
+        }
+    }
+}
+
+/// Why a command did nothing. The text goes to the model.
+#[derive(Debug, Error)]
+pub(crate) enum ForemanError {
+    #[error("The arguments are not valid: {0}.")]
+    Arguments(#[from] serde_json::Error),
+    #[error(transparent)]
+    Text(#[from] TaskTextError),
+    #[error("Give either repository or directory, not both.")]
+    TwoPlaces,
+    #[error(
+        "Say where the agent works: give repository or directory. Ask the owner if you do not know."
+    )]
+    NoPlace,
+    #[error("You have no Task with the ID {0}. Read your Tasks with bot_read_tasks.")]
+    UnknownTask(String),
+    #[error("No agent that you started works on this Task.")]
+    NothingToStop,
+    /// The text names the next step.
+    #[error("{0}")]
+    Directory(String),
+    #[error("{0}")]
+    Refused(#[from] AttemptsError),
+    #[error("No such tool.")]
+    UnknownTool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Create {
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    checklist: Vec<String>,
+    repository: Option<PathBuf>,
+    directory: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Start {
+    task_id: String,
+    repository: Option<PathBuf>,
+    directory: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Present {
+    task_id: String,
+    attempt_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Stop {
+    task_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Read {
+    task_id: Option<String>,
+}
+
+pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
+    let text =
+        |description: &str| json!({ "type": "string", "minLength": 1, "description": description });
+    let spec =
+        |name: &str, description: &str, properties: Value, required: &[&str]| BrainToolSpec {
+            name: name.to_owned(),
+            description: description.to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": false,
+            }),
+        };
+    vec![
+        spec(
+            "bot_create_task",
+            "Create a Task and start a coding agent on it. The agent sees only the title, the description and the checklist, so write down everything it needs. If you do not know where the work belongs, give neither repository nor directory: Sigo then asks the owner. Never guess a path.",
+            json!({
+                "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "One line that names the work." },
+                "description": { "type": "string", "maxLength": 20000, "description": "What to do and why, in Markdown." },
+                "checklist": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 },
+                    "maxItems": 30,
+                    "description": "What must be true when the work is done, one line each."
+                },
+                "repository": text(REPOSITORY),
+                "directory": text(DIRECTORY),
+            }),
+            &["title"],
+        ),
+        spec(
+            "bot_read_tasks",
+            "Read your Tasks, their Attempts, what the agents reported, and which results wait for the owner.",
+            json!({ "taskId": text("Read only this Task.") }),
+            &[],
+        ),
+        spec(
+            "bot_dispatch_task",
+            "Start a coding agent on an open Task that nobody works on, as when the owner has said where the work belongs. After a failed Attempt use bot_restart_task instead.",
+            json!({
+                "taskId": text("The Task."),
+                "repository": text(REPOSITORY),
+                "directory": text(DIRECTORY),
+            }),
+            &["taskId"],
+        ),
+        spec(
+            "bot_present_result",
+            "Give the owner the latest result of a Task to review. Do this only when the result meets the Task. The owner alone can accept it.",
+            json!({
+                "taskId": text("The Task."),
+                "attemptId": text("The Attempt that delivered the result."),
+            }),
+            &["taskId", "attemptId"],
+        ),
+        spec(
+            "bot_restart_task",
+            "Start a new agent after the last Attempt failed: it gave up, did not start, or its terminal is gone. You can do this once; after another failure the owner decides. It works in the same place as before unless you give another.",
+            json!({
+                "taskId": text("The Task."),
+                "repository": text(REPOSITORY),
+                "directory": text(DIRECTORY),
+            }),
+            &["taskId"],
+        ),
+        spec(
+            "bot_stop_task",
+            "Stop the agent you started on a Task and its terminal, as when the work is not needed any more or goes the wrong way. The Task stays open.",
+            json!({ "taskId": text("The Task.") }),
+            &["taskId"],
+        ),
+    ]
+}
+
+/// Runs the tool `name` for `bot`. `call` identifies the tool call, which changes a Task once.
+pub(crate) fn run_tool(
+    work: &LocalTaskWork,
+    bot: &BotId,
+    call: &str,
+    name: &str,
+    args: &Value,
+) -> Result<ForemanAnswer, ForemanError> {
+    let foreman = Foreman { work, bot, call };
+    match name {
+        "bot_create_task" => foreman.create(parse(args)?),
+        "bot_read_tasks" => foreman.read(&parse(args)?),
+        "bot_dispatch_task" => {
+            let start: Start = parse(args)?;
+            let directory =
+                place(start.repository, start.directory)?.ok_or(ForemanError::NoPlace)?;
+            foreman.start(&start.task_id, Some(directory), |attempt, directory| {
+                BotCommand::Dispatch { attempt, directory }
+            })
+        }
+        "bot_restart_task" => {
+            let start: Start = parse(args)?;
+            let directory = place(start.repository, start.directory)?;
+            foreman.start(&start.task_id, directory, |attempt, directory| {
+                BotCommand::Restart { attempt, directory }
+            })
+        }
+        "bot_present_result" => foreman.present(parse(args)?),
+        "bot_stop_task" => foreman.stop(&parse(args)?),
+        _ => Err(ForemanError::UnknownTool),
+    }
+}
+
+fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ForemanError> {
+    Ok(T::deserialize(args)?)
+}
+
+/// Where the model wants the agent to work. A bad path is refused here, before it costs an Attempt.
+fn place(
+    repository: Option<PathBuf>,
+    directory: Option<PathBuf>,
+) -> Result<Option<WorkDirectory>, ForemanError> {
+    let place = match (repository, directory) {
+        (None, None) => return Ok(None),
+        (Some(_), Some(_)) => return Err(ForemanError::TwoPlaces),
+        (Some(repository), None) => WorkDirectory::NewWorktree { repository },
+        (None, Some(directory)) => WorkDirectory::Named(directory),
+    };
+    check_directory(&place).map_err(|why| ForemanError::Directory(why.to_string()))?;
+    Ok(Some(place))
+}
+
+fn new_attempt() -> AttemptId {
+    AttemptId::new(Uuid::new_v4().to_string())
+}
+
+struct Foreman<'a> {
+    work: &'a LocalTaskWork,
+    bot: &'a BotId,
+    call: &'a str,
+}
+
+impl Foreman<'_> {
+    fn event(&self) -> EventId {
+        EventId::new(format!("bot:{}", self.call))
+    }
+
+    /// The Task `id`, if this Bot works it.
+    fn own(&self, id: &str) -> Result<TaskId, ForemanError> {
+        let unknown = || ForemanError::UnknownTask(id.to_owned());
+        let task = TaskId::try_from(id.to_owned()).map_err(|_| unknown())?;
+        let bot = self
+            .work
+            .attempts
+            .snapshot(|conn| Attempts::bot_of(conn, &task));
+        match bot {
+            Ok(bot) if bot == *self.bot => Ok(task),
+            Ok(_) | Err(AttemptsError::NotFound) => Err(unknown()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn create(&self, create: Create) -> Result<ForemanAnswer, ForemanError> {
+        let place = place(create.repository, create.directory)?;
+        let title = TaskTitle::try_from(create.title.as_str())?;
+        let task = TaskId::try_from(Uuid::new_v4().to_string())
+            .map_err(|error| AttemptsError::Task(error.into()))?;
+        let new = NewLocalTask {
+            id: task.clone(),
+            title: title.clone(),
+            description: TaskDescription::with_checklist(&create.description, &create.checklist)?,
+            created_by: TaskAuthor::Bot(self.bot.clone()),
+        };
+        let attempt = new_attempt();
+        let started = place.is_some();
+        let (tasks, bot, event) = (self.work.tasks, self.bot.clone(), self.event());
+        let (id, dispatched) = (task.clone(), attempt.clone());
+        self.work
+            .attempts
+            .transaction(move |attempts, tx, now_ms| {
+                tasks.create(tx, &new, now_ms).map_err(of_task)?;
+                Attempts::take_on_in(tx, &bot, &id, now_ms)?;
+                if let Some(directory) = place {
+                    let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
+                        attempt: dispatched,
+                        directory,
+                    });
+                    attempts.apply_in(tx, &id, event, dispatch, now_ms)?;
+                }
+                Ok(())
+            })?;
+        if started {
+            return Ok(ForemanAnswer::plain(
+                format!(
+                    "Created Task {task} and started an agent on it. Sigo wakes you when the agent \
+                     is finished, so do not wait for it now."
+                ),
+                json!({ "taskId": task.as_str(), "attemptId": attempt.as_str() }),
+            ));
+        }
+        Ok(ForemanAnswer {
+            place_missing: Some((task.clone(), title.as_str().to_owned())),
+            ..ForemanAnswer::plain(
+                format!(
+                    "Created Task {task}. No agent works on it yet: Sigo asks the owner where the \
+                     work belongs. You get the answer as a message; then use bot_dispatch_task."
+                ),
+                json!({ "taskId": task.as_str() }),
+            )
+        })
+    }
+
+    fn read(&self, read: &Read) -> Result<ForemanAnswer, ForemanError> {
+        let task = read.task_id.as_deref().map(|id| self.own(id)).transpose()?;
+        let text = self.work.attempts.snapshot(|conn| match &task {
+            Some(task) => state::describe_task(self.work, conn, task),
+            None => state::describe_tasks(self.work, conn, self.bot),
+        })?;
+        Ok(ForemanAnswer {
+            text,
+            details: None,
+            untrusted: true,
+            place_missing: None,
+        })
+    }
+
+    /// Starts an agent in `directory`, or where the last Attempt was asked to work.
+    fn start(
+        &self,
+        task: &str,
+        directory: Option<WorkDirectory>,
+        command: fn(AttemptId, WorkDirectory) -> BotCommand,
+    ) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(task)?;
+        let directory = if let Some(directory) = directory {
+            directory
+        } else {
+            let (_, records) = self.work.attempts.read(&task)?;
+            let last = records.into_iter().rev().find_map(|it| it.directory);
+            last.ok_or(ForemanError::NoPlace)?
+        };
+        let attempt = new_attempt();
+        self.apply(&task, command(attempt.clone(), directory))?;
+        Ok(ForemanAnswer::plain(
+            format!(
+                "Started an agent on Task {task}. Sigo wakes you when it is finished, so do not \
+                 wait for it now."
+            ),
+            json!({ "taskId": task.as_str(), "attemptId": attempt.as_str() }),
+        ))
+    }
+
+    fn present(&self, present: Present) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&present.task_id)?;
+        let work = self.apply(
+            &task,
+            BotCommand::Present {
+                result: AttemptId::new(present.attempt_id),
+            },
+        )?;
+        let number = work.revisions.last().map_or(0, |it| it.number.0);
+        Ok(ForemanAnswer::plain(
+            format!("The owner now has result r{number} of Task {task} to review."),
+            json!({ "taskId": task.as_str(), "revision": number }),
+        ))
+    }
+
+    fn stop(&self, stop: &Stop) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&stop.task_id)?;
+        let (work, _) = self.work.attempts.read(&task)?;
+        let unfinished = work.unfinished_attempt().map(|it| it.terminal.clone());
+        let Some(AttemptTerminal::Bot(terminal)) = unfinished else {
+            return Err(ForemanError::NothingToStop);
+        };
+        self.apply(&task, BotCommand::Stop { terminal })?;
+        Ok(ForemanAnswer::plain(
+            format!("Stopped the agent on Task {task}. The Task is still open."),
+            json!({ "taskId": task.as_str() }),
+        ))
+    }
+
+    fn apply(&self, task: &TaskId, command: BotCommand) -> Result<TaskWork, ForemanError> {
+        let input = AttemptInput::Bot(command);
+        Ok(self.work.attempts.apply(task, self.event(), input)?)
+    }
+}

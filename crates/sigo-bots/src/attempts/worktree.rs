@@ -10,7 +10,6 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::attempt_machine::{AttemptId, WorkDirectory};
-use crate::tasks::worktrees::sanitize_path_segment;
 
 /// Apart from `bot-worktrees`, which is deleted together with its Bot.
 const WORKTREES_FOLDER: &str = "attempt-worktrees";
@@ -22,7 +21,7 @@ const MAX_GIT_WORDS_CHARS: usize = 300;
 
 /// Why an agent cannot work there. The text tells the owner the reason and the next step.
 #[derive(Debug, Error)]
-pub(super) enum DirectoryError {
+pub(crate) enum DirectoryError {
     #[error(
         "{} is not a full path. Name the directory from the root, then start the Task again.",
         .0.display()
@@ -86,6 +85,12 @@ pub(super) async fn prepare(
             add_worktree(state_dir, attempt, &usable(repository)?).await
         }
     }
+}
+
+/// Says what is wrong with a directory before an Attempt is spent on it. [`prepare`] checks again.
+pub(crate) fn check_directory(directory: &WorkDirectory) -> Result<(), DirectoryError> {
+    let (WorkDirectory::Named(path) | WorkDirectory::NewWorktree { repository: path }) = directory;
+    usable(path).map(|_| ())
 }
 
 /// The real path of a directory the owner chose.
@@ -212,4 +217,41 @@ fn git_words(stderr: &[u8]) -> String {
         .chars()
         .take(MAX_GIT_WORDS_CHARS)
         .collect()
+}
+
+/// Sanitizes an identifier into a safe single path segment (no traversal, max 80 chars).
+fn sanitize_path_segment(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "attempt".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_path_segment_prevents_traversal() {
+        assert_eq!(sanitize_path_segment(".."), "attempt");
+        assert_eq!(sanitize_path_segment("."), "attempt");
+        assert_eq!(sanitize_path_segment(""), "attempt");
+        assert_eq!(
+            sanitize_path_segment("../../etc/passwd"),
+            ".._.._etc_passwd"
+        );
+        assert_eq!(sanitize_path_segment("bot_123abc"), "bot_123abc");
+    }
 }

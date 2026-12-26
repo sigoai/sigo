@@ -52,27 +52,6 @@ pub struct BotTask {
     pub completed_at: Option<i64>,
 }
 
-/// Internal durable run record in `bot_runs`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BotRunRow {
-    pub id: String,
-    pub task_id: String,
-    pub bot_id: String,
-    pub attempt: u32,
-    pub status: String,
-    pub core_id: String,
-    pub terminal_address: String,
-    pub space_id: Option<String>,
-    pub worktree_path: Option<String>,
-    pub repo_root: Option<String>,
-    pub branch: Option<String>,
-    pub command: Option<String>,
-    pub started_at: i64,
-    pub finished_at: Option<i64>,
-    pub exit_summary: Option<String>,
-    pub last_prompt_key: Option<String>,
-}
-
 /// Logged delegated answer matching `@sigo/bots/contract` `BotDelegatedAnswer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,17 +105,6 @@ pub(crate) struct BotTaskInboxEntry {
     pub terminal_ref: Option<BotTerminalRef>,
 }
 
-#[derive(Debug, Clone)]
-pub struct CreateTaskInput {
-    pub bot_id: String,
-    pub title: String,
-    pub source: String,
-    pub acceptance_criteria: Vec<BotTaskCriterion>,
-    pub status: String,
-    pub max_retries: u32,
-    pub now_ms: i64,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct TaskPatch {
     pub status: Option<String>,
@@ -150,51 +118,6 @@ pub struct TaskPatch {
     pub acceptance_criteria: Option<Vec<BotTaskCriterion>>,
     pub completed_at: Patch<Option<i64>>,
     pub updated_at: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct InsertRunInput {
-    pub id: String,
-    pub task_id: String,
-    pub bot_id: String,
-    pub attempt: u32,
-    pub core_id: String,
-    pub terminal_address: String,
-    pub space_id: Option<String>,
-    pub worktree_path: Option<String>,
-    pub repo_root: Option<String>,
-    pub branch: Option<String>,
-    pub command: Option<String>,
-    pub started_at: i64,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct RunPatch {
-    pub status: Option<String>,
-    pub finished_at: Patch<Option<i64>>,
-    pub exit_summary: Patch<Option<String>>,
-    pub last_prompt_key: Patch<Option<String>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct InsertDelegatedInput {
-    pub bot_id: String,
-    pub task_id: String,
-    pub task_number: u32,
-    pub run_id: Option<String>,
-    pub question: String,
-    pub answer: String,
-    pub policy_reason: String,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct OpenTaskCardOutcome {
-    pub created: bool,
-    pub card: DecisionCardView,
-    pub item: Option<BotConversationItem>,
-    pub task: Option<BotTask>,
-    pub bot: BotSummary,
 }
 
 #[derive(Debug, Clone)]

@@ -2,6 +2,7 @@
 
 mod access_ports;
 mod account_link;
+mod attempt_terminals;
 mod clock;
 mod cloud_host;
 mod computer;

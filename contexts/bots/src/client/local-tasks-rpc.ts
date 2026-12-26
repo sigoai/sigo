@@ -11,6 +11,7 @@ import {
 
 import type {
   AcceptDeliveryRequest,
+  AnswerTaskFailureRequest,
   CancelLocalTaskRequest,
   DeliveryReviewState,
   EditLocalTaskRequest,
@@ -103,6 +104,7 @@ function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
       number: revision.number,
       attemptId: revision.attemptId,
       review: known(REVIEW_STATES.get(revision.review)),
+      summary: revision.summary,
     })),
     openDecisions: proto.openDecisions.map(decodeDecision),
   };
@@ -166,6 +168,19 @@ export async function cancelLocalTask(
 ): Promise<LocalTask> {
   const reply = await rpc.unary(
     BotsService.method.cancelLocalTask,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function answerTaskFailure(
+  rpc: DaemonRpcClient,
+  request: AnswerTaskFailureRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.answerTaskFailure,
     { ...request },
     signal && { signal },
   );

@@ -14,7 +14,7 @@ use sigo_store::StoreError;
 use uuid::Uuid;
 
 use crate::presets::truncate_preview;
-use crate::tasks::store::sync_bot_task_counts_tx;
+use crate::store::sync_bot_task_counts_tx;
 
 pub(super) fn short_hex_12() -> String {
     let hex = Uuid::new_v4().simple().to_string();

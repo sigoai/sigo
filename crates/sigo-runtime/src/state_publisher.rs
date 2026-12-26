@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sigo_bots::{BotsServiceState, DecisionCardView, StreamEventEnvelope};
+use sigo_protocol::bots::v1::{LocalTask, LocalTaskState};
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotPushAlert, RuntimeBotPushOption, RuntimeConnectorDegradation,
     RuntimeDemand, RuntimeLiveActivity, RuntimeRoutine, RuntimeStateSnapshot,
@@ -164,7 +165,7 @@ impl RuntimeStatePublisher {
             .unwrap_or_default();
         let muted: HashSet<String> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
         let tasks = bots_state
-            .and_then(|state| state.task_store().list_all_tasks().ok())
+            .and_then(|state| state.local_tasks().ok()?.open_tasks().ok())
             .unwrap_or_default();
         let cards = bots_state
             .and_then(|state| state.list_push_decision_cards().ok())
@@ -455,7 +456,7 @@ fn build_routine_alerts(
 fn build_live_activity(
     bots: &HashMap<String, (String, String)>,
     muted: &HashSet<String>,
-    tasks: &[sigo_bots::BotTask],
+    tasks: &[LocalTask],
     cards: &[DecisionCardView],
 ) -> RuntimeLiveActivity {
     let mut running = 0u32;
@@ -463,22 +464,24 @@ fn build_live_activity(
     let mut latest_since: Option<u64> = None;
     let mut front_title: Option<String> = None;
     let mut front_message: Option<String> = None;
-    let mut needs_you_task_ids: HashSet<String> = HashSet::new();
 
     for task in tasks {
         let Some((bot_name, _)) = bots.get(&task.bot_id) else {
             continue;
         };
-        if task.status == "in_progress" || task.status == "waiting" {
+        if task.state() == LocalTaskState::Working {
             running = running.saturating_add(1);
-        } else if task.status == "needs_you" {
+        } else if task.state() == LocalTaskState::NeedsYou {
             waiting = waiting.saturating_add(1);
-            needs_you_task_ids.insert(task.id.clone());
-            let ts = u64::try_from(task.updated_at).unwrap_or(0);
+            let ended = task.attempts.iter().filter_map(|attempt| attempt.ended_at);
+            let ts = ended
+                .max()
+                .and_then(|at| u64::try_from(at).ok())
+                .unwrap_or(0);
             if latest_since.is_none_or(|prev| ts > prev) {
                 latest_since = Some(ts);
                 front_title = Some(bot_name.clone());
-                front_message = Some(format!("#{} {}", task.number, task.title));
+                front_message = Some(task.title.clone());
             }
         }
     }
@@ -493,11 +496,6 @@ fn build_live_activity(
         let Some((bot_name, _)) = bots.get(&card.bot_id) else {
             continue;
         };
-        if let Some(task_id) = card.task_id.as_deref()
-            && needs_you_task_ids.contains(task_id)
-        {
-            continue;
-        }
         waiting = waiting.saturating_add(1);
         let ts = u64::try_from(card.created_at).unwrap_or(0);
         if latest_since.is_none_or(|prev| ts > prev) {
@@ -611,6 +609,8 @@ mod tests {
             }
         });
         written.await.expect("the demand is written");
+        let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert_eq!(snapshot.live_activity.unwrap().running, 1);
 
         token.cancel();
         tracker.close();

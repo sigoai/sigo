@@ -5,6 +5,7 @@
 //! transaction. Effects are carried out afterwards, so a crash at any point leaves either nothing or
 //! a stored effect that is handed out again.
 
+mod chat_hook;
 mod launcher;
 mod port;
 mod report;
@@ -27,15 +28,17 @@ use sigo_types::time::Clock;
 use thiserror::Error;
 use tokio::sync::watch;
 
-pub(crate) use self::launcher::{AttemptLauncher, LeavePending};
+pub(crate) use self::launcher::AttemptLauncher;
 pub use self::port::TaskPort;
 pub(crate) use self::rows::CREATE_ATTEMPTS;
 use self::rows::Rows;
 pub(crate) use self::runner::EffectRunner;
+pub(crate) use self::worktree::check_directory;
 use crate::attempt_machine::{
     AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, EventId, SystemEvent,
-    TaskWork, TerminalHold, step_attempt,
+    TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
+use crate::store::sync_bot_task_counts_tx;
 
 /// Why an input was not applied. Nothing changed.
 #[derive(Debug, Error)]
@@ -138,6 +141,8 @@ pub struct AttemptRecord {
     pub id: AttemptId,
     /// The version of the Task's requirements this Attempt was given.
     pub requirements: RequirementsVersion,
+    /// Where the agent was asked to work. `None` for a Lent terminal.
+    pub directory: Option<WorkDirectory>,
     pub created_at_ms: i64,
     /// When the agent started. `None` while the Attempt is `Queued`.
     pub started_at_ms: Option<i64>,
@@ -176,6 +181,12 @@ pub trait AttemptExecutor: Send + Sync {
         &'a self,
         effect: &'a PendingEffect,
     ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>>;
+
+    /// Whether trying `effect` makes sense now. One that waits for a person, or that nothing here
+    /// can carry out, stays stored without being tried and does not keep the Runtime awake.
+    fn takes(&self, _effect: &PendingEffect) -> bool {
+        true
+    }
 }
 
 /// The Attempts of every Bot on this computer.
@@ -189,6 +200,8 @@ pub struct Attempts {
     lanes: Arc<Mutex<HashMap<TaskId, Arc<tokio::sync::Mutex<()>>>>>,
     /// Told after every change that can have added effects.
     changed: watch::Sender<()>,
+    /// Told after every commit, also of what happens while effects are carried out.
+    stored: watch::Sender<()>,
 }
 
 impl Attempts {
@@ -199,6 +212,7 @@ impl Attempts {
             clock,
             lanes: Arc::default(),
             changed: watch::Sender::default(),
+            stored: watch::Sender::default(),
         }
     }
 
@@ -223,6 +237,16 @@ impl Attempts {
         self.changed.subscribe()
     }
 
+    /// Sees every change from now on that a client can show.
+    pub(crate) fn watch_stored(&self) -> watch::Receiver<()> {
+        self.stored.subscribe()
+    }
+
+    /// Has the pending effects tried again now, as when a Bot is free again.
+    pub(crate) fn look_again(&self) {
+        self.changed.send_replace(());
+    }
+
     /// [`Self::transaction`] for what happens while effects are carried out, which goes on by
     /// itself.
     fn store<T: Send + 'static>(
@@ -230,7 +254,7 @@ impl Attempts {
         change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
     ) -> Result<T, AttemptsError> {
         let this = self.clone();
-        self.sqlite.write(move |conn| {
+        let changed = self.sqlite.write(move |conn| {
             let tx = conn.transaction()?;
             let now_ms = this.clock.now().0;
             let changed = change(&this, &tx, now_ms);
@@ -238,7 +262,11 @@ impl Attempts {
                 tx.commit()?;
             }
             Ok(changed)
-        })?
+        })?;
+        if changed.is_ok() {
+            self.stored.send_replace(());
+        }
+        changed
     }
 
     /// Runs `read` on one snapshot of the database.
@@ -288,6 +316,14 @@ impl Attempts {
                  ORDER BY created_at DESC, task_id",
             )?
             .query_map([bot.as_str()], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        parse_tasks(ids)
+    }
+
+    pub(crate) fn open_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = conn
+            .prepare_cached("SELECT task_id FROM bot_task_work ORDER BY created_at, task_id")?
+            .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         parse_tasks(ids)
     }
@@ -374,19 +410,32 @@ impl Attempts {
             }
         }
         rows.add_effects(&effects, now_ms)?;
+        sync_bot_task_counts_tx(conn, rows.bot()?.as_str())?;
         Ok(after)
     }
 
-    /// Whether an unfinished Attempt or a pending effect still needs the Runtime.
-    pub fn has_unfinished_work(&self) -> Result<bool, StoreError> {
-        self.sqlite.read(|conn| {
+    /// Whether an unfinished Attempt, or an effect that `executor` takes, still needs the Runtime.
+    pub fn has_unfinished_work(
+        &self,
+        executor: &dyn AttemptExecutor,
+    ) -> Result<bool, AttemptsError> {
+        let unfinished = self.sqlite.read(|conn| {
             Ok(conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM bot_attempts WHERE ended_at IS NULL)
-                     OR EXISTS (SELECT 1 FROM bot_attempt_effects)",
+                "SELECT EXISTS (SELECT 1 FROM bot_attempts WHERE ended_at IS NULL)",
                 [],
                 |row| row.get(0),
             )?)
-        })
+        })?;
+        if unfinished {
+            return Ok(true);
+        }
+        for task in self.tasks_with_effects()? {
+            let pending = self.snapshot(|conn| pending_effects(conn, &task))?;
+            if pending.iter().any(|effect| executor.takes(effect)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether a Bot terminal of `task` may run: one is held, or is still to be started or stopped.
@@ -422,7 +471,7 @@ impl Attempts {
     }
 
     /// Hands every pending effect of `task` to `executor` once, also the ones that come up on the
-    /// way. Returns how many are left for a later call.
+    /// way, except those it does not take. Returns how many it could not carry out yet.
     pub async fn carry_out(
         &self,
         task: &TaskId,
@@ -454,6 +503,9 @@ impl Attempts {
         let mut left = 0;
         while let Some(effect) = self.next_effect(task, tried).await? {
             tried = effect.id;
+            if !executor.takes(&effect) {
+                continue;
+            }
             match executor.carry_out(&effect).await {
                 EffectOutcome::Done => self.settle_effect(&effect, None).await?,
                 EffectOutcome::Saw(event) => self.settle_effect(&effect, Some(event)).await?,
@@ -472,17 +524,8 @@ impl Attempts {
         let task = task.clone();
         tokio::task::spawn_blocking(move || {
             this.snapshot(|conn| {
-                let rows = Rows { conn, task: &task };
-                let next = rows.effects()?.into_iter().find(|(id, _)| *id > after);
-                let Some((id, effect)) = next else {
-                    return Ok(None);
-                };
-                Ok(Some(PendingEffect {
-                    id,
-                    bot: rows.bot()?,
-                    task: task.clone(),
-                    effect,
-                }))
+                let pending = pending_effects(conn, &task)?;
+                Ok(pending.into_iter().find(|effect| effect.id > after))
             })
         })
         .await?
@@ -520,6 +563,25 @@ impl Attempts {
         })
         .await?
     }
+}
+
+/// The effects of `task` still to be carried out, oldest first.
+fn pending_effects(conn: &Connection, task: &TaskId) -> Result<Vec<PendingEffect>, AttemptsError> {
+    let rows = Rows { conn, task };
+    let effects = rows.effects()?;
+    if effects.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bot = rows.bot()?;
+    Ok(effects
+        .into_iter()
+        .map(|(id, effect)| PendingEffect {
+            id,
+            task: task.clone(),
+            bot: bot.clone(),
+            effect,
+        })
+        .collect())
 }
 
 fn parse_tasks(ids: Vec<String>) -> Result<Vec<TaskId>, AttemptsError> {

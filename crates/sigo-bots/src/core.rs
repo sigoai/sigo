@@ -18,7 +18,6 @@ use crate::turns::store::TurnStore;
 use crate::turns::{StreamEventEnvelope, bot_document_to_json, bot_summary_to_json};
 
 pub(crate) struct BotCore {
-    pub state_dir: std::path::PathBuf,
     pub environment_id: String,
     pub environment_name: Option<String>,
     pub store: BotsStore,
@@ -50,7 +49,6 @@ impl BotCore {
         let files = BotFileStore::new(state_dir.join("bots"));
         let (events_tx, _) = broadcast::channel(512);
         Arc::new(Self {
-            state_dir: state_dir.to_path_buf(),
             environment_id,
             environment_name,
             store,

@@ -14,8 +14,8 @@ use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, BotsServiceServer, CreateBotRequest,
-    CreateBotTaskRequest, GetBotRequest, GetProofDiffRequest, ListDeliveryProofsRequest,
-    StreamBotsRequest, SubmitDeliveryProofRequest,
+    GetBotRequest, GetProofDiffRequest, ListDeliveryProofsRequest, StreamBotsRequest,
+    SubmitDeliveryProofRequest,
 };
 use sigo_protocol::runtime::v1::PrepareLivePreviewRequest;
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode};
@@ -79,24 +79,19 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap();
     let bot_id = created.bot.unwrap().id;
 
-    let task_resp = bots
-        .create_bot_task(
-            &CreateBotTaskRequest {
-                bot_id: bot_id.clone(),
-                title: "Safari pay button unresponsive".to_owned(),
-                source: "conversation".to_owned(),
-                acceptance_criteria: vec!["Opens within 300 ms".to_owned()],
-                has_start_session: true,
-                start_session: false,
-                command: String::new(),
-                cwd: String::new(),
-            },
-            RpcCallOptions::default(),
+    // Only an earlier version of Sigo made such a Task.
+    let task_id = "task_of_before".to_owned();
+    rusqlite::Connection::open(state_dir.join("bots.sqlite"))
+        .unwrap()
+        .execute(
+            r#"INSERT INTO bot_tasks
+                (id, bot_id, number, title, source, acceptance_criteria_json, status, created_at,
+                 updated_at)
+               VALUES (?1, ?2, 1, 'Safari pay button unresponsive', 'conversation',
+                 '[{"id":"ac_1","text":"Opens within 300 ms","status":"pending"}]', 'planned', 1, 1)"#,
+            [&task_id, &bot_id],
         )
-        .await
         .unwrap();
-    let task_val: serde_json::Value = serde_json::from_str(&task_resp.task_json).unwrap();
-    let task_id = task_val["id"].as_str().unwrap().to_owned();
 
     // Subscribe to StreamBots BEFORE submitting proof to confirm live events arrive.
     let mut stream = bots

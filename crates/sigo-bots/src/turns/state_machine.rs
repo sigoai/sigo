@@ -1,19 +1,27 @@
 use super::{
     Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, ConnectorOutcome, DecisionCardView, FinishedCliSession,
-    MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
-    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, RETRY_OPERATION_PREFIX,
-    ResolvedBrainTarget, ResumedParkedTurn, StoreError, ToolCallFlow, ToolEffect,
-    ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError, TurnEngine,
-    TurnMcpToolExecutor, TurnRecord, UnixMs, Value, canonical_json, compaction_trigger_tokens,
-    compute_cli_cursor_prefix_hash, compute_tool_args_hash, estimate_tokens, invoke_brain_provider,
-    io, is_session_resume_failure, mpsc, short_hex_12, tool_effect_for_name, tools,
-    wait_at_barrier,
+    InsertQuietTurnInput, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
+    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, QuietTurnOutcome,
+    RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn, StoreError, ToolCallFlow,
+    ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError,
+    TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND, WakeTurn,
+    canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
+    compute_tool_args_hash, estimate_tokens, invoke_brain_provider, io, is_session_resume_failure,
+    mpsc, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot, TurnStatus,
     step as machine_step,
 };
+
+/// A turn that no message of the owner starts.
+struct QuietTurn {
+    operation_id: String,
+    prompt: String,
+    tainted: bool,
+    only_when_idle: bool,
+}
 
 impl TurnEngine {
     fn durable_state_for_bot(&self, bot_id: &str) -> Result<TurnSnapshot, TurnContextError> {
@@ -85,48 +93,159 @@ impl TurnEngine {
         })
     }
 
+    /// Runs the turn of an error card again, when the card offers it.
     pub(super) async fn start_retry_turn_from_card(
         &self,
         bot: &BotSummary,
         card: &DecisionCardView,
-        retry_item_id: &str,
     ) {
         if bot.status != "active" {
             return;
         }
-        let Ok(Some(user_item)) = self.core.turn_store.find_item_by_id(&bot.id, retry_item_id)
-        else {
-            return;
+        let field = |name: &str| {
+            let value = card.payload.get(name).and_then(Value::as_str);
+            value.map(ToOwned::to_owned)
         };
-        let op_id = format!("{RETRY_OPERATION_PREFIX}{}", card.id);
-        let turn_id = format!("turn_{}", short_hex_12());
-        let now_ms = self.core.now_ms();
+        let (item_id, turn_id) = (field("retryItemId"), field("retryTurnId"));
         let ts = self.core.turn_store.clone();
-        let bid = bot.id.clone();
-        let tid = turn_id.clone();
-        let prompt = user_item.text.clone();
-        let original_turn_id = user_item.turn_id.clone();
+        let (bot_id, card_id, now_ms) = (bot.id.clone(), card.id.clone(), self.core.now_ms());
         let inserted = tokio::task::spawn_blocking(move || {
-            // The retried message keeps its taint even after a clean context start.
-            let tainted = ts
-                .get_turn(&original_turn_id)?
-                .is_none_or(|original| original.tainted);
-            ts.insert_retry_turn(&bid, &tid, &op_id, &prompt, tainted, now_ms)
+            let (kind, prompt_text, original, item_id) = if let Some(turn_id) = turn_id {
+                let Some(turn) = ts.get_turn(&turn_id)?.filter(|turn| turn.bot_id == bot_id) else {
+                    return Ok(None);
+                };
+                let prompt = turn.prompt_text.clone().unwrap_or_default();
+                (turn.kind.clone(), prompt, Some(turn), None)
+            } else {
+                let Some(item_id) = item_id else {
+                    return Ok(None);
+                };
+                let Some(item) = ts.find_item_by_id(&bot_id, &item_id)? else {
+                    return Ok(None);
+                };
+                let turn = ts.get_turn(&item.turn_id)?;
+                ("user".to_owned(), item.text, turn, Some(item.id))
+            };
+            let outcome = ts.insert_quiet_turn(InsertQuietTurnInput {
+                bot_id,
+                turn_id: format!("turn_{}", short_hex_12()),
+                operation_id: format!("{RETRY_OPERATION_PREFIX}{card_id}"),
+                kind,
+                prompt_text,
+                // What is sent again keeps its taint even after a clean context start.
+                tainted: original.is_none_or(|original| original.tainted),
+                only_when_idle: false,
+                now_ms,
+            })?;
+            Ok::<_, StoreError>(match outcome {
+                QuietTurnOutcome::Inserted(turn) => Some((*turn, item_id)),
+                _ => None,
+            })
         })
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .flatten();
-        if let Some(turn) = inserted {
-            let engine = self.clone();
-            let item_id = user_item.id.clone();
-            let _ = self
-                .supervisor
-                .spawn_task(Box::pin(async move {
-                    engine.execute_turn_async(turn, Some(item_id), None).await;
-                }))
-                .await;
+        .await;
+        match inserted {
+            Ok(Ok(Some((turn, item_id)))) => self.spawn_turn(turn, item_id).await,
+            Ok(Ok(None)) => {}
+            Ok(Err(error)) => {
+                tracing::error!(card = %card.id, %error, "A turn could not be retried");
+            }
+            Err(error) => tracing::error!(card = %card.id, %error, "A turn could not be retried"),
         }
+    }
+
+    async fn spawn_turn(&self, turn: TurnRecord, retry_item_id: Option<String>) {
+        let engine = self.clone();
+        let _ = self
+            .supervisor
+            .spawn_task(Box::pin(async move {
+                engine.execute_turn_async(turn, retry_item_id, None).await;
+            }))
+            .await;
+    }
+
+    /// Whether a wake-up of the Bot can start a turn now. A paused Bot keeps its wake-ups.
+    pub(crate) fn is_bot_active(&self, bot_id: &str) -> bool {
+        let bot = self.core.bot_store.get_bot(bot_id);
+        bot.is_ok_and(|bot| bot.is_some_and(|bot| bot.status == "active"))
+    }
+
+    /// Starts a turn that no message of the owner started, once for `operation_id`. `prompt` holds
+    /// what agents said, so the turn is tainted. The conversation shows only what the Bot replies.
+    pub(crate) async fn start_wake_turn(
+        &self,
+        bot_id: &str,
+        operation_id: &str,
+        prompt: String,
+    ) -> Result<WakeTurn, TurnContextError> {
+        let turn = QuietTurn {
+            operation_id: operation_id.to_owned(),
+            prompt,
+            tainted: true,
+            only_when_idle: true,
+        };
+        let inserted = self.insert_wake_turn(bot_id, turn).await?;
+        Ok(match inserted {
+            QuietTurnOutcome::Inserted(turn) => {
+                self.spawn_turn(*turn, None).await;
+                WakeTurn::Started
+            }
+            QuietTurnOutcome::InsertedBefore => WakeTurn::StartedBefore,
+            QuietTurnOutcome::Busy => WakeTurn::Busy,
+            QuietTurnOutcome::NoBot => WakeTurn::NoBot,
+        })
+    }
+
+    /// Gives the Bot the owner's answer to a question it asked itself. The card shows the answer,
+    /// so the conversation gets no second bubble.
+    pub(super) async fn start_answer_turn(&self, card: &DecisionCardView, answer: &str) {
+        let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
+        let prompt = format!(
+            "[The owner's answer to your question \"{}\" about Task {}]\n{answer}",
+            field("title").unwrap_or("Question"),
+            field("taskId").unwrap_or("(none)"),
+        );
+        let turn = QuietTurn {
+            operation_id: format!("answer:{}", card.id),
+            prompt,
+            tainted: false,
+            only_when_idle: false,
+        };
+        match self.insert_wake_turn(&card.bot_id, turn).await {
+            Ok(QuietTurnOutcome::Inserted(turn)) => {
+                let engine = self.clone();
+                let _ = self
+                    .supervisor
+                    .spawn_task(Box::pin(async move {
+                        // The card is answerable while the turn that asked still ends.
+                        engine.supervisor.wait_for_active_run(&turn.bot_id).await;
+                        engine.execute_turn_async(*turn, None, None).await;
+                    }))
+                    .await;
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::error!(card = %card.id, %error, "The Bot could not be given an answer");
+            }
+        }
+    }
+
+    async fn insert_wake_turn(
+        &self,
+        bot_id: &str,
+        turn: QuietTurn,
+    ) -> Result<QuietTurnOutcome, TurnContextError> {
+        let store = self.core.turn_store.clone();
+        let input = InsertQuietTurnInput {
+            bot_id: bot_id.to_owned(),
+            turn_id: format!("turn_{}", short_hex_12()),
+            operation_id: turn.operation_id,
+            kind: WAKE_TURN_KIND.to_owned(),
+            prompt_text: turn.prompt,
+            tainted: turn.tainted,
+            only_when_idle: turn.only_when_idle,
+            now_ms: self.core.now_ms(),
+        };
+        Ok(tokio::task::spawn_blocking(move || store.insert_quiet_turn(input)).await??)
     }
 
     pub(super) async fn resume_parked_turn_async(&self, resumed: ResumedParkedTurn) {
@@ -394,7 +513,20 @@ impl TurnEngine {
         }
     }
 
+    /// Runs a turn until it ends or waits for a person, then lets a wake-up that waited for it in.
     pub(super) async fn execute_turn_async(
+        &self,
+        initial_turn: TurnRecord,
+        retry_item_id: Option<String>,
+        preapproved_call_id: Option<String>,
+    ) {
+        Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
+        if let Ok(work) = &self.ports.local_tasks {
+            work.attempts.look_again();
+        }
+    }
+
+    async fn run_turn(
         &self,
         initial_turn: TurnRecord,
         retry_item_id: Option<String>,

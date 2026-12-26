@@ -74,7 +74,7 @@ impl TaskWork {
         )
     }
 
-    pub(super) fn was_presented(&self, result: &AttemptId) -> bool {
+    pub(crate) fn was_presented(&self, result: &AttemptId) -> bool {
         self.revisions
             .iter()
             .any(|revision| revision.attempt == *result)

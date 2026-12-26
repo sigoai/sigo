@@ -69,13 +69,25 @@ fn device_of(session_id: &str) -> Option<&str> {
     session_id.strip_prefix("relay:")
 }
 
+/// What stands for a Bot where Chat expects the session of a person. No client has such an ID.
+const BOT_SESSION: &str = "bot:";
+
+pub(crate) fn bot_session(name: &str) -> String {
+    format!("{BOT_SESSION}{name}")
+}
+
 impl ConversationsPort {
     pub(crate) fn paths(&self) -> AdapterPaths {
         AdapterPaths::new(self.claude_home.clone(), self.state_dir.join(REPORTS))
     }
 
-    /// Who is behind a session: a device, or this computer itself.
+    /// Who is behind a session: a device, a Bot, or this computer itself.
     fn holder(&self, session_id: &str) -> HandlerHolder {
+        if let Some(name) = session_id.strip_prefix(BOT_SESSION) {
+            return HandlerHolder::Bot {
+                name: name.to_owned(),
+            };
+        }
         let Some(id) = device_of(session_id) else {
             return HandlerHolder::Computer;
         };
@@ -375,7 +387,7 @@ impl InboxPort for ConversationsPort {
 
 impl AccessPort for ConversationsPort {
     fn may_type(&self, session_id: &str) -> bool {
-        if session_id == "local" {
+        if session_id == "local" || session_id.starts_with(BOT_SESSION) {
             return true;
         }
         device_of(session_id)
@@ -387,6 +399,7 @@ impl AccessPort for ConversationsPort {
         match self.holder(session_id) {
             HandlerHolder::Computer => EnvironmentStore::new(&self.state_dir).computer_name(),
             HandlerHolder::Device { name } => name.unwrap_or_default(),
+            HandlerHolder::Bot { name } => name,
         }
     }
 }

@@ -1,13 +1,11 @@
 use super::{
-    Arc, BotTask, BotTaskCriterion, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
-    CreateBotTaskRequest, CreateBotTaskResponse, CreateTaskInput, CreateTaskToolError,
-    GetBotInboxResponse, ListBotTasksResponse, MAX_COMMAND_CHARS, MAX_CORRECTION_CHARS,
-    MAX_CRITERIA_COUNT, MAX_CRITERION_CHARS, MAX_CWD_CHARS, MAX_GUARDRAILS_COUNT,
-    MAX_TASK_SOURCE_CHARS, MAX_TASK_TITLE_CHARS, TaskCoordinator, TaskPatch, Trailer,
-    UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
-    bot_item_to_json, bot_not_found, bot_summary_to_json, delegated_answer_not_found, internal_err,
-    invalid_request, is_valid_autonomy_level, is_valid_bot_id, is_valid_task_status,
-    normalize_guardrails, project_bot_tasks_to_inbox, task_not_found,
+    BotTaskCriterion, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
+    GetBotInboxResponse, ListBotTasksResponse, MAX_CORRECTION_CHARS, MAX_CRITERIA_COUNT,
+    MAX_GUARDRAILS_COUNT, TaskCoordinator, TaskPatch, Trailer, UpdateBotPolicyRequest,
+    UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse, bot_item_to_json,
+    bot_not_found, bot_summary_to_json, delegated_answer_not_found, internal_err, invalid_request,
+    is_valid_autonomy_level, is_valid_bot_id, is_valid_task_status, normalize_guardrails,
+    store::project_bot_tasks_to_inbox, task_not_found,
 };
 use crate::stream_inbox::InboxEntries;
 use sigo_types::patch::Patch;
@@ -56,132 +54,8 @@ impl TaskCoordinator {
         })
     }
 
-    pub async fn create_task(
-        self: &Arc<Self>,
-        req: CreateBotTaskRequest,
-    ) -> Result<CreateBotTaskResponse, Trailer> {
-        let bot_id = req.bot_id.trim().to_owned();
-        let title = req.title.trim().to_owned();
-        if !is_valid_bot_id(&bot_id)
-            || title.is_empty()
-            || title.chars().count() > MAX_TASK_TITLE_CHARS
-        {
-            return Err(invalid_request("Invalid CreateBotTaskRequest."));
-        }
-        let source = if req.source.trim().is_empty() {
-            "conversation".to_owned()
-        } else {
-            let s = req.source.trim().to_owned();
-            if s.chars().count() > MAX_TASK_SOURCE_CHARS {
-                return Err(invalid_request("Task source exceeds 80 characters."));
-            }
-            s
-        };
-        if req.acceptance_criteria.len() > MAX_CRITERIA_COUNT {
-            return Err(invalid_request("Too many acceptance criteria."));
-        }
-        let mut criteria = Vec::with_capacity(req.acceptance_criteria.len());
-        for (idx, raw) in req.acceptance_criteria.iter().enumerate() {
-            let text = raw.trim();
-            if text.is_empty() || text.chars().count() > MAX_CRITERION_CHARS {
-                return Err(invalid_request("Invalid acceptance criterion."));
-            }
-            criteria.push(BotTaskCriterion {
-                id: format!("ac_{}", idx + 1),
-                text: text.to_owned(),
-                status: "pending".to_owned(),
-                note: None,
-            });
-        }
-        let command = (!req.command.trim().is_empty()).then(|| req.command.trim().to_owned());
-        if let Some(ref c) = command
-            && c.chars().count() > MAX_COMMAND_CHARS
-        {
-            return Err(invalid_request("Task command exceeds 1000 characters."));
-        }
-        let cwd = (!req.cwd.trim().is_empty()).then(|| req.cwd.trim().to_owned());
-        if let Some(ref d) = cwd
-            && d.chars().count() > MAX_CWD_CHARS
-        {
-            return Err(invalid_request("Task cwd exceeds 4096 characters."));
-        }
-        let start_session = if req.has_start_session {
-            req.start_session
-        } else {
-            true
-        };
-
-        let now_ms = self.core.now_ms();
-        let initial_status = if start_session {
-            "in_progress"
-        } else {
-            "planned"
-        };
-        let ts = self.task_store.clone();
-        let bid = bot_id.clone();
-        let created = tokio::task::spawn_blocking(move || {
-            ts.create_task(CreateTaskInput {
-                bot_id: bid,
-                title,
-                source,
-                acceptance_criteria: criteria,
-                status: initial_status.to_owned(),
-                max_retries: 2,
-                now_ms,
-            })
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
-
-        let Some((mut task, mut bot)) = created else {
-            return Err(bot_not_found());
-        };
-
-        if start_session
-            && let Ok(Some((started_task, started_bot))) = self
-                .start_run_for_task(&task.id, command.as_deref(), cwd.as_deref(), None)
-                .await
-        {
-            task = started_task;
-            bot = started_bot;
-        } else {
-            self.emit_bot_and_task(&bot, &task);
-        }
-
-        let task_json = serde_json::to_string(&task).map_err(internal_err)?;
-        Ok(CreateBotTaskResponse {
-            bot: Some(bot),
-            task_json,
-        })
-    }
-
-    /// Helper invoked by the built-in `bot_create_task` turn tool.
-    pub async fn create_task_from_tool(
-        self: &Arc<Self>,
-        bot_id: &str,
-        title: &str,
-        acceptance_criteria: Vec<String>,
-        command: Option<String>,
-    ) -> Result<BotTask, CreateTaskToolError> {
-        let resp = self
-            .create_task(CreateBotTaskRequest {
-                bot_id: bot_id.to_owned(),
-                title: title.to_owned(),
-                source: "conversation".to_owned(),
-                acceptance_criteria,
-                has_start_session: true,
-                start_session: true,
-                command: command.unwrap_or_default(),
-                cwd: String::new(),
-            })
-            .await
-            .map_err(CreateTaskToolError::Rejected)?;
-        Ok(serde_json::from_str(&resp.task_json)?)
-    }
-
     pub async fn update_task(
-        self: &Arc<Self>,
+        &self,
         req: UpdateBotTaskRequest,
     ) -> Result<UpdateBotTaskResponse, Trailer> {
         let bot_id = req.bot_id.trim().to_owned();
@@ -226,9 +100,6 @@ impl TaskCoordinator {
                 })
             }
             "cancel" => {
-                if let Some(ref term) = existing.active_terminal {
-                    self.supervisor.stop_run(term).await;
-                }
                 let ts = self.task_store.clone();
                 let bid = bot_id.clone();
                 let tid = task_id.clone();
@@ -243,7 +114,6 @@ impl TaskCoordinator {
                     self.emit_decision_card_updated(&outcome.bot, card);
                 }
                 self.emit_bot_and_task(&outcome.bot, &outcome.task);
-                self.refresh_active_lease();
                 let task_json = serde_json::to_string(&outcome.task).map_err(internal_err)?;
                 Ok(UpdateBotTaskResponse {
                     bot: Some(outcome.bot),
@@ -312,7 +182,7 @@ impl TaskCoordinator {
     }
 
     pub async fn correct_delegated_answer(
-        self: &Arc<Self>,
+        &self,
         req: CorrectDelegatedAnswerRequest,
     ) -> Result<CorrectDelegatedAnswerResponse, Trailer> {
         let bot_id = req.bot_id.trim().to_owned();
@@ -343,13 +213,6 @@ impl TaskCoordinator {
             return Err(delegated_answer_not_found());
         };
 
-        let mut routed_to_terminal = false;
-        if let Ok(Some(task)) = self.task_store.get_task(&outcome.delegated_answer.task_id)
-            && let Some(ref term) = task.active_terminal
-        {
-            routed_to_terminal = self.supervisor.send_run_input(term, &correction).await;
-        }
-
         let rev = self.core.next_revision();
         let mut evt = serde_json::json!({
             "kind": "delegated_answer_updated",
@@ -372,7 +235,7 @@ impl TaskCoordinator {
         Ok(CorrectDelegatedAnswerResponse {
             bot: Some(outcome.bot),
             delegated_answer_json,
-            routed_to_terminal,
+            routed_to_terminal: false,
         })
     }
 
@@ -437,28 +300,5 @@ impl TaskCoordinator {
             revision: self.core.current_revision(),
             entries_json: entries.into_iter().map(|(_, json)| json).collect(),
         })
-    }
-
-    pub(super) async fn create_task_from_tool_impl(
-        self: &Arc<Self>,
-        bot_id: &str,
-        title: &str,
-        acceptance_criteria: Vec<String>,
-        command: Option<String>,
-    ) -> Result<BotTask, CreateTaskToolError> {
-        let resp = self
-            .create_task(CreateBotTaskRequest {
-                bot_id: bot_id.to_owned(),
-                title: title.to_owned(),
-                source: "conversation".to_owned(),
-                acceptance_criteria,
-                has_start_session: true,
-                start_session: true,
-                command: command.unwrap_or_default(),
-                cwd: String::new(),
-            })
-            .await
-            .map_err(CreateTaskToolError::Rejected)?;
-        Ok(serde_json::from_str::<BotTask>(&resp.task_json)?)
     }
 }

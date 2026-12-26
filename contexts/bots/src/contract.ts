@@ -32,6 +32,7 @@ export {
   MAX_LOCAL_TASK_DESCRIPTION_CHARS,
   MAX_LOCAL_TASK_TITLE_CHARS,
   type AcceptDeliveryRequest,
+  type AnswerTaskFailureRequest,
   type CancelLocalTaskRequest,
   type DeliveryReviewState,
   type EditLocalTaskRequest,

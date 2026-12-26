@@ -1,13 +1,13 @@
 use crate::tasks::answer_of_reply;
 
 use super::{
-    AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse, Arc,
-    CompactBotContextRequest, CompactBotContextResponse, Duration, InsertUserTurnInput,
-    IntoDomainError, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
-    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StartCleanBotContextRequest, StartCleanBotContextResponse, StatusCode, StopBotTurnRequest,
-    StopBotTurnResponse, Trailer, TurnEngine, Value, bot_item_to_json, bot_not_found,
-    bot_summary_to_json, codes, internal_err, invalid_request, is_valid_bot_id,
+    AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
+    CompactBotContextRequest, CompactBotContextResponse, DecisionCardView, Duration,
+    InsertUserTurnInput, IntoDomainError, MarkBotReadRequest, MarkBotReadResponse,
+    ReplyDecisionCardRequest, ReplyDecisionCardResponse, SendBotMessageRequest,
+    SendBotMessageResponse, StartCleanBotContextRequest, StartCleanBotContextResponse, StatusCode,
+    StopBotTurnRequest, StopBotTurnResponse, Trailer, TurnEngine, Value, bot_item_to_json,
+    bot_not_found, bot_summary_to_json, codes, internal_err, invalid_request, is_valid_bot_id,
     scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
 };
 
@@ -330,11 +330,9 @@ impl TurnEngine {
             && card.bot_id == bot_id
             && card.kind == "error"
             && card.status == "pending"
-            && card
-                .payload
-                .get("retryItemId")
-                .and_then(Value::as_str)
-                .is_some()
+            && ["retryItemId", "retryTurnId"]
+                .iter()
+                .any(|field| card.payload.get(*field).is_some())
             && let Some(bot) = self.core.bot_store.get_bot(bot_id).map_err(internal_err)?
         {
             self.require_ready_model(&bot).await?;
@@ -490,10 +488,21 @@ impl TurnEngine {
                     }),
                 );
 
-                // Route task-linked card answers (terminal PTY delivery, cancel_task, retry_direction).
-                Arc::clone(&self.ports.tasks)
-                    .on_decision_answered(&card, &answer, updated_task.as_deref(), &bot)
-                    .await;
+                if let Some(task) = updated_task.as_deref() {
+                    let rev = self.next_revision();
+                    self.emit_event(
+                        "task_updated",
+                        rev,
+                        Some(bot_id),
+                        &serde_json::json!({
+                            "kind": "task_updated",
+                            "revision": rev,
+                            "botId": bot_id,
+                            "task": task,
+                            "bot": bot_summary_to_json(&bot),
+                        }),
+                    );
+                }
                 if card.kind == "setting"
                     && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
                     && answer.get("decision").and_then(Value::as_str) == Some("later")
@@ -514,11 +523,10 @@ impl TurnEngine {
                         .await;
                 } else if card.kind == "error"
                     && answer.get("decision").and_then(Value::as_str) == Some("retry")
-                    && let Some(retry_item_id) =
-                        card.payload.get("retryItemId").and_then(Value::as_str)
                 {
-                    self.start_retry_turn_from_card(&bot, &card, retry_item_id)
-                        .await;
+                    self.start_retry_turn_from_card(&bot, &card).await;
+                } else if let Some(text) = answer_for_bot(&card, &answer) {
+                    self.start_answer_turn(&card, text).await;
                 }
 
                 let card_json = serde_json::to_string(&card).map_err(internal_err)?;
@@ -616,10 +624,8 @@ impl TurnEngine {
 
         let now_ms = self.core.now_ms();
 
-        // A reply quoted from an open card can settle it, and then `answer_to_run` routes it to the
-        // live Run (decision 0141).
+        // A reply quoted from an open card can settle it (decision 0141).
         if let Some(answer) = answer_of_reply(&card, text) {
-            let has_terminal = self.ports.tasks.has_terminal_for_card(&card);
             let task_store = self.core.task_store.clone();
             let bid = bot_id.to_owned();
             let card_clone = card.clone();
@@ -657,53 +663,15 @@ impl TurnEngine {
                     return Ok(ReplyDecisionCardResponse {
                         bot: answer_resp.bot,
                         user_item: Some(user_item),
-                        routed_to_terminal: has_terminal,
+                        routed_to_terminal: false,
                     });
                 }
-                // Typing into an agent's dialog could approve what the card did not decline.
-                let routed = card.kind == "question"
-                    && self.ports.tasks.route_decision_reply(&card, text).await;
                 return Ok(ReplyDecisionCardResponse {
                     bot: Some(bot),
                     user_item: Some(user_item),
-                    routed_to_terminal: routed,
+                    routed_to_terminal: false,
                 });
             }
-        }
-
-        // Attempt to route quoted replies to the card's live coding terminal PTY first.
-        if self.ports.tasks.route_decision_reply(&card, text).await {
-            let task_store = self.core.task_store.clone();
-            let bid = bot_id.to_owned();
-            let card_clone = card.clone();
-            let text_owned = text.to_owned();
-            let Some((user_item, bot)) = tokio::task::spawn_blocking(move || {
-                task_store.append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?
-            else {
-                return Err(bot_not_found());
-            };
-            let rev = self.next_revision();
-            self.emit_event(
-                "conversation_item",
-                rev,
-                Some(bot_id),
-                &serde_json::json!({
-                    "kind": "conversation_item",
-                    "revision": rev,
-                    "botId": bot_id,
-                    "item": bot_item_to_json(&user_item),
-                }),
-            );
-            self.emit_bots_updated();
-            return Ok(ReplyDecisionCardResponse {
-                bot: Some(bot),
-                user_item: Some(user_item),
-                routed_to_terminal: true,
-            });
         }
 
         let title = card
@@ -836,4 +804,18 @@ impl TurnEngine {
             summary: mirror.summary,
         })
     }
+}
+
+/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task. A
+/// question of an agent names the Run that waits for it.
+fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a str> {
+    if card.kind != "question"
+        || card.payload.get("runId").is_some()
+        || card.payload.get("terminalRef").is_some()
+        || card.payload.get("taskId").is_none()
+    {
+        return None;
+    }
+    let text = answer.get("text").or_else(|| answer.get("label"))?;
+    text.as_str()
 }

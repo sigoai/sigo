@@ -6,10 +6,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_protocol::bots::v1::{
-    BotAvatar, BotsServiceClient, CreateBotRequest, CreateBotTaskRequest, DeleteBotRequest,
-    UpdateBotTaskRequest,
-};
+use sigo_protocol::bots::v1::{BotAvatar, BotsServiceClient, CreateBotRequest, DeleteBotRequest};
 use sigo_protocol::routines::v1::{
     CreateRoutineRequest, RoutineTriggerInput, RoutinesServiceClient, ScheduleTrigger,
     routine_trigger_input::Trigger as RoutineTriggerInputOneof,
@@ -134,38 +131,7 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
     assert!(pushed.bots.is_some());
     assert!(pushed.push_alerts.is_none());
 
-    // Tasks feed Live Activity and Routines feed demand/next-wake in the snapshot.
-    let task = bots
-        .create_bot_task(
-            &CreateBotTaskRequest {
-                bot_id: bot_id.clone(),
-                title: "Review billing patch".to_owned(),
-                source: "manual".to_owned(),
-                acceptance_criteria: Vec::new(),
-                has_start_session: true,
-                start_session: false,
-                command: String::new(),
-                cwd: String::new(),
-            },
-            RpcCallOptions::default(),
-        )
-        .await
-        .unwrap();
-    let task_json: serde_json::Value = serde_json::from_str(&task.task_json).unwrap();
-    let task_id = task_json["id"].as_str().expect("task id").to_owned();
-    bots.update_bot_task(
-        &UpdateBotTaskRequest {
-            bot_id: bot_id.clone(),
-            task_id,
-            action: "set_status".to_owned(),
-            status: "needs_you".to_owned(),
-            has_criteria: false,
-            criteria_json: Vec::new(),
-        },
-        RpcCallOptions::default(),
-    )
-    .await
-    .unwrap();
+    // Routines feed demand and next wake in the snapshot.
     let created_routine = routines
         .create_routine(
             &CreateRoutineRequest {
@@ -194,30 +160,20 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
     assert_eq!(created_routine.routine.unwrap().name, "Nightly Audit");
 
     let deadline = Instant::now() + Duration::from_secs(5);
-    let mut saw_live = false;
     let mut saw_routine = false;
-    while Instant::now() < deadline && !(saw_live && saw_routine) {
-        if let Ok(Some(snapshot)) = read_runtime_state(&state_dir) {
-            let live = snapshot.live_activity.unwrap_or_default();
-            if live.waiting >= 1 {
-                saw_live = true;
-            }
-            if !snapshot.routines.is_empty()
-                && snapshot
-                    .demand
-                    .as_ref()
-                    .and_then(|demand| demand.next_wake_at_ms)
-                    .is_some()
-            {
-                saw_routine = true;
-            }
+    while Instant::now() < deadline && !saw_routine {
+        if let Ok(Some(snapshot)) = read_runtime_state(&state_dir)
+            && !snapshot.routines.is_empty()
+            && snapshot
+                .demand
+                .as_ref()
+                .and_then(|demand| demand.next_wake_at_ms)
+                .is_some()
+        {
+            saw_routine = true;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(
-        saw_live,
-        "snapshot live activity must reflect needs_you task"
-    );
     assert!(saw_routine, "snapshot must list routine and next wake time");
 
     // Wake keeps the snapshot demand up to date.

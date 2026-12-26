@@ -8,7 +8,7 @@ use sigo_protocol::chat::v1::{
     ChatServiceReadCommandsResponse, ChatServiceReadDetailRequest, ChatServiceReadDetailResponse,
     ChatServiceReadOlderRequest, ChatServiceReadOlderResponse, ChatServiceSendRequest,
     ChatServiceSendResponse, ChatServiceSetRequest, ChatServiceSetResponse, ChatServiceStopRequest,
-    ChatServiceStopResponse, ChatServiceWatchRequest, ChatServiceWatchResponse,
+    ChatServiceStopResponse, ChatServiceWatchRequest, ChatServiceWatchResponse, ChatStatus,
 };
 use sigo_protocol::conversations::v1::{
     CallerConversation, ConversationsService, GetCallerContextRequest, GetCallerContextResponse,
@@ -21,7 +21,7 @@ use sigo_rpc::{
 use sigo_types::error::codes;
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
-use crate::chats::Chats;
+use crate::chats::{Chats, View};
 use crate::images::valid_terminal_image;
 use crate::ports::{NativeCallerInput, NativeCallerPane, TerminalPort};
 use crate::updates::Follower;
@@ -67,7 +67,25 @@ impl Chats {
         }
     }
 
-    async fn send_message(
+    /// Looks at the terminal now.
+    pub async fn status(&self, terminal: &TerminalRef) -> ChatStatus {
+        self.lease(terminal)
+            .with(async |session| {
+                session.refresh().await;
+                session.snapshot().status
+            })
+            .await
+    }
+
+    pub fn watch_status(&self, terminal: &TerminalRef) -> StatusWatch {
+        StatusWatch {
+            view: self.view(terminal, 0),
+            last: None,
+        }
+    }
+
+    /// Sends a message for the person or the Bot behind `session_id`.
+    pub async fn send_message(
         &self,
         session_id: &str,
         terminal: &TerminalRef,
@@ -90,7 +108,8 @@ impl Chats {
         Ok(())
     }
 
-    async fn answer_request(
+    /// Answers for the person or the Bot behind `session_id`.
+    pub async fn answer_request(
         &self,
         session_id: &str,
         terminal: &TerminalRef,
@@ -111,6 +130,28 @@ impl Chats {
         let since = u64::try_from(ended.since).unwrap_or(0);
         self.inbox.answered(terminal, ended.turn, since, session_id);
         Ok(())
+    }
+}
+
+/// What the agent in a terminal does, as it changes.
+pub struct StatusWatch {
+    view: View,
+    last: Option<ChatStatus>,
+}
+
+impl StatusWatch {
+    /// The next status that differs from the last one. `None` when Chat has ended.
+    pub async fn next(&mut self) -> Option<ChatStatus> {
+        loop {
+            let now = self.view.shown.borrow_and_update().clone();
+            if let Some(now) = now
+                && self.last.as_ref() != Some(&now.status)
+            {
+                self.last = Some(now.status.clone());
+                return self.last.clone();
+            }
+            self.view.shown.changed().await.ok()?;
+        }
     }
 }
 

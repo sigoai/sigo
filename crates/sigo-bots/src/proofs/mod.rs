@@ -1,7 +1,6 @@
 //! Bot Delivery Proofs, view-only diff retrieval, and Live Preview preparation for `sigo-bots`
 //! (ADR-0038, ADR-0072, Decision 0050, SIGO-866).
 
-pub(crate) mod git_diff;
 pub(crate) mod store;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -14,7 +13,6 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_protocol::runtime::v1::{PrepareLivePreviewRequest, PrepareLivePreviewResponse};
 use sigo_rpc::{StatusCode, Trailer};
-use sigo_store::StoreError;
 use sigo_types::error::codes;
 
 use self::store::{CommitDeliveryProofError, CommitDeliveryProofInput, ProofStore};
@@ -22,19 +20,6 @@ use crate::core::BotCore;
 use crate::presets::is_valid_bot_id;
 use crate::tasks::store::{BotTaskCriterion, BotTerminalRef};
 use crate::turns::{bot_item_to_json, bot_summary_to_json};
-
-/// Narrow constructor-wired port exposing proof persistence/capture to the Task coordinator.
-pub(crate) trait ProofOperationsPort: Send + Sync + 'static {
-    fn submit_captured_run_proof(
-        &self,
-        input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer>;
-    fn list_proofs(
-        &self,
-        bot_id: &str,
-        task_id: Option<&str>,
-    ) -> Result<Vec<BotDeliveryProof>, StoreError>;
-}
 
 const MAX_SUMMARY_ITEMS: usize = 10;
 const MAX_SUMMARY_ITEM_CHARS: usize = 400;
@@ -321,15 +306,6 @@ impl ProofCoordinator {
         self.commit_and_broadcast(input)
     }
 
-    /// Internal helper used by `TaskCoordinator::handle_run_succeeded` when a coding run exits 0
-    /// with captured uncommitted git worktree edits.
-    pub fn submit_captured_run_proof(
-        &self,
-        input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        self.commit_and_broadcast(input)
-    }
-
     fn commit_and_broadcast(
         &self,
         input: CommitDeliveryProofInput,
@@ -535,23 +511,6 @@ impl ProofCoordinator {
             terminal_core_id,
             terminal_address,
         })
-    }
-}
-
-impl ProofOperationsPort for ProofCoordinator {
-    fn submit_captured_run_proof(
-        &self,
-        input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        ProofCoordinator::submit_captured_run_proof(self, input)
-    }
-
-    fn list_proofs(
-        &self,
-        bot_id: &str,
-        task_id: Option<&str>,
-    ) -> Result<Vec<BotDeliveryProof>, StoreError> {
-        self.core.proof_store.list_proofs(bot_id, task_id)
     }
 }
 

@@ -18,6 +18,7 @@ use sigo_types::report_command::{ReportCommand, shell_quote};
 use thiserror::Error;
 use tokio::time::Instant;
 
+use super::chat_hook::prepare_chat_hook;
 use super::report::ReportToken;
 use super::worktree::DirectoryError;
 use super::{
@@ -26,7 +27,6 @@ use super::{
 use crate::attempt_machine::{AttemptEffect, AttemptId, BotTerminal, SystemEvent, WorkDirectory};
 use crate::core_sessions::{CORE_RPC_TIMEOUT, CoreSessions};
 use crate::store::BotStore;
-use crate::tasks::asked::prepare_run_chat_hook;
 
 /// How long an agent has to say that it runs. One that ends within this time never started; one
 /// that is still there afterwards did.
@@ -45,18 +45,6 @@ pub(crate) struct AttemptLauncher {
     /// The `sigo` that agents report with.
     pub(crate) sigo_program: PathBuf,
     pub(crate) next: Arc<dyn AttemptExecutor>,
-}
-
-/// Leaves every effect pending: what carries it out is not there yet.
-pub(crate) struct LeavePending;
-
-impl AttemptExecutor for LeavePending {
-    fn carry_out<'a>(
-        &'a self,
-        _effect: &'a PendingEffect,
-    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
-        Box::pin(std::future::ready(EffectOutcome::NotYet))
-    }
 }
 
 impl AttemptExecutor for AttemptLauncher {
@@ -86,6 +74,13 @@ impl AttemptExecutor for AttemptLauncher {
             }),
             _ => self.next.carry_out(effect),
         }
+    }
+
+    fn takes(&self, effect: &PendingEffect) -> bool {
+        matches!(
+            effect.effect,
+            AttemptEffect::StartTerminal { .. } | AttemptEffect::StopTerminal(_)
+        ) || self.next.takes(effect)
     }
 }
 
@@ -438,7 +433,7 @@ impl Agent {
                 ],
             ),
         };
-        let hook = prepare_run_chat_hook(driver, state_dir);
+        let hook = prepare_chat_hook(driver, state_dir);
         let (hook_args, label) = match hook {
             Some(hook) => (
                 hook.args,

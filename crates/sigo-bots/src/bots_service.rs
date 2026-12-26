@@ -13,13 +13,15 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
 use sigo_types::error::{DomainError, codes};
 use sigo_types::id::BotId;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner, LeavePending};
+use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner};
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
 use crate::error::BotsOpenError;
+use crate::foreman::BotWaker;
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
@@ -47,6 +49,8 @@ pub struct BotsServiceState {
     local_tasks: Result<LocalTaskWork, DomainError>,
     /// Set together with `local_tasks`.
     attempt_executor: Option<Arc<dyn AttemptExecutor>>,
+    /// Ends the background work on Attempts.
+    attempts_token: CancellationToken,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
     pub(crate) migration_blocked: Option<DomainError>,
@@ -64,15 +68,33 @@ impl BotsServiceState {
             Arc::clone(&config.activity),
         );
         let proofs = ProofCoordinator::new(Arc::clone(&core));
-        let tasks = TaskCoordinator::new(
+        let tasks = TaskCoordinator::new(Arc::clone(&core));
+        let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
-            Arc::<ProofCoordinator>::clone(&proofs),
-            config.run_supervisor_token.clone(),
-            config.tracker.clone(),
+            &config.tracker.clone(),
+            config.active_turns_token.clone(),
         );
-        tasks.recover_on_startup();
+        let turns = TurnEngine::new(
+            Arc::clone(&core),
+            TurnEnginePorts {
+                model_access: config.model_access,
+                skills: config.skills.clone(),
+                connectors: config.connectors,
+                routines: config.routines.clone(),
+                local_tasks: local_tasks.clone(),
+                attempt_terminals: config.attempt_terminals,
+            },
+            supervisor,
+            config.active_turns_token.clone(),
+        );
+        // After the engine: its start ends the turns a crash left behind, so that a wake-up handed
+        // out again finds its turn ended and does not take the Bot for busy.
         let attempt_executor = match &local_tasks {
             Ok(work) => {
+                let waker = BotWaker {
+                    work: work.clone(),
+                    turns: turns.clone(),
+                };
                 let executor = match config.attempt_executor {
                     Some(executor) => executor,
                     None => Arc::new(AttemptLauncher {
@@ -86,7 +108,7 @@ impl BotsServiceState {
                                 &std::env::current_exe().map_err(StoreError::from)?,
                             ),
                         },
-                        next: Arc::new(LeavePending),
+                        next: Arc::new(waker),
                     }),
                 };
                 let runner = EffectRunner {
@@ -94,31 +116,17 @@ impl BotsServiceState {
                     executor: Arc::clone(&executor),
                     activity: Arc::clone(&config.activity),
                 };
-                config
-                    .tracker
-                    .spawn(runner.run(config.run_supervisor_token.clone()));
+                let stop = &config.attempts_token;
+                config.tracker.spawn(runner.run(stop.clone()));
+                config.tracker.spawn(announce_changes(
+                    work.attempts.watch_stored(),
+                    Arc::clone(&core),
+                    stop.clone(),
+                ));
                 Some(executor)
             }
             Err(_) => None,
         };
-        let supervisor = TurnSupervisor::new(
-            Arc::clone(&core),
-            &config.tracker.clone(),
-            config.active_turns_token.clone(),
-        );
-        let turns = TurnEngine::new(
-            Arc::clone(&core),
-            TurnEnginePorts {
-                model_access: config.model_access,
-                skills: config.skills.clone(),
-                connectors: config.connectors,
-                routines: config.routines.clone(),
-                tasks: Arc::<TaskCoordinator>::clone(&tasks),
-                proofs: Arc::<ProofCoordinator>::clone(&proofs),
-            },
-            supervisor,
-            config.active_turns_token.clone(),
-        );
         Ok(Self {
             environment_id: config.environment_id,
             environment_name: config.environment_name,
@@ -129,6 +137,7 @@ impl BotsServiceState {
             proofs,
             local_tasks,
             attempt_executor,
+            attempts_token: config.attempts_token,
             skills: config.skills,
             routines: config.routines,
             migration_blocked: config.migration_blocked,
@@ -141,21 +150,24 @@ impl BotsServiceState {
 
     pub fn shutdown(&self) {
         self.turns.shutdown();
-        self.tasks.shutdown();
+        self.attempts_token.cancel();
     }
 
     pub async fn wait_for_active_turns(&self) {
         self.turns.wait_for_active_turns().await;
     }
 
-    pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
+    pub fn has_pending_durable_work(&self) -> Result<bool, DomainError> {
         if self.core.store.has_pending_durable_work()? {
             return Ok(true);
         }
-        match &self.local_tasks {
-            Ok(work) => work.attempts.has_unfinished_work(),
+        match (&self.local_tasks, &self.attempt_executor) {
+            (Ok(work), Some(executor)) => Ok(work
+                .attempts
+                .has_unfinished_work(&**executor)
+                .map_err(DomainError::from)?),
             // Nothing can carry it on, so the Runtime need not wait for it.
-            Err(_) => Ok(false),
+            _ => Ok(false),
         }
     }
 
@@ -169,11 +181,6 @@ impl BotsServiceState {
     /// The Local Tasks of this computer with the work on them.
     pub fn local_tasks(&self) -> Result<&LocalTaskWork, DomainError> {
         self.local_tasks.as_ref().map_err(Clone::clone)
-    }
-
-    /// Exposes the read-only Task store handle to Runtime command adapters.
-    pub fn task_store(&self) -> crate::tasks::TaskStoreHandle {
-        crate::tasks::TaskStoreHandle::new(self.core.task_store.clone())
     }
 
     /// Decision cards in the four pushable categories for the Runtime state snapshot.
@@ -504,6 +511,10 @@ impl BotsServiceState {
             return Err(bot_not_found());
         };
         self.turns.emit_bots_updated();
+        if let Ok(work) = &self.local_tasks {
+            // A resumed Bot gets the wake-ups that waited.
+            work.attempts.look_again();
+        }
         Ok(UpdateBotResponse { bot: Some(bot) })
     }
 
@@ -640,6 +651,27 @@ impl BotsServiceState {
             }),
             bot: Some(updated),
         })
+    }
+}
+
+/// Tells every client that Local Tasks changed. Clients read the Tasks again when the Bots change,
+/// since a Bot's counts come from them.
+async fn announce_changes(
+    mut stored: tokio::sync::watch::Receiver<()>,
+    core: Arc<BotCore>,
+    stop: CancellationToken,
+) {
+    loop {
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => return,
+            changed = stored.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                core.emit_bots_updated();
+            }
+        }
     }
 }
 

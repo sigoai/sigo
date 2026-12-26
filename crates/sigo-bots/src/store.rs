@@ -16,6 +16,37 @@ use sigo_store::{
 
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
+/// Counts what waits for the owner and what is being worked on, inside an existing transaction.
+pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE bot_bots SET
+            needs_you_count = (
+                SELECT COUNT(*) FROM bot_decision_cards
+                WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_delivery_revisions revision USING (task_id)
+                WHERE work.bot_id = ?1 AND revision.review = '\"open\"'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempts attempt USING (task_id)
+                WHERE work.bot_id = ?1 AND attempt.failure_question = 'open'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempt_requests request USING (task_id)
+                WHERE work.bot_id = ?1 AND request.status = 'open' AND request.asked_of != 'bot'
+            ),
+            in_progress_count = (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempts attempt USING (task_id)
+                WHERE work.bot_id = ?1 AND attempt.ended_at IS NULL
+            )
+         WHERE id = ?1",
+        params![bot_id],
+    )?;
+    Ok(())
+}
+
 /// Default database filename inside the Host daemon state directory.
 pub(crate) const BOTS_SQLITE_FILE: &str = "bots.sqlite";
 
@@ -824,7 +855,7 @@ impl BotStore {
         self.sqlite.write(move |conn| delete_bot_in(conn, &bot_id))
     }
 
-    /// Checks whether durable active turns or supervised runs prevent idle exit.
+    /// Checks whether durable active turns prevent idle exit.
     /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
     pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
         self.sqlite.read(|conn| {
@@ -835,17 +866,7 @@ impl BotStore {
                     |r| r.get(0),
                 )
                 .optional()?;
-            if running_turn.is_some() {
-                return Ok(true);
-            }
-            let active_run: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            Ok(active_run.is_some())
+            Ok(running_turn.is_some())
         })
     }
 }

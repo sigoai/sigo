@@ -6,6 +6,7 @@ use super::helpers::{make_card, make_item, next_item_seq};
 use super::types::{
     BotDurableState, CardStatus, ToolCallState, ToolCallStatus, TurnEffect, TurnStatus,
 };
+use crate::turns::store::WAKE_TURN_KIND;
 use crate::turns::taint::compute_intent_hash;
 use sigo_types::time::UnixMs;
 
@@ -113,6 +114,21 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
             "turnId": turn.id,
             "failureCode": "interrupted",
         });
+        if turn.kind == WAKE_TURN_KIND
+            && let Some(obj) = payload.as_object_mut()
+        {
+            obj.insert("retryTurnId".to_owned(), Value::String(turn.id.clone()));
+            obj.insert("title".to_owned(), "Work on a Task was interrupted".into());
+            obj.insert(
+                "summary".to_owned(),
+                format!(
+                    "Sigo restarted on {} while {} was following up on a Task.{uncertain_notice}",
+                    state.computer_name, state.bot_name
+                )
+                .into(),
+            );
+            obj.insert("meta".to_owned(), "Not finished".into());
+        }
         if let Some(item) = user_item.as_ref()
             && let Some(obj) = payload.as_object_mut()
         {

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   acceptDelivery,
+  answerTaskFailure,
   cancelLocalTask,
   editLocalTask,
   listLocalTasks,
@@ -34,7 +35,9 @@ const waiting = {
       endedAt: 3000,
     },
   ],
-  revisions: [{ number: 1, attemptId: "a1", review: DeliveryReviewState.OPEN }],
+  revisions: [
+    { number: 1, attemptId: "a1", review: DeliveryReviewState.OPEN, summary: "Fixed it" },
+  ],
   openDecisions: [{ decision: { case: "reviewRevision" as const, value: 1 } }],
 };
 
@@ -67,7 +70,7 @@ describe("Local Tasks client", () => {
             endedAt: 3000,
           },
         ],
-        revisions: [{ number: 1, attemptId: "a1", review: "open" }],
+        revisions: [{ number: 1, attemptId: "a1", review: "open", summary: "Fixed it" }],
         openDecisions: [{ kind: "review", revision: 1 }],
       },
     ]);
@@ -93,6 +96,10 @@ describe("Local Tasks client", () => {
         sent.push([request.taskId, request.operationId]);
         return { task: waiting };
       });
+      server.handleUnary(BotsService.method.answerTaskFailure, async (request) => {
+        sent.push([request.taskId, request.attemptId, request.text, request.operationId]);
+        return { task: waiting };
+      });
     });
     await editLocalTask(rpc, { taskId: "t1", requirementsVersion: 1, title: "T", description: "" });
     const done = await acceptDelivery(rpc, { taskId: "t1", revision: 1, operationId: "c1" });
@@ -104,11 +111,18 @@ describe("Local Tasks client", () => {
       operationId: "c2",
     });
     await cancelLocalTask(rpc, { taskId: "t1", operationId: "c3" });
+    await answerTaskFailure(rpc, {
+      taskId: "t1",
+      attemptId: "a1",
+      text: "Use npm.",
+      operationId: "c4",
+    });
     expect(sent).toEqual([
       ["t1", 1, "T"],
       ["t1", 1, "c1"],
       ["t1", 1, "Add a test.", "c2"],
       ["t1", "c3"],
+      ["t1", "a1", "Use npm.", "c4"],
     ]);
   });
 

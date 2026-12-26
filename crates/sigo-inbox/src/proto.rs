@@ -272,6 +272,11 @@ fn holder_to_proto(holder: &crate::handler::HandlerHolder) -> InboxControlHolder
             has_name: name.is_some(),
             name: name.clone().unwrap_or_default(),
         },
+        crate::handler::HandlerHolder::Bot { name } => InboxControlHolder {
+            kind: InboxControlHolderKind::Bot as i32,
+            has_name: true,
+            name: name.clone(),
+        },
     }
 }
 

@@ -1,0 +1,509 @@
+//! A Bot as a foreman with a real `sigo daemon run`, a real `herdr-core` and the fakes of the test bench.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::json;
+use sigo_host_core::LocalDaemonClient;
+use sigo_protocol::bots::v1::{
+    AcceptDeliveryRequest, AcceptDeliveryResponse, BotAvatar, CreateBotRequest, CreateBotResponse,
+    ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
+    SendBotMessageRequest, SendBotMessageResponse, bots_service::methods as bots_methods,
+};
+use sigo_protocol::chat::v1::chat_status::Phase;
+use sigo_protocol::chat::v1::{
+    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatStatus,
+};
+use sigo_protocol::runtime::v1::{
+    AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
+    SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse,
+};
+use sigo_protocol::terminals::v1::{
+    AgentRequest, InboxControlHolderKind, PreviewInboxRequest, PreviewInboxResponse, TerminalRef,
+    inbox_service::methods as inbox_methods,
+};
+use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
+
+use crate::bot_durable_turns_sigkill::use_codex_brain;
+use crate::test_bench::{Reply, Script, Step, TestBench, eventually, isolated, write_program};
+
+const SIGO: &str = env!("CARGO_BIN_EXE_sigo");
+const TASK: &str = r"on Task (\S+) has ended";
+const ATTEMPT: &str = r"Attempt (\S+) on Task \S+ has ended";
+
+async fn connect(state_dir: &Path) -> LocalDaemonClient {
+    LocalDaemonClient::connect(state_dir, Duration::from_secs(5))
+        .await
+        .unwrap()
+}
+
+/// A Bot that thinks with the fake brain and hands work to the fake agent.
+async fn create_bot(local: &LocalDaemonClient) -> String {
+    let create = CreateBotRequest {
+        name: "Iris".to_owned(),
+        preset: "blank".to_owned(),
+        avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+        agent_driver: "claude-code".to_owned(),
+        ..CreateBotRequest::default()
+    };
+    let created: CreateBotResponse = local
+        .rpc()
+        .unary(bots_methods::CREATE_BOT, &create, RpcCallOptions::default())
+        .await
+        .unwrap();
+    let bot = created.bot.unwrap().id;
+    use_codex_brain(local, &bot).await;
+    bot
+}
+
+async fn say(local: &LocalDaemonClient, bot: &str, text: &str) {
+    let message = SendBotMessageRequest {
+        bot_id: bot.to_owned(),
+        text: text.to_owned(),
+        operation_id: format!("op-{text}"),
+        untrusted_source: String::new(),
+    };
+    let method = bots_methods::SEND_BOT_MESSAGE;
+    let _: SendBotMessageResponse = local
+        .rpc()
+        .unary(method, &message, RpcCallOptions::default())
+        .await
+        .unwrap();
+}
+
+/// The only Task of the Bot, once it `fits`.
+async fn task(
+    local: &LocalDaemonClient,
+    bot: &str,
+    what: &str,
+    fits: impl Fn(&LocalTask) -> bool,
+) -> LocalTask {
+    let request = ListLocalTasksRequest {
+        bot_id: bot.to_owned(),
+    };
+    eventually(what, async || {
+        let method = bots_methods::LIST_LOCAL_TASKS;
+        let mut listed: ListLocalTasksResponse = local
+            .rpc()
+            .unary(method, &request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        assert!(listed.tasks.len() <= 1, "{listed:?}");
+        listed.tasks.pop().filter(|task| fits(task))
+    })
+    .await
+}
+
+fn creates(repository: &Path) -> Reply {
+    Reply::when("the login page")
+        .call(
+            "bot_create_task",
+            json!({ "title": "Fix the login page", "repository": repository }),
+        )
+        .say("On it.")
+}
+
+#[test]
+fn the_owner_asks_a_bot_and_accepts_its_result() {
+    isolated(the_owner_asks_a_bot_and_accepts_its_result, async |bench| {
+        let state_dir = bench.state_dir();
+        let daemon = bench.start_daemon(Path::new(SIGO));
+        let local = connect(&state_dir).await;
+        assert!(
+            local
+                .local_account_link(Duration::from_secs(5))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let bot = create_bot(&local).await;
+
+        let accept = bench.root().join("accept.json");
+        let accept_by_agent = format!(
+            "'{SIGO}' --json api --yes sigo.bots.v1.BotsService/AcceptDelivery < '{}'",
+            accept.display()
+        );
+        let agent = bench.next_agent([
+            Step::ask("Which browser?", &["Firefox", "Safari"]),
+            Step::edit("login.txt", "fixed\n"),
+            Step::Quiet,
+            Step::run(&accept_by_agent),
+            Step::report_done("Fixed it"),
+            Step::Stop,
+        ]);
+        let repository = bench.repo("app");
+        bench.brain_replies(&creates(&repository));
+        let asked = bench.brain_replies(
+            &Reply::when("How far is it")
+                .call("bot_read_tasks", json!({}))
+                .say("It has a question."),
+        );
+        bench.brain_replies(
+            &Reply::when("its agent reported it done")
+                .call(
+                    "bot_present_result",
+                    json!({ "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT } }),
+                )
+                .say("Have a look."),
+        );
+        say(&local, &bot, "Fix the login page").await;
+        agent.event("asked").await;
+
+        // The Bot sees through the Host daemon what its agent does.
+        say(&local, &bot, "How far is it?").await;
+        let read = asked.event("called").await["reply"].to_string();
+        assert!(
+            read.contains("waits for an answer: Which browser?"),
+            "{read}"
+        );
+        let terminals = bench.terminals();
+        assert_eq!(terminals.len(), 1);
+        bench.hc(&["keys", terminals[0]["address"].as_str().unwrap(), "1"]);
+
+        // The agent is not a person, so it cannot accept its own result.
+        agent.event("quiet").await;
+        let working = task(&local, &bot, "the Task", |_| true).await;
+        assert_eq!(working.state(), LocalTaskState::Working);
+        let request = json!({ "taskId": working.id, "revision": 1, "operationId": "by-agent" });
+        std::fs::write(&accept, request.to_string()).unwrap();
+        agent.wake();
+        let refused = agent.event("ran").await;
+        assert_ne!(refused["code"], 0, "{refused}");
+        let output = refused["output"].as_str().unwrap();
+        assert!(output.contains("Only a person can do this."), "{output}");
+
+        let waits = |task: &LocalTask| task.state() == LocalTaskState::NeedsYou;
+        let presented = task(&local, &bot, "r1", waits).await;
+        assert_eq!(presented.revisions.len(), 1);
+        assert_eq!(presented.revisions[0].summary, "Fixed it");
+        let request = AcceptDeliveryRequest {
+            task_id: presented.id,
+            revision: presented.revisions[0].number,
+            operation_id: "by-owner".to_owned(),
+        };
+        let method = bots_methods::ACCEPT_DELIVERY;
+        let accepted: AcceptDeliveryResponse = local
+            .rpc()
+            .unary(method, &request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        let accepted = accepted.task.unwrap();
+        assert_eq!(accepted.state(), LocalTaskState::Done);
+        assert_eq!(accepted.accepted_revision, Some(1));
+        eventually("the terminal to be closed", async || {
+            (bench.terminals()[0]["state"] == "finished").then_some(())
+        })
+        .await;
+        assert!(!repository.join("login.txt").exists());
+        assert!(
+            local
+                .local_account_link(Duration::from_secs(5))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        local.close();
+        daemon.stop();
+    });
+}
+
+/// Runs the real Runtime below a process that the Host daemon takes for the Runtime. What connects to `daemon.sock`
+/// in the folder `stand-in` reaches the daemon from that process.
+const STAND_IN: &str = r#"#!/usr/bin/env python3
+import os, socket, subprocess, sys, threading
+
+folder = os.environ["SIGO_TEST_BENCH_ROOT"]
+channel = int(sys.argv[sys.argv.index("--fd") + 1])
+address = os.path.join(folder, "stand-in", "daemon.sock")
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(address)
+os.chmod(address, 0o600)
+listener.listen()
+runtime = subprocess.Popen(["@SIGO@", *sys.argv[1:]], pass_fds=[channel])
+os.close(channel)
+
+
+def pump(source, target):
+    while data := source.recv(65536):
+        target.sendall(data)
+    target.shutdown(socket.SHUT_WR)
+
+
+def serve():
+    while True:
+        near, _ = listener.accept()
+        far = socket.socket(socket.AF_UNIX)
+        far.connect(os.path.join(folder, "state", "daemon.sock"))
+        for pair in ((near, far), (far, near)):
+            threading.Thread(target=pump, args=pair, daemon=True).start()
+
+
+threading.Thread(target=serve, daemon=True).start()
+sys.exit(runtime.wait())
+"#;
+
+/// A Host daemon whose Runtime this test can speak for.
+async fn as_runtime(bench: &TestBench) -> (crate::test_bench::Daemon, LocalDaemonClient) {
+    use std::os::unix::fs::DirBuilderExt as _;
+
+    let folder = bench.root().join("stand-in");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&folder)
+        .unwrap();
+    let program = bench.root().join("stand-in-runtime");
+    write_program(&program, &STAND_IN.replace("@SIGO@", SIGO));
+    let env = [("SIGO_RUNTIME_EXECUTABLE", program.as_path())];
+    let daemon = bench.start_daemon_with(Path::new(SIGO), &env);
+    (daemon, connect(&bench.state_dir()).await)
+}
+
+struct Attempt<'a> {
+    service: &'a AttemptTerminalServiceClient,
+    terminal: AttemptTerminal,
+}
+
+impl Attempt<'_> {
+    async fn look(&self) -> Result<ChatStatus, RpcError> {
+        let request = LookAtAttemptRequest {
+            terminal: Some(self.terminal.clone()),
+        };
+        let looked = self
+            .service
+            .look_at_attempt(&request, RpcCallOptions::default());
+        Ok(looked.await?.status.unwrap())
+    }
+
+    async fn watch(&self) -> ServerResponseStream<WatchAttemptResponse> {
+        let request = WatchAttemptRequest {
+            terminal: Some(self.terminal.clone()),
+        };
+        let watch = self
+            .service
+            .watch_attempt(&request, RpcCallOptions::default());
+        watch.await.unwrap()
+    }
+
+    async fn send(&self, text: &str) -> Option<ChatRefusalCode> {
+        let request = SendToAttemptRequest {
+            terminal: Some(self.terminal.clone()),
+            send_id: format!("send-{text}"),
+            text: text.to_owned(),
+        };
+        let sent = self
+            .service
+            .send_to_attempt(&request, RpcCallOptions::default());
+        sent.await.unwrap().refusal.map(|refusal| refusal.code())
+    }
+
+    async fn answer(&self, request: &ChatRequest, option: usize) -> Option<ChatRefusalCode> {
+        let question = &request.questions[0];
+        let request = AnswerAttemptRequest {
+            terminal: Some(self.terminal.clone()),
+            request_id: request.id.clone(),
+            answers: vec![ChatQuestionAnswer {
+                question_id: question.id.clone(),
+                option_ids: vec![question.options[option].id.clone()],
+                text: String::new(),
+            }],
+        };
+        let answered = self
+            .service
+            .answer_attempt(&request, RpcCallOptions::default());
+        let refusal = answered.await.unwrap().refusal;
+        refusal.map(|refusal| refusal.code())
+    }
+}
+
+/// The first status in the watch that `fits`.
+async fn seen<T>(
+    watch: &mut ServerResponseStream<WatchAttemptResponse>,
+    fits: impl Fn(ChatStatus) -> Option<T>,
+) -> T {
+    let next = async {
+        loop {
+            let status = watch.recv().await.unwrap().expect("the watch goes on");
+            if let Some(found) = fits(status.status.unwrap()) {
+                return found;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), next)
+        .await
+        .expect("the status never came")
+}
+
+/// What the Inbox calls the request that the only terminal waits on. It lists no terminal of a Bot, so this names it
+/// from what core says.
+async fn inbox_request(bench: &TestBench, local: &LocalDaemonClient) -> PreviewInboxRequest {
+    let store = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
+    let core_id = store
+        .query_row("SELECT core_id FROM bot_attempt_launches", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let computer = local.local_computer_identity(Duration::from_secs(5)).await;
+    let terminal = bench.terminals().remove(0);
+    PreviewInboxRequest {
+        request: Some(AgentRequest {
+            reference: Some(TerminalRef {
+                environment_id: computer.unwrap().id,
+                core_id,
+                terminal_id: terminal["address"].as_str().unwrap().to_owned(),
+            }),
+            created_at: terminal["created_ms"].as_u64().unwrap(),
+            turn: terminal["turn"].as_u64().unwrap(),
+            blocked_at: terminal["status_ms"].as_u64().unwrap(),
+        }),
+    }
+}
+
+fn request_in(status: ChatStatus) -> Option<ChatRequest> {
+    match status.phase {
+        Some(Phase::Asking(asking)) => asking.request,
+        _ => None,
+    }
+}
+
+fn status_code(error: &RpcError) -> i32 {
+    match error {
+        RpcError::Status { status, .. } => *status,
+        other => panic!("expected a status, got {other:?}"),
+    }
+}
+
+/// Starts an agent with `steps` for a new Task, and names its terminal.
+async fn dispatch(
+    bench: &TestBench,
+    local: &LocalDaemonClient,
+    steps: impl IntoIterator<Item = Step>,
+) -> (Script, AttemptTerminal) {
+    let bot = create_bot(local).await;
+    let agent = bench.next_agent(steps);
+    bench.brain_replies(&creates(&bench.repo("app")));
+    say(local, &bot, "Fix the login page").await;
+    agent.event("started").await;
+    let task = task(local, &bot, "the Task", |_| true).await;
+    let terminal = AttemptTerminal {
+        bot_id: bot,
+        bot_name: "Iris".to_owned(),
+        attempt_id: task.attempts[0].id.clone(),
+    };
+    (agent, terminal)
+}
+
+#[test]
+fn a_bot_watches_answers_and_writes_to_its_agent() {
+    isolated(
+        a_bot_watches_answers_and_writes_to_its_agent,
+        async |bench| {
+            let (daemon, local) = as_runtime(&bench).await;
+            let steps = [
+                Step::ask("Which browser?", &["Firefox", "Safari"]),
+                Step::Stop,
+                Step::Exit(0),
+            ];
+            let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            let runtime = connect(&bench.root().join("stand-in")).await;
+            let service = AttemptTerminalServiceClient::new(runtime.rpc().clone());
+            let attempt = Attempt {
+                service: &service,
+                terminal: terminal.clone(),
+            };
+
+            let mut watch = attempt.watch().await;
+            // Chat reads the screen first, and knows a question once it has found the conversation.
+            let is_question = |request: &ChatRequest| request.kind() == ChatRequestKind::Question;
+            let request = seen(&mut watch, |status| request_in(status).filter(is_question)).await;
+            assert_eq!(request.questions[0].text, "Which browser?");
+            assert_eq!(
+                request_in(attempt.look().await.unwrap()),
+                Some(request.clone())
+            );
+            let request_in_inbox = inbox_request(&bench, &local).await;
+            assert_eq!(attempt.answer(&request, 1).await, None);
+            assert_eq!(agent.event("answered").await["label"], "Safari");
+            assert_eq!(
+                attempt.answer(&request, 0).await,
+                Some(ChatRefusalCode::Stale)
+            );
+            // People see who answered, in Chat and in the Inbox.
+            let answered = seen(&mut watch, |status| status.answered).await;
+            assert_eq!(answered.device, "Iris");
+            let holder = eventually("the Bot in the Inbox", async || {
+                let got: PreviewInboxResponse = local
+                    .rpc()
+                    .unary(
+                        inbox_methods::PREVIEW_INBOX,
+                        &request_in_inbox,
+                        RpcCallOptions::default(),
+                    )
+                    .await
+                    .unwrap();
+                got.handler?.holder
+            })
+            .await;
+            assert_eq!(holder.kind(), InboxControlHolderKind::Bot);
+            assert_eq!(holder.name, "Iris");
+
+            // It never replaces what a person has typed.
+            agent.event("stopped").await;
+            let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
+            bench.hc(&["keys", &address, "W", "a", "i", "t"]);
+            eventually("the draft to be seen", async || {
+                (attempt.send("Add a test.").await == Some(ChatRefusalCode::Draft)).then_some(())
+            })
+            .await;
+            bench.hc(&["keys", &address, "ctrl+u"]);
+            eventually("the message to be sent", async || {
+                (attempt.send("Add a test.").await.is_none()).then_some(())
+            })
+            .await;
+            assert_eq!(agent.event("message").await["text"], "Add a test.");
+
+            agent.event("exited").await;
+            let ended = async { while let Ok(Some(_)) = watch.recv().await {} };
+            tokio::time::timeout(Duration::from_secs(20), ended)
+                .await
+                .expect("the watch ends with the terminal");
+            let gone = attempt.look().await.unwrap_err();
+            assert_eq!(status_code(&gone), StatusCode::NotFound as i32);
+            runtime.close();
+            local.close();
+            daemon.stop();
+        },
+    );
+}
+
+#[test]
+fn only_the_runtime_reaches_the_terminals_of_attempts() {
+    isolated(
+        only_the_runtime_reaches_the_terminals_of_attempts,
+        async |bench| {
+            let (daemon, local) = as_runtime(&bench).await;
+            let (_agent, terminal) = dispatch(&bench, &local, [Step::Stop]).await;
+            let runtime = connect(&bench.root().join("stand-in")).await;
+            let look = async |client: &LocalDaemonClient, terminal: &AttemptTerminal| {
+                let service = AttemptTerminalServiceClient::new(client.rpc().clone());
+                let attempt = Attempt {
+                    service: &service,
+                    terminal: terminal.clone(),
+                };
+                attempt.look().await
+            };
+            look(&runtime, &terminal).await.unwrap();
+            let refused = look(&local, &terminal).await.unwrap_err();
+            assert_eq!(status_code(&refused), StatusCode::PermissionDenied as i32);
+            // Another Bot does not reach it either.
+            let other = AttemptTerminal {
+                bot_id: "bot_000000000000".to_owned(),
+                ..terminal
+            };
+            let refused = look(&runtime, &other).await.unwrap_err();
+            assert_eq!(status_code(&refused), StatusCode::NotFound as i32);
+            runtime.close();
+            local.close();
+            daemon.stop();
+        },
+    );
+}

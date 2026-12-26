@@ -19,13 +19,12 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CreateBotRequest, DeleteBotRequest, ListLocalTasksRequest, LocalTask,
-    LocalTaskState, ReportAttemptRequest, TaskAttemptState,
+    LocalTaskState, ReportAttemptRequest, TaskAttemptState, UpdateBotRequest,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
 use sigo_types::id::{BotId, TaskId};
-use sigo_types::report_command::{ReportOutcome, parse_report_line};
-use test_bench::{Script, Step, TestBench, eventually, isolated};
+use test_bench::{Step, TestBench, eventually, isolated};
 use uuid::Uuid;
 
 /// A Bots service on the bench, with one Bot that has one Local Task.
@@ -66,6 +65,14 @@ impl Foreman {
         };
         let created = client.create_bot(&request, RpcCallOptions::default()).await;
         let bot: BotId = created.unwrap().bot.unwrap().id.parse().unwrap();
+        // Nobody plays its brain here, so it must not be woken.
+        let pause = UpdateBotRequest {
+            bot_id: bot.to_string(),
+            action: "pause".to_owned(),
+            ..UpdateBotRequest::default()
+        };
+        let paused = client.update_bot(&pause, RpcCallOptions::default()).await;
+        paused.unwrap();
         let new = NewLocalTask {
             id: task(),
             title: TaskTitle::try_from("Fix the owner's login page").unwrap(),
@@ -203,18 +210,8 @@ impl Drop for CoreAway {
     }
 }
 
-/// Every terminal of the bench, also finished ones.
-fn terminals(bench: &TestBench) -> Vec<Value> {
-    let listed: Value = serde_json::from_str(&bench.hc(&["--json", "ls", "--all"])).unwrap();
-    let listed = listed["terminals"].as_array().unwrap().iter();
-    // The list is short; the labels are in the whole record.
-    listed
-        .map(|terminal| bench.terminal(terminal["address"].as_str().unwrap()))
-        .collect()
-}
-
 fn terminal_of(bench: &TestBench, attempt: &str) -> Value {
-    let mut found = terminals(bench);
+    let mut found = bench.terminals();
     found.retain(|terminal| terminal["labels"]["sigo.bot_attempt"] == attempt);
     assert_eq!(found.len(), 1, "terminals of {attempt}: {found:?}");
     found.remove(0)
@@ -250,19 +247,6 @@ fn checkout(repo: &Path) -> (String, String, String, Vec<PathBuf>) {
         git(repo, &["reflog"]),
         files,
     )
-}
-
-/// The token that the agent was given.
-async fn token(agent: &Script) -> String {
-    let started = agent.event("started").await;
-    let prompt = started["prompt"].as_str().unwrap();
-    let lines: Vec<_> = prompt.lines().filter_map(parse_report_line).collect();
-    assert_eq!(
-        lines.iter().map(|line| line.outcome).collect::<Vec<_>>(),
-        [ReportOutcome::Done, ReportOutcome::GaveUp]
-    );
-    assert_eq!(lines[0].command, lines[1].command);
-    lines[0].command.token.clone()
 }
 
 fn code(result: Result<(), RpcError>) -> String {
@@ -309,7 +293,7 @@ fn an_agent_starts_in_a_new_worktree_with_the_requirements() {
             assert!(!prompt.contains("only once"));
             let args = started["args"].as_array().unwrap();
             assert!(args.contains(&"--permission-mode=default".into()));
-            assert!(token(&agent).await.starts_with("sgr_"));
+            assert!(agent.report_token().await.starts_with("sgr_"));
 
             agent.event("stopped").await;
             let terminal = terminal_of(&bench, "a1");
@@ -380,7 +364,7 @@ fn a_directory_that_cannot_be_used_is_a_lost_attempt_that_says_what_to_do() {
                 assert!(note.contains(reason), "{directory:?}: {note}");
                 assert!(note.contains("start the Task again") || note.contains("place to work in"));
                 assert_eq!(lost.state(), LocalTaskState::NobodyWorking);
-                assert_eq!(terminals(&bench), Vec::<Value>::new());
+                assert_eq!(bench.terminals(), Vec::<Value>::new());
 
                 let db = bench.state_dir().join("bots.sqlite");
                 foreman = foreman
@@ -412,7 +396,7 @@ fn an_effect_that_is_handed_out_again_starts_no_second_agent() {
                 repository: bench.repo("app"),
             };
             foreman.dispatch("a1", directory.clone());
-            let token = token(&agent).await;
+            let token = agent.report_token().await;
             foreman.until(TaskAttemptState::Running).await;
 
             // What the store holds when Sigo dies between the start and the note that it happened.
@@ -436,7 +420,7 @@ fn an_effect_that_is_handed_out_again_starts_no_second_agent() {
                 })
                 .await;
             foreman.until(TaskAttemptState::Running).await;
-            assert_eq!(terminals(&bench).len(), 1);
+            assert_eq!(bench.terminals().len(), 1);
             // The agent that runs still has the token that works.
             foreman
                 .report(&token, AttemptReportOutcome::Done, "Fixed it")
@@ -501,15 +485,18 @@ fn an_agent_that_stops_or_exits_does_not_end_its_attempt() {
         an_agent_that_stops_or_exits_does_not_end_its_attempt,
         async |bench| {
             let foreman = Foreman::new(&bench).await;
-            let agent = bench.next_agent([Step::Stop, Step::Exit(0)]);
+            let agent = bench.next_agent([Step::Idle, Step::Stop, Step::Exit(0)]);
             foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
             agent.event("stopped").await;
             foreman.until(TaskAttemptState::Running).await;
             let address = terminal_of(&bench, "a1")["address"].clone();
-            eventually("the agent to be done", async || {
-                (terminal_of(&bench, "a1")["status"]["state"] == "done").then_some(())
-            })
-            .await;
+            let until_agent = async |state: &str| {
+                eventually(state, async || {
+                    (terminal_of(&bench, "a1")["status"]["state"] == state).then_some(())
+                })
+                .await;
+            };
+            until_agent("idle").await;
             let unchanged = async |foreman: &Foreman| {
                 // Longer than Sigo looks at a start.
                 tokio::time::sleep(Duration::from_secs(2)).await;
@@ -518,6 +505,11 @@ fn an_agent_that_stops_or_exits_does_not_end_its_attempt() {
                 assert_eq!(shown.open_decisions, []);
                 assert_eq!(shown.revisions, []);
             };
+            unchanged(&foreman).await;
+
+            bench.hc(&["send", address.as_str().unwrap(), "Go on"]);
+            agent.nth_event("stopped", 2).await;
+            until_agent("done").await;
             unchanged(&foreman).await;
 
             bench.hc(&["send", address.as_str().unwrap(), "Leave now"]);
@@ -536,7 +528,7 @@ fn a_report_ends_the_attempt_once_and_accepting_stops_the_terminal() {
             let foreman = Foreman::new(&bench).await;
             let agent = bench.next_agent([Step::Stop]);
             foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
-            let token = token(&agent).await;
+            let token = agent.report_token().await;
             let done = AttemptReportOutcome::Done;
 
             assert_eq!(
@@ -586,7 +578,7 @@ fn an_agent_that_gives_up_says_why() {
         let foreman = Foreman::new(&bench).await;
         let agent = bench.next_agent([Step::Stop]);
         foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
-        let token = token(&agent).await;
+        let token = agent.report_token().await;
         foreman
             .report(&token, AttemptReportOutcome::GaveUp, "No access")
             .await
@@ -607,7 +599,7 @@ fn canceling_a_task_stops_its_terminal_and_closes_the_token() {
             let agent = bench.next_agent([Step::Quiet]);
             let by_hand = bench.next_agent([Step::Quiet]);
             foreman.dispatch("a1", WorkDirectory::Named(bench.repo("app")));
-            let token = token(&agent).await;
+            let token = agent.report_token().await;
             let address = bench.start_agent_by_hand(bench.root(), "Mine");
             by_hand.event("quiet").await;
 

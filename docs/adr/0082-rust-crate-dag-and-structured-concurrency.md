@@ -152,7 +152,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
 
 - **Workspace dependency**: Add `tokio-util` to root `[workspace.dependencies]` with `default-features = false, features = ["rt"]` (providing `TaskTracker` and `CancellationToken`).
 - **Hierarchical cancellation and zero orphan tasks**:
-  - Maintain a rooted `CancellationToken` hierarchy: `daemon_token -> subsystem_token -> session_token (linked to Relay revocation per ADR-0081) -> rpc_call_token`, and `runtime_token -> {active_turns_token, run_supervisor_token, snapshot_publisher_token}` inside `sigo-runtime`.
+  - Maintain a rooted `CancellationToken` hierarchy: `daemon_token -> subsystem_token -> session_token (linked to Relay revocation per ADR-0081) -> rpc_call_token`, and `runtime_token -> {active_turns_token, attempts_token, snapshot_publisher_token}` inside `sigo-runtime`.
   - Production code must not spawn detached `tokio::spawn` tasks with dropped `JoinHandle`s. Every background loop, connection handler, RPC stream, Relay data tunnel, Live Preview proxy connection, file watcher, transcript tailer, and Bot turn executes inside an owning `TaskTracker` or `JoinSet`.
 - **Precision two-track state machine model** (balancing async safety with ADR-0072's `p99 <= 1 ms` local terminal latency budget):
   - **Track A -- Single-Owner Actors** (owned mutable state + bounded `mpsc` command channel + `oneshot` replies + `tokio::select!` loop):

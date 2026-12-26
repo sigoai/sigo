@@ -519,10 +519,66 @@ fn an_attempt_keeps_the_requirements_it_was_given() {
 
 #[test]
 fn unfinished_work_and_waiting_effects_keep_the_runtime_awake() {
+    struct TakesNothing;
+    impl AttemptExecutor for TakesNothing {
+        fn carry_out<'a>(
+            &'a self,
+            _effect: &'a PendingEffect,
+        ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+            unreachable!("it takes nothing")
+        }
+
+        fn takes(&self, _effect: &PendingEffect) -> bool {
+            false
+        }
+    }
+
     let bench = Bench::new();
-    assert!(!bench.attempts.has_unfinished_work().unwrap());
+    let executor = working_executor();
+    let unfinished =
+        |executor: &dyn AttemptExecutor| bench.attempts.has_unfinished_work(executor).unwrap();
+    assert!(!unfinished(&executor));
     bench.apply("t1", "e1", dispatch("a1")).unwrap();
-    assert!(bench.attempts.has_unfinished_work().unwrap());
+    assert!(unfinished(&executor) && unfinished(&TakesNothing));
+
+    let bench = Bench::new();
+    bench.presented();
+    let unfinished =
+        |executor: &dyn AttemptExecutor| bench.attempts.has_unfinished_work(executor).unwrap();
+    assert!(unfinished(&executor));
+    // The Attempt has ended, and nobody here can carry out what is left.
+    assert!(!unfinished(&TakesNothing));
+}
+
+#[tokio::test]
+async fn an_effect_nobody_takes_stays_and_holds_nothing_back() {
+    struct TakesNoWake(FakeExecutor<fn(&Effect) -> EffectOutcome>);
+    impl AttemptExecutor for TakesNoWake {
+        fn carry_out<'a>(
+            &'a self,
+            effect: &'a PendingEffect,
+        ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+            self.0.carry_out(effect)
+        }
+
+        fn takes(&self, effect: &PendingEffect) -> bool {
+            !matches!(effect.effect, Effect::WakeBot(_))
+        }
+    }
+
+    let bench = Bench::new();
+    bench.presented();
+    let executor = TakesNoWake(FakeExecutor::new(|_| EffectOutcome::Done));
+    bench
+        .attempts
+        .carry_out(&task("t1"), &executor)
+        .await
+        .unwrap();
+    assert!(matches!(
+        executor.0.effects().as_slice(),
+        [Effect::AskOwner(_)]
+    ));
+    assert_eq!(bench.attempts.tasks_with_effects().unwrap(), [task("t1")]);
 }
 
 #[test]
@@ -571,7 +627,7 @@ fn the_stored_form_is_pinned() {
             let mut found = Vec::new();
             for sql in [
                 "SELECT id || ' ' || terminal || ' ' || origin || ' ' || status || ' ' ||
-                    COALESCE(ending, '-') FROM bot_attempts ORDER BY id",
+                    COALESCE(ending, '-') || ' ' || COALESCE(directory, '-') FROM bot_attempts ORDER BY id",
                 "SELECT terminal || ' ' || hold FROM bot_task_terminals ORDER BY terminal",
                 "SELECT number || ' ' || review FROM bot_delivery_revisions",
                 "SELECT effect FROM bot_attempt_effects ORDER BY id",
@@ -586,9 +642,9 @@ fn the_stored_form_is_pinned() {
     assert_eq!(
         rows,
         [
-            r#"a1 {"bot":"a1"} "dispatched" ended {"delivered":"evidence"}"#,
-            r#"a2 {"bot":"a1"} {"changes_requested":1} running -"#,
-            r#"b1 {"lent":{"coreId":"core","terminalId":"term"}} "lent" running -"#,
+            r#"a1 {"bot":"a1"} "dispatched" ended {"delivered":"evidence"} {"new_worktree":{"repository":"/repo"}}"#,
+            r#"a2 {"bot":"a1"} {"changes_requested":1} running - -"#,
+            r#"b1 {"lent":{"coreId":"core","terminalId":"term"}} "lent" running - -"#,
             r#"{"bot":"a1"} held"#,
             r#"{"lent":{"coreId":"core","terminalId":"term"}} held"#,
             r#"1 "changes_requested""#,

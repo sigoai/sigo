@@ -82,8 +82,12 @@ function decodeProtoQuickReplyInput(
 
 function decodeProtoHandlerInfo(info: InboxHandlerInfo | undefined): InboxHandler | null {
   if (!info || !info.holder) return null;
+  // Only the name of a Bot is shown, just as that of a device.
+  const named =
+    info.holder.kind === InboxControlHolderKind.DEVICE ||
+    info.holder.kind === InboxControlHolderKind.BOT;
   const holder =
-    info.holder.kind === InboxControlHolderKind.DEVICE
+    named
       ? { kind: "device" as const, name: info.holder.hasName ? info.holder.name : null }
       : { kind: "computer" as const };
   return {

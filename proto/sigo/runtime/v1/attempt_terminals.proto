@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package sigo.runtime.v1;
+
+import "sigo/chat/v1/chat.proto";
+import "sigo/rpc/v1/rpc.proto";
+
+// What a Bot does in the terminal of one of its Attempts (ADR-0104). The Host daemon serves it on
+// its local socket and refuses every process but the Runtime it started. Chat reads and types for
+// both a person and a Bot, so the two never type at the same time, and the first answer wins.
+service AttemptTerminalService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  // Sends the status now, and again whenever it changes. Ends with `not_found` once the terminal is
+  // gone.
+  rpc WatchAttempt(WatchAttemptRequest) returns (stream WatchAttemptResponse);
+  // Looks at the terminal now.
+  rpc LookAtAttempt(LookAtAttemptRequest) returns (LookAtAttemptResponse);
+  // Never replaces what a person has typed: the refusal is `CHAT_REFUSAL_CODE_DRAFT` then.
+  rpc SendToAttempt(SendToAttemptRequest) returns (SendToAttemptResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // Answers exactly the request it names. Fails as stale when a person was first.
+  rpc AnswerAttempt(AnswerAttemptRequest) returns (AnswerAttemptResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+}
+
+// The terminal a Bot started for an Attempt. Attempts that go on in the same terminal name the
+// first one.
+message AttemptTerminal {
+  string bot_id = 1;
+  // Shown as the one who answered.
+  string bot_name = 2;
+  string attempt_id = 3;
+}
+
+message WatchAttemptRequest {
+  AttemptTerminal terminal = 1;
+}
+
+message WatchAttemptResponse {
+  sigo.chat.v1.ChatStatus status = 1;
+}
+
+message LookAtAttemptRequest {
+  AttemptTerminal terminal = 1;
+}
+
+message LookAtAttemptResponse {
+  sigo.chat.v1.ChatStatus status = 1;
+}
+
+message SendToAttemptRequest {
+  AttemptTerminal terminal = 1;
+  // Made up once per message.
+  string send_id = 2;
+  string text = 3;
+}
+
+message SendToAttemptResponse {
+  // Unset when the agent has the message.
+  sigo.chat.v1.ChatRefusal refusal = 1;
+}
+
+message AnswerAttemptRequest {
+  AttemptTerminal terminal = 1;
+  string request_id = 2;
+  repeated sigo.chat.v1.ChatQuestionAnswer answers = 3;
+}
+
+message AnswerAttemptResponse {
+  // Unset when the agent has the answer.
+  sigo.chat.v1.ChatRefusal refusal = 1;
+}

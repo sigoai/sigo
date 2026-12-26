@@ -3,6 +3,7 @@
 //! Thin process assembly shell: wires the `sigo-bots` aggregate and the four capability crates
 //! over a private inherited Unix socketpair.
 
+mod attempt_terminals;
 mod domain_ports;
 mod internal_runtime;
 mod namespace;

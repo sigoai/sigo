@@ -19,7 +19,7 @@ use crate::attempt_machine::{
 
 /// Migration 6 of the `bots` namespace. The Task itself is in the `task_` tables of `sigo-tasks`.
 ///
-/// `terminal`, `origin`, `ending`, `review` and `effect` hold JSON of the machine's types.
+/// `terminal`, `origin`, `directory`, `ending`, `review` and `effect` hold JSON of the machine's types.
 pub(crate) const CREATE_ATTEMPTS: &str = "
 CREATE TABLE bot_task_work (
     task_id TEXT PRIMARY KEY,
@@ -37,6 +37,7 @@ CREATE TABLE bot_attempts (
     terminal TEXT NOT NULL,
     origin TEXT NOT NULL,
     requirements_version INTEGER NOT NULL,
+    directory TEXT,
     status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ended')),
     ending TEXT,
     failure_question TEXT CHECK (failure_question IN ('open', 'answered', 'expired')),
@@ -197,6 +198,10 @@ impl Rows<'_> {
             records.push(AttemptRecord {
                 id: id.clone(),
                 requirements: RequirementsVersion(row.requirements_version),
+                directory: row
+                    .directory
+                    .map(|directory| self.json("directory", &directory))
+                    .transpose()?,
                 created_at_ms: row.created_at,
                 started_at_ms: row.started_at,
                 ended_at_ms: row.ended_at,
@@ -216,7 +221,7 @@ impl Rows<'_> {
     fn attempts(&self) -> Result<Vec<AttemptRow>, AttemptsError> {
         self.query(
             "SELECT id, terminal, origin, requirements_version, status, ending,
-                failure_question, created_at, started_at, ended_at
+                failure_question, created_at, started_at, ended_at, directory
              FROM bot_attempts WHERE task_id = ?1 ORDER BY position",
             |row| {
                 Ok(AttemptRow {
@@ -230,6 +235,7 @@ impl Rows<'_> {
                     created_at: row.get(7)?,
                     started_at: row.get(8)?,
                     ended_at: row.get(9)?,
+                    directory: row.get(10)?,
                 })
             },
         )
@@ -418,6 +424,16 @@ impl Rows<'_> {
         now_ms: i64,
     ) -> Result<(), AttemptsError> {
         for effect in effects {
+            if let AttemptEffect::StartTerminal {
+                terminal,
+                directory,
+            } = effect
+            {
+                self.conn.execute(
+                    "UPDATE bot_attempts SET directory = ?2 WHERE id = ?1",
+                    params![terminal.label().as_str(), json(directory)?],
+                )?;
+            }
             self.conn.execute(
                 "INSERT INTO bot_attempt_effects (task_id, effect, created_at)
                  VALUES (?1, ?2, ?3)",
@@ -450,6 +466,7 @@ struct AttemptRow {
     terminal: String,
     origin: String,
     requirements_version: u32,
+    directory: Option<String>,
     status: String,
     ending: Option<String>,
     failure_question: Option<String>,

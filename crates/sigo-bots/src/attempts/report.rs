@@ -113,12 +113,17 @@ impl Attempts {
 
     /// What the agent said it did in the Attempt that ended with `evidence`. Untrusted text.
     pub fn delivered_summary(&self, evidence: &EvidenceId) -> Result<String, AttemptsError> {
-        self.snapshot(|conn| {
-            Ok(conn.query_row(
-                "SELECT summary FROM bot_delivery_evidence WHERE id = ?1",
-                [evidence.as_str()],
-                |row| row.get(0),
-            )?)
-        })
+        self.snapshot(|conn| Self::summary_in(conn, evidence))
+    }
+
+    pub(crate) fn summary_in(
+        conn: &Connection,
+        evidence: &EvidenceId,
+    ) -> Result<String, AttemptsError> {
+        Ok(conn.query_row(
+            "SELECT summary FROM bot_delivery_evidence WHERE id = ?1",
+            [evidence.as_str()],
+            |row| row.get(0),
+        )?)
     }
 }

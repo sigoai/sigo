@@ -19,6 +19,7 @@ use sigo_protocol::explainers::v1::{ExplainerPublicationServiceServer, Explainer
 use sigo_protocol::files::v1::{FilesServiceServer, SourceComparisonServiceServer};
 use sigo_protocol::layout::v1::LayoutServiceServer;
 use sigo_protocol::notifications::v1::NotificationsServiceServer;
+use sigo_protocol::runtime::v1::AttemptTerminalServiceServer;
 use sigo_protocol::terminals::v1::{
     AgentServiceServer, InboxServiceServer, TerminalDirectoryServiceServer, TerminalServiceServer,
     WorkbenchServiceServer, WorktreeServiceServer,
@@ -36,6 +37,7 @@ use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
+use crate::attempt_terminals::AttemptTerminals;
 use crate::conversations_port::ConversationsPort;
 use crate::core_manage::CoreManagement;
 use crate::core_manage::CoreManagementDeps;
@@ -250,7 +252,7 @@ impl DaemonRouter {
             Arc::<ConversationsPort>::clone(&conversations),
             Arc::<ConversationsPort>::clone(&conversations),
             Arc::<ConversationsPort>::clone(&conversations),
-            conversations,
+            Arc::<ConversationsPort>::clone(&conversations),
             paths,
             tasks,
             shutdown,
@@ -303,6 +305,11 @@ impl DaemonRouter {
                 Arc::new(OperationApprovalGate::new(
                     wiring.operation_approvals.clone(),
                 )),
+            )))
+            .with_service(AttemptTerminalServiceServer::new(AttemptTerminals::new(
+                chats.clone(),
+                Arc::clone(&conversations),
+                wiring.runtime.clone(),
             )))
             .with_service(ChatServiceServer::new(chats.clone()))
             .with_service(ConversationsServiceServer::new(chats))

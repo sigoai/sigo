@@ -9,6 +9,8 @@ mod computer_miniflare;
 mod connectors_mcp;
 mod daemon_logging;
 mod document_cli;
+#[cfg(unix)]
+mod foreman_daemon;
 mod formatting;
 mod migration_drift;
 mod migration_lock;

@@ -11,6 +11,7 @@ export {
 } from "./client/bot-tasks-rpc.ts";
 export {
   acceptDelivery,
+  answerTaskFailure,
   cancelLocalTask,
   editLocalTask,
   listLocalTasks,

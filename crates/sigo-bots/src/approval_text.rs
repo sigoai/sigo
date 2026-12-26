@@ -247,11 +247,6 @@ fn field(label: &str, value: &str) -> Field {
 /// Arguments of the built-in tools that a card can hold, with their labels.
 fn known_arguments(tool_name: &str) -> &'static [(&'static str, &'static str)] {
     match tool_name {
-        "bot_create_task" => &[
-            ("command", "Command"),
-            ("title", "Task title"),
-            ("acceptanceCriteria", "Acceptance criteria"),
-        ],
         "bot_external_send" => &[
             ("url", "Destination URL"),
             ("payload", "Content to send"),
@@ -302,20 +297,20 @@ mod tests {
     fn every_argument_is_a_complete_field_in_a_fixed_order() {
         let command = format!("make deploy {}", "x".repeat(900));
         let card = payload(
-            "bot_create_task",
+            "save_skill",
             &json!({
-                "title": "Ship",
-                "acceptanceCriteria": ["Builds", "Deploys"],
-                "command": command,
+                "references": ["Builds", "Deploys"],
+                "body": command,
+                "name": "Ship",
                 "extra": { "force": true }
             }),
         );
         assert_eq!(
             card["fields"],
             json!([
-                { "label": "Command", "value": command },
-                { "label": "Task title", "value": "Ship" },
-                { "label": "Acceptance criteria", "value": "Builds\nDeploys" },
+                { "label": "Name", "value": "Ship" },
+                { "label": "SKILL.md", "value": command },
+                { "label": "Reference files", "value": "Builds\nDeploys" },
                 { "label": "extra", "value": "{\n  \"force\": true\n}" },
             ])
         );

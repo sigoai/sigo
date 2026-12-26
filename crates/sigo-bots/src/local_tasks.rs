@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AttemptReportOutcome, CancelLocalTaskRequest, DeliveryReviewState,
-    EditLocalTaskRequest, LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse,
-    LocalTask, LocalTaskState, OpenTaskDecision, ReportAttemptRequest,
+    AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, CancelLocalTaskRequest,
+    DeliveryReviewState, EditLocalTaskRequest, LentTerminalRef, ListLocalTasksRequest,
+    ListLocalTasksResponse, LocalTask, LocalTaskState, OpenTaskDecision, ReportAttemptRequest,
     RequestDeliveryChangesRequest, TaskAttempt, TaskAttemptState, TaskDeliveryRevision,
     open_task_decision::Decision,
 };
@@ -77,6 +77,23 @@ impl LocalTaskWork {
         Ok(ListLocalTasksResponse { tasks })
     }
 
+    /// The open Local Tasks of every Bot.
+    pub fn open_tasks(&self) -> Result<Vec<LocalTask>, AttemptsError> {
+        self.attempts.snapshot(|conn| {
+            let mut open = Attempts::open_tasks(conn)?
+                .iter()
+                .map(|task| self.show(conn, task))
+                .collect::<Result<Vec<_>, _>>()?;
+            open.retain(|task| {
+                !matches!(
+                    task.state(),
+                    LocalTaskState::Done | LocalTaskState::Canceled
+                )
+            });
+            Ok(open)
+        })
+    }
+
     pub(crate) fn edit(&self, request: EditLocalTaskRequest) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
         let title = TaskTitle::try_from(request.title.as_str()).map_err(unusable_text)?;
@@ -125,6 +142,23 @@ impl LocalTaskWork {
             &request.operation_id,
             OwnerCommand::CancelTask,
         )
+    }
+
+    pub(crate) fn answer_failure(
+        &self,
+        request: AnswerTaskFailureRequest,
+    ) -> Result<LocalTask, Trailer> {
+        let text = request.text.trim();
+        if text.is_empty() || text.chars().count() > MAX_FEEDBACK_CHARS {
+            return Err(invalid_request(format!(
+                "Write an answer of 1 to {MAX_FEEDBACK_CHARS} characters."
+            )));
+        }
+        let command = OwnerCommand::AnswerFailure {
+            attempt: AttemptId::new(request.attempt_id),
+            text: text.to_owned(),
+        };
+        self.decide(request.task_id, &request.operation_id, command)
     }
 
     /// Ends the work on every Task of a Bot. Returns the Tasks, whose terminals still have to be
@@ -242,19 +276,32 @@ impl LocalTaskWork {
             revisions: work
                 .revisions
                 .iter()
-                .map(|revision| TaskDeliveryRevision {
-                    number: revision.number.0,
-                    attempt_id: revision.attempt.as_str().to_owned(),
-                    review: match revision.review {
-                        ReviewStatus::Open => DeliveryReviewState::Open,
-                        ReviewStatus::Accepted => DeliveryReviewState::Accepted,
-                        ReviewStatus::ChangesRequested => DeliveryReviewState::ChangesRequested,
-                        ReviewStatus::Superseded { .. } => DeliveryReviewState::Superseded,
-                        ReviewStatus::Expired => DeliveryReviewState::Expired,
-                    }
-                    .into(),
+                .map(|revision| {
+                    let mut attempts = work.attempts.iter();
+                    let summary = match attempts
+                        .find(|attempt| attempt.id == revision.attempt)
+                        .map(|attempt| &attempt.status)
+                    {
+                        Some(AttemptStatus::Ended(AttemptEnd::Delivered(evidence))) => {
+                            Attempts::summary_in(conn, evidence)?
+                        }
+                        _ => String::new(),
+                    };
+                    Ok(TaskDeliveryRevision {
+                        number: revision.number.0,
+                        attempt_id: revision.attempt.as_str().to_owned(),
+                        review: match revision.review {
+                            ReviewStatus::Open => DeliveryReviewState::Open,
+                            ReviewStatus::Accepted => DeliveryReviewState::Accepted,
+                            ReviewStatus::ChangesRequested => DeliveryReviewState::ChangesRequested,
+                            ReviewStatus::Superseded { .. } => DeliveryReviewState::Superseded,
+                            ReviewStatus::Expired => DeliveryReviewState::Expired,
+                        }
+                        .into(),
+                        summary,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, AttemptsError>>()?,
             open_decisions: work
                 .open_decisions()
                 .into_iter()
@@ -317,7 +364,7 @@ fn unusable_text(error: TaskTextError) -> Trailer {
     invalid_request(error.to_string())
 }
 
-fn of_task(error: LocalTaskError) -> AttemptsError {
+pub(crate) fn of_task(error: LocalTaskError) -> AttemptsError {
     AttemptsError::Task(error.into())
 }
 

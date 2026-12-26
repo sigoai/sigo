@@ -24,6 +24,7 @@ struct Bench {
     state: Arc<BotsServiceState>,
     client: BotsServiceClient,
     bot: BotId,
+    database: std::path::PathBuf,
     _session: sigo_channel::session::MuxSession,
     _revocation: tokio::sync::watch::Sender<bool>,
 }
@@ -70,6 +71,7 @@ impl Bench {
             state,
             client,
             bot,
+            database: dir.join("bots.sqlite"),
             _session: session,
             _revocation: revocation,
         };
@@ -91,6 +93,14 @@ impl Bench {
     }
 
     fn deliver(&self, attempt: &str) {
+        // The report writes it together with the event.
+        rusqlite::Connection::open(&self.database)
+            .unwrap()
+            .execute(
+                "INSERT INTO bot_delivery_evidence VALUES (?1, ?1, 'Fixed it', 0)",
+                [attempt],
+            )
+            .unwrap();
         self.apply(Input::System(System::ReportedDone {
             attempt: AttemptId::new(attempt),
             evidence: EvidenceId::new(attempt),
@@ -158,6 +168,7 @@ async fn a_waiting_result_reads_as_needs_you_with_its_review() {
     assert_eq!(shown.attempts[0].state(), TaskAttemptState::Delivered);
     assert_eq!(shown.attempts[0].requirements_version, 1);
     assert_eq!(shown.revisions[0].review(), Review::Open);
+    assert_eq!(shown.revisions[0].summary, "Fixed it");
     assert_eq!(
         shown.open_decisions[0].decision,
         Some(Decision::ReviewRevision(1))

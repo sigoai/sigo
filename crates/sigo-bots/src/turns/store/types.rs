@@ -28,6 +28,32 @@ pub struct TurnRecord {
     pub updated_at: i64,
 }
 
+/// The kind of a turn that no message of the owner started. Its prompt is not in the conversation.
+pub(crate) const WAKE_TURN_KIND: &str = "wake";
+
+/// A turn that adds no message to the conversation.
+#[derive(Debug, Clone)]
+pub struct InsertQuietTurnInput {
+    pub bot_id: String,
+    pub turn_id: String,
+    pub operation_id: String,
+    pub kind: String,
+    pub prompt_text: String,
+    pub tainted: bool,
+    /// Whether to insert nothing while another turn of the Bot runs.
+    pub only_when_idle: bool,
+    pub now_ms: i64,
+}
+
+#[derive(Debug, Clone)]
+pub enum QuietTurnOutcome {
+    Inserted(Box<TurnRecord>),
+    /// The operation started its turn earlier.
+    InsertedBefore,
+    Busy,
+    NoBot,
+}
+
 /// Serialized tool execution outcome persisted in `bot_tool_idempotency.result_json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

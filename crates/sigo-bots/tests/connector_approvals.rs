@@ -584,7 +584,7 @@ fn turn_tainted(fixture: &Fixture, turn_id: &str) -> bool {
 async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
     let fixture = Fixture::new(&first_then(
         &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
-        r#"call bot_create_task '{"title":"Injected task"}'; say "Waiting.""#,
+        r#"call bot_update_memory '{"entry":"Injected"}'; say "Waiting.""#,
     ));
     let first = fixture.send_as("op_first").await;
     fixture.turn_reaches(&first, "done").await;
@@ -664,27 +664,6 @@ async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
     assert_eq!(
         fixture.journal(&turn_id),
         [(FAILING_TOOL.to_owned(), "committed".to_owned(), Some(true))]
-    );
-}
-
-#[tokio::test]
-async fn a_task_command_the_model_wrote_always_needs_approval() {
-    let fixture = Fixture::new(
-        r#"call bot_create_task '{"title":"Run it","command":"make deploy"}'; say "Waiting.""#,
-    );
-    let turn_id = fixture.send().await;
-    fixture.turn_reaches(&turn_id, "parked_decision").await;
-
-    assert!(!turn_tainted(&fixture, &turn_id));
-    let card = &fixture.cards("guardrail")[0];
-    assert_eq!(card["payload"]["ruleId"], "model_command");
-    assert_eq!(
-        card["payload"]["actionCommand"],
-        "Command: make deploy\nTask title: Run it"
-    );
-    assert_eq!(
-        card["payload"]["fields"][0],
-        serde_json::json!({ "label": "Command", "value": "make deploy" })
     );
 }
 

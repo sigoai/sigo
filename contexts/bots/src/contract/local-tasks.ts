@@ -32,6 +32,8 @@ export interface TaskDeliveryRevision {
   readonly number: number;
   readonly attemptId: string;
   readonly review: DeliveryReviewState;
+  /** What the agent said it did. Untrusted text from an agent. */
+  readonly summary: string;
 }
 
 /** Something only the owner can decide. */
@@ -81,4 +83,10 @@ export interface RequestDeliveryChangesRequest extends AcceptDeliveryRequest {
 export interface CancelLocalTaskRequest {
   readonly taskId: string;
   readonly operationId: string;
+}
+
+/** Tells the Bot what to do about a failed Attempt. */
+export interface AnswerTaskFailureRequest extends CancelLocalTaskRequest {
+  readonly attemptId: string;
+  readonly text: string;
 }

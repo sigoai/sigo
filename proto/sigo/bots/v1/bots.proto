@@ -38,6 +38,7 @@ service BotsService {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
   rpc ListBotTasks(ListBotTasksRequest) returns (ListBotTasksResponse);
+  // Always refused: a Bot starts its own work (ADR-0104). SIGO-1330 deletes it.
   rpc CreateBotTask(CreateBotTaskRequest) returns (CreateBotTaskResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -72,6 +73,11 @@ service BotsService {
   }
   // Closes the Task without a result and ends the work on it.
   rpc CancelLocalTask(CancelLocalTaskRequest) returns (CancelLocalTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Tells the Bot what to do about an Attempt that failed. It may then start the work once more.
+  rpc AnswerTaskFailure(AnswerTaskFailureRequest) returns (AnswerTaskFailureResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
   }
@@ -591,6 +597,8 @@ message TaskDeliveryRevision {
   uint32 number = 1;
   string attempt_id = 2;
   DeliveryReviewState review = 3;
+  // What the agent said it did. Written by an agent: show it as plain text.
+  string summary = 4;
 }
 
 // Something only the owner can decide.
@@ -676,6 +684,19 @@ message CancelLocalTaskRequest {
 }
 
 message CancelLocalTaskResponse {
+  LocalTask task = 1;
+}
+
+message AnswerTaskFailureRequest {
+  string task_id = 1;
+  // From `OpenTaskDecision.failed_attempt_id`.
+  string attempt_id = 2;
+  string text = 3;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 4;
+}
+
+message AnswerTaskFailureResponse {
   LocalTask task = 1;
 }
 

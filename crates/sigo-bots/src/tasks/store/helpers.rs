@@ -1,9 +1,9 @@
 use super::{
-    BotConversationItem, BotDelegatedAnswer, BotInboxAvatar, BotRunRow, BotSummary, BotTask,
-    BotTaskCriterion, BotTaskInboxEntry, BotTerminalRef, Connection, DecisionCardView, HashMap,
-    OptionalExtension, Row, StoreError, TaskPatch, Uuid, Value, map_item_row, params,
-    query_bot_by_id,
+    BotConversationItem, BotDelegatedAnswer, BotInboxAvatar, BotSummary, BotTask, BotTaskCriterion,
+    BotTaskInboxEntry, BotTerminalRef, Connection, DecisionCardView, HashMap, OptionalExtension,
+    Row, StoreError, TaskPatch, Uuid, Value, map_item_row, params, query_bot_by_id,
 };
+use crate::store::sync_bot_task_counts_tx;
 use sigo_types::patch::Patch;
 
 /// Projects active BotTasks into single-row Inbox entries in canonical group order
@@ -85,36 +85,6 @@ pub(crate) fn inbox_group_order(group: &str) -> u8 {
         "done" => 2,
         _ => 3,
     }
-}
-
-/// Recomputes `bot_bots.needs_you_count` and `in_progress_count` inside an existing transaction.
-pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result<(), StoreError> {
-    let task_needs: u32 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ?1 AND status = 'needs_you'",
-            params![bot_id],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-    let card_needs: u32 = conn.query_row(
-        "SELECT COUNT(*) FROM bot_decision_cards
-         WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'",
-        params![bot_id],
-        |r| r.get(0),
-    )?;
-    let in_progress: u32 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ?1 AND status IN ('in_progress', 'waiting')",
-            params![bot_id],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-    let needs_you = task_needs.max(card_needs);
-    conn.execute(
-        "UPDATE bot_bots SET needs_you_count = ?1, in_progress_count = ?2 WHERE id = ?3",
-        params![needs_you, in_progress, bot_id],
-    )?;
-    Ok(())
 }
 
 /// Applies the task state transition triggered by settling a task-linked DecisionCard inside
@@ -305,61 +275,6 @@ pub(crate) fn invalidate_task_pending_cards_tx(
     Ok(expired)
 }
 
-pub(crate) fn create_or_dedupe_task_card_tx(
-    conn: &Connection,
-    bot_id: &str,
-    kind: &str,
-    intent_hash: &str,
-    payload: &Value,
-    expires_at: Option<i64>,
-    now_ms: i64,
-) -> Result<(bool, DecisionCardView), StoreError> {
-    let existing = conn
-        .query_row(
-            "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                    answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
-             FROM bot_decision_cards
-             WHERE scope_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
-            params![bot_id, intent_hash],
-            map_card_row_local,
-        )
-        .optional()?;
-    if let Some(card) = existing {
-        if card.expires_at.is_some_and(|exp| now_ms >= exp) {
-            conn.execute(
-                "UPDATE bot_decision_cards
-                 SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
-                 WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                params![now_ms, card.id, card.version],
-            )?;
-        } else {
-            return Ok((false, card));
-        }
-    }
-
-    let id = format!("card_{}", short_hex_12());
-    let payload_json =
-        serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-    conn.execute(
-        "INSERT INTO bot_decision_cards (
-            id, scope_id, kind, intent_hash, status, version, payload_json,
-            created_at, updated_at, expires_at
-         ) VALUES (?1, ?2, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
-        params![
-            id,
-            bot_id,
-            kind,
-            intent_hash,
-            payload_json,
-            now_ms,
-            expires_at
-        ],
-    )?;
-    let created = query_card_by_id_local(conn, &id)?
-        .ok_or_else(|| StoreError::Io(std::io::Error::other("card missing after insert")))?;
-    Ok((true, created))
-}
-
 pub(crate) fn patch_delegated_in_activity_items_tx(
     conn: &Connection,
     bot_id: &str,
@@ -522,23 +437,6 @@ pub(crate) fn query_task_by_id(
     .map_err(StoreError::from)
 }
 
-pub(crate) fn query_run_by_id(
-    conn: &Connection,
-    run_id: &str,
-) -> Result<Option<BotRunRow>, StoreError> {
-    conn.query_row(
-        "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
-                space_id, worktree_path, repo_root, branch, command,
-                started_at, finished_at, exit_summary, last_prompt_key
-         FROM bot_runs
-         WHERE id = ?1",
-        params![run_id],
-        map_run_row,
-    )
-    .optional()
-    .map_err(StoreError::from)
-}
-
 pub(crate) fn query_delegated_by_id(
     conn: &Connection,
     id: &str,
@@ -606,27 +504,6 @@ pub(crate) fn map_task_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Res
         created_at: row.get(17)?,
         updated_at: row.get(18)?,
         completed_at: row.get(19)?,
-    })
-}
-
-pub(crate) fn map_run_row(row: &Row<'_>) -> rusqlite::Result<BotRunRow> {
-    Ok(BotRunRow {
-        id: row.get(0)?,
-        task_id: row.get(1)?,
-        bot_id: row.get(2)?,
-        attempt: row.get(3)?,
-        status: row.get(4)?,
-        core_id: row.get(5)?,
-        terminal_address: row.get(6)?,
-        space_id: row.get(7)?,
-        worktree_path: row.get(8)?,
-        repo_root: row.get(9)?,
-        branch: row.get(10)?,
-        command: row.get(11)?,
-        started_at: row.get(12)?,
-        finished_at: row.get(13)?,
-        exit_summary: row.get(14)?,
-        last_prompt_key: row.get(15)?,
     })
 }
 
