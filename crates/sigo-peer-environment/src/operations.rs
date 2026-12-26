@@ -55,7 +55,7 @@ pub(crate) async fn execute_update_remote_computer(
             } else {
                 let target_req = ApplyRemoteUpdateRequest {
                     target_generation: ready.target_generation.clone(),
-                    source_environment_id: ready.source_id.clone(),
+                    source_environment_id: ready.source_id.to_string(),
                     source_generation: ready.source_generation.clone(),
                     admission: 1,
                 };

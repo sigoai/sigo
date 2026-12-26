@@ -37,8 +37,8 @@ impl PeerIdentityPort for NoIdentity {
         Box::pin(async move { None })
     }
 
-    fn local_environment_id(&self) -> BoxFuture<'_, String> {
-        Box::pin(async move { "env-local".to_owned() })
+    fn local_environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(async move { "env-local".parse().unwrap() })
     }
 }
 
@@ -99,10 +99,10 @@ async fn attach(answer: Option<Trailer>) -> Attached {
     let pool = PeerEnvironmentPool::start(&config, Arc::new(NoIdentity));
     let scope: PeerScopeKey = (
         "https://service.test".to_owned(),
-        "account".to_owned(),
+        "account".parse().unwrap(),
         1,
         "source-generation".to_owned(),
-        "env-remote".to_owned(),
+        "env-remote".parse().unwrap(),
         "target-generation".to_owned(),
         "target-key".to_owned(),
     );
@@ -124,7 +124,7 @@ async fn attach(answer: Option<Trailer>) -> Attached {
             scope,
             peer,
             status: GetRemoteStatusResponse::default(),
-            source_id: "env-local".to_owned(),
+            source_id: "env-local".parse().unwrap(),
             source_generation: "source-generation".to_owned(),
             target_generation: "target-generation".to_owned(),
         },

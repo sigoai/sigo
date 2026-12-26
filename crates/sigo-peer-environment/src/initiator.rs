@@ -22,6 +22,7 @@ use sigo_rpc::{
     LocalOwnerCall, ResponseSink, RpcAuthorizer, RpcCallOptions, RpcError, StatusCode, Trailer,
 };
 use sigo_types::error::codes;
+use sigo_types::peer::PeerCredentials;
 
 use crate::attach::handle_attach_stream;
 use crate::config::{ATTACH_HANDSHAKE_TIMEOUT_MS, Config, PREPARE_TIMEOUT_MS, RPC_TIMEOUT_MS};
@@ -67,7 +68,7 @@ impl PeerEnvironmentRpc {
     pub async fn handle_attach_stream(
         &self,
         client_stream: Arc<sigo_channel::session::MuxStream>,
-        caller_identity: Arc<dyn std::any::Any + Send + Sync>,
+        caller_identity: PeerCredentials,
         ctx: sigo_rpc::RpcContext,
     ) {
         handle_attach_stream(

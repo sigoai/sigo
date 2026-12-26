@@ -143,8 +143,11 @@ impl Actor {
                 timeout,
                 reply,
             } => {
-                let key: PeerLockKey =
-                    (target.service_origin.clone(), target.environment_id.clone());
+                let Ok(environment) = target.environment_id.parse() else {
+                    let _ = reply.send(PrepareOutcome::Error("failed"));
+                    return;
+                };
+                let key: PeerLockKey = (target.service_origin.clone(), environment);
                 let entry = WaitEntry::new(target.clone(), timeout, reply);
                 if let Some(in_flight) = self.in_flight.get_mut(&key) {
                     in_flight.waiting.push_back(entry);
