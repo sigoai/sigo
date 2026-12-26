@@ -6,12 +6,10 @@
 //!
 //! What TSX and automation read holds no address, session or grant.
 
-use crate::binding_id::JsId;
+pub use crate::bindings::live_preview::snapshot::{LivePreviewSnapshot, LivePreviewWindowVm};
 use sigo_types::id::{BotId, EnvironmentId, PreviewSessionId, PreviewWindowId, ProofId};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::LivePreviewTerminal;
 use sigo_types::BoxFuture;
 use tokio::sync::{mpsc, watch};
@@ -19,41 +17,11 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::PreviewEntry;
-use super::machine::{Effect, Event, LivePreviewState, Machine, NoLink, Renewal};
+use super::machine::{Effect, Event, Machine, NoLink, Renewal};
 use crate::account::AccountSnapshot;
 use crate::computers::ComputersManager;
 use crate::power::PowerEventStream;
 use crate::runtime::RuntimeSpawner;
-
-/// One window, as TSX reads it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact"
-)]
-pub struct LivePreviewWindowVm {
-    pub id: JsId<PreviewWindowId>,
-    /// Grows when the person opens the same preview again, which brings its window to the front.
-    pub focus_request: u32,
-    pub title: String,
-    pub computer: String,
-    /// Empty when the Bot is not known here.
-    pub bot: String,
-    pub state: LivePreviewState,
-    /// `false` in the first moment of a wait, which shows no words.
-    pub has_words: bool,
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
-    /// Whether the terminal that ran the site is known.
-    pub has_terminal: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct LivePreviewSnapshot {
-    pub windows: Vec<LivePreviewWindowVm>,
-}
 
 /// Names a preview, and what its window says about it.
 #[derive(Debug, Clone)]

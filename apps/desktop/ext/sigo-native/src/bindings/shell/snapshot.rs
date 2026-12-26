@@ -1,0 +1,146 @@
+use crate::binding_id::{JsId, OptionalJsId};
+use crate::menu_probe::MenuItemId;
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+use sigo_types::id::{EnvironmentId, PaneId, TerminalId};
+
+/// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
+pub struct PaneSummarySnapshot {
+    /// Stable UI pane identifier (e.g. `"pane-0"`).
+    pub pane_id: JsId<PaneId>,
+    /// Backing terminal identifier in `herdr-core`.
+    pub terminal_id: JsId<TerminalId>,
+    /// Changes each time a terminal is mounted into this pane, even the same terminal id.
+    pub mount_key: u32,
+    /// Coalesced terminal title.
+    pub title: String,
+    /// Current terminal columns.
+    pub cols: u16,
+    /// Current terminal rows.
+    pub rows: u16,
+    /// Whether the pane surface is visible (hidden panes perform 0 GPU renders).
+    pub visible: bool,
+    /// Whether this pane currently holds focus.
+    pub focused: bool,
+    /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
+    pub control_state: String,
+    /// Whether this pane is suppressing input while the terminal reconnects.
+    pub input_gated: bool,
+    /// Display name of the other holder when `Observing` (empty when none or controlled).
+    pub other_holder: String,
+    /// Display names of other viewers currently observing this terminal (`DP-075`).
+    pub viewers: Vec<String>,
+    /// Canonical observer presence label (e.g. `"iPhone is observing"`), or empty when alone.
+    pub viewer_presence_label: String,
+    /// Rows currently scrolled back from live bottom (`0` = pinned at latest).
+    pub scrollback_rows_from_bottom: u64,
+    /// True when the viewport is pinned to the live bottom.
+    pub at_bottom: bool,
+    /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
+    /// at the retention limit, or empty away from the top and without scrollable history.
+    pub history_boundary: String,
+    /// Whether the in-pane search bar is open.
+    pub search_open: bool,
+    /// Current search query string.
+    pub search_query: String,
+    /// Whether terminal search is case sensitive.
+    pub search_case_sensitive: bool,
+    /// Total search matches found across scrollback + screen.
+    pub search_match_total: u32,
+    /// 1-based active search match index (`0` when no matches).
+    pub search_active_index: u32,
+    /// Current terminal font family.
+    pub font_family: String,
+    /// Current terminal font size in CSS pixels (`10..=20`).
+    pub font_size_px: u16,
+    /// Whether the VT currently reports password/no-echo input (`NT-10`).
+    pub password_input: bool,
+    /// Active keyboard access mode (`"input"` or `"output"`, `DP-101`).
+    pub keyboard_access: String,
+    /// Whether this pane targets a Remote machine (`hc machine` alias).
+    pub is_remote_machine: bool,
+    /// Active Kitty graphics placements currently tracked in `sigo-vt`.
+    pub kitty_placement_count: u32,
+}
+
+/// Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
+pub struct ShellSnapshot {
+    /// Window title shown in the desktop shell.
+    pub window_title: String,
+    /// Current status copy displayed in the shell skeleton.
+    pub status_label: String,
+    /// Monotonically increasing intent counter proving live Rust-to-TSX reactivity.
+    pub counter: u32,
+    /// Snapshot revision incremented on every state mutation.
+    pub revision: u64,
+    /// Whether reduced motion mode is active.
+    pub reduced_motion: bool,
+    /// Whether login-item auto-launch is enabled (or stubbed in test mode).
+    pub open_at_login: bool,
+    /// Most recent external URL captured or opened, or empty when none.
+    pub last_external_url: String,
+    /// Whether the owned Tokio runtime is ready.
+    pub runtime_ready: bool,
+    /// Whether the test-only automation seam is compiled in and active.
+    pub automation_active: bool,
+    /// Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`).
+    pub connection_state: String,
+    /// Connected local environment identifier, or empty while disconnected.
+    pub environment_id: OptionalJsId<EnvironmentId>,
+    /// Connected Host daemon PID, or `0` while disconnected.
+    pub daemon_pid: u64,
+    /// Global terminal font family (`NT-08`, `DP-080`).
+    pub terminal_font_family: String,
+    /// Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`).
+    pub terminal_font_size_px: u16,
+    /// macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`).
+    pub terminal_option_as_alt: String,
+    /// Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme).
+    pub terminal_color_scheme: String,
+    /// Whether finishing a mouse selection in a terminal copies it.
+    pub terminal_copy_on_select: bool,
+    /// Whether macOS Secure Keyboard Entry is currently active (`NT-10`).
+    pub secure_keyboard_entry: bool,
+    /// Whether the user turned Secure Keyboard Entry on, focused terminal or not.
+    pub secure_keyboard_entry_manual: bool,
+    /// Mounted terminal panes rendered by `sigo.pane` components.
+    pub panes: Vec<PaneSummarySnapshot>,
+}
+
+/// One displayed tray menu item in the typed latest-value projection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayItemProjection {
+    /// Stable menu item identifier.
+    pub id: JsId<MenuItemId>,
+    /// Visible menu label.
+    pub label: String,
+    /// Whether the item is enabled.
+    pub enabled: bool,
+    /// Canonical action key dispatched for a click on this displayed item.
+    pub action: String,
+}
+
+/// Typed latest-value tray projection; excludes revisions, labels cache and click diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayProjection {
+    /// Current tray status line shown in the menu and tooltip.
+    pub status: String,
+    /// The terminals of this computer are off, or not there yet.
+    pub dimmed: bool,
+    /// Ordered displayed menu items.
+    pub items: Vec<TrayItemProjection>,
+}

@@ -5,7 +5,7 @@
 //! Pure policy; the view is in `appkit::live_preview`.
 
 pub(crate) mod controller;
-mod machine;
+pub(crate) mod machine;
 pub(crate) mod port;
 
 use sigo_service_client::ServiceOrigin;

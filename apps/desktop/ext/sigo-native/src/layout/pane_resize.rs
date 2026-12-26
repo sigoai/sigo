@@ -1,44 +1,15 @@
 //! Keyboard Resize mode of the workbench (decision 0183): the intents behind the pane menu, the
 //! palette, the arrow keys and the title row, and what the workbench draws while the mode is on.
 
-use crate::binding_id::{JsId, OptionalJsId};
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
+pub use crate::bindings::layout::snapshot::{PaneResizeDividerVm, PaneResizeVm};
 use sigo_layout_client::{
     LayoutClientError, LayoutSceneView, PaneResizeSave, PaneResizeSession, SplitDirection,
 };
-use sigo_types::id::{PaneId, SplitId};
+use sigo_types::id::PaneId;
 
 use super::{LayoutController, LayoutShellSnapshot};
 #[cfg(target_os = "macos")]
 use crate::runtime::RuntimeSpawner;
-
-/// Resize mode as the workbench draws it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaneResizeVm {
-    /// The pane being resized; empty outside the mode.
-    pub pane_id: OptionalJsId<PaneId>,
-    pub dividers: Vec<PaneResizeDividerVm>,
-    /// Goes up each time a layout change from elsewhere ended the mode without saving.
-    pub stopped_id: u32,
-    pub stopped_pane_id: OptionalJsId<PaneId>,
-}
-
-/// One divider the arrow keys move.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PaneResizeDividerVm {
-    pub split_id: JsId<SplitId>,
-    pub divider_index: u32,
-    /// Whole percent of the left or upper side, and of the other one. They add up to 100.
-    pub first_percent: u32,
-    pub second_percent: u32,
-    /// It moved last.
-    pub active: bool,
-    pub first_smallest: bool,
-    pub second_smallest: bool,
-}
 
 impl PaneResizeVm {
     pub(super) fn from_view(view: &LayoutSceneView) -> Self {

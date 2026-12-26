@@ -1,13 +1,14 @@
 //! Chat views of the panes (`SigoChat`): which pane shows Chat instead of its terminal, and the
 //! open views over `sigo-chat-client` (ADR-0102).
 
+pub use crate::bindings::chat::snapshot::{ChatRowVm, ChatViewModesSnapshot};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Instant;
 
-use nsh_core::prelude::{JsObject, SharedString, Signal, signal, spawn};
+use nsh_core::prelude::{SharedString, Signal, signal, spawn};
 use serde::{Deserialize, Serialize};
 use sigo_chat_client::{
     ChatConnect, ChatPort, ChatRow, ChatTarget, ChatTerminal, ChatTerminals, ChatWatch,
@@ -24,32 +25,10 @@ use crate::workbench::WorkbenchManager;
 
 const VIEW_PREFS_FILE: &str = "chat-view-prefs.json";
 
-/// Acyclic snapshot of per-pane Terminal <-> Chat view modes (`"terminal" | "chat"`).
-///
-/// Only updates when a user explicitly toggles a pane between Terminal and Chat — never during
-/// Chat message streaming.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatViewModesSnapshot {
-    /// JSON map `{ "<paneId>": "terminal" | "chat", ... }` for active panes.
-    pub pane_modes_json: String,
-    /// JSON map `{ "<terminalId>": "terminal" | "chat", ... }` of persisted per-device preferences.
-    pub terminal_prefs_json: String,
-    /// Monotonic revision incremented only on explicit view-mode toggles.
-    pub revision: u64,
-}
-
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct PersistedViewPrefs {
     /// Per-device terminal view mode preferences (never synced across devices; ADR-0086).
     terminals: BTreeMap<TerminalId, String>,
-}
-
-/// One row of a Chat for a view: `json` is its `sigo.chat.v1.ChatRow`.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ChatRowVm {
-    pub id: SharedString,
-    pub json: SharedString,
 }
 
 impl From<&ChatRow> for ChatRowVm {

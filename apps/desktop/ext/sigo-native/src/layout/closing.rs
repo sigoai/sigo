@@ -1,11 +1,10 @@
 //! What closing a pane, a tab or a Space leads to: one question while an agent in it is busy, and
 //! the end of its programs once nobody can undo it any more (decision 0184).
 
+pub use crate::bindings::layout::snapshot::CloseQuestionVm;
 use sigo_types::id::{PaneId, SpaceId, TabId, TerminalId};
 use std::collections::HashSet;
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::EnvironmentClient;
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutModel, LayoutSceneView};
 use sigo_shell_client::{InboxEntrySlice, SliceReceiver};
@@ -14,22 +13,6 @@ use tokio::task::JoinSet;
 use super::row_actions::terminal_at;
 use super::{LayoutController, LayoutShellIntent, LayoutTarget, pane_to_close};
 use crate::state::ShellError;
-
-/// Asks before a close that would end an agent at work.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct CloseQuestionVm {
-    /// Names the question in the answer.
-    pub seq: u32,
-    /// `"pane"`, `"tab"` or `"space"`.
-    pub kind: String,
-    /// Name of the Space, when one closes.
-    pub name: String,
-    /// Titles of the agents that work.
-    pub working: Vec<String>,
-    /// Titles of the agents that wait for the person.
-    pub waiting: Vec<String>,
-}
 
 #[derive(Debug, Default)]
 pub(super) struct CloseQuestions {
