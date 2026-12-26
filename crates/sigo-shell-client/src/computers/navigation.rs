@@ -18,6 +18,7 @@ struct OpenRequest<'a> {
     client: EnvironmentClient,
     environment_id: EnvironmentId,
     ticket: Arc<()>,
+    generation: u64,
 }
 
 impl Drop for OpenRequest<'_> {
@@ -46,6 +47,7 @@ impl OpenRequest<'_> {
             .is_some_and(|opening| Arc::ptr_eq(&opening.ticket, &self.ticket))
             && let Some(entry) = state.computers.get_mut(&self.environment_id)
             && entry.connection.matches(&self.client)
+            && self.client.snapshot().generation == self.generation
         {
             return Ok(entry);
         }
@@ -145,6 +147,7 @@ impl ComputersManager {
         self.publish_snapshot();
         Ok(OpenRequest {
             manager: self,
+            generation: client.snapshot().generation,
             client,
             environment_id: environment_id.clone(),
             ticket,

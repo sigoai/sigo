@@ -44,10 +44,7 @@ impl SignOutTrust {
 impl ComputersManager {
     /// Returns the names of remote computers that may still list this Desktop.
     async fn end_trust_on_remotes(&self) -> Vec<String> {
-        {
-            let _sync = self.inner.account_sync.lock().await;
-            self.state().listing = ComputerListing::Revoking;
-        }
+        self.state().listing = ComputerListing::Revoking;
         if !self.inner.credentials.has_identity() {
             return Vec::new();
         }
