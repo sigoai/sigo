@@ -12,10 +12,11 @@ use sigo_types::id::{
 use crate::features::FeatureProblem;
 
 /// The shell wire format uses an empty string for an absent selection.
-mod optional_id {
+pub(crate) mod optional_id {
     use serde::{Deserialize, Deserializer, Serializer};
     use std::str::FromStr;
 
+    #[expect(clippy::ref_option, reason = "serde with passes the field by reference")]
     pub(super) fn serialize<T: AsRef<str>, S: Serializer>(
         value: &Option<T>,
         serializer: S,

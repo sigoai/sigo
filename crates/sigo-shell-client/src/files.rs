@@ -41,39 +41,13 @@ pub use self::views::{FileRequest, FileViewId};
 pub use self::written_lines::FileLineRange;
 use crate::error::ShellClientError;
 use crate::ports::{SliceReceiver, SliceSlot};
+use crate::slices::optional_id;
 
 /// The largest image Host serves. It shortens text on its own, whatever this asks for.
 const READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const CHANGES_LOADING: &str = "loading";
 /// The most hits Host sends for one search (`FILES_SEARCH_MAX_RESULTS` in `sigo-files`).
 const SEARCH_LIMIT: u32 = 2_000;
-
-// The desktop snapshot contract represents a missing target by the empty string.
-mod optional_id {
-    use serde::{Deserialize, Deserializer, Serializer};
-    use std::fmt::Display;
-    use std::str::FromStr;
-
-    pub(super) fn serialize<T: AsRef<str>, S: Serializer>(
-        value: &Option<T>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(value.as_ref().map_or("", AsRef::as_ref))
-    }
-
-    pub(super) fn deserialize<'de, T: FromStr, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<T>, D::Error>
-    where
-        T::Err: Display,
-    {
-        let raw = String::deserialize(deserializer)?;
-        if raw.is_empty() {
-            return Ok(None);
-        }
-        raw.parse().map(Some).map_err(serde::de::Error::custom)
-    }
-}
 
 /// One flattened row in the lazy-loaded `Files` right rail tree (`DeskFiles.dc.html`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,12 +101,12 @@ pub struct FilesRailSlice {
     pub open: bool,
     /// `"files"` | `"changes"`.
     pub active_tab: String,
-    #[serde(with = "optional_id")]
+    #[serde(default, with = "optional_id")]
     pub environment_id: Option<EnvironmentId>,
     /// Core of the listed root. A Remote machine shares its Environment and differs by this.
-    #[serde(with = "optional_id")]
+    #[serde(default, with = "optional_id")]
     pub core_id: Option<CoreId>,
-    #[serde(with = "optional_id")]
+    #[serde(default, with = "optional_id")]
     pub space_id: Option<SpaceId>,
     pub root_handle: String,
     pub root_name: String,
@@ -236,9 +210,9 @@ pub struct FilePeekSlice {
     pub open: bool,
     /// `"rail"` | `"terminal"` | `"chat"` | `"link"` | `"pane"`.
     pub source: String,
-    #[serde(with = "optional_id")]
+    #[serde(default, with = "optional_id")]
     pub environment_id: Option<EnvironmentId>,
-    #[serde(with = "optional_id")]
+    #[serde(default, with = "optional_id")]
     pub core_id: Option<CoreId>,
     pub root_handle: String,
     pub path: String,
