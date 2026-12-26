@@ -14,12 +14,13 @@ use crate::account_link::AccountLinker;
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use crate::relay_responder::{load_or_rotate_channel_keys, relay_data_channel_to_carrier};
+use crate::relay_responder::relay_data_channel_to_carrier;
 use serde::Deserialize;
 use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions};
+use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_host_core::{EnvironmentStore, LocalDaemonClient, OriginHost, ensure_private_socket_dir};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{

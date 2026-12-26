@@ -49,11 +49,11 @@ use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
-    load_or_rotate_channel_keys,
 };
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
 use sigo_access::{RelayDeviceContext, SessionCaller};
+use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_host_core::{EnvironmentStore, ensure_private_socket_dir};
 use sigo_types::id::DeviceId;
 

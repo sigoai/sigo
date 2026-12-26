@@ -35,11 +35,10 @@ use tokio_util::task::TaskTracker;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
-use crate::relay_responder::{
-    accept_relay_channel_with_token, load_or_rotate_channel_keys, relay_data_channel_to_carrier,
-};
+use crate::relay_responder::{accept_relay_channel_with_token, relay_data_channel_to_carrier};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
+use sigo_host_core::load_or_rotate_channel_keys;
 use sigo_host_core::{
     EndedLink, EnvironmentStore, EnvironmentStoreError, LinkEnd, resolve_environment_origin,
 };

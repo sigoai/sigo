@@ -1147,6 +1147,7 @@ fn read_top_two_channel_keys(
     Ok(out)
 }
 
+pub(crate) mod channel_keys;
 mod snapshot;
 use snapshot::read_sqlite_snapshot;
 
