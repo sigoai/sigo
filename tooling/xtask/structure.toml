@@ -34,7 +34,7 @@
 "crates/sigo-workbench/src/layout/edit.rs" = { lines = 1200, ticket = "SIGO-1258" }
 
 [shells]
-sigo-daemon = { lines = 11461, ticket = "SIGO-1253" }
+sigo-daemon = { lines = 11465, ticket = "SIGO-1253" }
 sigo-native = { lines = 41268, ticket = "SIGO-1257" }
 
 [functions]
