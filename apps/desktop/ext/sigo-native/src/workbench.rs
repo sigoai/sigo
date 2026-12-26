@@ -194,6 +194,10 @@ impl WorkbenchManager {
         self.inner.client.interactions()
     }
 
+    pub(crate) fn layout_input(&self) -> &sigo_shell_client::layout::input::LayoutInput {
+        self.inner.client.layout_input()
+    }
+
     /// Returns the shared workbench window demand owner (`ADR-0093`, `SIGO-1146`).
     #[must_use]
     pub fn window_demand(&self) -> WindowDemand {
@@ -222,10 +226,7 @@ impl WorkbenchManager {
 
     /// Pastes clipboard contents into `pane` and refreshes the shell snapshot.
     pub fn paste_into_pane(&self, pane: &TerminalPane) -> Result<PasteOutcome, ShellError> {
-        #[cfg(target_os = "macos")]
-        if crate::layout_handles()
-            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
-        {
+        if self.layout_input().blocks(pane.pane_id()) {
             return Err(ShellError::Workbench(String::from(
                 "Wait for the focused terminal before pasting.",
             )));
@@ -240,12 +241,7 @@ impl WorkbenchManager {
 
     /// Pastes `text` into `pane` and refreshes the shell snapshot. An error means nothing was sent.
     pub fn paste_text_into_pane(&self, pane: &TerminalPane, text: &str) -> Result<(), ShellError> {
-        #[cfg(target_os = "macos")]
-        let waiting = crate::layout_handles()
-            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()));
-        #[cfg(not(target_os = "macos"))]
-        let waiting = false;
-        if waiting || pane.paste_text(text) == 0 {
+        if self.layout_input().blocks(pane.pane_id()) || pane.paste_text(text) == 0 {
             return Err(ShellError::Workbench(String::from(
                 "Wait for the focused terminal before inserting text.",
             )));
@@ -260,10 +256,7 @@ impl WorkbenchManager {
         pane: &TerminalPane,
         paths: &[PathBuf],
     ) -> Result<DropOutcome, ShellError> {
-        #[cfg(target_os = "macos")]
-        if crate::layout_handles()
-            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
-        {
+        if self.layout_input().blocks(pane.pane_id()) {
             return Err(ShellError::Workbench(String::from(
                 "Wait for the focused terminal before dropping files.",
             )));

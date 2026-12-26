@@ -2,6 +2,7 @@
 
 mod actions;
 mod closing;
+pub mod input;
 pub use actions::{LayoutActionError, LayoutEffect, terminal_launch};
 pub use closing::{
     CloseKind, CloseQuestion, CloseQuestions, StaleCloseQuestion, pane_to_close, terminal_at,

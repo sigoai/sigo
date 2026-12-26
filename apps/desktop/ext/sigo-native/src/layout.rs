@@ -36,22 +36,6 @@ pub use sigo_shell_client::{LayoutShellIntent, LayoutTarget};
 /// Reserved mounted pane ID for the active Terminal Peek overlay.
 pub use sigo_shell_client::inbox_actions::PEEK_PANE_ID;
 
-#[cfg(target_os = "macos")]
-mod pending_input;
-
-#[cfg(target_os = "macos")]
-fn current_input_binding<'a>(
-    view: &'a LayoutSceneView,
-    pane_id: &PaneId,
-    environment_id: Option<&'a EnvironmentId>,
-) -> Option<(&'a EnvironmentId, &'a CoreId, &'a TerminalId)> {
-    Some((
-        environment_id?,
-        &view.core_id,
-        view.model.locate_pane(pane_id)?.2.terminal_id()?,
-    ))
-}
-
 mod actions;
 mod closing;
 mod follow;
@@ -141,7 +125,7 @@ impl NativeDividerDrag {
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
     computers: OnceLock<crate::computers::ComputersManager>,
-    sessions: sigo_layout_client::LayoutSessions,
+    sessions: Arc<sigo_layout_client::LayoutSessions>,
     reconcile_lock: tokio::sync::Mutex<()>,
     spawner: OnceLock<RuntimeSpawner>,
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
@@ -153,8 +137,6 @@ struct LayoutControllerInner {
     #[cfg(target_os = "macos")]
     hidden_pane_sizing: Mutex<Option<HiddenPaneSizing>>,
     pane_edit_notice: Mutex<(u32, String)>,
-    #[cfg(target_os = "macos")]
-    pending_input: Mutex<pending_input::PendingInput>,
     /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
     agent_states: RwLock<BTreeMap<TerminalId, AgentState>>,
     /// Active Worktree picker dialog state (`DP-078`).
@@ -180,7 +162,7 @@ impl LayoutController {
         let (scene_tx, _) = watch::channel(None);
         Self {
             inner: Arc::new(LayoutControllerInner {
-                sessions: sigo_layout_client::LayoutSessions::new(workbench.window_demand()),
+                sessions: workbench.layout_input().sessions(),
                 workbench,
                 computers: OnceLock::new(),
                 reconcile_lock: tokio::sync::Mutex::new(()),
@@ -193,8 +175,6 @@ impl LayoutController {
                 #[cfg(target_os = "macos")]
                 hidden_pane_sizing: Mutex::new(None),
                 pane_edit_notice: Mutex::default(),
-                #[cfg(target_os = "macos")]
-                pending_input: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
                 worktree_picker: Mutex::default(),
                 sidebar: OnceLock::new(),
