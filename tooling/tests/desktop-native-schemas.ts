@@ -322,7 +322,6 @@ export const webSurfaceSnapshotSchema = z.object({
   storeWipeCount: z.number(),
   lastWipedAccountId: z.string(),
   lastWipedStoreUuid: z.string(),
-  revision: z.number(),
 });
 
 export type WebSurfaceSnapshot = z.infer<typeof webSurfaceSnapshotSchema>;
@@ -362,7 +361,6 @@ export const scratchSnapshotSchema = z.object({
   rows: z.number(),
   pendingInputBytes: z.number(),
   hasLiveSession: z.boolean(),
-  revision: z.number(),
 });
 
 export type ScratchSnapshot = z.infer<typeof scratchSnapshotSchema>;

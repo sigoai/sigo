@@ -170,14 +170,17 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .toBe("true");
 
     // Legacy setting targets open the same native window without creating a Web tab.
-    const settingsState = z.object({ settingsSection: z.string(), settingsOpen: z.boolean() });
+    const settingsState = z.object({
+      settingsSection: z.string(),
+      dialogs: z.object({ settingsOpen: z.boolean() }),
+    });
     const beforeSettingsTabs = (await session.client.webviewState()).openTabs;
     let windowNumber: number | undefined;
     for (const section of ["appearance", "account", "plan", "models", "tokens"]) {
       await session.client.webviewOpenTab({ route: `/?settings=${section}` });
       await expect
         .poll(async () => settingsState.parse(await session!.client.call("shortcuts.snapshot")))
-        .toMatchObject({ settingsSection: section, settingsOpen: true });
+        .toMatchObject({ settingsSection: section, dialogs: { settingsOpen: true } });
       await expect
         .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible)
         .toBe(true);

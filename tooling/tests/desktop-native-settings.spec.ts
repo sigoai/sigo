@@ -14,7 +14,7 @@ import {
 
 const hc = process.env.SIGO_TEST_HC;
 const settingsState = z.object({
-  settingsOpen: z.boolean(),
+  dialogs: z.object({ settingsOpen: z.boolean() }),
   settingsSection: z.string(),
   menuGeneration: z.number(),
 });

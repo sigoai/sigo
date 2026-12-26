@@ -32,7 +32,6 @@ function hiddenSurface(): WebSurfaceSnapshot {
     storeWipeCount: 0,
     lastWipedAccountId: "",
     lastWipedStoreUuid: "",
-    revision: 1,
   };
 }
 
@@ -67,7 +66,6 @@ mount(() => (
                 },
               ],
               mountedTabs: 1,
-              revision: cur.revision + 1,
             });
           }}
         >
@@ -81,7 +79,6 @@ mount(() => (
             webState.set({
               ...cur,
               presentation: { kind: "workbench" },
-              revision: cur.revision + 1,
             });
           }}
         >
@@ -92,7 +89,7 @@ mount(() => (
           role="button"
           onPress={() => {
             const cur = webState();
-            webState.set({ ...cur, host: { kind: "ready" }, revision: cur.revision + 1 });
+            webState.set({ ...cur, host: { kind: "ready" } });
           }}
         >
           <Text>Mark ready</Text>
