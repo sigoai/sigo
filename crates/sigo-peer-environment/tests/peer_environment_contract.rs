@@ -1004,18 +1004,30 @@ async fn apply_remote_update_enforces_link_validation_and_single_flight() {
     let runs = Arc::new(AtomicUsize::new(0));
     let (gate_tx, gate_rx) = watch::channel(false);
     let runs_cb = Arc::clone(&runs);
-    dispatch.abort();
     let updater = sigo_peer_environment::RemoteUpdater::new(Arc::new(move |port| {
         let runs_cb = Arc::clone(&runs_cb);
         let mut gate_rx = gate_rx.clone();
         Box::pin(async move {
             assert_eq!(port, Some(9));
-            runs_cb.fetch_add(1, Ordering::SeqCst);
+            let attempt = runs_cb.fetch_add(1, Ordering::SeqCst);
             let _ = gate_rx.wait_for(|&done| done).await;
+            if attempt == 0 {
+                return Err(std::io::Error::other("simulated update failure").into());
+            }
             Ok(())
         })
     }));
-    let (client, dispatch) = spawn_target(config.with_remote_updater(Some(updater)));
+    // An independent Host constructed with the same state directory cannot inherit this callback.
+    let (configured, configured_dispatch) = spawn_target(config.with_remote_updater(Some(updater)));
+    let unavailable = client
+        .apply_remote_update(&valid_req, opts.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(unavailable, RpcError::Status { ref domain_code, .. } if domain_code == codes::UPDATE_UNAVAILABLE)
+    );
+    dispatch.abort();
+    let client = configured;
 
     let stale_gen = client
         .apply_remote_update(
@@ -1042,11 +1054,22 @@ async fn apply_remote_update_enforces_link_validation_and_single_flight() {
         .await
         .unwrap();
     assert!(started_2.started);
-    tokio::time::sleep(Duration::from_millis(40)).await;
+    assert_eq!(tasks.len(), 1);
+    tasks.close();
+    gate_tx.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), tasks.wait())
+        .await
+        .unwrap();
     assert_eq!(runs.load(Ordering::SeqCst), 1);
-    let _ = gate_tx.send(true);
 
-    dispatch.abort();
+    // A failed callback releases admission for a later request.
+    let retry = client.apply_remote_update(&valid_req, opts).await.unwrap();
+    assert!(retry.started);
+    tokio::time::timeout(Duration::from_secs(2), tasks.wait())
+        .await
+        .unwrap();
+    assert_eq!(runs.load(Ordering::SeqCst), 2);
+    configured_dispatch.abort();
     mock_service.abort();
     let _ = fs::remove_dir_all(&state_dir);
 }
