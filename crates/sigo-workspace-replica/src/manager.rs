@@ -336,8 +336,7 @@ impl WorkspaceReplicaManager {
         let Ok(Some(session)) = session else {
             return Err(ReplicaError::sign_in_required());
         };
-        let account_id =
-            AccountId::try_from(session.user.id).map_err(|_| ReplicaError::sign_in_required())?;
+        let account_id = session.user.id;
         let scope = WorkspaceReplicaScope {
             service,
             account_id,

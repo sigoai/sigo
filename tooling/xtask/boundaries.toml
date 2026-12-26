@@ -14,10 +14,6 @@ ticket = "SIGO-1246"
 "src/streams.rs" = 2
 "src/workbench.rs" = 10
 
-[trailer.sigo-files]
-ticket = "SIGO-1246"
-"src/error.rs" = 2
-
 [trailer.sigo-peer-environment]
 ticket = "SIGO-1246"
 "src/initiator.rs" = 14
@@ -61,13 +57,6 @@ ticket = "SIGO-1253"
 [unbounded.sigo-environment-client]
 ticket = "SIGO-1248"
 "src/carrier.rs" = 1
-
-[unbounded.sigo-files]
-ticket = "SIGO-1246"
-"src/agent_write.rs" = 1
-"src/git_changes.rs" = 2
-"src/remote_poller.rs" = 4
-"src/watch.rs" = 2
 
 [unbounded.sigo-native]
 ticket = "SIGO-1257"
@@ -136,24 +125,6 @@ ticket = "SIGO-1246"
 "src/streams.rs" = 11
 "src/workbench.rs" = 24
 
-[wire.sigo-files]
-ticket = "SIGO-1246"
-"src/agent_write.rs" = 10
-"src/classification.rs" = 10
-"src/diff.rs" = 51
-"src/git_changes.rs" = 45
-"src/local_source.rs" = 40
-"src/manager.rs" = 7
-"src/manager/manager_root_open.rs" = 9
-"src/remote_machine/diff.rs" = 39
-"src/remote_machine/mod.rs" = 22
-"src/remote_machine/read.rs" = 33
-"src/remote_poller.rs" = 40
-"src/roots.rs" = 7
-"src/search.rs" = 23
-"src/terminal_resolve.rs" = 11
-"src/watch.rs" = 18
-
 [wire.sigo-peer-environment]
 ticket = "SIGO-1246"
 "src/actor.rs" = 5
@@ -180,4 +151,3 @@ ticket = "SIGO-1246"
 "src/layout/mod.rs" = 7
 "src/terminal_directory/mod.rs" = 5
 "src/worktree/mod.rs" = 4
-

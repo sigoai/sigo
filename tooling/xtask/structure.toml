@@ -67,7 +67,6 @@ sigo-native = { lines = 41294, ticket = "SIGO-1257" }
 "crates/sigo-daemon/src/relay_link.rs#connect_and_hold" = { lines = 315, ticket = "SIGO-1249" }
 "crates/sigo-files/src/remote_machine/diff.rs#compute_remote_file_diff" = { lines = 348, ticket = "SIGO-1258" }
 "crates/sigo-files/src/remote_machine/mod.rs#list_remote_dir" = { lines = 260, ticket = "SIGO-1258" }
-"crates/sigo-files/src/remote_machine/read.rs#prepare_remote_text_reply" = { lines = 275, ticket = "SIGO-1258" }
 "crates/sigo-inbox/src/service/quick_reply.rs#InboxService::reply_inbox" = { lines = 320, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/edit.rs#apply_layout_intent" = { lines = 416, ticket = "SIGO-1258" }
 "crates/sigo-peer-environment/src/attach.rs#handle_attach_stream" = { lines = 352, ticket = "SIGO-1258" }
