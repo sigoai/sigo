@@ -114,7 +114,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // guardrail, delivery, question: a card waits. reconnect, connect, turnOn: it waits for a service (decision 0208). working: nothing waits. modelError, interrupted: a turn ended without an answer.
+    // guardrail, delivery, question: a card waits. reconnect, connect, turnOn: it waits for a service (decision 0209). working: nothing waits. modelError, interrupted: a turn ended without an answer.
     // offline: the Bot's computer cannot be reached. outOfTime: the cloud computer is used up for today. noModel to keyRejected: its model cannot answer now (board ModelNeededCard).
     // loading and loadingLong; notLoaded, updateNeeded and deleted have no conversation to show
     const state = this.props.fresh === 'answering' ? 'working' : this.props.state ?? 'guardrail';

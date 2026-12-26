@@ -4,7 +4,7 @@ board: ConnectorMark
 
 # ConnectorMark (Pending Implementation)
 
-The mark of a service a Bot can use, the same in Bot settings, the catalog, Settings and a card in the conversation. Board [ConnectorMark](../../design/ConnectorMark.dc.html), [design decision 0208](../../design/decisions/0208-connectors.md). Web has a part of it in [BrandMark](../../../apps/web/src/ui/brand-marks.spec.md), without Notion, Vercel and Cloudflare. Move next to the component and add `component:` once implemented.
+The mark of a service a Bot can use, the same in Bot settings, the catalog, Settings and a card in the conversation. Board [ConnectorMark](../../design/ConnectorMark.dc.html), [design decision 0209](../../design/decisions/0209-connectors.md). Web has a part of it in [BrandMark](../../../apps/web/src/ui/brand-marks.spec.md), without Notion, Vercel and Cloudflare. Move next to the component and add `component:` once implemented.
 
 ## Structure
 

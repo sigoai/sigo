@@ -22,7 +22,7 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 - `delivery`: bulleted summary, acceptance criteria checklist, verification checks, media gallery thumbnails, Live Preview banner (`ready`, `asleep`, `unavailable`), file diff links, and `Request changes` / `Accept` / `Merge PR` actions.
 - `error` (`failed`): failure summary, diagnostic snippet, `"Open terminal"`, and `Retry` / `Cancel` actions.
 - `setting`: configuration prompt and primary/secondary confirmation buttons.
-- `reconnect`, `connect`, `turnOn` (decision 0208, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service. A phone has no `Connect`: the card says where to add a new service.
+- `reconnect`, `connect`, `turnOn` (decision 0209, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service. A phone has no `Connect`: the card says where to add a new service.
 
 ## States
 

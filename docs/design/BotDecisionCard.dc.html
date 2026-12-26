@@ -148,7 +148,7 @@ class Component extends DCLogic {
     // Both phones have the same card; Android has Material's radius, weights, sizes and 48dp targets
     const phone = platform !== 'desk', ios = platform === 'ios';
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
-    // reconnect: a connector the Bot was using has a sign-in that expired. connect: the Bot needs a service nobody has signed in to on its computer. turnOn: its computer is signed in, only this Bot is not allowed to use it (decision 0208)
+    // reconnect: a connector the Bot was using has a sign-in that expired. connect: the Bot needs a service nobody has signed in to on its computer. turnOn: its computer is signed in, only this Bot is not allowed to use it (decision 0209)
     const kind = this.props.kind ?? 'delivery', connector = ['reconnect', 'connect', 'turnOn'].includes(kind);
     // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). signingIn and notSignedIn: a connector card while its page is open in the browser, and when that ended without a sign-in. resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';

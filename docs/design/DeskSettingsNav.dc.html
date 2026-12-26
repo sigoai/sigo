@@ -120,20 +120,21 @@ body{margin:0}
   </a>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","keyboard","models","account"],"default":"general"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"computerNotice":{"editor":null},"$preview":{"width":152,"height":494}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","keyboard","models","connectors","account"],"default":"general"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"computerNotice":{"editor":null},"$preview":{"width":152,"height":494}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const page = this.props.page ?? 'general';
     const web = this.props.platform === 'web';
     const signedIn = this.props.signedIn ?? true;
-    // Lucide outlines, the names in apps/desktop/src/ui/icon-catalog.ts: sliders-horizontal, sun, keyboard, bot
+    // Lucide outlines, the names in apps/desktop/src/ui/icon-catalog.ts: sliders-horizontal, sun, keyboard, bot, plug
     const item = (id, name, href, icon) => ({ id, name, href, icon, current: id === page ? 'page' : 'false', notice: id === 'general' && !!this.props.computerNotice });
     const nav = [
       item('general', 'General', 'DeskSettingsGeneral.dc.html', 'M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3'),
       item('appearance', 'Appearance', 'DeskAppearance.dc.html', 'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'),
       item('keyboard', 'Keyboard', 'DeskKeyboardSettings.dc.html', 'M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'),
-      item('models', 'Models', 'DeskModels.dc.html', 'M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2')
+      item('models', 'Models', 'DeskModels.dc.html', 'M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2'),
+      item('connectors', 'Connectors', 'DeskConnectors.dc.html', 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4')
     ].filter((n) => !web || n.id !== 'general'); // General sets up this computer, so Web has none
     return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', nav, signedIn, signedOut: !signedIn, accountName: signedIn ? 'zio-314' : 'Sign in', accountCurrent: page === 'account' ? 'page' : 'false' };
   }

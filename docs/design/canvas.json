@@ -1100,6 +1100,30 @@
       "w": 48,
       "h": 48,
       "title": "Component · ConnectorMark services a Bot can use"
+    },
+    "DeskBotConnectors.dc.html": {
+      "x": 72640,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Bot settings · Connectors",
+      "expand": "fill"
+    },
+    "DeskAddConnector.dc.html": {
+      "x": 74160,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Add a connector",
+      "expand": "fill"
+    },
+    "DeskConnectors.dc.html": {
+      "x": 75680,
+      "y": 0,
+      "w": 1440,
+      "h": 1120,
+      "title": "Desktop · Connectors settings",
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -1314,7 +1338,10 @@
     "WebHome.dc.html",
     "WebHomePhone.dc.html",
     "BrandField.dc.html",
-    "ConnectorMark.dc.html"
+    "ConnectorMark.dc.html",
+    "DeskBotConnectors.dc.html",
+    "DeskAddConnector.dc.html",
+    "DeskConnectors.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"
