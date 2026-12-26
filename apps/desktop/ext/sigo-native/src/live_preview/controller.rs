@@ -8,7 +8,7 @@ pub use crate::bindings::live_preview::snapshot::{LivePreviewSnapshot, LivePrevi
 use crate::computers::ComputersManager;
 use crate::runtime::RuntimeSpawner;
 pub(crate) use sigo_live_preview_client::{
-    PreviewLink, PreviewPort, PreviewRequest, ViewCommand, ViewEvent, ViewEvents,
+    PreviewLink, PreviewPort, PreviewRequest, ViewCommand, ViewEvents,
 };
 
 #[derive(Clone)]

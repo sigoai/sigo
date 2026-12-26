@@ -18,6 +18,7 @@ mod login_item_legacy;
 pub(crate) mod open_panel;
 pub(crate) mod pane;
 pub(crate) mod pane_edit;
+pub(crate) mod ports;
 pub(crate) mod power;
 pub(crate) mod presence;
 pub(crate) mod resize_keys;
@@ -51,11 +52,12 @@ pub(crate) fn require_main_thread() -> MainThreadMarker {
 /// thread before the app runs, which is also the last moment to listen for the launch.
 pub(crate) fn register(components: &Components) {
     login_item::observe_launch();
-    pane::register(components);
+    let ports = ports::Registration::register();
+    pane::register(components, ports.clone());
     pane_edit::register(components);
-    divider::register(components);
-    resize_keys::install();
-    webview::register(components);
+    divider::register(components, ports.clone());
+    resize_keys::install(ports.clone());
+    webview::register(components, ports);
     live_preview_host::register(components);
 }
 

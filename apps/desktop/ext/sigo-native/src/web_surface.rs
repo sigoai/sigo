@@ -29,6 +29,8 @@ use sigo_web_surface_client::{
 };
 mod appearance;
 mod bridge;
+#[cfg(target_os = "macos")]
+mod platform;
 use crate::bindings::web_surface::snapshot::WebHostPhase;
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -407,7 +409,11 @@ impl WebSurfaceController {
             }
         });
         #[cfg(target_os = "macos")]
-        crate::appkit::webview::replace(Some(generation), wipe, self.clone(), spawner);
+        crate::appkit::webview::replace(
+            Some(generation),
+            wipe.map(|wipe| (wipe.account_id, wipe.store_uuid)),
+            Arc::new(self.clone()),
+        );
         #[cfg(not(target_os = "macos"))]
         drop(wipe);
     }
@@ -863,11 +869,15 @@ impl WebSurfaceController {
             .transition(None, WebHostEvent::Replaced, move |effect, generation| {
                 if effect == WebHostEffect::Build {
                     controller.build_host(generation, wipe);
-                } else if let Some(spawner) = controller.spawner.get().cloned() {
+                } else if let Some(_spawner) = controller.spawner.get().cloned() {
                     #[cfg(target_os = "macos")]
-                    crate::appkit::webview::replace(None, wipe, controller, spawner);
+                    crate::appkit::webview::replace(
+                        None,
+                        wipe.map(|wipe| (wipe.account_id, wipe.store_uuid)),
+                        Arc::new(controller),
+                    );
                     #[cfg(not(target_os = "macos"))]
-                    let _ = (spawner, wipe);
+                    let _ = (_spawner, wipe);
                 }
             });
     }
@@ -892,7 +902,14 @@ impl WebSurfaceController {
     pub async fn eval_js(&self, script: String) -> Result<serde_json::Value, ShellError> {
         #[cfg(target_os = "macos")]
         {
-            crate::appkit::webview::evaluate_js_json(script).await
+            crate::appkit::webview::evaluate_js_json(script)
+                .await
+                .map_err(|error| match error {
+                    crate::appkit::webview::EvalError::Unmounted => ShellError::WebViewNotMounted,
+                    crate::appkit::webview::EvalError::Failed(message) => {
+                        ShellError::InvalidIntent(message)
+                    }
+                })
         }
         #[cfg(not(target_os = "macos"))]
         {
