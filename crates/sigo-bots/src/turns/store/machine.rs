@@ -15,7 +15,7 @@ use crate::turn_machine::{
     TurnError, TurnEvent, TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, step,
 };
 use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{BotId, DecisionCardId};
+use sigo_types::id::{BotId, DecisionCardId, TaskId, ToolCallId, TurnId};
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -281,7 +281,7 @@ fn insert_item_tx(
             item.seq,
             item.id.as_str(),
             item.kind,
-            item.turn_id.as_ref().map(|id| id.as_str()),
+            item.turn_id.as_ref().map(TurnId::as_str),
             payload_json,
             item.created_at,
         ],
@@ -332,7 +332,7 @@ fn insert_turn_message_tx(conn: &Connection, message: &TurnMessageState) -> Resu
             message.seq,
             message.role,
             message.tool_name,
-            message.tool_call_id.as_ref().map(|id| id.as_str()),
+            message.tool_call_id.as_ref().map(ToolCallId::as_str),
             message.content,
             i32::from(message.tainted),
             message.created_at,
@@ -359,8 +359,14 @@ fn insert_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreEr
             turn.origin.started_at,
             turn.progress.finished_at,
             turn.progress.steering_count,
-            turn.progress.parked_card_id.as_ref().map(|id| id.as_str()),
-            turn.progress.parked_call_id.as_ref().map(|id| id.as_str()),
+            turn.progress
+                .parked_card_id
+                .as_ref()
+                .map(DecisionCardId::as_str),
+            turn.progress
+                .parked_call_id
+                .as_ref()
+                .map(ToolCallId::as_str),
             turn.origin.prompt_text,
             turn.progress.updated_at,
         ],
@@ -386,8 +392,8 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), Stor
             turn.taint_source,
             turn.finished_at,
             turn.steering_count,
-            turn.parked_card_id.as_ref().map(|id| id.as_str()),
-            turn.parked_call_id.as_ref().map(|id| id.as_str()),
+            turn.parked_card_id.as_ref().map(DecisionCardId::as_str),
+            turn.parked_call_id.as_ref().map(ToolCallId::as_str),
             turn.updated_at,
             turn.id.as_str(),
         ],
@@ -429,9 +435,9 @@ fn upsert_tool_call_tx(conn: &Connection, call: &ToolCallState) -> Result<(), St
             call.args_hash,
             call.status.as_str(),
             result_json,
-            call.task_id.as_ref().map(|id| id.as_str()),
+            call.task_id.as_ref().map(TaskId::as_str),
             call.signal_key,
-            call.card_id.as_ref().map(|id| id.as_str()),
+            call.card_id.as_ref().map(DecisionCardId::as_str),
             i32::from(call.tainted_at_call),
             call.updated_at,
         ],
@@ -461,7 +467,7 @@ fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             payload_json,
             answer_json,
             card.answered_by,
-            card.superseded_by.as_ref().map(|id| id.as_str()),
+            card.superseded_by.as_ref().map(DecisionCardId::as_str),
             card.stale_reason,
             card.created_at,
             card.updated_at,
@@ -497,7 +503,7 @@ fn update_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             payload_json,
             answer_json,
             card.answered_by,
-            card.superseded_by.as_ref().map(|id| id.as_str()),
+            card.superseded_by.as_ref().map(DecisionCardId::as_str),
             card.stale_reason,
             card.updated_at,
             card.expires_at,

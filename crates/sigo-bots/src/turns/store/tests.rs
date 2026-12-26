@@ -350,3 +350,77 @@ async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     bot_store.close();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
+    let dir = std::env::temp_dir().join(format!("sigo-turn-ids-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    seed_test_bot(&bot_store, "bot_1").await;
+    let store = TurnStore::new(bot_store.sqlite().clone());
+    let sql = "INSERT INTO bot_turns
+        (id, bot_id, operation_id, kind, status, tainted, started_at, prompt_text, updated_at)
+        VALUES ('turn:7', 'bot_1', 'op:旧/7', 'user', 'running', 0, 1, 'Hello', 1)";
+    store
+        .sqlite()
+        .write_async(move |conn| {
+            conn.execute(sql, [])?;
+            conn.execute(
+                "INSERT INTO bot_decision_cards
+                (id, scope_id, kind, intent_hash, status, payload_json, created_at, updated_at)
+             VALUES ('card:旧/7', 'bot_1', 'question', 'i7', 'pending', ?1, 2, 3)",
+                [r#"{"taskId":"task:旧/7"}"#],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let card = store
+        .get_decision_card(&"card:旧/7".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let bytes = serde_json::to_string(&card).unwrap();
+    assert_eq!(
+        bytes,
+        r#"{"id":"card:旧/7","botId":"bot_1","taskId":"task:旧/7","kind":"question","status":"pending","version":1,"payload":{"taskId":"task:旧/7"},"createdAt":2,"updatedAt":3}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<DecisionCardView>(&bytes).unwrap(),
+        card
+    );
+
+    let state = store
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let (next, effects) = step(
+        state,
+        TurnEvent::CompactionRequired {
+            turn_id: "turn:7".parse().unwrap(),
+        },
+        UnixMs(4),
+    )
+    .unwrap();
+    for effect in &effects {
+        store.apply_turn_effect(effect).await.unwrap();
+    }
+    let reopened = store
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reopened, next);
+    let turn = store
+        .get_turn_by_operation_id(&"op:旧/7".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(turn.id.as_str(), "turn:7");
+    assert_eq!(turn.prompt_text.as_deref(), Some("Hello"));
+
+    bot_store.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}

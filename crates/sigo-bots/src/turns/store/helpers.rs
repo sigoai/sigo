@@ -10,9 +10,10 @@ use crate::turns::taint::ToolEffect;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
-use sigo_store::StoreError;
-use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{BotId, DecisionCardId, OperationId, ToolCallId, TurnId};
+use sigo_store::{StoreError, row_id, row_optional_id};
+use sigo_types::id::{
+    BotId, ConversationItemId, DecisionCardId, OperationId, ToolCallId, TurnId, TurnMessageId,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -58,14 +59,23 @@ pub(crate) fn append_conversation_item_tx(
         params![bot_id.as_str()],
         |r| r.get(0),
     )?;
-    let item_id = format!("item_{}", short_hex_12());
+    let item_id = ConversationItemId::try_from(format!("item_{}", short_hex_12()))
+        .expect("generated conversation item ID");
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
 
     conn.execute(
         "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![bot_id.as_str(), next_seq, item_id, kind, turn_id.as_ref().map(|id| id.as_str()), payload_json, created_at],
+        params![
+            bot_id.as_str(),
+            next_seq,
+            item_id.as_str(),
+            kind,
+            turn_id.map(TurnId::as_str),
+            payload_json,
+            created_at,
+        ],
     )?;
 
     if let Some(preview_text) = preview {
@@ -143,19 +153,20 @@ pub(crate) fn append_turn_message_tx(
         params![bot_id.as_str(), turn_id.as_str()],
         |r| r.get(0),
     )?;
-    let id = format!("tmsg_{}", short_hex_12());
+    let id = TurnMessageId::try_from(format!("tmsg_{}", short_hex_12()))
+        .expect("generated turn message ID");
     conn.execute(
         "INSERT INTO bot_turn_messages (
             id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
-            id,
+            id.as_str(),
             bot_id.as_str(),
             turn_id.as_str(),
             next_seq,
             role,
             tool_name,
-            tool_call_id.as_ref().map(|id| id.as_str()),
+            tool_call_id.map(ToolCallId::as_str),
             content,
             i32::from(tainted),
             created_at,
