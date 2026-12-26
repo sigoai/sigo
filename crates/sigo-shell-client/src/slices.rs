@@ -16,7 +16,10 @@ pub(crate) mod optional_id {
     use serde::{Deserialize, Deserializer, Serializer};
     use std::str::FromStr;
 
-    #[expect(clippy::ref_option, reason = "serde with passes the field by reference")]
+    #[expect(
+        clippy::ref_option,
+        reason = "serde with passes the field by reference"
+    )]
     pub(super) fn serialize<T: AsRef<str>, S: Serializer>(
         value: &Option<T>,
         serializer: S,
