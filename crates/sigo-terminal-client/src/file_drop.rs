@@ -121,11 +121,8 @@ pub(crate) fn build_file_upload_records(
             epoch,
             total,
             offset,
-            name: if idx == 0 {
-                safe_name.clone()
-            } else {
-                String::new()
-            },
+            // Every record validates the name and the receiver checks it across chunks.
+            name: safe_name.clone(),
             data: chunk.to_vec(),
         });
     }
@@ -203,7 +200,7 @@ mod tests {
                 name,
                 data,
                 ..
-            } if name.is_empty() && data.len() == 452
+            } if name == "demo.txt" && data.len() == 452
         ));
     }
 }

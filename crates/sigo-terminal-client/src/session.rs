@@ -956,8 +956,8 @@ mod tests {
             1,
             1,
             "large.txt",
-            &vec![0; LANE_CAPACITY + 1],
-            1,
+            &vec![0; (LANE_CAPACITY + 1) * 1024],
+            1024,
         );
         assert!(records.len() > LANE_CAPACITY);
         let expected: Vec<_> = records
