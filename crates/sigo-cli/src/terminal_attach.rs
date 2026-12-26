@@ -8,6 +8,7 @@
 //!   within `< 100 ms` with 0 gaps and 0 duplicates.
 //! - Input queue bounded to 16 KiB and 10 s; NEVER silently replays unacknowledged input.
 
+use sigo_types::id::EnvironmentId;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io::IsTerminal;
@@ -166,7 +167,8 @@ fn resolve_remote_pane_ref(
         computer_name.clone_into(&mut patched.name);
     }
     let projected =
-        project_workbench_catalog(&patched, Some(ResourceKind::Pane), read_reference_context());
+        project_workbench_catalog(&patched, Some(ResourceKind::Pane), read_reference_context())
+            .ok()?;
     let ReferenceResolution::Resolved { location } = resolve_reference(
         &projected.catalog,
         ResourceKind::Pane,
@@ -179,9 +181,11 @@ fn resolve_remote_pane_ref(
     let address = location.terminal_address?;
     if require_ready {
         let ready = resp.targets.iter().any(|t| {
-            t.id == target_id
+            t.id == target_id.as_str()
                 && t.status == "ready"
-                && t.terminals.iter().any(|term| term.terminal_id == address)
+                && t.terminals
+                    .iter()
+                    .any(|term| term.terminal_id == address.as_str())
         });
         if !ready {
             return None;
@@ -215,7 +219,7 @@ async fn try_read_remote_attach_target(
     require_ready: bool,
 ) -> Result<TerminalReference, RemoteConnectError> {
     let resp = get_remote_workbench_catalog(state_dir, catalog, entry, timeout).await?;
-    if resp.environment_id != entry.computer.id {
+    if resp.environment_id != entry.computer.id.as_str() {
         return Err(RemoteConnectError::Unconfirmed(CliError::new(
             ErrorCode::Failed,
             "Unexpected Computer catalog reply.",
@@ -243,6 +247,48 @@ async fn try_read_remote_attach_target(
 }
 
 #[cfg(unix)]
+async fn select_remote_computer(
+    state_dir: &Path,
+    reference: Option<&str>,
+) -> Result<Option<(ComputerCatalog, CatalogEntry)>, CliError> {
+    let Some(comp) = reference
+        .and_then(|sel| parse_reference(sel, ResourceKind::Pane))
+        .and_then(|parts| parts.computer)
+    else {
+        return Ok(None);
+    };
+    let local_id = read_environment_id_if_exists(state_dir).await;
+    if local_id.as_ref().is_some_and(|id| {
+        id.as_str() == comp || id.as_str().to_lowercase().starts_with(&comp.to_lowercase())
+    }) {
+        return Ok(None);
+    }
+    let encoded = encode_computer_part(&comp);
+    let local = fetch_local_catalog(state_dir).await;
+    if let Ok(local) = &local
+        && matches!(
+            resolve_reference(&local.catalog, ResourceKind::Computer, Some(&encoded), None),
+            ReferenceResolution::Resolved { .. }
+        )
+    {
+        return Ok(None);
+    }
+
+    // Without a local daemon, only a confirmed remote selection should trigger the
+    // offline error before any Cloud wake attempt.
+    let selected = async {
+        let catalog = load_computer_catalog(state_dir).await?;
+        let entry = select_computer(&catalog, Some(&encoded), "sigo terminal attach")?.clone();
+        Ok((!entry.computer.local).then_some((catalog, entry)))
+    }
+    .await;
+    if local.is_err() {
+        return Ok(selected.ok().flatten());
+    }
+    selected
+}
+
+#[cfg(unix)]
 #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn prepare_attach_target(
     state_dir: &Path,
@@ -264,60 +310,7 @@ async fn prepare_attach_target(
         ));
     }
 
-    let computer_part = reference
-        .and_then(|sel| parse_reference(sel, ResourceKind::Pane))
-        .and_then(|parts| parts.computer);
-
-    // Determine whether the selector targets a remote Computer (matching workbench-catalog.ts).
-    let local_id = read_environment_id_if_exists(state_dir).await;
-    let remote_selection = if let Some(ref comp) = computer_part {
-        let matches_local = local_id
-            .as_deref()
-            .is_some_and(|id| id == comp || id.to_lowercase().starts_with(&comp.to_lowercase()));
-        if matches_local {
-            None
-        } else if let Ok(local_cat) = fetch_local_catalog(state_dir).await {
-            let encoded = encode_computer_part(comp);
-            if matches!(
-                resolve_reference(
-                    &local_cat.catalog,
-                    ResourceKind::Computer,
-                    Some(&encoded),
-                    None
-                ),
-                ReferenceResolution::Resolved { .. }
-            ) {
-                None
-            } else {
-                let account_cat = load_computer_catalog(state_dir).await?;
-                let selected =
-                    select_computer(&account_cat, Some(&encoded), "sigo terminal attach")?.clone();
-                if selected.computer.local {
-                    None
-                } else {
-                    Some((account_cat, selected))
-                }
-            }
-        } else {
-            // Local daemon is offline! Still resolve account catalog so we know if this is a
-            // remote Computer — if so, ensure_local_daemon_running will fail with exit 5 and
-            // ZERO Cloud wake!
-            let encoded = encode_computer_part(comp);
-            if let Ok(account_cat) = load_computer_catalog(state_dir).await {
-                let maybe_remote =
-                    select_computer(&account_cat, Some(&encoded), "sigo terminal attach")
-                        .ok()
-                        .filter(|selected| !selected.computer.local)
-                        .cloned();
-                maybe_remote.map(|selected| (account_cat, selected))
-            } else {
-                None
-            }
-        }
-    } else {
-        None
-    };
-
+    let remote_selection = select_remote_computer(state_dir, reference).await?;
     let Some((catalog, entry)) = remote_selection else {
         let projected = fetch_local_catalog(state_dir).await?;
         let (row, _loc) =
@@ -325,9 +318,9 @@ async fn prepare_attach_target(
         return Ok(PreparedAttach::Ready {
             target: AttachTarget::Local,
             reference: TerminalReference {
-                environment_id: row.computer_id.clone(),
-                core_id: row.target_id.clone(),
-                address: row.address.clone(),
+                environment_id: row.computer_id.to_string().into(),
+                core_id: row.target_id.to_string().into(),
+                address: row.address.to_string().into(),
             },
         });
     };
@@ -398,11 +391,11 @@ async fn prepare_attach_target(
         () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
             return Ok(PreparedAttach::Cancelled);
         }
-        res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
+        res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), entry.computer.id.as_str()) => res,
     };
 
     let mut status = match status_res {
-        Ok(st) if st.environment_id == entry.computer.id => st,
+        Ok(st) if st.environment_id == entry.computer.id.as_str() => st,
         Err(ServiceError::NotFound) => return Err(initial_err.into_cli_error()),
         _ => {
             return Err(CliError::new(
@@ -467,13 +460,13 @@ async fn prepare_attach_target(
             }
             res = wake_client.wake_cloud_environment(
                 catalog.bearer.expose_secret(),
-                &entry.computer.id,
+                entry.computer.id.as_str(),
                 Some("terminal_attach"),
                 Some(&generation),
             ) => res,
         };
         match wake_res {
-            Ok(CloudWakeOutcome::Awake(st)) if st.environment_id == entry.computer.id => {
+            Ok(CloudWakeOutcome::Awake(st)) if st.environment_id == entry.computer.id.as_str() => {
                 status = st;
             }
             Ok(CloudWakeOutcome::QuotaExhausted) => return Err(cloud_quota_error()),
@@ -573,10 +566,10 @@ async fn prepare_attach_target(
             () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
                 return Err(cloud_timeout_error());
             }
-            res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
+            res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), entry.computer.id.as_str()) => res,
         };
         match refreshed {
-            Ok(st) if st.environment_id == entry.computer.id => status = st,
+            Ok(st) if st.environment_id == entry.computer.id.as_str() => status = st,
             _ => {
                 return Err(CliError::new(
                     ErrorCode::CloudWakeFailed,
@@ -929,7 +922,7 @@ enum AttemptOutcome {
 
 /// The update failure for a Computer service whose terminal records revision is not this CLI's.
 /// `computer_id` names the selected Computer, or is `None` for this one.
-fn records_revision_failure(version: u16, computer_id: Option<&str>) -> Option<CliError> {
+fn records_revision_failure(version: u16, computer_id: Option<&EnvironmentId>) -> Option<CliError> {
     let cli_outdated = match version.cmp(&TERMINAL_RECORDS_VERSION) {
         std::cmp::Ordering::Equal => return None,
         std::cmp::Ordering::Less => false,
@@ -1251,7 +1244,7 @@ async fn run_single_connection(
                 for rec in records {
                     match rec {
                         DownstreamRecord::Hello { version, .. } => {
-                            if let Some(err) = records_revision_failure(version, computer_id.as_deref()) {
+                            if let Some(err) = records_revision_failure(version, computer_id.as_ref()) {
                                 fatal_or_end = Some(AttemptOutcome::Fatal(err));
                                 break;
                             }
@@ -1574,7 +1567,7 @@ mod tests {
 
     #[test]
     fn only_this_terminal_records_revision_is_accepted() {
-        for computer_id in [None, Some("studio")] {
+        for computer_id in [None, Some(&EnvironmentId::from_static("studio"))] {
             assert!(records_revision_failure(TERMINAL_RECORDS_VERSION, computer_id).is_none());
             for version in [TERMINAL_RECORDS_VERSION - 1, TERMINAL_RECORDS_VERSION + 1] {
                 let failure = records_revision_failure(version, computer_id)

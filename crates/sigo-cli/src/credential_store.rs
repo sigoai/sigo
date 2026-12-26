@@ -7,6 +7,7 @@
 //!   keychain errors.
 //! - Windows: platform trait stub.
 
+use sigo_types::id::{AccountId, ReceiptId};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -39,9 +40,9 @@ pub enum CredentialKind {
 pub struct StoredAccountCredential {
     pub kind: CredentialKind,
     pub bearer: SecretString,
-    pub account_id: String,
+    pub account_id: AccountId,
     #[serde(default)]
-    pub receipt_id: Option<String>,
+    pub receipt_id: Option<ReceiptId>,
 }
 
 /// Borrowed stored form of [`StoredAccountCredential`], built only when it is written to the
@@ -51,14 +52,16 @@ pub struct StoredAccountCredential {
 struct CredentialRecord<'a> {
     kind: CredentialKind,
     bearer: &'a str,
-    account_id: &'a str,
+    account_id: &'a AccountId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    receipt_id: Option<&'a str>,
+    receipt_id: Option<&'a ReceiptId>,
 }
 
 impl StoredAccountCredential {
-    pub fn receipt_id(&self) -> &str {
-        self.receipt_id.as_deref().unwrap_or("legacy")
+    pub fn receipt_id(&self) -> ReceiptId {
+        self.receipt_id
+            .clone()
+            .unwrap_or_else(|| ReceiptId::from_static("legacy"))
     }
 }
 
@@ -167,7 +170,7 @@ impl<K: KeychainBackend> AccountCredentialStore<K> {
                 kind: credential.kind,
                 bearer: credential.bearer.expose_secret(),
                 account_id: &credential.account_id,
-                receipt_id: credential.receipt_id.as_deref(),
+                receipt_id: credential.receipt_id.as_ref(),
             })
             .map(Zeroizing::new)
             .map_err(|err| KeychainError::Other(err.to_string()))?;
@@ -284,7 +287,7 @@ impl<K: KeychainBackend> AccountCredentialStore<K> {
 
 fn parse_credential(value: &str) -> Option<StoredAccountCredential> {
     let parsed: StoredAccountCredential = serde_json::from_str(value).ok()?;
-    if parsed.bearer.expose_secret().is_empty() || parsed.account_id.is_empty() {
+    if parsed.bearer.expose_secret().is_empty() {
         return None;
     }
     Some(parsed)
@@ -431,8 +434,8 @@ fn write_private_file(path: &Path, value: &str) -> Result<(), KeychainError> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CompletionScopeFile {
-    account_id: String,
-    receipt_id: String,
+    account_id: AccountId,
+    receipt_id: ReceiptId,
 }
 
 fn hashed_cache_file(prefix: &str, keys: &[&str]) -> String {
@@ -461,7 +464,7 @@ pub fn publish_completion_scope(
     ensure_private_directory(&cache_dir, true)?;
     let scope = CompletionScopeFile {
         account_id: credential.account_id.clone(),
-        receipt_id: credential.receipt_id().to_owned(),
+        receipt_id: credential.receipt_id(),
     };
     let encoded =
         serde_json::to_string(&scope).map_err(|err| KeychainError::Other(err.to_string()))?;
@@ -477,7 +480,11 @@ pub fn clear_completion_scope(state_dir: &Path, service_origin: &str) {
     {
         let computers_path = cache_dir.join(hashed_cache_file(
             "computers",
-            &[service_origin, &scope.account_id, &scope.receipt_id],
+            &[
+                service_origin,
+                scope.account_id.as_str(),
+                scope.receipt_id.as_str(),
+            ],
         ));
         let _ = remove_if_exists(&computers_path);
     }
@@ -507,8 +514,8 @@ mod tests {
         StoredAccountCredential {
             kind: CredentialKind::PersonalAccessToken,
             bearer: "sigo_pat_test_secret".to_owned().into(),
-            account_id: "acc-1".to_owned(),
-            receipt_id: Some(Uuid::new_v4().to_string()),
+            account_id: AccountId::from_static("acc-1"),
+            receipt_id: Some(Uuid::new_v4().to_string().parse().unwrap()),
         }
     }
 
@@ -543,7 +550,7 @@ mod tests {
             true,
         );
         let cred = StoredAccountCredential {
-            receipt_id: Some("receipt-1".to_owned()),
+            receipt_id: Some(ReceiptId::from_static("receipt-1")),
             ..sample_cred()
         };
         let rendered = format!("{cred:?}");

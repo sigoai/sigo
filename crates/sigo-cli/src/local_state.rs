@@ -1,6 +1,7 @@
 //! Local CLI state helpers delegating `environment.sqlite` access to `sigo-host-core`
 //! and providing best-effort replica cleanup.
 
+use sigo_types::id::{AccountId, EnvironmentId, ReceiptId};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ pub use sigo_host_core::{
 };
 use sigo_host_core::{EndedLink, EnvironmentStore};
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
-use sigo_types::id::AccountId;
+
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
 use sigo_workspace_replica::{WorkspaceReplicaScope, forget_stopped_workspace_replica};
 
@@ -45,7 +46,7 @@ pub async fn read_active_account_link(state_dir: &Path) -> Option<LocalAccountLi
         .flatten()
 }
 
-pub async fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
+pub async fn read_environment_id_if_exists(state_dir: &Path) -> Option<EnvironmentId> {
     EnvironmentStore::new(state_dir)
         .read_environment_id()
         .await
@@ -53,7 +54,9 @@ pub async fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
         .flatten()
 }
 
-pub async fn load_or_create_environment_id(state_dir: &Path) -> Result<String, LocalStateError> {
+pub async fn load_or_create_environment_id(
+    state_dir: &Path,
+) -> Result<EnvironmentId, LocalStateError> {
     EnvironmentStore::new(state_dir)
         .load_or_create_environment_id()
         .await
@@ -69,7 +72,7 @@ pub async fn load_or_create_relay_identity(
 
 pub async fn load_or_create_channel_key_certificate(
     state_dir: &Path,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     identity: &EnvironmentSigner,
 ) -> Result<ChannelKeyCertificate, LocalStateError> {
     EnvironmentStore::new(state_dir)
@@ -80,7 +83,7 @@ pub async fn load_or_create_channel_key_certificate(
 pub async fn save_local_account_link(
     state_dir: &Path,
     service: &str,
-    account_id: &str,
+    account_id: &AccountId,
     account_name: Option<&str>,
 ) -> Result<(), LocalStateError> {
     EnvironmentStore::new(state_dir)
@@ -111,22 +114,18 @@ pub async fn acquire_account_link_lock(
 pub async fn forget_local_replica_best_effort(
     state_dir: &Path,
     service_origin: &str,
-    account_id: &str,
-    receipt_id: &str,
+    account_id: &AccountId,
+    receipt_id: &ReceiptId,
 ) {
     crate::workspace::forget_workspace_default(state_dir, service_origin, account_id);
     let replica_path = state_dir.join(REPLICA_DB_FILE);
     if !tokio::fs::try_exists(replica_path).await.unwrap_or(false) {
         return;
     }
-    let (Ok(account_id), Ok(receipt_id)) = (AccountId::try_from(account_id), receipt_id.parse())
-    else {
-        return;
-    };
     let scope = WorkspaceReplicaScope {
         service: service_origin.to_owned(),
-        account_id,
-        receipt_id: Some(receipt_id),
+        account_id: account_id.clone(),
+        receipt_id: Some(receipt_id.clone()),
     };
     let _ = forget_stopped_workspace_replica(state_dir, &scope).await;
 }
