@@ -39,7 +39,7 @@ export interface AccountSnapshot {
   unreachedComputers: (string)[];
   hasPendingConfirmation: boolean;
   confirmId: number;
-  confirmActionKind: string;
+  confirmActionKind: ConfirmationKind;
   confirmTitle: string;
   confirmMessage: string;
   confirmTarget: string;
@@ -686,6 +686,8 @@ export interface ComputersSnapshot {
   conflict?: ComputerConflictSnapshot | null;
   revision: number;
 }
+
+export type ConfirmationKind = "" | "create_personal_access_token" | "link_environment" | "approve_device_code" | "deny_device_code" | "cancel_add_device_login" | "issue_add_device_login" | "delete_account" | "owner_sign_out_others" | "owner_revoke_device" | "owner_approve_device" | "owner_deny_device" | "owner_confirm_device" | "owner_restore_device" | "owner_set_policy" | "owner_list_devices";
 
 export interface ConnectModelCredentialVm {
   credential?: ModelCredentialSummaryVm | null;
@@ -2962,7 +2964,9 @@ export declare const SigoFiles: SigoFilesModule;
 
 /** Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`. Only actions: the window reads the items of every Computer from `SigoProjection.sidebarInbox()` (SIGO-1104). */
 export interface SigoInboxModule {
+  /** Lists pending device approvals for the owner. */
   deviceApprovals(): Promise<(InboxDeviceApproval)[]>;
+  /** Approves one device using the code and expiry shown in the Inbox. */
   approveDevice(environmentId: string, deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
   /** Decides an operation approval on the Computer that asked, and returns the state its Host reports. Fails without sending anything when that Computer is not connected. */
   decideOperationApproval(environmentId: string, requestId: string, decision: ApprovalDecision): Promise<ApprovalState>;
@@ -3044,17 +3048,29 @@ export declare const SigoMenuProbe: SigoMenuProbeModule;
 
 /** Native `ModelAccessService` bridge exposed to TSX via `import { SigoModels } from "sigo-native"` (SIGO-1120). API keys are wrapped in `SecretString` immediately and never stored in any view-model slice, log, or automation snapshot. */
 export interface SigoModelsModule {
+  /** Reads available models and configuration for the selected Computer and Bot. */
   getOverview(computer: string, botId: string): Promise<ModelAccessOverviewVm>;
+  /** Reads the CLI agents installed on the selected Computer. */
   detectCliAgents(computer: string): Promise<DetectCliAgentsVm>;
+  /** Updates the model targets used by a Bot. */
   updateSlots(computer: string, botId: string, brain?: ModelSlotTargetVm | null, routineCheap?: ModelSlotTargetVm | null): Promise<UpdateModelSlotsVm>;
+  /** Connects a provider credential and returns its public metadata. */
   connectCredential(computer: string, provider: string, apiKey: string, modelId: string, botId: string): Promise<ConnectModelCredentialVm>;
+  /** Connects a custom endpoint and returns its public metadata. */
   connectCustomEndpoint(computer: string, baseUrl: string, protocol: string, apiKey: string, modelId: string, botId: string): Promise<ConnectModelCredentialVm>;
+  /** Replaces a credential without exposing the stored key. */
   replaceCredential(computer: string, credentialId: string, apiKey: string, modelId: string): Promise<ReplaceModelCredentialVm>;
+  /** Checks whether the credential can still be used. */
   recheckCredential(computer: string, credentialId: string): Promise<RecheckModelCredentialVm>;
+  /** Disconnects a credential and applies any replacement target. */
   disconnectCredential(computer: string, credentialId: string, replacement?: ModelSlotTargetVm | null): Promise<DisconnectModelCredentialVm>;
+  /** Reads the balance reported by a provider. */
   getCredentialBalance(computer: string, credentialId: string): Promise<ModelCredentialBalanceVm>;
+  /** Lists models advertised by a custom endpoint. */
   discoverCustomModels(computer: string, baseUrl: string, protocol: string, apiKey: string): Promise<DiscoverCustomModelsVm>;
+  /** Reads the selected Computer's current model quota. */
   getQuota(computer: string): Promise<ModelQuotaVm>;
+  /** Starts sign-in for the selected coding plan. */
   startCodingPlanSignIn(computer: string, codingPlan: string): Promise<StartCodingPlanSignInVm>;
 }
 
