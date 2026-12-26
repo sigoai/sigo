@@ -38,7 +38,7 @@ export interface MobileEnvironmentProjectionState {
   readonly transport: ClientTransportScope;
   /** Host daemon is reachable but the local core is unavailable (503 `core_unavailable`); attribute to `local_core` and keep retrying with backoff. */
   readonly coreUnavailable: boolean;
-  readonly updateAction?: EnvironmentUpdateRequired["action"];
+  readonly update?: EnvironmentUpdateRequired;
   readonly updatedAt: number;
   readonly disconnectedAt: number | undefined;
   readonly recoveries: number;
@@ -103,7 +103,7 @@ export function toMobileProjection(
         ? "reconnecting"
         : state.transportScope,
     coreUnavailable: state.coreUnavailable,
-    ...(state.error instanceof EnvironmentUpdateRequired && { updateAction: state.error.action }),
+    ...(state.error instanceof EnvironmentUpdateRequired && { update: state.error }),
     updatedAt: state.updatedAt,
     disconnectedAt: state.disconnectedAt || undefined,
     recoveries: state.recoveries,

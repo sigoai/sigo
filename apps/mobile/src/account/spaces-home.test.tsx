@@ -35,6 +35,7 @@ const mocks = vi.hoisted((): Mocks => ({
   reconnect: vi.fn(),
   accessFor: vi.fn(),
 }));
+vi.mock("./computer-update-callout.tsx", () => ({ ComputerUpdateCallout: "Update" }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(styles: T) => styles },
   View: "View",
@@ -84,7 +85,6 @@ vi.mock("./approval-views.tsx", () => ({
 }));
 vi.mock("../environment/join.ts", () => ({ AccessRefused: class extends Error {} }));
 vi.mock("./computer-screen.tsx", () => ({
-  ComputerUpdateCallout: "ComputerUpdateCallout",
   refusalMessages: { device_revoked: "This phone was removed." },
 }));
 vi.mock("./no-computer-guide.tsx", () => ({ NoComputerGuide: "NoComputerGuide" }));

@@ -128,8 +128,6 @@ enum Connection {
     Failed,
     /// This device lost access.
     Ended,
-    /// The computer runs a Sigo without this Chat.
-    Unsupported,
 }
 
 /// A message this device sent, shown until the conversation has it.
@@ -643,7 +641,7 @@ impl Inner {
             tried = Some(generation);
             let connection = self.follow(&*port, stop, &mut failures).await;
             self.stands(stop, connection);
-            if matches!(connection, Connection::Ended | Connection::Unsupported) {
+            if connection == Connection::Ended {
                 return;
             }
         }
@@ -737,7 +735,6 @@ fn standing(error: &EnvironmentClientError) -> Connection {
     match error {
         EnvironmentClientError::Channel(ChannelError::DeviceRevoked) => Connection::Ended,
         EnvironmentClientError::Channel(_) | EnvironmentClientError::Closed => Connection::Waiting,
-        EnvironmentClientError::Call(_) if error.is_unknown_call() => Connection::Unsupported,
         // A deadline is a failure to show. Any other missing answer, for example from a Host daemon
         // that restarts, only means waiting.
         EnvironmentClientError::Call(call) if call.is_unanswered() && !error.is_deadline() => {

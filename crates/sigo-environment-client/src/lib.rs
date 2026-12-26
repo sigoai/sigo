@@ -89,7 +89,7 @@ pub use transport::local::{
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
     ActivityStreamPort, BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
-    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
+    EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort, UpdateRequestStreamPort,
 };
 pub use types::{
     CarrierStreamPriority, CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,
@@ -98,7 +98,7 @@ pub use types::{
     EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
     EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
     LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget, RevokedDeviceInfo,
-    TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+    TerminalStreamPriority, TransportTarget, UpdateStage, VersionMismatchInfo,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

@@ -250,7 +250,11 @@ describe("ComputerScreen unified environment projection stream and failure scope
   });
 
   it.each([
-    { action: "update_daemon" as const, title: "Update this computer", instruction: "sigo update" },
+    {
+      action: "update_daemon" as const,
+      title: "Update Sigo on the computer",
+      instruction: "sigo update",
+    },
     {
       action: "update_client" as const,
       title: "Update Sigo on this phone",

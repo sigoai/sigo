@@ -416,3 +416,14 @@ pub struct EnvironmentDevicesInfo {
     pub revoked_ids: Vec<String>,
     pub revoked: Vec<RevokedDeviceInfo>,
 }
+
+/// How far an update of Sigo is that another device asked for (ADR-0108).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateStage {
+    Downloading,
+    /// Sigo replaces itself and restarts.
+    Installing,
+    /// There is no newer version.
+    UpToDate,
+    Failed,
+}
