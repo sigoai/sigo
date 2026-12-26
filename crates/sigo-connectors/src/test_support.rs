@@ -316,31 +316,33 @@ impl HttpRequest {
     }
 }
 
-struct HttpReply {
-    /// Empty when the connection closes without an answer.
-    status: &'static str,
-    challenge: Option<String>,
-    body: String,
+enum HttpReply {
+    Answer {
+        status: &'static str,
+        challenge: Option<String>,
+        body: String,
+    },
+    /// The connection closes without an answer.
+    Closed,
+    /// The connection stays open without an answer.
+    Hanging,
 }
 
 impl HttpReply {
-    fn ok(body: &Value) -> Self {
-        Self {
-            status: "200 OK",
+    fn with(status: &'static str, body: &Value) -> Self {
+        Self::Answer {
+            status,
             challenge: None,
             body: body.to_string(),
         }
     }
 
-    fn error(status: &'static str, code: &str) -> Self {
-        Self {
-            status,
-            ..Self::ok(&json!({ "error": code }))
-        }
+    fn ok(body: &Value) -> Self {
+        Self::with("200 OK", body)
     }
 
-    fn none() -> Self {
-        Self::error("", "")
+    fn error(status: &'static str, code: &str) -> Self {
+        Self::with(status, &json!({ "error": code }))
     }
 }
 
@@ -352,14 +354,15 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         let mut paused = state.lock_unpoisoned().paused.subscribe();
         let _ = paused.wait_for(|paused| !paused).await;
     }
-    let HttpReply {
-        status,
-        challenge,
-        body,
-    } = answer(&state, &request);
-    if status.is_empty() {
-        return;
-    }
+    let (status, challenge, body) = match answer(&state, &request) {
+        HttpReply::Answer {
+            status,
+            challenge,
+            body,
+        } => (status, challenge, body),
+        HttpReply::Closed => return,
+        HttpReply::Hanging => std::future::pending().await,
+    };
     let challenge = challenge.map_or_else(String::new, |challenge| {
         format!("WWW-Authenticate: {challenge}\r\n")
     });
@@ -428,9 +431,10 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     if let Some(tokens) = &state.tokens
         && !token.as_ref().is_some_and(|token| tokens.contains(token))
     {
-        return HttpReply {
+        return HttpReply::Answer {
+            status: "401 Unauthorized",
             challenge: state.sign_in.as_ref().map(AuthorizationServer::challenge),
-            ..HttpReply::error("401 Unauthorized", "unauthorized")
+            body: json!({ "error": "unauthorized" }).to_string(),
         };
     }
     if let Some(status) = state.refusal

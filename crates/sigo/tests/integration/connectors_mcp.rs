@@ -35,7 +35,7 @@ fn sigo_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_sigo"))
 }
 
-fn temp_dir(prefix: &str) -> PathBuf {
+pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
     let dir = PathBuf::from("/tmp").join(format!(
         "{prefix}-{}-{}",
         std::process::id(),
@@ -46,7 +46,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
 }
 
 #[cfg(unix)]
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -72,13 +72,13 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     pids
 }
 
-struct SpawnedDaemon {
+pub(crate) struct SpawnedDaemon {
     child: Child,
-    pid: u32,
+    pub(crate) pid: u32,
 }
 
 impl SpawnedDaemon {
-    fn start(root: &Path, state_dir: &Path, extra_env: &[(&str, &str)]) -> Self {
+    pub(crate) fn start(root: &Path, state_dir: &Path, extra_env: &[(&str, &str)]) -> Self {
         let mut cmd = Command::new(sigo_bin());
         cmd.args(["daemon", "run"])
             .env("HOME", root)
@@ -123,7 +123,7 @@ impl SpawnedDaemon {
         Self { child, pid }
     }
 
-    fn stop(mut self) {
+    pub(crate) fn stop(mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

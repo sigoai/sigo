@@ -85,6 +85,10 @@ pub enum FakeOutage {
     Unavailable,
     /// The request is carried out, and the connection closes before the answer.
     LostAnswer,
+    /// The connection stays open without an answer, and nothing happens.
+    Hanging,
+    /// The request is carried out, and the connection stays open without an answer.
+    HangingAnswer,
 }
 
 impl FakeOutage {
@@ -92,11 +96,16 @@ impl FakeOutage {
     fn of(outage: Option<Self>, carry_out: impl FnOnce() -> HttpReply) -> HttpReply {
         match outage {
             None => carry_out(),
-            Some(Self::Unreachable) => HttpReply::none(),
+            Some(Self::Unreachable) => HttpReply::Closed,
+            Some(Self::Hanging) => HttpReply::Hanging,
             Some(Self::Unavailable) => HttpReply::error("503 Service Unavailable", "unavailable"),
             Some(Self::LostAnswer) => {
                 carry_out();
-                HttpReply::none()
+                HttpReply::Closed
+            }
+            Some(Self::HangingAnswer) => {
+                carry_out();
+                HttpReply::Hanging
             }
         }
     }
@@ -232,9 +241,11 @@ impl AuthorizationServer {
             }
             ("POST", "/register") if self.offer.registers => self.register(&request.body),
             ("POST", "/token") => {
+                self.token_requests.push(form_of(request));
                 FakeOutage::of(self.token_outage, || self.issue_tokens(request, tokens))
             }
             ("POST", "/revoke") => {
+                self.revocations.push(form_of(request));
                 FakeOutage::of(self.revocation_outage, || self.revoke(request, tokens))
             }
             _ => HttpReply::error("404 Not Found", "not_found"),
@@ -275,17 +286,12 @@ impl AuthorizationServer {
             client["client_secret_expires_at"] = json!(0);
         }
         self.clients.insert(id, secret);
-        HttpReply {
-            status: "201 Created",
-            ..HttpReply::ok(&client)
-        }
+        HttpReply::with("201 Created", &client)
     }
 
     /// The form of a request, and the client that sent it when the server knows that client.
     fn authenticate(&self, request: &HttpRequest) -> (BTreeMap<String, String>, Option<String>) {
-        let form: BTreeMap<String, String> = url::form_urlencoded::parse(&request.body)
-            .into_owned()
-            .collect();
+        let form = form_of(request);
         let (client_id, secret) = request
             .header("authorization")
             .and_then(|value| STANDARD.decode(value.strip_prefix("Basic ")?).ok())
@@ -302,7 +308,6 @@ impl AuthorizationServer {
 
     fn issue_tokens(&mut self, request: &HttpRequest, tokens: &mut BTreeSet<String>) -> HttpReply {
         let (form, client_id) = self.authenticate(request);
-        self.token_requests.push(form.clone());
         let Some(client_id) = client_id else {
             return HttpReply::error("401 Unauthorized", "invalid_client");
         };
@@ -395,7 +400,6 @@ impl AuthorizationServer {
     /// RFC 7009: a token that the server does not know is no error.
     fn revoke(&mut self, request: &HttpRequest, tokens: &mut BTreeSet<String>) -> HttpReply {
         let (form, client_id) = self.authenticate(request);
-        self.revocations.push(form.clone());
         if client_id.is_none() {
             return HttpReply::error("401 Unauthorized", "invalid_client");
         }
@@ -404,6 +408,12 @@ impl AuthorizationServer {
         tokens.remove(token);
         HttpReply::ok(&json!({}))
     }
+}
+
+fn form_of(request: &HttpRequest) -> BTreeMap<String, String> {
+    url::form_urlencoded::parse(&request.body)
+        .into_owned()
+        .collect()
 }
 
 fn field<'a>(form: &'a BTreeMap<String, String>, name: &str) -> &'a str {

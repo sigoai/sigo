@@ -82,13 +82,13 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     pids
 }
 
-fn sigkill_pid(pid: u32) {
+pub(crate) fn sigkill_pid(pid: u32) {
     let _ = signal_process(pid, Signal::Kill);
 }
 
 /// Waits until the Host daemon has collected the exit of its Runtime. A killed process loses its command line first,
 /// while its socket is still open, so [`runtime_child_pids`] cannot tell that it is gone.
-async fn wait_for_runtime_exit(dead_pid: u32) {
+pub(crate) async fn wait_for_runtime_exit(dead_pid: u32) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         let listed = Command::new("ps")
