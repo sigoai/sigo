@@ -174,6 +174,7 @@ export function AgentRequestCard({ request, place, onAnswer, ref }: AgentRequest
             options={requestOptions(question)}
             ticked={question.several ? chosen.map(String) : undefined}
             keys={!typing && ready}
+            filled
             onChoose={({ id }) => pick(Number(id))}
           />
         </fieldset>

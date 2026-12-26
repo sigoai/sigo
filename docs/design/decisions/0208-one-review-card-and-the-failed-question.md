@@ -44,7 +44,7 @@ A Bot now presents a numbered revision that it checked against the checklist, an
 
 An agent that works for a Bot can ask something that the Bot does not answer: the Bot passes it on, `Ask me everything` is chosen, or a Guardrail stopped it.
 
-- **It is the same card as a question of the Bot**, with the name of the Task in the first line. The options are rows with all their words, as in the agent's own Chat. Several questions are asked one by one and answered together (rule A19).
+- **It is the same card as a question of the Bot**, with the name of the Task in the first line. The options are rows with all their words, as in the agent's own Chat. On Desktop and Web each row has a light fill (`fill-faint`), like the options in [0148](./0148-chat-quality-pass-light-composer-and-copy-check.md): bare words with a gap before them do not look like something to press (P1). They all have the same fill, so none stands out (rule A5). The number has its place inside the row and shows while the card has the focus. Several questions are asked one by one and answered together (rule A19).
 - **What a Guardrail stopped is allowed once or declined.** The options of the agent are not offered, because one of them can allow more than this one time. `Decline` takes no note, because the call that decides a Guardrail takes none.
 - **What Sigo cannot show or press whole is answered in the terminal.** The card says so and has no answers. This is also so when a part was left out because it is too long: nobody approves what is not on the screen (rule A8).
 - **It opens in the conversation from `Agents`.** On Home a question is answered on its card, and a Guardrail has only `Review`, which leads to the conversation.

@@ -147,12 +147,15 @@ export function RequestOptions({
   options,
   ticked,
   keys,
+  filled = false,
   onChoose,
 }: {
   readonly options: readonly Pick<ChatOption, "id" | "label" | "description">[];
   /** Present when several answers fit. */
   readonly ticked: readonly string[] | undefined;
   readonly keys: boolean;
+  /** Each row has its own fill, where no message field below says that an answer is due. */
+  readonly filled?: boolean;
   readonly onChoose: (option: Pick<ChatOption, "id">) => void;
 }) {
   const [entry, setEntry] = useState(0);
@@ -179,6 +182,7 @@ export function RequestOptions({
       {...thinScrollPointer}
       className={cn(
         "thin-scroll mt-1.5 flex flex-col px-2",
+        filled && "gap-1",
         // A long list scrolls inside the card; the row that is cut shows that there is more.
         options.length > 6 && "max-h-56 overflow-y-auto",
       )}
@@ -195,7 +199,12 @@ export function RequestOptions({
             tabIndex={index === entry ? 0 : -1}
             onFocus={() => setEntry(index)}
             onClick={() => onChoose(option)}
-            className="flex min-h-8.5 w-full flex-none cursor-pointer gap-2 rounded-row border-0 bg-transparent py-1.75 pr-2.5 pl-0 text-left text-body-lg text-fg hover:bg-fill-hover focus:bg-fill-hover focus-visible:outline-none disabled:cursor-default disabled:bg-transparent disabled:text-fg-disabled"
+            className={cn(
+              "flex min-h-8.5 w-full flex-none cursor-pointer rounded-row border-0 py-1.75 pr-2.5 pl-0 text-left text-body-lg text-fg focus-visible:outline-none disabled:cursor-default disabled:text-fg-disabled",
+              filled
+                ? "bg-fill-faint enabled:hover:bg-fill-regular enabled:focus:bg-fill-regular"
+                : "gap-2 bg-transparent hover:bg-fill-hover focus:bg-fill-hover",
+            )}
           >
             {ticked ? (
               <span
@@ -212,7 +221,8 @@ export function RequestOptions({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "w-7.5 flex-none text-center text-body leading-5 text-fg-subtle tabular-nums opacity-0",
+                  "flex-none text-center text-body leading-5 text-fg-subtle tabular-nums opacity-0",
+                  filled ? "w-6" : "w-7.5",
                   keys && "group-focus-within/card:opacity-100",
                 )}
               >
