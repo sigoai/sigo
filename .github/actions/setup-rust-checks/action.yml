@@ -54,8 +54,20 @@ runs:
           target/debug/.fingerprint/libsqlite3-sys-*
         key: rust-c-sys-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
     # sccache does not cover this Zig build, and every crate that uses sigo-vt waits for it.
-    - name: Cache the native libghostty-vt archive
-      uses: actions/cache@v4
+    # Built and saved here instead of inside cargo, so a failed check still leaves the archive for the next run.
+    - id: ghostty-native
+      name: Restore the native libghostty-vt archive
+      uses: actions/cache/restore@v4
       with:
         path: ~/.cache/sigo/ghostty-native
         key: ghostty-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tooling/ghostty/**') }}
+    - name: Build the native libghostty-vt archive
+      if: steps.ghostty-native.outputs.cache-hit != 'true'
+      shell: bash
+      run: node tooling/ghostty/ghostty.ts --build-native
+    - name: Save the native libghostty-vt archive
+      if: steps.ghostty-native.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/sigo/ghostty-native
+        key: ${{ steps.ghostty-native.outputs.cache-primary-key }}

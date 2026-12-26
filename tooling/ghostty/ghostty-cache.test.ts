@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { retry } from "./pinned-archive.ts";
 import {
   prepareGhosttySource,
   prepareGhosttyZig,
@@ -84,4 +85,22 @@ it("maps Cargo target triples to Zig target triples and rejects unknown targets"
   expect(zigTargetForCargoTriple("aarch64-apple-darwin")).toBe("aarch64-macos");
   expect(zigTargetForCargoTriple("x86_64-unknown-linux-gnu")).toBe("x86_64-linux-gnu");
   expect(() => zigTargetForCargoTriple("sparc-unknown-none")).toThrow(/Unsupported Cargo target/);
+});
+
+it("retries a step that fails for a short time and reports the last failure", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const recovers = vi
+    .fn<() => string>()
+    .mockImplementationOnce(() => {
+      throw new Error("HttpConnectionClosing");
+    })
+    .mockReturnValueOnce("archive");
+  await expect(retry("download Zig", recovers, [0, 0])).resolves.toBe("archive");
+  expect(recovers).toHaveBeenCalledTimes(2);
+
+  const fails = vi.fn<() => string>(() => {
+    throw new Error("HTTP 503");
+  });
+  await expect(retry("download Zig", fails, [0, 0])).rejects.toThrow("HTTP 503");
+  expect(fails).toHaveBeenCalledTimes(3);
 });

@@ -185,6 +185,8 @@ test("Linux and macOS Rust checks cache the libghostty-vt build, which sccache c
   );
   // The directory `buildNativeLibVt` writes.
   assert.match(action, /^ {8}path: ~\/\.cache\/sigo\/ghostty-native$/m);
+  // Saved before any check runs, so a failed job does not leave the next one to build it again.
+  assert.match(action, /uses: actions\/cache\/save@v4/);
   assert.match(action, /uses: \.\/\.github\/actions\/setup-sccache/);
 });
 

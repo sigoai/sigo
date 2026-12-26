@@ -1,5 +1,4 @@
 // Browser build of libghostty-vt: the pinned Ghostty source, the `wasm` patches, and zig/sigo_vt.zig.
-import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -20,6 +19,7 @@ import {
   prepareGhosttySource,
   prepareGhosttyZig,
   readGhosttyPin,
+  runZigBuild,
   sha256,
 } from "./toolchain.ts";
 
@@ -55,19 +55,16 @@ export async function buildWasmLibVt(): Promise<string> {
     const env: NodeJS.ProcessEnv = { ...process.env, GIT_CEILING_DIRECTORIES: workspace };
     delete env.ZIG_LOCAL_CACHE_DIR;
     // -j1 keeps the output reproducible: parallel codegen reorders functions.
-    execFileSync(
-      zig,
-      [
-        "build",
-        "-Demit-lib-vt",
-        "-Dtarget=wasm32-freestanding",
-        "-Doptimize=ReleaseSmall",
-        "-j1",
-        "--prefix",
-        prefix,
-      ],
-      { cwd: source, env, stdio: ["ignore", "inherit", "inherit"] },
-    );
+    const zigArgs = [
+      "build",
+      "-Demit-lib-vt",
+      "-Dtarget=wasm32-freestanding",
+      "-Doptimize=ReleaseSmall",
+      "-j1",
+      "--prefix",
+      prefix,
+    ];
+    await runZigBuild(zig, zigArgs, source, env);
 
     // Stage next to the destination so the rename is atomic for concurrent builds.
     mkdirSync(dirname(output), { recursive: true });
