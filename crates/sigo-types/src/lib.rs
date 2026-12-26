@@ -54,3 +54,12 @@ pub type RemoteUpdateCallback = std::sync::Arc<
         + Send
         + Sync,
 >;
+
+/// Failure to acquire the cross-process lock for the Host daemon registration.
+#[derive(Debug, thiserror::Error)]
+pub enum RegistrationLockError {
+    #[error("Could not open daemon registration lock: {0}")]
+    Open(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("Could not lock the Host daemon registration. Wait for the other operation to finish.")]
+    Acquire(#[source] Box<dyn std::error::Error + Send + Sync>),
+}

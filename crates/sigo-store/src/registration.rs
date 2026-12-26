@@ -4,21 +4,21 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
+use sigo_types::RegistrationLockError;
 
 /// Hold the legacy registration transaction until the caller finishes the lifecycle change.
-pub fn acquire_registration_lock(path: &Path) -> Result<Box<dyn Send>, String> {
+pub fn acquire_registration_lock(path: &Path) -> Result<Box<dyn Send>, RegistrationLockError> {
     let connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|err| format!("Could not open daemon registration lock: {err}"))?;
+    .map_err(|err| RegistrationLockError::Open(Box::new(err)))?;
     let _ = connection.busy_timeout(Duration::from_secs(10));
-    connection.execute_batch("BEGIN IMMEDIATE").map_err(|_| {
-        "Could not lock the Host daemon registration. Wait for the other operation to finish."
-            .to_owned()
-    })?;
+    connection
+        .execute_batch("BEGIN IMMEDIATE")
+        .map_err(|err| RegistrationLockError::Acquire(Box::new(err)))?;
     Ok(Box::new(connection))
 }
 

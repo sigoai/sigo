@@ -22,6 +22,7 @@ use uuid::Uuid;
 use sigo_host_state::{RuntimeVersion, StartupHealth, read_startup_health};
 use sigo_host_state::{canonical_path, runtime_store_dir};
 use sigo_platform::digest::sha256_hex;
+use sigo_types::RegistrationLockError;
 use sigo_types::version::SemVer;
 
 /// Rust Host daemon service label prefix (distinct from legacy TypeScript `sh.sigo.daemon.*`).
@@ -132,6 +133,10 @@ pub enum ServiceError {
     #[error("{message}")]
     Failed { message: String, next: String },
 
+    /// The registration lock could not be opened or acquired.
+    #[error(transparent)]
+    Registration(#[from] RegistrationLockError),
+
     /// This session has no reachable service manager, so no service can run here.
     #[error("{message}")]
     Unavailable { message: String, next: String },
@@ -151,6 +156,7 @@ impl ServiceError {
             Self::Usage { next, .. }
             | Self::Failed { next, .. }
             | Self::Unavailable { next, .. } => next,
+            Self::Registration(_) => "sigo daemon status",
             Self::Blocked => ALLOW_IN_BACKGROUND,
         }
     }
@@ -650,7 +656,7 @@ pub fn has_service_definition(reg: &ServiceRegistration) -> Result<bool, Service
 }
 
 /// The caller supplies the legacy SQLite transaction and keeps storage out of OS service code.
-pub type RegistrationLock = fn(&Path) -> Result<Box<dyn Send>, String>;
+pub type RegistrationLock = fn(&Path) -> Result<Box<dyn Send>, RegistrationLockError>;
 
 /// Runs service operations for one registration under the Sigo registration lock.
 pub struct ServiceController<'a> {
@@ -688,12 +694,7 @@ impl<'a> ServiceController<'a> {
             Path::to_path_buf,
         );
         create_private_dir(&root)?;
-        (self.acquire)(&root.join("daemon-registration.lock")).map_err(|message| {
-            ServiceError::Failed {
-                message,
-                next: "sigo daemon status".to_owned(),
-            }
-        })
+        Ok((self.acquire)(&root.join("daemon-registration.lock"))?)
     }
 
     /// Whether the registered unit uses this release's definition.
