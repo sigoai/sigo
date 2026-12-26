@@ -1,5 +1,7 @@
 mod auth;
 mod runtime_bot_push;
+mod snapshot;
+pub use snapshot::{has_configured_work, has_webhook_endpoints};
 #[cfg(test)]
 mod tests;
 

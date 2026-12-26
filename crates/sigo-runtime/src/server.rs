@@ -370,6 +370,13 @@ impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorize
     }
 }
 
+fn migration_blocked(database: &BotsDatabase) -> Option<DomainError> {
+    [&database.connectors, &database.routines, &database.skills]
+        .into_iter()
+        .find_map(Namespace::drift)
+        .map(|drift| DomainError::from(drift.clone()))
+}
+
 /// Runs the Runtime host over an already-connected private `UnixStream` until drained,
 /// parent-disconnected, or signalled.
 pub async fn serve_runtime_unix_stream(
@@ -432,11 +439,8 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let host = Arc::new(HostClient::new(session.clone()));
     let database = BotsDatabase::open(&config.state_dir.join(BOTS_DB_FILE))?;
+    let migration_blocked = migration_blocked(&database);
     let sqlite = database.sqlite;
-    let migration_blocked = [&database.connectors, &database.routines, &database.skills]
-        .into_iter()
-        .find_map(Namespace::drift)
-        .map(|drift| DomainError::from(drift.clone()));
     let bots_store = database.bots;
     let activity = RuntimeActivityTracker::new();
     let model_access_state = database

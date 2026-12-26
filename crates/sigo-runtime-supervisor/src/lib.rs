@@ -3,4 +3,6 @@
 mod host;
 mod rpc;
 
-pub use rpc::{RuntimeStateBotPushSource, serve_runtime_requests};
+pub use rpc::{
+    RuntimeStateBotPushSource, has_configured_work, has_webhook_endpoints, serve_runtime_requests,
+};

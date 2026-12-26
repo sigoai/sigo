@@ -53,6 +53,8 @@ use sigo_host_state::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DegradedCode, SupervisionRegistry,
     startup_retry_delay_ms_with_bounds,
 };
+#[cfg(test)]
+use sigo_runtime_supervisor::has_webhook_endpoints;
 
 /// Default Runtime idle exit window (7 minutes — within the ADR-0072 5..10 min range).
 pub(crate) const DEFAULT_RUNTIME_IDLE_MS: u64 = 7 * 60 * 1000;
@@ -144,22 +146,6 @@ pub(crate) fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeD
         wake_now: demand.wake_now,
         next_wake_at_ms: demand.next_wake_at_ms,
     }
-}
-
-/// Reports whether the Runtime snapshot records configured Bots or Routines.
-pub(crate) fn has_configured_work(state_dir: &Path) -> bool {
-    read_runtime_state(state_dir)
-        .ok()
-        .flatten()
-        .is_some_and(|snapshot| snapshot.has_configured_work)
-}
-
-/// Reports whether the Runtime snapshot contains any persisted Routine webhook endpoints.
-pub(crate) fn has_webhook_endpoints(state_dir: &Path) -> bool {
-    read_runtime_state(state_dir)
-        .ok()
-        .flatten()
-        .is_some_and(|snapshot| snapshot.has_webhook_endpoints)
 }
 
 /// Why the Runtime process does not answer.
@@ -1185,6 +1171,26 @@ impl RuntimeSupervisorActor {
     }
 
     #[cfg(unix)]
+    async fn wake_on_boot(internal: &RuntimeInternalServiceClient) -> bool {
+        let boot_res = tokio::time::timeout(
+            RUNTIME_BOOT_TIMEOUT,
+            internal.wake(
+                &WakeRequest {
+                    source: WakeSource::Request as i32,
+                    detail: Some("boot".to_owned()),
+                },
+                RpcCallOptions {
+                    deadline_ms: u64::try_from(RUNTIME_BOOT_TIMEOUT.as_millis())
+                        .unwrap_or(u64::MAX),
+                    ..Default::default()
+                },
+            ),
+        )
+        .await;
+        matches!(boot_res, Ok(Ok(resp)) if resp.accepted)
+    }
+
+    #[cfg(unix)]
     async fn spawn_runtime_locked(&mut self) -> Result<ActiveHandle, RuntimeUnavailable> {
         // The Runtime writes the Environment ID into its rows. While the store that holds the ID
         // has migration drift, a stand-in ID would split those rows, so the Runtime stays down.
@@ -1263,24 +1269,10 @@ impl RuntimeSupervisorActor {
                 session.clone(),
                 self.config.state_dir.clone(),
             ));
-        let internal = RuntimeInternalServiceClient::new(RpcClient::new(session.clone()));
+        let internal =
+            RuntimeInternalServiceClient::new(RpcClient::for_routed_session(session.clone()));
 
-        let boot_res = tokio::time::timeout(
-            RUNTIME_BOOT_TIMEOUT,
-            internal.wake(
-                &WakeRequest {
-                    source: WakeSource::Request as i32,
-                    detail: Some("boot".to_owned()),
-                },
-                RpcCallOptions {
-                    deadline_ms: u64::try_from(RUNTIME_BOOT_TIMEOUT.as_millis())
-                        .unwrap_or(u64::MAX),
-                    ..Default::default()
-                },
-            ),
-        )
-        .await;
-        let boot_ok = matches!(boot_res, Ok(Ok(resp)) if resp.accepted);
+        let boot_ok = Self::wake_on_boot(&internal).await;
         if !boot_ok {
             session.close("runtime boot failed");
             if pid > 0 {
@@ -1665,6 +1657,13 @@ impl RuntimeSupervisor {
     /// Returns the Host daemon's lazily-started Live Preview broker.
     pub(crate) fn live_preview(&self) -> &LivePreviewBroker {
         &self.inner.live_preview
+    }
+
+    pub(crate) fn bot_push_source(&self) -> Arc<dyn sigo_notifications::BotPushSnapshotPort> {
+        let supervisor = self.clone();
+        Arc::new(sigo_runtime_supervisor::RuntimeStateBotPushSource::new(
+            move || supervisor.runtime_state(),
+        ))
     }
 
     /// Latest Runtime state snapshot from the WatchRuntimeState push cache or the on-disk file.

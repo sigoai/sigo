@@ -190,7 +190,7 @@ impl Drop for RpcCallStream {
 #[derive(Clone)]
 pub struct RpcClient {
     session: MuxSession,
-    server_streams_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<RpcCallStream>>>,
+    server_streams_rx: Option<Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<RpcCallStream>>>>,
     _tasks: TaskTracker,
 }
 
@@ -224,8 +224,18 @@ impl RpcClient {
         });
         Self {
             session,
-            server_streams_rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            server_streams_rx: Some(Arc::new(tokio::sync::Mutex::new(rx))),
             _tasks: tasks,
+        }
+    }
+
+    /// Make calls on a bidirectional session whose incoming streams belong to an RPC router.
+    /// The router is the sole acceptor, including for calls initiated by the other peer.
+    pub fn for_routed_session(session: MuxSession) -> Self {
+        Self {
+            session,
+            server_streams_rx: None,
+            _tasks: TaskTracker::new(),
         }
     }
 
@@ -327,8 +337,8 @@ impl RpcClient {
         self.open_call(method, options).map(BidiStream::new)
     }
 
-    /// Accepts the next server-initiated push stream (even stream ID).
+    /// Accepts the next server-initiated push stream (even stream ID). Returns None on routed sessions.
     pub async fn accept_server_stream(&self) -> Option<RpcCallStream> {
-        self.server_streams_rx.lock().await.recv().await
+        self.server_streams_rx.as_ref()?.lock().await.recv().await
     }
 }

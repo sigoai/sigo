@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use sigo_access::{AccessEvent, AccessManager};
 use tokio::sync::{broadcast, watch};
 
-use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeWakeSource, has_configured_work};
+use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeWakeSource};
+use sigo_runtime_supervisor::has_configured_work;
 
 /// Runs until `shutdown`. A revocation that this loop misses, for example one made while the daemon
 /// was stopped, takes effect when the Runtime starts next and before it uploads anything.

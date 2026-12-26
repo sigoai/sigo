@@ -5521,6 +5521,7 @@ dependencies = [
  "sigo-host-state",
  "sigo-protocol",
  "sigo-rpc",
+ "sigo-service-client",
  "sigo-types",
  "thiserror 2.0.21",
  "tokio",
@@ -5553,24 +5554,6 @@ name = "sigo-environment-machine"
 version = "0.1.0"
 dependencies = [
  "sigo-types",
-]
-
-[[package]]
-name = "sigo-environment-store"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "rusqlite",
- "serde_json",
- "sigo-host-state",
- "sigo-platform",
- "sigo-service-client",
- "sigo-store",
- "sigo-types",
- "thiserror 2.0.21",
- "tokio",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -5647,7 +5630,6 @@ dependencies = [
  "sigo-chat-client",
  "sigo-daemon-client",
  "sigo-environment-client",
- "sigo-environment-store",
  "sigo-host-state",
  "sigo-layout-client",
  "sigo-layout-machine",

@@ -18,7 +18,9 @@ pub(crate) struct HostClient(RuntimeHostServiceClient);
 
 impl HostClient {
     pub(crate) fn new(session: MuxSession) -> Self {
-        Self(RuntimeHostServiceClient::new(RpcClient::new(session)))
+        Self(RuntimeHostServiceClient::new(
+            RpcClient::for_routed_session(session),
+        ))
     }
 }
 

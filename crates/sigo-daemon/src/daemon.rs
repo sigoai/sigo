@@ -34,7 +34,6 @@ use crate::rpc_server::{
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use sigo_notifications::NotificationsManager;
-use sigo_runtime_supervisor::RuntimeStateBotPushSource;
 use sigo_workspace_replica::{
     ReplicaCredentialPort, StoredReplicaCredential, WorkspaceReplicaManager,
 };
@@ -640,10 +639,7 @@ pub async fn start_daemon_speaking(
         supervision.clone(),
         access.clone(),
     );
-    let runtime_state = runtime.clone();
-    notifications.set_bot_push_source(Arc::new(RuntimeStateBotPushSource::new(move || {
-        runtime_state.runtime_state()
-    })));
+    notifications.set_bot_push_source(runtime.bot_push_source());
     {
         let notifications_for_bots = notifications.clone();
         runtime.set_on_bots_changed(Arc::new(move || {
@@ -754,7 +750,7 @@ pub async fn start_daemon_speaking(
             .flatten()
             .is_some_and(|snapshot| snapshot.ended.is_none() && snapshot.trusted_devices > 0);
     if linked_with_trusted_devices
-        || crate::runtime_supervisor::has_configured_work(&options.state_dir)
+        || sigo_runtime_supervisor::has_configured_work(&options.state_dir)
     {
         agents.ensure_started();
     }
