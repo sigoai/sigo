@@ -62,7 +62,9 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-bots", 4),
     ("sigo-explainers", 4),
     ("sigo-runtime-supervisor", 4),
+    ("sigo-live-preview-client", 4),
     ("sigo-shell-client", 4),
+    ("sigo-web-surface-client", 4),
     // The Web workbench's binding crate (ADR-0098).
     ("sigo-web-bindings", 5),
     // Layer 5: process shells, the binary entrypoint and the Desktop composition root.
@@ -97,7 +99,9 @@ const DESKTOP_BRANCH_CRATES: &[&str] = &[
     "sigo-terminal-client",
     "sigo-layout-client",
     "sigo-chat-client",
+    "sigo-live-preview-client",
     "sigo-shell-client",
+    "sigo-web-surface-client",
     "sigo-native",
     "sigo-web-bindings",
 ];

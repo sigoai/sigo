@@ -5,11 +5,38 @@
 //! effects; WebKit callbacks carry the generation they were created for, so an event from a
 //! replaced view cannot change the current one.
 
-pub use crate::bindings::web_surface::snapshot::{WebHostFailure, WebHostPhase};
+/// Why the Web surface host cannot show content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebHostFailure {
+    /// Development build started without a launch configuration.
+    OriginMissing,
+    /// Installed app without its bundled Web app.
+    BundleMissing,
+    /// The Web app could not be loaded.
+    Unreachable,
+    /// The WebKit content process crashed repeatedly.
+    Crashed,
+}
+
+/// What the Web surface host is doing.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum WebHostPhase {
+    /// No Web surface was requested yet.
+    #[default]
+    Dormant,
+    Loading {
+        slow: bool,
+    },
+    Ready,
+    Failed {
+        reason: WebHostFailure,
+    },
+}
+
 use std::time::{Duration, Instant};
 
 /// Loading longer than this tells the user it is slow; the load itself continues.
-pub(crate) const SLOW_AFTER: Duration = Duration::from_secs(10);
+pub const SLOW_AFTER: Duration = Duration::from_secs(10);
 /// A second WebKit crash within this window stops automatic reloads.
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(15);
@@ -29,7 +56,7 @@ impl WebHostFailure {
         reason = "only the macOS view reports failures and unmounts"
     )
 )]
-pub(crate) enum WebHostEvent {
+pub enum WebHostEvent {
     /// A Web surface or palette search needs the host.
     Demanded,
     /// The document answered over the bridge.
@@ -50,7 +77,7 @@ pub(crate) enum WebHostEvent {
 
 /// Work the owner performs after a transition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WebHostEffect {
+pub enum WebHostEffect {
     None,
     /// Build a new view for the current generation and start the slow timer.
     Build,
@@ -59,7 +86,7 @@ pub(crate) enum WebHostEffect {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct WebHost {
+pub struct WebHost {
     phase: WebHostPhase,
     generation: u64,
     failed_attempts: u32,
@@ -67,20 +94,20 @@ pub(crate) struct WebHost {
 }
 
 impl WebHost {
-    pub(crate) fn phase(&self) -> WebHostPhase {
+    pub fn phase(&self) -> WebHostPhase {
         self.phase
     }
 
-    pub(crate) fn generation(&self) -> u64 {
+    pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    pub(crate) fn is_ready(&self) -> bool {
+    pub fn is_ready(&self) -> bool {
         self.phase == WebHostPhase::Ready
     }
 
     /// Applies an event raised by the view of `generation`, ignoring replaced views.
-    pub(crate) fn apply_from(&mut self, generation: u64, event: WebHostEvent) -> WebHostEffect {
+    pub fn apply_from(&mut self, generation: u64, event: WebHostEvent) -> WebHostEffect {
         if generation == self.generation {
             self.apply(event)
         } else {
@@ -88,7 +115,7 @@ impl WebHost {
         }
     }
 
-    pub(crate) fn apply(&mut self, event: WebHostEvent) -> WebHostEffect {
+    pub fn apply(&mut self, event: WebHostEvent) -> WebHostEffect {
         use WebHostEvent as Event;
         use WebHostPhase as Phase;
 

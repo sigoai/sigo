@@ -35,6 +35,25 @@ pub enum WebHostPhase {
     },
 }
 
+impl From<sigo_web_surface_client::WebHostPhase> for WebHostPhase {
+    fn from(phase: sigo_web_surface_client::WebHostPhase) -> Self {
+        use sigo_web_surface_client::{WebHostFailure as Failure, WebHostPhase as Phase};
+        match phase {
+            Phase::Dormant => Self::Dormant,
+            Phase::Loading { slow } => Self::Loading { slow },
+            Phase::Ready => Self::Ready,
+            Phase::Failed { reason } => Self::Failed {
+                reason: match reason {
+                    Failure::OriginMissing => WebHostFailure::OriginMissing,
+                    Failure::BundleMissing => WebHostFailure::BundleMissing,
+                    Failure::Unreachable => WebHostFailure::Unreachable,
+                    Failure::Crashed => WebHostFailure::Crashed,
+                },
+            },
+        }
+    }
+}
+
 /// Acyclic Web tab summary exposed to NSH TSX signals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]

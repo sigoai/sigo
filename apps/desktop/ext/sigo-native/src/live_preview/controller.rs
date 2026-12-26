@@ -20,8 +20,8 @@ use super::PreviewEntry;
 use super::machine::{Effect, Event, Machine, NoLink, Renewal};
 use crate::account::AccountSnapshot;
 use crate::computers::ComputersManager;
-use sigo_environment_client::PowerEventStream;
 use crate::runtime::RuntimeSpawner;
+use sigo_environment_client::PowerEventStream;
 
 /// Names a preview, and what its window says about it.
 #[derive(Debug, Clone)]
@@ -173,7 +173,7 @@ impl LivePreviewController {
                 title: request.title.clone(),
                 computer: self.inner.port.computer_name(&request.environment_id),
                 bot: request.bot.clone(),
-                state: machine.state(super::machine::Moment::ZERO),
+                state: machine.state(super::machine::Moment::ZERO).into(),
                 focus_request: 0,
                 has_words: false,
                 can_go_back: false,
@@ -499,7 +499,7 @@ impl PreviewTask {
     }
 
     fn show(&self, now: super::machine::Moment) {
-        let state = self.machine.state(now);
+        let state = self.machine.state(now).into();
         let has_words = self.machine.has_words(now);
         self.controller.change(&self.id, |window| {
             window.vm.state = state;

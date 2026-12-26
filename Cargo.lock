@@ -3614,6 +3614,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-live-preview-client"
+version = "0.1.0"
+dependencies = [
+ "sigo-types",
+]
+
+[[package]]
 name = "sigo-logging"
 version = "0.1.0"
 dependencies = [
@@ -3683,6 +3690,7 @@ dependencies = [
  "sigo-host-state",
  "sigo-layout-client",
  "sigo-layout-machine",
+ "sigo-live-preview-client",
  "sigo-logging",
  "sigo-native",
  "sigo-os-service",
@@ -3695,6 +3703,7 @@ dependencies = [
  "sigo-terminal-client",
  "sigo-terminal-renderer",
  "sigo-types",
+ "sigo-web-surface-client",
  "thiserror",
  "tokio",
  "tokio-util",
@@ -4153,6 +4162,14 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
+]
+
+[[package]]
+name = "sigo-web-surface-client"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -8,7 +8,7 @@ const MAX_PERCENT: u32 = 200;
 const DEFAULT_PERCENT: u32 = 100;
 
 /// One page zoom request (`DesktopPageZoom` in `@sigo/keymap`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, nsh_core::prelude::PropEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageZoom {
     In,
     Out,

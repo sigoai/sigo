@@ -7,9 +7,6 @@
 use sigo_types::id::PreviewSessionId;
 use std::time::Duration;
 
-use nsh_core::prelude::PropEnum;
-use serde::{Deserialize, Serialize};
-
 /// The words of `opening` come after this long, so a fast preview shows none.
 const WORDS_AFTER: Duration = Duration::from_millis(300);
 const SLOW_AFTER: Duration = Duration::from_secs(8);
@@ -21,11 +18,10 @@ const RENEW_EVERY: Duration = Duration::from_mins(5);
 const RENEW_RETRY: Duration = Duration::from_secs(30);
 
 /// Time since the window opened.
-pub(crate) type Moment = Duration;
+pub type Moment = Duration;
 
-/// The states of the board `DeskLivePreview`, as TSX reads them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
-#[serde(rename_all = "camelCase")]
+/// The states of the board `DeskLivePreview`, as the preview window reports them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum LivePreviewState {
     #[default]
     Opening,
@@ -42,7 +38,7 @@ pub enum LivePreviewState {
 
 /// Why the computer gave no link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoLink {
+pub enum NoLink {
     Asleep,
     /// The computer can't be reached.
     Offline,
@@ -55,7 +51,7 @@ pub(crate) enum NoLink {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Renewal {
+pub enum Renewal {
     Renewed,
     /// The computer has no such session.
     Ended,
@@ -66,7 +62,7 @@ pub(crate) enum Renewal {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Event {
+pub enum Event {
     /// The answer to [`Effect::AskForLink`] with the same number. The owner loads the link.
     Linked {
         request: u32,
@@ -103,7 +99,7 @@ pub(crate) enum Event {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Effect {
+pub enum Effect {
     AskForLink {
         request: u32,
         wake: bool,
@@ -137,7 +133,7 @@ enum Page {
 }
 
 #[derive(Debug)]
-pub(crate) struct Machine {
+pub struct Machine {
     wake: bool,
     connected: bool,
     page: Page,
@@ -156,7 +152,7 @@ pub(crate) struct Machine {
 }
 
 impl Machine {
-    pub(crate) fn open(wake: bool, connected: bool) -> (Self, Vec<Effect>) {
+    pub fn open(wake: bool, connected: bool) -> (Self, Vec<Effect>) {
         let mut machine = Self {
             wake,
             connected,
@@ -175,7 +171,7 @@ impl Machine {
         (machine, vec![ask])
     }
 
-    pub(crate) fn state(&self, now: Moment) -> LivePreviewState {
+    pub fn state(&self, now: Moment) -> LivePreviewState {
         match self.stop {
             Some(Stop::Gone) => return LivePreviewState::Unavailable,
             Some(Stop::Expired) => return LivePreviewState::Expired,
@@ -197,21 +193,21 @@ impl Machine {
     }
 
     /// Whether a wait has lasted long enough to be put in words.
-    pub(crate) fn has_words(&self, now: Moment) -> bool {
+    pub fn has_words(&self, now: Moment) -> bool {
         self.state(now) != LivePreviewState::Opening || now >= self.opened_at + WORDS_AFTER
     }
 
-    pub(crate) fn session(&self) -> Option<&PreviewSessionId> {
+    pub fn session(&self) -> Option<&PreviewSessionId> {
         self.session.as_ref()
     }
 
     /// Whether the answer to `request` still counts.
-    pub(crate) fn expects(&self, request: u32) -> bool {
+    pub fn expects(&self, request: u32) -> bool {
         self.awaiting == Some(request)
     }
 
     /// When to send [`Event::Tick`]: the next moment at which the state or a request changes.
-    pub(crate) fn wake_at(&self, now: Moment) -> Option<Moment> {
+    pub fn wake_at(&self, now: Moment) -> Option<Moment> {
         let waits = self.stop.is_none() && self.away_since.is_none() && self.page == Page::None;
         [
             waits.then_some(self.opened_at + WORDS_AFTER),
@@ -227,7 +223,7 @@ impl Machine {
         .min()
     }
 
-    pub(crate) fn on(&mut self, event: Event, now: Moment) -> Vec<Effect> {
+    pub fn on(&mut self, event: Event, now: Moment) -> Vec<Effect> {
         match event {
             Event::Linked { request } => {
                 if self.expects(request) {

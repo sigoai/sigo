@@ -57,11 +57,11 @@ use crate::appkit::webview::window_drag::{
     TITLE_ROW_ATTRIBUTE, WINDOW_DRAG_HANDLER_NAME, window_drag_script,
 };
 use crate::launch;
-use crate::page_zoom::{PageZoom, PageZoomLevel};
 #[cfg(feature = "automation")]
 use crate::state::ShellError;
-use crate::web_host::WebHostFailure;
 use crate::web_surface::{StoreWipe, WebSurfaceController};
+use sigo_web_surface_client::WebHostFailure;
+use sigo_web_surface_client::{PageZoom, PageZoomLevel};
 
 pub(crate) use dialog::picture_page;
 

@@ -1,0 +1,13 @@
+[package]
+name = "sigo-live-preview-client"
+description = "Live Preview session lifecycle and window state."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sigo-types = { workspace = true }

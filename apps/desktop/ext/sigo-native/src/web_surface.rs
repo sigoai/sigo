@@ -31,14 +31,15 @@ use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::live_preview::controller::{LivePreviewController, PreviewRequest};
-use crate::page_zoom::{PageZoom, PageZoomLevel};
+use sigo_web_surface_client::{PageZoom, PageZoomLevel};
 mod appearance;
+use crate::bindings::web_surface::snapshot::WebHostPhase;
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore};
-use crate::web_host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostPhase};
 use sigo_environment_client::WindowWorkGate;
+use sigo_web_surface_client::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostFailure};
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
 pub const MAX_WEB_TABS: usize = 8;
@@ -638,7 +639,7 @@ impl WebSurfaceController {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn on_load_failed(&self, generation: u64, reason: crate::web_host::WebHostFailure) {
+    pub(crate) fn on_load_failed(&self, generation: u64, reason: WebHostFailure) {
         self.apply_host_event(Some(generation), WebHostEvent::LoadFailed(reason));
     }
 
@@ -694,7 +695,7 @@ impl WebSurfaceController {
             Some(generation) => guard.host.apply_from(generation, event),
             None => guard.host.apply(event),
         };
-        if guard.snapshot.host != guard.host.phase() {
+        if guard.snapshot.host != guard.host.phase().into() {
             self.publish_locked(&mut guard);
         }
         (effect, guard.host.generation(), guard.spawner.clone())
@@ -1916,7 +1917,7 @@ impl WebSurfaceController {
             .saturating_add(1);
         guard.settle_dialog();
         guard.settle_right_panel();
-        guard.snapshot.host = guard.host.phase();
+        guard.snapshot.host = guard.host.phase().into();
         guard.snapshot.page_zoom_percent = guard.page_zoom.percent();
         guard.snapshot.revision = rev;
         let snap = guard.snapshot.clone();

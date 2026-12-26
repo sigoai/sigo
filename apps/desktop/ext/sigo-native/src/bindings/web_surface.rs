@@ -3,9 +3,16 @@ pub(crate) mod snapshot;
 use super::signals::root_signal;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::root;
-use crate::{ShellError, WebSurfaceSnapshot, page_zoom};
+use crate::{ShellError, WebSurfaceSnapshot};
 use nsh_core::prelude::{ModuleCx, Signal, module};
 use sigo_types::id::{PaneId, TabId};
+
+#[derive(nsh_core::prelude::PropEnum)]
+pub enum PageZoom {
+    In,
+    Out,
+    Reset,
+}
 
 /// Native Web surface controller exposed to TSX via `import { SigoWebSurface } from "sigo-native"`.
 ///
@@ -40,8 +47,13 @@ impl SigoWebSurface {
     }
 
     /// Zooms the visible Web content; `action` is `"in"`, `"out"` or `"reset"`.
-    pub fn zoom_page(action: page_zoom::PageZoom) -> Result<(), ShellError> {
-        root()?.web_surface.zoom_page(action);
+    pub fn zoom_page(action: PageZoom) -> Result<(), ShellError> {
+        use sigo_web_surface_client::PageZoom as Zoom;
+        root()?.web_surface.zoom_page(match action {
+            PageZoom::In => Zoom::In,
+            PageZoom::Out => Zoom::Out,
+            PageZoom::Reset => Zoom::Reset,
+        });
         Ok(())
     }
 

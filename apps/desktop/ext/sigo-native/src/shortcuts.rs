@@ -24,11 +24,11 @@ use tokio::sync::watch;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_probe::MenuItemId;
-use crate::page_zoom::PageZoom;
 use crate::scratch::ScratchController;
 use crate::sidebar_chrome::SidebarChromeController;
 use crate::terminal_keys::{TerminalKeyRoute, resolve_terminal_key};
 use crate::workbench::WorkbenchManager;
+use sigo_web_surface_client::PageZoom;
 
 mod palette;
 use palette::{palette_key, step_selection};

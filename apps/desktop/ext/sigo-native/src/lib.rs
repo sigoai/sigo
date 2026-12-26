@@ -57,7 +57,6 @@ pub mod native_metrics;
 mod numeric;
 mod operation_approvals;
 pub mod owner_devices;
-pub mod page_zoom;
 pub mod presence;
 pub mod projection;
 pub mod runtime;
@@ -70,7 +69,6 @@ pub mod terminal_interactions;
 pub mod terminal_keys;
 pub mod updater;
 mod updater_schedule;
-pub mod web_host;
 pub mod web_surface;
 pub mod workbench;
 mod worker;
@@ -79,6 +77,7 @@ mod worker;
 pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::bindings::web_surface::snapshot::{WebHostFailure, WebHostPhase};
 pub use crate::bindings::window::snapshot::WindowLifecycleSnapshot;
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 pub use crate::chat::{ChatController, ChatRowVm, ChatViewModesSnapshot};
@@ -154,7 +153,6 @@ pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
-pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 pub use bindings::{
