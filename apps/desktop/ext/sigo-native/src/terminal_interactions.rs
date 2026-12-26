@@ -152,6 +152,17 @@ pub struct SecureInputSnapshot {
     pub disable_count: u32,
 }
 
+impl SecureInputSnapshot {
+    /// Whether what is typed in Sigo now may be a secret, so it must not wait in memory.
+    ///
+    /// `os_reported_enabled` does not count: macOS reports it for the whole login session, so any
+    /// other program that holds Secure Keyboard Entry would make Sigo drop ordinary typing.
+    #[must_use]
+    pub fn protects_typing(&self) -> bool {
+        self.manual_enabled || self.password_prompt_active || self.os_active
+    }
+}
+
 struct InteractionInner {
     /// Optional isolated test clipboard override so automated tests never touch the host OS clipboard.
     test_clipboard: Option<ClipboardPayload>,
@@ -703,6 +714,36 @@ mod tests {
         assert!(settings.secure_keyboard_entry_manual);
         assert_eq!(settings.color_scheme, "theme");
         assert!(!settings.copy_on_select);
+    }
+
+    #[test]
+    fn only_secure_entry_of_sigo_itself_protects_typing() {
+        let elsewhere = SecureInputSnapshot {
+            manual_enabled: false,
+            password_prompt_active: false,
+            os_active: false,
+            os_reported_enabled: true,
+            enable_count: 0,
+            disable_count: 0,
+        };
+        assert!(!elsewhere.protects_typing());
+
+        for own in [
+            SecureInputSnapshot {
+                manual_enabled: true,
+                ..elsewhere.clone()
+            },
+            SecureInputSnapshot {
+                password_prompt_active: true,
+                ..elsewhere.clone()
+            },
+            SecureInputSnapshot {
+                os_active: true,
+                ..elsewhere
+            },
+        ] {
+            assert!(own.protects_typing());
+        }
     }
 
     #[test]

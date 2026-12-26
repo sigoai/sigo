@@ -1457,11 +1457,11 @@ impl LayoutController {
 
     #[cfg(target_os = "macos")]
     fn secure_pending_input(&self) -> bool {
-        let secure = self.inner.workbench.interactions().secure_input_snapshot();
-        secure.manual_enabled
-            || secure.password_prompt_active
-            || secure.os_active
-            || secure.os_reported_enabled
+        self.inner
+            .workbench
+            .interactions()
+            .secure_input_snapshot()
+            .protects_typing()
     }
 
     #[cfg(target_os = "macos")]
