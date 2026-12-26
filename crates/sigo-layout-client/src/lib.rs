@@ -10,8 +10,11 @@ mod files_root;
 mod naming;
 mod port;
 mod proto_edge;
+mod sessions;
+mod shell_completion;
 mod types;
 mod watch_hub;
+mod worktree_picker;
 
 pub use client::{LayoutClient, LayoutSceneView};
 pub use files_root::{
@@ -25,6 +28,8 @@ pub use naming::{
 };
 pub use port::{LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;
+pub use sessions::{ActiveLayout, LayoutSessions};
+pub use shell_completion::ShellCompletions;
 pub use sigo_layout_machine::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, CreateTerminalPlacement,
     DROP_OVERLAY_INSET, DROP_ZONE_HYSTERESIS_PX, DividerDragSession, LayoutIntent, LayoutModel,
@@ -46,3 +51,7 @@ pub use types::{
     SpaceRepositoryInfo, VerifiedCreatePlacement,
 };
 pub use watch_hub::{CoreLayout, CoreLayouts, LayoutWatchHub};
+pub use worktree_picker::{
+    PickerError, PickerMode, WorktreeAction, WorktreeCheckout, WorktreeEntry, WorktreePicker,
+    WorktreePickerSnapshot,
+};

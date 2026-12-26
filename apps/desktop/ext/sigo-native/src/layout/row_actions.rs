@@ -4,10 +4,10 @@
 pub use crate::bindings::layout::snapshot::WorktreeStateVm;
 use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
-use sigo_shell_client::{InboxEntrySlice, SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver};
+use sigo_shell_client::{SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver, terminal_at};
 use sigo_types::id::{SpaceId, TabId, TerminalId};
 
-use super::{ActiveLayout, LayoutController, LayoutShellSnapshot, LayoutTarget};
+use super::{LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
 use crate::workbench::ConnectedCoreHandle;
 
@@ -114,13 +114,8 @@ impl LayoutController {
 
     /// The target in front: its connection and its layout.
     pub(super) fn active_layout(&self) -> Option<(LayoutTarget, EnvironmentClient, LayoutClient)> {
-        let active = self
-            .inner
-            .client
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let ActiveLayout { handle, client, .. } = active.as_ref()?;
-        Some((target_of(handle), handle.env.clone(), client.clone()))
+        let active = self.inner.sessions.active()?;
+        Some((target_of(&active.handle), active.handle.env, active.client))
     }
 
     /// Reads what removing the worktree of a Space would mean. Changes nothing.
@@ -209,17 +204,6 @@ pub(super) fn target_of(handle: &ConnectedCoreHandle) -> LayoutTarget {
         environment_id: handle.environment_id.clone(),
         core_id: handle.core_id.clone(),
     }
-}
-
-/// The terminal of `agent` when it runs at `at`. Ids of terminals and cores repeat across
-/// computers.
-pub(super) fn terminal_at<'a>(
-    at: &LayoutTarget,
-    agent: &'a InboxEntrySlice,
-) -> Option<&'a TerminalId> {
-    let terminal = agent.target.as_terminal()?;
-    (terminal.environment_id == at.environment_id && terminal.core_id == at.core_id)
-        .then_some(&terminal.terminal_id)
 }
 
 /// Closes a Space with its programs. `false` when something of it is left.

@@ -3,8 +3,7 @@
 use sigo_types::id::PaneId;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use tokio_util::sync::CancellationToken;
 
 use dispatch2::DispatchQueue;
 use nsh_core::JsonValue;
@@ -65,10 +64,10 @@ pub(crate) fn present(
     waiting_pane_ids: Vec<PaneId>,
     closing_pane_ids: Vec<PaneId>,
     frame: u64,
-    active: Arc<AtomicBool>,
+    active: CancellationToken,
 ) {
     DispatchQueue::main().exec_async(move || {
-        if !active.load(Ordering::Acquire) {
+        if active.is_cancelled() {
             return;
         }
         let stage = MARKERS.with(|markers| {
