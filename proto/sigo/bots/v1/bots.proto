@@ -76,8 +76,23 @@ service BotsService {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
   }
-  // Tells the Bot what to do about an Attempt that failed. It may then start the work once more.
+  // Decides about an Attempt that failed: starts the work again, or tells the Bot what to do, which
+  // may then start it once more.
   rpc AnswerTaskFailure(AnswerTaskFailureRequest) returns (AnswerTaskFailureResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // The change of one file in the result of an Attempt, read from its repository.
+  rpc ReadDeliveryChange(ReadDeliveryChangeRequest) returns (ReadDeliveryChangeResponse);
+  // Creates a Task for the same Bot that goes on with what an accepted Task left in a Worktree, and
+  // starts an agent on it there. The first Review shows the leftover changes too.
+  rpc OpenFollowUpTask(OpenFollowUpTaskRequest) returns (OpenFollowUpTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Deletes a Worktree that an accepted Task left. Fails with "version_conflict" when something in
+  // it changed since the notice was read; the Task then has a new notice.
+  rpc DiscardKeptWorktree(DiscardKeptWorktreeRequest) returns (DiscardKeptWorktreeResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
   }
@@ -576,6 +591,38 @@ message LentTerminalRef {
   string terminal_id = 2;
 }
 
+// A terminal the Bot started. Whether it still exists is in the terminal list of its core, which
+// owns that; Sigo does not copy it here.
+message BotTerminalRef {
+  string core_id = 1;
+  string terminal_id = 2;
+  // False once Sigo stopped it or the Bot may not use it any more.
+  bool in_use = 3;
+}
+
+enum TaskAttemptOrigin {
+  TASK_ATTEMPT_ORIGIN_UNSPECIFIED = 0;
+  TASK_ATTEMPT_ORIGIN_DISPATCHED = 1;
+  TASK_ATTEMPT_ORIGIN_LENT = 2;
+  // The Bot sent the result before this one back.
+  TASK_ATTEMPT_ORIGIN_SENT_BACK = 3;
+  // The owner asked for changes to a Delivery revision.
+  TASK_ATTEMPT_ORIGIN_CHANGES_REQUESTED = 4;
+  // A new agent took over after a failure.
+  TASK_ATTEMPT_ORIGIN_RESTARTED = 5;
+}
+
+enum TaskAttemptFailure {
+  TASK_ATTEMPT_FAILURE_UNSPECIFIED = 0;
+  // The Worktree or the directory could not be used.
+  TASK_ATTEMPT_FAILURE_NO_DIRECTORY = 1;
+  // The terminal or the agent did not start.
+  TASK_ATTEMPT_FAILURE_NOT_STARTED = 2;
+  TASK_ATTEMPT_FAILURE_GAVE_UP = 3;
+  // The terminal ended before the agent reported.
+  TASK_ATTEMPT_FAILURE_TERMINAL_GONE = 4;
+}
+
 message TaskAttempt {
   string id = 1;
   TaskAttemptState state = 2;
@@ -590,6 +637,167 @@ message TaskAttempt {
   // Unset while the Attempt is queued.
   optional int64 started_at = 7 [jstype = JS_NUMBER];
   optional int64 ended_at = 8 [jstype = JS_NUMBER];
+  // Set when the agent delivered a result, also one that the Bot sent back.
+  optional DeliveryEvidence evidence = 9;
+  // What the agent was asked to change when this Attempt began. Empty for a first Attempt.
+  string feedback = 10;
+  // Set when the agent gave up or was lost. `ending_note` has the words of the agent or the program.
+  optional TaskAttemptFailure failure = 11;
+  // The origins of the Attempts of a Task say what was tried.
+  TaskAttemptOrigin origin = 12;
+  // Unset for a Lent terminal, and until the terminal was started.
+  optional BotTerminalRef bot_terminal = 13;
+}
+
+// What Sigo itself saw of a result, and what the Bot found when it checked it. Paths, commands and
+// outputs were written by an agent or a tool: show them as plain text.
+message DeliveryEvidence {
+  oneof changes {
+    CapturedChanges captured = 1;
+    // The Task is worked outside a repository.
+    bool no_repository = 2;
+    // Why the changes are not known, as a sentence.
+    string not_captured = 3;
+  }
+  // In the order of the checklist that the agent was given. Empty until the Bot checked the result.
+  repeated ChecklistCheck checks = 4;
+}
+
+// Everything that differs between the start of the work and the report, whether the agent committed
+// it or not.
+message CapturedChanges {
+  // Only the first ones when `total_files` is larger.
+  repeated ChangedFile files = 1;
+  uint32 total_files = 2;
+  uint64 added_lines = 3 [jstype = JS_NUMBER];
+  uint64 removed_lines = 4 [jstype = JS_NUMBER];
+  // Changed, but not recorded.
+  repeated LeftOutPath left_out = 5;
+}
+
+enum LeftOutReason {
+  LEFT_OUT_REASON_UNSPECIFIED = 0;
+  // The file, or all files together, are over the limit.
+  LEFT_OUT_REASON_TOO_LARGE = 1;
+  // A repository inside the repository.
+  LEFT_OUT_REASON_NESTED_REPOSITORY = 2;
+}
+
+message LeftOutPath {
+  string path = 1;
+  LeftOutReason reason = 2;
+}
+
+enum ChangedFileKind {
+  CHANGED_FILE_KIND_UNSPECIFIED = 0;
+  CHANGED_FILE_KIND_ADDED = 1;
+  CHANGED_FILE_KIND_MODIFIED = 2;
+  CHANGED_FILE_KIND_DELETED = 3;
+  CHANGED_FILE_KIND_RENAMED = 4;
+}
+
+message ChangedFile {
+  string path = 1;
+  // Set for a renamed file.
+  optional string previous_path = 2;
+  ChangedFileKind kind = 3;
+  // Unset for a file that is not text.
+  optional uint32 added_lines = 4;
+  optional uint32 removed_lines = 5;
+}
+
+enum ChecklistFinding {
+  CHECKLIST_FINDING_UNSPECIFIED = 0;
+  // Always comes with a `basis`.
+  CHECKLIST_FINDING_MET = 1;
+  CHECKLIST_FINDING_NOT_MET = 2;
+  CHECKLIST_FINDING_NOT_VERIFIED = 3;
+}
+
+message ChecklistCheck {
+  string item = 1;
+  ChecklistFinding finding = 2;
+  // The Bot's words. Can be empty.
+  string note = 3;
+  // What shows the finding.
+  oneof basis {
+    CheckedCommand command = 4;
+    // The path of a changed file.
+    string file = 5;
+  }
+}
+
+// A command that the agent ran, from its own conversation. Sigo did not run it.
+message CheckedCommand {
+  string command = 1;
+  // How it ended, in words.
+  string ending = 2;
+  // The end of what it printed.
+  string output = 3;
+}
+
+// A Worktree that Sigo made and did not remove after the Task was accepted, because it holds
+// something beyond the accepted revision.
+message KeptWorktree {
+  string attempt_id = 1;
+  string directory = 2;
+  // Why it stays. One sentence.
+  string reason = 3;
+  // What differs from the accepted revision. Unset when that is not known.
+  optional CapturedChanges changes = 4;
+  // Names exactly this content. Send it to discard the Worktree. Unset when Sigo cannot see
+  // everything in it: then only the owner can remove it.
+  optional string discard_token = 5;
+}
+
+message OpenFollowUpTaskRequest {
+  string task_id = 1;
+  // From `KeptWorktree.attempt_id`.
+  string attempt_id = 2;
+  string title = 3;
+  string description = 4;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 5;
+}
+
+message OpenFollowUpTaskResponse {
+  // The new Task.
+  LocalTask task = 1;
+}
+
+message DiscardKeptWorktreeRequest {
+  string task_id = 1;
+  // From `KeptWorktree.attempt_id`.
+  string attempt_id = 2;
+  string discard_token = 3;
+}
+
+message DiscardKeptWorktreeResponse {
+  // The accepted Task, without the notice.
+  LocalTask task = 1;
+}
+
+message ReadDeliveryChangeRequest {
+  string task_id = 1;
+  string attempt_id = 2;
+  // From `CapturedChanges.files`.
+  string path = 3;
+}
+
+enum NoPatchReason {
+  NO_PATCH_REASON_UNSPECIFIED = 0;
+  NO_PATCH_REASON_NOT_TEXT = 1;
+  NO_PATCH_REASON_TOO_LONG = 2;
+  // The repository or what Sigo recorded in it is gone.
+  NO_PATCH_REASON_GONE = 3;
+}
+
+message ReadDeliveryChangeResponse {
+  oneof result {
+    // A unified diff. Untrusted: show it as plain text.
+    string patch = 1;
+    NoPatchReason no_patch = 2;
+  }
 }
 
 message TaskDeliveryRevision {
@@ -599,6 +807,15 @@ message TaskDeliveryRevision {
   DeliveryReviewState review = 3;
   // What the agent said it did. Written by an agent: show it as plain text.
   string summary = 4;
+  int64 presented_at = 5 [jstype = JS_NUMBER];
+  // Set when `review` is superseded.
+  optional uint32 superseded_by = 6;
+  // Set once a person accepted it or asked for changes.
+  optional ReviewAnswer answer = 7;
+}
+
+message ReviewAnswer {
+  int64 answered_at = 1 [jstype = JS_NUMBER];
 }
 
 // Something only the owner can decide.
@@ -632,6 +849,7 @@ message LocalTask {
   // Oldest first.
   repeated TaskDeliveryRevision revisions = 10;
   repeated OpenTaskDecision open_decisions = 11;
+  repeated KeptWorktree kept_worktrees = 12;
 }
 
 message ListLocalTasksRequest {
@@ -691,9 +909,12 @@ message AnswerTaskFailureRequest {
   string task_id = 1;
   // From `OpenTaskDecision.failed_attempt_id`.
   string attempt_id = 2;
+  // What the Bot should do. Leave it empty with `restart`.
   string text = 3;
   // Made up once per click. A repeated ID changes nothing.
   string operation_id = 4;
+  // Starts a new agent right away, in the same kind of place, without asking the Bot.
+  bool restart = 5;
 }
 
 message AnswerTaskFailureResponse {

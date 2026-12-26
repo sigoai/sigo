@@ -3326,6 +3326,7 @@ dependencies = [
  "sigo-rpc",
  "sigo-store",
  "sigo-types",
+ "thiserror",
  "tokio",
  "tokio-util",
  "uuid",

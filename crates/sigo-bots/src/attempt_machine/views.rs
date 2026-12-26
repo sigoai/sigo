@@ -68,7 +68,7 @@ impl TaskWork {
         })
     }
 
-    pub(super) fn was_sent_back(&self, result: &AttemptId) -> bool {
+    pub(crate) fn was_sent_back(&self, result: &AttemptId) -> bool {
         self.attempts.iter().any(
             |attempt| matches!(&attempt.origin, AttemptOrigin::SentBack(sent) if sent == result),
         )

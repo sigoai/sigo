@@ -297,7 +297,7 @@ pub(crate) enum Step {
     },
     /// Runs a shell command as the agent's Bash tool, such as the command that reports a result.
     Run(String),
-    /// Runs the report command from its first message, as `Run` does, with these words as the summary.
+    /// Runs the report command from the latest message that has one, as `Run` does, with these words as the summary.
     Report {
         done: bool,
         summary: String,
@@ -622,21 +622,24 @@ impl Script {
         }
     }
 
-    /// The token in the report command that the agent was given.
+    /// The token in the report command that the agent was given first.
     pub(crate) async fn report_token(&self) -> String {
-        let started = self.event("started").await;
-        let prompt = started["prompt"].as_str().unwrap();
-        let lines: Vec<_> = prompt.lines().filter_map(parse_report_line).collect();
-        let outcomes: Vec<_> = lines.iter().map(|line| line.outcome).collect();
-        assert_eq!(outcomes, [ReportOutcome::Done, ReportOutcome::GaveUp]);
-        assert_eq!(lines[0].command, lines[1].command);
-        lines[0].command.token.clone()
+        token_in(self.event("started").await["prompt"].as_str().unwrap())
     }
 
     /// Ends [`Step::Quiet`].
     pub(crate) fn wake(&self) {
         fs::write(self.base.with_extension("wake"), "").unwrap();
     }
+}
+
+/// The token in the report commands of a message to an agent.
+pub(crate) fn token_in(message: &str) -> String {
+    let lines: Vec<_> = message.lines().filter_map(parse_report_line).collect();
+    let outcomes: Vec<_> = lines.iter().map(|line| line.outcome).collect();
+    assert_eq!(outcomes, [ReportOutcome::Done, ReportOutcome::GaveUp]);
+    assert_eq!(lines[0].command, lines[1].command);
+    lines[0].command.token.clone()
 }
 
 /// Asks again and again until there is an answer.

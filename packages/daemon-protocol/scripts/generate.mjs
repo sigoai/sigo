@@ -82,6 +82,14 @@ function isJsNumberScalarField(field) {
   );
 }
 
+/** The TypeScript type of a scalar, by its number in `google.protobuf.FieldDescriptorProto.Type`. */
+function scalarType(scalar) {
+  if (scalar === 8) return "boolean";
+  if (scalar === 9) return "string";
+  if (scalar === 12) return "Uint8Array";
+  return INT64_SCALARS.has(scalar) ? "bigint" : "number";
+}
+
 function messageOverrides(message, affectedMessages) {
   const overrides = [];
   for (const oneof of message.oneofs) {
@@ -102,7 +110,7 @@ function messageOverrides(message, affectedMessages) {
       } else if (field.fieldKind === "enum" && field.enum) {
         valueType = field.enum.name;
       } else if (field.fieldKind === "scalar") {
-        valueType = "string | number | boolean | Uint8Array";
+        valueType = scalarType(field.scalar);
       }
       return `{ readonly case: ${JSON.stringify(field.localName)}; readonly value: ${valueType} }`;
     });

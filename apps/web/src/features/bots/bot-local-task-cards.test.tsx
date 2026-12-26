@@ -1,6 +1,8 @@
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
 import { useBotConversationSubscription, useLocalTaskDecisions } from "@sigo/bots/headless";
 import {
+  ChangedFileKind,
+  ChecklistFinding,
   DaemonRpcError,
   DeliveryReviewState,
   LocalTaskState,
@@ -81,7 +83,16 @@ function showCards(first: Answer) {
         reads += 1;
         return { tasks: [answer(listed)] };
       }
-      if (method === "AcceptDelivery" || method === "AnswerTaskFailure") {
+      if (method === "ReadDeliveryChange") {
+        return {
+          result: { case: "patch", value: `+fixed **${(input as { path: string }).path}**` },
+        };
+      }
+      if (
+        method === "RequestDeliveryChanges" ||
+        method === "AcceptDelivery" ||
+        method === "AnswerTaskFailure"
+      ) {
         sent.push({ method, ...input });
         return { task: answer(decided) };
       }
@@ -166,6 +177,71 @@ test("a result appears when the Bot presents it, and Accept finishes the Task", 
   expect(computer.sent).toEqual([
     { method: "AcceptDelivery", taskId: "t1", revision: 1, operationId: "click1" },
   ]);
+});
+
+test("a result shows its changes, what the Bot found, and takes a request for changes", async () => {
+  const evidence = {
+    changes: {
+      case: "captured",
+      value: {
+        files: [
+          { path: "login.ts", kind: ChangedFileKind.MODIFIED, addedLines: 1, removedLines: 0 },
+        ],
+        totalFiles: 1,
+        addedLines: 1,
+        removedLines: 0,
+        leftOut: [],
+      },
+    },
+    checks: [
+      {
+        item: "Tests pass",
+        finding: ChecklistFinding.MET,
+        note: "",
+        basis: {
+          case: "command",
+          value: { command: "npm test", ending: "exit code 0", output: "" },
+        },
+      },
+      {
+        item: "Safari works",
+        finding: ChecklistFinding.NOT_VERIFIED,
+        note: "Nobody tried it",
+        basis: { case: undefined },
+      },
+    ],
+  };
+  const computer = showCards({ ...task, attempts: [{ ...attempt, evidence }] });
+  const card = await screen.findByRole("region", { name: "Result r1: Fix the login page" });
+  expect(card).toHaveTextContent("Met Tests passThe agent ran: npm test (exit code 0)");
+  expect(card).toHaveTextContent("Not verified Safari worksNobody tried it");
+  expect(card).toHaveTextContent("1 file changed, +1 -0");
+  fireEvent.click(screen.getByText("login.ts, +1 -0"));
+  expect(await screen.findByText("+fixed **login.ts**")).toBeVisible();
+
+  const request = screen.getByRole("button", { name: "Request changes" });
+  expect(request).toBeDisabled();
+  fireEvent.change(screen.getByRole("textbox", { name: "What should change?" }), {
+    target: { value: " Add a test. " },
+  });
+  computer.onDecision(working);
+  fireEvent.click(request);
+  await waitFor(() => expect(screen.queryByRole("region")).toBeNull());
+  expect(computer.sent).toEqual([
+    {
+      method: "RequestDeliveryChanges",
+      taskId: "t1",
+      revision: 1,
+      feedback: "Add a test.",
+      operationId: "click1",
+    },
+  ]);
+});
+
+test("a result without a repository says so", async () => {
+  const evidence = { changes: { case: "noRepository", value: true }, checks: [] };
+  showCards({ ...task, attempts: [{ ...attempt, evidence }] });
+  expect(await screen.findByText("No repository: changes not captured")).toBeVisible();
 });
 
 test("an Accept that fails shows what the Task is now", async () => {

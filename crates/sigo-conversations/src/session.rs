@@ -14,6 +14,7 @@ use sigo_protocol::chat::v1::{
     ChatStatus, ChatUnavailable, ChatUnavailableReason, ChatWorking, chat_row::Kind,
     chat_service_press_request::Input, chat_status::Phase as StatusPhase,
 };
+use sigo_protocol::runtime::v1::AttemptRecord;
 use sigo_protocol::terminals::v1::TerminalRef;
 use tokio::time::{Instant, sleep};
 
@@ -32,6 +33,7 @@ use crate::phase::{self, Phase};
 use crate::ports::{InputFailure, TerminalPort};
 use crate::query::Queries;
 use crate::reader::{Before, Reader};
+use crate::record::NoRecord;
 use crate::updates::Snapshot;
 use crate::words::now_ms;
 
@@ -43,6 +45,9 @@ const SETTLES_WITHIN: Duration = Duration::from_secs(5);
 const DRAWN_WITHIN: Duration = Duration::from_millis(600);
 const STOPS_WITHIN: Duration = Duration::from_secs(3);
 const CHANGES_WITHIN: Duration = Duration::from_secs(2);
+/// Core needs a moment to name the process of an agent, which leads to its conversation.
+const FOUND_WITHIN: Duration = Duration::from_secs(4);
+const FIND_AGAIN: Duration = Duration::from_millis(200);
 /// Messages that wait for their row.
 const MOST_SENT: usize = 50;
 /// A draft has at most this many lines to delete.
@@ -837,6 +842,25 @@ impl Session {
         let id = id.to_owned();
         self.with_files(move |files| files.reader.detail(&id, &files.folded.groups))
             .await?
+    }
+
+    /// What the agent did since `since`. An error is one sentence that says why it cannot be read.
+    pub(crate) async fn record(&mut self, since: i64) -> Result<AttemptRecord, NoRecord> {
+        let deadline = Instant::now() + FOUND_WITHIN;
+        loop {
+            self.refresh().await;
+            if let Some(StatusPhase::Unavailable(why)) = self.snapshot().status.phase {
+                return Err(NoRecord(why.text));
+            }
+            let read = self.with_files(move |files| files.reader.record(since));
+            if let Some(record) = read.await.flatten() {
+                return Ok(record);
+            }
+            if Instant::now() >= deadline {
+                return Err(NoRecord("This agent has no conversation yet".to_owned()));
+            }
+            sleep(FIND_AGAIN).await;
+        }
     }
 
     /// The choices of a setting, and the command that opens the agent's own longer list.

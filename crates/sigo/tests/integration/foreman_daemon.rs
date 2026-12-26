@@ -27,18 +27,18 @@ use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
 use crate::bot_durable_turns_sigkill::use_codex_brain;
 use crate::test_bench::{Reply, Script, Step, TestBench, eventually, isolated, write_program};
 
-const SIGO: &str = env!("CARGO_BIN_EXE_sigo");
-const TASK: &str = r"on Task (\S+) has ended";
-const ATTEMPT: &str = r"Attempt (\S+) on Task \S+ has ended";
+pub(crate) const SIGO: &str = env!("CARGO_BIN_EXE_sigo");
+pub(crate) const TASK: &str = r"on Task (\S+) has ended";
+pub(crate) const ATTEMPT: &str = r"Attempt (\S+) on Task \S+ has ended";
 
-async fn connect(state_dir: &Path) -> LocalDaemonClient {
+pub(crate) async fn connect(state_dir: &Path) -> LocalDaemonClient {
     LocalDaemonClient::connect(state_dir, Duration::from_secs(5))
         .await
         .unwrap()
 }
 
 /// A Bot that thinks with the fake brain and hands work to the fake agent.
-async fn create_bot(local: &LocalDaemonClient) -> String {
+pub(crate) async fn create_bot(local: &LocalDaemonClient) -> String {
     let create = CreateBotRequest {
         name: "Iris".to_owned(),
         preset: "blank".to_owned(),
@@ -56,7 +56,7 @@ async fn create_bot(local: &LocalDaemonClient) -> String {
     bot
 }
 
-async fn say(local: &LocalDaemonClient, bot: &str, text: &str) {
+pub(crate) async fn say(local: &LocalDaemonClient, bot: &str, text: &str) {
     let message = SendBotMessageRequest {
         bot_id: bot.to_owned(),
         text: text.to_owned(),
@@ -72,7 +72,7 @@ async fn say(local: &LocalDaemonClient, bot: &str, text: &str) {
 }
 
 /// The only Task of the Bot, once it `fits`.
-async fn task(
+pub(crate) async fn task(
     local: &LocalDaemonClient,
     bot: &str,
     what: &str,

@@ -1,7 +1,11 @@
 import {
   BotsService,
+  ChangedFileKind,
+  ChecklistFinding,
   DeliveryReviewState,
+  LeftOutReason,
   LocalTaskState,
+  NoPatchReason,
   TaskAttemptState,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
@@ -13,6 +17,7 @@ import {
   cancelLocalTask,
   editLocalTask,
   listLocalTasks,
+  readDeliveryChange,
   requestDeliveryChanges,
 } from "../client.ts";
 
@@ -124,6 +129,93 @@ describe("Local Tasks client", () => {
       ["t1", "c3"],
       ["t1", "a1", "Use npm.", "c4"],
     ]);
+  });
+
+  it("reads what Sigo captured of a result and what the Bot found", async () => {
+    const [attempt] = waiting.attempts;
+    const evidence = {
+      changes: {
+        case: "captured" as const,
+        value: {
+          files: [
+            {
+              path: "new.ts",
+              previousPath: "old.ts",
+              kind: ChangedFileKind.RENAMED,
+              addedLines: 0,
+              removedLines: 2,
+            },
+            { path: "logo.png", kind: ChangedFileKind.ADDED },
+          ],
+          totalFiles: 3,
+          addedLines: 0,
+          removedLines: 2,
+          leftOut: [{ path: "video.mov", reason: LeftOutReason.TOO_LARGE }],
+        },
+      },
+      checks: [
+        {
+          item: "Tests pass",
+          finding: ChecklistFinding.MET,
+          basis: {
+            case: "command" as const,
+            value: { command: "npm test", ending: "exit code 0", output: "ok" },
+          },
+        },
+        { item: "Safari works", finding: ChecklistFinding.NOT_VERIFIED, note: "Nobody tried it" },
+      ],
+    };
+    let shown: object = evidence;
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(BotsService.method.listLocalTasks, async () => ({
+        tasks: [{ ...waiting, attempts: [{ ...attempt, evidence: shown }] }],
+      }));
+    });
+    const read = async () => (await listLocalTasks(rpc, "bot_a"))[0]?.attempts[0]?.evidence;
+    expect(await read()).toEqual({
+      changes: {
+        kind: "captured",
+        files: [
+          {
+            path: "new.ts",
+            previousPath: "old.ts",
+            kind: "renamed",
+            lines: { added: 0, removed: 2 },
+          },
+          { path: "logo.png", kind: "added" },
+        ],
+        totalFiles: 3,
+        addedLines: 0,
+        removedLines: 2,
+        leftOut: [{ path: "video.mov", reason: "too_large" }],
+      },
+      checks: [
+        {
+          item: "Tests pass",
+          finding: "met",
+          basis: { kind: "command", command: "npm test", ending: "exit code 0", output: "ok" },
+        },
+        { item: "Safari works", finding: "not_verified", note: "Nobody tried it" },
+      ],
+    });
+    shown = { changes: { case: "noRepository", value: true } };
+    expect(await read()).toEqual({ changes: { kind: "no_repository" }, checks: [] });
+    shown = { ...evidence, checks: [{ item: "Tests pass", finding: ChecklistFinding.MET }] };
+    await expect(read()).rejects.toMatchObject({ kind: "invalid_response" });
+  });
+
+  it("reads the change of one file, or why it has none", async () => {
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(BotsService.method.readDeliveryChange, async ({ path }) => ({
+        result:
+          path === "a.ts"
+            ? { case: "patch" as const, value: "+fixed" }
+            : { case: "noPatch" as const, value: NoPatchReason.NOT_TEXT },
+      }));
+    });
+    const read = (path: string) => readDeliveryChange(rpc, { taskId: "t1", attemptId: "a1", path });
+    expect(await read("a.ts")).toEqual({ patch: "+fixed" });
+    expect(await read("logo.png")).toEqual({ noPatch: "not_text" });
   });
 
   it("fails on a state this client does not know", async () => {

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{ChatQuestionAnswer, ChatRefusal, ChatStatus};
-use sigo_protocol::runtime::v1::AttemptTerminal;
+use sigo_protocol::runtime::v1::{AttemptRecord, AttemptTerminal};
 use sigo_types::id::BotId;
 use thiserror::Error;
 use tokio::sync::mpsc;
@@ -35,6 +35,9 @@ pub enum TerminalCallError {
     Unavailable(String),
     #[error("{}", .0.text)]
     Refused(ChatRefusal),
+    /// The conversation of the agent cannot be read. Says why.
+    #[error("{0}")]
+    Unreadable(String),
     /// What was sent may have arrived. Look before sending it again.
     #[error("It is unknown whether the agent has it.")]
     Unknown,
@@ -49,6 +52,12 @@ pub trait AttemptTerminalsPort: Send + Sync + 'static {
         terminal: AttemptTerminal,
     ) -> TerminalCallFuture<'_, mpsc::Receiver<ChatStatus>>;
     fn look(&self, terminal: AttemptTerminal) -> TerminalCallFuture<'_, ChatStatus>;
+    /// What the agent did since `since`, in Unix milliseconds.
+    fn record(
+        &self,
+        terminal: AttemptTerminal,
+        since: i64,
+    ) -> TerminalCallFuture<'_, AttemptRecord>;
     /// `send_id` is made up once per message.
     fn send(
         &self,
