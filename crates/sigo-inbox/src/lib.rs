@@ -44,12 +44,12 @@ pub use handler::{HandlerHolder, InboxHandlerRecord};
 pub use handoff::{DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget};
 pub use inbox::{
     AgentState, BOT_OWNED_TERMINAL_LABEL, CoreMachineInfo, CoreTerminals, HERDR_PINNED_LABEL,
-    HERDR_SEEN_LABEL, INBOX_GROUPS, InboxEntry, InboxGroup, InboxHandoff, InboxHelper, InboxMark,
-    InboxPermissionOption, InboxPermissionPrompt, InboxRequest, InboxResolution, InboxRow,
-    InboxSection, InboxTerminal, ProjectedInbox, SCRATCH_TERMINAL_LABEL, TerminalInbox,
-    TerminalReference, agent_state_label, arrange_inbox, attention_order, compare_inbox_entries,
-    effective_agent_state_label, inbox_entry_title, inbox_fallback_title, inbox_group_of,
-    next_attention, partition_snoozed, project_inbox,
+    HERDR_SEEN_LABEL, HeldTerminal, INBOX_GROUPS, InboxEntry, InboxGroup, InboxHandoff,
+    InboxHelper, InboxLoan, InboxMark, InboxPermissionOption, InboxPermissionPrompt, InboxRequest,
+    InboxResolution, InboxRow, InboxSection, InboxTerminal, ProjectedInbox, SCRATCH_TERMINAL_LABEL,
+    TerminalInbox, TerminalReference, agent_state_label, arrange_inbox, attention_order,
+    compare_inbox_entries, effective_agent_state_label, inbox_entry_title, inbox_fallback_title,
+    inbox_group_of, next_attention, partition_snoozed, project_inbox, project_lent_inbox,
 };
 pub use marks::{
     DEFAULT_SNOOZE_MS, INBOX_MARKS_MODULE, INBOX_MARKS_SCHEMA, InboxEntryIdentity, InboxMarksStore,

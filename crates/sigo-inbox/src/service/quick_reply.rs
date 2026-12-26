@@ -90,6 +90,7 @@ impl InboxService {
                 agent: None,
                 handler: None,
                 permission: None,
+                loan: None,
             });
         }
 
@@ -130,6 +131,7 @@ impl InboxService {
                     request.blocked_at,
                 ),
                 permission: None,
+                loan: None,
             });
         }
 

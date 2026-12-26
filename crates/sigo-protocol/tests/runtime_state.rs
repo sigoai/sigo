@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotList, RuntimeBotPushAlert, RuntimeBotPushAlertList, RuntimeDemand,
-    RuntimeLiveActivity, RuntimeStateSnapshot, WatchRuntimeStateResponse,
+    RuntimeLiveActivity, RuntimeStateSnapshot, RuntimeTerminalLoan, WatchRuntimeStateResponse,
 };
 use sigo_protocol::runtime_state::{
     RUNTIME_STATE_FILE, apply_runtime_state_update, diff_runtime_state, read_runtime_state,
@@ -68,6 +68,7 @@ fn sample_snapshot(revision: u64) -> RuntimeStateSnapshot {
         }),
         degraded_connectors: Vec::new(),
         bot_turn_running: false,
+        loans: Vec::new(),
     }
 }
 
@@ -202,4 +203,30 @@ fn a_running_bot_turn_reaches_the_watcher_but_never_the_file() {
     write_runtime_state(&dir, &busy, None).unwrap();
     assert!(!read_runtime_state(&dir).unwrap().unwrap().bot_turn_running);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_loan_alone_is_kept_and_its_end_reaches_the_host_daemon() {
+    let none = RuntimeStateSnapshot::default();
+    let lent = RuntimeStateSnapshot {
+        loans: vec![RuntimeTerminalLoan {
+            core_id: "core".to_owned(),
+            terminal_id: "term".to_owned(),
+            bot_name: "Iris".to_owned(),
+            bot_answers: true,
+            ..RuntimeTerminalLoan::default()
+        }],
+        ..RuntimeStateSnapshot::default()
+    };
+    let begun = diff_runtime_state(Some(&none), &lent);
+    assert_eq!(apply_runtime_state_update(&none, &begun), lent);
+    let ended = diff_runtime_state(Some(&lent), &none);
+    assert_eq!(ended.loans.as_ref().map(|list| list.items.len()), Some(0));
+    assert_eq!(apply_runtime_state_update(&lent, &ended), none);
+    assert_eq!(diff_runtime_state(Some(&lent), &lent).loans, None);
+
+    let dir = temp_dir("sigo-runtime-state-loan");
+    write_runtime_state(&dir, &lent, None).unwrap();
+    assert_eq!(read_runtime_state(&dir).unwrap(), Some(lent));
+    let _ = fs::remove_dir_all(&dir);
 }

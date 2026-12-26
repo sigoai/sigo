@@ -19,7 +19,9 @@ use tokio::sync::{Mutex, Notify, broadcast, watch};
 
 use crate::cache::CachedLocalAgent;
 use crate::config::{Config, InboxEvent};
-use crate::inbox::{CoreMachineInfo, CoreTerminals, ProjectedInbox, project_inbox};
+use crate::inbox::{
+    CoreMachineInfo, CoreTerminals, HeldTerminal, ProjectedInbox, project_lent_inbox,
+};
 use crate::ports::TerminalCorePort;
 
 pub use self::agent_rpc::AgentRpcService;
@@ -86,6 +88,7 @@ struct AgentProjectionInner {
     core: Arc<dyn TerminalCorePort>,
     hosts: StdMutex<HashMap<String, HostCoreState>>,
     projected: StdRwLock<Option<(ProjectedInbox, ProjectionOrigin)>>,
+    held: StdRwLock<Vec<HeldTerminal>>,
     publish_listeners: StdMutex<Vec<PublishListener>>,
     version_tx: watch::Sender<u64>,
     doc_tx: broadcast::Sender<DocInvalidatedEvent>,
@@ -107,6 +110,7 @@ impl AgentProjectionManager {
                 core,
                 hosts: StdMutex::new(HashMap::new()),
                 projected: StdRwLock::new(None),
+                held: StdRwLock::new(Vec::new()),
                 publish_listeners: StdMutex::new(Vec::new()),
                 version_tx,
                 doc_tx,
@@ -351,13 +355,36 @@ impl AgentProjectionManager {
         targets
     }
 
+    fn project(&self, environment_id: &str, targets: &[CoreTerminals]) -> ProjectedInbox {
+        project_lent_inbox(environment_id, targets, &self.inner.held.read_unpoisoned())
+    }
+
+    /// Takes the Lent terminals of this computer. A request that its Bot passes on is new to the
+    /// person. What a loan leaves behind when it ends is not: the person has just ended it.
+    pub fn set_held_terminals(&self, held: Vec<HeldTerminal>) {
+        let origin = {
+            let mut known = self.inner.held.write_unpoisoned();
+            if *known == held {
+                return;
+            }
+            let passed_on = held.iter().any(|it| !known.contains(it));
+            *known = held;
+            if passed_on {
+                ProjectionOrigin::Event
+            } else {
+                ProjectionOrigin::Missed
+            }
+        };
+        self.reproject_and_publish(origin);
+    }
+
     fn reproject_and_publish(&self, origin: ProjectionOrigin) {
         let targets = self.build_core_terminals();
         let env_id = self.inner.core.local_environment_id();
         let next = if targets.is_empty() {
             None
         } else {
-            Some(project_inbox(&env_id, &targets))
+            Some(self.project(&env_id, &targets))
         };
         let listeners = if next.is_some() {
             self.inner.publish_listeners.lock_unpoisoned().clone()

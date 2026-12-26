@@ -145,6 +145,62 @@ impl ConversationsPort {
         input
     }
 
+    /// The agents that `Agents` lists, with their titles. Bot and Scratch terminals are not in it.
+    pub(crate) async fn agent_terminals(&self) -> Vec<(TerminalRef, String)> {
+        let inbox = self.inbox.ensure_decorated().await;
+        inbox
+            .map(|inbox| inbox.entries)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entry| entry.agent.is_some())
+            .map(|entry| {
+                let terminal = TerminalRef {
+                    environment_id: entry.reference.environment_id.to_string(),
+                    core_id: entry.reference.core_id.to_string(),
+                    terminal_id: entry.reference.address.to_string(),
+                };
+                (terminal, entry.title)
+            })
+            .collect()
+    }
+
+    /// What `Agents` calls a terminal. Empty when it does not list it.
+    pub(crate) async fn agent_title(&self, terminal: &TerminalRef) -> String {
+        self.agent_terminals()
+            .await
+            .into_iter()
+            .find(|(agent, _)| {
+                agent.core_id == terminal.core_id && agent.terminal_id == terminal.terminal_id
+            })
+            .map(|(_, title)| title)
+            .unwrap_or_default()
+    }
+
+    /// The Remote machine that holds a core. None for a core of this computer.
+    pub(crate) async fn machine_of(&self, terminal: &TerminalRef) -> Option<String> {
+        if self
+            .streams
+            .find_core_session(&terminal.core_id)
+            .await
+            .is_some()
+        {
+            return None;
+        }
+        for (_, _, session) in self.streams.list_core_sessions().await {
+            let machines = session.machine_list().await.ok();
+            let machine = machines.and_then(|listed| {
+                listed
+                    .machines
+                    .into_iter()
+                    .find(|machine| machine.id == terminal.core_id)
+            });
+            if let Some(machine) = machine {
+                return Some(machine.name);
+            }
+        }
+        None
+    }
+
     /// The core of a live terminal on this computer.
     async fn live(&self, reference: &TerminalRef) -> Result<CoreSession, InputFailure> {
         if reference.environment_id != self.environment_id() || reference.terminal_id.contains('/')
