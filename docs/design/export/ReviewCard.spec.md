@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:55fdfc78ef4c6a2a`
+- Source hash: `sha256:f1f3d39543fa0cd1`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -21,6 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `state` | enum | open / note / sending / notSent / offline / superseded / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed | "open" |
 | `checks` | enum | met / unverified / notMet / many / none | "unverified" |
 | `repository` | boolean | true / false | true |
+| `lent` | boolean | true / false | false |
 | `pictures` | boolean | true / false | false |
 | `focused` | boolean | true / false | false |
 | `when` | data | — | — |
@@ -34,6 +35,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, place=chat / needsYou, state=offline / superseded, checks=unverified | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, checks=met / notMet / many / none | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, repository=true / false | desktop | partial | 0 |
+| platform=desk, place=chat, state=open, lent=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, pictures=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=note / sending / notSent / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | desktop | partial | 0 |
 | platform=desk, place=chat, state=loading | desktop | partial | 0 |
@@ -43,6 +45,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, place=chat / home, state=open / offline / superseded, checks=unverified | ios | partial | 0 |
 | platform=ios, place=chat, state=open, checks=met / notMet / many / none | ios | partial | 0 |
 | platform=ios, place=chat, state=open, repository=true / false | ios | partial | 0 |
+| platform=ios, place=chat, state=open, lent=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, pictures=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=note / sending / notSent / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | ios | partial | 0 |
 | platform=ios, place=chat, state=changes / changesLoading / changesFailed | ios | partial | 0 |
@@ -51,6 +54,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, place=chat / home, state=open / offline / superseded, checks=unverified | android | partial | 0 |
 | platform=android, place=chat, state=open, checks=met / notMet / many / none | android | partial | 0 |
 | platform=android, place=chat, state=open, repository=true / false | android | partial | 0 |
+| platform=android, place=chat, state=open, lent=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, pictures=true / false | android | partial | 0 |
 | platform=android, place=chat, state=note / sending / notSent / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | android | partial | 0 |
 | platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 0 |
@@ -85,6 +89,10 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=desk, place=chat, state=open, repository=true | light | `ReviewCard/platform-desk__place-chat__state-open__repository-true.light.png` |
 | platform=desk, place=chat, state=open, repository=false | dark | `ReviewCard/platform-desk__place-chat__state-open__repository-false.dark.png` |
 | platform=desk, place=chat, state=open, repository=false | light | `ReviewCard/platform-desk__place-chat__state-open__repository-false.light.png` |
+| platform=desk, place=chat, state=open, lent=true | dark | `ReviewCard/platform-desk__place-chat__state-open__lent-true.dark.png` |
+| platform=desk, place=chat, state=open, lent=true | light | `ReviewCard/platform-desk__place-chat__state-open__lent-true.light.png` |
+| platform=desk, place=chat, state=open, lent=false | dark | `ReviewCard/platform-desk__place-chat__state-open__lent-false.dark.png` |
+| platform=desk, place=chat, state=open, lent=false | light | `ReviewCard/platform-desk__place-chat__state-open__lent-false.light.png` |
 | platform=desk, place=chat, state=open, pictures=true | dark | `ReviewCard/platform-desk__place-chat__state-open__pictures-true.dark.png` |
 | platform=desk, place=chat, state=open, pictures=true | light | `ReviewCard/platform-desk__place-chat__state-open__pictures-true.light.png` |
 | platform=desk, place=chat, state=open, pictures=false | dark | `ReviewCard/platform-desk__place-chat__state-open__pictures-false.dark.png` |
@@ -149,6 +157,10 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=ios, place=chat, state=open, repository=true | light | `ReviewCard/platform-ios__place-chat__state-open__repository-true.light.png` |
 | platform=ios, place=chat, state=open, repository=false | dark | `ReviewCard/platform-ios__place-chat__state-open__repository-false.dark.png` |
 | platform=ios, place=chat, state=open, repository=false | light | `ReviewCard/platform-ios__place-chat__state-open__repository-false.light.png` |
+| platform=ios, place=chat, state=open, lent=true | dark | `ReviewCard/platform-ios__place-chat__state-open__lent-true.dark.png` |
+| platform=ios, place=chat, state=open, lent=true | light | `ReviewCard/platform-ios__place-chat__state-open__lent-true.light.png` |
+| platform=ios, place=chat, state=open, lent=false | dark | `ReviewCard/platform-ios__place-chat__state-open__lent-false.dark.png` |
+| platform=ios, place=chat, state=open, lent=false | light | `ReviewCard/platform-ios__place-chat__state-open__lent-false.light.png` |
 | platform=ios, place=chat, state=open, pictures=true | dark | `ReviewCard/platform-ios__place-chat__state-open__pictures-true.dark.png` |
 | platform=ios, place=chat, state=open, pictures=true | light | `ReviewCard/platform-ios__place-chat__state-open__pictures-true.light.png` |
 | platform=ios, place=chat, state=open, pictures=false | dark | `ReviewCard/platform-ios__place-chat__state-open__pictures-false.dark.png` |
@@ -205,6 +217,10 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=android, place=chat, state=open, repository=true | light | `ReviewCard/platform-android__place-chat__state-open__repository-true.light.png` |
 | platform=android, place=chat, state=open, repository=false | dark | `ReviewCard/platform-android__place-chat__state-open__repository-false.dark.png` |
 | platform=android, place=chat, state=open, repository=false | light | `ReviewCard/platform-android__place-chat__state-open__repository-false.light.png` |
+| platform=android, place=chat, state=open, lent=true | dark | `ReviewCard/platform-android__place-chat__state-open__lent-true.dark.png` |
+| platform=android, place=chat, state=open, lent=true | light | `ReviewCard/platform-android__place-chat__state-open__lent-true.light.png` |
+| platform=android, place=chat, state=open, lent=false | dark | `ReviewCard/platform-android__place-chat__state-open__lent-false.dark.png` |
+| platform=android, place=chat, state=open, lent=false | light | `ReviewCard/platform-android__place-chat__state-open__lent-false.light.png` |
 | platform=android, place=chat, state=open, pictures=true | dark | `ReviewCard/platform-android__place-chat__state-open__pictures-true.dark.png` |
 | platform=android, place=chat, state=open, pictures=true | light | `ReviewCard/platform-android__place-chat__state-open__pictures-true.light.png` |
 | platform=android, place=chat, state=open, pictures=false | dark | `ReviewCard/platform-android__place-chat__state-open__pictures-false.dark.png` |
@@ -325,6 +341,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “−38”
         - “{{changes}}”
         - svg
+    - if `{{lentNote}}`
+      - p “{{lentNote}}”
     - if `{{noRepository}}`
       - p “No repository: changes not captured”
     - if `{{note}}`
@@ -490,6 +508,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Recording, 0:42”
 - “Shown when it is back”
 - “pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more”
+- “Counted from when you lent the terminal. Your own edits since then may be among them.”
 - “Show the total on the button too, so VoiceOver reads it.”
 - “Not sent. The Cloud computer did not reply.”
 - “Iris goes on in the same terminal and brings you”

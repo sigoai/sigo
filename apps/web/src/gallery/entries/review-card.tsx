@@ -19,6 +19,7 @@ import {
   DIFF,
   failure,
   LEFTOVER,
+  LENT_CHANGES,
   NO_REPLY,
   PICTURES,
   REVIEW,
@@ -93,6 +94,12 @@ function ReviewCardGallery() {
         code="platform=desk place=chat state=open repository=false"
       >
         <Review changes={{ kind: "no_repository" }} />
+      </GalleryState>
+      <GalleryState
+        title="From a Lent terminal"
+        code="platform=desk place=chat state=open lent=true"
+      >
+        <Review changes={LENT_CHANGES} />
       </GalleryState>
       <GalleryState title="Nothing changed, and not captured">
         <Review checklist={CHECKS.met} changes={{ kind: "none" }} />

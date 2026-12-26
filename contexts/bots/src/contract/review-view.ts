@@ -49,6 +49,8 @@ export type ReviewChangesView =
       readonly paths: readonly string[];
       /** What Sigo saw change and did not record, a sentence each. */
       readonly missing?: readonly string[];
+      /** Whose changes these may be, when the person could edit there too. */
+      readonly note?: string;
     }
   | { readonly kind: "none" }
   | { readonly kind: "no_repository" }

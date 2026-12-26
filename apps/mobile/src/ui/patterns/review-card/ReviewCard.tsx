@@ -357,11 +357,13 @@ function Changes({
       <Icon accessible={false} name="chevron-forward" size={14} color={colors.fgSubtle} />
     </Pressable>
   );
-  if (!changes.missing) return row;
   return (
     <>
       {row}
-      <CardMissing lines={changes.missing} />
+      {changes.note !== undefined && (
+        <Text className="mt-1 text-body text-fg-muted">{changes.note}</Text>
+      )}
+      {changes.missing && <CardMissing lines={changes.missing} />}
     </>
   );
 }

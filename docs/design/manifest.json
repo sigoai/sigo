@@ -5295,6 +5295,21 @@
         "platform": "desk",
         "place": "chat",
         "state": "open",
+        "lent": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
         "pictures": "true|false"
       },
       "platform": "desktop",
@@ -5426,6 +5441,21 @@
         "platform": "ios",
         "place": "chat",
         "state": "open",
+        "lent": "true|false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
         "pictures": "true|false"
       },
       "platform": "ios",
@@ -5528,6 +5558,21 @@
         "place": "chat",
         "state": "open",
         "repository": "true|false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "lent": "true|false"
       },
       "platform": "android",
       "target": {

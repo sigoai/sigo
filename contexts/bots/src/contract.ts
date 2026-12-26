@@ -83,7 +83,6 @@ export type {
 } from "./contract/lending.ts";
 export {
   lendTaskView,
-  lentChangesNote,
   lentTerminalKey,
   proposalView,
   withChecklist,

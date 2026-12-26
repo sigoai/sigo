@@ -85,6 +85,18 @@ export const REVIEW_OFFLINE: ReviewStateView = {
 };
 export const NO_REPLY = "The Cloud computer did not reply.";
 
+const CHANGES = {
+  kind: "files",
+  fileCount: 6,
+  added: 142,
+  removed: 38,
+  paths: [
+    "apps/checkout/src/pay-button.tsx",
+    "apps/checkout/src/use-pay-click.ts",
+    "apps/checkout/tests/pay-safari.spec.ts",
+  ],
+} as const;
+
 export const REVIEW: ReviewView = {
   taskTitle: "Fix Safari pay click",
   revision: 1,
@@ -92,17 +104,7 @@ export const REVIEW: ReviewView = {
   agentSummary:
     "Safari held the click back. The button now reacts to the press itself, and to the keyboard.",
   checklist: CHECKS.unverified,
-  changes: {
-    kind: "files",
-    fileCount: 6,
-    added: 142,
-    removed: 38,
-    paths: [
-      "apps/checkout/src/pay-button.tsx",
-      "apps/checkout/src/use-pay-click.ts",
-      "apps/checkout/tests/pay-safari.spec.ts",
-    ],
-  },
+  changes: CHANGES,
   pictures: [],
   review: IDLE,
 };
@@ -278,3 +280,8 @@ export function failure(
     state: shown.state === "answered" && cause === "gaveUp" ? { ...shown, answer: "tell" } : shown,
   };
 }
+
+export const LENT_CHANGES: ReviewView["changes"] = {
+  ...CHANGES,
+  note: "Counted from when you lent the terminal. Your own edits since then may be among them.",
+};

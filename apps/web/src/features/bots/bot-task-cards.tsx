@@ -13,7 +13,10 @@ export function BotTaskCards({
   readonly bot: BotSummary;
   readonly tasks: ComponentProps<typeof BotLocalTaskCards>["tasks"] & {
     /** Where the Bot runs. */
-    readonly place: Pick<ComponentProps<typeof BotLendCards>, "environmentId" | "computer" | "live">;
+    readonly place: Pick<
+      ComponentProps<typeof BotLendCards>,
+      "environmentId" | "computer" | "live"
+    >;
   };
   readonly onOpenTerminal: ComponentProps<typeof BotLocalTaskCards>["onOpenTerminal"];
 }) {

@@ -63,6 +63,18 @@ const NOT_MET: ReviewView["checklist"] = [
   ...UNVERIFIED,
 ];
 
+const CHANGES = {
+  kind: "files",
+  fileCount: 6,
+  added: 142,
+  removed: 38,
+  paths: [
+    "apps/checkout/src/pay-button.tsx",
+    "apps/checkout/src/use-pay-click.ts",
+    "apps/checkout/tests/pay-safari.spec.ts",
+  ],
+} as const;
+
 const REVIEW: ReviewView = {
   taskTitle: "Fix Safari pay click",
   revision: 1,
@@ -70,17 +82,7 @@ const REVIEW: ReviewView = {
   agentSummary:
     "Safari held the click back. The button now reacts to the press itself, and to the keyboard.",
   checklist: UNVERIFIED,
-  changes: {
-    kind: "files",
-    fileCount: 6,
-    added: 142,
-    removed: 38,
-    paths: [
-      "apps/checkout/src/pay-button.tsx",
-      "apps/checkout/src/use-pay-click.ts",
-      "apps/checkout/tests/pay-safari.spec.ts",
-    ],
-  },
+  changes: CHANGES,
   pictures: [],
   review: { state: "open", delivery: { state: "idle" } },
 };
@@ -231,6 +233,12 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       review("platform=ios, place=chat, state=open, checks=none", { checklist: [] }),
       review("platform=ios, place=chat, state=open, repository=false", {
         changes: { kind: "no_repository" },
+      }),
+      review("platform=ios, place=chat, state=open, lent=true", {
+        changes: {
+          ...CHANGES,
+          note: "Counted from when you lent the terminal. Your own edits since then may be among them.",
+        },
       }),
       review("platform=ios, place=chat, state=open, pictures=true", {
         pictures: [
