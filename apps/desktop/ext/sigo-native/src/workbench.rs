@@ -39,7 +39,9 @@ use crate::state::{
 use crate::terminal_interactions::{
     DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
 };
-use sigo_environment_client::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease};
+use sigo_environment_client::{
+    WindowDemand, WindowDemandWatcher, WindowForeground, WindowWorkLease,
+};
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -262,7 +264,7 @@ impl WorkbenchManager {
         let (connected_core_tx, _) = watch::channel(None);
         let (environment_tx, _) = watch::channel(None);
         let initial_dir = default_local_state_dir();
-        let interactions = TerminalInteractionController::new(Some(&initial_dir));
+        let interactions = crate::terminal_interactions::controller(&initial_dir, store.clone());
         let initial_window_open = !crate::login_item::detect_started_hidden();
         let wb = Self {
             inner: Arc::new(WorkbenchInner {
@@ -526,7 +528,11 @@ impl WorkbenchManager {
                 "Wait for the focused terminal before pasting.",
             )));
         }
-        let outcome = self.inner.interactions.paste_into_pane(pane)?;
+        let outcome = self
+            .inner
+            .interactions
+            .paste_into_pane(pane)
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
         let _ = self.sync_store_snapshot();
         Ok(outcome)
     }
@@ -561,7 +567,11 @@ impl WorkbenchManager {
                 "Wait for the focused terminal before dropping files.",
             )));
         }
-        let outcome = self.inner.interactions.handle_file_drop(pane, paths)?;
+        let outcome = self
+            .inner
+            .interactions
+            .handle_file_drop(pane, paths)
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
         let _ = self.sync_store_snapshot();
         Ok(outcome)
     }
@@ -595,7 +605,8 @@ impl WorkbenchManager {
         let outcome = self
             .inner
             .interactions
-            .activate_link(pane, target, &self.inner.store)?;
+            .activate_link(pane, target)
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
         if outcome.kind == "filePeek" {
             self.notify_file_peek_listener();
         }
@@ -2277,7 +2288,7 @@ impl WorkbenchManager {
             snap.terminal_color_scheme = settings.color_scheme.as_str().into();
             snap.terminal_copy_on_select = settings.copy_on_select;
             snap.secure_keyboard_entry_manual = settings.secure_keyboard_entry_manual;
-            snap.secure_keyboard_entry = secure.os_active;
+            snap.secure_keyboard_entry = secure.os_active();
             snap.panes = pane_summaries;
         })
     }

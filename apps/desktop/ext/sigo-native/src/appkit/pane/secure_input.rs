@@ -4,7 +4,7 @@
 //! Tracks balanced activation counts so focus loss, manual toggle off, or app exit always calls
 //! `DisableSecureEventInput` cleanly.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
@@ -14,9 +14,6 @@ unsafe extern "C" {
 }
 
 static ACTIVE_ENABLED: AtomicBool = AtomicBool::new(false);
-static ENABLE_CALLS: AtomicU32 = AtomicU32::new(0);
-static DISABLE_CALLS: AtomicU32 = AtomicU32::new(0);
-
 /// Synchronizes OS Secure Keyboard Entry state with the desired `active` flag.
 ///
 /// Calls `EnableSecureEventInput` only on `false -> true` transitions and `DisableSecureEventInput`
@@ -30,7 +27,6 @@ pub(crate) fn set_secure_event_input(active: bool) -> bool {
         // SAFETY: Standard macOS Carbon HIToolbox function with no pointer arguments.
         let status = unsafe { EnableSecureEventInput() };
         if status == 0 {
-            ENABLE_CALLS.fetch_add(1, Ordering::Relaxed);
             true
         } else {
             ACTIVE_ENABLED.store(false, Ordering::Release);
@@ -40,7 +36,6 @@ pub(crate) fn set_secure_event_input(active: bool) -> bool {
     } else {
         // SAFETY: Balanced with the preceding `EnableSecureEventInput` call above.
         let _ = unsafe { DisableSecureEventInput() };
-        DISABLE_CALLS.fetch_add(1, Ordering::Relaxed);
         false
     }
 }
@@ -50,24 +45,9 @@ pub(crate) fn disable_if_active() {
     let _ = set_secure_event_input(false);
 }
 
-/// Returns whether Sigo currently holds macOS Secure Keyboard Entry active.
-#[must_use]
-pub(crate) fn is_active() -> bool {
-    ACTIVE_ENABLED.load(Ordering::Acquire)
-}
-
 /// Queries the OS `IsSecureEventInputEnabled()` status directly.
 #[must_use]
 pub(crate) fn os_is_enabled() -> bool {
     // SAFETY: Standard read-only Carbon HIToolbox status query.
     unsafe { IsSecureEventInputEnabled() != 0 }
-}
-
-/// Telemetry counters for verifying balanced Enable/Disable transitions in tests.
-#[must_use]
-pub(crate) fn transition_counts() -> (u32, u32) {
-    (
-        ENABLE_CALLS.load(Ordering::Relaxed),
-        DISABLE_CALLS.load(Ordering::Relaxed),
-    )
 }

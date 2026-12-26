@@ -11,10 +11,8 @@ pub use input::{
     ClipboardPayload, DropOutcome, FilePeekState, InteractionError, LinkActivationOutcome,
     PasteOutcome,
 };
-use serde::{Deserialize, Serialize};
 use settings::{COLOR_SCHEMES, load_settings_file, save_settings};
 pub use settings::{PersistedTerminalSettings, format_option_as_alt, parse_option_as_alt};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
@@ -111,10 +109,10 @@ impl State {
         self.security.state = self.port.secure_input(desired);
         match (was_active, self.security.os_active()) {
             (false, true) => {
-                self.security.enable_count = self.security.enable_count.saturating_add(1)
+                self.security.enable_count = self.security.enable_count.saturating_add(1);
             }
             (true, false) => {
-                self.security.disable_count = self.security.disable_count.saturating_add(1)
+                self.security.disable_count = self.security.disable_count.saturating_add(1);
             }
             _ => {}
         }
@@ -177,6 +175,10 @@ impl TerminalInteractionController {
         let (commands, queue) = mpsc::sync_channel::<Command>(32);
         let (publisher, snapshots) = watch::channel(state.snapshot());
         let (settings_tx, preferences) = watch::channel(state.settings.clone());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Owner closes the bounded queue and joins the preferences thread on drop"
+        )]
         let thread = thread::Builder::new()
             .name("sigo-terminal-interactions".into())
             .spawn(move || {

@@ -280,10 +280,10 @@ fn a_terminal_link_on_a_remote_machine_names_its_terminal_and_never_reads_this_m
     let path = harness.local_file();
     harness.files.sync_from_terminal_peek(&FilePeekState {
         open: true,
-        pane_id: "pane-7".parse().unwrap(),
-        environment_id: ENV.parse().unwrap(),
-        core_id: REMOTE_CORE.parse().unwrap(),
-        terminal_id: "t7".parse().unwrap(),
+        pane_id: Some("pane-7".parse().unwrap()),
+        environment_id: Some(ENV.parse().unwrap()),
+        core_id: Some(REMOTE_CORE.parse().unwrap()),
+        terminal_id: Some("t7".parse().unwrap()),
         raw_path: String::from("same-path.txt"),
         resolved_path: path,
         ..FilePeekState::default()
