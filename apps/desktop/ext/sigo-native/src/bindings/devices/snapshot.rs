@@ -48,3 +48,44 @@ pub struct OwnerDevices {
     pub devices: Vec<OwnerDevice>,
     pub revoked: Vec<RevokedOwnerDevice>,
 }
+
+impl From<sigo_environment_client::owner_devices::OwnerDevices> for OwnerDevices {
+    fn from(info: sigo_environment_client::owner_devices::OwnerDevices) -> Self {
+        Self {
+            ask_before_connecting: info.ask_before_connecting,
+            approvals: info
+                .approvals
+                .into_iter()
+                .map(|approval| OwnerDeviceApproval {
+                    device_id: approval.device_id.into(),
+                    name: approval.name,
+                    kind: approval.kind,
+                    code: approval.code,
+                    expires_at_ms: approval.expires_at_ms,
+                })
+                .collect(),
+            devices: info
+                .devices
+                .into_iter()
+                .map(|device| OwnerDevice {
+                    id: device.id.into(),
+                    name: device.name,
+                    kind: device.kind,
+                    added_with_ticket: device.added_with_ticket,
+                    added_at_ms: device.added_at_ms,
+                    last_active_at_ms: device.last_active_at_ms,
+                    online: device.online,
+                    confirmed: device.confirmed,
+                })
+                .collect(),
+            revoked: info
+                .revoked
+                .into_iter()
+                .map(|device| RevokedOwnerDevice {
+                    id: device.id.into(),
+                    revoked_at_ms: device.revoked_at_ms,
+                })
+                .collect(),
+        }
+    }
+}
