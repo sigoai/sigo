@@ -140,6 +140,12 @@ export interface RunningUpgrade {
   quit(): Promise<void>;
 }
 
+/** A runtime that passes the data check of the updater and never serves. */
+const BROKEN_RUNTIME = `#!/bin/sh
+case " $* " in *" --internal-rehearse-migrations "*) exit 0 ;; esac
+exit 1
+`;
+
 const TICKER = 'i=0; while :; do i=$((i+1)); echo "tick $i"; sleep 0.1; done';
 
 export async function startOlderComputer(runtimes: GateRuntimes) {
@@ -252,18 +258,20 @@ export async function startOlderComputer(runtimes: GateRuntimes) {
       };
     },
     /**
-     * Breaks the installed copy of the candidate while the updater checks the data with it. The
-     * updater accepted the runtime by then, so launchd is the first to find out.
+     * Breaks the installed copy of the candidate as soon as it is there. The updater verifies a
+     * runtime before it moves it to that path, so launchd is the first to find out. The copy still
+     * passes the data check, which may run before or after this. A late change fails the test: the
+     * candidate then serves.
      */
     async breakInstalledCandidate(timeoutMs: number) {
       const installed = join(state, "runtime", "versions", runtimes.candidate.version, "sigo");
-      const deadline = Date.now() + timeoutMs;
-      while (!isCheckingData(home)) {
-        if (Date.now() > deadline) throw new Error("The updater never checked the data.");
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
       const broken = join(home, "broken-sigo");
-      writeFileSync(broken, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      writeFileSync(broken, BROKEN_RUNTIME, { mode: 0o755 });
+      const deadline = Date.now() + timeoutMs;
+      while (!existsSync(installed)) {
+        if (Date.now() > deadline) throw new Error("The updater never installed the candidate.");
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
       renameSync(broken, installed);
     },
     /** Both terminals run in the same processes, and the ticker screen has every line once. */
@@ -305,17 +313,6 @@ export async function startOlderComputer(runtimes: GateRuntimes) {
 }
 
 export type OlderComputer = Awaited<ReturnType<typeof startOlderComputer>>;
-
-/** Whether an updater of this computer runs its migration rehearsal. */
-function isCheckingData(home: string): boolean {
-  const processes = execFileSync("/bin/ps", ["-axwwE", "-o", "command="], {
-    encoding: "utf8",
-    maxBuffer: 1 << 26,
-  });
-  return processes
-    .split("\n")
-    .some((line) => line.includes("--internal-rehearse-migrations") && line.includes(home));
-}
 
 /** Whether a live process has a Unix socket connection to another one. */
 export function isConnectedTo(client: number, server: number): boolean {
