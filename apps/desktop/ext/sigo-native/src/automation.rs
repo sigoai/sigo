@@ -688,7 +688,7 @@ mod tests {
         let scratch = ScratchController::new(
             workbench.clone(),
             layout.clone(),
-            shortcuts.clone(),
+            shortcuts.client().clone(),
             web_surface.clone(),
             runtime.spawner(),
         );

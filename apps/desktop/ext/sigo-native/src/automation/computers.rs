@@ -139,7 +139,16 @@ pub(super) async fn dispatch(
                 .map(str::to_owned);
             match computers
                 .create_terminal_on_computer(
-                    env_id, core_id, space_id, space_name, folder, worktree, command, name,
+                    env_id,
+                    core_id,
+                    sigo_shell_client::computers::NewTerminal {
+                        space_id,
+                        space_name,
+                        folder,
+                        worktree,
+                        command,
+                        name,
+                    },
                 )
                 .await
             {
