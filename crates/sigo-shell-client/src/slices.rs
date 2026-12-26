@@ -168,12 +168,12 @@ impl Default for WindowChromeSlice {
     fn default() -> Self {
         Self {
             window_title: String::from("Sigo"),
-            active_environment_id: EnvironmentId::new(),
+            active_environment_id: None,
             active_computer_name: String::new(),
-            active_space_id: SpaceId::new(),
+            active_space_id: None,
             active_space_name: String::new(),
-            active_tab_id: TabId::new(),
-            active_pane_id: PaneId::new(),
+            active_tab_id: None,
+            active_pane_id: None,
             connection_state: String::from("disconnected"),
             directory_freshness: String::from("fresh"),
             viewer_presence: String::new(),
@@ -349,7 +349,8 @@ pub struct OperationApprovalSlice {
     pub id: ApprovalRequestId,
     pub origin: String,
     pub agent: String,
-    pub environment_id: EnvironmentId,
+    #[serde(default, with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
     pub computer_name: String,
     pub computer_offline: bool,
     #[serde(default, with = "optional_id")]
