@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:ffd5e83e16a8e299`
+- Source hash: `sha256:b4eba1e88ebf96b7`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,19 +17,17 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | ready / cloud / models / noModel / freePlan / offline / creating / failed / opening / unreachable / first / firstNoModel | "ready" |
+| `state` | enum | ready / places / agents / cloud / noAgent / freePlan / offline / creating / failed / opening / unreachable / first / firstTrust / firstNoAgent | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=ready / cloud / freePlan / offline | desktop | implemented | 0 |
-| platform=desktop, state=models / noModel | desktop | implemented | 1 |
-| platform=desktop, state=first | desktop | implemented | 0 |
-| platform=desktop, state=firstNoModel | desktop | implemented | 0 |
-| platform=web, state=ready | web | implemented | 0 |
+| platform=desktop, state=ready / cloud / offline | desktop | partial | 0 |
+| platform=desktop, state=first / firstNoAgent | desktop | partial | 0 |
 | platform=desktop, state=opening / unreachable | desktop | implemented | 0 |
-| platform=desktop, state=creating / failed | desktop | not-started | 0 |
+| platform=desktop, state=places / agents / noAgent / freePlan / creating / failed / firstTrust | desktop | not-started | 0 |
+| platform=web, state=ready | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/DeskBotNew/`, 2×, not committed):
 
@@ -39,38 +37,44 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 | platform=desktop, state=ready | light | `DeskBotNew/platform-desktop__state-ready.light.png` |
 | platform=desktop, state=cloud | dark | `DeskBotNew/platform-desktop__state-cloud.dark.png` |
 | platform=desktop, state=cloud | light | `DeskBotNew/platform-desktop__state-cloud.light.png` |
-| platform=desktop, state=freePlan | dark | `DeskBotNew/platform-desktop__state-freePlan.dark.png` |
-| platform=desktop, state=freePlan | light | `DeskBotNew/platform-desktop__state-freePlan.light.png` |
 | platform=desktop, state=offline | dark | `DeskBotNew/platform-desktop__state-offline.dark.png` |
 | platform=desktop, state=offline | light | `DeskBotNew/platform-desktop__state-offline.light.png` |
-| platform=desktop, state=models | dark | `DeskBotNew/platform-desktop__state-models.dark.png` |
-| platform=desktop, state=models | light | `DeskBotNew/platform-desktop__state-models.light.png` |
-| platform=desktop, state=noModel | dark | `DeskBotNew/platform-desktop__state-noModel.dark.png` |
-| platform=desktop, state=noModel | light | `DeskBotNew/platform-desktop__state-noModel.light.png` |
 | platform=desktop, state=first | dark | `DeskBotNew/platform-desktop__state-first.dark.png` |
 | platform=desktop, state=first | light | `DeskBotNew/platform-desktop__state-first.light.png` |
-| platform=desktop, state=firstNoModel | dark | `DeskBotNew/platform-desktop__state-firstNoModel.dark.png` |
-| platform=desktop, state=firstNoModel | light | `DeskBotNew/platform-desktop__state-firstNoModel.light.png` |
-| platform=web, state=ready | dark | `DeskBotNew/platform-web__state-ready.dark.png` |
-| platform=web, state=ready | light | `DeskBotNew/platform-web__state-ready.light.png` |
+| platform=desktop, state=firstNoAgent | dark | `DeskBotNew/platform-desktop__state-firstNoAgent.dark.png` |
+| platform=desktop, state=firstNoAgent | light | `DeskBotNew/platform-desktop__state-firstNoAgent.light.png` |
 | platform=desktop, state=opening | dark | `DeskBotNew/platform-desktop__state-opening.dark.png` |
 | platform=desktop, state=opening | light | `DeskBotNew/platform-desktop__state-opening.light.png` |
 | platform=desktop, state=unreachable | dark | `DeskBotNew/platform-desktop__state-unreachable.dark.png` |
 | platform=desktop, state=unreachable | light | `DeskBotNew/platform-desktop__state-unreachable.light.png` |
+| platform=desktop, state=places | dark | `DeskBotNew/platform-desktop__state-places.dark.png` |
+| platform=desktop, state=places | light | `DeskBotNew/platform-desktop__state-places.light.png` |
+| platform=desktop, state=agents | dark | `DeskBotNew/platform-desktop__state-agents.dark.png` |
+| platform=desktop, state=agents | light | `DeskBotNew/platform-desktop__state-agents.light.png` |
+| platform=desktop, state=noAgent | dark | `DeskBotNew/platform-desktop__state-noAgent.dark.png` |
+| platform=desktop, state=noAgent | light | `DeskBotNew/platform-desktop__state-noAgent.light.png` |
+| platform=desktop, state=freePlan | dark | `DeskBotNew/platform-desktop__state-freePlan.dark.png` |
+| platform=desktop, state=freePlan | light | `DeskBotNew/platform-desktop__state-freePlan.light.png` |
 | platform=desktop, state=creating | dark | `DeskBotNew/platform-desktop__state-creating.dark.png` |
 | platform=desktop, state=creating | light | `DeskBotNew/platform-desktop__state-creating.light.png` |
 | platform=desktop, state=failed | dark | `DeskBotNew/platform-desktop__state-failed.dark.png` |
 | platform=desktop, state=failed | light | `DeskBotNew/platform-desktop__state-failed.light.png` |
+| platform=desktop, state=firstTrust | dark | `DeskBotNew/platform-desktop__state-firstTrust.dark.png` |
+| platform=desktop, state=firstTrust | light | `DeskBotNew/platform-desktop__state-firstTrust.light.png` |
+| platform=web, state=ready | dark | `DeskBotNew/platform-web__state-ready.dark.png` |
+| platform=web, state=ready | light | `DeskBotNew/platform-web__state-ready.light.png` |
 
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bot-add={{botAdd}}, bot-selected={{botSelected}}, offline-machine={{offlineMachine}})
-- **ModelNeededCard** (theme={{theme}}, kind=noModel, bot=Nova)
-- **ChatComposer** (theme={{theme}}, bare={{ true }}, who=Nova, state=idle, off={{needsModel}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, size=16)
+- **ModelNeededCard** (theme={{theme}}, kind=noAgent, bot=Nova)
+- **RequestCard** (platform=desk, theme={{theme}}, request-mode=options, question={{trust.question}}, about={{trust.about}}, options={{trust.options}})
+- **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, who=Nova, state=idle, off={{needsAgent}})
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -98,34 +102,22 @@ Only semantic elements, control flow (if / each) and component references are ke
       - label “Name”
       - svg
       - input
-      - “Where it works”
-      - div role=“radiogroup”
-        - each `{{places}}` as `p`
-          - button role=“{{p.role}}” aria-checked=“{{p.on}}” type=“button”
-            - svg
-            - “{{p.name}}”
-            - “{{p.what}}”
-            - if `{{p.checked}}`
-              - svg
-            - if `{{p.more}}`
-              - svg
-            - if `{{p.plans}}` “See plans”
-      - “Thinks with”
-      - button aria-expanded=“{{modelOpen}}” type=“button”
-        - “{{model.name}}”
-        - “{{model.what}}”
-        - svg
-      - if `{{modelHint}}`
-        - p “{{modelHint}}”
+      - each `{{rows}}` as `r`
+        - button aria-expanded=“{{r.open}}” type=“button”
+          - “{{r.what}}”
+          - if `{{r.who}}`
+            - component **MarkIcon**
+          - “{{r.name}}”
+          - svg
       - if `{{menu}}`
-        - div role=“menu” aria-label=“Thinks with”
-          - each `{{menu}}` as `m`
-            - if `{{m.sep}}`
-              - div role=“separator”
-            - if `{{m.name}}`
-              - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button”
-                - “{{m.name}}”
-                - “{{m.note}}”
+        - div role=“menu” aria-label=“{{menu.label}}”
+          - each `{{menu.items}}` as `m`
+            - button role=“{{m.role}}” aria-checked=“{{m.on}}” type=“button”
+              - if `{{m.tick}}`
+                - svg
+              - “{{m.name}}”
+              - “{{m.note}}”
+      - p “{{means}}”
       - if `{{problem}}`
         - p role=“alert” “{{problem}}”
       - footer
@@ -144,13 +136,17 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-label=“Show Bot home” aria-pressed=“false” type=“button” title=“Show Bot home ⌥⌘B”
         - svg
     - svg
-    - h2 “What should Nova do?”
+    - h2 “{{hello}}”
     - p “{{promise}}”
-    - div role=“group” aria-label=“Ideas”
-      - each `{{ideas}}` as `i`
-        - button type=“button” “{{i}}”
-    - if `{{needsModel}}`
+    - if `{{ideas}}`
+      - div role=“group” aria-label=“Ideas”
+        - each `{{ideas}}` as `i`
+          - button type=“button” “{{i}}”
+    - if `{{needsAgent}}`
       - component **ModelNeededCard**
+    - if `{{trust}}`
+      - component **RequestCard**
+    - if `{{line}}`
     - component **ChatComposer**
 
 ## Copy
@@ -163,49 +159,54 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try again”
 - “It works on its own and asks you when it needs a decision.”
 - “Name”
-- “Where it works”
-- “See plans”
-- “Thinks with”
 - “Cancel”
 - “Nova”
 - “Show Bot home”
 - “Show Bot home ⌥⌘B”
-- “What should Nova do?”
 - “Ideas”
 
 ### Script (default data and state-switched copy)
 
+- “that Mac”
+- “this Mac”
 - “Can't load this page”
 - “Sigo keeps trying in the background and opens the page when it responds.”
 - “M”
-- “M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20”
-- “M17.500 19H9a7 7 0 1 1 6.710-9h1.790a4.500 4.500 0 1 1 0 9z”
-- “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
+- “Works on”
+- “MacBook Pro”
+- “While”
+- “is awake”
+- “Cloud computer”
+- “Part of Pro”
+- “Always on”
+- “Mac mini”
+- “While it is awake”
+- “Offline”
+- “Works with”
+- “Claude Code”
+- “Your Claude plan”
 - “Codex”
 - “Your ChatGPT plan”
-- “item on”
-- “Anthropic”
-- “API key”
-- “Claude Code”
+- “Antigravity”
 - “Sign in…”
-- “Add provider…”
+- “Do you trust the files in this folder?”
+- “Sigo made this folder for Nova.”
+- “Yes, I trust this folder”
+- “No, exit”
 - “Nova”
-- “MacBook Pro”
-- “Offline”
-- “Works while that Mac is awake”
-- “Works while this Mac is awake”
-- “Cloud computer”
-- “Always on. Part of Pro.”
-- “Always on, even when your Mac sleeps. 36 minutes left today.”
-- “Another computer”
-- “Mac mini or vps-tokyo”
-- “Nothing yet”
-- “DeepSeek”
-- “Nova cannot answer before it has one. You can choose it later.”
+- “Choose…”
+- “Nova needs an agent before it can start. You can choose it later.”
+- “MacBook Pro is offline, so Nova works on the Cloud computer, on your ChatGPT plan.”
+- “Works even when your Mac sleeps, on your ChatGPT plan.”
+- “Works while”
+- “is awake, on your ChatGPT plan.”
 - “Nova was not created. The Cloud computer did not reply. Try again.”
 - “Creating…”
 - “Create Bot”
-- “It works on its own while this Mac is awake, and asks you here when it needs a decision.”
-- “Take my Linear issues and open pull requests”
-- “Watch Sentry and fix new errors”
-- “Check pull requests against their issues”
+- “Nova is almost ready”
+- “What should Nova do?”
+- “Claude Code has one question before it starts.”
+- “Tell it here. It works on its own and asks you when it needs a decision.”
+- “Take Tasks from Payments and open pull requests”
+- “Look for new Sentry errors every morning”
+- “Check pull requests against their Tasks”

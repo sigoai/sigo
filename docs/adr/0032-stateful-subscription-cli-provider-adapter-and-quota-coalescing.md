@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded by ADR-0103
 ---
 
 # Stateful Subscription CLI Provider Adapter and Quota-Aware Coalescing
+
+> Superseded by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): no subscription CLI is driven as a model. The queue of a Bot takes over the coalescing and the wait for a used-up plan. The old Bot code runs until step 1 of ADR-0103 is merged.
 
 Sigo Bots treat model access as orthogonal to the runtime environment: users can power a Bot with API keys/hosted models or with personal subscription CLIs (`Claude Agent SDK`, `codex app-server`, `Antigravity ACP`). On the Bot brain path, `@earendil-works/pi-ai` expects a stateless `Provider.stream(model, TranscriptContext, options)` contract where `pi-durable` owns tool definitions, transcripts, and compaction, whereas subscription CLIs are stateful local agent processes with built-in shell/file-editing tools and strict rolling quota windows (such as 5-hour or weekly caps).
 

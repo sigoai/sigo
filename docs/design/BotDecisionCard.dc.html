@@ -18,8 +18,8 @@ body{margin:0}
 .bdc-quiet:hover{background:var(--fill-regular)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<!-- What a Bot asks for, in its conversation, which only its owner sees; a Task shows its result by itself (DeskTaskDetail). The same card on every platform (rule A8): what it is and since when, the question as the title, what it means, the facts, then the buttons. In a chat, who and where are already on the screen (rule A1) -->
-<section aria-label="{{ariaLabel}}" data-kind="{{kind}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
+<!-- A result that waits for a yes, in the conversation of the Bot that made it; the Task shows the same one (DeskTaskDetail). The same card on every platform: which Task and since when, the result as the title, what it means, the proof, then the buttons. Whatever an agent asks on the way is a request card (board RequestCard), never this one -->
+<section aria-label="{{ariaLabel}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
 
   <!-- Settled: one line in the conversation. It opens the card again, without its buttons -->
   <sc-if value="{{line}}" hint-placeholder-val="{{ false }}">
@@ -33,20 +33,11 @@ body{margin:0}
 
   <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
     <header style="{{s.head}}">
-      <sc-if value="{{card.guardrail}}" hint-placeholder-val="{{ false }}"><span style="{{s.guardrail}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM12 8v4M12 15.500h.01"></path></svg>Guardrail</span></sc-if>
-      <sc-if value="{{card.error}}" hint-placeholder-val="{{ false }}"><span style="{{s.error}}">Error</span></sc-if>
       <span style="{{s.what}}">{{card.what}}</span>
       <time style="{{s.time}}">{{card.time}}</time>
     </header>
     <h3 style="{{s.title}}">{{card.title}}</h3>
     <p style="{{s.about}}">{{card.about}}</p>
-
-    <!-- The action, or the program's last words, exactly as they are -->
-    <sc-if value="{{card.code}}" hint-placeholder-val="{{ false }}">
-      <pre aria-label="{{card.codeLabel}}" style="{{s.code}}">{{card.code}}</pre>
-    </sc-if>
-    <sc-if value="{{card.facts}}" hint-placeholder-val="{{ false }}"><p style="{{s.facts}}">{{card.facts}}</p></sc-if>
-    <sc-if value="{{card.message}}" hint-placeholder-val="{{ false }}"><p aria-label="Your message" style="{{s.message}}">{{card.message}}</p></sc-if>
 
     <!-- A delivery, in the order someone judges it: what was asked and whether it is proven, the pictures, the changes. What nobody has checked comes first and says how to check it -->
     <sc-if value="{{delivery}}" hint-placeholder-val="{{ true }}">
@@ -94,26 +85,7 @@ body{margin:0}
       </button>
     </sc-if>
 
-    <!-- Services a Bot can take work from; each connects on its own row -->
-    <sc-if value="{{services}}" hint-placeholder-val="{{ false }}">
-      <ul style="{{s.checks}}">
-        <sc-for list="{{services}}" as="v" hint-placeholder-count="2">
-          <li style="{{s.service}}">
-            <span style="{{s.checkBody}}"><span style="font-weight: 500">{{v.name}}</span><span style="{{s.how}}">{{v.note}}</span></span>
-            <button type="button" aria-label="Connect {{v.name}}" style="{{s.small}}">Connect</button>
-          </li>
-        </sc-for>
-      </ul>
-    </sc-if>
-
-    <!-- Options are the agent's words: whole, in its order, all alike (rules A2, A5). Long ones are rows on the desk; on the phone all are -->
-    <sc-if value="{{rows}}" hint-placeholder-val="{{ false }}">
-      <div role="group" aria-label="Options" style="{{s.rows}}">
-        <sc-for list="{{rows}}" as="o" hint-placeholder-count="2"><button type="button" style="{{s.row}}"><sc-if value="{{o.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.key}}">{{o.key}}</span></sc-if>{{o.text}}</button></sc-for>
-      </div>
-    </sc-if>
-
-    <!-- Decline with note, or Request changes: the words go in the card itself, next to what they are about -->
+    <!-- Request changes: the words go in the card itself, next to what they are about -->
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
       <label style="{{s.noteLabel}}">{{note.label}}
         <textarea rows="2" style="{{s.noteField}}">{{note.text}}</textarea>
@@ -123,18 +95,16 @@ body{margin:0}
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
     <sc-if value="{{effect}}" hint-placeholder-val="{{ false }}"><p style="{{s.effect}}">{{effect}}</p></sc-if>
 
-    <sc-if value="{{hasFoot}}" hint-placeholder-val="{{ true }}">
       <footer style="{{s.foot}}">
         <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
-          <span role="group" aria-label="{{group}}" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
+          <span role="group" aria-label="Actions" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
         </sc-if>
         <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="flex: 1"></span><button type="button" class="bdc-quiet" style="{{s.quiet}}">{{quiet}}</button></sc-if>
       </footer>
-    </sc-if>
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["open","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -142,29 +112,22 @@ class Component extends DCLogic {
     // Both phones have the same card; Android has Material's radius, weights, sizes and 48dp targets
     const phone = platform !== 'desk', ios = platform === 'ios';
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
-    const kind = this.props.kind ?? 'delivery';
-    // longOptions: a question whose options do not fit on buttons. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
+    // note: Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';
     const preview = this.props.preview ?? 'ready';
-    // when: how long ago it was settled, so the line fits what is around it. Setting card: repo or connect, set by the first messages of a new Bot
-    const item = this.props.item ?? 'repo';
-    // task: a task the Bot gave up; model: the Bot's model gave no answer; interrupted: the computer restarted while it worked
-    const cause = kind === 'failed' ? (this.props.cause ?? 'task') : 'task';
     const settled = ['resolved', 'resolvedElsewhere', 'stale'].includes(state);
     // The card with the keyboard focus shows its keys, and only that card (rules A6, A7)
     const focused = (this.props.focused === true || this.props.focused === 'true') && !phone && !settled && state !== 'note';
-    const mono = phone ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
 
     // The phone has its own sizes; everything else is the same card
     const z = phone
-      ? { body: 'font-size: 16px; line-height: 22px;', small: 'font-size: 13px; line-height: 18px;', mid: 'font-size: 15px; line-height: 20px;', gap: 16, icon: 15, row: 'var(--fill-strong)' }
-      : { body: 'font-size: 14px; line-height: 21px;', small: 'font-size: 12px; line-height: 16px;', mid: 'font-size: 13px; line-height: 20px;', gap: 14, icon: 14, row: 'transparent' };
+      ? { body: 'font-size: 16px; line-height: 22px;', small: 'font-size: 13px; line-height: 18px;', mid: 'font-size: 15px; line-height: 20px;', gap: 16 }
+      : { body: 'font-size: 14px; line-height: 21px;', small: 'font-size: 12px; line-height: 16px;', mid: 'font-size: 13px; line-height: 20px;', gap: 14 };
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     // Small text on the phone keeps 4.5:1 (rule T13)
     const quietText = phone ? 'var(--fg-muted)' : 'var(--fg-subtle)';
     const s = {
-      icon: z.icon,
       root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + font + '; ' + z.mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
         + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';'
           + (phone ? '' : ' box-shadow: ' + (focused ? '0 0 0 2px var(--line-focus), ' : '') + 'var(--elevation-composer);')),
@@ -174,15 +137,10 @@ class Component extends DCLogic {
       lineTitle: 'flex: 1; ' + one,
       lineNote: (phone && state !== 'resolved' ? 'flex: 1 0 100%; ' : 'flex: none; ') + z.small,
       head: 'display: flex; align-items: center; gap: 9px; color: ' + quietText + ';' + (phone ? ' min-height: 20px;' : ''),
-      guardrail: 'flex: none; display: flex; align-items: center; gap: 5px; ' + z.small + ' font-weight: ' + strong + '; color: var(--status-attention);',
-      error: 'flex: none; ' + z.small + ' font-weight: ' + strong + '; color: var(--danger);',
       what: 'flex: 1; ' + one,
       time: 'flex: none; ' + z.small + ' font-variant-numeric: tabular-nums;',
       title: 'margin: ' + (ios ? '12px 0 0; font-size: 20px;' : phone ? '12px 0 0; font-size: 22px;' : '12px 0 4px; font-size: 18px;') + ' line-height: ' + (phone && !ios ? 28 : 26) + 'px; font-weight: ' + strong + '; text-wrap: pretty;',
       about: 'margin: ' + (phone ? 6 : 0) + 'px 0 0; max-width: 62ch; ' + z.body + ' color: var(--fg-muted); text-wrap: pretty;',
-      code: 'margin: 12px 0 0; padding: ' + (phone ? '11px 14px' : '9px 12px') + '; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--surface-terminal); box-shadow: 0 0 0 .5px var(--line-hair); color: var(--fg-terminal); font-family: ' + mono + '; font-size: ' + (phone ? '13px; line-height: 19px' : '12px; line-height: 18px') + '; white-space: pre-wrap; overflow-wrap: anywhere;',
-      facts: 'margin: 8px 0 0; ' + z.small + ' color: ' + quietText + ';',
-      message: 'align-self: flex-start; margin: 12px 0 0; padding: ' + (phone ? '10px 16px' : '8px 14px') + '; border-radius: 18px; background: var(--fill-regular); ' + z.body,
       label: 'margin: 18px 0 ' + (phone ? 4 : 2) + 'px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
       checks: 'margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column;',
       check: 'display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? 8 : 6) + 'px 0; ' + z.body,
@@ -190,7 +148,6 @@ class Component extends DCLogic {
       checkBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
       how: z.mid + ' color: var(--fg-muted);',
       checkNote: 'flex: none; ' + z.small + ' margin-top: 2px; color: ' + quietText + ';',
-      service: 'display: flex; align-items: center; gap: 12px; padding: 8px 0; ' + z.body,
       small: 'flex: none; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; padding: 0 ' + (phone ? 18 : 12) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: var(--fg); font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + '; white-space: nowrap;',
       shots: 'display: flex; gap: ' + (phone ? 10 : 12) + 'px; margin: 14px ' + (phone ? '-18px 0 0' : '0 0') + ';' + (phone ? ' overflow: hidden;' : ''),
       shotButton: 'flex: ' + (phone ? '0 0 190px' : '1 1 0') + '; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;',
@@ -207,9 +164,6 @@ class Component extends DCLogic {
       shotLabel: one + ' ' + z.small + ' color: var(--fg-muted);',
       changes: 'width: ' + (phone ? '100%' : 'calc(100% + 20px)') + '; min-height: ' + (phone ? 60 : 52) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 10px ' + (phone ? '0 0' : '-10px 0') + '; padding: 6px ' + (phone ? 0 : 10) + 'px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg); font: inherit; ' + z.body + ' font-variant-numeric: tabular-nums; text-align: left;',
       files: one + ' ' + z.mid + ' color: var(--fg-muted);',
-      rows: 'display: flex; flex-direction: column; gap: ' + (phone ? 8 : 2) + 'px; margin: ' + (phone ? '16px 0 0' : '12px -10px 0') + ';',
-      row: 'width: 100%; box-sizing: border-box; min-height: ' + (phone ? tap : 34) + 'px; display: flex; align-items: flex-start; gap: 10px; padding: ' + (phone ? '13px 16px' : '7px 10px') + '; border: 0; border-radius: ' + (phone ? '16px' : 'var(--radius-row)') + '; background: ' + z.row + '; color: var(--fg); font: inherit; ' + (phone ? 'font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: 500;' : 'font-size: 14px; line-height: 20px;') + ' text-align: left; overflow-wrap: anywhere;',
-      key: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner, 6px); background: var(--fill-faint); font-size: 12px; color: var(--fg-subtle);',
       noteLabel: 'display: flex; flex-direction: column; gap: 6px; margin-top: 16px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
       noteField: 'box-sizing: border-box; width: 100%; height: ' + (phone ? 76 : 64) + 'px; resize: none; padding: ' + (phone ? '12px 14px' : '10px 12px') + '; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus); color: var(--fg); font: inherit; font-weight: 400; ' + z.body,
       problem: 'margin: 12px 0 0; ' + z.mid + ' color: var(--danger);',
@@ -224,45 +178,23 @@ class Component extends DCLogic {
       + ' display: flex; align-items: center; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; color: ' + (filled ? 'var(--fg-on-primary)' : 'var(--fg)') + ';';
 
     // Words shared with the phone (rules/sample-data.md)
-    const long = state === 'longOptions';
-    const cards = {
-      question: { what: 'Waiting for reply', time: '3m', title: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', options: long ? ['Fix only Safari now, and make a separate task for Chrome with what was found so far', 'Fix both together, even if it takes until tomorrow'] : ['Only Safari', 'Both'] },
-      guardrail: { guardrail: true, time: '9m', title: 'Add an index to the orders table?', about: 'Production writes need your approval.', code: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql', codeLabel: 'Will run', facts: 'Lock under 2 s expected · passed on staging', actions: ['Approve', 'Decline with note…'], quiet: 'Open terminal', note: ['Decline', 'What should Iris do instead?', 'Wait until the sale is over on Friday, then ask again.'] },
-      delivery: { what: 'PAY-41 · Fix Safari pay click', time: '18m', title: 'The Safari pay click is fixed', about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.', actions: ['Accept', 'Request changes…'], quiet: 'Open terminal', effect: 'Accept marks PAY-41 as done. It does not merge the pull request.', note: ['Request changes', 'What should change?', 'Show the total on the button too, so VoiceOver reads it.'] },
-      failed: cause === 'model' ? { error: true, time: '2m', title: 'DeepSeek did not answer', about: 'Nothing was changed. Retry sends your message again.', code: '503 Service unavailable: the server is overloaded', codeLabel: 'What DeepSeek said', actions: ['Retry', 'Use another model'] }
-        : cause === 'interrupted' ? { error: true, time: '2m', title: 'Your message was not finished', about: 'The Cloud computer restarted while Iris was working on it. Part of it may be done already.', message: 'Checkout totals round wrong for JPY. Take a look.', actions: ['Retry', 'Dismiss'] }
-        : { error: true, what: 'SIDE-10 · Upgrade Vite to 7.2', time: '6m', title: 'The Vite upgrade does not build', about: 'One plugin does not work with it yet. Iris reinstalled everything and tried the plugin’s beta: the same error.', code: 'vite-plugin-pwa 0.19\nError [ERR_REQUIRE_ESM]: require() of ES Module not supported', codeLabel: 'Last output', actions: ['Try another way…', 'Stop the task'], quiet: 'Open terminal' },
-      setting: item === 'connect' ? { what: 'Set up Iris', title: 'Where does Iris pick up work?', about: 'Connect one now. You can add more later: just ask Iris.', quiet: 'Later' }
-        : { what: 'Set up Iris', title: 'Let Iris work in zio-314/sigo?', about: 'It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.', actions: ['Use this one', 'Choose another…'], quiet: 'Later' }
-    };
-    const c = { guardrail: false, error: false, what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
+    const card = { what: 'PAY-41 · Fix Safari pay click', time: '18m', title: 'The Safari pay click is fixed', about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.' };
 
-    // One line each: what was chosen, about what, and when or where (rule A13)
-    const chosen = { question: 'Only Safari', guardrail: 'Approved', delivery: 'Accepted', failed: cause === 'task' ? 'Stopped' : 'Sent again', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo' }[kind];
-    const changed = { question: 'You cancelled PAY-41', guardrail: 'Someone else ran it', delivery: 'A newer version is below', failed: cause === 'task' ? 'Iris went on by itself' : 'A newer message went through', setting: 'Changed in settings' }[kind];
+    // One line: what was chosen, about what, and when or where (rule A13). when: how long ago it was settled, so the line fits what is around it
     const when = this.props.when ?? '2m';
-    const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
+    const line = !settled ? null : { title: card.title, ...(state === 'stale' ? { result: 'No longer needed', note: 'A newer version is below' } : { result: 'Accepted', note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when }) };
 
-    const noting = state === 'note' && c.note;
-    const rows = c.options && (phone || long) ? c.options.map((text, i) => ({ text, key: focused ? i + 1 : '' })) : null;
-    const names = noting ? [c.note[0], 'Cancel'] : c.options && !rows ? c.options : c.actions;
-    const buttons = names && names.map((text, i) => {
-      const main = !i && !c.options;
-      const command = main && (kind === 'guardrail' || kind === 'delivery');
-      return { text, style: button(main) + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: noting && !phone ? (main ? '⌘⏎' : '') : !focused ? '' : command ? '⌘⏎' : c.options ? String(i + 1) : '', shortcut: command || (noting && main) ? 'Meta+Enter' : '' };
-    });
+    const noting = state === 'note';
+    const buttons = (noting ? ['Request changes', 'Cancel'] : ['Accept', 'Request changes…']).map((text, i) => ({ text, style: button(!i) + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: !i && !phone && (noting || focused) ? '⌘⏎' : '', shortcut: i ? '' : 'Meta+Enter' }));
     const open = { proven: false, open: true, text: 'VoiceOver reads the button label and the price', style: 'font-weight: 500;', note: '', below: '' };
     const ran = (text) => ({ proven: true, open: false, text, style: '', how: '', note: 'Tested', button: '', below: '' });
-    const quiet = noting ? '' : c.quiet;
     return {
-      s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
-      ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Error: ' : '') + c.title,
-      line, card: settled ? null : c, rows, buttons, group: c.options && !noting ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
-      note: noting ? { label: c.note[1], text: c.note[2] } : null,
+      s, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'), ariaLabel: card.title,
+      line, card: settled ? null : card, buttons, quiet: noting ? '' : 'Open terminal',
+      note: noting ? { label: 'What should change?', text: 'Show the total on the button too, so VoiceOver reads it.' } : null,
       problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
-      effect: noting ? '' : c.effect,
-      services: kind === 'setting' && item === 'connect' ? [{ name: 'GitHub Issues', note: 'Issues assigned to Iris' }, { name: 'Linear', note: 'Issues with the label bot' }] : null,
-      delivery: kind !== 'delivery' ? null : {
+      effect: noting ? '' : 'Accept marks PAY-41 as done. It does not merge the pull request.',
+      delivery: {
         // The preview is where the open point can be checked, so its button is there. A sleeping cloud computer wakes when it is pressed
         checks: [
           preview === 'unavailable' ? { ...open, how: 'Nobody has checked this. There is no preview for this change.', button: '' }

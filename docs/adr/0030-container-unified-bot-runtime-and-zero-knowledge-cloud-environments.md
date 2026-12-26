@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0103)
 ---
 
 # Container-Unified Bot Runtime and Zero-Knowledge Cloud Environments
+
+> Amended by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): there is no Bot brain in the environment. A Cloud computer runs the same agent session as any other computer; container lifecycle and sealed webhooks stay and are taken up again in step 3. The snapshots written after a Bot turn go.
 
 Sigo Bots ([Design Decision 0049](../design/decisions/0049-bot-model.md)) must run both on user-owned computers (macOS, Linux, or self-hosted VPS) and on Sigo-hosted 24/7 Cloud environments ([Design Decision 0054](../design/decisions/0054-cloud-environment-quota.md)), while upholding three constraints: one Bot model and codebase across local and cloud hosts, strict end-to-end zero-knowledge boundaries on `apps/relay` ("conversation and code context never pass through the Sigo backend"), and orthogonal model drivers supporting both HTTP API keys/hosted models and stateful personal subscription CLIs (`Claude Agent SDK`, `codex app-server`, `Antigravity ACP`).
 

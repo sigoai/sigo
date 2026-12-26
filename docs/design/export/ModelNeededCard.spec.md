@@ -3,10 +3,10 @@
 # Component · ModelNeededCard model needed card (ModelNeededCard)
 
 - Source: [ModelNeededCard.dc.html](../ModelNeededCard.dc.html)
-- Source hash: `sha256:25780177dd3adfc3`
+- Source hash: `sha256:8951a2ec32b6c20a`
 - Page title: Component · Model needed card
 - Group: Shared components
-- Preview size: 696 × 160
+- Preview size: 680 × 130
 - Theme: dark / light
 
 ## State table
@@ -16,34 +16,28 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | noModel / notInstalled / installing / signIn / limitReached / keyRejected / outOfCredit | "noModel" |
+| `kind` | enum | noAgent / notInstalled / installing / signIn / limitReached | "noAgent" |
 | `bot` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=noModel / notInstalled / signIn / limitReached | desktop | implemented | 0 |
-| kind=keyRejected / outOfCredit | desktop | partial | 0 |
-| kind=keyRejected / outOfCredit | web | partial | 0 |
-| kind=installing | desktop | not-started | 0 |
+| kind=notInstalled / signIn / limitReached | desktop | partial | 0 |
+| kind=noAgent / installing | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render ModelNeededCard` into `docs/design/export/ModelNeededCard/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| kind=noModel | dark | `ModelNeededCard/kind-noModel.dark.png` |
-| kind=noModel | light | `ModelNeededCard/kind-noModel.light.png` |
 | kind=notInstalled | dark | `ModelNeededCard/kind-notInstalled.dark.png` |
 | kind=notInstalled | light | `ModelNeededCard/kind-notInstalled.light.png` |
 | kind=signIn | dark | `ModelNeededCard/kind-signIn.dark.png` |
 | kind=signIn | light | `ModelNeededCard/kind-signIn.light.png` |
 | kind=limitReached | dark | `ModelNeededCard/kind-limitReached.dark.png` |
 | kind=limitReached | light | `ModelNeededCard/kind-limitReached.light.png` |
-| kind=keyRejected | dark | `ModelNeededCard/kind-keyRejected.dark.png` |
-| kind=keyRejected | light | `ModelNeededCard/kind-keyRejected.light.png` |
-| kind=outOfCredit | dark | `ModelNeededCard/kind-outOfCredit.dark.png` |
-| kind=outOfCredit | light | `ModelNeededCard/kind-outOfCredit.light.png` |
+| kind=noAgent | dark | `ModelNeededCard/kind-noAgent.dark.png` |
+| kind=noAgent | light | `ModelNeededCard/kind-noAgent.light.png` |
 | kind=installing | dark | `ModelNeededCard/kind-installing.dark.png` |
 | kind=installing | light | `ModelNeededCard/kind-installing.light.png` |
 
@@ -53,7 +47,7 @@ Does not reference shared components.
 
 ## Token
 
-`--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--radius-capsule`, `--radius-card`
+`--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--radius-capsule`
 
 ## Structure
 
@@ -75,15 +69,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “Sentry on-call”
 - “Iris”
-- “has nothing to think with yet”
-- “Use a plan you already pay for, or paste a key.”
-- “Choose a model”
+- “needs an agent to work with”
+- “Sign in with a Claude, ChatGPT or Google plan you already have.”
+- “Choose an agent”
 - “Codex is not on the Cloud computer yet”
-- “needs it to use your ChatGPT plan. Installing takes about a minute.”
+- “Installing it takes about a minute.”
 - “Install Codex”
-- “Use another model”
+- “Use another agent”
 - “Installing Codex on the Cloud computer”
 - “goes on by itself when it is done.”
 - “Installing…”
@@ -91,10 +84,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “goes on as soon as you sign in again.”
 - “Sign in”
 - “Your ChatGPT plan is used up until 14:30”
-- “goes on then, or now with another model.”
-- “DeepSeek rejected the key”
-- “goes on as soon as it has a new one.”
-- “Replace key”
-- “OpenRouter has no credit left”
-- “goes on when you add some there, or now with another model.”
-- “Add credit”
+- “goes on then by itself.”

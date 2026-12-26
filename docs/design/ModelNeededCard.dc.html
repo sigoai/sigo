@@ -15,33 +15,33 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Why a Bot cannot answer now, above its message field: what happened, what it means for the Bot, and the step that fixes it (rule M7). It leads to Models, never to a Sigo plan: a plan holds no model use. The same words as on the phone and in Settings -->
-<section role="status" aria-label="{{title}}" class="{{themeClass}}" style="box-sizing: border-box; width: 100%; max-width: 696px; padding: 14px 16px 16px; border-radius: var(--radius-card); background: var(--fill-faint); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
-  <p style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{title}}</p>
+<!-- Why a Bot cannot go on now: what happened, what it means for the Bot, and the step that fixes it (rule M7). It stands in the card at the bottom of the conversation, above the message field, so it has no ground of its own. The same words as on the phone -->
+<section role="status" aria-label="{{title}}" class="{{themeClass}}" style="box-sizing: border-box; width: 100%; max-width: 680px; padding: 16px 18px; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+  <p style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">{{title}}</p>
   <p style="margin: 2px 0 12px; color: var(--fg-muted); text-wrap: pretty">{{body}}</p>
   <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" aria-busy="{{b.busy}}" style="{{b.style}}"><sc-if value="{{b.busy}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-family: var(--font-mono); font-size: 13px; line-height: 16px">&#x2839;</span></sc-if>{{b.text}}</button></sc-for></div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["noModel","notInstalled","installing","signIn","limitReached","keyRejected","outOfCredit"],"default":"noModel"},"bot":{"editor":null},"$preview":{"width":696,"height":160}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["noAgent","notInstalled","installing","signIn","limitReached"],"default":"noAgent"},"bot":{"editor":null},"$preview":{"width":680,"height":130}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // notInstalled, installing, signIn and limitReached are about a coding plan and its agent; keyRejected and outOfCredit about an API key
-    const kind = this.props.kind ?? 'noModel';
-    const bot = this.props.bot ?? (kind === 'outOfCredit' ? 'Sentry on-call' : 'Iris');
+    // The agent is the person's own program with their own plan, so every way out is a sign-in, an installation or another agent. There is no key to paste
+    const kind = this.props.kind ?? 'noAgent';
+    const bot = this.props.bot ?? 'Iris';
     const [title, body, ...actions] = {
-      noModel: [bot + ' has nothing to think with yet', 'Use a plan you already pay for, or paste a key.', 'Choose a model'],
-      notInstalled: ['Codex is not on the Cloud computer yet', bot + ' needs it to use your ChatGPT plan. Installing takes about a minute.', 'Install Codex', 'Use another model'],
-      installing: ['Installing Codex on the Cloud computer', bot + ' goes on by itself when it is done.', 'Installing…', 'Use another model'],
-      signIn: ['Codex signed you out', bot + ' goes on as soon as you sign in again.', 'Sign in', 'Use another model'],
-      limitReached: ['Your ChatGPT plan is used up until 14:30', bot + ' goes on then, or now with another model.', 'Use another model'],
-      keyRejected: ['DeepSeek rejected the key', bot + ' goes on as soon as it has a new one.', 'Replace key', 'Use another model'],
-      outOfCredit: ['OpenRouter has no credit left', bot + ' goes on when you add some there, or now with another model.', 'Add credit', 'Use another model']
+      noAgent: [bot + ' needs an agent to work with', 'Sign in with a Claude, ChatGPT or Google plan you already have.', 'Choose an agent'],
+      notInstalled: ['Codex is not on the Cloud computer yet', 'Installing it takes about a minute.', 'Install Codex', 'Use another agent'],
+      installing: ['Installing Codex on the Cloud computer', bot + ' goes on by itself when it is done.', 'Installing…'],
+      signIn: ['Codex signed you out', bot + ' goes on as soon as you sign in again.', 'Sign in', 'Use another agent'],
+      limitReached: ['Your ChatGPT plan is used up until 14:30', bot + ' goes on then by itself.', 'Use another agent']
     }[kind];
+    // Nothing has to be done while it installs or until the plan is back, so no button is filled
+    const calm = kind === 'limitReached';
     const waits = kind === 'installing';
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', title, body,
-      buttons: actions.map((text, i) => ({ text, busy: waits && !i, style: 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: ' + (i || waits ? 'var(--fill-regular); color: ' + (i ? 'var(--fg)' : 'var(--fg-disabled)') : 'var(--fill-primary); color: var(--fg-on-primary)') + '; font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap;' }))
+      buttons: actions.map((text, i) => ({ text, busy: waits && !i, style: 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: ' + (i || waits || calm ? 'var(--fill-regular); color: ' + (i || calm ? 'var(--fg)' : 'var(--fg-disabled)') : 'var(--fill-primary); color: var(--fg-on-primary)') + '; font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap;' }))
     };
   }
 }

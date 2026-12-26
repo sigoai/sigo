@@ -45,6 +45,9 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 | `requestMode` | `request`           | What the request has: options, several questions, a command, files      |
 | `settled`     | `AnsweredRequest`   | `ChatStatus.answered`                                                   |
 | `waited`      | not used            | Home shows how long it has waited                                       |
+| `asks`        | -                   | No code yet (decision 0205): a Bot's helper and its Task                |
+| `about`       | -                   | Words of the example only                                               |
+| `command`     | -                   | Words of the example only                                               |
 | `question`    | `request.questions` | The one on the card is `answering.question`                             |
 | `options`     | `request.questions` | `question.options`; a press answers, or ticks where several may be true |
 | `textScale`   | the system          | The text grows with the system's size                                   |

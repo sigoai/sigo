@@ -1,8 +1,10 @@
 ---
-status: accepted (process model, protocol, and worker upgrade sections superseded by ADR-0072)
+status: accepted (process model, protocol, and worker upgrade sections superseded by ADR-0072; amended by ADR-0103)
 ---
 
 # OS-Managed Host Daemon and Resumable Worker Upgrades
+
+> Amended by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): with step 1 the on-demand Runtime process goes, and the daemon keeps one queue per Bot.
 
 > [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) supersedes the supervisor and worker process model, worker generations with writer and Relay transfer, terminal stream handoff between workers, the oRPC and Zod v4 protocol, and WebSocket over the Unix socket. The Host daemon becomes one resident Rust process plus an on-demand Runtime process, upgrades by restart with listener handoff and client resume, and serves a Protobuf API over the Secure channel mux. Lifetime, service registration, Local owner authority, `hello` negotiation, and runtime store principles remain in effect.
 

@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded by ADR-0103
 ---
 
 # Bot Turns Stream Append-Only Deltas Derived from the Durable Live Generation
+
+> Superseded by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): a Bot's conversation is Chat, which reads the agent's own transcript. The old Bot code runs until step 1 of ADR-0103 is merged.
 
 Date: 2026-12-11. Decided by the owner.
 

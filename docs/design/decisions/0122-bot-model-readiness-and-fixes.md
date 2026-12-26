@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0122 Bot model readiness: quiet header status, a fix card in the composer position, readiness on every coding plan in settings, and Error cards for failed or interrupted turns
 
+> Superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): a Bot has an agent, not a model. What is missing stands in the card at the bottom.
+
 > 2026-12-11, SIGO-633 (spec SIGO-631). Visual and copy decisions for [ADR-0057](../../adr/0057-bots-answer-only-with-a-real-model.md); terms follow GLOSSARY **Bot model**, **Coding plan**, and **Model readiness**.
 
 ## Background

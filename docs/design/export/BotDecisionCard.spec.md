@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:61f23cc7d43e8927`
+- Source hash: `sha256:6446b7b4e09657c1`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -17,138 +17,67 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `kind` | enum | question / guardrail / delivery / failed / setting | "delivery" |
-| `state` | enum | open / longOptions / note / notSent / resolved / resolvedElsewhere / stale | "open" |
+| `state` | enum | open / note / notSent / resolved / resolvedElsewhere / stale | "open" |
 | `preview` | enum | ready / unavailable | "ready" |
-| `cause` | enum | task / model / interrupted | "task" |
 | `focused` | boolean | true / false | false |
-| `item` | data | — | — |
 | `when` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, kind=guardrail / delivery, state=open, focused=true / false | desktop | partial | 0 |
-| platform=desk, kind=question / guardrail / delivery / failed / setting, state=open, cause=task | desktop | partial | 0 |
-| platform=desk, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale | desktop | partial | 0 |
-| platform=desk, kind=delivery, state=open, preview=ready / unavailable | desktop | partial | 0 |
-| platform=ios, kind=question / guardrail / delivery / failed / setting, state=open, cause=task | ios | partial | 0 |
-| platform=ios, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale | ios | partial | 0 |
-| platform=ios, kind=delivery, state=open, preview=ready / unavailable | ios | partial | 0 |
-| platform=desk, kind=failed, state=open, cause=model / interrupted | desktop | partial | 1 |
-| platform=ios, kind=failed, state=open, cause=model / interrupted | ios | partial | 1 |
-| platform=desk, kind=question, state=longOptions | desktop | not-started | 0 |
-| platform=desk, kind=guardrail / delivery, state=note | desktop | not-started | 0 |
-| platform=desk, kind=guardrail, state=notSent | desktop | not-started | 0 |
-| platform=ios, kind=question, state=longOptions | ios | not-started | 0 |
-| platform=ios, kind=guardrail / delivery, state=note | ios | not-started | 0 |
-| platform=ios, kind=guardrail, state=notSent | ios | not-started | 0 |
-| platform=android, kind=question / guardrail / delivery / failed, state=open, cause=task | android | not-started | 0 |
-| platform=android, kind=guardrail, state=resolvedElsewhere / note / notSent | android | not-started | 0 |
+| platform=desk, state=open, focused=true / false, preview=ready / unavailable | desktop | partial | 0 |
+| platform=desk, state=resolved / resolvedElsewhere / stale | desktop | partial | 0 |
+| platform=desk, state=note / notSent | desktop | not-started | 0 |
+| platform=ios, state=open, preview=ready / unavailable | ios | partial | 0 |
+| platform=ios, state=resolved / resolvedElsewhere / stale | ios | partial | 0 |
+| platform=ios, state=note / notSent | ios | not-started | 0 |
+| platform=android, state=open / note / notSent / resolvedElsewhere | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desk, kind=guardrail, state=open, focused=true | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-true.dark.png` |
-| platform=desk, kind=guardrail, state=open, focused=true | light | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-true.light.png` |
-| platform=desk, kind=guardrail, state=open, focused=false | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-false.dark.png` |
-| platform=desk, kind=guardrail, state=open, focused=false | light | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-false.light.png` |
-| platform=desk, kind=delivery, state=open, focused=true | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-true.dark.png` |
-| platform=desk, kind=delivery, state=open, focused=true | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-true.light.png` |
-| platform=desk, kind=delivery, state=open, focused=false | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-false.dark.png` |
-| platform=desk, kind=delivery, state=open, focused=false | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-false.light.png` |
-| platform=desk, kind=question, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-question__state-open__cause-task.dark.png` |
-| platform=desk, kind=question, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-question__state-open__cause-task.light.png` |
-| platform=desk, kind=guardrail, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open__cause-task.dark.png` |
-| platform=desk, kind=guardrail, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-guardrail__state-open__cause-task.light.png` |
-| platform=desk, kind=delivery, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__cause-task.dark.png` |
-| platform=desk, kind=delivery, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__cause-task.light.png` |
-| platform=desk, kind=failed, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-task.dark.png` |
-| platform=desk, kind=failed, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-task.light.png` |
-| platform=desk, kind=setting, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-setting__state-open__cause-task.dark.png` |
-| platform=desk, kind=setting, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-setting__state-open__cause-task.light.png` |
-| platform=desk, kind=guardrail, state=resolved | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-resolved.dark.png` |
-| platform=desk, kind=guardrail, state=resolved | light | `BotDecisionCard/platform-desk__kind-guardrail__state-resolved.light.png` |
-| platform=desk, kind=guardrail, state=resolvedElsewhere | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-resolvedElsewhere.dark.png` |
-| platform=desk, kind=guardrail, state=resolvedElsewhere | light | `BotDecisionCard/platform-desk__kind-guardrail__state-resolvedElsewhere.light.png` |
-| platform=desk, kind=guardrail, state=stale | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-stale.dark.png` |
-| platform=desk, kind=guardrail, state=stale | light | `BotDecisionCard/platform-desk__kind-guardrail__state-stale.light.png` |
-| platform=desk, kind=delivery, state=resolved | dark | `BotDecisionCard/platform-desk__kind-delivery__state-resolved.dark.png` |
-| platform=desk, kind=delivery, state=resolved | light | `BotDecisionCard/platform-desk__kind-delivery__state-resolved.light.png` |
-| platform=desk, kind=delivery, state=resolvedElsewhere | dark | `BotDecisionCard/platform-desk__kind-delivery__state-resolvedElsewhere.dark.png` |
-| platform=desk, kind=delivery, state=resolvedElsewhere | light | `BotDecisionCard/platform-desk__kind-delivery__state-resolvedElsewhere.light.png` |
-| platform=desk, kind=delivery, state=stale | dark | `BotDecisionCard/platform-desk__kind-delivery__state-stale.dark.png` |
-| platform=desk, kind=delivery, state=stale | light | `BotDecisionCard/platform-desk__kind-delivery__state-stale.light.png` |
-| platform=desk, kind=delivery, state=open, preview=ready | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__preview-ready.dark.png` |
-| platform=desk, kind=delivery, state=open, preview=ready | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__preview-ready.light.png` |
-| platform=desk, kind=delivery, state=open, preview=unavailable | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__preview-unavailable.dark.png` |
-| platform=desk, kind=delivery, state=open, preview=unavailable | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__preview-unavailable.light.png` |
-| platform=ios, kind=question, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-question__state-open__cause-task.dark.png` |
-| platform=ios, kind=question, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-question__state-open__cause-task.light.png` |
-| platform=ios, kind=guardrail, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-open__cause-task.dark.png` |
-| platform=ios, kind=guardrail, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-guardrail__state-open__cause-task.light.png` |
-| platform=ios, kind=delivery, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-delivery__state-open__cause-task.dark.png` |
-| platform=ios, kind=delivery, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-delivery__state-open__cause-task.light.png` |
-| platform=ios, kind=failed, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-task.dark.png` |
-| platform=ios, kind=failed, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-task.light.png` |
-| platform=ios, kind=setting, state=open, cause=task | dark | `BotDecisionCard/platform-ios__kind-setting__state-open__cause-task.dark.png` |
-| platform=ios, kind=setting, state=open, cause=task | light | `BotDecisionCard/platform-ios__kind-setting__state-open__cause-task.light.png` |
-| platform=ios, kind=guardrail, state=resolved | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-resolved.dark.png` |
-| platform=ios, kind=guardrail, state=resolved | light | `BotDecisionCard/platform-ios__kind-guardrail__state-resolved.light.png` |
-| platform=ios, kind=guardrail, state=resolvedElsewhere | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-resolvedElsewhere.dark.png` |
-| platform=ios, kind=guardrail, state=resolvedElsewhere | light | `BotDecisionCard/platform-ios__kind-guardrail__state-resolvedElsewhere.light.png` |
-| platform=ios, kind=guardrail, state=stale | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-stale.dark.png` |
-| platform=ios, kind=guardrail, state=stale | light | `BotDecisionCard/platform-ios__kind-guardrail__state-stale.light.png` |
-| platform=ios, kind=delivery, state=resolved | dark | `BotDecisionCard/platform-ios__kind-delivery__state-resolved.dark.png` |
-| platform=ios, kind=delivery, state=resolved | light | `BotDecisionCard/platform-ios__kind-delivery__state-resolved.light.png` |
-| platform=ios, kind=delivery, state=resolvedElsewhere | dark | `BotDecisionCard/platform-ios__kind-delivery__state-resolvedElsewhere.dark.png` |
-| platform=ios, kind=delivery, state=resolvedElsewhere | light | `BotDecisionCard/platform-ios__kind-delivery__state-resolvedElsewhere.light.png` |
-| platform=ios, kind=delivery, state=stale | dark | `BotDecisionCard/platform-ios__kind-delivery__state-stale.dark.png` |
-| platform=ios, kind=delivery, state=stale | light | `BotDecisionCard/platform-ios__kind-delivery__state-stale.light.png` |
-| platform=ios, kind=delivery, state=open, preview=ready | dark | `BotDecisionCard/platform-ios__kind-delivery__state-open__preview-ready.dark.png` |
-| platform=ios, kind=delivery, state=open, preview=ready | light | `BotDecisionCard/platform-ios__kind-delivery__state-open__preview-ready.light.png` |
-| platform=ios, kind=delivery, state=open, preview=unavailable | dark | `BotDecisionCard/platform-ios__kind-delivery__state-open__preview-unavailable.dark.png` |
-| platform=ios, kind=delivery, state=open, preview=unavailable | light | `BotDecisionCard/platform-ios__kind-delivery__state-open__preview-unavailable.light.png` |
-| platform=desk, kind=failed, state=open, cause=model | dark | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-model.dark.png` |
-| platform=desk, kind=failed, state=open, cause=model | light | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-model.light.png` |
-| platform=desk, kind=failed, state=open, cause=interrupted | dark | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-interrupted.dark.png` |
-| platform=desk, kind=failed, state=open, cause=interrupted | light | `BotDecisionCard/platform-desk__kind-failed__state-open__cause-interrupted.light.png` |
-| platform=ios, kind=failed, state=open, cause=model | dark | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-model.dark.png` |
-| platform=ios, kind=failed, state=open, cause=model | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-model.light.png` |
-| platform=ios, kind=failed, state=open, cause=interrupted | dark | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-interrupted.dark.png` |
-| platform=ios, kind=failed, state=open, cause=interrupted | light | `BotDecisionCard/platform-ios__kind-failed__state-open__cause-interrupted.light.png` |
-| platform=desk, kind=question, state=longOptions | dark | `BotDecisionCard/platform-desk__kind-question__state-longOptions.dark.png` |
-| platform=desk, kind=question, state=longOptions | light | `BotDecisionCard/platform-desk__kind-question__state-longOptions.light.png` |
-| platform=desk, kind=guardrail, state=note | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-note.dark.png` |
-| platform=desk, kind=guardrail, state=note | light | `BotDecisionCard/platform-desk__kind-guardrail__state-note.light.png` |
-| platform=desk, kind=delivery, state=note | dark | `BotDecisionCard/platform-desk__kind-delivery__state-note.dark.png` |
-| platform=desk, kind=delivery, state=note | light | `BotDecisionCard/platform-desk__kind-delivery__state-note.light.png` |
-| platform=desk, kind=guardrail, state=notSent | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-notSent.dark.png` |
-| platform=desk, kind=guardrail, state=notSent | light | `BotDecisionCard/platform-desk__kind-guardrail__state-notSent.light.png` |
-| platform=ios, kind=question, state=longOptions | dark | `BotDecisionCard/platform-ios__kind-question__state-longOptions.dark.png` |
-| platform=ios, kind=question, state=longOptions | light | `BotDecisionCard/platform-ios__kind-question__state-longOptions.light.png` |
-| platform=ios, kind=guardrail, state=note | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-note.dark.png` |
-| platform=ios, kind=guardrail, state=note | light | `BotDecisionCard/platform-ios__kind-guardrail__state-note.light.png` |
-| platform=ios, kind=delivery, state=note | dark | `BotDecisionCard/platform-ios__kind-delivery__state-note.dark.png` |
-| platform=ios, kind=delivery, state=note | light | `BotDecisionCard/platform-ios__kind-delivery__state-note.light.png` |
-| platform=ios, kind=guardrail, state=notSent | dark | `BotDecisionCard/platform-ios__kind-guardrail__state-notSent.dark.png` |
-| platform=ios, kind=guardrail, state=notSent | light | `BotDecisionCard/platform-ios__kind-guardrail__state-notSent.light.png` |
-| platform=android, kind=question, state=open, cause=task | dark | `BotDecisionCard/platform-android__kind-question__state-open__cause-task.dark.png` |
-| platform=android, kind=question, state=open, cause=task | light | `BotDecisionCard/platform-android__kind-question__state-open__cause-task.light.png` |
-| platform=android, kind=guardrail, state=open, cause=task | dark | `BotDecisionCard/platform-android__kind-guardrail__state-open__cause-task.dark.png` |
-| platform=android, kind=guardrail, state=open, cause=task | light | `BotDecisionCard/platform-android__kind-guardrail__state-open__cause-task.light.png` |
-| platform=android, kind=delivery, state=open, cause=task | dark | `BotDecisionCard/platform-android__kind-delivery__state-open__cause-task.dark.png` |
-| platform=android, kind=delivery, state=open, cause=task | light | `BotDecisionCard/platform-android__kind-delivery__state-open__cause-task.light.png` |
-| platform=android, kind=failed, state=open, cause=task | dark | `BotDecisionCard/platform-android__kind-failed__state-open__cause-task.dark.png` |
-| platform=android, kind=failed, state=open, cause=task | light | `BotDecisionCard/platform-android__kind-failed__state-open__cause-task.light.png` |
-| platform=android, kind=guardrail, state=resolvedElsewhere | dark | `BotDecisionCard/platform-android__kind-guardrail__state-resolvedElsewhere.dark.png` |
-| platform=android, kind=guardrail, state=resolvedElsewhere | light | `BotDecisionCard/platform-android__kind-guardrail__state-resolvedElsewhere.light.png` |
-| platform=android, kind=guardrail, state=note | dark | `BotDecisionCard/platform-android__kind-guardrail__state-note.dark.png` |
-| platform=android, kind=guardrail, state=note | light | `BotDecisionCard/platform-android__kind-guardrail__state-note.light.png` |
-| platform=android, kind=guardrail, state=notSent | dark | `BotDecisionCard/platform-android__kind-guardrail__state-notSent.dark.png` |
-| platform=android, kind=guardrail, state=notSent | light | `BotDecisionCard/platform-android__kind-guardrail__state-notSent.light.png` |
+| platform=desk, state=open, preview=ready, focused=true | dark | `BotDecisionCard/platform-desk__state-open__preview-ready__focused-true.dark.png` |
+| platform=desk, state=open, preview=ready, focused=true | light | `BotDecisionCard/platform-desk__state-open__preview-ready__focused-true.light.png` |
+| platform=desk, state=open, preview=ready, focused=false | dark | `BotDecisionCard/platform-desk__state-open__preview-ready__focused-false.dark.png` |
+| platform=desk, state=open, preview=ready, focused=false | light | `BotDecisionCard/platform-desk__state-open__preview-ready__focused-false.light.png` |
+| platform=desk, state=open, preview=unavailable, focused=true | dark | `BotDecisionCard/platform-desk__state-open__preview-unavailable__focused-true.dark.png` |
+| platform=desk, state=open, preview=unavailable, focused=true | light | `BotDecisionCard/platform-desk__state-open__preview-unavailable__focused-true.light.png` |
+| platform=desk, state=open, preview=unavailable, focused=false | dark | `BotDecisionCard/platform-desk__state-open__preview-unavailable__focused-false.dark.png` |
+| platform=desk, state=open, preview=unavailable, focused=false | light | `BotDecisionCard/platform-desk__state-open__preview-unavailable__focused-false.light.png` |
+| platform=desk, state=resolved | dark | `BotDecisionCard/platform-desk__state-resolved.dark.png` |
+| platform=desk, state=resolved | light | `BotDecisionCard/platform-desk__state-resolved.light.png` |
+| platform=desk, state=resolvedElsewhere | dark | `BotDecisionCard/platform-desk__state-resolvedElsewhere.dark.png` |
+| platform=desk, state=resolvedElsewhere | light | `BotDecisionCard/platform-desk__state-resolvedElsewhere.light.png` |
+| platform=desk, state=stale | dark | `BotDecisionCard/platform-desk__state-stale.dark.png` |
+| platform=desk, state=stale | light | `BotDecisionCard/platform-desk__state-stale.light.png` |
+| platform=desk, state=note | dark | `BotDecisionCard/platform-desk__state-note.dark.png` |
+| platform=desk, state=note | light | `BotDecisionCard/platform-desk__state-note.light.png` |
+| platform=desk, state=notSent | dark | `BotDecisionCard/platform-desk__state-notSent.dark.png` |
+| platform=desk, state=notSent | light | `BotDecisionCard/platform-desk__state-notSent.light.png` |
+| platform=ios, state=open, preview=ready | dark | `BotDecisionCard/platform-ios__state-open__preview-ready.dark.png` |
+| platform=ios, state=open, preview=ready | light | `BotDecisionCard/platform-ios__state-open__preview-ready.light.png` |
+| platform=ios, state=open, preview=unavailable | dark | `BotDecisionCard/platform-ios__state-open__preview-unavailable.dark.png` |
+| platform=ios, state=open, preview=unavailable | light | `BotDecisionCard/platform-ios__state-open__preview-unavailable.light.png` |
+| platform=ios, state=resolved | dark | `BotDecisionCard/platform-ios__state-resolved.dark.png` |
+| platform=ios, state=resolved | light | `BotDecisionCard/platform-ios__state-resolved.light.png` |
+| platform=ios, state=resolvedElsewhere | dark | `BotDecisionCard/platform-ios__state-resolvedElsewhere.dark.png` |
+| platform=ios, state=resolvedElsewhere | light | `BotDecisionCard/platform-ios__state-resolvedElsewhere.light.png` |
+| platform=ios, state=stale | dark | `BotDecisionCard/platform-ios__state-stale.dark.png` |
+| platform=ios, state=stale | light | `BotDecisionCard/platform-ios__state-stale.light.png` |
+| platform=ios, state=note | dark | `BotDecisionCard/platform-ios__state-note.dark.png` |
+| platform=ios, state=note | light | `BotDecisionCard/platform-ios__state-note.light.png` |
+| platform=ios, state=notSent | dark | `BotDecisionCard/platform-ios__state-notSent.dark.png` |
+| platform=ios, state=notSent | light | `BotDecisionCard/platform-ios__state-notSent.light.png` |
+| platform=android, state=open | dark | `BotDecisionCard/platform-android__state-open.dark.png` |
+| platform=android, state=open | light | `BotDecisionCard/platform-android__state-open.light.png` |
+| platform=android, state=note | dark | `BotDecisionCard/platform-android__state-note.dark.png` |
+| platform=android, state=note | light | `BotDecisionCard/platform-android__state-note.light.png` |
+| platform=android, state=notSent | dark | `BotDecisionCard/platform-android__state-notSent.dark.png` |
+| platform=android, state=notSent | light | `BotDecisionCard/platform-android__state-notSent.light.png` |
+| platform=android, state=resolvedElsewhere | dark | `BotDecisionCard/platform-android__state-resolvedElsewhere.dark.png` |
+| platform=android, state=resolvedElsewhere | light | `BotDecisionCard/platform-android__state-resolvedElsewhere.light.png` |
 
 ## Shared components
 
@@ -156,7 +85,7 @@ Does not reference shared components.
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-terminal`
+`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-focus`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -171,20 +100,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
   - if `{{card}}`
     - header
-      - if `{{card.guardrail}}`
-        - svg
-        - “Guardrail”
-      - if `{{card.error}}` “Error”
       - “{{card.what}}”
       - “{{card.time}}”
     - h3 “{{card.title}}”
     - p “{{card.about}}”
-    - if `{{card.code}}`
-      - pre aria-label=“{{card.codeLabel}}” “{{card.code}}”
-    - if `{{card.facts}}`
-      - p “{{card.facts}}”
-    - if `{{card.message}}`
-      - p aria-label=“Your message” “{{card.message}}”
     - if `{{delivery}}`
       - h4 “What you asked for”
       - ul
@@ -214,19 +133,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “−38”
         - “pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more”
         - svg
-    - if `{{services}}`
-      - ul
-        - each `{{services}}` as `v`
-          - li
-            - “{{v.name}}”
-            - “{{v.note}}”
-            - button aria-label=“Connect {{v.name}}” type=“button” “Connect”
-    - if `{{rows}}`
-      - div role=“group” aria-label=“Options”
-        - each `{{rows}}` as `o`
-          - button type=“button”
-            - if `{{o.key}}` “{{o.key}}”
-            - “{{o.text}}”
     - if `{{note}}`
       - label
         - “{{note.label}}”
@@ -235,24 +141,20 @@ Only semantic elements, control flow (if / each) and component references are ke
       - p role=“status” “{{problem}}”
     - if `{{effect}}`
       - p “{{effect}}”
-    - if `{{hasFoot}}`
-      - footer
-        - if `{{buttons}}`
-          - span role=“group” aria-label=“{{group}}”
-            - each `{{buttons}}` as `b`
-              - button type=“button”
-                - “{{b.text}}”
-                - if `{{b.key}}` “{{b.key}}”
-        - if `{{quiet}}`
-          - button type=“button” “{{quiet}}”
+    - footer
+      - if `{{buttons}}`
+        - span role=“group” aria-label=“Actions”
+          - each `{{buttons}}` as `b`
+            - button type=“button”
+              - “{{b.text}}”
+              - if `{{b.key}}` “{{b.key}}”
+      - if `{{quiet}}`
+        - button type=“button” “{{quiet}}”
 
 ## Copy
 
 ### Template
 
-- “Guardrail”
-- “Error”
-- “Your message”
 - “What you asked for”
 - “Checked”
 - “Not checked”
@@ -263,88 +165,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+142”
 - “−38”
 - “pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more”
-- “Connect {{v.name}}”
-- “Connect”
-- “Options”
+- “Actions”
 
 ### Script (default data and state-switched copy)
 
-- “Waiting for reply”
-- “Fix only Safari this time, or both?”
-- “Chrome fails now and then on the same page.”
-- “Fix only Safari now, and make a separate task for Chrome with what was found so far”
-- “Fix both together, even if it takes until tomorrow”
-- “Only Safari”
-- “Both”
-- “Add an index to the orders table?”
-- “Production writes need your approval.”
-- “psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql”
-- “Will run”
-- “Lock under 2 s expected · passed on staging”
-- “Approve”
-- “Decline with note…”
-- “Open terminal”
-- “Decline”
-- “What should Iris do instead?”
-- “Wait until the sale is over on Friday, then ask again.”
 - “PAY-41 · Fix Safari pay click”
 - “The Safari pay click is fixed”
 - “Safari held the click back. The button now reacts to the press itself, and to the keyboard.”
-- “Accept”
-- “Request changes…”
-- “Accept marks PAY-41 as done. It does not merge the pull request.”
-- “Request changes”
-- “What should change?”
-- “Show the total on the button too, so VoiceOver reads it.”
-- “DeepSeek did not answer”
-- “Nothing was changed. Retry sends your message again.”
-- “What DeepSeek said”
-- “Retry”
-- “Use another model”
-- “Your message was not finished”
-- “The Cloud computer restarted while Iris was working on it. Part of it may be done already.”
-- “Checkout totals round wrong for JPY. Take a look.”
-- “Dismiss”
-- “SIDE-10 · Upgrade Vite to 7.2”
-- “The Vite upgrade does not build”
-- “One plugin does not work with it yet. Iris reinstalled everything and tried the plugin’s beta: the same error.”
-- “vite-plugin-pwa 0.19 Error [ERR_REQUIRE_ESM]: require() of ES Module not supported”
-- “Last output”
-- “Try another way…”
-- “Stop the task”
-- “Set up Iris”
-- “Where does Iris pick up work?”
-- “Connect one now. You can add more later: just ask Iris.”
-- “Later”
-- “Let Iris work in zio-314/sigo?”
-- “It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.”
-- “Use this one”
-- “Choose another…”
-- “Approved”
-- “Accepted”
-- “Stopped”
-- “Sent again”
-- “GitHub Issues connected”
-- “You cancelled PAY-41”
-- “Someone else ran it”
-- “A newer version is below”
-- “Iris went on by itself”
-- “A newer message went through”
-- “Changed in settings”
 - “No longer needed”
+- “A newer version is below”
+- “Accepted”
 - “Answered on”
 - “MacBook Pro”
+- “Request changes”
 - “Cancel”
+- “Accept”
+- “Request changes…”
 - “Meta+Enter”
 - “VoiceOver reads the button label and the price”
 - “Tested”
-- “Options”
-- “Actions”
+- “Open terminal”
+- “What should change?”
+- “Show the total on the button too, so VoiceOver reads it.”
 - “Not sent. The Cloud computer did not reply.”
-- “GitHub Issues”
-- “Issues assigned to Iris”
-- “Linear”
-- “Issues with the label bot”
+- “Accept marks PAY-41 as done. It does not merge the pull request.”
 - “Nobody has checked this. There is no preview for this change.”
 - “Nobody has checked this. Turn on VoiceOver in the preview.”
 - “Open preview”

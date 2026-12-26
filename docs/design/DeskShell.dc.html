@@ -298,7 +298,7 @@ class Component extends DCLogic {
     const views = this.state.views ?? (this.props.claudeView ? { claude: this.props.claudeView } : {});
     // inbox adds states to the list: { pins: [titles], snoozed: [titles], folded: [computers or agent groups], unfolded: [the same], menu: title, menuOn: item key,
     // peek: helper title, waiting: how many Workspace items or Explainer requests wait besides the agents, waitingOn: 'Workspaces' | 'Explainers',
-    // asking = [titles] that ask now, running = [titles, Bots] that work now instead of waiting, calm: nothing waits, answered: [titles] whose answer is on its way,
+    // asking = [titles] that ask now, running = [titles, Bots] that work now instead of waiting, calm: nothing waits, answered: [titles] whose answer is on its way, botAsks: what Iris waits for, in place of the usual one,
     // tries: 'running' | 'asking' | 'done' | 'kept' = several agents on one task, one row with their number, or the one that was kept; without: computers that are not added yet }
     const inbox = this.props.inbox ?? {};
     // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the account row says Sign in; the other modes are signed in
@@ -513,7 +513,7 @@ class Component extends DCLogic {
       ['Check GitHub Runner', { at: 'acme-app', kind: 'idle', agent: 'claude', time: '1h', branch: 'develop' }],
       ['Metrics API', { at: 'service-api', kind: 'work', agent: 'agy', time: '23m', branch: 'main' }],
       ...(hasAccount && botsMode !== 'empty' ? [
-        ['Add an index to the orders table', { at: 'Iris', kind: 'needs', time: '9m' }],
+        [inbox.botAsks ?? 'Add an index to the orders table', { at: 'Iris', kind: 'needs', time: '9m' }],
         ['Checkout error 8F21', { at: 'Sentry on-call', kind: 'work', time: '2m' }]
       ] : [])
     ].filter(([name, o]) => tabsMode !== 'one' || o.at !== 'sigo' || name === leadName || o.agent === 'shell').filter(([, o]) => !o.agent || ((!blank || computerOf(o.at) !== 'MacBook Pro') && computerOf(o.at))).map(([name, o]) => [name, { ...o, ...((inbox.asking ?? []).includes(name) ? { kind: 'needs', unread: false } : {}), ...((inbox.running ?? []).some((n) => n === name || n === o.at) ? { kind: 'work', unread: false } : {}), ...((inbox.calm || (inbox.answered ?? []).includes(name)) && o.kind === 'needs' ? { kind: 'idle' } : {}), ...(o.agent && computerOf(o.at) === offlineMachine ? { kind: 'idle', unread: false, off: true } : {}), hover: o.time, tip: [name, [agentIcons[o.agent]?.name, o.at, o.branch, o.time + ' ago'].filter(Boolean).join(', ')].join('\n') }]);

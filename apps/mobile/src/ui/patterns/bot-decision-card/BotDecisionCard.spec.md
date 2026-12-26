@@ -25,24 +25,19 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / note / notSent / resolved / resolvedElsewhere / stale
+- `state`: open / note / notSent / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable
-- `cause`: task / model / interrupted
 - `focused`: true / false
 
 ## Props mapping
 
-| Board      | Code                        | Notes                                                                                                                                                              |
-| ---------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `platform` | —                           | `ios` or `android`, by the device; the desk card is a component of its own                                                                                         |
-| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                        |
-| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longOptions`, `note` and `notSent` have no code yet |
-| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                        |
-| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                               |
-| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                              |
-| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                               |
-| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                        |
+| Board      | Code                        | Notes                                                                                                                                               |
+| ---------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | —                           | `ios` or `android`, by the device; the desk card is a component of its own                                                                          |
+| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `note` and `notSent` have no code yet |
+| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                         |
+| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                               |
+| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                         |
 
 ## Tokens
 

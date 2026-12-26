@@ -1,8 +1,10 @@
 ---
-status: accepted (client language boundary superseded by ADR-0087)
+status: accepted (client language boundary superseded by ADR-0087; amended by ADR-0103)
 ---
 
 # Rust Host Daemon and Sigo CLI
+
+> Amended by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): with step 1 the Runtime process and the Bot engine go.
 
 > The client language boundary in "Language boundary" below is superseded by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): resident, hot-path, and desktop-client-core code is Rust, while Web and Mobile UI stay TypeScript. At Desktop cutover, the daemon's loopback Local workbench gateway and Local workbench assets are also removed per ADR-0087.
 

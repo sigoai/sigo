@@ -56,19 +56,19 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const strong = ios ? 600 : 500, body = ios ? 17 : 16;
-    // needsYou: the three things of Home. question: long press on the first. bots: what can only be opened, a guardrail, a delivery and an error. working: nothing waits, one result came in
+    // needsYou: the three things of Home. question: long press on the first. bots: what can only be opened, a permission request, a delivery and an error. working: nothing waits, one result came in
     const state = this.props.state ?? 'needsYou';
     const DOTS = [[8.1,5.245,1.05,0.266],[10.7,5.245,1.05,0.212],[13.3,5.245,1.05,0.121],[15.9,5.245,1.05,0.067],[6.8,7.497,1.05,0.321],[9.4,7.497,1.05,0.309],[14.6,7.497,1.05,0.024],[17.2,7.497,1.05,0.012],[8.1,9.748,1.05,0.376],[9.4,12,1.05,1],[12,12,1.05,0.5],[14.6,12,1.05,0.562],[15.9,14.252,1.05,0.624],[6.8,16.503,1.05,0.988],[9.4,16.503,1.05,0.976],[14.6,16.503,1.05,0.691],[17.2,16.503,1.05,0.679],[8.1,18.755,1.05,0.933],[10.7,18.755,1.05,0.879],[13.3,18.755,1.05,0.788],[15.9,18.755,1.05,0.734],[22.5,12,0.75,-1],[21.986,15.245,0.75,-1],[20.495,18.172,0.75,-1],[18.172,20.495,0.75,-1],[15.245,21.986,0.75,-1],[12,22.5,0.75,-1],[8.755,21.986,0.75,-1],[5.828,20.495,0.75,-1],[3.505,18.172,0.75,-1],[2.014,15.245,0.75,-1],[1.5,12,0.75,-1],[2.014,8.755,0.75,-1],[3.505,5.828,0.75,-1],[5.828,3.505,0.75,-1],[8.755,2.014,0.75,-1],[12,1.5,0.75,-1],[15.245,2.014,0.75,-1],[18.172,3.505,0.75,-1],[20.495,5.828,0.75,-1],[21.986,8.755,0.75,-1]];
     const news = {
       needsYou: [
         { who: 'agy', name: 'Computer slowdown check', time: '4m', text: 'Reading powermetrics needs sudo.' },
-        { who: 'iris', name: 'Iris', time: '9m', text: 'Add an index to the orders table?', about: 'Production writes need your approval.' },
+        { who: 'iris', name: 'Iris', time: '9m', text: 'Allow this command?', about: 'Add an index to the orders table' },
         { who: 'claude', name: 'SIGO-13 wrap-up', time: '12m', text: 'Mark the Android items as unverified and move on to done?' }
       ],
       question: [{ who: 'claude', name: 'SIGO-13 wrap-up', time: '12m', text: 'Mark the Android items as unverified and move on to done?', about: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.', options: ['Mark as unverified', 'Wait for Android', 'Other reply…'] }],
       bots: [
         { who: 'sentry', name: 'Sentry on-call', time: '2m', text: 'Could not reach the staging database.', about: 'It stopped and waits for you.' },
-        { who: 'iris', name: 'Iris', time: '9m', text: 'Add an index to the orders table?', about: 'Production writes need your approval.' },
+        { who: 'iris', name: 'Iris', time: '9m', text: 'Allow this command?', about: 'Add an index to the orders table' },
         { who: 'iris', name: 'Iris', time: '18m', text: 'The Safari pay click is fixed', about: '6 files, +142 −38' }
       ],
       working: [{ who: 'claude', name: 'Audit terminal shortcuts', time: 'now', text: 'Two wrong shortcuts are fixed', about: '2 files, +38 −12' }]

@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (Bot model, readiness and turn rules superseded by ADR-0103)
 ---
 
 # Bots Answer Only with a Real Model, and Agents Are Found Through the Login Shell
+
+> Superseded by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md), but for one rule that stays in force: **agents are found and started through the login shell.** A Bot has no model of its own any more; it works with an agent. The old Bot code runs until step 1 of ADR-0103 is merged.
 
 Date: 2026-12-11. Decided by the owner.
 

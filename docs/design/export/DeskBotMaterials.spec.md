@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:faefd2809ee647f7`
+- Source hash: `sha256:e405e505e27820bf`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,19 +16,17 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / rules / memory / skill / skillOfficial / skillUntrusted / import / importError | "tasks" |
+| `view` | enum | tasks / tasksEmpty / settings / settingsNew / routine / routineNew / rules / memory / skills / skill / skillUntrusted | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=tasks / tasksEmpty | web | implemented | 1 |
-| view=list / listNew | web | implemented | 2 |
-| view=rules / memory | web | implemented | 2 |
-| view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
-| view=import / importError | web | implemented | 1 |
-| view=settings / settingsFix | web | implemented | 2 |
+| view=tasks / tasksEmpty | web | partial | 0 |
+| view=rules / memory | web | partial | 0 |
+| view=skill / skillUntrusted | web | partial | 0 |
+| view=settings / settingsNew / routine / routineNew / skills | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -38,28 +36,24 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=tasks | light | `DeskBotMaterials/view-tasks.light.png` |
 | view=tasksEmpty | dark | `DeskBotMaterials/view-tasksEmpty.dark.png` |
 | view=tasksEmpty | light | `DeskBotMaterials/view-tasksEmpty.light.png` |
-| view=list | dark | `DeskBotMaterials/view-list.dark.png` |
-| view=list | light | `DeskBotMaterials/view-list.light.png` |
-| view=listNew | dark | `DeskBotMaterials/view-listNew.dark.png` |
-| view=listNew | light | `DeskBotMaterials/view-listNew.light.png` |
 | view=rules | dark | `DeskBotMaterials/view-rules.dark.png` |
 | view=rules | light | `DeskBotMaterials/view-rules.light.png` |
 | view=memory | dark | `DeskBotMaterials/view-memory.dark.png` |
 | view=memory | light | `DeskBotMaterials/view-memory.light.png` |
 | view=skill | dark | `DeskBotMaterials/view-skill.dark.png` |
 | view=skill | light | `DeskBotMaterials/view-skill.light.png` |
-| view=skillOfficial | dark | `DeskBotMaterials/view-skillOfficial.dark.png` |
-| view=skillOfficial | light | `DeskBotMaterials/view-skillOfficial.light.png` |
 | view=skillUntrusted | dark | `DeskBotMaterials/view-skillUntrusted.dark.png` |
 | view=skillUntrusted | light | `DeskBotMaterials/view-skillUntrusted.light.png` |
-| view=import | dark | `DeskBotMaterials/view-import.dark.png` |
-| view=import | light | `DeskBotMaterials/view-import.light.png` |
-| view=importError | dark | `DeskBotMaterials/view-importError.dark.png` |
-| view=importError | light | `DeskBotMaterials/view-importError.light.png` |
 | view=settings | dark | `DeskBotMaterials/view-settings.dark.png` |
 | view=settings | light | `DeskBotMaterials/view-settings.light.png` |
-| view=settingsFix | dark | `DeskBotMaterials/view-settingsFix.dark.png` |
-| view=settingsFix | light | `DeskBotMaterials/view-settingsFix.light.png` |
+| view=settingsNew | dark | `DeskBotMaterials/view-settingsNew.dark.png` |
+| view=settingsNew | light | `DeskBotMaterials/view-settingsNew.light.png` |
+| view=routine | dark | `DeskBotMaterials/view-routine.dark.png` |
+| view=routine | light | `DeskBotMaterials/view-routine.light.png` |
+| view=routineNew | dark | `DeskBotMaterials/view-routineNew.dark.png` |
+| view=routineNew | light | `DeskBotMaterials/view-routineNew.light.png` |
+| view=skills | dark | `DeskBotMaterials/view-skills.dark.png` |
+| view=skills | light | `DeskBotMaterials/view-skills.light.png` |
 
 ## Shared components
 
@@ -80,18 +74,21 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{tabs}}` as `t`
           - button role=“tab” aria-selected=“{{t.on}}” type=“button” “{{t.name}}”
     - if `{{page}}`
-      - button aria-label=“Back to Materials” type=“button”
+      - button aria-label=“{{page.back}}” type=“button”
         - svg
       - h2 “{{page.title}}”
+    - if `{{add}}`
+      - button type=“button” “Add…”
     - if `{{more}}`
       - button aria-label=“{{more}}” type=“button”
         - svg
   - if `{{sections}}`
     - each `{{sections}}` as `g`
       - section aria-label=“{{g.name}}”
-        - h3 “{{g.name}}”
-        - if `{{g.action}}`
-          - button type=“button” “{{g.action}}”
+        - if `{{g.name}}`
+          - h3 “{{g.name}}”
+          - if `{{g.action}}`
+            - button type=“button” “{{g.action}}”
         - each `{{g.rows}}` as `r`
           - “{{r.name}}”
           - if `{{r.sub}}` “{{r.sub}}”
@@ -125,24 +122,28 @@ Only semantic elements, control flow (if / each) and component references are ke
         - ul
           - each `{{p.lines}}` as `l`
             - li “{{l}}”
-  - if `{{skill}}`
-    - if `{{skill.warning}}`
+  - if `{{form}}`
+    - if `{{form.warning}}`
       - p “Read this before Iris uses it”
       - p “You added it from a file. A skill can make Iris run commands.”
-    - each `{{skill.fields}}` as `f`
+    - each `{{form.fields}}` as `f`
       - “{{f.name}}”
-      - div role=“{{f.role}}” aria-label=“{{f.name}}” “{{f.text}}”
+      - div role=“textbox” aria-label=“{{f.name}}” “{{f.text}}”
       - if `{{f.note}}` “{{f.note}}”
-    - each `{{skill.lists}}` as `g`
-      - section aria-label=“{{g.name}}”
-        - h3 “{{g.name}}”
-        - each `{{g.rows}}` as `r`
-          - “{{r.name}}”
-          - “{{r.value}}”
-          - if `{{r.button}}`
-            - button type=“button” “{{r.button}}”
-    - if `{{skill.buttons}}`
-      - each `{{skill.buttons}}` as `b`
+    - if `{{form.when}}`
+      - “When”
+      - button type=“button”
+        - “{{form.when}}”
+        - svg
+    - if `{{form.lately}}`
+      - section aria-label=“Lately”
+        - h3 “Lately”
+        - each `{{form.lately}}` as `r`
+          - button type=“button”
+            - “{{r.name}}”
+            - “{{r.value}}”
+    - if `{{form.buttons}}`
+      - each `{{form.buttons}}` as `b`
         - button type=“button” “{{b.text}}”
 
 ## Copy
@@ -150,7 +151,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Iris”
-- “Back to Materials”
+- “Add…”
 - “+{{r.diff.add}}”
 - “−{{r.diff.del}}”
 - “Needs you”
@@ -159,20 +160,21 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write to Iris”
 - “Read this before Iris uses it”
 - “You added it from a file. A skill can make Iris run commands.”
+- “When”
+- “Lately”
 
 ### Script (default data and state-switched copy)
 
 - “Tasks”
-- “Materials”
 - “Settings”
 - “Needs you”
 - “Add an index to the orders table”
 - “SIDE-12 · 9m”
 - “Working”
 - “Make the checkout page open faster”
-- “SIDE-13 · measuring”
+- “SIDE-13 · Claude Code”
 - “Let two coupons work together”
-- “SIDE-11 · waits for the checks”
+- “SIDE-11 · Codex”
 - “Planned”
 - “Remove the old payment code”
 - “SIDE-14”
@@ -180,55 +182,41 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix Safari pay click”
 - “PAY-41 · 20m”
 - “Show all 12”
-- “Results”
-- “The Safari pay click is fixed”
-- “Coupons show their end date”
-- “SIDE-9 · 1d”
-- “What Iris finishes shows up here.”
+- “Works with”
+- “Codex”
+- “Works on”
+- “Cloud computer”
+- “Routines”
+- “Check Sentry for new errors”
+- “Weekdays at 9:00”
+- “Draft the release notes”
+- “Fridays at 16:00”
+- “Add…”
+- “Tell Iris what to do and when, or add one here.”
 - “What Iris knows”
 - “Rules”
-- “Nothing yet. Write what it must and must not do.”
-- “What it must and must not do”
+- “None yet”
 - “Memory”
-- “Iris writes down here what it learns”
+- “Empty”
 - “Skills”
+- “Takes Tasks from”
+- “Side project”
+- “Payments”
+- “Agents it starts”
+- “Answer their questions”
+- “Permissions always come to you”
 - “Team lint”
 - “Added 2m ago, not used yet”
 - “Review”
 - “Issue to pull request”
-- “Turn a Linear issue into a pull request”
+- “Turn a Task into a pull request”
 - “Sentry fix”
 - “Fix an error and open a pull request”
 - “Pull request check”
-- “Compare a pull request with its issue”
+- “Compare a pull request with its Task”
 - “Release notes”
 - “Draft them from what was merged”
-- “Add…”
-- “Model”
-- “DeepSeek”
-- “Key rejected. Iris can’t answer.”
-- “Replace key”
-- “Answers with”
-- “DeepSeek Chat”
-- “Working alone”
-- “Decides by itself”
-- “Everyday questions”
-- “Always asks you first”
-- “Starts by itself”
-- “Check Sentry for new errors”
-- “Weekdays at 9:00”
-- “Notify me about these”
-- “Connected”
-- “GitHub”
-- “Linear”
-- “Payments”
-- “Sentry”
-- “Slack”
-- “Connect”
-- “Computer”
-- “Works on”
-- “Cloud computer”
-- “Iris reads these before every task.”
+- “What it must and must not do.”
 - “Its work”
 - “Checkout and payments in acme-app”
 - “Small pull requests, one per issue”
@@ -248,32 +236,25 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Working with you”
 - “Ask for reviews after 9:00”
 - “Add pictures when something looks different”
-- “What it does, and when to use it”
+- “What to do”
+- “Look at new Sentry errors in acme-app. Fix what is small, and make a Task for the rest.”
+- “Today”
+- “One new error, Codex is fixing it”
+- “Yesterday”
+- “Nothing new”
+- “Wed”
+- “Started late, at 14:30. The ChatGPT plan was used up.”
+- “Start now”
+- “Look at new Sentry errors and fix what is small”
+- “Cancel”
+- “Add”
+- “When to use it”
 - “Draft release notes from what was merged since the last version, grouped by area.”
-- “Iris reads this to decide when to use it.”
 - “Steps”
-- “Files”
-- “Versions”
-- “Version 3”
-- “Version 2”
-- “Dec 9”
-- “Restore”
-- “Version 1”
-- “Dec 2”
-- “What it does”
-- “Turn a Linear issue into a small pull request that is ready for review.”
-- “Make my own copy”
 - “Run the team lint rules before a pull request is opened.”
 - “Remove”
 - “Let Iris use it”
-- “Skill file”
-- “Paste it, or drop the file here.”
-- “Name”
-- “Type /team-lint in the conversation to use it.”
-- “Cancel”
-- “Add”
-- “For example team-lint”
-- “The file has no name. Write one here.”
-- “Add a skill”
+- “New Routine”
+- “Back to”
 - “More for Iris”
 - “More for”

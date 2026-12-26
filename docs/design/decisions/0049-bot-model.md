@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0049 Bot model: one kind of Bot, a single session, and two layers of tasks and Runs
 
+> Partly superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): a Bot is a real agent session, and its only tasks are Workspace Tasks.
+
 ## Background
 
 The PRD in SIGO-309 proposes Sigo Bots: a resident agent that receives external events, dispatches agents to do work, and hands back verifiable results. There are two kinds of reference products:

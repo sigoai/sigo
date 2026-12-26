@@ -360,7 +360,7 @@ The tier an Account pays for: `Free`, `Pro`, or `Max`. Sigo charges people, neve
 _Avoid_: Workspace entitlement, seat, subscription tier (in UI), credits
 
 **Free model**:
-Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
+Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)). Bots stop using it with step 1 of [ADR-0103](./docs/adr/0103-a-bot-is-a-real-agent-session.md).
 _Avoid_: Credits, AI usage, model allowance (as something a plan grants)
 
 **Cloud computer time**:
@@ -536,7 +536,7 @@ A proposed change to a Document or Design, based on a named revision and attribu
 _Avoid_: Bot edit, auto-edit, pull request, tracked change
 
 **Read receipt**:
-The record of which Document revision, Design revision, or Explainer version a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
+The record of which Document revision, Design revision, or Explainer version a Bot read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
 _Avoid_: Access log, citation
 
 ### Explainers
@@ -572,24 +572,24 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), optionally added by its owner to Workspaces so members can delegate Tasks to it, communicating through a single bot conversation to accept work, delegate runs, report progress, and ask for decisions ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md)).
+A persistent digital teammate owned by one account: a folder with its soul (`SOUL.md`), bot memory (`MEMORY.md`) and skills, and one long-lived session of a real coding agent, which the Host daemon wakes ([ADR-0103](./docs/adr/0103-a-bot-is-a-real-agent-session.md)). It has a name and an avatar, runs on one of its owner's environments (local or cloud), and can be added by its owner to Workspaces so members can delegate Tasks to it. It takes work, starts helpers, reports progress and asks for decisions in a single bot conversation.
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
+**Helper**:
+An agent that a Bot started for a Task. It is an ordinary agent in a terminal and a worktree of its own, and shows up like every other ([ADR-0103](./docs/adr/0103-a-bot-is-a-real-agent-session.md)).
+_Avoid_: Subagent (an agent's own), worker
+
+**Wake**:
+One reason to start a turn of a Bot: a message, a Routine, a Task or news of a helper. Wakes wait in one queue per Bot and are delivered one at a time ([ADR-0103](./docs/adr/0103-a-bot-is-a-real-agent-session.md)).
+_Avoid_: Trigger (what a Routine waits for), notification
+
 **Bot conversation**:
-The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. A bot never opens side threads.
+The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, and decision cards appear. A bot never opens side threads.
 _Avoid_: Thread, bot session, chat room
 
 **Bot home**:
-The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with two pages: `Tasks` and `Settings` ([Design Decision 0205](./docs/design/decisions/0205-a-bot-is-one-calm-conversation.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
-
-**Bot turn**:
-One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with an `Error` decision card.
-_Avoid_: Run (reserved for a Task's coding session), fiber, thread run
-
-**Live reply**:
-The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
-_Avoid_: Partial, draft, typing, streaming message
 
 **Soul**:
 A bot's role, responsibilities, and communication rules stored in `SOUL.md` and carried with the bot across environment migrations.
@@ -598,6 +598,54 @@ _Avoid_: Persona, system prompt
 **Bot memory**:
 Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Workspace members, and it never holds copies of Workspace Documents or Designs, only references that stop resolving when the bot leaves the Workspace ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
 _Avoid_: Owner profile, shared profile
+
+**Coding plan**:
+A person's vendor coding subscription, such as Claude Code, Codex, or Antigravity, used by that vendor's own agent, installed and signed in on the environment.
+_Avoid_: Subscription CLI (in UI)
+
+**Run**:
+An individual agent session executing work for a Task - a terminal and its agent inside a worktree, with lifecycle owned by core. A task may have multiple runs. **`Run` is an internal code and documentation term and must not appear in user-facing UI** (for example, use `Approve` rather than `Approve run`).
+_Avoid_: Worker, execution record
+
+**Decision card**:
+A delivery in a bot conversation (also surfaced in `Agents` on the desktop and on `Home` on the phone) that waits for `Accept` or `Request changes…` ([Design Decision 0205](./docs/design/decisions/0205-a-bot-is-one-calm-conversation.md)). Everything an agent asks is a **Request** card. Accepting on any trusted device settles the card everywhere; invalidated premises mark it `Expired`. The old Bot also uses it for `Question`, `Guardrail` and `Error`.
+_Avoid_: Approval, proposal, request card (reserved for terminal `Request`)
+
+**Proof**:
+The verification package produced by a run - summary, acceptance criteria check, test/CI results, QA screenshots or recordings, live preview, and read-only diff - presented on a delivery decision card. User-facing UI labels this **`Delivery evidence`**.
+_Avoid_: Deliverables (in UI)
+
+**Delegated answer**:
+An answer a Bot gives to a question of its helper on the owner's behalf, only when the owner has turned that on; it is off by default. Every delegated answer is written into the conversation with its reason. A permission request is never delegated: it goes to `Needs you` ([ADR-0103](./docs/adr/0103-a-bot-is-a-real-agent-session.md)).
+_Avoid_: Proxy answer
+
+**Skill**:
+A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own. Distinct from an **Agent skill**, which a coding agent owns and Sigo only lists.
+_Avoid_: Plugin, playbook, recipe, prompt template
+
+**Official skill**:
+A platform-maintained skill shipped by Sigo (such as `Issue -> PR`, `Sentry hotfix`, or `PR acceptance`) enabled by reference so updates arrive without overwriting a bot's `SOUL.md`. Users can fork an official skill into an editable skill.
+_Avoid_: Built-in capability, hardcoded template prompt
+
+**Routine**:
+A standing job owned by a bot pairing one trigger with natural-language instructions for the bot to evaluate and act on when the trigger fires. User-facing settings call them `Routines` ([Design Decision 0205](./docs/design/decisions/0205-a-bot-is-one-calm-conversation.md)).
+_Avoid_: Cron job, strategy, background script
+
+**Trigger**:
+The event source that wakes a routine: a `Schedule`, a deterministic `Condition` (evaluated without calling a model and armed with hysteresis), or an inbound `Webhook`.
+_Avoid_: Watcher, listener
+
+### Old Bot
+
+Words of the Bot that runs until step 1 of [ADR-0103](./docs/adr/0103-a-bot-is-a-real-agent-session.md) is merged. Read old code with them; do not use them in anything new. The group is deleted with that code.
+
+**Bot turn**:
+One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with an `Error` decision card.
+_Avoid_: Run (reserved for a Task's coding session), fiber, thread run
+
+**Live reply**:
+The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
+_Avoid_: Partial, draft, typing, streaming message
 
 **Bot model**:
 The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
@@ -611,28 +659,12 @@ _Avoid_: Vendor, backend
 A model provider's API key saved on one environment after the provider accepted it, never leaving that environment. It does not fix a model: each Bot picks its model separately. Shown in UI as `API key`, never in full, only its last four characters ([ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
 _Avoid_: Credential (in UI), key slot
 
-**Coding plan**:
-A person's vendor coding subscription, such as Claude Code, Codex, or Antigravity, used as a Bot model through that vendor's agent installed and signed in on the Bot's environment.
-_Avoid_: Subscription CLI (in UI)
-
 **Model readiness**:
 Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No model`, `Not found`, `Sign in required`, or `Limit reached`. Sigo keeps it current on its own. A Bot never answers with a stand-in: while its model is not `Ready`, sending a message shows what to fix instead, and a turn that fails ends in an `Error` decision card ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md)).
 _Avoid_: Brain status, provider health
 
-**Run**:
-An individual agent session executing work for a Task - a terminal and its agent inside a worktree, with lifecycle owned by core. A task may have multiple runs. **`Run` is an internal code and documentation term and must not appear in user-facing UI** (for example, use `Approve` rather than `Approve run`).
-_Avoid_: Worker, execution record
-
-**Decision card**:
-A structured prompt in a bot conversation (also surfaced in `Agents` on the desktop and on `Home` on the phone) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
-_Avoid_: Approval, proposal, request card (reserved for terminal `Request`)
-
 **Settings card**:
 An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)).
-
-**Proof**:
-The verification package produced by a run - summary, acceptance criteria check, test/CI results, QA screenshots or recordings, live preview, and read-only diff - presented on a delivery decision card. User-facing UI labels this **`Delivery evidence`**.
-_Avoid_: Deliverables (in UI)
 
 **Guardrail**:
 A rule that forces a bot to pause with a `Guardrail` decision card for explicit human approval before high-risk actions such as merging to the main branch, external writes, sign-ins/2FA, or run timeouts. Guardrail approvals can never be answered by delegation.
@@ -641,29 +673,9 @@ A rule that forces a bot to pause with a `Guardrail` decision card for explicit 
 A bot's policy governing which run questions it may answer via a delegated answer: `Ask everything`, `Routine questions` (default), or `All except guardrails`.
 _Avoid_: Auto mode, full auto, trust computer
 
-**Delegated answer**:
-An answer a bot provides on the user's behalf when a run blocks on a question within the bot's autonomy level. Every delegated answer is logged and correctable; anything outside authorization escalates to `Needs you`.
-_Avoid_: Proxy answer
-
-**Skill**:
-A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own. Distinct from an **Agent skill**, which a coding agent owns and Sigo only lists.
-_Avoid_: Plugin, playbook, recipe, prompt template
-
-**Official skill**:
-A platform-maintained skill shipped by Sigo (such as `Issue -> PR`, `Sentry hotfix`, or `PR acceptance`) enabled by reference so updates arrive without overwriting a bot's `SOUL.md`. Users can fork an official skill into an editable skill.
-_Avoid_: Built-in capability, hardcoded template prompt
-
 **Skill catalog**:
 The compact index of enabled skill names and descriptions included in a bot's prompt so the bot can load full skill contents on demand.
 _Avoid_: Skill list
-
-**Routine**:
-A standing job owned by a bot pairing one trigger with natural-language instructions for the bot to evaluate and act on when the trigger fires. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)).
-_Avoid_: Cron job, strategy, background script
-
-**Trigger**:
-The event source that wakes a routine: a `Schedule`, a deterministic `Condition` (evaluated without calling a model and armed with hysteresis), or an inbound `Webhook`.
-_Avoid_: Watcher, listener
 
 **Connector**:
 The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `own write`, or `external send`).

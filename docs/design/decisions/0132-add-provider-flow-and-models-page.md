@@ -7,6 +7,8 @@ date: 2026-12-14
 
 # 0132 Add provider: one grouped list, a one-field key form verified before saving, a Models page per computer, and a Bot model list without mode tabs
 
+> Superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): Models and Add provider go together with their code. Their boards stay until then.
+
 > 2026-12-14. Visual and copy decisions for [ADR-0070](../../adr/0070-model-providers-and-verified-api-keys.md); terms follow GLOSSARY **Bot model**, **Coding plan**, **Model provider**, **Model credential**, and **Model readiness**. Revises the Bot model segment from [Decision 0122](./0122-bot-model-readiness-and-fixes.md) and replaces the free-model draft of `DeskModels`.
 
 ## Background

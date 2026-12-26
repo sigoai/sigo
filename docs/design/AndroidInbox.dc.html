@@ -54,7 +54,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","menu","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":412,"height":915}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","permission","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","menu","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":412,"height":915}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';

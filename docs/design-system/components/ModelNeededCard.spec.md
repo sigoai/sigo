@@ -8,17 +8,17 @@ Why a Bot cannot answer now, above its message field. Board [ModelNeededCard](..
 
 ## Structure
 
-- A quiet block, `fill-faint`, `radius-card`, padding 14 / 16: one bold sentence with what happened, one line with what it means for the Bot, then the buttons, the one that fixes it first and filled.
+- The upper part of the card at the bottom of the conversation, above the message field, without a ground of its own, padding 16 / 18: one bold sentence with what happened, one line with what it means for the Bot, then the buttons. The one that fixes it is first and filled, but nothing is filled when the Bot goes on by itself.
 - No icon and no tint. The message a person has written stays in the field below; Send is quiet until the Bot can answer.
-- It goes away by itself when the model works again, and the Bot goes on.
+- It goes away by itself when the agent works again, and the Bot goes on.
 
 ## Variants
 
-`noModel`, `notInstalled`, `installing`, `signIn` and `limitReached` are about a coding plan; `keyRejected` and `outOfCredit` about an API key.
+Every kind is about the agent that a Bot works with (decision 0205). The code still calls `noAgent` `noModel`, and still has `keyRejected` and `outOfCredit` for API keys; they leave with the first step of ADR-0103.
 
 ## States
 
-- `kind`: noModel / notInstalled / installing / signIn / limitReached / keyRejected / outOfCredit
+- `kind`: noAgent / notInstalled / installing / signIn / limitReached
 
 ## Props mapping
 
@@ -29,7 +29,6 @@ Why a Bot cannot answer now, above its message field. Board [ModelNeededCard](..
 
 ## Tokens
 
-- `fill-faint`: the block
 - `fill-primary`, `fg-on-primary`: the button that fixes it
 - `fill-regular`: the other button, and the first one while it works
 - `fg`, `fg-muted`, `fg-disabled`: text

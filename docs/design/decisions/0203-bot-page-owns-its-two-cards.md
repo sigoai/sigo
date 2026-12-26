@@ -7,6 +7,8 @@ date: 2026-12-25
 
 # 0203 The Bot page owns its two cards: the conversation, and Bot home beside or over it
 
+> Partly superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): the title row of Bot home has two names, Tasks and Settings.
+
 > 2026-12-25, decided by the owner: Desktop and Web both follow the boards, and share one page. Boards: [`DeskBotChat`](../DeskBotChat.dc.html), [`DeskBotMaterials`](../DeskBotMaterials.dc.html). Technical side: [ADR-0071](../../adr/0071-unified-contextual-right-rail.md).
 
 ## Background

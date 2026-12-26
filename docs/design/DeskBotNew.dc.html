@@ -50,16 +50,15 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 @keyframes turn{to{transform:rotate(360deg)}}
 .spin{flex:none;animation:turn 1s linear infinite}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
-.places{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
-.place{width:100%;box-sizing:border-box;min-height:52px;display:flex;align-items:center;gap:12px;padding:6px 12px;border:0;border-radius:var(--radius-row);background:transparent;color:var(--fg);text-align:left}
-.place:hover{background:var(--fill-hover)}
-.place[aria-checked=true]{background:var(--fill-selected)}
-.place[aria-disabled=true]{background:transparent;color:var(--fg-disabled)}
-.place .sub{color:var(--fg-muted);font-size:12px;line-height:16px}
+.rows{position:relative;margin-top:12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.row{width:100%;height:40px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;background:transparent;color:var(--fg);text-align:left}
+.row+.row{box-shadow:inset 0 .5px 0 var(--line-hair)}
+.row .what{flex:1;color:var(--fg-muted)}
+.row[aria-expanded=true]{background:var(--fill-hover)}
 .idea:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<!-- Making a Bot asks three things and has an answer for each, so Command-Return is enough: a name, where it works, and what it thinks with. Everything else is told to the Bot itself, in its first conversation -->
+<!-- Making a Bot is one thing to type: its name. Where it works and which agent it works with are two rows that are already answered, and one sentence says what that means. Everything else is told to the Bot itself, in its first conversation (decision 0205) -->
 <div class="{{themeClass}} page {{platform}}">
   <div aria-hidden="{{dialog}}" class="behind">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bot-add="{{botAdd}}" bot-selected="{{botSelected}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
@@ -72,8 +71,8 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   <section class="dialog" role="dialog" aria-modal="true" aria-label="New Bot">
     <h2 style="padding-right: 36px">New Bot</h2>
     <button type="button" aria-label="Close" class="btn plain" style="position: absolute; top: 20px; right: 20px; width: 28px; height: 28px; padding: 0; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
-    <sc-if value="{{bars}}" hint-placeholder-val="{{ true }}"><div role="status" aria-label="Loading New Bot" style="height: 220px; box-sizing: border-box; margin-top: 20px; padding: 32px 24px; display: flex; flex-direction: column; gap: 12px"><sc-for list="{{bars}}" as="b" hint-placeholder-count="4"><span style="{{b}}"></span></sc-for></div></sc-if>
-    <sc-if value="{{stop}}" hint-placeholder-val="{{ false }}"><div role="alert" style="height: 220px; margin-top: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center"><h3 style="margin: 0; font-size: 14px; font-weight: 600">{{stop.title}}</h3><p style="margin: 8px 0 16px; max-width: 420px; color: var(--fg-muted)">{{stop.text}}</p><button type="button" class="btn">Try again</button></div></sc-if>
+    <sc-if value="{{bars}}" hint-placeholder-val="{{ true }}"><div role="status" aria-label="Loading New Bot" style="height: 148px; box-sizing: border-box; margin-top: 20px; padding: 32px 24px; display: flex; flex-direction: column; gap: 12px"><sc-for list="{{bars}}" as="b" hint-placeholder-count="4"><span style="{{b}}"></span></sc-for></div></sc-if>
+    <sc-if value="{{stop}}" hint-placeholder-val="{{ false }}"><div role="alert" style="height: 148px; margin-top: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center"><h3 style="margin: 0; font-size: 14px; font-weight: 600">{{stop.title}}</h3><p style="margin: 8px 0 16px; max-width: 420px; color: var(--fg-muted)">{{stop.text}}</p><button type="button" class="btn">Try again</button></div></sc-if>
   </section>
   </sc-if>
   <sc-if value="{{form}}" hint-placeholder-val="{{ true }}">
@@ -85,33 +84,18 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
       <div class="input focus"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin-left: -3px"><path d="{{dots}}" style="fill: var(--fg-bot-5)"></path></svg><input id="bot-name" value="Nova" style="flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg)"></div>
     </div>
 
-    <!-- The one real choice, in what it means for the person: does it stop when the Mac sleeps. What cannot be chosen stays in its place and says why -->
-    <div class="field" style="margin-top: 16px">
-      <span class="label" id="bot-where">Where it works</span>
-      <div class="places" role="radiogroup" aria-labelledby="bot-where">
-        <sc-for list="{{places}}" as="p" hint-placeholder-count="3">
-          <button type="button" class="place" role="{{p.role}}" aria-checked="{{p.on}}" aria-disabled="{{p.off}}">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{p.icon}}"></path></svg>
-            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 500">{{p.name}}</span><span class="sub">{{p.what}}</span></span>
-            <sc-if value="{{p.checked}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
-            <sc-if value="{{p.more}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m9 6 6 6-6 6"></path></svg></sc-if>
-            <sc-if value="{{p.plans}}" hint-placeholder-val="{{ false }}"><span class="btn small">See plans</span></sc-if>
-          </button>
-        </sc-for>
-      </div>
-    </div>
-
-    <div class="field" style="position: relative; margin-top: 16px">
-      <span class="label" id="bot-model">Thinks with</span>
-      <button type="button" class="{{modelClass}}" aria-labelledby="bot-model" aria-haspopup="menu" aria-expanded="{{modelOpen}}"><span style="{{modelNameStyle}}">{{model.name}}</span><span style="flex: 1; color: var(--fg-subtle)">{{model.what}}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m6 9 6 6 6-6"></path></svg></button>
-      <sc-if value="{{modelHint}}" hint-placeholder-val="{{ false }}"><p class="hint">{{modelHint}}</p></sc-if>
+    <div class="rows">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="2">
+        <button type="button" class="row" aria-haspopup="menu" aria-expanded="{{r.open}}"><span class="what">{{r.what}}</span><sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.who}}" size="16" hint-size="16px,16px"></dc-import></sc-if><span style="{{r.style}}">{{r.name}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></button>
+      </sc-for>
       <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
-        <!-- Native NSMenu on macOS (decision 0156): what is ready on the chosen computer, then what one step makes ready -->
-        <div role="menu" class="menu" aria-label="Thinks with" style="position: absolute; z-index: 2; top: 62px; left: 0; width: 100%">
-          <sc-for list="{{menu}}" as="m" hint-placeholder-count="4"><sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" class="sep"></div></sc-if><sc-if value="{{m.name}}" hint-placeholder-val="{{ true }}"><button type="button" role="{{m.role}}" aria-checked="{{m.on}}" class="{{m.cls}}">{{m.name}}<span class="note">{{m.note}}</span></button></sc-if></sc-for>
+        <!-- Native NSMenu on macOS (decision 0156): what is ready, then what one step makes ready -->
+        <div role="menu" class="menu" aria-label="{{menu.label}}" style="{{menu.style}}">
+          <sc-for list="{{menu.items}}" as="m" hint-placeholder-count="4"><button type="button" role="{{m.role}}" aria-checked="{{m.on}}" aria-disabled="{{m.off}}" class="{{m.cls}}"><span style="width: 14px; flex: none; display: grid; place-items: center"><sc-if value="{{m.tick}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span>{{m.name}}<span class="note">{{m.note}}</span></button></sc-for>
         </div>
       </sc-if>
     </div>
+    <p class="hint" style="margin-top: 8px; text-wrap: pretty">{{means}}</p>
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="error" role="alert" style="margin-top: 20px">{{problem}}</p></sc-if>
     <footer class="actions">
       <button type="button" class="btn plain">Cancel</button>
@@ -132,31 +116,38 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
     </header>
     <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 32px 40px; text-align: center">
       <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path d="{{dotsLarge}}" style="fill: var(--fg-bot-5)"></path></svg>
-      <h2 style="margin: 16px 0 4px; font-size: 20px; line-height: 28px; font-weight: 600">What should Nova do?</h2>
+      <h2 style="margin: 16px 0 4px; font-size: 20px; line-height: 28px; font-weight: 600">{{hello}}</h2>
       <p style="margin: 0; max-width: 52ch; font-size: 14px; line-height: 21px; color: var(--fg-muted); text-wrap: pretty">{{promise}}</p>
-      <div role="group" aria-label="Ideas" style="display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 16px"><sc-for list="{{ideas}}" as="i" hint-placeholder-count="3"><button type="button" class="idea" style="height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font-size: 14px">{{i}}</button></sc-for></div>
+      <sc-if value="{{ideas}}" hint-placeholder-val="{{ true }}"><div role="group" aria-label="Ideas" style="display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 16px"><sc-for list="{{ideas}}" as="i" hint-placeholder-count="3"><button type="button" class="idea" style="height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font-size: 14px">{{i}}</button></sc-for></div></sc-if>
     </div>
-    <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 12px 12px">
-      <sc-if value="{{needsModel}}" hint-placeholder-val="{{ false }}"><div style="margin-bottom: 10px"><dc-import name="ModelNeededCard" theme="{{theme}}" kind="noModel" bot="Nova" hint-size="100%,112px"></dc-import></div></sc-if>
-      <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" who="Nova" state="idle" off="{{needsModel}}" hint-size="100%,48px"></dc-import>
+    <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 20px 20px">
+      <!-- The one card at the bottom, as in every chat. The first thing in it can be the agent's own question about the new folder: Sigo shows it and does not answer it -->
+      <div style="{{dock}}">
+        <sc-if value="{{needsAgent}}" hint-placeholder-val="{{ false }}"><dc-import name="ModelNeededCard" theme="{{theme}}" kind="noAgent" bot="Nova" hint-size="100%,112px"></dc-import></sc-if>
+        <sc-if value="{{trust}}" hint-placeholder-val="{{ false }}"><dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="options" question="{{trust.question}}" about="{{trust.about}}" options="{{trust.options}}" hint-size="100%,160px"></dc-import></sc-if>
+        <sc-if value="{{line}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if>
+        <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" part="field" who="Nova" state="idle" off="{{needsAgent}}" hint-size="100%,48px"></dc-import>
+      </div>
     </div>
   </main>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","cloud","models","noModel","freePlan","offline","creating","failed","opening","unreachable","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","places","agents","cloud","noAgent","freePlan","offline","creating","failed","opening","unreachable","first","firstTrust","firstNoAgent"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desktop';
-    // ready: this computer and what is ready on it are chosen. cloud: the Cloud computer is chosen, which changes what it can think with. models: that menu is open. noModel: nothing is ready there; the Bot can still be made.
-    // freePlan: the Cloud computer is not in the plan. offline: the person's computer cannot be reached, so the Cloud computer is chosen. creating after 300ms, and failed. opening, unreachable: the desktop app has no Web page yet, or cannot reach it. first, firstNoModel: the page the new Bot opens on
+    // ready: this computer and an agent that is ready on it are chosen. places, agents: the menu of a row is open. cloud: the Cloud computer is chosen. noAgent: no agent is ready there; the Bot can still be made.
+    // freePlan: the places menu, with a Cloud computer that is not in the plan. offline: the person's computer cannot be reached, so the Cloud computer is chosen. creating after 300ms, and failed. opening, unreachable: the desktop app has no Web page yet, or cannot reach it.
+    // first: the page the new Bot opens on. firstTrust: Claude Code asks about the new folder before it starts. firstNoAgent: nothing to work with yet
     const state = this.props.state ?? 'ready';
-    const web = platform === 'web';
+    // The browser may run on another device than the computer the Bot works on
+    const mac = platform === 'web' ? 'that Mac' : 'this Mac';
     const first = state.startsWith('first');
     const stop = state === 'unreachable' ? { title: "Can't load this page", text: 'Sigo keeps trying in the background and opens the page when it responds.' } : null;
     const opening = !!stop || state === 'opening';
     const cloud = ['cloud', 'offline', 'creating', 'failed'].includes(state);
-    const none = state === 'noModel' || state === 'firstNoModel';
+    const none = state === 'noAgent' || state === 'firstNoAgent', trusting = state === 'firstTrust';
     const botDots = (seed, n) => {
       const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
       const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
@@ -171,31 +162,34 @@ class Component extends DCLogic {
       }
       return out.join(' ');
     };
-    const icons = { laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', cloud: 'M17.500 19H9a7 7 0 1 1 6.710-9h1.790a4.500 4.500 0 1 1 0 9z', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01' };
-    const place = (name, icon, what, o = {}) => ({ name, icon: icons[icon], what, role: o.more ? 'button' : 'radio', on: o.more ? null : String(!!o.on), checked: !!o.on, off: String(!!o.off), more: !!o.more, plans: !!o.plans });
     const free = state === 'freePlan', gone = state === 'offline';
-    const menu = state !== 'models' ? null : [
-      { name: 'Codex', note: 'Your ChatGPT plan', role: 'menuitemradio', on: 'true', cls: 'item on' }, { name: 'Anthropic', note: 'API key', role: 'menuitemradio', on: 'false', cls: 'item' }, { sep: true },
-      { name: 'Claude Code', note: 'Sign in…', role: 'menuitem', on: null, cls: 'item' }, { name: 'Add provider…', note: '', role: 'menuitem', on: null, cls: 'item' }];
+    const item = (name, note, o = {}) => ({ name, note: note ?? '', role: o.act ? 'menuitem' : 'menuitemradio', on: o.act ? null : String(!!o.on), tick: !!o.on, off: String(!!o.off), cls: 'item' + (o.on ? ' on' : '') + (o.off ? ' off' : '') });
+    const menus = {
+      places: ['Works on', 0, [item('MacBook Pro', 'While ' + mac + ' is awake', { on: true }), item('Cloud computer', free ? 'Part of Pro' : 'Always on', { off: free }), item('Mac mini', 'While it is awake'), item('vps-tokyo', 'Offline', { off: true })]],
+      agents: ['Works with', 40, [item('Claude Code', 'Your Claude plan'), item('Codex', 'Your ChatGPT plan', { on: true }), item('Antigravity', 'Sign in…', { act: true })]]
+    };
+    const menu = menus[free ? 'places' : state];
     const busy = state === 'creating';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, dialog: !first, form: !first && !opening, opening, stop,
-      bars: stop ? null : [38, 92, 84, 56].map((w) => 'width: ' + w + '%; height: 12px; border-radius: var(--radius-inner); background: var(--fill-regular)'),
-      first, needsModel: state === 'firstNoModel',
+      bars: stop ? null : [38, 92, 92].map((w) => 'width: ' + w + '%; height: 12px; border-radius: var(--radius-inner); background: var(--fill-regular)'),
+      first, needsAgent: state === 'firstNoAgent', line: trusting || state === 'firstNoAgent',
+      trust: trusting ? { question: 'Do you trust the files in this folder?', about: 'Sigo made this folder for Nova.', options: ['Yes, I trust this folder', 'No, exit'].map((text, i) => ({ key: String(i + 1), text, description: '' })) } : null,
+      dock: 'overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (trusting || none ? '-focus' : '') + ');',
       botAdd: first ? [5, 5, 'Nova'] : null, botSelected: first ? 'Nova' : '', offlineMachine: gone ? 'MacBook Pro' : undefined,
       dots: botDots(5, 9), dotsLarge: botDots(5, 11),
-      places: [
-        place('MacBook Pro', 'laptop', gone ? 'Offline' : web ? 'Works while that Mac is awake' : 'Works while this Mac is awake', { on: !cloud, off: gone }),
-        place('Cloud computer', 'cloud', free ? 'Always on. Part of Pro.' : 'Always on, even when your Mac sleeps. 36 minutes left today.', { on: cloud, off: free, plans: free }),
-        place('Another computer', 'server', 'Mac mini or vps-tokyo', { more: true })
+      rows: [
+        { what: 'Works on', name: cloud ? 'Cloud computer' : 'MacBook Pro', who: '', open: String(state === 'places' || free), style: 'font-weight: 500' },
+        { what: 'Works with', name: none ? 'Choose…' : 'Codex', who: none ? '' : 'codex', open: String(state === 'agents'), style: none ? 'color: var(--fg-subtle)' : 'font-weight: 500' }
       ],
-      model: none ? { name: 'Nothing yet', what: '' } : cloud ? { name: 'DeepSeek', what: 'API key' } : { name: 'Codex', what: 'Your ChatGPT plan' },
-      modelNameStyle: none ? 'color: var(--fg-subtle)' : 'font-weight: 500', modelClass: 'input' + (menu ? ' focus' : ''), modelOpen: String(!!menu), menu,
-      modelHint: none ? 'Nova cannot answer before it has one. You can choose it later.' : '',
+      menu: menu ? { label: menu[0], items: menu[2], style: 'position: absolute; z-index: 2; top: ' + (menu[1] + 36) + 'px; right: 0; width: 320px' } : null,
+      // What the two rows mean, in one sentence
+      means: none ? 'Nova needs an agent before it can start. You can choose it later.' : gone ? 'MacBook Pro is offline, so Nova works on the Cloud computer, on your ChatGPT plan.' : cloud ? 'Works even when your Mac sleeps, on your ChatGPT plan.' : 'Works while ' + mac + ' is awake, on your ChatGPT plan.',
       problem: state === 'failed' ? 'Nova was not created. The Cloud computer did not reply. Try again.' : '',
       busy, go: busy ? 'Creating…' : 'Create Bot', key: busy ? '' : '⌘⏎',
-      place: 'MacBook Pro', promise: 'It works on its own while this Mac is awake, and asks you here when it needs a decision.',
-      ideas: ['Take my Linear issues and open pull requests', 'Watch Sentry and fix new errors', 'Check pull requests against their issues']
+      place: 'MacBook Pro', // One thing at a time: while the agent asks about the folder, there are no ideas to choose from
+      hello: trusting ? 'Nova is almost ready' : 'What should Nova do?', promise: trusting ? 'Claude Code has one question before it starts.' : 'Tell it here. It works on its own and asks you when it needs a decision.',
+      ideas: trusting ? null : ['Take Tasks from Payments and open pull requests', 'Look for new Sentry errors every morning', 'Check pull requests against their Tasks']
     };
   }
 }

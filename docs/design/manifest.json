@@ -629,15 +629,22 @@
         "state": "command|commandMore|commandFilter|commandLoading|commandNone|commandFailed"
       },
       "platform": "web",
-      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker"
+      },
       "fixture": "gallery:chat-composer-commands",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
-      "state": { "agent": "codex", "state": "command|commandMore|skill|skillFilter" },
+      "state": {
+        "agent": "codex",
+        "state": "command|commandMore|skill|skillFilter"
+      },
       "platform": "web",
-      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker"
+      },
       "fixture": "gallery:chat-composer-commands",
       "status": "partial"
     },
@@ -2952,7 +2959,7 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
+        "state": "needsYou|longOptions|permission|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
         "handoff": "false",
         "scroll": "top"
       },
@@ -3792,7 +3799,7 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
+        "state": "needsYou|longOptions|permission|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
         "handoff": "false",
         "scroll": "top"
       },
@@ -4452,9 +4459,9 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "guardrail|delivery",
         "state": "open",
-        "focused": "true|false"
+        "focused": "true|false",
+        "preview": "ready|unavailable"
       },
       "platform": "desktop",
       "target": {
@@ -4467,29 +4474,6 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "question|guardrail|delivery|failed|setting",
-        "state": "open",
-        "cause": "task"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
-      },
-      "fixture": "gallery:bot-decision-card",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Guardrail action section uses 'Pending action' heading instead of 'Will run' to avoid exposing the internal term Run in user-facing copy; SettingsCard service picker wires up in SIGO-376/377",
-          "reason": "GLOSSARY.md and ADR-0029 prohibit exposing Run in user-facing UI; Connectors land in SIGO-376/377",
-          "ticket": "SIGO-373"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "guardrail|delivery",
         "state": "resolved|resolvedElsewhere|stale"
       },
       "platform": "desktop",
@@ -4497,85 +4481,24 @@
         "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
       },
       "fixture": "gallery:bot-decision-card",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "delivery",
-        "state": "open",
-        "preview": "ready|unavailable"
+        "state": "note|notSent"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
       },
-      "fixture": "gallery:bot-decision-card",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
+      "status": "not-started"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "question|guardrail|delivery|failed|setting",
-        "state": "open",
-        "cause": "task"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
-      },
-      "fixture": "mobile-gallery:BotDecisionCard",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Guardrail action section uses 'Pending action' heading instead of 'Will run' to avoid exposing the internal term Run in user-facing copy",
-          "reason": "GLOSSARY.md and ADR-0029 prohibit exposing Run in user-facing UI, matching desktop BotDecisionCard",
-          "ticket": "SIGO-378"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "ios",
-        "kind": "guardrail|delivery",
-        "state": "resolved|resolvedElsewhere|stale"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
-      },
-      "fixture": "mobile-gallery:BotDecisionCard",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "ios",
-        "kind": "delivery",
         "state": "open",
         "preview": "ready|unavailable"
       },
@@ -4584,140 +4507,28 @@
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
       "fixture": "mobile-gallery:BotDecisionCard",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "failed",
-        "state": "open",
-        "cause": "model|interrupted"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
-      },
-      "fixture": "e2e:tooling/tests/bot-turn-errors.spec.ts#a failed coding plan turn shows an Error card and Retry resends the message",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "cause": "model|interrupted"
-          },
-          "what": "An Error card about a Routine turn has no Retry: a model failure shows Use another model and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
-          "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
-          "ticket": "SIGO-631"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "failed",
-        "state": "open",
-        "cause": "model|interrupted"
+        "state": "resolved|resolvedElsewhere|stale"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
-      "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "cause": "model|interrupted"
-          },
-          "what": "An Error card about a Routine turn has no Retry: a model failure shows Use another model and Dismiss, an interrupted Routine shows Dismiss only, and the footer drops the Retry sentence.",
-          "reason": "A Routine prompt is not stored, so it cannot be sent again; the board draws only user-message turns.",
-          "ticket": "SIGO-631"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "question",
-        "state": "longOptions"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "guardrail|delivery",
-        "state": "note"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "guardrail",
-        "state": "notSent"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "fixture": "mobile-gallery:BotDecisionCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "question",
-        "state": "longOptions"
+        "state": "note|notSent"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "ios",
-        "kind": "guardrail|delivery",
-        "state": "note"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "ios",
-        "kind": "guardrail",
-        "state": "notSent"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "android",
-        "kind": "question|guardrail|delivery|failed",
-        "state": "open",
-        "cause": "task"
-      },
-      "platform": "android",
       "target": {
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
@@ -4727,42 +4538,13 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "android",
-        "kind": "guardrail",
-        "state": "resolvedElsewhere|note|notSent"
+        "state": "open|note|notSent|resolvedElsewhere"
       },
       "platform": "android",
-      "target": {},
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
       "status": "not-started"
-    },
-    {
-      "board": "DeskBotChat",
-      "state": {
-        "platform": "desktop",
-        "panel": "closed|tasks|materials",
-        "state": "guardrail",
-        "width": "wide"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskBotChat",
-      "state": {
-        "platform": "desktop",
-        "panel": "tasks",
-        "state": "guardrail",
-        "width": "narrow"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -4783,25 +4565,11 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "noModel|notInstalled|signIn|limitReached|keyRejected"
+        "state": "notInstalled|signIn|limitReached"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskBotChat",
-      "state": {
-        "platform": "desktop",
-        "panel": "settings",
-        "state": "guardrail|keyRejected"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial"
@@ -4825,42 +4593,28 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "delivery|question|working|modelError|interrupted|loading|loadingLong",
+        "state": "permission|question|helper|routine|working|delivery|noAgent|loading|loadingLong",
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
       "status": "not-started"
     },
     {
       "board": "DeskBotChat",
       "state": {
-        "platform": "web",
-        "panel": "closed|tasks|materials",
-        "state": "guardrail",
-        "width": "wide"
+        "platform": "desktop",
+        "panel": "tasks|settings",
+        "state": "permission",
+        "width": "wide|narrow"
       },
-      "platform": "web",
+      "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
-      "status": "implemented"
-    },
-    {
-      "board": "DeskBotChat",
-      "state": {
-        "platform": "web",
-        "panel": "tasks",
-        "state": "guardrail",
-        "width": "narrow"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
-      },
-      "fixture": "e2e:tooling/tests/bot-page.spec.ts#over the conversation, the veil and Esc close it and give the keyboard to the button",
-      "status": "implemented"
+      "status": "not-started"
     },
     {
       "board": "DeskBotChat",
@@ -4874,35 +4628,21 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#renders Plan and usage states, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "web",
         "panel": "closed",
-        "state": "noModel|notInstalled|signIn|limitReached|keyRejected"
+        "state": "notInstalled|signIn|limitReached"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented"
-    },
-    {
-      "board": "DeskBotChat",
-      "state": {
-        "platform": "web",
-        "panel": "settings",
-        "state": "guardrail|keyRejected"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
-      },
-      "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -4919,6 +4659,34 @@
       "status": "implemented"
     },
     {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "permission|question|helper|routine|working|delivery|noAgent|loading|loadingLong",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "tasks|settings",
+        "state": "permission",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "DeskBotMaterials",
       "state": {
         "view": "tasks|tasksEmpty"
@@ -4928,44 +4696,7 @@
         "component": "apps/web/src/features/bots/bot-home-tasks.tsx#BotHomeTasksTab"
       },
       "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "tasks"
-          },
-          "what": "A task is named by its own number (#13), and a working one says how long ago it changed instead of what it does now (measuring)",
-          "reason": "A Bot task has neither the key of an issue nor a line about its current step in the Bot API"
-        }
-      ]
-    },
-    {
-      "board": "DeskBotMaterials",
-      "state": {
-        "view": "list|listNew"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-home-materials.tsx#BotHomeMaterialsTab"
-      },
-      "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "list"
-          },
-          "what": "A result can also show buttons for its live preview and its pictures",
-          "reason": "Both open from here today, and the board has no other place for them"
-        },
-        {
-          "state": {
-            "view": "list|listNew"
-          },
-          "what": "What the Bot knows has Import…",
-          "reason": "It replaces Rules and Memory with files from this computer, which the board leaves out"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
@@ -4977,189 +4708,56 @@
         "component": "apps/web/src/features/bots/bot-document-view.tsx#BotDocumentView"
       },
       "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "rules|memory"
-          },
-          "what": "A change waits for Save, and is marked Unsaved until then; the board keeps every change at once and offers Undo",
-          "reason": "The Bot reads Rules before every task, and the API keeps no earlier version, so a half-written rule would take effect and Undo could not be kept past a reload"
-        },
-        {
-          "state": {
-            "view": "rules|memory"
-          },
-          "what": "The text is shown as it is written in the file, with its Markdown marks",
-          "reason": "SOUL.md and MEMORY.md are plain files that the Bot also writes; there is no editor that keeps every mark of theirs"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
       "state": {
-        "view": "skill|skillOfficial|skillUntrusted"
+        "view": "skill|skillUntrusted"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/skills/skill-detail-surface.tsx#SkillDetailSurface"
       },
       "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "skill|skillUntrusted"
-          },
-          "what": "A skill of yours also has a Name field, and a change waits for Save",
-          "reason": "The name can be changed today, and every save makes a new version"
-        },
-        {
-          "state": {
-            "view": "skillUntrusted"
-          },
-          "what": "The description starts empty",
-          "reason": "The words of a file from elsewhere must not reach the Bot before you wrote your own (decision 0142)"
-        },
-        {
-          "state": {
-            "view": "skillOfficial"
-          },
-          "what": "A line says that it comes from Sigo and updates by itself, and its files are listed",
-          "reason": "Both can be seen today"
-        },
-        {
-          "state": {
-            "view": "skill"
-          },
-          "what": "Restore saves the older version as a new version instead of making that version current",
-          "reason": "The skills API has no endpoint that activates an older version; saveSkill always writes a new version, which 0142 allows (no confirmation)"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
       "state": {
-        "view": "import|importError"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/skills/skill-import-form.tsx#SkillImportForm"
-      },
-      "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "import|importError"
-          },
-          "what": "The form also asks where the skill came from, and a button chooses the file",
-          "reason": "The source is shown when the skill is read, and a file cannot be dropped with the keyboard"
-        }
-      ]
-    },
-    {
-      "board": "DeskBotMaterials",
-      "state": {
-        "view": "settings|settingsFix"
+        "view": "settings|settingsNew|routine|routineNew|skills"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
-      "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "settings|settingsFix"
-          },
-          "what": "Settings also has Thinking, and the remote MCP servers that the owner added",
-          "reason": "Both can be set today, and the board leaves them out"
-        },
-        {
-          "state": {
-            "view": "settings|settingsFix"
-          },
-          "what": "Connected has no Add…",
-          "reason": "Every service that can be connected already has a row"
-        }
-      ]
+      "status": "not-started"
     },
     {
       "board": "DeskBotNew",
       "state": {
         "platform": "desktop",
-        "state": "ready|cloud|freePlan|offline"
+        "state": "ready|cloud|offline"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
       "state": {
         "platform": "desktop",
-        "state": "models|noModel"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRow"
-      },
-      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "state": "models"
-          },
-          "what": "The choice opens as an inline row of the three coding plans with their readiness; the board draws one menu.",
-          "reason": "The inline choice reuses the dialog's existing chip row.",
-          "ticket": "SIGO-638"
-        }
-      ]
-    },
-    {
-      "board": "DeskBotNew",
-      "state": {
-        "platform": "desktop",
-        "state": "first"
+        "state": "first|firstNoAgent"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
-      "status": "implemented"
-    },
-    {
-      "board": "DeskBotNew",
-      "state": {
-        "platform": "desktop",
-        "state": "firstNoModel"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
-      },
-      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented"
-    },
-    {
-      "board": "DeskBotNew",
-      "state": {
-        "platform": "web",
-        "state": "ready"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
-      },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -5178,11 +4776,26 @@
       "board": "DeskBotNew",
       "state": {
         "platform": "desktop",
-        "state": "creating|failed"
+        "state": "places|agents|noAgent|freePlan|creating|failed|firstTrust"
       },
       "platform": "desktop",
-      "target": {},
+      "target": {
+        "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
+      },
       "status": "not-started"
+    },
+    {
+      "board": "DeskBotNew",
+      "state": {
+        "platform": "web",
+        "state": "ready"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/new-bot-dialog.tsx#NewBotDialog"
+      },
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
+      "status": "partial"
     },
     {
       "board": "IOSBotsList",
@@ -5232,7 +4845,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "guardrail|answered|answeredElsewhere|tasks"
+        "state": "answered|answeredElsewhere|tasks"
       },
       "platform": "ios",
       "target": {
@@ -5265,20 +4878,13 @@
         "component": "apps/mobile/src/bots/bot-decision-screen.tsx#BotDecisionScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Review opens a separate full-screen card with an Open terminal button in its bar",
-          "reason": "The board shows the card in the chat, so there is one place to answer it; the code still has the earlier full-screen page",
-          "ticket": "SIGO-659"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "noModel|signIn|limitReached|keyRejected"
+        "state": "signIn|limitReached"
       },
       "platform": "ios",
       "target": {
@@ -5291,30 +4897,19 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "model|modelProblem"
+        "state": "permission|notSent|question|helper|routine|working|typing|noAgent|first|menu|agent"
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/bots/bot-model-section.tsx#BotModelSection"
+        "component": "apps/mobile/src/bots/bot-model-fix-card.tsx#BotModelFixCard"
       },
-      "fixture": "mobile-gallery:BotModelSection",
-      "status": "partial"
-    },
-    {
-      "board": "IOSBotChat",
-      "state": {
-        "platform": "ios",
-        "state": "question|note|notSent|working|typing|modelError|interrupted|first|menu"
-      },
-      "platform": "ios",
-      "target": {},
       "status": "not-started"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "guardrail|delivery|question"
+        "state": "permission|delivery|question"
       },
       "platform": "android",
       "target": {},
@@ -10235,46 +9830,24 @@
     {
       "board": "ModelNeededCard",
       "state": {
-        "kind": "noModel|notInstalled|signIn|limitReached"
+        "kind": "notInstalled|signIn|limitReached"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "implemented"
-    },
-    {
-      "board": "ModelNeededCard",
-      "state": {
-        "kind": "keyRejected|outOfCredit"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFixCard"
-      },
-      "fixture": "gallery:model-needed-card",
       "status": "partial"
     },
     {
       "board": "ModelNeededCard",
       "state": {
-        "kind": "keyRejected|outOfCredit"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFixCard"
-      },
-      "fixture": "gallery:model-needed-card",
-      "status": "partial"
-    },
-    {
-      "board": "ModelNeededCard",
-      "state": {
-        "kind": "installing"
+        "kind": "noAgent|installing"
       },
       "platform": "desktop",
-      "target": {},
+      "target": {
+        "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
+      },
       "status": "not-started"
     },
     {
@@ -11219,7 +10792,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "ios",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
+        "state": "needsYou|longOptions|permission|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
         "handoff": "false"
       },
       "platform": "ios",
@@ -11240,7 +10813,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "android",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
+        "state": "needsYou|longOptions|permission|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
         "handoff": "false"
       },
       "platform": "android",

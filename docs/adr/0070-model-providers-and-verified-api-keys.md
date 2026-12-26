@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded by ADR-0103
 ---
 
 # Model Providers: One Connect Flow, Verified API Keys, Models Chosen per Bot
+
+> Superseded by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): Sigo stores no model key. The Models page and Add provider go together with the old Bot code. The old Bot code runs until step 1 of ADR-0103 is merged.
 
 Date: 2026-12-14. Decided by the agent on delegation from the owner under the brief "best user experience, no legacy constraints, large changes are fine, best practice", and accepted by the owner with the design boards. Visual decisions are in [Design Decision 0132](../design/decisions/0132-add-provider-flow-and-models-page.md). Revises [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (provider list) and refines [ADR-0057](./0057-bots-answer-only-with-a-real-model.md) (how a Bot model is chosen); keys stay inside the environment as [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md) requires.
 

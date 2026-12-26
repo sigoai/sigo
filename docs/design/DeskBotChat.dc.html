@@ -24,7 +24,7 @@ body{margin:0}
   <!-- The shell draws its own cards; this page takes their place -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{s.left}}; background: var(--surface-ground)"></div>
 
-  <!-- A Bot's conversation: one card with its title row (rules M1, M2). Whatever a Bot asks for is a card in the text; what keeps it from working is a quiet block above the message field (rule M7) -->
+  <!-- A Bot's conversation is a chat with one agent (board ChatThread) and looks like one: text on the page, and one card at the bottom that holds whatever needs the person and the message field. It has no settings row, because a Bot brings its own (decision 0205) -->
   <main aria-label="{{bot.name}}" style="{{s.main}}">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 8px 0 {{s.lead}}">
       <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{bot.who}}" size="18" quiet="{{bot.quiet}}" hint-size="18px,18px"></dc-import>
@@ -37,18 +37,20 @@ body{margin:0}
     <sc-if value="{{talk}}" hint-placeholder-val="{{ true }}">
     <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column-reverse">
       <div style="{{s.stream}}">
-        <time style="align-self: center; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{talk.when}}</time>
-        <div style="{{s.mine}}">{{talk.ask}}</div>
+        <!-- When this turn began and, where nobody wrote, what started it: a Routine, or a Task. The same quiet line for all, so nothing new has to be learned -->
+        <p style="{{s.when}}"><time>{{talk.when}}</time><sc-if value="{{talk.why}}" hint-placeholder-val="{{ false }}"><button type="button" class="dbc-quiet" style="{{s.why}}">{{talk.why}}</button></sc-if></p>
+        <sc-if value="{{talk.ask}}" hint-placeholder-val="{{ true }}"><div style="{{s.mine}}">{{talk.ask}}</div></sc-if>
         <p style="{{s.p}}">{{talk.first}}</p>
         <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="{{talk.work}}" hint-size="100%,20px"></dc-import>
-        <!-- What was settled stays as one line; the card that still waits is whole, and has the keyboard focus when it was opened because it needs you (rule A16) -->
+        <!-- An accepted result stays as one line -->
         <sc-if value="{{talk.settled}}" hint-placeholder-val="{{ true }}">
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="delivery" state="resolved" when="20m" hint-size="100%,32px"></dc-import>
+          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" state="resolved" when="20m" hint-size="100%,32px"></dc-import>
         </sc-if>
         <sc-if value="{{talk.again}}" hint-placeholder-val="{{ true }}"><div style="{{s.mine}}">{{talk.again}}</div></sc-if>
         <sc-if value="{{talk.then}}" hint-placeholder-val="{{ true }}"><p style="{{s.p}}">{{talk.then}}</p></sc-if>
-        <sc-if value="{{talk.card}}" hint-placeholder-val="{{ true }}">
-          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="{{talk.card.kind}}" cause="{{talk.card.cause}}" state="open" focused="{{talk.card.focused}}" hint-size="100%,240px"></dc-import>
+        <!-- Only a result is a card in the text: it is something to look at. A question is asked at the message field, like in every chat -->
+        <sc-if value="{{talk.result}}" hint-placeholder-val="{{ false }}">
+          <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" state="open" focused="{{talk.focused}}" hint-size="100%,560px"></dc-import>
         </sc-if>
         <sc-if value="{{talk.now}}" hint-placeholder-val="{{ false }}">
           <div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--fg-muted)"><span style="background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{talk.now}}</span><span style="color: var(--fg-subtle)">2m</span></div>
@@ -75,16 +77,31 @@ body{margin:0}
     </sc-if>
 
     <sc-if value="{{dock}}" hint-placeholder-val="{{ true }}">
-    <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 12px 12px">
-      <sc-if value="{{model}}" hint-placeholder-val="{{ false }}"><div style="margin-bottom: 10px"><dc-import name="ModelNeededCard" theme="{{theme}}" kind="{{model}}" hint-size="100%,112px"></dc-import></div></sc-if>
-      <sc-if value="{{block}}" hint-placeholder-val="{{ false }}">
-        <section role="status" aria-label="{{block.title}}" style="padding: 14px 16px 16px; margin-bottom: 10px; border-radius: var(--radius-card); background: var(--fill-faint)">
-          <p style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{block.title}}</p>
-          <p style="margin: 2px 0 12px; color: var(--fg-muted)">{{block.body}}</p>
-          <div style="display: flex; gap: 8px"><sc-for list="{{block.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
-        </section>
-      </sc-if>
-      <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" who="{{bot.name}}" state="{{field.state}}" text="{{field.text}}" off="{{field.off}}" hint-size="100%,48px"></dc-import>
+    <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 20px 20px">
+      <!-- One card for what is asked now and for the message (decision 0199) -->
+      <div style="{{s.card}}">
+        <!-- The agents it started, one line each: who and on what. A press opens that agent -->
+        <sc-if value="{{helpers}}" hint-placeholder-val="{{ false }}">
+          <section aria-label="Helpers" style="display: flex; flex-direction: column; padding: 6px 8px 4px">
+            <sc-for list="{{helpers}}" as="h" hint-placeholder-count="2">
+              <button type="button" class="dbc-quiet" style="{{s.helper}}"><span style="flex: none; width: 24px; display: grid; place-items: center"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{h.who}}" size="16" hint-size="16px,16px"></dc-import></span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{h.task}}</span><span style="flex: none; color: var(--fg-subtle)">{{h.time}}</span></button>
+            </sc-for>
+          </section>
+        </sc-if>
+        <sc-if value="{{agent}}" hint-placeholder-val="{{ false }}"><dc-import name="ModelNeededCard" theme="{{theme}}" kind="{{agent}}" hint-size="100%,112px"></dc-import></sc-if>
+        <sc-if value="{{block}}" hint-placeholder-val="{{ false }}">
+          <section role="status" aria-label="{{block.title}}" style="padding: 16px 18px">
+            <p style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">{{block.title}}</p>
+            <p style="margin: 2px 0 12px; color: var(--fg-muted)">{{block.body}}</p>
+            <div style="display: flex; gap: 8px"><sc-for list="{{block.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
+          </section>
+        </sc-if>
+        <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
+          <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="{{request.mode}}" asks="{{request.asks}}" question="{{request.question}}" about="{{request.about}}" command="{{request.command}}" options="{{request.options}}" hint-size="100%,200px"></dc-import>
+        </sc-if>
+        <sc-if value="{{line}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if>
+        <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" part="field" who="{{bot.name}}" state="{{field.state}}" text="{{field.text}}" placeholder="{{field.placeholder}}" off="{{field.off}}" hint-size="100%,48px"></dc-import>
+      </div>
     </div>
     </sc-if>
   </main>
@@ -99,14 +116,14 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","delivery","question","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["permission","question","helper","routine","working","delivery","offline","outOfTime","noAgent","notInstalled","signIn","limitReached","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"permission"},"panel":{"editor":"enum","options":["closed","tasks","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // guardrail, delivery, question: a card waits. working: nothing waits. modelError, interrupted: a turn ended without an answer.
-    // offline: the Bot's computer cannot be reached. outOfTime: the cloud computer is used up for today. noModel to keyRejected: its model cannot answer now (board ModelNeededCard).
+    // permission, question: the Bot's agent asks. helper: an agent it started asks, and the card says which one. routine: a turn nobody wrote for. working: nothing waits. delivery: a result to look at.
+    // offline: the Bot's computer cannot be reached. outOfTime: the Cloud computer is used up for today. noAgent to limitReached: its agent cannot go on now (board ModelNeededCard).
     // loading and loadingLong; notLoaded, updateNeeded and deleted have no conversation to show
-    const state = this.props.state ?? 'guardrail';
+    const state = this.props.state ?? 'permission';
     const panel = this.props.panel ?? 'closed';
     const open = panel !== 'closed';
     // narrow: a 720px window (rule M15). The sidebar is folded, its button and the window controls stand in the title row, and nothing stands beside the page;
@@ -115,23 +132,31 @@ class Component extends DCLogic {
     const offline = state === 'offline', spent = state === 'outOfTime';
     const bot = offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: 'Cloud computer', quiet: String(spent) };
 
-    const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', card: null, now: '' };
-    const card = (kind, focused, cause) => ({ kind, focused: String(!!focused && !behind), cause: cause ?? 'task' });
+    const pay = { when: 'Today, 8:58', why: '', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', result: false, now: '' };
     // The same words as on the phone (IOSBotChat)
     const orders = { again: 'The orders page takes a second to open. Can you find out why?', then: 'It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.' };
+    const checkout = { again: 'Now make the checkout page open faster.', then: 'Claude Code measures it in its own worktree. I will tell you when there is something to decide.' };
     const talks = {
-      guardrail: { ...pay, ...orders, card: card('guardrail', true) },
-      delivery: { ...pay, settled: false, card: card('delivery', true) },
-      question: { ...pay, settled: false, card: card('question', true) },
-      working: { ...pay, again: 'Now make the checkout page open faster.', then: 'I am measuring what makes it slow first.', now: 'Measuring the checkout page' },
-      modelError: { ...pay, again: 'Write the release notes for 0.2.0 from what was merged.', card: card('failed', false, 'model') },
-      interrupted: { ...pay, card: card('failed', false, 'interrupted') },
-      offline: { when: 'Today, 8:31', ask: 'Watch checkout errors and fix what you can.', first: 'I look every hour. Error 8F21 is new since this morning, and I am tracing it.', work: 'Read 18 files, ran 6 commands', settled: false, then: 'It happens when a coupon is removed twice. I am writing a test for that first.', again: '', card: null, now: '' }
+      delivery: { ...pay, settled: false, result: true, focused: String(!behind) },
+      question: { ...pay, settled: false },
+      helper: { ...pay, ...checkout },
+      routine: { ...pay, when: 'Today, 9:00', why: 'Check Sentry for new errors', ask: '', first: 'One new error since yesterday: 7C04, when a cart has no address. It is small, so Codex is fixing it.', work: 'Read 4 files, ran 3 commands', settled: false },
+      working: { ...pay, ...checkout, now: 'Reading what Claude Code measured' },
+      offline: { ...pay, when: 'Today, 8:31', ask: 'Watch checkout errors and fix what you can.', first: 'I look every hour. Error 8F21 is new since this morning, and I am tracing it.', work: 'Read 18 files, ran 6 commands', settled: false, then: 'It happens when a coupon is removed twice. I am writing a test for that first.' }
     };
+    const row = (texts) => texts.map((text, i) => ({ key: String(i + 1), text, description: '' }));
+    // The options are the agent's own words, in its order (rule A5). What allows a command has no number keys, so no single key allows it (rule A8)
+    const plain = (words) => words.map((text) => ({ key: '', text }));
+    const request = {
+      permission: { mode: 'permission', asks: '', question: 'Allow this command?', about: 'Add an index to the orders table', command: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql', options: plain(['Yes, proceed', 'Yes, and do not ask again for commands that start with psql', 'No, and tell Codex what to do differently']) },
+      question: { mode: 'question', asks: '', question: 'Fix only Safari this time, or both?', about: '', command: '', options: row(['Only Safari', 'Both']).map((o, i) => ({ ...o, description: ['Chrome gets a Task of its own.', 'Chrome fails now and then on the same page. This takes until tomorrow.'][i] })) },
+      helper: { mode: 'permission', asks: 'Claude Code · Make the checkout page open faster', question: 'Allow this command?', about: 'Add a tool that measures how fast a page opens', command: 'pnpm add -D web-vitals', options: plain(['Yes', 'Yes, and do not ask again for pnpm add', 'No']) }
+    }[state] ?? null;
+    const helpers = { working: [{ who: 'claude', task: 'Make the checkout page open faster', time: '6m' }, { who: 'codex', task: 'Let two coupons work together', time: '23m' }], routine: [{ who: 'codex', task: 'Fix error 7C04', time: '2m' }] }[state] ?? null;
     const capsule = (filled) => 'height: 32px; flex: none; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: ' + (filled ? 'var(--fill-primary); color: var(--fg-on-primary)' : 'var(--fill-regular); color: var(--fg)') + '; font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const blocks = {
-      offline: ['Mac mini is offline', 'Sentry on-call goes on when it is back. Two new errors wait for it. You can write now and send it then.', 'Move to the cloud…'],
-      outOfTime: ['Today’s Cloud computer time is used up', 'Iris goes on tomorrow at 8:00, or right now on this Mac.', 'Move to this Mac', 'See plans'],
+      offline: ['Mac mini is offline', 'Sentry on-call goes on by itself when it is back.', 'Move to the cloud…'],
+      outOfTime: ['Today’s Cloud computer time is used up', 'Iris goes on tomorrow at 8:00 by itself, or right now on this Mac.', 'Move to this Mac', 'See plans'],
       loadingLong: ['Still waiting for the Cloud computer', 'It was asleep and is starting. This takes up to a minute.', 'Try again']
     }[state];
     const page = {
@@ -140,19 +165,20 @@ class Component extends DCLogic {
       deleted: ['Iris was deleted', 'It was deleted on iPhone, together with this conversation. Its pull requests are still on GitHub.', 'Close']
     }[state];
     const loading = state === 'loading' || state === 'loadingLong';
-    const model = ['noModel', 'notInstalled', 'signIn', 'limitReached', 'keyRejected'].includes(state) ? state : '';
-    const stuck = offline || spent || !!model;
+    const agent = ['noAgent', 'notInstalled', 'signIn', 'limitReached'].includes(state) ? state : '';
+    const stuck = offline || spent || !!agent;
+    const talk = loading || page ? null : talks[state] ?? { ...pay, ...orders };
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline ? 'Mac mini' : undefined,
-      // Iris waits for an answer in most states; while it works, its red dot is gone
-      inbox: state === 'working' ? { answered: ['Add an index to the orders table'] } : null,
-      bot, talk: loading || page ? null : talks[state] ?? { ...pay, ...orders }, loading, dock: !page,
+      // The sidebar names what the conversation asks; when it asks nothing, Iris has no red dot
+      inbox: state === 'permission' ? null : { question: { botAsks: 'Fix only Safari, or both?' }, helper: { botAsks: 'Make the checkout page open faster' }, delivery: { botAsks: 'The Safari pay click is fixed' } }[state] ?? { answered: ['Add an index to the orders table'] },
+      bot, talk, request, helpers, line: !!(request || helpers || agent || blocks), loading, dock: !page,
       page: page ? { title: page[0], body: page[1], button: page[2] } : null,
-      model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i) })) } : null,
+      agent, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i && !offline) })) } : null,
       // What was written stays in the field while sending would fail
-      field: { state: stuck ? 'typing' : state === 'working' ? 'working' : 'idle', text: stuck ? (offline ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck) },
-      home: !open || page ? '' : panel === 'materials' ? 'list' : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
+      field: { state: stuck ? 'typing' : state === 'working' ? 'working' : 'idle', text: stuck ? (offline ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', placeholder: request ? 'Or answer in your own words' : undefined, off: String(stuck) },
+      home: !open || page ? '' : panel,
       panelLabel: open ? 'Hide Bot home' : 'Show Bot home', panelOpen: String(open),
       width, veil: behind,
       s: {
@@ -162,8 +188,12 @@ class Component extends DCLogic {
         home: 'position: absolute; width: 332px; ' + (narrow ? 'top: 52px; right: 16px; bottom: 16px; border-radius: var(--radius-card); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 8px; right: 8px; bottom: 8px;'),
         main: 'position: absolute; top: 8px; bottom: 8px; left: ' + (narrow ? 8 : 264) + 'px; right: ' + (open && !narrow ? 348 : 8) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         panelButton: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); ' + (open ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);'),
-        stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
+        stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 28px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
         mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
+        when: 'align-self: center; display: flex; align-items: center; gap: 2px; margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+        why: 'height: 24px; padding: 0 6px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; font-weight: 500;',
+        card: 'overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (request && !behind || blocks || agent ? '-focus' : '') + ');',
+        helper: 'min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; text-align: left;',
         p: 'margin: 0; text-wrap: pretty;', bar: 'height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);', filled: capsule(true)
       }
     };

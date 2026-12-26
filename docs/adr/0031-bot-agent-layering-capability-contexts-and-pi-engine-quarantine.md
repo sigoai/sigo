@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded by ADR-0103
 ---
 
 # Bot Agent Layering, Hub-Free Capability Contexts, and Pi Engine Quarantine
+
+> Superseded by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): a Bot is a real agent session, so there is no Bot engine to layer. Skills and Routines stay. The old Bot code runs until step 1 of ADR-0103 is merged.
 
 _Amended by [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md): the Bot capability servers are Rust crates. Their TypeScript server code and the `decision-protocol`, `bot-tooling` and `pi-brain-adapter` packages are deleted; the five TypeScript contexts keep only their contract, client, headless and testing entries._
 

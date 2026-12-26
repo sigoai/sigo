@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0103)
 ---
 
 # Feature Plans, Own Models, and One Billing Channel
+
+> **Amended 2026-12-26 by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md).** A Bot works with a coding agent and that agent's own plan. The free model, own API keys and the number of connectors no longer apply to Bots; the numbers of Bots and Routines stay.
 
 > **Revised 2026-12-10 by [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md).** Workspaces have no member or guest limits. A Free account owns 1 Workspace and joins at most 1 other Workspace as a Member, whatever the Owner's plan; joining as a Guest is never limited. The `Members per Workspace` and `Guests` rows and the Members freeze rule no longer apply.
 >

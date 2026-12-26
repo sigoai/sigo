@@ -33,6 +33,9 @@ What an agent asks, with its options: above the message field in [ChatThread](./
 | `requestMode` | `request`                  | From the `ChatRequest`: its questions, command and files                  |
 | `settled`     | `AnsweredCard`             | A component of its own                                                    |
 | `waited`      | —                          | The board shows no time any more                                          |
+| `asks`        | —                          | No code yet (decision 0205): a Bot's helper and its Task                  |
+| `about`       | —                          | Words of the example only                                                 |
+| `command`     | —                          | Words of the example only                                                 |
 | `question`    | `answers.question`         | `useRequestAnswers` keeps the answers and sends them once, after the last |
 | `options`     | `answers.question.options` |                                                                           |
 | `textScale`   | —                          | Phones only                                                               |

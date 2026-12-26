@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0050 Bot chat: body text plus one kind of decision card
 
+> Partly superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): only the delivery is still a decision card. A question and a permission are Chat's request card.
+
 > Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): a delivery on Home only leads to its card.
 
 > Amended by [0173](./0173-answers-that-cannot-go-wrong.md) (2026-12-23): `⌘⏎` answers only the card that has the keyboard focus, and only that card shows it.

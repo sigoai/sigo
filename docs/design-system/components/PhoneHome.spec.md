@@ -19,7 +19,7 @@ Home on the phone and beside the iPad sidebar: how things are, the longest wait 
 ## States
 
 - `platform`: ios / android
-- `state`: needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long
+- `state`: needsYou / longOptions / permission / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long
 - `handoff`: true / false
 
 The states are those of Desktop Home. `noConnection` is the phone itself without a network: it says how old the page is and takes no answers. `handoff` shows the terminal that was open on a computer a moment ago.

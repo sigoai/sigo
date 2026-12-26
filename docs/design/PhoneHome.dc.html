@@ -30,7 +30,7 @@ body{margin:0}
       <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{card.who}}" letter="{{card.letter}}" size="26" hint-size="26px,26px"></dc-import>
       <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
         <span style="{{s.name}}">{{card.name}}</span>
-        <span style="{{s.place}}"><sc-if value="{{card.guardrail}}" hint-placeholder-val="{{ false }}"><span style="color: var(--status-attention); font-weight: 600">Guardrail</span> · </sc-if>{{card.place}}</span>
+        <span style="{{s.place}}">{{card.place}}</span>
       </span>
       <time style="{{s.time}}">{{card.time}}</time>
     </header>
@@ -93,7 +93,7 @@ body{margin:0}
   </sc-for>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"$preview":{"width":390,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","longOptions","permission","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"$preview":{"width":390,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -104,13 +104,13 @@ class Component extends DCLogic {
     const handoff = this.props.handoff === true || this.props.handoff === 'true';
 
     const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro', time: '12m', ask: 'Mark the Android items as unverified and move on to done?', about: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.', options: ['Mark as unverified', 'Wait for Android'] };
-    const iris = { who: 'iris', name: 'Iris', guardrail: true, place: 'Cloud computer', time: '9m', ask: 'Add an index to the orders table?', about: 'Production writes need your approval.', actions: ['Review'], quiet: ['Later'] };
+    const iris = { who: 'iris', name: 'Iris', place: 'Cloud computer', time: '9m', ask: 'Allow this command?', about: 'Add an index to the orders table', actions: ['Review'], quiet: ['Later'] };
     const slowdown = { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m', ask: 'Reading powermetrics needs sudo.', about: '', actions: ['Open'], quiet: ['Later'] };
     const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro', time: '1h', ask: 'Two wrong shortcuts are fixed', about: 'Split left, and reopen closed tab. The other 44 already matched the keymap.', diff: { files: '2 files', added: 38, removed: 12 }, actions: ['Open a pull request', 'Explain it to me'], stack: true };
     const cards = {
       needsYou: sigo, answered: iris, long: sigo,
       longOptions: { ...sigo, ask: 'Two shortcuts differ from the keymap. Which one is right?', about: 'Split left, and reopen closed tab.', name: 'Audit terminal shortcuts', time: '14m', options: ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'] },
-      guardrail: iris,
+      permission: iris,
       terminalOnly: slowdown,
       delivery: { who: 'iris', name: 'Iris', place: 'Cloud computer', time: '18m', ask: 'The Safari pay click is fixed', about: 'Safari 17, Chrome and Firefox pass. VoiceOver needs your check.', diff: { files: '6 files', added: 142, removed: 38 }, actions: ['Review'], quiet: ['Later'] },
       answeredElsewhere: { ...sigo, options: null, settled: 'Answered on MacBook Pro', choice: 'Mark as unverified', quiet: null },
@@ -152,7 +152,7 @@ class Component extends DCLogic {
     };
     const action = (first) => 'min-height: ' + target + 'px; flex: 1 1 auto; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + '; ' + (first ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-strong); color: var(--fg);');
     const card = front && {
-      letter: '', guardrail: false, diff: null, problem: '', settled: '', choice: '', options: null, quiet: ['Later', 'Open'], ...front,
+      letter: '', diff: null, problem: '', settled: '', choice: '', options: null, quiet: ['Later', 'Open'], ...front,
       actions: front.actions ? front.actions.map((text, i) => ({ text, style: action(!i) })) : null
     };
 
@@ -178,7 +178,7 @@ class Component extends DCLogic {
       state === 'offline' ? { who: 'agy', name: 'Metrics API', line: 'vps-tokyo is offline · 12 min', off: true } : { who: 'agy', name: 'Metrics API', line: 'Running cargo test --package api', runs: true }
     ];
     const without = (...keys) => next.filter((n) => !keys.includes(n.key));
-    const waiting = { guardrail: without('iris', 'slow').concat(without('sigo', 'iris')), answered: without('sigo', 'iris'), terminalOnly: without('slow'), delivery: next, invitation: next, accessRequest: next, explainerRequest: next, result: [], calm: [], swiped: [], offline: [], answeredElsewhere: without('sigo') }[state]
+    const waiting = { permission: without('iris', 'slow').concat(without('sigo', 'iris')), answered: without('sigo', 'iris'), terminalOnly: without('slow'), delivery: next, invitation: next, accessRequest: next, explainerRequest: next, result: [], calm: [], swiped: [], offline: [], answeredElsewhere: without('sigo') }[state]
       ?? (state === 'longOptions' ? next : state === 'long' ? without('sigo').concat([
         { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', line: 'Update the English text at the same time?', needs: true },
         { who: 'claude', name: 'Rewrite how a phone is added without changing what people see', line: 'Keep the old code screen for one more release?', needs: true }]) : without('sigo'));

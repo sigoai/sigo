@@ -33,6 +33,9 @@ What an agent asks, on top of the card of `ChatComposer` ([RequestCard](../../..
 | `requestMode` | `answers.request`          | From its questions, command and files; `ChatApproval` for the approvals |
 | `settled`     | `AnsweredCard`             | A component of its own                                                  |
 | `waited`      | -                          | The board shows no time any more                                        |
+| `asks`        | -                          | No code yet (decision 0205): a Bot's helper and its Task                |
+| `about`       | -                          | Words of the example only                                               |
+| `command`     | -                          | Words of the example only                                               |
 | `question`    | `answers.question`         | `chat-answers.ts` keeps the answers and sends them once, after the last |
 | `options`     | `answers.question.options` |                                                                         |
 | `textScale`   | -                          | Phones only                                                             |

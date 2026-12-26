@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:a8d2fd1bf7fc727a`
+- Source hash: `sha256:83e04eb00f9de4f7`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 360
@@ -20,6 +20,9 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `requestMode` | enum | options / longOptions / question / many / several / longList / permission / notSent / approval / approval-expired / approval-unavailable | "options" |
 | `settled` | boolean | true / false | false |
 | `waited` | data | — | — |
+| `asks` | data | — | — |
+| `about` | data | — | — |
+| `command` | data | — | — |
 | `question` | data | — | — |
 | `options` | data | — | — |
 | `textScale` | data | — | — |

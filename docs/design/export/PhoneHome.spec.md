@@ -3,7 +3,7 @@
 # Component · PhoneHome phone Home (PhoneHome)
 
 - Source: [PhoneHome.dc.html](../PhoneHome.dc.html)
-- Source hash: `sha256:cb7bcc76c01f23e0`
+- Source hash: `sha256:0827d72686f6e838`
 - Page title: Component · Phone Home
 - Group: Shared components
 - Preview size: 390 × 1000
@@ -17,16 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long | "needsYou" |
+| `state` | enum | needsYou / longOptions / permission / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long | "needsYou" |
 | `handoff` | boolean | true / false | false |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
+| platform=ios, state=needsYou / longOptions / permission / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
 | platform=ios, handoff=true | ios | not-started | 0 |
-| platform=android, state=needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
+| platform=android, state=needsYou / longOptions / permission / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/PhoneHome/`, 2×, not committed):
 
@@ -36,8 +36,8 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=ios, state=needsYou, handoff=false | light | `PhoneHome/platform-ios__state-needsYou__handoff-false.light.png` |
 | platform=ios, state=longOptions, handoff=false | dark | `PhoneHome/platform-ios__state-longOptions__handoff-false.dark.png` |
 | platform=ios, state=longOptions, handoff=false | light | `PhoneHome/platform-ios__state-longOptions__handoff-false.light.png` |
-| platform=ios, state=guardrail, handoff=false | dark | `PhoneHome/platform-ios__state-guardrail__handoff-false.dark.png` |
-| platform=ios, state=guardrail, handoff=false | light | `PhoneHome/platform-ios__state-guardrail__handoff-false.light.png` |
+| platform=ios, state=permission, handoff=false | dark | `PhoneHome/platform-ios__state-permission__handoff-false.dark.png` |
+| platform=ios, state=permission, handoff=false | light | `PhoneHome/platform-ios__state-permission__handoff-false.light.png` |
 | platform=ios, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.dark.png` |
 | platform=ios, state=terminalOnly, handoff=false | light | `PhoneHome/platform-ios__state-terminalOnly__handoff-false.light.png` |
 | platform=ios, state=delivery, handoff=false | dark | `PhoneHome/platform-ios__state-delivery__handoff-false.dark.png` |
@@ -72,8 +72,8 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=android, state=needsYou, handoff=false | light | `PhoneHome/platform-android__state-needsYou__handoff-false.light.png` |
 | platform=android, state=longOptions, handoff=false | dark | `PhoneHome/platform-android__state-longOptions__handoff-false.dark.png` |
 | platform=android, state=longOptions, handoff=false | light | `PhoneHome/platform-android__state-longOptions__handoff-false.light.png` |
-| platform=android, state=guardrail, handoff=false | dark | `PhoneHome/platform-android__state-guardrail__handoff-false.dark.png` |
-| platform=android, state=guardrail, handoff=false | light | `PhoneHome/platform-android__state-guardrail__handoff-false.light.png` |
+| platform=android, state=permission, handoff=false | dark | `PhoneHome/platform-android__state-permission__handoff-false.dark.png` |
+| platform=android, state=permission, handoff=false | light | `PhoneHome/platform-android__state-permission__handoff-false.light.png` |
 | platform=android, state=terminalOnly, handoff=false | dark | `PhoneHome/platform-android__state-terminalOnly__handoff-false.dark.png` |
 | platform=android, state=terminalOnly, handoff=false | light | `PhoneHome/platform-android__state-terminalOnly__handoff-false.light.png` |
 | platform=android, state=delivery, handoff=false | dark | `PhoneHome/platform-android__state-delivery__handoff-false.dark.png` |
@@ -125,9 +125,6 @@ Only semantic elements, control flow (if / each) and component references are ke
     - header
       - component **MarkIcon**
       - “{{card.name}}”
-      - if `{{card.guardrail}}`
-        - “Guardrail”
-        - “·”
       - “{{card.place}}”
       - “{{card.time}}”
     - h2 “{{card.ask}}”
@@ -176,8 +173,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Guardrail”
-- “·”
 - “+{{card.diff.added}}”
 - “−{{card.diff.removed}}”
 - “Options”
@@ -196,8 +191,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Wait for Android”
 - “Iris”
 - “Cloud computer”
-- “Add an index to the orders table?”
-- “Production writes need your approval.”
+- “Allow this command?”
+- “Add an index to the orders table”
 - “Review”
 - “Later”
 - “Computer slowdown check”
@@ -236,6 +231,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Working”
 - “Done”
+- “Add an index to the orders table?”
 - “Two wrong shortcuts are fixed · +38 −12”
 - “Review MR 769”
 - “Reading src/routes/orders.ts”

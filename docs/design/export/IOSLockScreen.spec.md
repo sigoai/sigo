@@ -3,7 +3,7 @@
 # iOS · Lock screen notifications and live activity (IOSLockScreen)
 
 - Source: [IOSLockScreen.dc.html](../IOSLockScreen.dc.html)
-- Source hash: `sha256:4cf2610331013b2c`
+- Source hash: `sha256:1fa446c4031031c4`
 - Page title: Sigo iOS lock screen notifications
 - Group: iOS
 - Preview size: 390 × 844
@@ -85,8 +85,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computer slowdown check”
 - “Reading powermetrics needs sudo.”
 - “Iris”
-- “Add an index to the orders table?”
-- “Production writes need your approval.”
+- “Allow this command?”
+- “Add an index to the orders table”
 - “SIGO-13 wrap-up”
 - “Mark the Android items as unverified and move on to done?”
 - “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”

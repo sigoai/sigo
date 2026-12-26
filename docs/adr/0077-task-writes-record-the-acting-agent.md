@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0103)
 ---
 
 # Task Writes Record the Acting Agent and Its Reason
+
+> Amended by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): a Bot that writes to a Task is named in `via`.
 
 Date: 2026-12-16. Decided by the agent on delegation from the owner, together with [ADR-0076](./0076-task-labels.md).
 

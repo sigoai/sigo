@@ -4,17 +4,16 @@ board: BotDecisionCard
 
 # BotDecisionCard (Pending Implementation)
 
-What a Bot asks for, in its conversation on the desk and on the phone. Only the owner sees that conversation; what a delivery looks like to others is in the Task (DeskTaskDetail). It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0067](../../design/decisions/0067-delivery-and-review.md) and [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md).
+A result of a Bot that waits for a yes, in its conversation on the desk and on the phone. Only the owner sees that conversation; what a delivery looks like to others is in the Task (DeskTaskDetail). It is the card of Home: the same order, words and buttons wherever it is shown. Board [BotDecisionCard](../../design/BotDecisionCard.dc.html), rules [answering](../../design/rules/answering.md), design decisions [0050](../../design/decisions/0050-bot-chat-and-cards.md), [0067](../../design/decisions/0067-delivery-and-review.md) and [0173](../../design/decisions/0173-answers-that-cannot-go-wrong.md).
 
 ## Structure
 
 - One surface, nothing boxed inside it but the action or the program's own words: Desktop `surface-float`, `radius-panel`, `elevation-composer`, padding 18 / 22 / 16, at most 680px; iOS `surface-card`, radius 26, padding 16 / 18 / 18.
-- Header, 12 / 16: `Guardrail` or `Error`, or what it belongs to, and since when. Who asks and where are already on the screen (rule A1).
-- Title: the question or the result, 18 / 26 (iOS 20 / 26) 600. One sentence under it, `fg-muted`.
-- Guardrail: the command word for word on `surface-terminal`, then the known facts.
+- Header, 12 / 16: which Task it belongs to, and since when. Who asks and where are already on the screen (rule A1).
+- Title: the result, 18 / 26 (iOS 20 / 26) 600. One sentence under it, `fg-muted`.
 - Delivery, in the order it is judged: what was asked, each line with its proof, and first what nobody has checked with the button that checks it; the pictures; the changes as one row; what `Accept` does.
 - Buttons at the left, the filled one first; `Open terminal` or `Later` as plain text at the right. iOS: full-width 50pt capsules in the same order.
-- `Decline with note…` and `Request changes…` open a field in the card, and the buttons become `Decline` or `Request changes`, and `Cancel`.
+- `Request changes…` opens a field in the card, and the buttons become `Request changes` and `Cancel`.
 - Settled: one line in the conversation with the answer, the question, and where and when. It opens the card again without buttons.
 
 ## Variants
@@ -24,26 +23,21 @@ What a Bot asks for, in its conversation on the desk and on the phone. Only the 
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / delivery / failed / setting
-- `state`: open / longOptions / note / notSent / resolved / resolvedElsewhere / stale
+- `state`: open / note / notSent / resolved / resolvedElsewhere / stale
 - `preview`: ready / unavailable
-- `cause`: task / model / interrupted
 - `focused`: true / false
 
-`longOptions` belongs to a question; `note` and `notSent` to a guardrail or a delivery. `preview` matters on a delivery only, `cause` on a failure only.
+The board has only the delivery since decision 0205. The code still has the variants `question`, `guardrail`, `error` and `setting`; they leave with the first step of ADR-0103.
 
 ## Props mapping
 
-| Board      | Code                        | Notes                                                                                                                                                              |
-| ---------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `platform` | —                           | Separate Web and Mobile components                                                                                                                                 |
-| `kind`     | `card.kind`                 | `failed` is `error` in code                                                                                                                                        |
-| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longOptions`, `note` and `notSent` have no code yet |
-| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                                        |
-| `cause`    | `payload.cause`             | Only on `failed` (decision 0122): `task` gave up, `model` gave no answer, `interrupted` was cut off. Nothing is sent again by itself                               |
-| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                              |
-| `item`     | `card`                      | `setting` cards: `repo` or `connect`                                                                                                                               |
-| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                                        |
+| Board      | Code                        | Notes                                                                                                                                               |
+| ---------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | —                           | Separate Web and Mobile components                                                                                                                  |
+| `state`    | `card.status`               | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `note` and `notSent` have no code yet |
+| `preview`  | `card.payload.previewState` | `unavailable` when there is nothing to open; a sleeping Cloud computer wakes when `Open preview` is pressed                                         |
+| `focused`  | —                           | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                               |
+| `when`     | `card.answeredAt`           | How long ago it was settled                                                                                                                         |
 
 ## Tokens
 

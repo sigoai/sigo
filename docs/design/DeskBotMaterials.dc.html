@@ -16,7 +16,7 @@ body{margin:0}
 .bh-row:hover{background:var(--fill-hover)!important}
 </style>
 </helmet>
-<!-- Bot home: the card beside a Bot's conversation. Three pages, named in the title row (rule M2): what it works on, what it knows and made, how it is set up. Plain rows, no boxes in the card (rules D9, D11) -->
+<!-- Bot home: the card beside a Bot's conversation. Two pages, named in the title row (rule M2): what it works on, and how it is set up. Every row has an answer already, so nobody has to open Settings before the first task (decision 0205). Plain rows, no boxes in the card (rules D9, D11) -->
 <div class="{{themeClass}}" style="{{s.ground}}">
 <aside aria-label="{{label}}" style="{{s.card}}">
   <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px">
@@ -24,10 +24,11 @@ body{margin:0}
       <div role="tablist" aria-label="Iris" style="display: flex; gap: 2px"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{t.on}}" style="{{t.style}}">{{t.name}}</button></sc-for></div>
     </sc-if>
     <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
-      <button type="button" class="bh-row" aria-label="Back to Materials" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+      <button type="button" class="bh-row" aria-label="{{page.back}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
       <h2 style="margin: 0; padding-left: 2px; font-size: 13px; line-height: 20px; font-weight: 600">{{page.title}}</h2>
     </sc-if>
     <span style="flex: 1"></span>
+    <sc-if value="{{add}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}} margin-right: 0">Add…</button></sc-if>
     <sc-if value="{{more}}" hint-placeholder-val="{{ true }}"><button type="button" class="bh-row" aria-label="{{more}}" aria-haspopup="menu" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button></sc-if>
   </header>
 
@@ -36,7 +37,7 @@ body{margin:0}
   <div style="{{s.body}} gap: 22px; padding: 6px 8px 16px">
     <sc-for list="{{sections}}" as="g" hint-placeholder-count="3">
       <section aria-label="{{g.name}}">
-        <div style="min-height: 28px; display: flex; align-items: center; padding: 0 8px"><h3 style="{{s.heading}}">{{g.name}}</h3><sc-if value="{{g.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}}">{{g.action}}</button></sc-if></div>
+        <sc-if value="{{g.name}}" hint-placeholder-val="{{ true }}"><div style="min-height: 28px; display: flex; align-items: center; padding: 0 8px"><h3 style="{{s.heading}}">{{g.name}}</h3><sc-if value="{{g.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}}">{{g.action}}</button></sc-if></div></sc-if>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
           <div class="bh-row" style="{{r.style}}">
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
@@ -77,35 +78,39 @@ body{margin:0}
     </div>
   </sc-if>
 
-  <!-- One skill: what it is for, its steps, then the files and versions. Someone else's skill is read before it is used -->
-  <sc-if value="{{skill}}" hint-placeholder-val="{{ false }}">
+  <!-- One skill, or one Routine: a text to write in, then what little there is to choose. Someone else's skill is read before it is used -->
+  <sc-if value="{{form}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.body}} gap: 18px; padding: 4px 16px 16px">
-      <sc-if value="{{skill.warning}}" hint-placeholder-val="{{ false }}">
+      <sc-if value="{{form.warning}}" hint-placeholder-val="{{ false }}">
         <div style="padding: 12px 14px; border-radius: var(--radius-card); background: var(--fill-faint)"><p style="margin: 0; font-weight: 600">Read this before Iris uses it</p><p style="margin: 2px 0 0; color: var(--fg-muted)">You added it from a file. A skill can make Iris run commands.</p></div>
       </sc-if>
-      <sc-for list="{{skill.fields}}" as="f" hint-placeholder-count="2">
-        <div style="display: flex; flex-direction: column; gap: 6px"><span style="{{s.label}}">{{f.name}}</span><div role="{{f.role}}" aria-label="{{f.name}}" aria-invalid="{{f.invalid}}" style="{{f.style}}">{{f.text}}</div><sc-if value="{{f.note}}" hint-placeholder-val="{{ false }}"><span style="{{f.noteStyle}}">{{f.note}}</span></sc-if></div>
+      <sc-for list="{{form.fields}}" as="f" hint-placeholder-count="2">
+        <div style="display: flex; flex-direction: column; gap: 6px"><span style="{{s.label}}">{{f.name}}</span><div role="textbox" aria-multiline="true" aria-label="{{f.name}}" style="{{f.style}}">{{f.text}}</div><sc-if value="{{f.note}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{f.note}}</span></sc-if></div>
       </sc-for>
-      <sc-for list="{{skill.lists}}" as="g" hint-placeholder-count="2">
-        <section aria-label="{{g.name}}"><h3 style="{{s.heading}} margin-bottom: 4px">{{g.name}}</h3><sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2"><div style="min-height: 38px; display: flex; align-items: center; gap: 10px"><span style="flex: 1; min-width: 0">{{r.name}}</span><span style="{{s.value}}">{{r.value}}</span><sc-if value="{{r.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.button}}">{{r.button}}</button></sc-if></div></sc-for></section>
-      </sc-for>
-      <sc-if value="{{skill.buttons}}" hint-placeholder-val="{{ false }}">
-        <div style="display: flex; justify-content: flex-end; gap: 8px"><sc-for list="{{skill.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
+      <sc-if value="{{form.when}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 6px"><span style="{{s.label}}">When</span><button type="button" aria-haspopup="menu" style="{{s.pick}}"><span style="flex: 1">{{form.when}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></button></div>
+      </sc-if>
+      <!-- What came of it, newest first. One that started late or not at all says why, so nobody has to wonder -->
+      <sc-if value="{{form.lately}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Lately"><h3 style="{{s.heading}} margin-bottom: 4px">Lately</h3><sc-for list="{{form.lately}}" as="r" hint-placeholder-count="3"><button type="button" class="bh-row" style="{{s.past}}"><span style="flex: 1; min-width: 0; text-wrap: pretty">{{r.name}}</span><span style="{{s.value}}">{{r.value}}</span></button></sc-for></section>
+      </sc-if>
+      <sc-if value="{{form.buttons}}" hint-placeholder-val="{{ false }}">
+        <div style="{{form.foot}}"><sc-for list="{{form.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
       </sc-if>
     </div>
   </sc-if>
 </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","rules","memory","skill","skillOfficial","skillUntrusted","import","importError"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","settings","settingsNew","routine","routineNew","rules","memory","skills","skill","skillUntrusted"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // tasks, list (Materials) and settings are the three pages; tasksEmpty and listNew are a Bot that has just been made; settingsFix: its model cannot answer.
-    // rules, memory, skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Materials
+    // tasks and settings are the two pages; tasksEmpty and settingsNew are a Bot that has just been made.
+    // routine, routineNew, rules, memory and skills open from Settings; skill and skillUntrusted (added from a file, not used yet) from skills
     const view = this.props.view ?? 'tasks';
     const bare = !!this.props.bare;
-    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') ? 'Settings' : '';
+    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('settings') ? 'Settings' : '';
     const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const track = (on) => ({ on: String(on), track: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-' + (on ? 'on' : 'off') + ');', thumb: 'position: absolute; top: 2px; left: ' + (on ? 18 : 2) + 'px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);' });
     const row = (name, o = {}) => ({ name, sub: o.sub ?? '', diff: o.diff ?? null, value: o.value ?? '', menu: !!o.menu, opens: !!o.opens, needs: !!o.needs, runs: !!o.runs, button: o.button ?? '', toggle: o.toggle === undefined ? null : track(o.toggle),
@@ -113,29 +118,28 @@ class Component extends DCLogic {
       nameStyle: one + (o.needs ? ' font-weight: 500;' : ''), subStyle: one + ' font-size: 12px; line-height: 16px; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';' });
     const section = (name, rows, o = {}) => ({ name, rows, action: o.action ?? '', empty: o.empty ?? '' });
 
-    const fix = view === 'settingsFix', isNew = view === 'listNew';
+    const isNew = view === 'settingsNew';
     const pages = {
+      // Under a Task stands who works on it: Iris itself says nothing, an agent it started has its name
       tasks: [
         section('Needs you', [row('Add an index to the orders table', { sub: 'SIDE-12 · 9m', needs: true })]),
-        section('Working', [row('Make the checkout page open faster', { sub: 'SIDE-13 · measuring', runs: true }), row('Let two coupons work together', { sub: 'SIDE-11 · waits for the checks', runs: true })]),
+        section('Working', [row('Make the checkout page open faster', { sub: 'SIDE-13 · Claude Code', runs: true }), row('Let two coupons work together', { sub: 'SIDE-11 · Codex', runs: true })]),
         section('Planned', [row('Remove the old payment code', { sub: 'SIDE-14' })]),
-        section('Done', [row('Fix Safari pay click', { sub: 'PAY-41 · 20m' }), row('Show all 12', { opens: true })])
-      ],
-      materials: [
-        section('Results', isNew ? [] : [row('The Safari pay click is fixed', { sub: 'PAY-41 · 20m', diff: { add: 142, del: 38 } }), row('Coupons show their end date', { sub: 'SIDE-9 · 1d', diff: { add: 64, del: 9 } }), row('Show all 12', { opens: true })], { empty: isNew ? 'What Iris finishes shows up here.' : '' }),
-        section('What Iris knows', [row('Rules', { sub: isNew ? 'Nothing yet. Write what it must and must not do.' : 'What it must and must not do', opens: true }), row('Memory', { sub: isNew ? 'Iris writes down here what it learns' : '14 things it has learned', opens: true })]),
-        section('Skills', [...(isNew ? [] : [row('Team lint', { sub: 'Added 2m ago, not used yet', button: 'Review' })]), row('Issue to pull request', { sub: 'Turn a Linear issue into a pull request', toggle: true }), row('Sentry fix', { sub: 'Fix an error and open a pull request', toggle: true }), row('Pull request check', { sub: 'Compare a pull request with its issue', toggle: false }), ...(isNew ? [] : [row('Release notes', { sub: 'Draft them from what was merged', toggle: true })])], { action: 'Add…' })
+        section('Done', [row('Fix Safari pay click', { sub: 'PAY-41 · 20m', diff: { add: 142, del: 38 } }), row('Show all 12', { opens: true })])
       ],
       settings: [
-        section('Model', [fix ? row('DeepSeek', { sub: 'Key rejected. Iris can’t answer.', bad: true, button: 'Replace key' }) : row('Answers with', { value: 'DeepSeek', menu: true }), row('Model', { value: 'DeepSeek Chat', menu: true })]),
-        section('Working alone', [row('Decides by itself', { value: 'Everyday questions', menu: true }), row('Always asks you first', { value: '4 things', opens: true })]),
-        section('Starts by itself', [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Notify me about these', { toggle: true })], { action: 'Add…' }),
-        section('Connected', [row('GitHub', { value: 'zio-314', opens: true }), row('Linear', { value: 'Payments', opens: true }), row('Sentry', { value: 'acme-app', opens: true }), row('Slack', { button: 'Connect' })], { action: 'Add…' }),
-        section('Computer', [row('Works on', { sub: '36 minutes left today', value: 'Cloud computer', menu: true })])
+        section('', [row('Works with', { value: 'Codex', menu: true }), row('Works on', { sub: '36 minutes left today', value: 'Cloud computer', menu: true })]),
+        section('Routines', isNew ? [] : [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Draft the release notes', { sub: 'Fridays at 16:00', toggle: true })], { action: 'Add…', empty: isNew ? 'Tell Iris what to do and when, or add one here.' : '' }),
+        section('What Iris knows', [row('Rules', { value: isNew ? 'None yet' : '', opens: true }), row('Memory', { value: isNew ? 'Empty' : '14 things', opens: true }), row('Skills', { value: isNew ? '3' : '4', opens: true })]),
+        section('Takes Tasks from', [row('Side project', { toggle: true }), row('Payments', { toggle: !isNew })]),
+        section('Agents it starts', [row('Answer their questions', { sub: 'Permissions always come to you', toggle: false })])
+      ],
+      skills: [
+        section('', [...[['Team lint', { sub: 'Added 2m ago, not used yet', button: 'Review' }]], ['Issue to pull request', { sub: 'Turn a Task into a pull request', toggle: true }], ['Sentry fix', { sub: 'Fix an error and open a pull request', toggle: true }], ['Pull request check', { sub: 'Compare a pull request with its Task', toggle: false }], ['Release notes', { sub: 'Draft them from what was merged', toggle: true }]].map(([name, o]) => row(name, o)))
       ]
     };
     const docs = {
-      rules: { about: 'Iris reads these before every task.', parts: [
+      rules: { about: 'What it must and must not do.', parts: [
         { name: 'Its work', lines: ['Checkout and payments in acme-app', 'Small pull requests, one per issue', 'New checkout errors within a day'] },
         { name: 'Always', lines: ['Never push to main. Open a pull request.', 'Ask before changing the database', 'Run the checkout tests first'] },
         { name: 'How to talk to me', lines: ['Start with what you need from me', 'Say when you are not sure'] }] },
@@ -144,28 +148,24 @@ class Component extends DCLogic {
         { name: 'Working with you', lines: ['Ask for reviews after 9:00', 'Add pictures when something looks different'] }] }
     };
     const box = 'box-sizing: border-box; border-radius: var(--radius-row); background: var(--fill-faint); white-space: pre-wrap; overflow-wrap: anywhere;';
-    const field = (name, text, o = {}) => ({ name, text, role: o.read ? 'note' : 'textbox', invalid: String(!!o.error), note: o.error ?? o.note ?? '',
-      style: o.read ? 'white-space: pre-wrap;' : box + ' min-height: 36px; padding: 8px 12px; box-shadow: ' + (o.focus ? '0 0 0 2px var(--line-focus)' : 'inset 0 0 0 1px ' + (o.error ? 'var(--danger)' : 'var(--line-well)')) + ';' + (o.hint ? ' color: var(--fg-subtle);' : ''),
-      noteStyle: 'font-size: 12px; line-height: 16px; color: ' + (o.error ? 'var(--danger)' : 'var(--fg-subtle)') + ';' });
-    const button = (text, filled, off) => ({ text, style: 'height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; ' + (off ? 'background: var(--fill-regular); color: var(--fg-disabled);' : filled ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: transparent; color: var(--fg-muted);') });
-    const lint = '1. Run the team lint rules in each package you changed\n2. Commit the fixes on their own\n3. List the rules you could not fix in the pull request';
-    const file = (named) => '---\n' + (named ? 'name: team-lint\n' : '') + 'description: Run the team lint rules\n---\n\n' + lint;
-    const skills = {
-      skill: { fields: [field('What it does, and when to use it', 'Draft release notes from what was merged since the last version, grouped by area.', { note: 'Iris reads this to decide when to use it.' }), field('Steps', '1. Find the last version\n2. List what was merged since then\n3. Group it by area: checkout, payments, other\n4. Write one line for each, in the past tense\n5. Follow template.md')],
-        lists: [{ name: 'Files', rows: [{ name: 'template.md', value: '1 KB', button: '' }, { name: 'style-guide.md', value: '1 KB', button: '' }] }, { name: 'Versions', rows: [{ name: 'Version 3', value: '1d', button: '' }, { name: 'Version 2', value: 'Dec 9', button: 'Restore' }, { name: 'Version 1', value: 'Dec 2', button: 'Restore' }] }] },
-      skillOfficial: { fields: [field('What it does', 'Turn a Linear issue into a small pull request that is ready for review.', { read: true }), field('Steps', '1. Read the issue and its comments\n2. Make a branch named after it\n3. Change only what the issue asks for\n4. Run the tests the change touches\n5. Open a pull request that links the issue\n6. Ask for a review in the conversation', { read: true })],
-        lists: [], buttons: [button('Make my own copy', true)] },
-      skillUntrusted: { warning: true, fields: [field('What it does, and when to use it', 'Run the team lint rules before a pull request is opened.', { focus: true }), field('Steps', lint)], lists: [], buttons: [button('Remove'), button('Let Iris use it', true)] },
-      import: { fields: [field('Skill file', file(true), { note: 'Paste it, or drop the file here.' }), field('Name', 'team-lint', { focus: true, note: 'Type /team-lint in the conversation to use it.' })], lists: [], buttons: [button('Cancel'), button('Add', true)] },
-      importError: { fields: [field('Skill file', file(false), { note: 'Paste it, or drop the file here.' }), field('Name', 'For example team-lint', { hint: true, error: 'The file has no name. Write one here.' })], lists: [], buttons: [button('Cancel'), button('Add', true, true)] }
+    const field = (name, text, o = {}) => ({ name, text, note: o.note ?? '',
+      style: box + ' min-height: ' + (o.tall ? 88 : 36) + 'px; padding: 8px 12px; box-shadow: ' + (o.focus ? '0 0 0 2px var(--line-focus)' : 'inset 0 0 0 1px var(--line-well)') + ';' + (o.hint ? ' color: var(--fg-subtle);' : '') });
+    const button = (text, kind) => ({ text, style: 'height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; ' + ({ off: 'background: var(--fill-regular); color: var(--fg-disabled);', main: 'background: var(--fill-primary); color: var(--fg-on-primary);', second: 'background: var(--fill-regular); color: var(--fg);' }[kind] ?? 'background: transparent; color: var(--fg-muted);') });
+    const past = (value, name) => ({ value, name });
+    const forms = {
+      routine: { fields: [field('What to do', 'Look at new Sentry errors in acme-app. Fix what is small, and make a Task for the rest.', { tall: true })], when: 'Weekdays at 9:00',
+        lately: [past('Today', 'One new error, Codex is fixing it'), past('Yesterday', 'Nothing new'), past('Wed', 'Started late, at 14:30. The ChatGPT plan was used up.')], buttons: [button('Start now', 'second')] },
+      routineNew: { fields: [field('What to do', 'Look at new Sentry errors and fix what is small', { tall: true, hint: true, focus: true })], when: 'Weekdays at 9:00', buttons: [button('Cancel'), button('Add', 'off')] },
+      skill: { fields: [field('When to use it', 'Draft release notes from what was merged since the last version, grouped by area.'), field('Steps', '1. Find the last version\n2. List what was merged since then\n3. Group it by area: checkout, payments, other\n4. Write one line for each, in the past tense\n5. Follow template.md')] },
+      skillUntrusted: { warning: true, fields: [field('When to use it', 'Run the team lint rules before a pull request is opened.'), field('Steps', '1. Run the team lint rules in each package you changed\n2. Commit the fixes on their own\n3. List the rules you could not fix in the pull request')], buttons: [button('Remove'), button('Let Iris use it', 'main')] }
     };
-    const titles = { rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill' };
+    const titles = { routine: 'Check Sentry for new errors', routineNew: 'New Routine', rules: 'Rules', memory: 'Memory', skills: 'Skills', skill: 'Release notes', skillUntrusted: 'Team lint' };
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: 'Iris: ' + (tab || titles[view]),
-      tabs: tab ? ['Tasks', 'Materials', 'Settings'].map((name) => ({ name, on: String(name === tab), style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (name === tab ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' })) : null,
-      page: tab ? null : { title: titles[view] }, more: tab ? 'More for Iris' : view.startsWith('import') ? '' : 'More for ' + titles[view],
-      empty: view === 'tasksEmpty', sections: tab && view !== 'tasksEmpty' ? pages[tab.toLowerCase()] : null,
-      doc: docs[view] ?? null, skill: skills[view] ? { warning: false, buttons: null, ...skills[view] } : null,
+      tabs: tab ? ['Tasks', 'Settings'].map((name) => ({ name, on: String(name === tab), style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (name === tab ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' })) : null,
+      page: tab ? null : { title: titles[view], back: 'Back to ' + (view.startsWith('skill') && view !== 'skills' ? 'Skills' : 'Settings') }, more: tab ? 'More for Iris' : view === 'routineNew' ? '' : 'More for ' + titles[view], add: view === 'skills',
+      empty: view === 'tasksEmpty', sections: view === 'tasksEmpty' ? null : pages[tab ? tab.toLowerCase() : view] ?? null,
+      doc: docs[view] ?? null, form: forms[view] ? { warning: false, when: '', lately: null, buttons: null, foot: 'display: flex; gap: 8px;' + (view === 'routine' ? '' : ' justify-content: flex-end;'), ...forms[view] } : null,
       s: {
         ground: 'box-sizing: border-box; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (bare ? 'height: 100%;' : 'height: 100vh; padding: 8px; background: var(--surface-ground);'),
         card: 'height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
@@ -174,6 +174,8 @@ class Component extends DCLogic {
         heading: 'flex: 1; margin: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
         label: 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
         text: 'height: 28px; margin-right: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit;',
+        pick: 'width: 100%; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-well); color: var(--fg); font: inherit; text-align: left;',
+        past: 'width: calc(100% + 16px); min-height: 36px; box-sizing: border-box; display: flex; align-items: baseline; gap: 12px; margin: 0 -8px; padding: 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; text-align: left;',
         value: 'flex: none; color: var(--fg-subtle);', glyph: 'flex: none; margin-left: -4px; color: var(--fg-subtle);',
         button: 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; line-height: 18px; font-weight: 500;'
       }

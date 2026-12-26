@@ -3,7 +3,7 @@
 # Android · Home (AndroidInbox)
 
 - Source: [AndroidInbox.dc.html](../AndroidInbox.dc.html)
-- Source hash: `sha256:e4f9cc2236377feb`
+- Source hash: `sha256:bfa263ec8caf7ade`
 - Page title: Android · Home
 - Group: iPad / Android
 - Preview size: 412 × 915
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long | "needsYou" |
+| `state` | enum | needsYou / longOptions / permission / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long | "needsYou" |
 | `handoff` | boolean | true / false | false |
 | `scroll` | enum | top / scrolled | "top" |
 
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / guardrail / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long, handoff=false, scroll=top | android | not-started | 0 |
+| state=needsYou / longOptions / permission / terminalOnly / delivery / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / menu / long, handoff=false, scroll=top | android | not-started | 0 |
 | scroll=scrolled | android | not-started | 0 |
 | handoff=true | android | not-started | 0 |
 
@@ -36,8 +36,8 @@ State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/expor
 | state=needsYou, handoff=false, scroll=top | light | `AndroidInbox/state-needsYou__handoff-false__scroll-top.light.png` |
 | state=longOptions, handoff=false, scroll=top | dark | `AndroidInbox/state-longOptions__handoff-false__scroll-top.dark.png` |
 | state=longOptions, handoff=false, scroll=top | light | `AndroidInbox/state-longOptions__handoff-false__scroll-top.light.png` |
-| state=guardrail, handoff=false, scroll=top | dark | `AndroidInbox/state-guardrail__handoff-false__scroll-top.dark.png` |
-| state=guardrail, handoff=false, scroll=top | light | `AndroidInbox/state-guardrail__handoff-false__scroll-top.light.png` |
+| state=permission, handoff=false, scroll=top | dark | `AndroidInbox/state-permission__handoff-false__scroll-top.dark.png` |
+| state=permission, handoff=false, scroll=top | light | `AndroidInbox/state-permission__handoff-false__scroll-top.light.png` |
 | state=terminalOnly, handoff=false, scroll=top | dark | `AndroidInbox/state-terminalOnly__handoff-false__scroll-top.dark.png` |
 | state=terminalOnly, handoff=false, scroll=top | light | `AndroidInbox/state-terminalOnly__handoff-false__scroll-top.light.png` |
 | state=delivery, handoff=false, scroll=top | dark | `AndroidInbox/state-delivery__handoff-false__scroll-top.dark.png` |

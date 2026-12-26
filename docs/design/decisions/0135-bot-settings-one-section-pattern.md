@@ -7,6 +7,8 @@ date: 2026-12-14
 
 # 0135 Bot settings: a compact identity row, one section pattern, one model list that shows only what needs fixing, real controls, brand glyphs, and an Advanced section
 
+> Partly superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): no Model, Working alone or Connected section. The one section pattern stays.
+
 > 2026-12-14, asked for by the owner: after [0134](./0134-light-palette-grouped-surfaces-and-airy-chat.md) only the colours of Bot settings had changed, and the panel still looked stiff. Board: [DeskBotChat](../DeskBotChat.dc.html) `panel=settings`. Builds on [0132](./0132-add-provider-flow-and-models-page.md) (one Bot model list) and [0133](./0133-unified-flat-right-rail-and-bot-home.md) (44px header).
 
 ## Background

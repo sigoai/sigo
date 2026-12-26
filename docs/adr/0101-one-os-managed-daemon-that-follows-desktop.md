@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0103)
 ---
 
 # One OS-Managed Host Daemon That Follows Desktop
+
+> Amended by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): with step 1 the separate Runtime process goes. A Bot's agent then runs in `herdr-core`, so an upgrade of the daemon no longer interrupts it.
 
 Date: 2026-12-25. Accepted by the owner on 2026-12-25, under the brief "ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow Rust community and NSH best practice". Amends [ADR-0062](./0062-os-managed-host-daemon.md), [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md) and [ADR-0087](./0087-native-desktop-workbench-on-nsh.md). Implemented by SIGO-1311 and SIGO-1312 on 2026-12-25; the release gate still has to pass with a signed candidate.
 

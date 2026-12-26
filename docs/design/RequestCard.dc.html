@@ -59,7 +59,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","many","several","longList","permission","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"$preview":{"width":560,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","many","several","longList","permission","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"asks":{"editor":null},"about":{"editor":null},"command":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"$preview":{"width":560,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
     const platform = this.props.platform ?? 'desk';
@@ -81,7 +81,7 @@ class Component extends DCLogic {
     const deskCapsule = 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const s = phone ? {
       box: "box-sizing: border-box; width: 100%; display: flex; flex-direction: column; padding: 18px 18px " + (list ? 0 : approval ? 18 : settled ? 16 : 4) + "px;" + (approval ? " border-radius: " + radius + "px; background: var(--surface-card);" : "") + " color: var(--fg); font-family: " + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;'),
-      waited: '',
+      waited: 'margin: 0 0 6px; color: var(--fg-muted); ' + type(15, 20),
       question: 'margin: 0; font-weight: ' + strong + '; text-wrap: pretty; ' + (ios ? type(20, 26) : type(22, 28)),
       about: 'margin: 6px 0 0; color: var(--fg-muted); text-wrap: pretty; ' + type(16, 22),
       problem: 'margin: 10px 0 0; color: var(--danger); ' + type(15, 20),
@@ -129,15 +129,19 @@ class Component extends DCLogic {
     // On the phone a hairline shows where one row ends, as no pointer lights it; on Desktop the numbers do that
     const line = phone ? 'position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--line-hair), var(--line-hair)) center top / calc(100% - 36px) .5px no-repeat;' : '';
     const options = own.map((o, i) => ({ description: '', ...o, on: many && i < 2, checked: many ? String(i < 2) : undefined, box: box(i < 2), line, key: phone ? '' : o.key, label: phone || !o.key ? o.text : o.text + ', key ' + o.key }));
+    // Without numbers the words start under the question
+    const numbered = !phone && !many && options.some((o) => o.key);
+    if (!phone && !many && !numbered) s.option += ' padding-left: 10px;';
     const expired = { 'approval-expired': 'This request is too old now. Nothing was restarted. The agent can ask again.', 'approval-unavailable': 'Mac mini no longer has this request. Nothing was restarted. The agent can ask again.' }[mode];
     return {
       s, approval, approvalOpen: mode === 'approval' && !settled, approvalNote: expired ?? (settled ? 'Approved on ' + (phone ? 'MacBook Pro' : 'iPhone') : ''),
       answered: settled && !approval, open: !settled && !approval,
       rows: options,
-      hasWait: !phone && !!this.props.waited && !many && !permission && mode !== 'several', waited: this.props.waited ?? '',
+      // asks: a Bot's helper and its Task, where the question is not of the one whose chat this is (rule A1)
+      hasWait: !!this.props.asks || (!phone && !!this.props.waited && !many && !permission && mode !== 'several'), waited: this.props.asks ?? this.props.waited ?? '',
       question: this.props.question ?? { longOptions: 'Two shortcuts differ from the keymap. Which one is right?', many: 'Which Android checks should I run first?', several: 'Which phone should I use?', longList: 'Which language should I check first?', permission: 'Allow this command?' }[mode] ?? 'Mark the Android items as unverified and move on to done?',
-      about: many ? 'You can choose more than one.' : permission ? 'Merge the pull request of SIGO-13' : '', command: permission ? 'gh pr merge 45 --squash --delete-branch' : '',
-      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !phone && !many, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
+      about: this.props.about ?? (many ? 'You can choose more than one.' : permission ? 'Merge the pull request of SIGO-13' : ''), command: this.props.command ?? (permission ? 'gh pr merge 45 --squash --delete-branch' : ''),
+      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
       problem: mode === 'notSent' ? 'Not sent. MacBook Pro did not reply.' : '',
       answeredOn: 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone'), answer: options[0].text,
       optionGroup: 'display: flex; flex-direction: column; ' + (phone ? 'margin: 14px -18px 0;' : 'margin-top: 6px; padding: 0 8px;') + (list ? ' overflow-y: auto; max-height: ' + (phone ? 272 : 224) + 'px;' : ''),

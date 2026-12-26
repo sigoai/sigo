@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0125 Bot chat streams its reply: Markdown as it arrives, paced reveal, a live status line, Stop, and stick-to-bottom
 
+> Superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): a Bot's conversation is Chat.
+
 ## Background
 
 A Bot reply appeared only when the turn ended, rendered as plain text (`**bold**` showed literally), with `{bot.name} is thinking…` meanwhile. A turn can run for minutes, so the conversation looked stalled. The transport and protocol are decided in [ADR-0061](../../adr/0061-bot-turn-streaming.md). Boards [DeskBotChat](../DeskBotChat.dc.html), [IOSBotChat](../IOSBotChat.dc.html).

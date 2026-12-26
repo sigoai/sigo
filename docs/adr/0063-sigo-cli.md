@@ -1,8 +1,10 @@
 ---
-status: accepted (implementation, distribution, and runtime verification superseded by ADR-0072)
+status: accepted (implementation, distribution, and runtime verification superseded by ADR-0072; amended by ADR-0103)
 ---
 
 # Account-Wide Sigo CLI
+
+> Amended by [ADR-0103](./0103-a-bot-is-a-real-agent-session.md): a Bot uses `sigo` as an agent, and `sigo agent reply` and approvals ask the owner instead of refusing a Bot.
 
 > [ADR-0075](./0075-explainers.md) adds `sigo explainer`. In Agent context, sharing an Explainer or making it public also needs approval, and a request to make it public waits on the service without the two-minute limit.
 

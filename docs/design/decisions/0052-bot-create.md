@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0052 Create a Bot: a single-screen dialog, the rest completed in conversation
 
+> Partly superseded by [0205](./0205-a-bot-is-one-calm-conversation.md) (2026-12-26): only the name is asked, and no service is connected in the first conversation.
+
 ## Background
 
 The PRD's original plan made Bot creation one large form that set up identity, repositories, runtime environment, triggers, and guardrails all at once. The goal of this decision is that you can start a conversation as soon as you have given it a name.
