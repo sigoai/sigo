@@ -135,12 +135,17 @@ impl InboxController {
             .local_computer_identity(timeout)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        if environment.id != environment_id || self.inner.workbench.state_dir() != state_dir {
+        if environment.id.as_str() != environment_id
+            || self.inner.workbench.state_dir() != state_dir
+        {
             return Ok(false);
         }
+        let device = device_id
+            .parse()
+            .map_err(|_| ShellError::InvalidIntent("Refresh Inbox and try again.".into()))?;
         let approved = host
             .client
-            .approve_reviewed_device(device_id, code, expires_at_ms, timeout)
+            .approve_reviewed_device(&device, code, expires_at_ms, timeout)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))?;
         Ok(approved.done)

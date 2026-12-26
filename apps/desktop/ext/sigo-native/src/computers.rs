@@ -601,14 +601,10 @@ fn remote_client_options() -> EnvironmentClientOptions {
 }
 
 fn resolve_device_label_name() -> String {
-    let raw = std::env::var("SIGO_COMPUTER_NAME")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .or_else(|| {
-            std::env::var("HOSTNAME")
-                .ok()
-                .filter(|v| !v.trim().is_empty())
-        })
+    let raw = ["SIGO_COMPUTER_NAME", "HOSTNAME"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "Sigo Desktop".to_owned());
     sanitize_computer_label(&raw)
 }
@@ -1179,7 +1175,10 @@ impl ComputersManager {
         if replaced {
             let store = EnvironmentStore::new(self.inner.workbench.state_dir());
             let account_id = self.inner.account.snapshot().account_id;
-            let origin = resolve_environment_origin(&store, service_origin.as_str(), &account_id)
+            let Some(account) = account_id.parse().ok() else {
+                return Ok(listed);
+            };
+            let origin = resolve_environment_origin(&store, service_origin.as_str(), &account)
                 .await
                 .ok();
             if self.inner.account.service_origin() != service_origin

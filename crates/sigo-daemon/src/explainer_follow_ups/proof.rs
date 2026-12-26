@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(
             verify_job(&job, "test-account", "test-environment")
                 .as_ref()
-                .map(|id| id.as_str()),
+                .map(sigo_types::id::DeviceId::as_str),
             Some(expected_device.as_str())
         );
 
@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(
             verify_job(&job, "test-account", "test-environment")
                 .as_ref()
-                .map(|id| id.as_str()),
+                .map(sigo_types::id::DeviceId::as_str),
             Some(expected_device.as_str())
         );
 
@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(
             verify_job(&check_job, "test-account", "test-environment")
                 .as_ref()
-                .map(|id| id.as_str()),
+                .map(sigo_types::id::DeviceId::as_str),
             Some(expected_device.as_str())
         );
         check_job.intent.kind = None;

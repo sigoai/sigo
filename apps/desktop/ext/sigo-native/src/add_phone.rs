@@ -293,10 +293,13 @@ impl PhonePairing {
         if context.scope != scope || stop.is_cancelled() {
             return false;
         }
+        let Ok(device) = device_id.parse() else {
+            return false;
+        };
         context
             .host
             .client
-            .approve_reviewed_device(device_id, code, expires_at_ms, HOST_TIMEOUT)
+            .approve_reviewed_device(&device, code, expires_at_ms, HOST_TIMEOUT)
             .await
             .is_ok_and(|response| response.done)
     }
@@ -451,14 +454,14 @@ impl PhonePairing {
         } else {
             PairingFailure::LinkRequired
         })?;
-        if linked.service != session.origin.as_str() || linked.account_id != session.id {
+        if linked.service != session.origin.as_str() || linked.account_id.as_str() != session.id {
             return Err(PairingFailure::AccountMismatch);
         }
         let scope = Scope {
             account_id: session.id.clone(),
             origin: session.origin.clone(),
             state_dir,
-            environment_id: local.id,
+            environment_id: local.id.into_inner(),
         };
         let target = PhonePairingTarget {
             account: display_label(&session.name, "Sigo account"),
@@ -748,9 +751,9 @@ async fn reconnect_host(scope: &Scope) -> Option<PairingHost> {
         .await
         .ok()?;
     let link = host.client.local_account_link(HOST_TIMEOUT).await.ok()??;
-    (local.id == scope.environment_id
+    (local.id.as_str() == scope.environment_id
         && link.service == scope.origin.as_str()
-        && link.account_id == scope.account_id)
+        && link.account_id.as_str() == scope.account_id)
         .then_some(host)
 }
 
@@ -781,11 +784,7 @@ fn display_label(raw: &str, fallback: &str) -> String {
         })
         .collect();
     let label = safe.trim();
-    if label.is_empty() {
-        fallback.to_owned()
-    } else {
-        label.to_owned()
-    }
+    if label.is_empty() { fallback } else { label }.to_owned()
 }
 
 fn qr_modules(
@@ -799,18 +798,14 @@ fn qr_modules(
         token.len() == 43
             && token
                 .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     };
-    let id = uuid::Uuid::parse_str(&ticket.environment_id).ok()?;
-    if id.to_string() != ticket.environment_id
-        || ticket.environment_id != scope.environment_id
-        || ![
-            &ticket.code,
-            &ticket.fingerprint,
-            login.token.expose_secret(),
-        ]
-        .into_iter()
-        .all(is_token)
+    let id = uuid::Uuid::parse_str(ticket.environment_id.as_str()).ok()?;
+    if id.to_string() != ticket.environment_id.as_str()
+        || ticket.environment_id.as_str() != scope.environment_id
+        || !is_token(&ticket.code)
+        || !is_token(&ticket.fingerprint)
+        || !is_token(login.token.expose_secret())
     {
         return None;
     }
@@ -819,7 +814,7 @@ fn qr_modules(
     let mut query = link.query_pairs_mut();
     query.extend_pairs([
         ("s", scope.origin.as_str()),
-        ("e", &ticket.environment_id),
+        ("e", ticket.environment_id.as_str()),
         ("k", &ticket.fingerprint),
         ("t", &ticket.code),
         ("l", login.token.expose_secret()),
@@ -868,7 +863,7 @@ mod tests {
             fingerprint: "b".repeat(43),
             policy_enforced: true,
             expires_at_ms: 300_000,
-            environment_id: scope.environment_id.clone(),
+            environment_id: scope.environment_id.parse().unwrap(),
         };
         let modules = qr_modules(&scope, &target, "github", &login, &ticket).unwrap();
         let scale = 6;
@@ -906,7 +901,7 @@ mod tests {
             ),
         );
 
-        ticket.environment_id = "another-computer".into();
+        ticket.environment_id = "another-computer".parse().unwrap();
         assert!(qr_modules(&scope, &target, "github", &login, &ticket).is_none());
     }
 }

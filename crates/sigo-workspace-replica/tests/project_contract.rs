@@ -82,7 +82,10 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
     assert_eq!(created.short_id.as_str(), "abcdef011234");
     assert_eq!(created.status, ProjectStatus::Backlog);
     assert_eq!(
-        created.lead_account_id.as_ref().map(|id| id.as_str()),
+        created
+            .lead_account_id
+            .as_ref()
+            .map(sigo_types::id::AccountId::as_str),
         Some("acct_1")
     );
 

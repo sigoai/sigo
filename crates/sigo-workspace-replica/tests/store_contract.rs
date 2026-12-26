@@ -554,7 +554,10 @@ async fn document_projection_merges_synced_entities_and_offline_outbox_overlay()
         .expect("offline document visible in list");
     assert_eq!(offline_item.title, "Offline draft");
     assert_eq!(
-        offline_item.parent_id.as_ref().map(|id| id.as_str()),
+        offline_item
+            .parent_id
+            .as_ref()
+            .map(sigo_types::id::DocumentId::as_str),
         Some(synced_id.as_str())
     );
 
@@ -851,7 +854,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         .unwrap();
     assert!(tombstone.project.deleted_at.is_some());
     assert_eq!(
-        tombstone.project.deleted_by.as_ref().map(|id| id.as_str()),
+        tombstone.project.deleted_by.as_ref().map(AccountId::as_str),
         Some("acct_1")
     );
 
@@ -1192,12 +1195,16 @@ async fn subtasks_move_optimistic_tree() {
             .task
             .parent_task_id
             .as_ref()
-            .map(|id| id.as_str()),
+            .map(sigo_types::id::TaskId::as_str),
         Some("parent")
     );
     assert!(moved_view.task.sub_task_order_key.is_some());
     assert_eq!(
-        moved_view.task.project_id.as_ref().map(|id| id.as_str()),
+        moved_view
+            .task
+            .project_id
+            .as_ref()
+            .map(sigo_types::id::ProjectId::as_str),
         Some("proj_1")
     );
 
@@ -1233,7 +1240,11 @@ async fn subtasks_move_optimistic_tree() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        child_view.task.project_id.as_ref().map(|id| id.as_str()),
+        child_view
+            .task
+            .project_id
+            .as_ref()
+            .map(sigo_types::id::ProjectId::as_str),
         Some("proj_1")
     );
     assert!(child_view.task.sub_task_order_key.is_some());

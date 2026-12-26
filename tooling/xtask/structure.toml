@@ -3,7 +3,7 @@
 [files]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2673, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2452, ticket = "SIGO-1256" }
+"apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2451, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1519, ticket = "SIGO-1254" }
 "apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3415, ticket = "SIGO-1256" }
 "apps/desktop/ext/sigo-native/src/lib.rs" = { lines = 3056, ticket = "SIGO-1250" }
@@ -30,7 +30,7 @@
 "crates/sigo-environment-client/src/transport/local.rs" = { lines = 1209, ticket = "SIGO-1248" }
 "crates/sigo-host-core/src/client.rs" = { lines = 1112, ticket = "SIGO-1243" }
 "crates/sigo-host-core/src/updater.rs" = { lines = 1495, ticket = "SIGO-1243" }
-"crates/sigo-layout-client/src/client.rs" = { lines = 2151, ticket = "SIGO-1258" }
+"crates/sigo-layout-client/src/client.rs" = { lines = 2112, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/edit.rs" = { lines = 1490, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/scene.rs" = { lines = 1232, ticket = "SIGO-1258" }
 "crates/sigo-protocol/src/descriptor.rs" = { lines = 1102, ticket = "SIGO-1258" }
@@ -44,7 +44,7 @@
 
 [shells]
 sigo-daemon = { lines = 16340, ticket = "SIGO-1253" }
-sigo-native = { lines = 41659, ticket = "SIGO-1257" }
+sigo-native = { lines = 41658, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
