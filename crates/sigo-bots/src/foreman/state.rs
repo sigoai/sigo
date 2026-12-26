@@ -221,6 +221,13 @@ fn write_attempt(
     }
     if let Some(evidence) = evidence {
         let _ = writeln!(text, "Changes: {}", totals(&evidence.changes));
+        if matches!(attempt.terminal, AttemptTerminal::Lent(_)) {
+            let _ = writeln!(
+                text,
+                "They are counted from when the owner lent the terminal, and the owner's own edits \
+                 since then may be among them."
+            );
+        }
         for (place, check) in evidence.checks.iter().enumerate() {
             let finding = match check.finding {
                 Finding::Met { .. } => "met",

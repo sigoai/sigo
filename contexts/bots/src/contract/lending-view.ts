@@ -4,7 +4,7 @@ import { candidateNote, lendingSentence, lentFor } from "@sigo/commands/lending"
 
 import { formatBotRelativeTime } from "./bot-helpers.ts";
 import type { LendCandidate, LendProposal, LentTerminal } from "./lending.ts";
-import type { LocalTask } from "./local-tasks.ts";
+import type { LocalTask, TaskAttempt } from "./local-tasks.ts";
 
 export interface LendCardContext {
   readonly now: number;
@@ -176,6 +176,13 @@ function lendTaskSays(
     case "given":
       return `The agent got this ${lentFor(givenAt ?? now, now)} ago.`;
   }
+}
+
+/** Under the changes in the Review of work in a Lent terminal: the person may have edited there too. */
+export function lentChangesNote({ lentTerminal, evidence }: TaskAttempt): string | undefined {
+  const changes = evidence?.changes;
+  if (!lentTerminal || changes?.kind !== "captured" || changes.totalFiles === 0) return undefined;
+  return "Counted from when you lent the terminal. Your own edits since then may be among them.";
 }
 
 const CHECK = /^\s*[-*+]\s+\[[ xX]\]\s+\S/;

@@ -2,13 +2,14 @@ import { describe, expect, test } from "vitest";
 
 import {
   lendTaskView,
+  lentChangesNote,
   lentTerminalKey,
   proposalView,
   withChecklist,
   type LendCardContext,
 } from "./lending-view.ts";
 import type { LendProposal, LentWork } from "./lending.ts";
-import type { LocalTask } from "./local-tasks.ts";
+import type { LocalTask, TaskAttempt } from "./local-tasks.ts";
 
 const NOW = 10_000_000;
 const context: LendCardContext = {
@@ -169,6 +170,37 @@ describe("the Task of a Lent terminal", () => {
     expect(lendTaskView(task({}, { state: "done" }), context)).toBeUndefined();
     const { lent: _lent, ...plain } = task();
     expect(lendTaskView(plain, context)).toBeUndefined();
+  });
+});
+
+describe("the changes in a Review", () => {
+  const changed = (totalFiles: number): TaskAttempt => ({
+    id: "a1",
+    state: "delivered",
+    lentTerminal: terminal,
+    requirementsVersion: 1,
+    evidence: {
+      changes: {
+        kind: "captured",
+        files: [],
+        totalFiles,
+        addedLines: 3,
+        removedLines: 1,
+        leftOut: [],
+      },
+      checks: [],
+    },
+    createdAt: NOW,
+  });
+
+  test("of a Lent terminal may hold edits of the person", () => {
+    expect(lentChangesNote(changed(2))).toContain("Your own edits since then may be among them.");
+  });
+
+  test("have no note without changes or in a terminal of the Bot", () => {
+    expect(lentChangesNote(changed(0))).toBeUndefined();
+    const { lentTerminal: _lent, ...own } = changed(2);
+    expect(lentChangesNote(own)).toBeUndefined();
   });
 });
 
