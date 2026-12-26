@@ -68,6 +68,11 @@ pub(super) fn describe_tasks(
     Ok(fence(&text, "sigo:tasks"))
 }
 
+/// Whether [`fence`] shows all of `text`.
+pub(super) fn fits_fence(text: &str) -> bool {
+    !truncate_tool_output(text, MAX_BYTES, MAX_LINES).1
+}
+
 pub(super) fn fence(text: &str, source: &str) -> String {
     let (text, _) = truncate_tool_output(text, MAX_BYTES, MAX_LINES);
     wrap_untrusted_content(&text, Some(source)).wrapped

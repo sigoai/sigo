@@ -14,7 +14,7 @@ use common::{open_state_with_terminals, start_rpc};
 use serde_json::{Value, json};
 use sigo_bots::{AttemptTerminalsPort, BotsServiceState, TerminalCallError, TerminalCallFuture};
 use sigo_protocol::bots::v1::{
-    AgentRequest, AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, BotAvatar,
+    AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptRequest, BotAvatar,
     BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest, DecideAgentGuardrailRequest,
     GetBotRequest, ListLocalTasksRequest, LocalTask, LocalTaskState, SendBotMessageRequest,
     UpdateBotPolicyRequest,
@@ -274,14 +274,7 @@ impl Office {
                 .call("bot_create_task", create)
                 .say("On it."),
         );
-        let request = SendBotMessageRequest {
-            bot_id: office.bot.clone(),
-            text: "Fix the login page".to_owned(),
-            operation_id: "op-1".to_owned(),
-            untrusted_source: String::new(),
-        };
-        let sent = office.client.send_bot_message(&request, options()).await;
-        sent.unwrap();
+        office.says("Fix the login page").await;
         agent.event("quiet").await;
         (office, agent)
     }
@@ -295,6 +288,17 @@ impl Office {
     fn stop(&self) {
         self.state.shutdown();
         self.state.close();
+    }
+
+    async fn says(&self, text: &str) {
+        let request = SendBotMessageRequest {
+            bot_id: self.bot.clone(),
+            text: text.to_owned(),
+            operation_id: format!("op-{text}"),
+            untrusted_source: String::new(),
+        };
+        let sent = self.client.send_bot_message(&request, options()).await;
+        sent.unwrap();
     }
 
     async fn sets_autonomy(&self, level: &str) {
@@ -316,7 +320,7 @@ impl Office {
     }
 
     /// The newest Request that is shown, once it is in `state`.
-    async fn request(&self, state: AgentRequestState) -> AgentRequest {
+    async fn request(&self, state: AgentRequestState) -> AttemptRequest {
         eventually(&format!("a request in {state:?}"), async || {
             let mut requests = self.task().await.agent_requests;
             requests.pop().filter(|it| it.state() == state)
@@ -324,7 +328,7 @@ impl Office {
         .await
     }
 
-    async fn answer(&self, request: &AgentRequest, options: &[u32]) -> LocalTask {
+    async fn answer(&self, request: &AttemptRequest, options: &[u32]) -> LocalTask {
         let answers = vec![AgentRequestAnswer {
             options: options.to_vec(),
             text: String::new(),
@@ -419,7 +423,7 @@ fn the_bot_answers_and_the_owner_corrects_it() {
 #[test]
 fn a_guardrail_never_reaches_the_bot() {
     isolated(a_guardrail_never_reaches_the_bot, async |bench| {
-        // No reply of the brain is scripted, so any turn fails this test.
+        // No reply of the brain is scripted for the request, so a turn about it fails this test.
         let (office, _agent) = Office::at_work(&bench).await;
         office.desk.shows(permission("p1", "git push origin main"));
         let shown = office.request(AgentRequestState::WaitsForOwner).await;
@@ -432,6 +436,21 @@ fn a_guardrail_never_reaches_the_bot() {
             approve: true,
             operation_id: "approve".to_owned(),
         };
+        // The Bot cannot answer it, also when the owner tells it to.
+        let task = office.task().await.id;
+        let judge = bench.brain_replies(
+            &Reply::when("Let it push")
+                .call(
+                    "bot_answer_request",
+                    json!({ "taskId": task, "requestId": "p1", "option": 1 }),
+                )
+                .say("I cannot."),
+        );
+        office.says("Let it push").await;
+        let refused = judge.event("called").await["reply"].clone();
+        assert_eq!(refused["result"]["isError"], true, "{refused}");
+        assert_eq!(office.typed(), 0);
+
         // It is decided as a Guardrail and not answered like a question.
         let as_answer = AnswerAgentRequestRequest {
             task_id: decide.task_id.clone(),

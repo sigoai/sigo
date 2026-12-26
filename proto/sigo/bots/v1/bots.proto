@@ -680,7 +680,7 @@ message AgentRequestFile {
 
 // What an agent asked while it worked on a Local Task. Its words are the agent's: show them as plain
 // text.
-message AgentRequest {
+message AttemptRequest {
   string id = 1;
   string attempt_id = 2;
   AgentRequestKind kind = 3;
@@ -724,7 +724,7 @@ message LocalTask {
   repeated TaskDeliveryRevision revisions = 10;
   repeated OpenTaskDecision open_decisions = 11;
   // What waits for an answer, and every answer of the Bot, oldest first.
-  repeated AgentRequest agent_requests = 12;
+  repeated AttemptRequest agent_requests = 12;
 }
 
 message ListLocalTasksRequest {

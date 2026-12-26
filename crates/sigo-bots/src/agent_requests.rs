@@ -2,8 +2,8 @@
 
 use rusqlite::Connection;
 use sigo_protocol::bots::v1::{
-    AgentRequest as ShownRequest, AgentRequestAnswer, AgentRequestFile, AgentRequestKind,
-    AgentRequestOption, AgentRequestQuestion, AgentRequestState, AnswerAgentRequestRequest,
+    AgentRequestAnswer, AgentRequestFile, AgentRequestKind, AgentRequestOption,
+    AgentRequestQuestion, AgentRequestState, AnswerAgentRequestRequest, AttemptRequest,
     CorrectAgentAnswerRequest, DecideAgentGuardrailRequest, LocalTask,
 };
 use sigo_rpc::Trailer;
@@ -149,7 +149,7 @@ pub(crate) fn show_requests(
     conn: &Connection,
     task: &TaskId,
     work: &TaskWork,
-) -> Result<Vec<ShownRequest>, AttemptsError> {
+) -> Result<Vec<AttemptRequest>, AttemptsError> {
     if work.requests.is_empty() {
         return Ok(Vec::new());
     }
@@ -173,7 +173,7 @@ pub(crate) fn show_requests(
             RequestStatus::Corrected => AgentRequestState::Corrected,
             RequestStatus::Answered | RequestStatus::Gone | RequestStatus::Expired => continue,
         };
-        shown.push(ShownRequest {
+        shown.push(AttemptRequest {
             attempt_id: request.attempt.as_str().to_owned(),
             answered_by_bot: by_bot
                 && matches!(
@@ -187,13 +187,13 @@ pub(crate) fn show_requests(
     Ok(shown)
 }
 
-fn show_record(record: Record, state: AgentRequestState) -> ShownRequest {
+fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
     let asked = record.asked;
     let is_settled = matches!(
         state,
         AgentRequestState::Answered | AgentRequestState::Corrected
     );
-    ShownRequest {
+    AttemptRequest {
         id: record.request.as_str().to_owned(),
         kind: match asked.kind {
             AskedKind::Question => AgentRequestKind::Question,
@@ -238,6 +238,6 @@ fn show_record(record: Record, state: AgentRequestState) -> ShownRequest {
         correction: record.correction.unwrap_or_default(),
         asked_at: record.asked_at,
         answered_at: record.answered_at,
-        ..ShownRequest::default()
+        ..AttemptRequest::default()
     }
 }

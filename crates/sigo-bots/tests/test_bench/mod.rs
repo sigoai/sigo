@@ -302,6 +302,11 @@ pub(crate) enum Step {
         done: bool,
         summary: String,
     },
+    /// Asks whether it may run the report command from its first message, with `then` after it.
+    ReportPermission {
+        summary: String,
+        then: String,
+    },
     /// Asks with `AskUserQuestion` and waits. Each option is a label and a description.
     Ask {
         question: String,
@@ -378,6 +383,9 @@ impl Step {
             Self::Run(command) => json!({ "do": "run", "command": command }),
             Self::Report { done, summary } => {
                 json!({ "do": "report", "done": done, "summary": summary })
+            }
+            Self::ReportPermission { summary, then } => {
+                json!({ "do": "report_permission", "summary": summary, "then": then })
             }
             Self::Ask { question, options } => {
                 let options: Vec<Value> = options

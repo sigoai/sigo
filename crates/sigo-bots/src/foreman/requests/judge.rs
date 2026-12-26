@@ -63,7 +63,7 @@ pub(in crate::foreman) fn prompt(
 }
 
 /// A Request in words, with what the Bot may take.
-fn describe(asked: &Asked) -> String {
+pub(super) fn describe(asked: &Asked) -> String {
     let mut text = String::new();
     let kind = match asked.kind {
         AskedKind::Permission => "The agent asks for permission.",

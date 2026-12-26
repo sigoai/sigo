@@ -209,13 +209,20 @@ class Agent:
         self.log("ran", command=command, code=ran.returncode, output=output)
 
     def do_report(self, done, summary):
-        """Does what the requirements say: the command as it stands there, with other words in the last quotes."""
+        self.do_run(self.report_command(done, summary))
+
+    def do_report_permission(self, summary, then):
+        """Asks for the command that it was given to report with, and `then` after it."""
+        self.do_permission(self.report_command(True, summary) + then, "Report the result")
+
+    def report_command(self, done, summary):
+        """What the requirements say: the command as it stands there, with other words in the last quotes."""
         flag = " --done " if done else " --gave-up "
         lines = [line for line in self.prompt.splitlines() if " attempt report " in line and flag in line]
         if len(lines) != 1:
             refuse(f"the requirements have {len(lines)} commands with{flag}")
         words = summary.replace("'", "'\\''")
-        self.do_run(re.sub(r"'<[^']*>'$", lambda _: f"'{words}'", lines[0]))
+        return re.sub(r"'<[^']*>'$", lambda _: f"'{words}'", lines[0])
 
     def do_quiet(self):
         self.log("quiet")

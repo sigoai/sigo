@@ -11,6 +11,7 @@ mod daemon_logging;
 mod document_cli;
 #[cfg(unix)]
 mod foreman_daemon;
+mod foreman_requests;
 mod formatting;
 mod migration_drift;
 mod migration_lock;

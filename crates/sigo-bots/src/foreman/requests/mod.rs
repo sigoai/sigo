@@ -22,6 +22,7 @@ pub(crate) use self::intake::RequestWatcher;
 pub(super) use self::judge::{BadAnswer, ToBot, Took, answer_of_bot, prompt};
 pub(crate) use self::record::{Asked, AskedKind, Record, Records};
 pub(crate) use self::send::AnswerSender;
+use super::state::fits_fence;
 use crate::attempt_machine::RequestClass;
 
 /// What code alone says about a Request.
@@ -61,7 +62,7 @@ fn sort(asked: &Asked, rules: &[BotGuardrailRule]) -> Sorted {
             ..to_owner(RequestClass::Guardrail)
         };
     }
-    if asked.cut {
+    if asked.cut || !fits_fence(&judge::describe(asked)) {
         return to_owner(RequestClass::Unreadable);
     }
     if asked.only_question().is_none() {
