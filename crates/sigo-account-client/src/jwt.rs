@@ -3,6 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
+use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 
 use crate::error::AccountError;
@@ -17,7 +18,7 @@ pub const MAX_ACCOUNT_JWT_LIFETIME_MS: i64 = 20 * 60 * 1000;
 #[derive(Debug, Clone)]
 pub struct AccountJwt {
     pub token: SecretString,
-    pub account_id: String,
+    pub account_id: AccountId,
     pub service_origin: String,
     pub issued_at_ms: Option<i64>,
     pub expires_at_ms: i64,
@@ -61,7 +62,7 @@ impl JwtAudience {
 
 #[derive(Deserialize)]
 struct JwtPayload {
-    sub: String,
+    sub: AccountId,
     iss: String,
     aud: JwtAudience,
     exp: i64,
@@ -73,7 +74,7 @@ struct JwtPayload {
 pub fn parse_and_validate_account_jwt(
     token: SecretString,
     expected_service_origin: &str,
-    expected_account_id: &str,
+    expected_account_id: &AccountId,
     now_ms: i64,
 ) -> Result<AccountJwt, AccountError> {
     let raw = token.expose_secret();
@@ -122,7 +123,7 @@ pub fn parse_and_validate_account_jwt(
             "JWT audience mismatch: expected {expected_service_origin}"
         )));
     }
-    if payload.sub.is_empty() || payload.sub != expected_account_id {
+    if &payload.sub != expected_account_id {
         return Err(AccountError::InvalidJwt(
             "JWT subject does not match signed-in account".into(),
         ));

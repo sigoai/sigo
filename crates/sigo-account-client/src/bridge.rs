@@ -17,6 +17,7 @@ use sigo_protocol::desktop_bridge::v1::{
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
 use sigo_service_client::environments::EnvironmentLinkOutcome;
+use sigo_types::id::SignInRequestId;
 
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
@@ -31,7 +32,7 @@ use crate::sensitive::{SensitiveAction, SensitiveActionResult};
 pub(crate) async fn dispatch_bridge_frame(
     client: &AccountClient,
     frame: &[u8],
-    on_sign_in_started: impl FnOnce(String),
+    on_sign_in_started: impl FnOnce(SignInRequestId),
 ) -> Result<Vec<u8>, BridgeDecodeError> {
     let incoming = WebToNative::decode(frame)
         .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
@@ -47,7 +48,7 @@ pub(crate) async fn dispatch_bridge_frame(
                         service_origin: jwt.service_origin,
                         token: jwt.token.expose_secret().to_owned(),
                         expires_at_ms: jwt.expires_at_ms,
-                        account_id: jwt.account_id,
+                        account_id: jwt.account_id.into_inner(),
                     }),
                     Err(AccountError::Unauthenticated | AccountError::SessionExpired) => {
                         native_to_web::Payload::AccountToken(AccountTokenResponse {
@@ -76,7 +77,7 @@ pub(crate) async fn dispatch_bridge_frame(
                     service_origin: jwt.service_origin,
                     token: jwt.token.expose_secret().to_owned(),
                     expires_at_ms: jwt.expires_at_ms,
-                    account_id: jwt.account_id,
+                    account_id: jwt.account_id.into_inner(),
                 })
             } else if client.view_model().phase == crate::AccountPhase::SigningIn {
                 // Never overwrite an active Desktop sign-in request with a duplicate browser launch.
@@ -180,8 +181,15 @@ async fn handle_sensitive_request(
             }
         }
         Some(sensitive_account_action_request::Action::LinkEnvironment(link)) => {
+            let Ok(environment_id) = link.environment_id.parse() else {
+                return sensitive_account_action_response::Outcome::Error(map_sensitive_error(
+                    AccountError::InvalidRequest(
+                        "Refresh My computers and select the computer again.".into(),
+                    ),
+                ));
+            };
             SensitiveAction::LinkEnvironment {
-                environment_id: link.environment_id,
+                environment_id,
                 name: link.name,
                 proof_request: None,
             }
@@ -216,7 +224,7 @@ async fn handle_sensitive_request(
         Ok(SensitiveActionResult::CreatedPersonalAccessToken(pat)) => {
             sensitive_account_action_response::Outcome::CreatedPersonalAccessToken(
                 CreatedPersonalAccessTokenResult {
-                    id: pat.id,
+                    id: pat.id.into_inner(),
                     name: pat.name,
                     display_prefix: pat.display_prefix,
                     expires_at_ms: pat.expires_at,
@@ -406,7 +414,7 @@ pub(crate) fn encode_account_token_push_frame(jwt: &AccountJwt) -> Vec<u8> {
             service_origin: jwt.service_origin.clone(),
             token: jwt.token.expose_secret().to_owned(),
             expires_at_ms: jwt.expires_at_ms,
-            account_id: jwt.account_id.clone(),
+            account_id: jwt.account_id.to_string(),
         })),
     }
     .encode_to_vec()

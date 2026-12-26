@@ -3,6 +3,7 @@
 use sigo_service_client::account::{AddDeviceLogin, DeleteUserOutcome, format_user_code};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::pat::{CreatedPersonalAccessToken, PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS};
+use sigo_types::id::EnvironmentId;
 
 use crate::error::AccountError;
 use crate::lifecycle::AccountProfile;
@@ -18,7 +19,7 @@ pub enum SensitiveAction {
     },
     /// Link a computer / Environment to the signed-in Account (`POST /v1/account/environments`).
     LinkEnvironment {
-        environment_id: String,
+        environment_id: EnvironmentId,
         name: String,
         /// Signed proof request when executing the link directly against Service; if `None`,
         /// returns `AccountError::Unsupported` after confirmation only if caller cannot supply proof.
@@ -37,7 +38,7 @@ pub enum SensitiveAction {
 pub enum SensitiveActionResult {
     CreatedPersonalAccessToken(CreatedPersonalAccessToken),
     EnvironmentLinked {
-        environment_id: String,
+        environment_id: EnvironmentId,
         outcome: EnvironmentLinkOutcome,
     },
     DeviceCodeDecided {
@@ -71,16 +72,7 @@ pub fn validate_sensitive_action(action: &SensitiveAction) -> Result<(), Account
             }
             Ok(())
         }
-        SensitiveAction::LinkEnvironment {
-            environment_id,
-            name,
-            ..
-        } => {
-            if environment_id.trim().is_empty() {
-                return Err(AccountError::InvalidRequest(
-                    "Environment id must not be empty.".into(),
-                ));
-            }
+        SensitiveAction::LinkEnvironment { name, .. } => {
             if name.trim().is_empty() {
                 return Err(AccountError::InvalidRequest(
                     "Computer name must not be empty.".into(),
