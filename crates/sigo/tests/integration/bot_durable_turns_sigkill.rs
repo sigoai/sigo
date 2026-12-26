@@ -233,7 +233,7 @@ async fn start_external_sink() -> (String, Arc<AtomicUsize>, tokio::task::JoinHa
     (format!("http://127.0.0.1:{port}/sink"), hits, task)
 }
 
-async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
+pub(crate) async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(

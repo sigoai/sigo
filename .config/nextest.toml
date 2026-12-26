@@ -11,7 +11,7 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 leak-timeout = { period = "200ms", result = "pass" }
 
 [[profile.default.overrides]]
-filter = "(package(sigo-daemon) & test(/^terminal_data_plane::/)) | (package(sigo) & test(/^(agent_blackbox|bot_durable_turns_sigkill|coding_plan_resume|runtime_host|update_rollback)::/)) | binary(tasks_supervisor_hc) | binary(real_hc_contract)"
+filter = "(package(sigo-daemon) & test(/^terminal_data_plane::/)) | (package(sigo) & test(/^(agent_blackbox|bot_durable_turns_sigkill|coding_plan_resume|runtime_host|test_bench_daemon|update_rollback)::/)) | (package(sigo-bots) & binary(/_hc$/)) | binary(real_hc_contract)"
 test-group = "process-heavy"
 
 [[profile.default.overrides]]

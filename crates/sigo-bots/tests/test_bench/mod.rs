@@ -1,0 +1,649 @@
+//! Test bench for a Bot and the agents it looks after: a fake agent and a fake Bot brain that follow scripts, on a
+//! `herdr-core` of their own. No test here reaches a real agent, a real model or the user's own core.
+//!
+//! ```ignore
+//! #[test]
+//! fn an_agent_asks() {
+//!     test_bench::isolated(an_agent_asks, async |bench| {
+//!         let agent = bench.next_agent([Step::ask("Which size?", &["Small", "Large"]), Step::Stop]);
+//!         // Start `claude` through the product, answer, then read what the agent saw.
+//!         agent.event("answered").await;
+//!     });
+//! }
+//! ```
+//!
+//! [`isolated`] runs the body in a second process of the same test binary, whose environment names only the bench:
+//! `HOME`, `PATH`, `HC_SOCKET` and `SIGO_STATE_DIR` point into one folder under `/tmp`. So a service that runs inside
+//! the test and reads its own environment cannot find anything of the user either.
+//!
+//! The crate `sigo` uses this file too, through `#[path]`, for tests with a real Host daemon.
+#![allow(
+    dead_code,
+    reason = "shared by several test targets; each target uses a different subset"
+)]
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use sigo_platform::process::{Signal, signal_process, signal_process_group};
+use uuid::Uuid;
+
+/// Set only in the second process.
+const ROOT: &str = "SIGO_TEST_BENCH_ROOT";
+/// Every agent Sigo knows, so that a login shell never finds a real one first.
+const AGENTS: &[&str] = &["claude", "codex", "agy", "antigravity", "opencode"];
+const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// Below the time after which nextest ends a test, so that the bench can say what happened.
+const BODY_LIMIT: Duration = Duration::from_secs(100);
+const WAIT_LIMIT: Duration = Duration::from_secs(20);
+
+/// Ends everything that belongs to the bench when its standard input closes, which also happens when the test is
+/// killed. The programs of terminals end with their core.
+const REAPER: &str = r#"
+trap '' HUP INT TERM
+read -r _
+pkill -KILL -f "$SIGO_TEST_BENCH_ROOT"
+"$SIGO_TEST_HC" server stop
+for group in "$SIGO_TEST_BENCH_ROOT"/groups/*; do
+  [ -e "$group" ] && kill -KILL -"${group##*/}"
+done
+pkill -KILL -f "$SIGO_TEST_BENCH_ROOT"
+rm -rf "$SIGO_TEST_BENCH_ROOT"
+"#;
+
+/// Runs `body` on a bench of its own. `test` is the `#[test]` function that calls this.
+///
+/// Without `hc` it fails in CI and prints a notice elsewhere; `pnpm rust:check` repeats that notice.
+pub(crate) fn isolated<T: Fn()>(_test: T, body: impl AsyncFnOnce(TestBench)) {
+    if let Some(root) = std::env::var_os(ROOT) {
+        let bench = TestBench { root: root.into() };
+        fs::write(bench.root.join("ran"), "").unwrap();
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let refused = bench.root.join("refused");
+                Box::pin(body(bench)).await;
+                let refused = fs::read_to_string(refused).unwrap_or_default();
+                assert!(refused.is_empty(), "a fake refused to run: {refused}");
+            });
+        return;
+    }
+    let Some(hc) = find_hc() else {
+        return;
+    };
+    let (_, name) = std::any::type_name::<T>().split_once("::").unwrap();
+    let house = House::build(hc);
+    let mut inner = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        // Skips nothing. It marks the process, so that the reaper finds it.
+        .arg("--skip")
+        .arg(&house.root)
+        .env_clear()
+        .envs(&house.env)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + BODY_LIMIT;
+    let status = loop {
+        if let Some(status) = inner.try_wait().unwrap() {
+            break Some(status);
+        }
+        if Instant::now() > deadline {
+            let _ = inner.kill();
+            let _ = inner.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let ran = house.root.join("ran").exists();
+    drop(house);
+    assert!(ran, "{name} did not run on the bench: {status:?}");
+    match status {
+        Some(status) => assert!(status.success(), "{name} failed on the bench, see above"),
+        None => panic!("{name} took longer than {BODY_LIMIT:?}"),
+    }
+}
+
+/// `hc` to test with. Without one it fails in CI and prints a notice elsewhere.
+pub(crate) fn find_hc() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os("SIGO_TEST_HC").filter(|named| !named.is_empty()) {
+        let named = PathBuf::from(named);
+        assert!(
+            named.is_file(),
+            "SIGO_TEST_HC names no file: {}",
+            named.display()
+        );
+        return Some(named);
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&path)
+        .map(|folder| folder.join("hc"))
+        .find(|hc| hc.is_file());
+    if found.is_none() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI needs SIGO_TEST_HC or `hc` on PATH for the test bench"
+        );
+        eprintln!("[SKIP] hc not found: this test did NOT run. Install hc or set SIGO_TEST_HC.");
+    }
+    found
+}
+
+/// The folder, the core and the environment of one bench, and the process that ends them.
+struct House {
+    root: PathBuf,
+    env: BTreeMap<&'static str, OsString>,
+    core_pid: u32,
+    reaper: Child,
+}
+
+impl House {
+    fn build(hc: PathBuf) -> Self {
+        // Short, because the path of a Unix socket is limited.
+        let id = Uuid::new_v4().simple().to_string();
+        let root = PathBuf::from(format!("/tmp/sigo-tb-{}", &id[..12]));
+        fs::create_dir(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let at = |name: &str| root.join(name).into_os_string();
+        let bin = root.join("bin");
+        let mut env: BTreeMap<&'static str, OsString> = BTreeMap::from([
+            (ROOT, root.clone().into()),
+            ("SIGO_TEST_HC", hc.into()),
+            ("PATH", format!("{}:{SYSTEM_PATH}", bin.display()).into()),
+            ("HOME", at("home")),
+            ("SHELL", "/bin/bash".into()),
+            ("USER", "bench".into()),
+            ("LANG", "C.UTF-8".into()),
+            ("TMPDIR", at("tmp")),
+            ("XDG_RUNTIME_DIR", at("xdg")),
+            ("XDG_STATE_HOME", at("xdg")),
+            ("XDG_CONFIG_HOME", at("xdg")),
+            ("XDG_DATA_HOME", at("xdg")),
+            ("XDG_CACHE_HOME", at("xdg")),
+            ("HC_SOCKET", at("hc.sock")),
+            ("SIGO_CORE_SOCKETS", "[]".into()),
+            ("SIGO_STATE_DIR", at("state")),
+            ("SIGO_PORT", "0".into()),
+        ]);
+        // What the test binary itself needs to run and to report.
+        for name in [
+            "CI",
+            "RUST_BACKTRACE",
+            "LLVM_PROFILE_FILE",
+            "DYLD_FALLBACK_LIBRARY_PATH",
+            "LD_LIBRARY_PATH",
+        ] {
+            env.extend(std::env::var_os(name).map(|value| (name, value)));
+        }
+        let reaper = Command::new("/bin/sh")
+            .args(["-c", REAPER])
+            .env_clear()
+            .envs(&env)
+            .current_dir("/")
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut house = Self {
+            root,
+            env,
+            core_pid: 0,
+            reaper,
+        };
+        house.furnish(&bin);
+        house.core_pid = house.start_core();
+        house
+    }
+
+    fn furnish(&self, bin: &Path) {
+        for folder in [
+            "bin", "home", "tmp", "xdg", "state", "groups", "agent", "brain", "repos",
+        ] {
+            sigo_store::ensure_private_dir(&self.root.join(folder)).unwrap();
+        }
+        for agent in AGENTS {
+            write_program(&bin.join(agent), include_str!("fakes.py"));
+        }
+        // A login shell can put the system's folders in front again.
+        let home = self.root.join("home");
+        for profile in [".profile", ".bash_profile", ".zprofile"] {
+            let line = format!("export PATH=\"{}:$PATH\"\n", bin.display());
+            fs::write(home.join(profile), line).unwrap();
+        }
+        fs::write(
+            home.join(".gitconfig"),
+            "[user]\n\tname = Bench\n\temail = bench@example.com\n[init]\n\tdefaultBranch = main\n",
+        )
+        .unwrap();
+    }
+
+    fn start_core(&self) -> u32 {
+        let started = Command::new(&self.env["SIGO_TEST_HC"])
+            .args(["--json", "server", "start"])
+            .env_clear()
+            .envs(&self.env)
+            .output()
+            .unwrap();
+        assert!(
+            started.status.success(),
+            "hc server start: {}",
+            String::from_utf8_lossy(&started.stderr)
+        );
+        let started: Value = serde_json::from_slice(&started.stdout).unwrap();
+        u32::try_from(started["pid"].as_u64().unwrap()).unwrap()
+    }
+}
+
+impl Drop for House {
+    fn drop(&mut self) {
+        drop(self.reaper.stdin.take());
+        let _ = self.reaper.wait();
+        let left = processes()
+            .into_iter()
+            .filter(|(pid, command)| {
+                *pid == self.core_pid || command.contains(self.root.to_str().unwrap())
+            })
+            .collect::<Vec<_>>();
+        if !std::thread::panicking() {
+            assert!(left.is_empty(), "the bench left processes: {left:?}");
+            assert!(!self.root.exists(), "{} is left", self.root.display());
+        }
+    }
+}
+
+/// Every process of the computer, with its command line.
+pub(crate) fn processes() -> Vec<(u32, String)> {
+    let listed = Command::new("ps")
+        .args(["-axww", "-o", "pid=,command="])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (pid, command) = line.trim().split_once(' ')?;
+            Some((pid.parse().ok()?, command.to_owned()))
+        })
+        .collect()
+}
+
+fn write_program(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// What the fake agent does next. After the last step it stops and stays open.
+#[derive(Debug, Clone)]
+pub(crate) enum Step {
+    Say(String),
+    /// Writes a whole file, by its path in the working directory.
+    Edit {
+        path: String,
+        content: String,
+    },
+    /// Runs a shell command as the agent's Bash tool, such as the command that reports a result.
+    Run(String),
+    /// Asks with `AskUserQuestion` and waits. Each option is a label and a description.
+    Ask {
+        question: String,
+        options: Vec<(String, String)>,
+    },
+    /// Asks whether it may run a command and waits. It never runs the command.
+    Permission {
+        command: String,
+        description: String,
+    },
+    /// Ends the turn without a report. The next message that reaches the terminal starts the next step.
+    Stop,
+    /// Keeps `Working`, writes nothing and reads nothing until [`FakeAgent::wake`].
+    Quiet,
+    Exit(i32),
+}
+
+impl Step {
+    pub(crate) fn edit(path: &str, content: &str) -> Self {
+        Self::Edit {
+            path: path.to_owned(),
+            content: content.to_owned(),
+        }
+    }
+
+    pub(crate) fn commit(message: &str) -> Self {
+        let message = message.replace('\'', r"'\''");
+        Self::run(&format!("git add -A && git commit -q -m '{message}'"))
+    }
+
+    pub(crate) fn run(command: &str) -> Self {
+        Self::Run(command.to_owned())
+    }
+
+    pub(crate) fn ask(question: &str, options: &[&str]) -> Self {
+        Self::Ask {
+            question: question.to_owned(),
+            options: options
+                .iter()
+                .map(|label| ((*label).to_owned(), String::new()))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn permission(command: &str, description: &str) -> Self {
+        Self::Permission {
+            command: command.to_owned(),
+            description: description.to_owned(),
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        match self {
+            Self::Say(text) => json!({ "do": "say", "text": text }),
+            Self::Edit { path, content } => {
+                json!({ "do": "edit", "path": path, "content": content })
+            }
+            Self::Run(command) => json!({ "do": "run", "command": command }),
+            Self::Ask { question, options } => {
+                let options: Vec<Value> = options
+                    .iter()
+                    .map(|(label, description)| json!({ "label": label, "description": description }))
+                    .collect();
+                json!({ "do": "ask", "question": question, "options": options })
+            }
+            Self::Permission {
+                command,
+                description,
+            } => json!({ "do": "permission", "command": command, "description": description }),
+            Self::Stop => json!({ "do": "stop" }),
+            Self::Quiet => json!({ "do": "quiet" }),
+            Self::Exit(code) => json!({ "do": "exit", "code": code }),
+        }
+    }
+}
+
+/// What one call of the fake Bot brain does: the tools it calls, then what it says.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Reply {
+    when: String,
+    steps: Vec<Value>,
+}
+
+impl Reply {
+    /// Answers the first prompt that contains `words`. A prompt holds the whole conversation, so name words that are
+    /// new in it.
+    pub(crate) fn when(words: &str) -> Self {
+        Self {
+            when: words.to_owned(),
+            steps: Vec::new(),
+        }
+    }
+
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers write the arguments with json!"
+    )]
+    pub(crate) fn call(mut self, tool: &str, arguments: Value) -> Self {
+        self.steps
+            .push(json!({ "do": "call", "tool": tool, "arguments": arguments }));
+        self
+    }
+
+    pub(crate) fn say(mut self, text: &str) -> Self {
+        self.steps.push(json!({ "do": "say", "text": text }));
+        self
+    }
+}
+
+/// The bench as the body of a test sees it. Its environment is the one of the process.
+pub(crate) struct TestBench {
+    root: PathBuf,
+}
+
+impl TestBench {
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn state_dir(&self) -> PathBuf {
+        self.root.join("state")
+    }
+
+    /// The fake Bot brain, for a model access that resolves to the Codex command line program.
+    pub(crate) fn brain_program(&self) -> PathBuf {
+        self.root.join("bin/codex")
+    }
+
+    /// Scripts the next `claude` that starts and has no script yet. Several take their scripts in this order.
+    pub(crate) fn next_agent(&self, steps: impl IntoIterator<Item = Step>) -> Script {
+        let steps: Vec<Value> = steps.into_iter().map(|step| step.to_json()).collect();
+        self.script("agent", &json!(steps))
+    }
+
+    /// Scripts one call of the brain. A Bot turn calls it once, and again after a decision that the turn waited for.
+    pub(crate) fn brain_replies(&self, reply: &Reply) -> Script {
+        self.script(
+            "brain",
+            &json!({ "when": reply.when, "steps": reply.steps }),
+        )
+    }
+
+    fn script(&self, folder: &str, script: &Value) -> Script {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let base = self.root.join(folder).join(format!("{number:04}"));
+        // A fake must not find half a script.
+        fs::write(base.with_extension("new"), script.to_string()).unwrap();
+        fs::rename(base.with_extension("new"), base.with_extension("json")).unwrap();
+        Script { base }
+    }
+
+    /// A repository with one commit on `main`.
+    pub(crate) fn repo(&self, name: &str) -> PathBuf {
+        let repo = self.root.join("repos").join(name);
+        fs::create_dir(&repo).unwrap();
+        fs::write(repo.join("README.md"), format!("# {name}\n")).unwrap();
+        run(&repo, "git", &["init", "-q"]);
+        run(&repo, "git", &["add", "-A"]);
+        run(&repo, "git", &["commit", "-q", "-m", "init"]);
+        repo
+    }
+
+    /// Runs `hc` against the core of the bench.
+    pub(crate) fn hc(&self, args: &[&str]) -> String {
+        run(&self.root, &std::env::var("SIGO_TEST_HC").unwrap(), args)
+    }
+
+    /// One terminal as the core reports it.
+    pub(crate) fn terminal(&self, address: &str) -> Value {
+        serde_json::from_str(&self.hc(&["--json", "get", address])).unwrap()
+    }
+
+    /// Starts an agent in a terminal the way a person does. Returns the address of the terminal.
+    pub(crate) fn start_agent_by_hand(&self, cwd: &Path, prompt: &str) -> String {
+        let started = self.hc(&[
+            "--json",
+            "run",
+            "--bg",
+            "--no-parent",
+            "--cwd",
+            cwd.to_str().unwrap(),
+            "claude",
+            prompt,
+        ]);
+        let started: Value = serde_json::from_str(&started).unwrap();
+        started["address"].as_str().unwrap().to_owned()
+    }
+
+    /// Stands in for a command that agents run, and records its calls. It ends with `code`.
+    pub(crate) fn stub_command(&self, name: &str, code: i32) -> StubCommand {
+        let program = self.root.join("bin").join(name);
+        let calls = self.root.join(format!("{name}.calls"));
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\t%s\\n' \"$PWD\" \"$*\" >> '{}'\nexit {code}\n",
+            calls.display()
+        );
+        write_program(&program, &script);
+        StubCommand { program, calls }
+    }
+
+    /// Starts `sigo daemon run` on the bench. It ends with the bench at the latest.
+    pub(crate) fn start_daemon(&self, sigo: &Path) -> Daemon {
+        let mut child = Command::new(sigo)
+            .args(["daemon", "run"])
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let group = self.root.join("groups").join(child.id().to_string());
+        fs::write(&group, "").unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let ready = lines
+            .by_ref()
+            .map_while(Result::ok)
+            .any(|line| line.starts_with("Listening on "));
+        assert!(ready, "the daemon ended before it was ready");
+        std::thread::spawn(move || lines.map_while(Result::ok).for_each(drop));
+        Daemon { child, group }
+    }
+}
+
+/// Runs a program to its end and returns what it wrote.
+fn run(cwd: &Path, program: &str, args: &[&str]) -> String {
+    let ran = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "{program} {args:?}: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    String::from_utf8(ran.stdout).unwrap()
+}
+
+/// The script of one fake, and what that fake did with it.
+#[derive(Debug, Clone)]
+pub(crate) struct Script {
+    base: PathBuf,
+}
+
+impl Script {
+    /// Everything it logged. `event` names the kind; `fakes.py` shows the other fields.
+    pub(crate) fn events(&self) -> Vec<Value> {
+        let log = fs::read_to_string(self.base.with_extension("jsonl")).unwrap_or_default();
+        log.split_inclusive('\n')
+            .filter(|line| line.ends_with('\n'))
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn named(&self, event: &str) -> Vec<Value> {
+        let mut events = self.events();
+        events.retain(|logged| logged["event"] == event);
+        events
+    }
+
+    /// Waits for the first event with this name.
+    pub(crate) async fn event(&self, event: &str) -> Value {
+        self.nth_event(event, 1).await
+    }
+
+    /// Waits until this event was logged `count` times, and returns the last of them.
+    pub(crate) async fn nth_event(&self, event: &str, count: usize) -> Value {
+        let deadline = Instant::now() + WAIT_LIMIT;
+        loop {
+            if let Some(found) = self.named(event).into_iter().nth(count - 1) {
+                return found;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no `{event}` number {count}, only {:?}",
+                self.events()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Ends [`Step::Quiet`].
+    pub(crate) fn wake(&self) {
+        fs::write(self.base.with_extension("wake"), "").unwrap();
+    }
+}
+
+/// Asks again and again until there is an answer.
+pub(crate) async fn eventually<T>(what: &str, mut ask: impl AsyncFnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + WAIT_LIMIT;
+    loop {
+        if let Some(answer) = ask().await {
+            return answer;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+pub(crate) struct StubCommand {
+    program: PathBuf,
+    calls: PathBuf,
+}
+
+impl StubCommand {
+    /// The command line with these arguments, for [`Step::run`].
+    pub(crate) fn line(&self, args: &str) -> String {
+        format!("{} {args}", self.program.display())
+    }
+
+    /// The working directory and the arguments of every call.
+    pub(crate) fn calls(&self) -> Vec<(PathBuf, String)> {
+        fs::read_to_string(&self.calls)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.split_once('\t').unwrap())
+            .map(|(cwd, args)| (PathBuf::from(cwd), args.to_owned()))
+            .collect()
+    }
+}
+
+/// A real `sigo daemon run` in a process group of its own, with the Runtime it starts.
+pub(crate) struct Daemon {
+    child: Child,
+    group: PathBuf,
+}
+
+impl Daemon {
+    pub(crate) fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Asks it to end, as a service manager does.
+    pub(crate) fn stop(mut self) {
+        let _ = signal_process(self.pid(), Signal::Terminate);
+        let deadline = Instant::now() + WAIT_LIMIT;
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the daemon did not stop");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = signal_process_group(self.pid(), Signal::Kill);
+        let _ = self.child.wait();
+        let _ = fs::remove_file(&self.group);
+    }
+}

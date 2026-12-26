@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Every agent program on the PATH of the test bench (`mod.rs` beside this file).
+
+As `claude` it is the fake agent: an interactive Claude Code that follows a script. As `codex` it is the fake Bot
+brain: one `codex exec` call that answers with a script. Under any other name, and without a script, it refuses.
+"""
+
+import base64
+import codecs
+import datetime
+import http.client
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import termios
+import time
+import tty
+import urllib.parse
+import uuid
+
+NAME = os.path.basename(__file__)
+BENCH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CLAUDE_VERSION = "2.1.358"
+RULE = "\u2500" * 40
+DASHES = "\u254c" * 40
+MARK = "\u276f"
+
+
+def refuse(why):
+    with open(os.path.join(BENCH, "refused"), "a") as log:
+        log.write(json.dumps({"program": NAME, "args": sys.argv[1:], "why": why}) + "\n")
+    sys.exit(f"test bench: {NAME}: {why}")
+
+
+def claim(folder, fits):
+    """Takes the oldest script that fits. Its file name without `.json` starts the names of its other files."""
+    folder = os.path.join(BENCH, folder)
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(path) as file:
+                script = json.load(file)
+            if fits(script):
+                os.rename(path, path[: -len(".json")] + ".claimed")
+                return path[: -len(".json")], script
+        except FileNotFoundError:
+            continue  # Another process took it.
+    return None
+
+
+class Log:
+    def __init__(self, base):
+        self.path = base + ".jsonl"
+
+    def __call__(self, event, **facts):
+        with open(self.path, "a") as log:
+            log.write(json.dumps({"event": event, **facts}) + "\n")
+
+
+class Keyboard:
+    """What reaches the terminal, as `("key", name)`, `("char", one)` and `("paste", text)`."""
+
+    TOKENS = re.compile(
+        r"\x1b\[200~(?P<paste>.*?)\x1b\[201~|(?P<arrow>\x1b[\[O][ABCD])|(?P<other>\x1b\[[0-9;?]*[ -/]*[@-~])|(?P<one>.)",
+        re.DOTALL,
+    )
+    ARROWS = {"A": "up", "B": "down", "C": "right", "D": "left"}
+    KEYS = {"\r": "enter", "\n": "enter", "\t": "tab", "\x1b": "esc", "\x7f": "backspace", "\x15": "ctrl+u"}
+
+    def __init__(self):
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    def read(self):
+        text = self.more()
+        # A key or a paste can arrive in two parts.
+        while text.endswith("\x1b") and select.select([0], [], [], 0.05)[0]:
+            text += self.more()
+        while text.rfind("\x1b[200~") > text.rfind("\x1b[201~"):
+            text += self.more()
+        for token in self.TOKENS.finditer(text):
+            if token["paste"] is not None:
+                yield "paste", token["paste"]
+            elif token["arrow"]:
+                yield "key", self.ARROWS[token["arrow"][-1]]
+            elif token["one"]:
+                key = self.KEYS.get(token["one"])
+                yield ("key", key) if key else ("char", token["one"])
+
+    def more(self):
+        read = os.read(0, 65536)
+        if not read:
+            sys.exit(0)
+        return self.decoder.decode(read)
+
+
+class Agent:
+    def __init__(self, base):
+        self.log = Log(base)
+        self.wake = base + ".wake"
+        self.session = str(uuid.uuid4())
+        self.keyboard = Keyboard()
+        self.said = []
+        self.settings, self.prompt = {}, ""
+        args = iter(sys.argv[1:])
+        for arg in args:
+            if arg == "--settings":
+                self.settings = json.loads(next(args))
+            elif not arg.startswith("-"):
+                self.prompt = arg
+        home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+        project = os.path.join(home, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
+        os.makedirs(project, exist_ok=True)
+        os.makedirs(os.path.join(home, "sessions"), exist_ok=True)
+        self.transcript = os.path.join(project, self.session + ".jsonl")
+        session = {"pid": os.getpid(), "sessionId": self.session, "cwd": os.getcwd()}
+        session.update(version=CLAUDE_VERSION, startedAt=int(time.time() * 1000))
+        with open(os.path.join(home, "sessions", f"{os.getpid()}.json"), "w") as file:
+            json.dump(session, file)
+
+    def run(self, steps):
+        tty.setraw(0, termios.TCSANOW)
+        sys.stdout.write("\x1b[?2004h")
+        self.log("started", args=sys.argv[1:], prompt=self.prompt, cwd=os.getcwd(), pid=os.getpid())
+        if self.prompt:
+            self.record("user", self.prompt)
+            self.said.append(f"{MARK} {self.prompt}")
+        self.reports("working")
+        self.draw_field()
+        for step in steps:
+            getattr(self, "do_" + step.pop("do"))(**step)
+        while True:
+            self.do_stop()
+
+    # What Sigo reads: the state, the transcript and the screen.
+
+    def reports(self, state, kind=None, msg=None):
+        parts = ["app=claude-code", "state=" + state]
+        if kind:
+            parts.append("kind=" + kind)
+        if msg:
+            parts.append("msg=" + base64.b64encode(msg.encode()).decode())
+        sys.stdout.write("\x1b]7501;" + ":".join(parts) + "\x1b\\")
+        sys.stdout.flush()
+
+    def record(self, role, content):
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds")
+        entry = {"type": role, "uuid": str(uuid.uuid4()), "sessionId": self.session, "cwd": os.getcwd()}
+        entry.update(isSidechain=False, version=CLAUDE_VERSION, timestamp=now.replace("+00:00", "Z"))
+        entry["message"] = {"role": role, "content": content}
+        if role == "assistant":
+            entry["message"]["id"] = "msg_" + uuid.uuid4().hex
+        with open(self.transcript, "a") as file:
+            file.write(json.dumps(entry) + "\n")
+
+    def uses(self, tool, tool_input):
+        use = "toolu_" + uuid.uuid4().hex
+        self.record("assistant", [{"type": "tool_use", "id": use, "name": tool, "input": tool_input}])
+        return use
+
+    def used(self, use, result, is_error=False):
+        result = {"type": "tool_result", "tool_use_id": use, "content": result, "is_error": is_error}
+        self.record("user", [result])
+
+    def draw(self, lines, cursor=None):
+        above = [line for said in self.said[-3:] for line in (*said.splitlines()[-4:], "")]
+        sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(above + lines))
+        if cursor:
+            row, column = cursor
+            sys.stdout.write(f"\x1b[{len(above) + row};{column}H")
+        sys.stdout.flush()
+
+    def draw_field(self, draft=""):
+        self.draw([RULE, f"{MARK}\u00a0{draft}", RULE, "  ? for shortcuts"], cursor=(2, 3 + len(draft)))
+
+    # The steps of a script.
+
+    def do_say(self, text):
+        self.record("assistant", [{"type": "text", "text": text}])
+        self.said.append("\u23fa " + text)
+        self.draw_field()
+        self.log("said", text=text)
+
+    def do_edit(self, path, content):
+        use = self.uses("Write", {"file_path": os.path.abspath(path), "content": content})
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w") as file:
+            file.write(content)
+        self.used(use, "File written.")
+        self.log("edited", path=path)
+
+    def do_run(self, command):
+        use = self.uses("Bash", {"command": command})
+        ran = subprocess.run(["/bin/sh", "-c", command], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        output = ran.stdout + ran.stderr
+        self.used(use, output, is_error=ran.returncode != 0)
+        self.said.append(f"\u23fa Bash({command})")
+        self.draw_field()
+        self.log("ran", command=command, code=ran.returncode, output=output)
+
+    def do_quiet(self):
+        self.log("quiet")
+        while not os.path.exists(self.wake):
+            time.sleep(0.02)
+        os.remove(self.wake)
+        self.log("woken")
+
+    def do_exit(self, code):
+        self.log("exited", code=code)
+        sys.exit(code)
+
+    def do_stop(self):
+        """Ends the turn and stays open. The next message starts the next one."""
+        self.log("stopped")
+        self.draw_field()
+        self.reports("done")
+        draft = ""
+        while True:
+            for kind, what in self.keyboard.read():
+                if what == "enter" and draft.strip():
+                    self.record("user", draft)
+                    self.said.append(f"{MARK} {draft}")
+                    self.draw_field()
+                    self.reports("working")
+                    self.log("message", text=draft)
+                    return
+                if kind != "key":
+                    draft += what
+                elif what == "backspace":
+                    draft = draft[:-1]
+                elif what == "ctrl+u":
+                    draft = ""
+                self.draw_field(draft)
+
+    def do_ask(self, question, options):
+        asked = {"question": question, "header": "Ask", "multiSelect": False, "options": options}
+        use = self.uses("AskUserQuestion", {"questions": [asked]})
+        labels = [option["label"] for option in options]
+
+        def show(at, words):
+            lines = [RULE, "  Ask", "", f"  {question}"]
+            for place, option in enumerate(options):
+                lines.append(self.row(place, at, option["label"], "  "))
+                if option["description"]:
+                    lines.append(f"       {option['description']}")
+            lines.append(self.row(len(options), at, words or "Type something else", "  "))
+            hint = "  \u2191/\u2193 to navigate \u00b7 enter to select \u00b7 esc to cancel"
+            self.draw([*lines, "", hint])
+
+        self.choose("question", question, show, [*labels, None], use)
+
+    def do_permission(self, command, description):
+        """Asks for a command, and never runs it: a script can name one that must not run."""
+        tool_input = {"command": command, "description": description}
+        use = self.uses("Bash", tool_input)
+        report = {"hook_event_name": "PermissionRequest", "session_id": self.session, "cwd": os.getcwd()}
+        report.update(tool_name="Bash", tool_input=tool_input)
+        for matcher in self.settings.get("hooks", {}).get("PermissionRequest", []):
+            for hook in matcher["hooks"]:
+                subprocess.run(["/bin/sh", "-c", hook["command"]], input=json.dumps(report), text=True, check=True)
+        labels = [
+            "Yes",
+            f"Yes, and always allow access to {os.path.basename(os.getcwd())} from this project",
+            "Yes, and switch to auto mode",
+            "No",
+        ]
+
+        def show(at, words):
+            rows = list(labels)
+            if words is not None:
+                rows[-1] = f"No, {words}" if words else "No, and tell Claude what to do differently"
+            lines = [RULE, " Bash command", f" {description}", "", DASHES]
+            lines += [f" {line}" for line in command.splitlines()]
+            lines += [DASHES, "", " Do you want to proceed?"]
+            lines += [self.row(place, at, label, " ") for place, label in enumerate(rows)]
+            tab = "" if words is not None else "tab to amend \u00b7 "
+            self.draw([*lines, "", f" {tab}ctrl+x r to report unwanted prompt \u00b7 esc to cancel"])
+
+        self.choose("permission", description, show, labels, use)
+
+    def row(self, place, at, label, indent):
+        return f"{indent}{MARK if place == at else ' '} {place + 1}. {label}"
+
+    def choose(self, kind, question, show, labels, use):
+        """Waits for a row of the list. A question has a row for own words, where the label is None; a permission takes
+        them on its last row after Tab."""
+        words = "" if labels[-1] is None else None
+        at, keys = 0, []
+        show(at, words)
+        self.reports("blocked", kind, question)
+        self.log("asked", kind=kind, question=question, options=[label for label in labels if label])
+        while True:
+            for typed, what in self.keyboard.read():
+                keys.append(what)
+                writes = words is not None and at == len(labels) - 1
+                if what == "esc":
+                    return self.answered(kind, question, None, None, keys, use)
+                if typed != "key" and writes:
+                    words += what
+                elif typed == "char" and what.isdecimal() and 0 < int(what) <= len(labels):
+                    at = int(what) - 1
+                    if labels[at] is not None:
+                        return self.answered(kind, question, labels[at], None, keys, use)
+                elif what in ("up", "down"):
+                    at = (at + (1 if what == "down" else -1)) % len(labels)
+                elif what == "tab" and words is None and at == len(labels) - 1:
+                    words = ""
+                elif what == "backspace" and writes:
+                    words = words[:-1]
+                elif what == "enter" and (labels[at] is not None or words):
+                    return self.answered(kind, question, labels[at], words if writes else None, keys, use)
+                show(at, words)
+
+    def answered(self, kind, question, label, words, keys, use):
+        """Both are None when the request was dismissed with Escape."""
+        answer = words or label
+        yes = answer is not None and (kind == "question" or label.startswith("Yes"))
+        self.used(use, f"Answered: {answer}" if yes else "Declined.", is_error=not yes)
+        self.said.append(f"\u23fa {question} \u2192 {answer}")
+        self.draw_field()
+        self.reports("working")
+        self.log("answered", kind=kind, question=question, label=label, words=words, keys=keys)
+
+
+def brain():
+    prompt = sys.stdin.read()
+    claimed = claim("brain", lambda script: script["when"] in prompt)
+    if not claimed:
+        refuse("no reply is scripted for this prompt: " + prompt[-2000:])
+    base, script = claimed
+    log = Log(base)
+    log("prompted", prompt=prompt)
+    for step in script["steps"]:
+        if step["do"] == "call":
+            log("called", tool=step["tool"], reply=call_tool(step["tool"], step["arguments"]))
+        else:
+            item = {"type": "agent_message", "text": step["text"]}
+            print(json.dumps({"type": "item.completed", "item": item}), flush=True)
+    print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
+    log("replied")
+
+
+def call_tool(name, arguments):
+    url = urllib.parse.urlsplit(os.environ["SIGO_MCP_URL"])
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["SIGO_MCP_TOKEN"]}
+    connection = http.client.HTTPConnection(url.hostname, url.port, timeout=30)
+    connection.request("POST", url.path or "/", json.dumps(call), headers)
+    return json.loads(connection.getresponse().read())
+
+
+VERSIONS = {"claude": f"{CLAUDE_VERSION} (Claude Code)", "codex": "codex 0.99.0"}
+
+# Sigo asks every agent for its version and sign-in when it looks for them. Only the brain is signed in.
+if sys.argv[1:] == ["--version"]:
+    print(VERSIONS[NAME]) if NAME in VERSIONS else sys.exit(1)
+elif sys.argv[1:2] in (["login"], ["auth"]):
+    sys.exit(0 if NAME == "codex" else 1)
+elif NAME == "claude" and "--no-session-persistence" in sys.argv:
+    sys.exit(1)  # Chat asks for the commands and limits, and goes on without them.
+elif NAME == "claude" and sys.stdin.isatty():
+    found = claim("agent", lambda _: True)
+    if not found:
+        refuse("no script is left")
+    Agent(found[0]).run(found[1])
+elif NAME == "codex" and sys.argv[1:2] == ["exec"]:
+    brain()
+else:
+    refuse("the test bench plays only an interactive `claude` and `codex exec`")

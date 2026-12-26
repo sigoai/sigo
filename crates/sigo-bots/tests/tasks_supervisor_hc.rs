@@ -10,23 +10,15 @@ use std::time::{Duration, Instant};
 
 mod common;
 
-use std::sync::Arc;
-
-use common::{FakeActivity, TestAuthorizer, TestCaller, clock, open_state};
+use common::{FakeActivity, clock, open_state, start_rpc};
 use serde_json::Value;
-use sigo_bots::{BotsRpc, BotsServiceState};
-use sigo_channel::carrier::memory_carrier_pair;
-use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
-use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_host_core::EnvironmentStore;
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, BotsServiceServer,
-    CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotTaskRequest, GetBotInboxRequest,
-    GetBotRequest, ListBotTasksRequest, ReplyDecisionCardRequest, UpdateBotPolicyRequest,
-    UpdateBotTaskRequest,
+    AnswerDecisionCardRequest, BotAvatar, CorrectDelegatedAnswerRequest, CreateBotRequest,
+    CreateBotTaskRequest, GetBotInboxRequest, GetBotRequest, ListBotTasksRequest,
+    ReplyDecisionCardRequest, UpdateBotPolicyRequest, UpdateBotTaskRequest,
 };
-use sigo_rpc::{RpcCallOptions, RpcClient, RpcRouter};
-use tokio::sync::watch;
+use sigo_rpc::RpcCallOptions;
 use uuid::Uuid;
 
 fn find_hc_binary() -> Option<PathBuf> {
@@ -114,40 +106,6 @@ where
         );
         tokio::time::sleep(Duration::from_millis(80)).await;
     }
-}
-
-fn start_rpc(
-    state: &Arc<BotsServiceState>,
-) -> (
-    BotsServiceClient,
-    MuxSession,
-    watch::Sender<bool>,
-    tokio::task::JoinHandle<()>,
-) {
-    let (revocation, revocation_rx) = watch::channel(false);
-    let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
-    let client_session = MuxSession::open_local(
-        client_carrier,
-        SessionRole::Initiator,
-        SessionOptions::default(),
-    );
-    let server_session = MuxSession::open_local(
-        server_carrier,
-        SessionRole::Responder,
-        SessionOptions::default(),
-    );
-    let router = Arc::new(
-        RpcRouter::new(TestAuthorizer)
-            .with_service(BotsServiceServer::new(BotsRpc::new(Arc::clone(state)))),
-    );
-    let dispatch = router.spawn_dispatch(
-        server_session,
-        Arc::new(TestCaller {
-            revocation: revocation_rx,
-        }),
-    );
-    let client = BotsServiceClient::new(RpcClient::new(client_session.clone()));
-    (client, client_session, revocation, dispatch)
 }
 
 #[tokio::test]

@@ -16,6 +16,10 @@ mod model_access_runtime;
 mod module_names;
 mod project_cli;
 mod runtime_host;
+#[cfg(unix)]
+#[path = "../../../sigo-bots/tests/test_bench/mod.rs"]
+mod test_bench;
+mod test_bench_daemon;
 mod update_rollback;
 mod workbench_and_api;
 

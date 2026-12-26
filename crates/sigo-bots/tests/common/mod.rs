@@ -3,12 +3,25 @@
     reason = "shared by several test targets; each target uses a different subset"
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sigo_bots::{ActivityLease, ActivityPort, BotsServiceState, BotsStore, Config};
-use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, WorkbenchCall};
+use sigo_bots::{
+    ActivityLease, ActivityPort, BotsRpc, BotsServiceState, BotsStore, Config, ModelAccessPort,
+};
+use sigo_channel::carrier::memory_carrier_pair;
+use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
+use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
+use sigo_protocol::bots::v1::{BotsServiceClient, BotsServiceServer};
+use sigo_protocol::model_access::v1::ModelReadiness;
+use sigo_rpc::{
+    RpcAuthorizer, RpcCapability, RpcClient, RpcContext, RpcRouter, StatusCode, Trailer,
+    WorkbenchCall,
+};
+use sigo_types::id::BotId;
 use sigo_types::time::{FakeClock, SystemClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -57,8 +70,30 @@ pub(crate) fn open_state(
     activity: &FakeActivity,
     clock: Option<Arc<FakeClock>>,
 ) -> Arc<BotsServiceState> {
+    let config = config(state_dir, environment_id, environment_name, activity, clock);
+    Arc::new(BotsServiceState::open(config).unwrap())
+}
+
+/// Like [`open_state`], with a Bot brain that the program `executable` plays.
+pub(crate) fn open_state_with_brain(
+    state_dir: &Path,
+    activity: &FakeActivity,
+    executable: PathBuf,
+) -> Arc<BotsServiceState> {
+    let config = config(state_dir, "env-bench", Some("Bench Mac"), activity, None)
+        .with_model_access(Arc::new(CliModelAccess { executable }));
+    Arc::new(BotsServiceState::open(config).unwrap())
+}
+
+fn config(
+    state_dir: &Path,
+    environment_id: &str,
+    environment_name: Option<&str>,
+    activity: &FakeActivity,
+    clock: Option<Arc<FakeClock>>,
+) -> Config {
     let store = BotsStore::open_in_state_dir(state_dir).unwrap();
-    let mut config = Config::new(
+    let config = Config::new(
         state_dir,
         environment_id,
         environment_name.map(ToOwned::to_owned),
@@ -68,12 +103,10 @@ pub(crate) fn open_state(
         CancellationToken::new(),
         TaskTracker::new(),
     );
-    if let Some(clock) = clock {
-        config = config.with_clock(clock);
-    } else {
-        config = config.with_clock(Arc::new(SystemClock));
+    match clock {
+        Some(clock) => config.with_clock(clock),
+        None => config.with_clock(Arc::new(SystemClock)),
     }
-    Arc::new(BotsServiceState::open(config).unwrap())
 }
 
 #[derive(Clone)]
@@ -188,4 +221,83 @@ impl RpcAuthorizer for TestAuthorizer {
 
 pub(crate) fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)))
+}
+
+/// Resolves every Bot to one fake Codex executable.
+pub(crate) struct CliModelAccess {
+    pub executable: PathBuf,
+}
+
+impl ModelAccessPort for CliModelAccess {
+    fn auto_assign_ready_coding_plan(&self, _bot_id: &BotId) {}
+
+    fn model_readiness(&self, _bot_id: &BotId) -> ModelReadiness {
+        ModelReadiness {
+            state: "ready".to_owned(),
+            ..Default::default()
+        }
+    }
+
+    fn resolve_model_target(
+        &self,
+        _bot_id: &BotId,
+    ) -> Result<ResolvedModelTarget, ModelTargetError> {
+        Ok(ResolvedModelTarget::SubscriptionCli {
+            adapter: "codex-app-server".to_owned(),
+            cli_kind: "codex".to_owned(),
+            executable_path: self.executable.to_string_lossy().into_owned(),
+            model_id: "gpt-5-codex".to_owned(),
+            effort: None,
+        })
+    }
+
+    fn report_cli_quota_exhausted(
+        &self,
+        _cli_kind: &str,
+        _summary: &str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<String>,
+    ) {
+    }
+
+    fn report_credential_runtime_failure(&self, _credential_id: &str, _status: &str) {}
+
+    fn refresh_host_runtimes(&self, _fresh: bool) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async {})
+    }
+}
+
+/// Serves the Bots service of `state` to a client in the same process.
+pub(crate) fn start_rpc(
+    state: &Arc<BotsServiceState>,
+) -> (
+    BotsServiceClient,
+    MuxSession,
+    watch::Sender<bool>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (revocation, revocation_rx) = watch::channel(false);
+    let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+    let client_session = MuxSession::open_local(
+        client_carrier,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let server_session = MuxSession::open_local(
+        server_carrier,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    );
+    let router = Arc::new(
+        RpcRouter::new(TestAuthorizer)
+            .with_service(BotsServiceServer::new(BotsRpc::new(Arc::clone(state)))),
+    );
+    let dispatch = router.spawn_dispatch(
+        server_session,
+        Arc::new(TestCaller {
+            revocation: revocation_rx,
+        }),
+    );
+    let client = BotsServiceClient::new(RpcClient::new(client_session.clone()));
+    (client, client_session, revocation, dispatch)
 }

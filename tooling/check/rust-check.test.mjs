@@ -43,6 +43,7 @@ function rustCheck({ missing = [], failing = [], args = [], ci = false } = {}) {
   if (!missing.includes("cargo")) {
     writeFileSync(join(bin, "cargo"), FAKE_CARGO, { mode: 0o755 });
   }
+  if (!missing.includes("hc")) writeFileSync(join(bin, "hc"), "");
   const result = spawnSync(process.execPath, [RUST_CHECK, ...args], {
     encoding: "utf8",
     env: {
@@ -74,6 +75,16 @@ test("a complete toolchain runs nextest and then doctests", () => {
   assert.ok(commands.includes("cargo deny check"));
   assert.ok(commands.includes("cargo machete --with-metadata"));
   assert.doesNotMatch(output, /SKIP|WARNING/);
+});
+
+test("a run without hc says before and after the checks that no real core was tested", () => {
+  const notice = /\[SKIP\] hc not found: tests against a real herdr-core are NOT run/g;
+  const { status, output } = rustCheck({ missing: ["hc"] });
+  assert.equal(status, 0, output);
+  assert.equal(output.match(notice)?.length, 2, output);
+  // In CI the tests that need it fail.
+  assert.doesNotMatch(rustCheck({ missing: ["hc"], ci: true }).output, notice);
+  assert.doesNotMatch(rustCheck({ missing: ["hc"], args: ["--only", "fmt"] }).output, notice);
 });
 
 test("a full run executes the whole checklist in order", () => {

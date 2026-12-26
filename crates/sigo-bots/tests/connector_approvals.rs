@@ -14,26 +14,21 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{FakeActivity, clock};
+use common::{CliModelAccess, FakeActivity, clock};
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_bots::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config, ConnectorsPort,
-    ModelAccessPort,
 };
 use sigo_connectors::{
     BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorsError,
 };
-use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
     GetBotRequest, GetBotResponse, SendBotMessageRequest, StartCleanBotContextRequest,
 };
 use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
-use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::Trailer;
-use sigo_types::id::BotId;
-use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -43,50 +38,6 @@ const READ_TOOL: &str = "linear_list_issues";
 /// Reaches its remote service, which answers with an error.
 const FAILING_TOOL: &str = "linear_get_issue";
 const CONNECTION: &str = "conn_linear";
-
-/// Resolves every Bot to one fake Codex executable.
-struct CliModelAccess {
-    executable: PathBuf,
-}
-
-impl ModelAccessPort for CliModelAccess {
-    fn auto_assign_ready_coding_plan(&self, _bot_id: &BotId) {}
-
-    fn model_readiness(&self, _bot_id: &BotId) -> ModelReadiness {
-        ModelReadiness {
-            state: "ready".to_owned(),
-            ..Default::default()
-        }
-    }
-
-    fn resolve_model_target(
-        &self,
-        _bot_id: &BotId,
-    ) -> Result<ResolvedModelTarget, ModelTargetError> {
-        Ok(ResolvedModelTarget::SubscriptionCli {
-            adapter: "codex-app-server".to_owned(),
-            cli_kind: "codex".to_owned(),
-            executable_path: self.executable.to_string_lossy().into_owned(),
-            model_id: "gpt-5-codex".to_owned(),
-            effort: None,
-        })
-    }
-
-    fn report_cli_quota_exhausted(
-        &self,
-        _cli_kind: &str,
-        _summary: &str,
-        _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<String>,
-    ) {
-    }
-
-    fn report_credential_runtime_failure(&self, _credential_id: &str, _status: &str) {}
-
-    fn refresh_host_runtimes(&self, _fresh: bool) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        Box::pin(async {})
-    }
-}
 
 /// Applies the connector approval policy and records every action that really ran.
 #[derive(Default)]
