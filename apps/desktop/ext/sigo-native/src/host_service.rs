@@ -4,11 +4,10 @@
 //! bundled runtime at launch, runs `Turn on` and `Turn off`, and publishes one [`HostService`]. The
 //! workbench, the menu bar and TSX follow it; none of them compares versions.
 
+pub use crate::bindings::computer::snapshot::HostService;
 use std::sync::Arc;
 use std::time::Duration;
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     Convergence, HostDaemonObservation, ServingDaemon, decide_convergence,
 };
@@ -23,46 +22,6 @@ const ANNOUNCE_AFTER: Duration = Duration::from_secs(1);
 
 /// How often a blocked service looks whether macOS allows it now.
 const PERMISSION_RECHECK: Duration = Duration::from_secs(3);
-
-/// What this computer's service is doing, in the states of the `DeskComputer*` boards.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-#[prop(tag = "kind")]
-pub enum HostService {
-    /// Sigo looks at the service, or works on it for less than a second.
-    #[default]
-    Loading,
-    Starting,
-    Updating,
-    Running,
-    /// It runs, but the other devices of the Account lost it.
-    Unreachable {
-        lost_at_ms: i64,
-    },
-    /// The bundled version did not take over.
-    UpdateFailed {
-        /// Whether the version that still runs can open terminals here.
-        terminals_open: bool,
-        details: String,
-    },
-    /// macOS does not let Sigo run in the background.
-    Blocked {
-        terminals_open: bool,
-    },
-    TurnedOff,
-    StartFailed {
-        attempts: u32,
-        /// The bundled runtime failed verification, so only a new installation helps.
-        damaged: bool,
-        details: String,
-    },
-    /// A newer service runs that this app cannot use.
-    UpdateDesktop,
-}
 
 impl HostService {
     /// Whether the workbench of this computer can open.

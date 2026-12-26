@@ -1,0 +1,245 @@
+pub(crate) mod snapshot;
+
+use super::signals::watch_signal;
+use crate::binding_id::{JsId, OptionalJsId};
+use crate::chat::{ChatSelection, ChatViewId};
+use crate::composition::root;
+use crate::{ChatRowVm, ChatViewModesSnapshot, ShellError};
+use nsh_core::prelude::{ModuleCx, SharedString, Signal, module, signal};
+use sigo_chat_client::{ChatPress, ChatTerminal};
+use sigo_types::id::{
+    ChatPanelId, ChatRequestId, ChatRowId, CoreId, EnvironmentId, PaneId, TerminalId,
+};
+
+/// Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102).
+///
+/// `rows` and `view` are signals of one open view, so a reply that streams never redraws another
+/// pane. Calls return JSON of `sigo.chat.v1` messages.
+#[module]
+pub struct SigoChat;
+
+#[module]
+#[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
+impl SigoChat {
+    /// Returns a reactive signal of per-pane Terminal <-> Chat view modes (updates only on toggle).
+    pub fn view_modes(_cx: &mut ModuleCx) -> Signal<ChatViewModesSnapshot> {
+        match root() {
+            Ok(active) => watch_signal(
+                active.chat.view_modes_snapshot(),
+                active.chat.subscribe_view_modes(),
+            ),
+            Err(_) => signal(ChatViewModesSnapshot::default()),
+        }
+    }
+
+    /// Returns the active view mode (`"terminal"` by default on Desktop) for `pane_id`/`terminal_id`.
+    pub fn get_view_mode(
+        pane_id: JsId<PaneId>,
+        terminal_id: OptionalJsId<TerminalId>,
+    ) -> Result<String, ShellError> {
+        Ok(root()?
+            .chat
+            .view_mode_for_pane(pane_id.as_ref(), terminal_id.as_ref()))
+    }
+
+    /// Toggles same-pane Terminal <-> Chat visibility without unmounting the terminal surface.
+    pub fn set_view_mode(
+        pane_id: JsId<PaneId>,
+        terminal_id: OptionalJsId<TerminalId>,
+        mode: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ChatViewModesSnapshot, ShellError> {
+        let tid = terminal_id.as_ref();
+        let (updated, _elapsed_ms) =
+            root()?
+                .chat
+                .set_pane_view_mode(pane_id.as_ref(), tid, &mode)?;
+        Ok(updated)
+    }
+
+    /// Opens a Chat view of a pane's terminal and returns its id. It follows the terminal until
+    /// `close`.
+    pub fn open(
+        pane_id: JsId<PaneId>,
+        environment_id: OptionalJsId<EnvironmentId>,
+        core_id: OptionalJsId<CoreId>,
+        terminal_id: OptionalJsId<TerminalId>,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let target = ChatSelection {
+            environment_id: environment_id.into_inner(),
+            core_id: core_id.into_inner(),
+            terminal_id: terminal_id.into_inner(),
+        };
+        active
+            .chat
+            .open(&active.runtime.handle(), pane_id.as_ref(), target)
+    }
+
+    /// The rows of an open view, oldest first.
+    pub fn rows(
+        view_id: JsId<ChatViewId>,
+        _cx: &mut ModuleCx,
+    ) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
+        root()?.chat.rows(view_id.as_ref())
+    }
+
+    /// JSON of everything else an open view draws: `{connection, state, sent, answeredHere}`.
+    pub fn view(
+        view_id: JsId<ChatViewId>,
+        _cx: &mut ModuleCx,
+    ) -> Result<Signal<SharedString>, ShellError> {
+        root()?.chat.view(view_id.as_ref())
+    }
+
+    /// Closes a view. Its terminal is followed while another view shows it.
+    pub fn close(view_id: JsId<ChatViewId>) -> Result<(), ShellError> {
+        root()?.chat.close(view_id.as_ref());
+        Ok(())
+    }
+
+    /// Tries a failed connection again without waiting.
+    pub fn retry(view_id: JsId<ChatViewId>) -> Result<(), ShellError> {
+        root()?.chat.chat(view_id.as_ref())?.retry();
+        Ok(())
+    }
+
+    /// Puts older rows in front of the ones loaded.
+    pub async fn load_older(view_id: JsId<ChatViewId>) -> Result<(), ShellError> {
+        chat_call(
+            view_id.as_ref(),
+            |chat| async move { chat.load_older().await },
+        )
+        .await?
+        .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// JSON of the `ChatDetail` a row or a step opens to, or `null`.
+    pub async fn read_detail(
+        view_id: JsId<ChatViewId>,
+        id: JsId<ChatRowId>,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.read_detail(id.into_inner()).await
+        })
+        .await?
+        .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// JSON of the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
+    pub async fn read_commands(view_id: JsId<ChatViewId>) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.read_commands().await
+        })
+        .await
+    }
+
+    /// JSON of the `ChatServiceReadChoicesResponse` for one setting.
+    pub async fn read_choices(
+        view_id: JsId<ChatViewId>,
+        setting: String,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.read_choices(setting).await
+        })
+        .await
+    }
+
+    /// Sends a message with the paths of its images. JSON of the `ChatRefusal`, or `null`.
+    pub async fn send(
+        view_id: JsId<ChatViewId>,
+        text: String,
+        images: Vec<String>,
+        replace_draft: bool,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.send(text, images, replace_draft).await
+        })
+        .await
+    }
+
+    /// Saves an image on the terminal's computer. JSON of the `ChatServicePutImageResponse`.
+    pub async fn put_image(
+        view_id: JsId<ChatViewId>,
+        media_type: String,
+        bytes: Vec<u8>,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.put_image(bytes, media_type).await
+        })
+        .await
+    }
+
+    /// Answers every question of a request together: `answers_json` is
+    /// `[{questionId, optionIds, text}]`. JSON of the `ChatRefusal`, or `null`.
+    pub async fn answer(
+        view_id: JsId<ChatViewId>,
+        request_id: JsId<ChatRequestId>,
+        answers_json: String,
+    ) -> Result<String, ShellError> {
+        let answers = serde_json::from_str(&answers_json)
+            .map_err(|err| ShellError::InvalidIntent(format!("invalid answers: {err}")))?;
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.answer(request_id.into_inner(), answers).await
+        })
+        .await
+    }
+
+    /// Presses one of the open panel's keys. JSON of the `ChatRefusal`, or `null`.
+    pub async fn press_key(
+        view_id: JsId<ChatViewId>,
+        panel_id: JsId<ChatPanelId>,
+        key: String,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.press(panel_id.into_inner(), ChatPress::Key(key)).await
+        })
+        .await
+    }
+
+    /// Types text into the open panel. JSON of the `ChatRefusal`, or `null`.
+    pub async fn press_text(
+        view_id: JsId<ChatViewId>,
+        panel_id: JsId<ChatPanelId>,
+        text: String,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.press(panel_id.into_inner(), ChatPress::Text(text))
+                .await
+        })
+        .await
+    }
+
+    /// Ends the turn. JSON of the `ChatRefusal`, or `null`.
+    pub async fn stop(view_id: JsId<ChatViewId>) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move { chat.stop().await }).await
+    }
+
+    /// Changes a setting for this conversation. JSON of the `ChatRefusal`, or `null`.
+    pub async fn set(
+        view_id: JsId<ChatViewId>,
+        setting: String,
+        choice: String,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.set(setting, choice).await
+        })
+        .await
+    }
+}
+
+/// Runs a call of an open view on the Tokio runtime.
+async fn chat_call<T, F>(
+    view_id: &ChatViewId,
+    call: impl FnOnce(ChatTerminal) -> F,
+) -> Result<T, ShellError>
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    let active = root()?;
+    active
+        .runtime
+        .run_tracked(call(active.chat.chat(view_id)?))
+        .await
+}

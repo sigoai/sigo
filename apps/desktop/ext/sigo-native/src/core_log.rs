@@ -1,26 +1,8 @@
 //! Connection log entries of the Host daemon (`CoreManagementService/GetCoreLog`) as NSH TSX and
 //! the automation seam both read them.
 
-use nsh_core::prelude::JsObject;
-use serde::Serialize;
+pub use crate::bindings::computer::snapshot::CoreLogEntryVm;
 use sigo_environment_client::CoreLogEntryInfo;
-
-/// One connection log entry. `scope`, `stage`, `code` and `outcome` stay wire tokens; the labels
-/// people read belong to the view.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct CoreLogEntryVm {
-    pub at_ms: i64,
-    pub kind: String,
-    pub detail: String,
-    pub scope: Option<String>,
-    pub stage: Option<String>,
-    pub code: Option<String>,
-    pub duration_ms: Option<u32>,
-    pub attempt: Option<u32>,
-    pub generation: Option<u32>,
-    pub outcome: Option<String>,
-}
 
 impl From<CoreLogEntryInfo> for CoreLogEntryVm {
     fn from(entry: CoreLogEntryInfo) -> Self {

@@ -3,15 +3,13 @@
 [files]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/automation.rs" = { lines = 2657, ticket = "SIGO-1257" }
-"apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2256, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1501, ticket = "SIGO-1254" }
-"apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3397, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/lib.rs" = { lines = 2912, ticket = "SIGO-1250" }
-"apps/desktop/ext/sigo-native/src/projection.rs" = { lines = 1364, ticket = "SIGO-1291" }
-"apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3235, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1765, ticket = "SIGO-1255" }
-"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1587, ticket = "SIGO-1254" }
-"apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1923, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/computers.rs" = { lines = 2184, ticket = "SIGO-1256" }
+"apps/desktop/ext/sigo-native/src/daemon_supervisor.rs" = { lines = 1462, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/layout.rs" = { lines = 3219, ticket = "SIGO-1256" }
+"apps/desktop/ext/sigo-native/src/scratch.rs" = { lines = 3181, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/shortcuts.rs" = { lines = 1687, ticket = "SIGO-1255" }
+"apps/desktop/ext/sigo-native/src/updater.rs" = { lines = 1541, ticket = "SIGO-1254" }
+"apps/desktop/ext/sigo-native/src/web_surface.rs" = { lines = 1860, ticket = "SIGO-1255" }
 "apps/desktop/ext/sigo-native/src/workbench.rs" = { lines = 1995, ticket = "SIGO-1256" }
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
 "crates/herdr-client/src/session.rs" = { lines = 1881, ticket = "SIGO-1258" }
@@ -38,13 +36,12 @@
 
 [shells]
 sigo-daemon = { lines = 16121, ticket = "SIGO-1253" }
-sigo-native = { lines = 41290, ticket = "SIGO-1257" }
+sigo-native = { lines = 41254, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/automation.rs#dispatch_method" = { lines = 1628, ticket = "SIGO-1257" }
 "apps/desktop/ext/sigo-native/src/layout.rs#LayoutController::apply_layout_intent" = { lines = 795, ticket = "SIGO-1256" }
-"apps/desktop/ext/sigo-native/src/lib.rs#root" = { lines = 272, ticket = "SIGO-1250" }
 "apps/desktop/ext/sigo-native/src/web_surface.rs#WebSurfaceController::dispatch_bridge_frame" = { lines = 290, ticket = "SIGO-1255" }
 "crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 253, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/snapshots/migration_helpers.rs#import_bot_core_tx" = { lines = 345, ticket = "SIGO-1258" }

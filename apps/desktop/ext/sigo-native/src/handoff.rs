@@ -4,14 +4,12 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
-use crate::binding_id::OptionalJsId;
+pub use crate::bindings::inbox::snapshot::HandoffStateVm;
 use sigo_types::id::{CoreId, TerminalId};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentConnectionSnapshot, HandoffFocusTarget,
 };
@@ -27,38 +25,6 @@ use crate::presence::{AwayTracker, PRESENCE_POLL, PresenceInput, PresenceSources
 use crate::runtime::ShellRuntime;
 use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
-
-/// Acyclic view-model snapshot of the Desktop Handoff controller state.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct HandoffStateVm {
-    /// Current machine phase (`"idle"`, `"focusing"`, `"away_no_handoff"`, `"surfaced"`).
-    pub phase: String,
-    /// True when the computer is currently locked/away.
-    pub away: bool,
-    /// Currently focused terminal's core ID (empty when unfocused).
-    pub focused_core_id: OptionalJsId<CoreId>,
-    /// Currently focused terminal ID (empty when unfocused).
-    pub focused_terminal_id: OptionalJsId<TerminalId>,
-    /// Focus start timestamp in Unix milliseconds (`0` when unfocused).
-    pub focused_since_ms: u64,
-    /// True when a dwelt handoff entry is currently surfaced.
-    pub handoff_active: bool,
-    /// Surfaced handoff terminal ID (empty when inactive).
-    pub handoff_terminal_id: OptionalJsId<TerminalId>,
-    /// Surfaced handoff terminal title (empty when inactive).
-    pub handoff_title: String,
-    /// Timestamp when the user left the computer (`0` when inactive).
-    pub handoff_left_at: u64,
-    /// Expiration timestamp (`left_at + HANDOFF_TTL_MS`, `0` when inactive).
-    pub handoff_expires_at: u64,
-    /// Total `ReportHandoffFocus` RPCs dispatched to the local Host daemon.
-    pub focus_reports_sent: u64,
-    /// Total `ReportHandoffPresence` RPCs dispatched to the local Host daemon.
-    pub presence_reports_sent: u64,
-    /// Monotonic view-model revision.
-    pub revision: u64,
-}
 
 struct HandoffControllerInner {
     workbench: WorkbenchManager,

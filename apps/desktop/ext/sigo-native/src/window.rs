@@ -7,28 +7,13 @@
 //! Controllers record their currently held window-scoped work with [`WindowWorkLease`] so tests
 //! and diagnostics can observe that the release completed.
 
+pub use crate::bindings::window::snapshot::WindowLifecycleSnapshot;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-
-/// Snapshot of workbench window demand and currently active window-only work labels.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowLifecycleSnapshot {
-    /// Whether the workbench window currently demands window-only work.
-    pub open: bool,
-    /// Number of transitions from open to closed.
-    pub releases: u64,
-    /// Number of transitions from closed to open.
-    pub reopens: u64,
-    /// Stable labels of window-only resources currently held.
-    pub active_work: Vec<String>,
-}
 
 #[derive(Debug)]
 struct WindowDemandInner {

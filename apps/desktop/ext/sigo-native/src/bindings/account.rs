@@ -1,0 +1,135 @@
+use super::run;
+pub(crate) mod snapshot;
+
+use super::json_response;
+use super::signals::root_signal;
+use crate::binding_id::JsId;
+use crate::composition::root;
+use crate::{AccountSnapshot, ShellError, account};
+use nsh_core::prelude::{ModuleCx, Signal, module};
+use sigo_types::id::PersonalAccessTokenId;
+
+/// Native desktop account bridge exposed to TSX via `import { SigoAccount } from "sigo-native"`.
+///
+/// Exposes only acyclic, secret-free snapshots and typed intent dispatchers (never bearer tokens
+/// or Account JWTs).
+#[module]
+pub struct SigoAccount;
+
+#[module]
+impl SigoAccount {
+    /// Returns a read-only reactive signal of the desktop account view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<AccountSnapshot> {
+        root_signal(|active| (active.account.snapshot(), active.account.subscribe()))
+    }
+
+    /// Starts system-browser sign-in on the selected Service.
+    pub fn sign_in(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        Ok(root()?.begin_sign_in())
+    }
+
+    /// Reopens the exact pending system-browser sign-in URL.
+    pub fn open_browser_again(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        Ok(root()?.open_browser_again())
+    }
+
+    /// Cancels an in-progress browser sign-in and returns to signed-out state.
+    pub fn cancel_sign_in(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        Ok(root()?.cancel_sign_in())
+    }
+
+    /// Signs out, wipes Keychain credentials, and notifies listeners.
+    pub fn sign_out(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        Ok(root()?.sign_out())
+    }
+
+    /// Clears the notice about computers the last sign-out could not reach.
+    pub fn dismiss_unreached_computers(_cx: &mut ModuleCx) -> Result<(), ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = account.dismiss_unreached_computers().await;
+        });
+        Ok(())
+    }
+
+    /// Resolves the active native sensitive-action confirmation dialog.
+    pub fn resolve_confirmation(
+        id: u64,
+        confirmed: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
+        Ok(active.account.snapshot())
+    }
+
+    /// Probes and switches to a self-hosted Service origin live without restart (`DP-047`).
+    pub async fn switch_service_origin(address: String) -> Result<AccountSnapshot, ShellError> {
+        run(|active| async move { active.account.switch_service_origin(&address).await }).await?
+    }
+
+    /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
+    pub async fn restore_official_server() -> Result<AccountSnapshot, ShellError> {
+        run(|active| active.account.use_official_service()).await?
+    }
+
+    /// Clears any inline self-host server validation alert (`DP-047`).
+    pub fn clear_service_switch_error(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        Ok(root()?.account.clear_service_switch_error())
+    }
+
+    /// Approves or declines a pending device pairing code via native confirmation (DP-048).
+    pub async fn approve_device_code(
+        user_code: String,
+        approve: bool,
+    ) -> Result<String, ShellError> {
+        sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode { user_code, approve })
+            .await
+    }
+
+    /// Initiates native-confirmed account deletion using Keychain credentials (SIGO-1119).
+    pub async fn delete_account() -> Result<String, ShellError> {
+        sensitive_action(account::SensitiveActionRequest::DeleteAccount).await
+    }
+
+    /// Fetches the zero-wake Cloud computer usage summary.
+    pub async fn fetch_cloud_usage() -> Result<String, ShellError> {
+        json_response(root()?.account.fetch_cloud_usage()).await
+    }
+
+    /// Lists personal access token metadata for the signed-in account.
+    pub async fn list_personal_access_tokens() -> Result<String, ShellError> {
+        json_response(root()?.account.list_personal_access_tokens()).await
+    }
+
+    /// Returns the plaintext token once, without storing it in a snapshot or log.
+    pub async fn create_personal_access_token(
+        name: String,
+        expires_in_days: i32,
+    ) -> Result<String, ShellError> {
+        sensitive_action(account::SensitiveActionRequest::CreatePersonalAccessToken {
+            name,
+            expires_in_days: u32::try_from(expires_in_days).ok().filter(|days| *days > 0),
+        })
+        .await
+    }
+
+    /// Revokes an active personal access token or deletes an expired one (SIGO-1120).
+    pub async fn revoke_personal_access_token(
+        id: JsId<PersonalAccessTokenId>,
+    ) -> Result<String, ShellError> {
+        run(|active| async move {
+            active
+                .account
+                .revoke_personal_access_token(id.as_ref())
+                .await
+        })
+        .await??;
+        Ok(r#"{"revoked":true}"#.to_owned())
+    }
+}
+
+async fn sensitive_action(request: account::SensitiveActionRequest) -> Result<String, ShellError> {
+    json_response(root()?.account.execute_sensitive_action(request)).await
+}

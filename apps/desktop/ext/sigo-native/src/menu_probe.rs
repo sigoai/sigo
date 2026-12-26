@@ -5,9 +5,9 @@
 //! callback by id (`test.menu.select`). It also lists the native alerts (`test.alert.list`), which
 //! AppKit draws outside the app's own tree.
 
+pub use crate::bindings::menu_probe::snapshot::MenuSelectionRequest;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
@@ -108,15 +108,6 @@ pub struct MenuProbeSnapshot {
 pub struct AlertRecord {
     pub title: String,
     pub description: String,
-}
-
-/// Pending selection request pushed from automation to TSX via `SigoMenuProbe.pendingSelection`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct MenuSelectionRequest {
-    pub revision: u64,
-    pub menu_id: Option<JsId<MenuId>>,
-    pub item_id: Option<JsId<MenuItemId>>,
 }
 
 #[derive(Debug, Deserialize)]

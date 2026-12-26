@@ -1,18 +1,16 @@
 //! Thin NSH signal and action binding layer for `sigo-shell-client::FilesProjection` and
 //! `sigo-environment-client::FilesService` (ADR-0087, SIGO-1112).
 //!
-//! Contains ZERO domain logic. Adapts `FilesRailSlice` and `FilePeekSlice` into `JsObject`
+//! Adapts `FilesRailSlice` and `FilePeekSlice` into
 //! view models published via equality-checked NSH `signal<T: PartialEq>` (`set`), names the
 //! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
-use crate::binding_id::OptionalJsId;
+pub use crate::bindings::files::snapshot::*;
 use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     ChannelError, EnvironmentClient, EnvironmentClientError, FilesReadDiffResult,
     FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesSearchStreamPort, FilesTarget,
@@ -44,31 +42,6 @@ mod terminal_insert;
 pub use snapshot_store::FilesSnapshotStore;
 pub use terminal_insert::TerminalInsertError;
 
-// ---- Thin JsObject mirrors of `sigo-shell-client` PartialEq slices (zero revision fields) ----
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct FilesRailEntrySliceVm {
-    pub path: String,
-    pub name: String,
-    pub is_directory: bool,
-    pub expanded: bool,
-    pub loading: bool,
-    /// The rows of this folder are known, so it opens also while its computer is away.
-    pub listed: bool,
-    pub depth: u32,
-    pub git_status: Option<String>,
-    pub contains_changes: bool,
-    pub ignored: bool,
-    pub live_agent: Option<String>,
-    pub match_start: Option<u32>,
-    pub match_end: Option<u32>,
-}
-
 impl From<FilesRailEntrySlice> for FilesRailEntrySliceVm {
     fn from(s: FilesRailEntrySlice) -> Self {
         Self {
@@ -89,20 +62,6 @@ impl From<FilesRailEntrySlice> for FilesRailEntrySliceVm {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct FilesChangeEntrySliceVm {
-    pub path: String,
-    pub name: String,
-    pub dir: String,
-    pub status: String,
-    pub untracked: bool,
-    pub added: u64,
-    pub removed: u64,
-    pub binary: bool,
-    pub live_agent: Option<String>,
-}
-
 impl From<FilesChangeEntrySlice> for FilesChangeEntrySliceVm {
     fn from(s: FilesChangeEntrySlice) -> Self {
         Self {
@@ -117,45 +76,6 @@ impl From<FilesChangeEntrySlice> for FilesChangeEntrySliceVm {
             live_agent: s.live_agent,
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct FilesRailSliceVm {
-    pub open: bool,
-    pub active_tab: String,
-    pub environment_id: OptionalJsId<EnvironmentId>,
-    pub core_id: OptionalJsId<CoreId>,
-    pub space_id: OptionalJsId<SpaceId>,
-    pub root_handle: String,
-    pub root_name: String,
-    pub root_detail: String,
-    pub root_path: String,
-    pub is_git_repo: bool,
-    pub is_local: bool,
-    pub pinned: bool,
-    pub offline: bool,
-    pub offline_title: String,
-    pub offline_detail: String,
-    pub loading: bool,
-    pub filter_open: bool,
-    pub filter_query: String,
-    pub filter_total_matches: Option<u64>,
-    pub filter_truncated: bool,
-    /// The most matches that are listed.
-    pub filter_limit: u32,
-    pub selected_path: Option<String>,
-    pub entries: Vec<FilesRailEntrySliceVm>,
-    pub changes: Vec<FilesChangeEntrySliceVm>,
-    pub changes_state: String,
-    pub changes_file_count: u64,
-    pub changes_added: u64,
-    pub changes_removed: u64,
-    pub error: Option<String>,
 }
 
 impl From<FilesRailSlice> for FilesRailSliceVm {
@@ -194,12 +114,6 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-pub struct FileLineRangeVm {
-    pub start: u32,
-    pub end: u32,
-}
-
 impl From<FileLineRange> for FileLineRangeVm {
     fn from(range: FileLineRange) -> Self {
         Self {
@@ -207,48 +121,6 @@ impl From<FileLineRange> for FileLineRangeVm {
             end: range.end,
         }
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct FilePeekSliceVm {
-    pub open: bool,
-    pub source: String,
-    pub environment_id: OptionalJsId<EnvironmentId>,
-    pub core_id: OptionalJsId<CoreId>,
-    pub root_handle: String,
-    pub path: String,
-    pub resolved_path: String,
-    pub name: String,
-    pub dir: String,
-    pub view_mode: String,
-    pub has_diff: bool,
-    pub is_markdown: bool,
-    pub kind: String,
-    pub freshness: String,
-    pub mime: String,
-    pub content: String,
-    pub image_id: Option<u64>,
-    pub written_lines: Vec<FileLineRangeVm>,
-    pub diff_patch: String,
-    pub added: u64,
-    pub removed: u64,
-    pub line_count: u64,
-    pub total_line_count: u64,
-    pub truncated: bool,
-    pub size_bytes: u64,
-    pub is_local: bool,
-    pub can_open_externally: bool,
-    pub can_pin_as_pane: bool,
-    pub live_agent: Option<String>,
-    pub origin_label: Option<String>,
-    pub highlight_line: Option<u32>,
-    pub highlight_column: Option<u32>,
-    pub error: Option<String>,
 }
 
 impl From<FilePeekSlice> for FilePeekSliceVm {

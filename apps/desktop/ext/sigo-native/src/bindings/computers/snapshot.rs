@@ -1,0 +1,121 @@
+use crate::binding_id::{JsId, OptionalJsId};
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
+
+/// Acyclic view-model summary of one Space on a Computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerSpaceSnapshot {
+    pub id: JsId<SpaceId>,
+    pub name: String,
+    pub core_id: JsId<CoreId>,
+    pub checkout_directory: String,
+    pub first_terminal_id: OptionalJsId<TerminalId>,
+}
+
+/// Acyclic view-model summary of one aggregated Inbox row across Computers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerInboxEntrySnapshot {
+    pub environment_id: JsId<EnvironmentId>,
+    pub computer_name: String,
+    pub core_id: JsId<CoreId>,
+    pub terminal_id: JsId<TerminalId>,
+    pub title: String,
+    pub agent: String,
+    pub state: String,
+    pub group: String,
+    pub space_name: String,
+}
+
+/// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
+pub struct ComputerEntrySnapshot {
+    pub environment_id: JsId<EnvironmentId>,
+    pub name: String,
+    pub is_self: bool,
+    /// It is a development instance, listed under `Development` in Settings > Devices.
+    pub development: bool,
+    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
+    /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
+    pub status: String,
+    /// Whether Service reports the computer connected to the Relay.
+    pub service_online: bool,
+    pub last_seen_at_ms: Option<i64>,
+    pub latency_ms: Option<u64>,
+    pub generation: String,
+    pub verification_code: String,
+    pub pending_expires_at_ms: i64,
+    pub status_message: String,
+    pub can_create: bool,
+    pub can_remove: bool,
+    pub spaces: Vec<ComputerSpaceSnapshot>,
+    pub terminal_count: u32,
+    /// The day (`2027-01-24`) by which Sigo on it must be updated. The Service sets it.
+    pub update_by: Option<String>,
+}
+
+/// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
+pub struct ComputersSnapshot {
+    pub signed_in: bool,
+    /// `computers` is what the Account's Service answered, and not the state before its answer.
+    pub listed: bool,
+    pub quota: u64,
+    pub active_environment_id: OptionalJsId<EnvironmentId>,
+    pub active_space_id: OptionalJsId<SpaceId>,
+    pub active_pane_id: OptionalJsId<PaneId>,
+    pub active_terminal_id: OptionalJsId<TerminalId>,
+    pub opening: bool,
+    pub opening_environment_id: OptionalJsId<EnvironmentId>,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub remove_confirm_environment_id: OptionalJsId<EnvironmentId>,
+    pub remove_confirm_name: String,
+    pub computers: Vec<ComputerEntrySnapshot>,
+    /// Development instances that a release build lists in Settings > Devices and nowhere else.
+    /// This app does not connect to them.
+    pub settings_only: Vec<ComputerEntrySnapshot>,
+    pub inbox: Vec<ComputerInboxEntrySnapshot>,
+    /// Another Sigo on this computer has, or shares, its place in the Account.
+    pub conflict: Option<ComputerConflictSnapshot>,
+    pub revision: u64,
+}
+
+/// The question that Settings > Devices asks on this Computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerConflictSnapshot {
+    /// `"listedTwice"` | `"notInAccount"`
+    pub kind: String,
+    /// Name and link generation of the other Sigo. Empty when it left the Account in the meantime.
+    pub other_name: String,
+    pub other_generation: String,
+    pub other_online: bool,
+    /// This Computer was in the Account until the other one took its place.
+    pub replaced: bool,
+    /// Signing in on this Computer found it.
+    pub at_sign_in: bool,
+}
+
+/// How an attempt to give this Computer its place ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TakePlaceResult {
+    /// `"done"` | `"changed"` (another link has the place now, and it is named here) | `"full"` (the
+    /// Account has no room) | `"failed"`
+    pub outcome: String,
+    pub other_name: String,
+    pub other_generation: String,
+}

@@ -4,6 +4,11 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use crate::binding_id::{JsId, OptionalJsId};
+pub use crate::bindings::layout::snapshot::{
+    AgentAvailabilityVm, LayoutShellSnapshot, PaneChromeVm, PeekHelperVm, PeekSnapshotVm,
+    SpaceSummaryVm, StageDividerRectVm, StagePaneRectVm, TabSummaryVm, UndoToastVm,
+    WorktreeEntryVm, WorktreePickerVm,
+};
 use sigo_types::id::{
     CoreId, EnvironmentId, OperationId, PaneId, SpaceId, SplitChildId, SplitId, TabId, TerminalId,
 };
@@ -17,7 +22,6 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_environment_client::{
@@ -183,167 +187,6 @@ fn save_last_space(state_dir: &Path, key: &str, space_id: &SpaceId) {
     }
 }
 
-/// Acyclic summary of one Space exposed to TSX sidebar.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct SpaceSummaryVm {
-    pub id: JsId<SpaceId>,
-    pub name: String,
-    pub folder: String,
-    pub tab_count: u32,
-    pub active: bool,
-}
-
-/// Acyclic summary of one Tab inside the active Space.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct TabSummaryVm {
-    pub id: JsId<TabId>,
-    pub name: String,
-    pub pane_count: u32,
-    pub available: bool,
-    pub active: bool,
-}
-
-/// Acyclic chrome view model for one pane in the active Tab (zero terminal bytes).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct PaneChromeVm {
-    pub pane_id: JsId<PaneId>,
-    pub terminal_id: OptionalJsId<TerminalId>,
-    pub title: String,
-    /// Canonical agent state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`).
-    pub agent_state: String,
-    /// Canonical control state (`Observing`, `Controlled`, `Mounting`, `Taking`, `Unmounted`).
-    pub control_state: String,
-    pub cols: u16,
-    pub rows: u16,
-    pub visible: bool,
-    pub focused: bool,
-    pub zoomed: bool,
-    pub solo: bool,
-    pub exited: bool,
-    /// `true` while an `Observing` viewer pane is locked to fixed fit ratio during split drag (`DP-073`).
-    pub fit_locked: bool,
-}
-
-/// Acyclic helper item shown in Terminal Peek nested branch browsing (`DP-068`, `DP-071`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PeekHelperVm {
-    pub terminal_id: JsId<TerminalId>,
-    pub title: String,
-    pub agent_state: String,
-}
-
-/// Acyclic Terminal Peek overlay view model matching `TerminalPeek.dc.html`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct PeekSnapshotVm {
-    pub open: bool,
-    pub pane_id: OptionalJsId<PaneId>,
-    pub terminal_id: OptionalJsId<TerminalId>,
-    pub title: String,
-    pub parent_terminal_id: OptionalJsId<TerminalId>,
-    pub parent_title: String,
-    pub agent_state: String,
-    pub control_mode: String,
-    pub fit_mode: String,
-    pub board_state: String,
-    pub loading: bool,
-    pub exited: bool,
-    pub exit_code: i32,
-    pub has_exit_code: bool,
-    pub cols: u16,
-    pub rows: u16,
-    pub menu_open: bool,
-    pub depth: u32,
-    pub helpers: Vec<PeekHelperVm>,
-}
-
-/// Acyclic worktree entry shown in the header Create -> Open worktree picker (`DP-078`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreeEntryVm {
-    pub path: String,
-    pub branch: String,
-    pub head: String,
-    pub space_id: OptionalJsId<SpaceId>,
-    pub space_name: String,
-    pub is_main: bool,
-}
-
-/// Acyclic Worktree picker view model (`DP-078`, `DU-012`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreePickerVm {
-    pub open: bool,
-    pub mode: String,
-    pub query: String,
-    pub error: String,
-    pub source_common_dir: String,
-    pub source_checkout: String,
-    pub entries: Vec<WorktreeEntryVm>,
-}
-
-/// Acyclic Undo-Close toast view model matching `MainUndoClose.dc.html`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct UndoToastVm {
-    pub visible: bool,
-    /// Identity of the shown notice; changes whenever it is shown again or its text changes.
-    pub seq: u64,
-    pub variant: String,
-    pub text: String,
-    pub detail: String,
-    pub can_undo: bool,
-}
-
-/// Solved flat-stage rectangle for one leaf pane (`sigo-layout-machine`, SIGO-1117).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct StagePaneRectVm {
-    pub pane_id: JsId<PaneId>,
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-    pub visible: bool,
-    pub zoomed: bool,
-}
-
-/// Solved flat-stage rectangle for one split divider handle (`sigo-layout-machine`, SIGO-1117).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct StageDividerRectVm {
-    pub split_id: JsId<SplitId>,
-    pub axis: String,
-    pub divider_index: u32,
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-    pub container_extent: f64,
-}
-
-/// Acyclic view-model of coding-agent CLI availability on the connected core (`DP-063`, `SIGO-1107`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentAvailabilityVm {
-    pub claude: String,
-    pub codex: String,
-    pub opencode: String,
-    pub antigravity: String,
-}
-
 impl Default for AgentAvailabilityVm {
     fn default() -> Self {
         Self {
@@ -372,66 +215,6 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
             antigravity: map_preset_availability(info.antigravity),
         }
     }
-}
-
-/// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct LayoutShellSnapshot {
-    pub connected: bool,
-    /// Computer whose layout this is. Two Computers can use one `core_id`, so neither it nor a
-    /// terminal ID says where a pane runs.
-    pub environment_id: OptionalJsId<EnvironmentId>,
-    pub core_id: OptionalJsId<CoreId>,
-    pub version: u64,
-    pub revision: u64,
-    /// Always `"Sigo"`; pane rename never mutates the native window title (`DP-059`).
-    pub window_title: String,
-    /// `"dark"` or `"light"`.
-    pub theme: String,
-    pub full_screen: bool,
-    pub sidebar_toggle_x: u16,
-    pub search_icon_x: u16,
-    pub sidebar_toggle_aligned_with_search: bool,
-    pub active_space_id: OptionalJsId<SpaceId>,
-    pub active_tab_id: OptionalJsId<TabId>,
-    pub focused_pane_id: OptionalJsId<PaneId>,
-    pub waiting_pane_ids: Vec<JsId<PaneId>>,
-    pub pending_input_recovery_ids: Vec<JsId<OperationId>>,
-    pub closing_pane_ids: Vec<JsId<PaneId>>,
-    pub pane_edit_frame: u64,
-    pub pane_edit_notice: String,
-    pub pane_edit_notice_id: u32,
-    pub zoomed_pane_id: OptionalJsId<PaneId>,
-    /// `"left"`, `"right"`, `"up"` and `"down"`, where the focus can move to another pane.
-    pub focus_directions: Vec<String>,
-    pub spaces: Vec<SpaceSummaryVm>,
-    pub tabs: Vec<TabSummaryVm>,
-    pub panes: Vec<PaneChromeVm>,
-    /// Compact JSON representation of the active Tab's recursive split tree (including live divider weights).
-    pub active_tree_json: String,
-    /// Flat Rust-solved pane rectangles for the active Tab (`SIGO-1117`).
-    #[serde(default)]
-    pub stage_panes: Vec<StagePaneRectVm>,
-    /// Flat Rust-solved divider rectangles for the active Tab (`SIGO-1117`).
-    #[serde(default)]
-    pub stage_dividers: Vec<StageDividerRectVm>,
-    /// Inter-pane gap in points (`PANE_GAP`).
-    #[serde(default)]
-    pub stage_gap: f64,
-    /// Keyboard Resize mode (decision 0183).
-    #[serde(default)]
-    pub pane_resize: PaneResizeVm,
-    pub peek: PeekSnapshotVm,
-    pub undo_toast: UndoToastVm,
-    pub close_question: Option<CloseQuestionVm>,
-    /// Terminals of closes on this core. Their programs end, so no list shows them any more.
-    pub closing_terminal_ids: Vec<JsId<TerminalId>>,
-    pub worktree_picker: WorktreePickerVm,
-    pub closed_history_len: u32,
-    pub edit_write_count: u64,
-    pub live_resize_present_count: u64,
-    pub last_copied_terminal_id: OptionalJsId<TerminalId>,
 }
 
 impl Default for LayoutShellSnapshot {
