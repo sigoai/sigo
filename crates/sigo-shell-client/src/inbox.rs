@@ -484,17 +484,16 @@ pub fn project_unified_inbox(
         .flat_map(|source| &source.snapshot.approvals)
         .filter(|approval| approval.state == OperationApprovalStateKind::Pending)
         .filter_map(|approval| {
-            match (
+            if let (Some(env), Some(core), Some(terminal)) = (
                 &approval.environment_id,
                 &approval.core_id,
                 &approval.terminal_id,
             ) {
-                (Some(env), Some(core), Some(terminal)) => Some((env, core, terminal)),
-                _ => {
-                    // A request from outside a terminal is a row of its own.
-                    other_approvals += 1;
-                    None
-                }
+                Some((env, core, terminal))
+            } else {
+                // A request from outside a terminal is a row of its own.
+                other_approvals += 1;
+                None
             }
         })
         .collect();

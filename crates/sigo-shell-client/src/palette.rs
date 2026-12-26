@@ -259,8 +259,16 @@ fn space_candidate(
 }
 
 /// Two cores can use one terminal ID, so a row ID has all of the key.
-fn terminal_row_id(environment_id: &str, core_id: &str, terminal_id: &TerminalId) -> String {
+fn terminal_row_id(
+    environment_id: Option<&EnvironmentId>,
+    core_id: Option<&CoreId>,
+    terminal_id: &TerminalId,
+) -> Option<PaletteItemId> {
+    let environment_id = environment_id.map_or("", EnvironmentId::as_str);
+    let core_id = core_id.map_or("", CoreId::as_str);
     format!("terminal:{environment_id}:{core_id}:{terminal_id}")
+        .parse()
+        .ok()
 }
 
 fn terminal_copy_id(terminal: &PaletteTerminalItem) -> String {
@@ -330,13 +338,13 @@ fn terminal_candidate(terminal: &PaletteTerminalItem) -> Option<Candidate> {
         search_fields.push(st.to_owned());
     }
     let id = terminal_row_id(
-        terminal.environment_id.as_str(),
-        terminal.core_id.as_str(),
+        Some(&terminal.environment_id),
+        Some(&terminal.core_id),
         &terminal.terminal_id,
-    );
+    )?;
     Some(Candidate {
         row: PaletteResultRow {
-            id: id.parse().ok()?,
+            id,
             item_kind: String::from("terminal"),
             kind_label: String::from("Terminal"),
             lead: PaletteRowLead {
@@ -1325,15 +1333,11 @@ fn project_inside_space(
                     let span =
                         split_highlight(&title, trimmed).unwrap_or_else(|| plain_span(&title));
                     let id = terminal_row_id(
-                        request
-                            .active_environment_id
-                            .as_ref()
-                            .map_or("", EnvironmentId::as_str),
-                        request.active_core_id.as_ref().map_or("", CoreId::as_str),
+                        request.active_environment_id.as_ref(),
+                        request.active_core_id.as_ref(),
                         &pane.terminal_id,
                     );
-                    let (Ok(id), Some(target_id)) =
-                        (id.parse(), PaletteTargetId::of(&pane.terminal_id))
+                    let (Some(id), Some(target_id)) = (id, PaletteTargetId::of(&pane.terminal_id))
                     else {
                         continue;
                     };
@@ -1660,6 +1664,34 @@ mod tests {
 
     use sigo_types::id::PaneId;
 
+    #[test]
+    fn empty_selections_round_trip_as_empty_strings_and_malformed_ids_fail() {
+        let request: PaletteQueryRequest = serde_json::from_value(serde_json::json!({
+            "activeEnvironmentId": "",
+            "selectedId": ""
+        }))
+        .unwrap();
+        assert!(request.active_environment_id.is_none());
+        assert!(request.selected_id.is_none());
+        let result = query_palette(&PaletteIndexSlice::default(), &request);
+        assert_eq!(
+            serde_json::to_value(result).unwrap()["defaultSelectedId"],
+            ""
+        );
+        assert!(
+            serde_json::from_value::<PaletteQueryRequest>(serde_json::json!({
+                "activeEnvironmentId": "bad id"
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<PaletteQueryRequest>(serde_json::json!({
+                "recentIds": [""]
+            }))
+            .is_err()
+        );
+    }
+
     fn sample_index() -> PaletteIndexSlice {
         PaletteIndexSlice {
             computers: vec![
@@ -1799,7 +1831,7 @@ mod tests {
             &PaletteQueryRequest {
                 recent_ids: vec![
                     "space:env-mac:core:sp-sigo".parse().unwrap(),
-                    String::from("bot:bot-rev"),
+                    "bot:bot-rev".parse().unwrap(),
                 ],
                 favorite_ids: vec!["space:env-mac:core:sp-berth".parse().unwrap()],
                 commands: sample_commands(),
