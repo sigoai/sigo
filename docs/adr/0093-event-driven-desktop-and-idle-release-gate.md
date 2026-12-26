@@ -20,6 +20,8 @@ Date: 2026-12-21. The signed Desktop 0.1.27 app repeatedly redrew its macOS stat
 
 ## Release evidence (P1, P5)
 
+> [ADR-0106](./0106-desktop-release-candidates-before-the-tag.md) amends this section once its cutover is done: the gate runs before the tag, six of the ten scenarios measure 1 minute, and waivers end except for a security or data-loss fix.
+
 Extend the existing Desktop benchmark harness and require passing evidence for the signed release candidate before publication under [ADR-0043](./0043-desktop-release-publication.md). Bind evidence to the candidate commit and package digest. Use an isolated core and a fixed Apple Silicon runner under the quiet-machine rule in ADR-0087. A noisy run is invalid and must be rerun. A candidate-specific regression fails the gate.
 
 - Cover a foreground idle terminal, menu-only Desktop after closing the last window, a disconnected idle Host daemon, connected Mobile while Desktop is closed, hidden and restored panes, a cold Web open, sleep and wake, and Core and Host daemon restarts. Retain the established active multi-pane key-to-pixel and frame budgets.
