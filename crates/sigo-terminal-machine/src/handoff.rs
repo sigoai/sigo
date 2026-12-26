@@ -12,6 +12,7 @@
 use alloc::borrow::ToOwned;
 use alloc::string::String;
 use alloc::vec::Vec;
+use sigo_types::id::{CoreId, TerminalId};
 
 /// Minimum focus dwell duration before screen lock produces a handoff entry (30 s).
 pub const HANDOFF_DWELL_MS: u64 = 30_000;
@@ -26,8 +27,8 @@ pub const HANDOFF_IDLE_MS: u64 = 5 * 60 * 1000;
 /// Target terminal eligible for Desktop handoff.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HandoffTarget {
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
 }
 
@@ -41,8 +42,8 @@ pub struct FocusedTerminal {
 /// Surfaced handoff entry visible to paired devices in Inbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoffEntry {
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
     pub left_at_ms: u64,
     pub expires_at_ms: u64,
@@ -132,8 +133,8 @@ pub enum HandoffEvent {
     ScreenUnlocked { at_ms: u64 },
     /// A paired remote device (e.g., phone) opened `(core_id, terminal_id)`.
     RemoteOpened {
-        core_id: String,
-        terminal_id: String,
+        core_id: CoreId,
+        terminal_id: TerminalId,
     },
     /// Time advanced to `now_ms` (expires a surfaced handoff at or after `expires_at_ms`).
     Tick { now_ms: u64 },
@@ -376,8 +377,8 @@ mod tests {
 
     fn target(id: &str) -> HandoffTarget {
         HandoffTarget {
-            core_id: String::from("core-1"),
-            terminal_id: id.to_owned(),
+            core_id: CoreId::from_static("core-1"),
+            terminal_id: id.parse().unwrap(),
             title: format!("probe-{id}"),
         }
     }
@@ -422,7 +423,7 @@ mod tests {
         let a3 = machine.transition(HandoffEvent::ScreenLocked { at_ms: lock_at });
         assert_eq!(a3.len(), 2);
         let entry = machine.current_entry().expect("handoff surfaced");
-        assert_eq!(entry.terminal_id, "t7");
+        assert_eq!(entry.terminal_id, TerminalId::from_static("t7"));
         assert_eq!(entry.left_at_ms, lock_at);
         assert_eq!(entry.expires_at_ms - entry.left_at_ms, HANDOFF_TTL_MS);
 
@@ -441,9 +442,17 @@ mod tests {
         let _ = machine.transition(HandoffEvent::ScreenLocked { at_ms: relock_at });
         assert!(machine.current_entry().is_some());
 
+        // The same terminal address on a different core does not clear this handoff.
+        let other = machine.transition(HandoffEvent::RemoteOpened {
+            core_id: CoreId::from_static("core-2"),
+            terminal_id: TerminalId::from_static("t7"),
+        });
+        assert!(other.is_empty());
+        assert!(machine.current_entry().is_some());
+
         let a5 = machine.transition(HandoffEvent::RemoteOpened {
-            core_id: String::from("core-1"),
-            terminal_id: String::from("t7"),
+            core_id: CoreId::from_static("core-1"),
+            terminal_id: TerminalId::from_static("t7"),
         });
         assert_eq!(a5, vec![HandoffAction::HandoffUpdated { entry: None }]);
         assert!(machine.current_entry().is_none());
@@ -461,8 +470,8 @@ mod tests {
             (0_u64..500_000_u64).prop_map(|at_ms| HandoffEvent::ScreenLocked { at_ms }),
             (0_u64..500_000_u64).prop_map(|at_ms| HandoffEvent::ScreenUnlocked { at_ms }),
             (0_u8..3).prop_map(|n| HandoffEvent::RemoteOpened {
-                core_id: String::from("core-1"),
-                terminal_id: format!("t{n}"),
+                core_id: CoreId::from_static("core-1"),
+                terminal_id: format!("t{n}").parse().unwrap(),
             }),
             (0_u64..10_000_000_u64).prop_map(|now_ms| HandoffEvent::Tick { now_ms }),
         ]
