@@ -9,6 +9,7 @@ mod machine;
 pub(crate) mod port;
 
 use sigo_service_client::ServiceOrigin;
+use sigo_types::id::{EnvironmentId, PreviewSessionId};
 use sigo_types::secret::SecretString;
 use url::Url;
 
@@ -28,7 +29,7 @@ pub(crate) enum PreviewHost {
     /// Another computer: the Relay that Service discovery names.
     Relay {
         relay_origin: ServiceOrigin,
-        environment_id: String,
+        environment_id: EnvironmentId,
     },
 }
 
@@ -93,18 +94,16 @@ impl PreviewEntry {
 
 impl PreviewScope {
     /// Splits the address of a preview page into its session and the page below it.
-    fn split(&self, url: &Url) -> Option<(String, PreviewPage)> {
+    fn split(&self, url: &Url) -> Option<(PreviewSessionId, PreviewPage)> {
         if !self.contains(url) {
             return None;
         }
         let (session, _) = url.path()[self.app_path.len()..].split_once('/')?;
         let start = url.origin().ascii_serialization().len() + self.app_path.len() + session.len();
-        (!session.is_empty()).then(|| {
-            (
-                session.to_owned(),
-                PreviewPage(url.as_str()[start..].to_owned()),
-            )
-        })
+        Some((
+            session.parse().ok()?,
+            PreviewPage(url.as_str()[start..].to_owned()),
+        ))
     }
 
     fn contains(&self, url: &Url) -> bool {
@@ -161,7 +160,7 @@ pub(crate) struct NavigationGuard {
     entry: Option<SecretString>,
     /// The page to go on with, taken by the first page of the session.
     resume: Option<PreviewPage>,
-    session: Option<String>,
+    session: Option<PreviewSessionId>,
     /// The page that was asked for last and is not shown yet.
     wanted: Option<String>,
 }
@@ -178,8 +177,8 @@ impl NavigationGuard {
     }
 
     /// The session that the one-time link opened, once a page of it was asked for.
-    pub(crate) fn session(&self) -> Option<&str> {
-        self.session.as_deref()
+    pub(crate) fn session(&self) -> Option<&PreviewSessionId> {
+        self.session.as_ref()
     }
 
     /// The page that was asked for last is on screen.
@@ -275,7 +274,7 @@ mod tests {
     fn relay() -> PreviewHost {
         PreviewHost::Relay {
             relay_origin: ServiceOrigin::parse("https://relay.example.test").unwrap(),
-            environment_id: ENVIRONMENT.into(),
+            environment_id: ENVIRONMENT.parse().unwrap(),
         }
     }
 
@@ -348,7 +347,7 @@ mod tests {
     fn an_environment_id_cannot_change_the_path() {
         let host = PreviewHost::Relay {
             relay_origin: ServiceOrigin::parse("https://relay.example.test").unwrap(),
-            environment_id: "../..".into(),
+            environment_id: "../..".parse().unwrap(),
         };
         assert!(!accepts(
             &host,
@@ -482,7 +481,7 @@ mod tests {
         let mut old = guard();
         assert_eq!(old.session(), None);
         old.decide(&page("old", "/").unwrap(), MainFrame, false);
-        assert_eq!(old.session(), Some("old"));
+        assert_eq!(old.session().map(PreviewSessionId::as_str), Some("old"));
         old.shown();
         let resume = old.page(page("old", "/pay?tab=1#top"));
         assert!(resume.is_some());
@@ -495,7 +494,7 @@ mod tests {
             new.decide(&page("new", "/").unwrap(), MainFrame, false),
             PreviewNavigation::LoadInstead(page("new", "/pay?tab=1#top").unwrap())
         );
-        assert_eq!(new.session(), Some("new"));
+        assert_eq!(new.session().map(PreviewSessionId::as_str), Some("new"));
         assert_eq!(
             new.decide(&page("new", "/pay?tab=1#top").unwrap(), MainFrame, false),
             PreviewNavigation::Allow

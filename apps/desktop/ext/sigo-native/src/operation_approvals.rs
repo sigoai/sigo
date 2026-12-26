@@ -4,6 +4,7 @@
 
 use sigo_environment_client::OperationApprovalDecisionKind;
 use sigo_shell_client::operation_approval_state;
+use sigo_types::id::{ApprovalRequestId, EnvironmentId};
 
 use crate::computers::ComputersManager;
 use crate::state::ShellError;
@@ -22,16 +23,11 @@ fn parse_decision(raw: &str) -> Result<OperationApprovalDecisionKind, ShellError
 /// reports. Never sends it again: after an error nobody knows whether it arrived.
 pub(crate) async fn decide(
     computers: &ComputersManager,
-    environment_id: &str,
-    request_id: &str,
+    environment_id: &EnvironmentId,
+    request_id: &ApprovalRequestId,
     decision: &str,
 ) -> Result<&'static str, ShellError> {
     let decision = parse_decision(decision)?;
-    if request_id.is_empty() {
-        return Err(ShellError::InvalidIntent(String::from(
-            "missing operation approval request id",
-        )));
-    }
     let approval = computers
         .connected_client(environment_id)?
         .decide_operation_approval(request_id, decision)

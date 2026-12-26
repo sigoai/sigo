@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use sigo_service_client::environment_origin::{
     MAX_ORIGIN_LABEL, ReportedEnvironmentOrigin, derive_host_key,
 };
-use sigo_types::id::AccountId;
+use sigo_types::id::{AccountId, OsUserId};
 use sigo_types::secret::SecretString;
 
 use crate::environment_store::{
@@ -89,10 +89,8 @@ pub async fn resolve_environment_origin_on(
     let host_key = derive_host_key(
         platform_id,
         service_origin,
-        account_id.as_str(),
-        &host
-            .os_user_id
-            .map_or_else(String::new, |uid| uid.to_string()),
+        account_id,
+        host.os_user_id.map(OsUserId::from).as_ref(),
     );
     let Some(home) = DevelopmentHome::of(store.state_dir(), host) else {
         return Ok(ReportedEnvironmentOrigin::Installed { host_key });

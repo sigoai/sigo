@@ -1,6 +1,7 @@
 //! Layout intents that bring a file into the workbench: `Open as pane` and `Insert file...`
 //! (Decisions 0045 and 0081, SIGO-1196).
 
+use sigo_types::id::{CoreId, EnvironmentId, PaneId};
 use std::path::PathBuf;
 
 use sigo_layout_client::LayoutClient;
@@ -16,8 +17,8 @@ const FILE_NOT_INSERTED: &str = "Could not insert the file. Check that the file 
 
 /// A file and the computer that has it.
 pub(super) struct FileOnComputer {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     pub path: String,
 }
 
@@ -37,9 +38,9 @@ impl LayoutController {
             .workbench
             .files_target()
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        if shown.environment_id() != file.environment_id
-            || shown.core_id() != file.core_id
-            || client.core_id() != file.core_id
+        if shown.environment_id() != &file.environment_id
+            || shown.core_id() != &file.core_id
+            || client.core_id() != &file.core_id
         {
             return Err(ShellError::Workbench(String::from(
                 "the file is on another computer than the open panes",
@@ -52,11 +53,11 @@ impl LayoutController {
         }
         let scene = client.snapshot();
         let origin = resolve_files_root_target(&self.inner.workbench, self, None)
-            .filter(|target| {
-                !target.origin_pane_id.is_empty()
-                    && scene.model.locate_pane(&target.origin_pane_id).is_some()
+            .and_then(|target| {
+                let pane = target.origin_pane_id.into_option()?;
+                scene.model.locate_pane(&pane)?;
+                Some((target.space_id, target.tab_id.into_option()?, pane))
             })
-            .map(|target| (target.space_id, target.tab_id, target.origin_pane_id))
             .or_else(|| {
                 Some((
                     scene.active_space_id?,
@@ -77,7 +78,7 @@ impl LayoutController {
     pub(super) async fn insert_file(
         &self,
         client: &LayoutClient,
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let workbench = &self.inner.workbench;
         let Some(pane) = pane_id
@@ -104,7 +105,7 @@ impl LayoutController {
         drop(pane);
         // The next key goes on with the command, wherever the keyboard was before.
         #[cfg(target_os = "macos")]
-        crate::appkit::pane::focus_pane_by_id(pane_id).await;
+        crate::appkit::pane::focus_pane_by_id(Some(pane_id)).await;
         Ok(self.snapshot())
     }
 

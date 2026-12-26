@@ -601,11 +601,7 @@ impl EnvironmentClient {
         match hello_result {
             Ok(hello) => {
                 let daemon_pid = hello.daemon.as_ref().map_or(0, |d| d.pid);
-                let environment_id = hello
-                    .daemon
-                    .as_ref()
-                    .map(|d| d.environment_id.clone())
-                    .unwrap_or_default();
+                let environment_id = hello.daemon.as_ref().map(|d| d.environment_id.clone());
                 let now = self.inner.clock.now();
                 let mut conn_slot = self.inner.connection.lock().await;
                 let mut machine = self.inner.machine.lock().await;
@@ -631,7 +627,7 @@ impl EnvironmentClient {
                     0,
                 );
                 self.channel_log()
-                    .established(machine.generation(), &environment_id, now);
+                    .established(machine.generation(), environment_id.as_ref(), now);
                 self.publish_snapshot(&machine);
                 drop(machine);
                 drop(conn_slot);

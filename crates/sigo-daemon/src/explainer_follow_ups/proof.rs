@@ -86,10 +86,10 @@ fn valid_comment_quotes(quotes: &[FollowUpCommentQuote]) -> bool {
     }
     let mut seen_threads = HashSet::with_capacity(quotes.len());
     for quote in quotes {
-        if quote.workspace_id.is_empty()
-            || utf16_len(&quote.workspace_id) > 256
-            || !valid_id(&quote.entry_id)
-            || !valid_id(&quote.thread_id)
+        if quote.workspace_id.as_str().is_empty()
+            || utf16_len(quote.workspace_id.as_str()) > 256
+            || !valid_id(quote.entry_id.as_str())
+            || !valid_id(quote.thread_id.as_str())
             || !seen_threads.insert(quote.thread_id.as_str())
             || quote.author_name.is_empty()
             || utf16_len(&quote.author_name) > 200
@@ -148,9 +148,9 @@ pub(super) fn verify_job(
     let valid_id = |value: &str| uuid::Uuid::parse_str(value).is_ok();
     let valid_number = |value| (1..=(1u64 << 53) - 1).contains(&value);
     let utf16_len = |value: &str| value.encode_utf16().count();
-    if intent.environment_id != environment
-        || !valid_id(&intent.id)
-        || !valid_id(&intent.follow_up_id)
+    if intent.environment_id.as_str() != environment
+        || !valid_id(intent.id.as_str())
+        || !valid_id(intent.follow_up_id.as_str())
         || !valid_number(intent.revision)
         || !valid_number(intent.version)
         || intent.question.is_empty()
@@ -313,9 +313,9 @@ mod tests {
         let mut job: FollowUpJob =
             serde_json::from_str(include_str!("proof-fixture.json")).unwrap();
         job.intent.comment_quotes = vec![FollowUpCommentQuote {
-            workspace_id: "ws-1".into(),
-            entry_id: "22222222-2222-4222-8222-222222222222".into(),
-            thread_id: "33333333-3333-4333-8333-333333333333".into(),
+            workspace_id: "ws-1".parse().unwrap(),
+            entry_id: "22222222-2222-4222-8222-222222222222".parse().unwrap(),
+            thread_id: "33333333-3333-4333-8333-333333333333".parse().unwrap(),
             author_name: "Mei".into(),
             anchor_quote: "recorded".into(),
             messages: vec![FollowUpCommentMessageQuote {

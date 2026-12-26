@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use sigo_shell_client::{
     FILES_SNAPSHOT_VERSION, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
 };
-use sigo_types::BoxFuture;
+use sigo_types::{BoxFuture, id::EnvironmentId};
 
 use crate::shortcuts::write_private_file;
 use crate::worker::Worker;
@@ -52,8 +52,8 @@ fn file_name(scope: &str, snapshot: &FilesTreeSnapshot) -> String {
     format!(
         "{}.{}.{}.json",
         digest(&[scope]),
-        digest(&[&snapshot.environment_id]),
-        digest(&[&snapshot.core_id, folder])
+        digest(&[snapshot.environment_id.as_str()]),
+        digest(&[snapshot.core_id.as_str(), folder])
     )
 }
 
@@ -174,7 +174,7 @@ impl SnapshotFiles {
     ) -> io::Result<Option<FilesTreeSnapshot>> {
         let mut prefix = format!("{}.", digest(&[scope]));
         if let Some(target) = &query.target {
-            prefix = format!("{prefix}{}.", digest(&[target.environment_id()]));
+            prefix = format!("{prefix}{}.", digest(&[target.environment_id().as_str()]));
         }
         let best = self
             .names()?
@@ -233,8 +233,11 @@ impl FilesSnapshotCache for FilesSnapshotStore {
         })
     }
 
-    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()> {
-        let kept: BTreeSet<String> = environment_ids.iter().map(|id| digest(&[id])).collect();
+    fn retain_environments(&self, environment_ids: BTreeSet<EnvironmentId>) -> BoxFuture<'_, ()> {
+        let kept: BTreeSet<String> = environment_ids
+            .iter()
+            .map(|id| digest(&[id.as_str()]))
+            .collect();
         let removed = self.run("delete", move |store| {
             store.remove(|name| name.split('.').nth(1).is_none_or(|id| !kept.contains(id)))
         });
@@ -243,8 +246,8 @@ impl FilesSnapshotCache for FilesSnapshotStore {
         })
     }
 
-    fn forget_environment<'a>(&'a self, environment_id: &'a str) -> BoxFuture<'a, ()> {
-        let environment = digest(&[environment_id]);
+    fn forget_environment<'a>(&'a self, environment_id: &'a EnvironmentId) -> BoxFuture<'a, ()> {
+        let environment = digest(&[environment_id.as_str()]);
         let removed = self.run("delete", move |store| {
             store.remove(|name| name.split('.').nth(1) == Some(&environment))
         });
@@ -290,8 +293,11 @@ mod tests {
 
     fn query(environment_id: &str, core_id: &str) -> FilesSnapshotQuery {
         FilesSnapshotQuery {
-            target: Some(FilesTarget::parse(environment_id, core_id).unwrap()),
-            space_id: Some(String::from("space-1")),
+            target: Some(
+                FilesTarget::new(environment_id.parse().unwrap(), core_id.parse().unwrap())
+                    .unwrap(),
+            ),
+            space_id: Some("space-1".parse().unwrap()),
         }
     }
 
@@ -414,12 +420,12 @@ mod tests {
         assert!(store.load("a", "core-2").await.is_none());
         assert!(store.load("b", "core-1").await.is_none());
         let mut other = query("env-1", "core-1");
-        other.space_id = Some(String::from("space-2"));
+        other.space_id = Some("space-2".parse().unwrap());
         assert!(store.0.load("a", &other).await.is_none());
 
         // Two Spaces on one folder share its snapshot.
         let mut second = snapshot();
-        second.spaces = [(String::from("space-2"), 1_700_000_000_500)].into();
+        second.spaces = [("space-2".parse().unwrap(), 1_700_000_000_500)].into();
         store.0.save("a", second).await;
         assert!(store.0.load("a", &other).await.is_some());
         assert!(store.load("a", "core-1").await.is_some());
@@ -431,7 +437,7 @@ mod tests {
         let long_ago = SystemTime::now() - Duration::from_secs(3_600);
         for n in 0..20 {
             let mut root = of_root(&format!("/srv/{n}"));
-            root.spaces = [(format!("old-{n}"), 1)].into();
+            root.spaces = [(format!("old-{n}").parse().unwrap(), 1)].into();
             let path = store.0.files.dir.join(file_name("a", &root));
             store.0.save("a", root).await;
             let file = File::options().append(true).open(path).unwrap();
@@ -440,7 +446,7 @@ mod tests {
         }
         let space = |n: u32| FilesSnapshotQuery {
             target: None,
-            space_id: Some(format!("old-{n}")),
+            space_id: Some(format!("old-{n}").parse().unwrap()),
         };
         // Shown again, so the oldest is now the second.
         assert!(store.0.load("a", &space(0)).await.is_some());
@@ -455,17 +461,20 @@ mod tests {
     async fn an_account_and_a_computer_can_be_forgotten() {
         let store = TempStore::new();
         let mut elsewhere = snapshot();
-        elsewhere.environment_id = String::from("env-2");
+        elsewhere.environment_id = "env-2".parse().unwrap();
         store.0.save("a", snapshot()).await;
         store.0.save("a", elsewhere.clone()).await;
-        let both = BTreeSet::from([String::from("env-1"), String::from("env-2")]);
+        let both = BTreeSet::from(["env-1".parse().unwrap(), "env-2".parse().unwrap()]);
         store.0.retain_environments(both).await;
         assert_eq!(store.0.files.names().unwrap().len(), 2);
-        let second = BTreeSet::from([String::from("env-2")]);
+        let second = BTreeSet::from(["env-2".parse().unwrap()]);
         store.0.retain_environments(second).await;
         assert_eq!(store.0.files.names().unwrap().len(), 1);
         store.0.save("a", snapshot()).await;
-        store.0.forget_environment("env-1").await;
+        store
+            .0
+            .forget_environment(&EnvironmentId::from_static("env-1"))
+            .await;
         assert!(store.load("a", "core-1").await.is_none());
         let kept = store.0.load("a", &query("env-2", "core-1")).await;
         assert_eq!(kept, Some(elsewhere));

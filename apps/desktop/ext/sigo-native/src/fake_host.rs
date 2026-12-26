@@ -14,8 +14,11 @@ use sigo_environment_client::{
     RecordsStreamPort, TerminalStreamPriority, TransportTarget, WorktreeRemovalInfo,
     WorktreeRemovalStep,
 };
-use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
+use sigo_types::{
+    BoxFuture,
+    id::{ApprovalRequestId, CoreId, EnvironmentId, SpaceId, TerminalId},
+};
 
 type Recorded<T> = Arc<Mutex<Vec<T>>>;
 
@@ -104,7 +107,7 @@ impl EnvironmentConnectionPort for FakeHost {
             app_version: app_version.to_owned(),
             features: features.to_vec(),
             daemon: Some(DaemonDescriptorInfo {
-                environment_id: self.environment_id.to_owned(),
+                environment_id: EnvironmentId::from_static(self.environment_id),
                 app_version: String::from("0.1.0"),
                 pid: 100,
                 started_at_ms: 1_000,
@@ -117,21 +120,21 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn decide_operation_approval<'a>(
         &'a self,
-        request_id: &'a str,
+        request_id: &'a ApprovalRequestId,
         decision: OperationApprovalDecisionKind,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
         self.decisions
             .lock()
             .unwrap()
-            .push((request_id.to_owned(), decision));
+            .push((request_id.to_string(), decision));
         let decided = OperationApprovalInfo {
             id: request_id.to_owned(),
             origin: String::from("This computer"),
             agent: String::from("claude-code"),
-            environment_id: self.environment_id.to_owned(),
-            core_id: String::from("core"),
-            terminal_id: String::from("t1"),
+            environment_id: Some(EnvironmentId::from_static(self.environment_id)),
+            core_id: Some(CoreId::from_static("core")),
+            terminal_id: Some(TerminalId::from_static("t1")),
             action: String::from("Delete workspace"),
             target: String::from("payments"),
             created_at: 1,
@@ -175,10 +178,10 @@ impl EnvironmentConnectionPort for FakeHost {
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
         let catalog = EnvironmentCatalog {
-            environment_id: self.environment_id.to_owned(),
+            environment_id: EnvironmentId::from_static(self.environment_id),
             name: self.environment_id.to_owned(),
             targets: vec![CatalogTargetInfo {
-                id: String::from("core-1"),
+                id: CoreId::from_static("core-1"),
                 name: String::new(),
                 // As another Computer reports its own core.
                 socket_path: String::new(),
@@ -192,12 +195,12 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn end_terminal<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
+        environment_id: &'a EnvironmentId,
+        core_id: &'a CoreId,
+        terminal_id: &'a TerminalId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
-        assert_eq!(environment_id, self.environment_id);
+        assert_eq!(environment_id.as_str(), self.environment_id);
         let call = format!("end {core_id}/{terminal_id}");
         self.row_calls.lock().unwrap().push(call);
         Box::pin(async { Ok(()) })
@@ -205,8 +208,8 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn remove_worktree<'a>(
         &'a self,
-        core_id: &'a str,
-        space_id: &'a str,
+        core_id: &'a CoreId,
+        space_id: &'a SpaceId,
         step: &'a WorktreeRemovalStep,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
@@ -234,7 +237,7 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn read_layout<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         Box::pin(async { unsupported() })
@@ -260,7 +263,7 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn create_terminal<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _version: u64,
         _spec: CreateTerminalSpec,
         _timeout: Duration,

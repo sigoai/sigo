@@ -387,7 +387,9 @@ fn a_new_session_goes_on_with_the_same_page(daemon: &Daemon) {
     assert!(
         new.events
             .borrow()
-            .contains(&PreviewViewEvent::SessionStarted { id: "t".into() })
+            .contains(&PreviewViewEvent::SessionStarted {
+                id: sigo_types::id::PreviewSessionId::from_static("t")
+            })
     );
 }
 

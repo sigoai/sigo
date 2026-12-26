@@ -111,7 +111,7 @@ impl NativeExplainerClient {
             return Err(link_unavailable());
         }
         self.client
-            .native_explainer_command(&self.signer, self.environment_id.as_str(), &input)
+            .native_explainer_command(&self.signer, &self.environment_id, &input)
             .await
             .map_err(|err| service_error(&err))
     }

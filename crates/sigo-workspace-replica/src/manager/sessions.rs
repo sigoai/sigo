@@ -404,7 +404,7 @@ impl WorkspaceReplicaManager {
             }
         }
 
-        let retained: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
+        let retained: HashSet<WorkspaceId> = rows.iter().map(|r| r.id.clone()).collect();
         match store.save_catalog(&credential.scope, rows).await {
             Ok(true) => {}
             Ok(false) => return CatalogRefreshOutcome::Unauthorized,

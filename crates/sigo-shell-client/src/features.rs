@@ -13,6 +13,7 @@ use sigo_environment_client::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
+use sigo_types::id::EnvironmentId;
 use tokio::sync::Notify;
 
 use crate::error::ShellClientError;
@@ -121,7 +122,7 @@ impl WorkbenchProjection {
     /// is lost; `retry` ends the pause between two tries.
     pub async fn watch_bots(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
     ) -> EnvironmentClientError {
@@ -132,7 +133,7 @@ impl WorkbenchProjection {
     /// Follows the agents of a connected Computer, like [`Self::watch_bots`].
     pub async fn watch_inbox(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
     ) -> EnvironmentClientError {
@@ -142,7 +143,7 @@ impl WorkbenchProjection {
 
     async fn watch_feature(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         feature: Feature,
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
@@ -184,7 +185,7 @@ impl WorkbenchProjection {
 
     async fn follow_bots(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         worked: &mut bool,
     ) -> Result<(), EnvironmentClientError> {
@@ -213,7 +214,7 @@ impl WorkbenchProjection {
 
     async fn follow_inbox(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         worked: &mut bool,
     ) -> Result<(), EnvironmentClientError> {
@@ -235,7 +236,7 @@ impl WorkbenchProjection {
 struct WorkingStream<'a> {
     stream: Box<dyn InboxStreamPort>,
     projection: &'a WorkbenchProjection,
-    environment_id: &'a str,
+    environment_id: &'a EnvironmentId,
     worked: &'a mut bool,
 }
 

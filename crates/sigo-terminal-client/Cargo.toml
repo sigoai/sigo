@@ -14,6 +14,7 @@ sigo-environment-client = { workspace = true }
 sigo-records = { workspace = true }
 sigo-terminal-input = { workspace = true }
 sigo-terminal-machine = { workspace = true }
+sigo-types = { workspace = true }
 sigo-vt = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
@@ -23,5 +24,4 @@ uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 sigo-host-core = { workspace = true }
-sigo-types = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util", "time"] }

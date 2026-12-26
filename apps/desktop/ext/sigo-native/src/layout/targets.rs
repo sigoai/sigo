@@ -1,6 +1,7 @@
 //! Targets a layout intent can act on: this Computer, its Remote machines, and other Computers
 //! (SIGO-1214). Also owns the one layout stream of each Computer.
 
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,8 +30,8 @@ const SPACE_ARRIVAL: Duration = Duration::from_secs(5);
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LayoutTarget {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
 }
 
 /// The layout client of one edit: that of the target in front, or one in the background that lives
@@ -106,10 +107,10 @@ impl LayoutController {
     /// The connection to a Computer, or why there is none and what to do next.
     pub(crate) async fn reachable_computer(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> Result<ReachableComputer, ShellError> {
         if let Some(local) = self.inner.workbench.local_environment()
-            && local.snapshot().environment_id == environment_id
+            && local.snapshot().environment_id.as_ref() == Some(environment_id)
         {
             return Ok(ReachableComputer {
                 env: local,
@@ -125,8 +126,8 @@ impl LayoutController {
 
     async fn resolve_target(
         &self,
-        environment_id: &str,
-        core_id: Option<&str>,
+        environment_id: &EnvironmentId,
+        core_id: Option<&CoreId>,
     ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
         let computer = self.reachable_computer(environment_id).await?;
         self.inner.workbench.layout_target(computer, core_id).await
@@ -151,8 +152,8 @@ impl LayoutController {
     /// Puts a target in front: `core_id`, or the Computer's own core when it is `None`.
     pub(super) async fn select_layout_target(
         &self,
-        environment_id: &str,
-        core_id: Option<&str>,
+        environment_id: &EnvironmentId,
+        core_id: Option<&CoreId>,
     ) -> Result<LayoutClient, ShellError> {
         let (handle, catalog) = self.resolve_target(environment_id, core_id).await?;
         self.attach_connected_core(handle, Some(catalog)).await
@@ -225,7 +226,7 @@ impl LayoutController {
     pub(super) async fn rename_space(
         &self,
         target: Option<LayoutTarget>,
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         name: String,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let edit = self.begin_edit(target.as_ref()).await?;
@@ -249,7 +250,7 @@ impl LayoutController {
     pub(super) async fn rename_terminal(
         &self,
         target: Option<LayoutTarget>,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
         name: String,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let edit = self.begin_edit(target.as_ref()).await?;
@@ -269,8 +270,8 @@ impl LayoutController {
     /// leaves the window where it was.
     pub(super) async fn create_space(
         &self,
-        environment_id: Option<&str>,
-        core_id: Option<&str>,
+        environment_id: Option<&EnvironmentId>,
+        core_id: Option<&CoreId>,
         (name, folder, run): (Option<String>, Option<String>, TerminalLaunch),
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let elsewhere = match environment_id {
@@ -305,10 +306,14 @@ impl LayoutController {
     }
 
     /// Follows the target in front to a new connection of its Computer.
-    pub(crate) async fn rebind_computer(&self, environment_id: &str, env: &EnvironmentClient) {
+    pub(crate) async fn rebind_computer(
+        &self,
+        environment_id: &EnvironmentId,
+        env: &EnvironmentClient,
+    ) {
         let Some(front) = self.inner.workbench.connected_core().filter(|front| {
             !front.own_computer
-                && front.environment_id == environment_id
+                && &front.environment_id == environment_id
                 && !front.env.same_client(env)
         }) else {
             return;
@@ -334,7 +339,7 @@ impl LayoutController {
     }
 
     /// Returns to this Computer when the Computer in front left the account.
-    pub(crate) async fn leave_missing_computers(&self, listed: &BTreeSet<String>) {
+    pub(crate) async fn leave_missing_computers(&self, listed: &BTreeSet<EnvironmentId>) {
         let missing = |handle: &ConnectedCoreHandle| {
             !handle.own_computer && !listed.contains(&handle.environment_id)
         };
@@ -350,11 +355,13 @@ impl LayoutController {
             .inner
             .workbench
             .local_environment()
-            .map(|env| env.snapshot().environment_id)
-            .unwrap_or_default();
-        if self.select_layout_target(&local, None).await.is_err() {
-            self.inner.workbench.release_front();
+            .and_then(|env| env.snapshot().environment_id);
+        if let Some(local) = local
+            && self.select_layout_target(&local, None).await.is_ok()
+        {
+            return;
         }
+        self.inner.workbench.release_front();
     }
 
     /// Why an edit of the target in front failed.
@@ -368,7 +375,7 @@ impl LayoutController {
 
 /// Selects a Space once the layout shows it. The layout read can be older than the Space, and
 /// selecting an unknown Space does nothing.
-pub(super) async fn select_new_space(client: &LayoutClient, space_id: &str) {
+pub(super) async fn select_new_space(client: &LayoutClient, space_id: &SpaceId) {
     let mut views = client.subscribe();
     let _ = timeout(
         SPACE_ARRIVAL,
@@ -444,7 +451,7 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"selectSpace","spaceId":"space"}"#),
             LayoutShellIntent::SelectSpace {
-                space_id: String::from("space"),
+                space_id: "space".parse().unwrap(),
                 target: None,
             }
         );
@@ -453,10 +460,10 @@ mod tests {
                 r#"{"type":"selectSpace","spaceId":"space","target":{"environmentId":"vps","coreId":"gpu"}}"#
             ),
             LayoutShellIntent::SelectSpace {
-                space_id: String::from("space"),
+                space_id: "space".parse().unwrap(),
                 target: Some(LayoutTarget {
-                    environment_id: String::from("vps"),
-                    core_id: String::from("gpu"),
+                    environment_id: "vps".parse().unwrap(),
+                    core_id: "gpu".parse().unwrap(),
                 }),
             }
         );

@@ -252,7 +252,7 @@ impl FilesProjection {
         wake: &Notify,
         backoff: &mut Backoff,
     ) -> Result<(), EnvironmentClientError> {
-        let op_id = self.next_operation_id("watch");
+        let op_id = self.next_operation_id("watch")?;
         let subscribe = async {
             let connection = self.connector.connect(target).await?;
             let stream = connection
@@ -365,8 +365,10 @@ impl FilesProjection {
         path: &str,
     ) -> bool {
         let ticket = self.next_id();
-        let op_id = self.next_operation_id("list-dir");
-        let listed = port.list_dir(handle, path, &op_id).await;
+        let listed = match self.next_operation_id("list-dir") {
+            Ok(op_id) => port.list_dir(handle, path, &op_id).await,
+            Err(err) => Err(err),
+        };
         let mut guard = self.lock_state();
         if guard.rail_root != Some(id) || !guard.dir_is_shown(path) {
             return true;
@@ -531,7 +533,7 @@ impl FilesProjection {
         backoff: &mut Backoff,
     ) -> Result<(), EnvironmentClientError> {
         let (connection, handle) = self.rail_connection().await?;
-        let op_id = self.next_operation_id("watch-changes");
+        let op_id = self.next_operation_id("watch-changes")?;
         let stream = connection
             .port
             .watch_changes(&handle, &op_id, &self.session_id)

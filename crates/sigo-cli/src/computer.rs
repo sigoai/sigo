@@ -294,14 +294,7 @@ pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCa
         .environments
         .into_iter()
         .map(|env| convert_environment(env, local_id.as_ref()))
-        .collect::<Result<_, _>>()
-        .map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "The Service could not complete the Computer request.",
-                "sigo computer list",
-            )
-        })?;
+        .collect();
 
     write_catalog_completion_cache(state_dir, completion_scope.as_ref(), &entries);
 
@@ -745,7 +738,7 @@ async fn mutate_computer(
             let result = client
                 .rename_environment(
                     catalog.bearer.expose_secret(),
-                    computer.id.as_str(),
+                    &computer.id,
                     generation,
                     new_name.unwrap_or_default(),
                 )
@@ -1056,7 +1049,7 @@ pub async fn run_link(
                     &state_dir,
                     &service,
                     bearer.expose_secret(),
-                    &ResolvedUser::try_from(session.user)?,
+                    &ResolvedUser::from(session.user),
                     None,
                     replace,
                 )
@@ -1155,7 +1148,7 @@ pub async fn run_link(
         (
             service,
             cred.bearer,
-            ResolvedUser::try_from(session.user)?,
+            ResolvedUser::from(session.user),
             expires_at,
             None,
         )
@@ -1277,12 +1270,8 @@ async fn register_environment_link(
             "sigo computer link",
         )
     })?;
-    let proof_msg = environment_link_message(
-        service.as_str(),
-        account.id.as_str(),
-        environment_id.as_str(),
-        &origin,
-    );
+    let proof_msg =
+        environment_link_message(service.as_str(), &account.id, &environment_id, &origin);
     let proof = identity.sign_b64u(proof_msg.as_bytes()).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
@@ -1334,7 +1323,7 @@ async fn register_environment_link(
         .link_environment(
             bearer,
             &EnvironmentLinkRequest {
-                environment_id: environment_id.to_string(),
+                environment_id: environment_id.clone(),
                 public_key: identity.public_key_b64u().to_owned(),
                 name: computer_name,
                 proof,
@@ -1377,7 +1366,7 @@ async fn register_environment_link(
                 let entries: Vec<CatalogEntry> = envs
                     .environments
                     .into_iter()
-                    .filter_map(|env| convert_environment(env, Some(&environment_id)).ok())
+                    .map(|env| convert_environment(env, Some(&environment_id)))
                     .collect();
                 write_catalog_completion_cache(state_dir, Some(&scope), &entries);
             }
@@ -1502,8 +1491,8 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
     })?;
     let status = client
         .environment_link_status(&EnvironmentLinkStatusRequest {
-            environment_id: environment_id.to_string(),
-            account_id: link.account_id.to_string(),
+            environment_id: environment_id.clone(),
+            account_id: link.account_id.clone(),
             include_active: Some(true),
             public_key: None,
         })
@@ -1583,7 +1572,7 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
                         "sigo status",
                     )
                 })?;
-            if session.user.id != link.account_id.as_str() {
+            if session.user.id != link.account_id {
                 return Ok(LocalUnlinkStep::WrongAccount);
             }
             let _lock = acquire_account_link_lock(&state_dir).await.map_err(|_| {
@@ -1600,7 +1589,7 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
                 return Ok(LocalUnlinkStep::LinkChanged);
             };
             match client
-                .unlink_environment(bearer.expose_secret(), environment_id.as_str(), &generation)
+                .unlink_environment(bearer.expose_secret(), &environment_id, &generation)
                 .await
             {
                 Ok(()) => {
@@ -2041,7 +2030,7 @@ mod tests {
                 r#"{{"id":"env","name":"MacBook Pro (main)","publicKey":"key","linkedAt":0,"online":true{origin}}}"#
             );
             let environment = serde_json::from_str(&json).expect("environment");
-            convert_environment(environment, None).unwrap().computer
+            convert_environment(environment, None).computer
         };
         let development = environment(
             r#","origin":{"kind":"development","hostKey":"host","label":"MacBook Pro (main)"}"#,

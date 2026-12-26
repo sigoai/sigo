@@ -2,6 +2,7 @@
 
 use sigo_layout_machine::LayoutIntent;
 use sigo_types::BoxFuture;
+use sigo_types::id::{CoreId, LayoutIntentId};
 
 use crate::types::{
     LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutWatchFrame,
@@ -17,28 +18,28 @@ pub trait LayoutWatchStreamPort: Send {
 pub trait LayoutTransportPort: Send + Sync {
     fn read_layout<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
     ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>>;
 
     /// Reads the current layout and asks for proof of an already dispatched create.
     fn read_create_placement<'a>(
         &'a self,
-        core_id: &'a str,
-        _operation_id: &'a str,
+        core_id: &'a CoreId,
+        _operation_id: &'a LayoutIntentId,
     ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
         self.read_layout(core_id)
     }
 
     fn edit_layout<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         version: u64,
         intent: LayoutIntent,
     ) -> BoxFuture<'a, Result<LayoutEditResult, LayoutClientError>>;
 
     fn watch_layout(
         &self,
-        core_ids: Vec<String>,
+        core_ids: Vec<CoreId>,
         resume_cursor: Option<LayoutTopicCursor>,
     ) -> BoxFuture<'_, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>>;
 }

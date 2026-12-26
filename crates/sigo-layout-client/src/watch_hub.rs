@@ -4,6 +4,7 @@
 //! hub opens a new stream whenever the set of cores changes. It keeps the last layout of a core
 //! that is no longer watched.
 
+use sigo_types::id::{CoreId, LayoutIntentId, SpaceId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,27 +24,27 @@ use crate::types::{
 /// The last layout the Host sent for one core.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CoreLayout {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub document: VersionedLayoutDocument,
-    pub places: BTreeMap<String, String>,
+    pub places: BTreeMap<SpaceId, String>,
     pub home: Option<String>,
-    pub pending_repositories: Vec<String>,
-    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
+    pub pending_repositories: Vec<SpaceId>,
+    pub repositories: BTreeMap<SpaceId, SpaceRepositoryInfo>,
 }
 
 /// Last known layouts of one Computer, by core.
-pub type CoreLayouts = BTreeMap<String, Arc<CoreLayout>>;
+pub type CoreLayouts = BTreeMap<CoreId, Arc<CoreLayout>>;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct WatchedCores {
     /// Cores the Computer lists.
-    listed: BTreeSet<String>,
+    listed: BTreeSet<CoreId>,
     /// Cores a layout client follows, one entry for each client.
-    followed: Vec<String>,
+    followed: Vec<CoreId>,
 }
 
 impl WatchedCores {
-    fn ids(&self) -> BTreeSet<String> {
+    fn ids(&self) -> BTreeSet<CoreId> {
         self.listed.iter().chain(&self.followed).cloned().collect()
     }
 
@@ -94,7 +95,7 @@ impl LayoutWatchHub {
     }
 
     /// Replaces the cores the Computer lists.
-    pub fn set_cores(&self, core_ids: BTreeSet<String>) {
+    pub fn set_cores(&self, core_ids: BTreeSet<CoreId>) {
         self.inner.cores.send_if_modified(|cores| {
             let changed = cores.listed != core_ids;
             cores.listed = core_ids;
@@ -157,7 +158,7 @@ impl LayoutWatchHub {
     }
 
     /// Follows one stream until it ends. No cursor is sent, so the Host sends every layout whole.
-    async fn follow(&self, core_ids: Vec<String>) {
+    async fn follow(&self, core_ids: Vec<CoreId>) {
         let mut stream = match self.inner.transport.watch_layout(core_ids, None).await {
             Ok(stream) => OpenStream(stream),
             Err(error) => {
@@ -182,16 +183,16 @@ impl LayoutWatchHub {
     }
 
     fn keep(&self, frame: LayoutWatchFrame) {
-        let Some(document) = frame.document else {
+        let (Some(document), Some(core_id)) = (frame.document, frame.core_id) else {
             return;
         };
         self.inner.layouts.send_if_modified(|layouts| {
-            let known = layouts.get(&frame.core_id);
+            let known = layouts.get(&core_id);
             let next = CoreLayout {
                 home: frame
                     .home
                     .or_else(|| known.and_then(|layout| layout.home.clone())),
-                core_id: frame.core_id.clone(),
+                core_id: core_id.clone(),
                 document,
                 places: frame.places,
                 pending_repositories: frame.pending_repositories,
@@ -200,7 +201,7 @@ impl LayoutWatchHub {
             if known.is_some_and(|layout| **layout == next) {
                 return false;
             }
-            layouts.insert(frame.core_id, Arc::new(next));
+            layouts.insert(core_id, Arc::new(next));
             true
         });
     }
@@ -222,15 +223,15 @@ struct HubTransport {
 impl LayoutTransportPort for HubTransport {
     fn read_layout<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
     ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
         self.hub.inner.transport.read_layout(core_id)
     }
 
     fn read_create_placement<'a>(
         &'a self,
-        core_id: &'a str,
-        operation_id: &'a str,
+        core_id: &'a CoreId,
+        operation_id: &'a LayoutIntentId,
     ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
         self.hub
             .inner
@@ -240,7 +241,7 @@ impl LayoutTransportPort for HubTransport {
 
     fn edit_layout<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         version: u64,
         intent: LayoutIntent,
     ) -> BoxFuture<'a, Result<LayoutEditResult, LayoutClientError>> {
@@ -252,7 +253,7 @@ impl LayoutTransportPort for HubTransport {
 
     fn watch_layout(
         &self,
-        core_ids: Vec<String>,
+        core_ids: Vec<CoreId>,
         _resume_cursor: Option<LayoutTopicCursor>,
     ) -> BoxFuture<'_, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
         Box::pin(async move {
@@ -276,7 +277,7 @@ impl LayoutTransportPort for HubTransport {
 struct HubStream {
     hub: LayoutWatchHub,
     layouts: watch::Receiver<CoreLayouts>,
-    core_ids: Vec<String>,
+    core_ids: Vec<CoreId>,
     sent: CoreLayouts,
 }
 
@@ -306,7 +307,7 @@ impl LayoutWatchStreamPort for HubStream {
             loop {
                 if let Some(layout) = self.next_unsent() {
                     return Ok(Some(LayoutWatchFrame {
-                        core_id: layout.core_id.clone(),
+                        core_id: Some(layout.core_id.clone()),
                         document: Some(layout.document.clone()),
                         places: layout.places.clone(),
                         home: layout.home.clone(),
@@ -364,7 +365,7 @@ mod tests {
 
     fn frame(core_id: &str, space_id: &str) -> LayoutWatchFrame {
         LayoutWatchFrame {
-            core_id: core_id.to_owned(),
+            core_id: Some(core_id.parse().unwrap()),
             document: Some(document(space_id)),
             places: BTreeMap::new(),
             home: None,
@@ -378,7 +379,7 @@ mod tests {
 
     /// One stream the hub opened: the cores it asked for, its input, and whether it was released.
     struct Opened {
-        core_ids: Vec<String>,
+        core_ids: Vec<CoreId>,
         frames: mpsc::UnboundedSender<LayoutWatchFrame>,
         released: CancellationToken,
     }
@@ -408,7 +409,7 @@ mod tests {
     impl LayoutTransportPort for FakeHost {
         fn read_layout<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
         ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
             Box::pin(async move {
                 Ok(LayoutReadResult {
@@ -424,7 +425,7 @@ mod tests {
 
         fn edit_layout<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
             _version: u64,
             _intent: LayoutIntent,
         ) -> BoxFuture<'a, Result<LayoutEditResult, LayoutClientError>> {
@@ -433,7 +434,7 @@ mod tests {
 
         fn watch_layout(
             &self,
-            core_ids: Vec<String>,
+            core_ids: Vec<CoreId>,
             resume_cursor: Option<LayoutTopicCursor>,
         ) -> BoxFuture<'_, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
             Box::pin(async move {
@@ -476,13 +477,13 @@ mod tests {
         timeout(WAIT, streams.recv()).await.unwrap().unwrap()
     }
 
-    fn cores(ids: &[&str]) -> BTreeSet<String> {
-        ids.iter().map(|id| (*id).to_owned()).collect()
+    fn cores(ids: &[&str]) -> BTreeSet<CoreId> {
+        ids.iter().map(|id| id.parse().unwrap()).collect()
     }
 
     async fn client(hub: &LayoutWatchHub, core_id: &str) -> LayoutClient {
         LayoutClient::connect_with_transport(
-            core_id.to_owned(),
+            core_id.parse().unwrap(),
             hub.transport(),
             LayoutClientConfig::default(),
         )
@@ -494,7 +495,7 @@ mod tests {
         let mut views = client.subscribe();
         timeout(
             WAIT,
-            views.wait_for(|view| view.model.space(space_id).is_some()),
+            views.wait_for(|view| view.model.space(&space_id.parse().unwrap()).is_some()),
         )
         .await
         .unwrap()
@@ -506,7 +507,10 @@ mod tests {
         let (hub, mut streams) = start();
         hub.set_cores(cores(&["local", "gpu"]));
         let stream = next(&mut streams).await;
-        assert_eq!(stream.core_ids, ["gpu", "local"]);
+        assert_eq!(
+            stream.core_ids,
+            [CoreId::from_static("gpu"), CoreId::from_static("local")]
+        );
 
         let local = client(&hub, "local").await;
         let gpu = client(&hub, "gpu").await;
@@ -516,7 +520,13 @@ mod tests {
         stream.frames.send(frame("gpu", "space-gpu")).unwrap();
         shows(&local, "space").await;
         shows(&gpu, "space-gpu").await;
-        assert!(local.snapshot().model.space("space-gpu").is_none());
+        assert!(
+            local
+                .snapshot()
+                .model
+                .space(&SpaceId::from_static("space-gpu"))
+                .is_none()
+        );
         assert!(
             streams.try_recv().is_err(),
             "a client opened its own stream"
@@ -538,7 +548,7 @@ mod tests {
 
         hub.set_cores(cores(&["local"]));
         let second = next(&mut streams).await;
-        assert_eq!(second.core_ids, ["local"]);
+        assert_eq!(second.core_ids, [CoreId::from_static("local")]);
         assert!(first.released.is_cancelled());
         assert!(layouts.borrow().contains_key("gpu"));
 

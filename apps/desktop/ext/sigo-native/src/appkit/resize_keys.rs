@@ -16,6 +16,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use sigo_layout_client::{
     SolvedLayoutGeometry, SplitDirection, StageSize, hit_test_divider, hit_test_pane,
 };
+use sigo_types::id::PaneId;
 
 // `PaneResizeActions.test.tsx` holds the views to these numbers.
 /// Height of a pane's title row (`PaneTitleRow`, `h-11`), where Cancel and Save are.
@@ -171,12 +172,12 @@ fn click_target(event: &NSEvent, layout: &crate::layout::LayoutController) -> Cl
     target_at(&geometry, &pane_id, point.x, point.y)
 }
 
-fn target_at(geometry: &SolvedLayoutGeometry, pane_id: &str, x: f64, y: f64) -> ClickTarget {
+fn target_at(geometry: &SolvedLayoutGeometry, pane_id: &PaneId, x: f64, y: f64) -> ClickTarget {
     if hit_test_divider(geometry, x, y, 0.0).is_some() {
         return ClickTarget::Divider;
     }
     match hit_test_pane(geometry, x, y) {
-        Some(pane) if pane.pane_id == pane_id => {
+        Some(pane) if &pane.pane_id == pane_id => {
             if y - pane.rect.y <= TITLE_ROW_HEIGHT {
                 ClickTarget::TitleRow
             } else {
@@ -213,13 +214,16 @@ mod tests {
             ),
         )
         .unwrap();
-        let tab = document.model.tab("sp", "tb").unwrap();
+        let tab = document
+            .model
+            .tab(&"sp".parse().unwrap(), &"tb".parse().unwrap())
+            .unwrap();
         let geometry = sigo_layout_client::solve_layout_geometry(
             &tab.root,
             StageSize::new(808.0, 600.0),
             None,
         );
-        let at = |x, y| target_at(&geometry, "left", x, y);
+        let at = |x, y| target_at(&geometry, &PaneId::from_static("left"), x, y);
         // Cancel and Save are centered 22pt down in the 44pt row, and reach 35pt.
         assert_eq!(at(380.0, 22.0), ClickTarget::TitleRow);
         assert_eq!(at(380.0, 35.0), ClickTarget::TitleRow);

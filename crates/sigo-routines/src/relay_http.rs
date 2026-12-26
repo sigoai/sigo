@@ -63,9 +63,9 @@ impl RelayWebhookHttpClient {
             return false;
         };
         let req = RegisterWebhookRouteRequest {
-            route_id: route_id.into_inner(),
-            bot_id: bot_id.into_inner(),
-            environment_id: environment_id.into_inner(),
+            route_id,
+            bot_id,
+            environment_id,
             ingress_public_key,
             token_hash,
         };
@@ -85,7 +85,7 @@ impl RelayWebhookHttpClient {
             return Vec::new();
         };
         client
-            .list_pending_webhooks(&creds.signer, creds.environment_id.as_str())
+            .list_pending_webhooks(&creds.signer, &creds.environment_id)
             .await
             .map(|r| r.deliveries)
             .unwrap_or_default()
@@ -101,11 +101,7 @@ impl RelayWebhookHttpClient {
             return false;
         };
         client
-            .ack_webhook_delivery(
-                &creds.signer,
-                creds.environment_id.as_str(),
-                delivery_id.as_str(),
-            )
+            .ack_webhook_delivery(&creds.signer, &creds.environment_id, delivery_id)
             .await
             .unwrap_or(false)
     }

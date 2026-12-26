@@ -125,9 +125,9 @@ impl Computer {
 
 fn target(terminal: &str) -> ChatTarget {
     ChatTarget {
-        environment_id: "env".to_owned(),
-        core_id: "core".to_owned(),
-        terminal_id: terminal.to_owned(),
+        environment_id: "env".parse().unwrap(),
+        core_id: "core".parse().unwrap(),
+        terminal_id: terminal.parse().unwrap(),
     }
 }
 
@@ -429,7 +429,9 @@ async fn an_answered_card_leaves_at_once_and_comes_back_when_the_computer_does_n
     let answering = chat.clone();
     let answer = tokio::task::JoinSet::from_iter([async move {
         let answers = serde_json::from_value(json!([{ "questionId": "q1", "optionIds": ["o1"] }]));
-        answering.answer("r1".to_owned(), answers.unwrap()).await
+        answering
+            .answer("r1".parse().unwrap(), answers.unwrap())
+            .await
     }]);
     settle().await;
     assert_eq!(view(&chat)["answeredHere"], "r1");
@@ -474,7 +476,7 @@ async fn a_key_and_a_text_for_the_panel_are_told_apart() {
         ChatPress::Text("y".to_owned()),
     ] {
         computer.reply(&pb::ChatServicePressResponse::default());
-        assert_eq!(chat.press("p1".to_owned(), input).await, "null");
+        assert_eq!(chat.press("p1".parse().unwrap(), input).await, "null");
     }
     let sent: Vec<_> = computer
         .calls

@@ -1,6 +1,7 @@
 //! What `desktop.log` says about terminal lanes, and that it never holds terminal bytes or
 //! credentials, even with every level on.
 
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -68,7 +69,7 @@ impl EnvironmentConnectionPort for FakeConnection {
                 app_version: app_version.to_owned(),
                 features: vec![],
                 daemon: Some(DaemonDescriptorInfo {
-                    environment_id: String::from("env-fake"),
+                    environment_id: EnvironmentId::from_static("env-fake"),
                     app_version: String::from("0.1.0"),
                     pid: 1000,
                     started_at_ms: 1_000,
@@ -102,7 +103,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn read_layout<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         unused()
@@ -110,7 +111,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn create_terminal<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _expected_revision: u64,
         _spec: CreateTerminalSpec,
         _timeout: Duration,
@@ -181,13 +182,17 @@ async fn log_of_lane(name: &str, filter: &str, last: Downstream) -> String {
     .unwrap();
     let session = TerminalSession::connect(&client).await.unwrap();
     let address = TerminalAddress {
-        environment_id: String::from("env-1"),
-        core_id: String::from("core-1"),
-        terminal_id: String::from("t7"),
+        environment_id: EnvironmentId::from_static("env-1"),
+        core_id: CoreId::from_static("core-1"),
+        terminal_id: TerminalId::from_static("t7"),
     };
     let pane = session
         .mount_pane(
-            TerminalPaneConfig::new("pane-0", address, Some(GridSize::new(80, 24))),
+            TerminalPaneConfig::new(
+                PaneId::from_static("pane-0"),
+                address,
+                Some(GridSize::new(80, 24)),
+            ),
             TerminalStreamPriority::Interactive,
         )
         .unwrap();

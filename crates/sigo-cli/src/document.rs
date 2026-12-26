@@ -650,8 +650,8 @@ pub async fn run_edit(
     let snapshot = client
         .get_document_edit(
             account.credential.bearer.expose_secret(),
-            workspace.id.as_str(),
-            id.as_str(),
+            &workspace.id,
+            &id,
         )
         .await
         .map_err(|err| map_document_edit_service_error(err, &id, false))?;
@@ -691,8 +691,8 @@ pub async fn run_edit(
         let save_result = client
             .save_document_edit(
                 account.credential.bearer.expose_secret(),
-                workspace.id.as_str(),
-                id.as_str(),
+                &workspace.id,
+                &id,
                 &input,
             )
             .await

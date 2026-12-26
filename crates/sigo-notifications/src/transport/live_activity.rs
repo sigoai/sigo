@@ -263,7 +263,7 @@ impl PushTransport {
             return;
         }
         let body = build_report(None);
-        let path = push_gateway_path(gw.environment_id.as_str(), &["live-activity"]);
+        let path = push_gateway_path(&gw.environment_id, &["live-activity"]);
         let ok = matches!(
             self.call_gateway(&gw, None, HttpMethod::PUT, &path, Some(&body), None)
                 .await,
@@ -324,7 +324,7 @@ impl PushTransport {
             && let Some(gw) = self.linked_gateway().await
             && let Ok(service_url) = Url::parse(&state.origin)
         {
-            let path = push_gateway_path(gw.environment_id.as_str(), &["live-activity"]);
+            let path = push_gateway_path(&gw.environment_id, &["live-activity"]);
             let _ = self
                 .call_gateway(
                     &gw,

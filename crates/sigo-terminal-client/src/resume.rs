@@ -86,6 +86,7 @@ impl PaneResumeState {
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -220,11 +221,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: String::from("env-1"),
-                        core_id: String::from("core-1"),
-                        terminal_id: String::from("t7"),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     GridSize::new(80, 24),
                 ),
@@ -392,7 +393,10 @@ mod tests {
 
         // Ungate input and verify same Arc<TerminalPane> identity was preserved.
         pane.set_input_gated(false);
-        assert!(Arc::ptr_eq(&pane, &session.pane("pane-0").unwrap()));
+        assert!(Arc::ptr_eq(
+            &pane,
+            &session.pane(&PaneId::from_static("pane-0")).unwrap()
+        ));
 
         session.shutdown().await;
     }
@@ -451,11 +455,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: String::from("env-1"),
-                        core_id: String::from("core-1"),
-                        terminal_id: String::from("t7"),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     GridSize::new(100, 30),
                 ),
@@ -564,7 +568,11 @@ mod tests {
             "resuming sends no resize, cell, or input: {after_resume:?}"
         );
         assert_eq!(
-            session.pane("pane-0").unwrap().view_model().control_state,
+            session
+                .pane(&PaneId::from_static("pane-0"))
+                .unwrap()
+                .view_model()
+                .control_state,
             sigo_terminal_machine::ControlPhase::Controlled
         );
         session.shutdown().await;
@@ -607,7 +615,10 @@ mod tests {
             },
         );
         assert_eq!(drain_upstream(&mut up2).await, Vec::<UpstreamRecord>::new());
-        let vm = session.pane("pane-0").unwrap().view_model();
+        let vm = session
+            .pane(&PaneId::from_static("pane-0"))
+            .unwrap()
+            .view_model();
         assert_eq!(
             vm.control_state,
             sigo_terminal_machine::ControlPhase::Observing

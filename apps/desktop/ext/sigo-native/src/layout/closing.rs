@@ -1,6 +1,7 @@
 //! What closing a pane, a tab or a Space leads to: one question while an agent in it is busy, and
 //! the end of its programs once nobody can undo it any more (decision 0184).
 
+use sigo_types::id::{PaneId, SpaceId, TabId, TerminalId};
 use std::collections::HashSet;
 
 use nsh_core::prelude::JsObject;
@@ -83,21 +84,24 @@ fn resolve_close(intent: &mut LayoutShellIntent, view: &LayoutSceneView) -> bool
 }
 
 /// Terminals that no pane shows any more after `close`.
-fn terminals_to_end<'a>(model: &'a LayoutModel, close: &LayoutShellIntent) -> HashSet<&'a str> {
-    let closes = |space: &str, tab: &str, pane: &str| match close {
+fn terminals_to_end<'a>(
+    model: &'a LayoutModel,
+    close: &LayoutShellIntent,
+) -> HashSet<&'a TerminalId> {
+    let closes = |space: &SpaceId, tab: &TabId, pane: &PaneId| match close {
         LayoutShellIntent::ClosePane {
             space_id,
             tab_id,
             pane_id,
             ..
         } => {
-            space_id.as_deref() == Some(space)
-                && tab_id.as_deref() == Some(tab)
-                && pane_id.as_deref() == Some(pane)
+            space_id.as_ref() == Some(space)
+                && tab_id.as_ref() == Some(tab)
+                && pane_id.as_ref() == Some(pane)
         }
         LayoutShellIntent::CloseTab {
             space_id, tab_id, ..
-        } => space_id.as_deref() == Some(space) && tab_id.as_deref() == Some(tab),
+        } => space_id.as_ref() == Some(space) && tab_id.as_ref() == Some(tab),
         LayoutShellIntent::CloseSpace { space_id, .. } => space_id == space,
         _ => false,
     };
@@ -247,7 +251,7 @@ impl LayoutController {
                         .then_some(terminal_id)
                 });
             }
-            let failed: Vec<String> = ending.join_all().await.into_iter().flatten().collect();
+            let failed: Vec<TerminalId> = ending.join_all().await.into_iter().flatten().collect();
             if !failed.is_empty() {
                 client.ending_failed(&failed);
                 controller.reconcile_and_publish().await;
@@ -283,17 +287,17 @@ mod tests {
 
     fn at(environment_id: &str, core_id: &str) -> LayoutTarget {
         LayoutTarget {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
+            environment_id: environment_id.parse().unwrap(),
+            core_id: core_id.parse().unwrap(),
         }
     }
 
     fn agent(terminal_id: &str, state: &str) -> InboxEntrySlice {
         InboxEntrySlice {
             target: InboxTarget::Terminal(TerminalTarget {
-                environment_id: String::from("here"),
-                core_id: String::from("core"),
-                terminal_id: terminal_id.to_owned(),
+                environment_id: "here".parse().unwrap(),
+                core_id: "core".parse().unwrap(),
+                terminal_id: terminal_id.parse().unwrap(),
             }),
             bot_avatar: None,
             computer_name: String::new(),
@@ -323,8 +327,8 @@ mod tests {
 
     fn close_tab(tab: &str) -> LayoutShellIntent {
         LayoutShellIntent::CloseTab {
-            space_id: Some(String::from("sp-1")),
-            tab_id: Some(tab.to_owned()),
+            space_id: Some("sp-1".parse().unwrap()),
+            tab_id: Some(tab.parse().unwrap()),
             disposition: None,
         }
     }
@@ -346,9 +350,9 @@ mod tests {
         assert_eq!(question.working, ["agent t1"]);
         assert_eq!(question.waiting, [""; 0]);
         let idle = LayoutShellIntent::ClosePane {
-            space_id: Some(String::from("sp-1")),
-            tab_id: Some(String::from("tb-1")),
-            pane_id: Some(String::from("p2")),
+            space_id: Some("sp-1".parse().unwrap()),
+            tab_id: Some("tb-1".parse().unwrap()),
+            pane_id: Some("p2".parse().unwrap()),
             disposition: None,
         };
         assert_eq!(ask(&idle), None);
@@ -360,7 +364,7 @@ mod tests {
 
         let space = LayoutShellIntent::CloseSpace {
             target: None,
-            space_id: String::from("sp-1"),
+            space_id: "sp-1".parse().unwrap(),
         };
         let question = ask(&space).unwrap();
         assert_eq!(

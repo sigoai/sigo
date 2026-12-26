@@ -182,8 +182,8 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     };
     let proof_msg = environment_link_message(
         service_origin.as_str(),
-        worker.fixture.account_id.as_str(),
-        env_id.as_str(),
+        &worker.fixture.account_id,
+        &env_id,
         &reported,
     );
     let proof = signer.sign_b64u(proof_msg.as_bytes()).unwrap();
@@ -191,7 +191,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         .link_environment(
             &worker.fixture.pat,
             &EnvironmentLinkRequest {
-                environment_id: env_id.to_string(),
+                environment_id: env_id.clone(),
                 public_key: signer.public_key_b64u().to_owned(),
                 name: "Rust Relay Test Box".to_owned(),
                 proof,
@@ -245,7 +245,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     let env_entry = listed
         .environments
         .iter()
-        .find(|e| e.id == env_id.as_str())
+        .find(|e| e.id == env_id)
         .expect("environment listed");
     assert!(env_entry.online, "environment should be online on Relay");
     let generation = env_entry.generation.clone().expect("generation present");
@@ -258,7 +258,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         let origin = listed
             .environments
             .into_iter()
-            .find(|e| e.id == env_id.as_str())
+            .find(|e| e.id == env_id)
             .and_then(|e| e.origin);
         if let Some(EnvironmentOrigin::Development { label, .. }) = &origin {
             assert_eq!(label, expected_label);
@@ -287,7 +287,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     {
         let mut stale_data = RelayDataChannel::connect_client(
             &relay_origin,
-            env_id.as_str(),
+            &env_id,
             account_jwt.expose_secret(),
             &web_origin,
         )
@@ -329,7 +329,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     {
         let mut data_ch = RelayDataChannel::connect_client(
             &relay_origin,
-            env_id.as_str(),
+            &env_id,
             account_jwt.expose_secret(),
             &web_origin,
         )
@@ -407,7 +407,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         // by superseding it with a brief probe host connection that immediately closes.
         let disruptor = sigo_service_client::relay::RelayHostConnection::connect(
             &relay_origin,
-            env_id.as_str(),
+            &env_id,
             &signer,
             false,
         )
@@ -452,7 +452,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
 
     // 5. Remote unlink detection: unlink via Service API -> daemon detects unlinked and becomes Unconfigured.
     client
-        .unlink_environment(&worker.fixture.pat, env_id.as_str(), &generation)
+        .unlink_environment(&worker.fixture.pat, &env_id, &generation)
         .await
         .unwrap();
     let unlink_deadline = Instant::now() + Duration::from_secs(10);
@@ -579,7 +579,11 @@ async fn wait_for_connection(daemon: &crate::daemon::RunningDaemon) {
 
 async fn listed_ids(client: &ServiceClient, fixture: &TestServiceFixture) -> Vec<String> {
     let listed = client.list_environments(&fixture.pat).await.unwrap();
-    listed.environments.into_iter().map(|e| e.id).collect()
+    listed
+        .environments
+        .into_iter()
+        .map(|e| e.id.into_inner())
+        .collect()
 }
 
 #[tokio::test]
@@ -689,7 +693,7 @@ async fn real_miniflare_links_a_computer_without_a_readable_platform_id() {
         listed
             .environments
             .into_iter()
-            .find(|e| e.id == id.as_str())
+            .find(|e| e.id == id)
             .and_then(|e| e.origin)
             .unwrap()
     };

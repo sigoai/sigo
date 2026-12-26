@@ -104,7 +104,7 @@ impl EnvironmentConnectionPort for FakeHost {
                 app_version: app_version.to_owned(),
                 features: features.to_vec(),
                 daemon: Some(DaemonDescriptorInfo {
-                    environment_id: String::from(ENV),
+                    environment_id: EnvironmentId::from_static(ENV),
                     app_version: String::from("0.1.0"),
                     pid: 1,
                     started_at_ms: 1,
@@ -138,7 +138,7 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn read_layout<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
@@ -146,7 +146,7 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn create_terminal<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a CoreId,
         _version: u64,
         _spec: CreateTerminalSpec,
         _timeout: Duration,
@@ -186,7 +186,7 @@ impl EnvironmentConnectionPort for FakeHost {
     ) -> BoxFuture<'_, Result<LocalEnvironmentInfo, EnvironmentClientError>> {
         Box::pin(async {
             Ok(LocalEnvironmentInfo {
-                id: String::from(ENV),
+                id: EnvironmentId::from_static(ENV),
                 name: String::from("Studio"),
             })
         })
@@ -262,7 +262,7 @@ impl Harness {
                 EnvironmentClientOptions::default(),
             ))
             .unwrap();
-        workbench.connect_core_for_test(client, core_id, machine_target);
+        workbench.connect_core_for_test(client, &core_id.parse().unwrap(), machine_target);
         let computers = ComputersManager::new(&runtime, account, workbench.clone());
         let files = FilesController::new(
             runtime.spawner(),
@@ -323,7 +323,9 @@ impl Drop for Harness {
 #[test]
 fn opening_the_rail_names_the_connected_core() {
     let harness = Harness::new(LOCAL_CORE, false);
-    harness.files.set_rail_open(true, String::from("space-1"));
+    harness
+        .files
+        .set_rail_open(true, Some(SpaceId::from_static("space-1")));
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForSpace");
     assert_eq!(
@@ -336,9 +338,12 @@ fn opening_the_rail_names_the_connected_core() {
 fn a_chat_card_names_the_core_of_its_pane_without_the_rail() {
     let harness = Harness::new(LOCAL_CORE, false);
     let path = harness.local_file();
-    harness
-        .files
-        .open_file_from_chat(ENV, LOCAL_CORE, &path, None);
+    harness.files.open_file_from_chat(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(LOCAL_CORE),
+        &path,
+        None,
+    );
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
     assert_eq!(
@@ -354,10 +359,10 @@ fn a_terminal_link_on_a_remote_machine_names_its_terminal_and_never_reads_this_m
     let path = harness.local_file();
     harness.files.sync_from_terminal_peek(&FilePeekState {
         open: true,
-        pane_id: String::from("pane-7"),
-        environment_id: ENV.into(),
-        core_id: REMOTE_CORE.into(),
-        terminal_id: String::from("t7"),
+        pane_id: "pane-7".parse().unwrap(),
+        environment_id: ENV.parse().unwrap(),
+        core_id: REMOTE_CORE.parse().unwrap(),
+        terminal_id: "t7".parse().unwrap(),
         raw_path: String::from("same-path.txt"),
         resolved_path: path,
         ..FilePeekState::default()
@@ -380,7 +385,11 @@ fn a_terminal_link_on_a_remote_machine_names_its_terminal_and_never_reads_this_m
 fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
     let harness = Harness::new(REMOTE_CORE, true);
     let path = harness.local_file();
-    let pane = harness.files.open_file_pane(ENV, REMOTE_CORE, &path);
+    let pane = harness.files.open_file_pane(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(REMOTE_CORE),
+        &path,
+    );
     let mut pane = harness.files.subscribe_file_pane(pane).unwrap();
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
@@ -400,18 +409,19 @@ fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
 #[test]
 fn blank_ids_fail_before_any_request() {
     let harness = Harness::new(LOCAL_CORE, false);
-    let path = harness.local_file();
-    harness.files.open_file_from_chat(ENV, "", &path, None);
-    assert_refused(&harness.settled_peek());
+    assert!("".parse::<CoreId>().is_err());
     assert!(harness.calls.lock().unwrap().try_recv().is_err());
 }
 
 #[test]
 fn try_again_repeats_the_same_request() {
     let harness = Harness::new(LOCAL_CORE, false);
-    harness
-        .files
-        .open_file_from_chat(ENV, LOCAL_CORE, "/repo/a.rs", None);
+    harness.files.open_file_from_chat(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(LOCAL_CORE),
+        "/repo/a.rs",
+        None,
+    );
     let first = harness.next_call();
     harness.settled_peek();
     harness.files.retry_file_peek();
@@ -437,7 +447,9 @@ fn a_restored_rail_loads_and_asks_for_nothing_until_a_space_is_known() {
     assert!(rail.open && rail.loading && !rail.offline);
 
     // The next request is the one that names a Space.
-    harness.files.set_rail_open(true, String::from("space-1"));
+    harness
+        .files
+        .set_rail_open(true, Some(SpaceId::from_static("space-1")));
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForSpace");
     assert_eq!(call.text(3), "space-1");
@@ -447,7 +459,11 @@ fn a_restored_rail_loads_and_asks_for_nothing_until_a_space_is_known() {
 fn a_link_in_a_file_of_a_remote_machine_names_its_core_and_never_reads_this_mac() {
     let harness = Harness::new(REMOTE_CORE, true);
     let path = harness.local_file();
-    assert!(harness.files.open_linked_file(ENV, REMOTE_CORE, &path));
+    assert!(harness.files.open_linked_file(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(REMOTE_CORE),
+        &path
+    ));
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
     assert_eq!(
@@ -463,12 +479,12 @@ fn remember(harness: &Harness, core_id: &str) {
     "old.txt".clone_into(&mut entry.name);
     "old.txt".clone_into(&mut entry.path);
     let snapshot = FilesTreeSnapshot {
-        environment_id: ENV.into(),
-        core_id: core_id.into(),
+        environment_id: ENV.parse().unwrap(),
+        core_id: core_id.parse().unwrap(),
         computer_name: String::from("Studio"),
         is_local: false,
         root: FilesRootInfo::default(),
-        spaces: [(String::from("space-1"), 1)].into(),
+        spaces: [(SpaceId::from_static("space-1"), 1)].into(),
         saved_at_ms: 1,
         dirs: vec![FilesDirSnapshot {
             path: String::new(),
@@ -540,10 +556,32 @@ fn a_remote_machine_never_shows_the_tree_of_its_computer() {
     let harness = Harness::new(REMOTE_CORE, true);
     remember(&harness, LOCAL_CORE);
     let _followed = follow(&harness, "signedOut");
-    harness.files.set_rail_open(true, String::new());
+    harness.files.set_rail_open(true, None);
     std::thread::sleep(Duration::from_millis(300));
     let rail = harness.files.files_rail();
     assert!(rail.offline && rail.entries.is_empty());
+}
+
+fn computer(id: &str, is_self: bool, status: &str) -> ComputerEntrySnapshot {
+    ComputerEntrySnapshot {
+        environment_id: id.parse().unwrap(),
+        name: String::new(),
+        is_self,
+        development: false,
+        status: status.to_owned(),
+        service_online: false,
+        last_seen_at_ms: None,
+        latency_ms: None,
+        generation: String::new(),
+        verification_code: String::new(),
+        pending_expires_at_ms: 0,
+        status_message: String::new(),
+        can_create: false,
+        can_remove: false,
+        spaces: Vec::new(),
+        terminal_count: 0,
+        update_by: None,
+    }
 }
 
 #[test]
@@ -552,16 +590,17 @@ fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
         signed_in,
         computers: computers
             .iter()
-            .map(|(id, status)| ComputerEntrySnapshot {
-                environment_id: (*id).into(),
-                status: (*status).into(),
-                ..ComputerEntrySnapshot::default()
-            })
+            .map(|(id, status)| computer(id, false, status))
             .collect(),
         ..ComputersSnapshot::default()
     };
     let mut known = BTreeMap::new();
-    let mut lost = |now: ComputersSnapshot| lost_computers(&mut known, &now);
+    let mut lost = |now: ComputersSnapshot| {
+        lost_computers(&mut known, &now)
+            .into_iter()
+            .map(EnvironmentId::into_inner)
+            .collect::<Vec<_>>()
+    };
     let online = [("a", "online"), ("b", "offline")];
     assert_eq!(lost(list(true, &online)), [""; 0]);
     let refused = [("a", "refused"), ("b", "offline")];
@@ -573,20 +612,21 @@ fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
 
 #[test]
 fn snapshots_are_pruned_only_by_the_full_list_of_the_account() {
-    let computer = |id: &str, is_self| ComputerEntrySnapshot {
-        environment_id: id.to_owned(),
-        is_self,
-        ..Default::default()
-    };
     let mut now = ComputersSnapshot {
         signed_in: true,
-        computers: vec![computer("mac", true), computer("mini", false)],
+        computers: vec![
+            computer("mac", true, "online"),
+            computer("mini", false, "online"),
+        ],
         ..Default::default()
     };
     // At launch the snapshot already says signed in, and holds only what is known so far.
     assert_eq!(account_computers(&now), None);
     now.listed = true;
-    let kept = BTreeSet::from([String::from("mac"), String::from("mini")]);
+    let kept = BTreeSet::from([
+        EnvironmentId::from_static("mac"),
+        EnvironmentId::from_static("mini"),
+    ]);
     assert_eq!(account_computers(&now), Some(kept));
     now.computers.remove(0);
     assert_eq!(account_computers(&now), None);

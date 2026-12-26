@@ -3,6 +3,10 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::binding_id::{JsId, OptionalJsId};
+use sigo_types::id::{
+    CoreId, EnvironmentId, OperationId, PaneId, SpaceId, SplitChildId, SplitId, TabId, TerminalId,
+};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -50,9 +54,9 @@ mod pending_input;
 #[cfg(target_os = "macos")]
 fn current_input_binding<'a>(
     view: &'a LayoutSceneView,
-    pane_id: &str,
-    environment_id: Option<&'a str>,
-) -> Option<(&'a str, &'a str, &'a str)> {
+    pane_id: &PaneId,
+    environment_id: Option<&'a EnvironmentId>,
+) -> Option<(&'a EnvironmentId, &'a CoreId, &'a TerminalId)> {
     Some((
         environment_id?,
         &view.core_id,
@@ -103,7 +107,7 @@ enum StoredClosedHistory {
 impl FileClosedHistoryStore {
     fn new(handle: &ConnectedCoreHandle) -> Self {
         let state_dir = if handle.machine_target {
-            let id = Sha256::digest(handle.core_id.as_bytes());
+            let id = Sha256::digest(handle.core_id.as_str().as_bytes());
             handle
                 .state_dir
                 .join("machine-layouts")
@@ -167,27 +171,23 @@ impl ClosedHistoryStore for FileClosedHistoryStore {
 /// one, because core IDs repeat across Computers.
 fn last_space_key(handle: &ConnectedCoreHandle) -> String {
     if handle.own_computer {
-        handle.core_id.clone()
+        handle.core_id.to_string()
     } else {
         format!("{}/{}", handle.environment_id, handle.core_id)
     }
 }
 
 /// The Space last in front on each target; empty when the file cannot be read.
-fn load_last_spaces(state_dir: &Path) -> BTreeMap<String, String> {
+fn load_last_spaces(state_dir: &Path) -> BTreeMap<String, SpaceId> {
     std::fs::read_to_string(state_dir.join(LAST_SPACES_FILE))
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
 }
 
-fn save_last_space(state_dir: &Path, key: &str, space_id: &str) {
+fn save_last_space(state_dir: &Path, key: &str, space_id: &SpaceId) {
     let mut spaces = load_last_spaces(state_dir);
-    if spaces
-        .insert(key.to_owned(), space_id.to_owned())
-        .as_deref()
-        == Some(space_id)
-    {
+    if spaces.insert(key.to_owned(), space_id.to_owned()).as_ref() == Some(space_id) {
         return;
     }
     let saved = std::fs::create_dir_all(state_dir)
@@ -202,7 +202,7 @@ fn save_last_space(state_dir: &Path, key: &str, space_id: &str) {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct SpaceSummaryVm {
-    pub id: String,
+    pub id: JsId<SpaceId>,
     pub name: String,
     pub folder: String,
     pub tab_count: u32,
@@ -213,7 +213,7 @@ pub struct SpaceSummaryVm {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct TabSummaryVm {
-    pub id: String,
+    pub id: JsId<TabId>,
     pub name: String,
     pub pane_count: u32,
     pub available: bool,
@@ -228,8 +228,8 @@ pub struct TabSummaryVm {
     reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
 )]
 pub struct PaneChromeVm {
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub pane_id: JsId<PaneId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
     pub title: String,
     /// Canonical agent state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`).
     pub agent_state: String,
@@ -250,7 +250,7 @@ pub struct PaneChromeVm {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct PeekHelperVm {
-    pub terminal_id: String,
+    pub terminal_id: JsId<TerminalId>,
     pub title: String,
     pub agent_state: String,
 }
@@ -264,10 +264,10 @@ pub struct PeekHelperVm {
 )]
 pub struct PeekSnapshotVm {
     pub open: bool,
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub pane_id: OptionalJsId<PaneId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
     pub title: String,
-    pub parent_terminal_id: String,
+    pub parent_terminal_id: OptionalJsId<TerminalId>,
     pub parent_title: String,
     pub agent_state: String,
     pub control_mode: String,
@@ -291,7 +291,7 @@ pub struct WorktreeEntryVm {
     pub path: String,
     pub branch: String,
     pub head: String,
-    pub space_id: String,
+    pub space_id: OptionalJsId<SpaceId>,
     pub space_name: String,
     pub is_main: bool,
 }
@@ -326,7 +326,7 @@ pub struct UndoToastVm {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct StagePaneRectVm {
-    pub pane_id: String,
+    pub pane_id: JsId<PaneId>,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -339,7 +339,7 @@ pub struct StagePaneRectVm {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct StageDividerRectVm {
-    pub split_id: String,
+    pub split_id: JsId<SplitId>,
     pub axis: String,
     pub divider_index: u32,
     pub x: f64,
@@ -396,8 +396,8 @@ pub struct LayoutShellSnapshot {
     pub connected: bool,
     /// Computer whose layout this is. Two Computers can use one `core_id`, so neither it nor a
     /// terminal ID says where a pane runs.
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: OptionalJsId<EnvironmentId>,
+    pub core_id: OptionalJsId<CoreId>,
     pub version: u64,
     pub revision: u64,
     /// Always `"Sigo"`; pane rename never mutates the native window title (`DP-059`).
@@ -408,16 +408,16 @@ pub struct LayoutShellSnapshot {
     pub sidebar_toggle_x: u16,
     pub search_icon_x: u16,
     pub sidebar_toggle_aligned_with_search: bool,
-    pub active_space_id: String,
-    pub active_tab_id: String,
-    pub focused_pane_id: String,
-    pub waiting_pane_ids: Vec<String>,
-    pub pending_input_recovery_ids: Vec<String>,
-    pub closing_pane_ids: Vec<String>,
+    pub active_space_id: OptionalJsId<SpaceId>,
+    pub active_tab_id: OptionalJsId<TabId>,
+    pub focused_pane_id: OptionalJsId<PaneId>,
+    pub waiting_pane_ids: Vec<JsId<PaneId>>,
+    pub pending_input_recovery_ids: Vec<JsId<OperationId>>,
+    pub closing_pane_ids: Vec<JsId<PaneId>>,
     pub pane_edit_frame: u64,
     pub pane_edit_notice: String,
     pub pane_edit_notice_id: u32,
-    pub zoomed_pane_id: String,
+    pub zoomed_pane_id: OptionalJsId<PaneId>,
     /// `"left"`, `"right"`, `"up"` and `"down"`, where the focus can move to another pane.
     pub focus_directions: Vec<String>,
     pub spaces: Vec<SpaceSummaryVm>,
@@ -441,20 +441,20 @@ pub struct LayoutShellSnapshot {
     pub undo_toast: UndoToastVm,
     pub close_question: Option<CloseQuestionVm>,
     /// Terminals of closes on this core. Their programs end, so no list shows them any more.
-    pub closing_terminal_ids: Vec<String>,
+    pub closing_terminal_ids: Vec<JsId<TerminalId>>,
     pub worktree_picker: WorktreePickerVm,
     pub closed_history_len: u32,
     pub edit_write_count: u64,
     pub live_resize_present_count: u64,
-    pub last_copied_terminal_id: String,
+    pub last_copied_terminal_id: OptionalJsId<TerminalId>,
 }
 
 impl Default for LayoutShellSnapshot {
     fn default() -> Self {
         Self {
             connected: false,
-            environment_id: String::new(),
-            core_id: String::new(),
+            environment_id: OptionalJsId::default(),
+            core_id: OptionalJsId::default(),
             version: 0,
             revision: 0,
             window_title: String::from("Sigo"),
@@ -463,16 +463,16 @@ impl Default for LayoutShellSnapshot {
             sidebar_toggle_x: 84,
             search_icon_x: 12,
             sidebar_toggle_aligned_with_search: false,
-            active_space_id: String::new(),
-            active_tab_id: String::new(),
-            focused_pane_id: String::new(),
+            active_space_id: OptionalJsId::default(),
+            active_tab_id: OptionalJsId::default(),
+            focused_pane_id: OptionalJsId::default(),
             waiting_pane_ids: Vec::new(),
             pending_input_recovery_ids: Vec::new(),
             closing_pane_ids: Vec::new(),
             pane_edit_frame: 0,
             pane_edit_notice: String::new(),
             pane_edit_notice_id: 0,
-            zoomed_pane_id: String::new(),
+            zoomed_pane_id: OptionalJsId::default(),
             focus_directions: Vec::new(),
             spaces: Vec::new(),
             tabs: Vec::new(),
@@ -490,7 +490,7 @@ impl Default for LayoutShellSnapshot {
             closed_history_len: 0,
             edit_write_count: 0,
             live_resize_present_count: 0,
-            last_copied_terminal_id: String::new(),
+            last_copied_terminal_id: OptionalJsId::default(),
         }
     }
 }
@@ -501,22 +501,22 @@ impl Default for LayoutShellSnapshot {
 pub enum LayoutShellIntent {
     SyncLayout {
         #[serde(rename = "retryPaneId")]
-        retry_pane_id: Option<String>,
+        retry_pane_id: Option<PaneId>,
     },
     CopyPendingInput {
         #[serde(rename = "recoveryId")]
-        recovery_id: String,
+        recovery_id: OperationId,
     },
     DiscardPendingInput {
         #[serde(rename = "recoveryId")]
-        recovery_id: String,
+        recovery_id: OperationId,
     },
     /// Closes every tab of a Space under one undo notice.
     /// Its target goes in front first, because the notice belongs to the layout in front.
     CloseSpace {
         target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
-        space_id: String,
+        space_id: SpaceId,
     },
     /// Answers the `CloseQuestionVm` with this `seq`.
     AnswerCloseQuestion {
@@ -527,7 +527,7 @@ pub enum LayoutShellIntent {
     RenameTerminal {
         target: Option<LayoutTarget>,
         #[serde(rename = "terminalId")]
-        terminal_id: String,
+        terminal_id: TerminalId,
         name: String,
     },
     CreateSpace {
@@ -535,26 +535,26 @@ pub enum LayoutShellIntent {
         folder: Option<String>,
         command: Option<String>,
         #[serde(rename = "environmentId")]
-        environment_id: Option<String>,
+        environment_id: Option<EnvironmentId>,
         #[serde(rename = "machineId")]
-        machine_id: Option<String>,
+        machine_id: Option<CoreId>,
     },
     SelectRemoteMachine {
         #[serde(rename = "environmentId")]
-        environment_id: String,
+        environment_id: EnvironmentId,
         #[serde(rename = "machineId")]
-        machine_id: String,
+        machine_id: CoreId,
     },
     CreateTab {
         target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         command: Option<String>,
         name: Option<String>,
     },
     CreateAgentTab {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         preset: AgentPreset,
         /// First message for the agent.
         #[serde(default)]
@@ -563,19 +563,19 @@ pub enum LayoutShellIntent {
     },
     CreateSplit {
         #[serde(rename = "paneId")]
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
         direction: SplitDirection,
         command: Option<String>,
         name: Option<String>,
     },
     SplitPane {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         #[serde(rename = "paneId")]
-        pane_id: Option<String>,
-        terminal: String,
+        pane_id: Option<PaneId>,
+        terminal: TerminalId,
         direction: SplitDirection,
         title: Option<String>,
     },
@@ -583,9 +583,9 @@ pub enum LayoutShellIntent {
     /// The computer is the one that has the file.
     OpenFilePane {
         #[serde(rename = "environmentId")]
-        environment_id: String,
+        environment_id: EnvironmentId,
         #[serde(rename = "coreId")]
-        core_id: String,
+        core_id: CoreId,
         path: String,
         direction: Option<SplitDirection>,
     },
@@ -593,37 +593,37 @@ pub enum LayoutShellIntent {
     /// (Decision 0045).
     InsertFile {
         #[serde(rename = "paneId")]
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
     },
     /// Closes `paneId` wherever it is, or the focused pane.
     ClosePane {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         #[serde(rename = "paneId")]
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
         disposition: Option<CloseDisposition>,
     },
     /// Runs the command of an exited pane again; the new terminal takes its place.
     RerunPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     CloseTab {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         disposition: Option<CloseDisposition>,
     },
     QueueRapidClosePane {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         disposition: Option<CloseDisposition>,
     },
     FlushRapidCloses,
@@ -631,41 +631,41 @@ pub enum LayoutShellIntent {
     RenameSpace {
         target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         name: String,
     },
     RenameTab {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         name: String,
     },
     RenamePane {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         #[serde(rename = "paneId")]
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
         name: String,
     },
     MoveTab {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: String,
+        tab_id: TabId,
         index: usize,
     },
     MovePane {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         #[serde(rename = "targetPaneId")]
-        target_pane_id: String,
+        target_pane_id: PaneId,
         zone: MovePaneZone,
         #[serde(rename = "expectedVersion")]
         expected_version: Option<u64>,
@@ -673,24 +673,24 @@ pub enum LayoutShellIntent {
     /// Moves a pane into another existing Tab inside the active Space (`SIGO-1110`).
     MovePaneToTab {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "sourceTabId")]
-        source_tab_id: Option<String>,
+        source_tab_id: Option<TabId>,
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         #[serde(rename = "targetTabId")]
-        target_tab_id: String,
+        target_tab_id: TabId,
         #[serde(rename = "expectedVersion")]
         expected_version: Option<u64>,
     },
     /// Detaches a pane from a multi-pane Tab into a new Tab in the active Space (`SIGO-1110`).
     DetachPaneToNewTab {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "sourceTabId")]
-        source_tab_id: Option<String>,
+        source_tab_id: Option<TabId>,
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         #[serde(rename = "expectedVersion")]
         expected_version: Option<u64>,
     },
@@ -702,20 +702,20 @@ pub enum LayoutShellIntent {
     /// Resets all children of `split_id` to equal weight (`1.0`, double-click divider).
     EqualizeSplit {
         #[serde(rename = "splitId")]
-        split_id: String,
+        split_id: SplitId,
     },
     ResizeSplit {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         #[serde(rename = "splitId")]
-        split_id: String,
+        split_id: SplitId,
         sizes: Vec<SplitChildSize>,
     },
     BeginDividerDrag {
         #[serde(rename = "splitId")]
-        split_id: String,
+        split_id: SplitId,
         #[serde(rename = "dividerIndex")]
         divider_index: usize,
         #[serde(rename = "writerMode")]
@@ -733,7 +733,7 @@ pub enum LayoutShellIntent {
     /// Starts keyboard Resize mode on `paneId`, or on the focused pane (decision 0183).
     BeginPaneResize {
         #[serde(rename = "paneId")]
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
     },
     StepPaneResize {
         direction: SplitDirection,
@@ -746,13 +746,13 @@ pub enum LayoutShellIntent {
     SelectSpace {
         target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
-        space_id: String,
+        space_id: SpaceId,
     },
     SelectTab {
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
         #[serde(rename = "tabId")]
-        tab_id: String,
+        tab_id: TabId,
         /// Sigo brings back what the window showed, so the Tab gets no attention.
         #[serde(default)]
         restored: bool,
@@ -762,12 +762,12 @@ pub enum LayoutShellIntent {
     },
     FocusPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     FocusTerminal {
         target: Option<LayoutTarget>,
         #[serde(rename = "terminalId")]
-        terminal_id: String,
+        terminal_id: TerminalId,
     },
     FocusPaneDirection {
         direction: SplitDirection,
@@ -778,10 +778,10 @@ pub enum LayoutShellIntent {
     ToggleZoomPane,
     OpenPeek {
         #[serde(rename = "terminalId")]
-        terminal_id: String,
+        terminal_id: TerminalId,
         title: Option<String>,
         #[serde(rename = "parentTerminalId")]
-        parent_terminal_id: Option<String>,
+        parent_terminal_id: Option<TerminalId>,
         #[serde(rename = "parentTitle")]
         parent_title: Option<String>,
         status: Option<AgentState>,
@@ -806,7 +806,7 @@ pub enum LayoutShellIntent {
     PeekToggleMenu,
     PeekBrowseHelper {
         #[serde(rename = "terminalId")]
-        terminal_id: String,
+        terminal_id: TerminalId,
         title: String,
         status: Option<AgentState>,
     },
@@ -818,7 +818,7 @@ pub enum LayoutShellIntent {
     /// Copies `terminalId` as given, or the ID of the terminal in front.
     CopyTerminalId {
         #[serde(rename = "terminalId")]
-        terminal_id: Option<String>,
+        terminal_id: Option<TerminalId>,
     },
     SetFullScreen {
         #[serde(rename = "fullScreen")]
@@ -840,7 +840,7 @@ pub enum LayoutShellIntent {
         target: Option<LayoutTarget>,
         mode: Option<String>,
         #[serde(rename = "spaceId")]
-        space_id: Option<String>,
+        space_id: Option<SpaceId>,
     },
     /// Switches the open Worktree picker between `"open"` and `"new"` modes (`DU-012`).
     SetWorktreePickerMode {
@@ -917,9 +917,9 @@ struct MeasuredPane {
 #[cfg(target_os = "macos")]
 #[derive(Clone, Debug, PartialEq)]
 struct HiddenPaneSizing {
-    core_id: String,
+    core_id: CoreId,
     version: u64,
-    visible: Vec<String>,
+    visible: Vec<PaneId>,
     stage: StageSize,
     measured: Vec<MeasuredPane>,
 }
@@ -942,11 +942,11 @@ impl HiddenPaneSizing {
 enum ActiveTreeNodeJson {
     Pane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: SplitChildId,
         weight: f64,
     },
     Split {
-        id: String,
+        id: SplitId,
         axis: String,
         weight: f64,
         children: Vec<ActiveTreeNodeJson>,
@@ -960,7 +960,7 @@ pub(crate) struct NativeDividerDrag {
     extent: f64,
     stage_size: StageSize,
     version: u64,
-    core_id: String,
+    core_id: CoreId,
 }
 
 #[cfg(target_os = "macos")]
@@ -1009,9 +1009,9 @@ struct LayoutControllerInner {
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
     revision: AtomicU64,
     live_resize_presents: AtomicU64,
-    clipboard: Mutex<String>,
+    clipboard: Mutex<Option<TerminalId>>,
     /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
-    mounted_layout_panes: Mutex<BTreeMap<String, String>>,
+    mounted_layout_panes: Mutex<BTreeMap<PaneId, TerminalId>>,
     #[cfg(target_os = "macos")]
     hidden_pane_sizing: Mutex<Option<HiddenPaneSizing>>,
     pane_edit_notice: Mutex<(u32, String)>,
@@ -1019,7 +1019,7 @@ struct LayoutControllerInner {
     #[cfg(target_os = "macos")]
     pending_input: Mutex<pending_input::PendingInput>,
     /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
-    agent_states: RwLock<BTreeMap<String, AgentState>>,
+    agent_states: RwLock<BTreeMap<TerminalId, AgentState>>,
     /// Persisted/active shell theme even before a local `herdr-core` connects (`DP-118`).
     preferred_theme: RwLock<ThemeMode>,
     /// Active Worktree picker dialog state (`DP-078`).
@@ -1031,7 +1031,7 @@ struct LayoutControllerInner {
     sidebar: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarSpacesSlice>>,
     sidebar_inbox: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarInboxSlice>>,
     close_questions: Mutex<closing::CloseQuestions>,
-    worktree_paths: Mutex<BTreeMap<(LayoutTarget, String), String>>,
+    worktree_paths: Mutex<BTreeMap<(LayoutTarget, SpaceId), String>>,
     /// One edit of a layout in the background at a time, so edits of one core do not collide.
     background_edit: Arc<tokio::sync::Mutex<()>>,
 }
@@ -1062,7 +1062,7 @@ impl LayoutController {
                 scene_tx,
                 revision: AtomicU64::new(0),
                 live_resize_presents: AtomicU64::new(0),
-                clipboard: Mutex::new(String::new()),
+                clipboard: Mutex::new(None),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
                 #[cfg(target_os = "macos")]
                 hidden_pane_sizing: Mutex::new(None),
@@ -1307,7 +1307,9 @@ impl LayoutController {
             #[cfg(target_os = "macos")]
             active.presenter_active.store(false, Ordering::Release);
             active.client.shutdown().await;
-            self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+            self.inner
+                .workbench
+                .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
         }
         self.release_watch_hubs().await;
     }
@@ -1362,7 +1364,7 @@ impl LayoutController {
 
     /// Keeps layout focus in sync when AppKit focuses a terminal through a pointer event.
     #[cfg(target_os = "macos")]
-    pub(crate) fn focus_native_terminal(&self, pane_id: &str) {
+    pub(crate) fn focus_native_terminal(&self, pane_id: &PaneId) {
         if let Some(client) = self.current_client() {
             client.focus_visible_pane(pane_id);
         }
@@ -1377,25 +1379,25 @@ impl LayoutController {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn selected_pane(&self) -> Option<String> {
+    pub(crate) fn selected_pane(&self) -> Option<PaneId> {
         self.current_client()
             .and_then(|client| client.with_current_view(|view| view.focused_pane_id.clone()))
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn pending_text_owner(&self, responder_pane_id: &str) -> Option<String> {
-        if responder_pane_id == PEEK_PANE_ID {
+    pub(crate) fn pending_text_owner(&self, responder_pane_id: &PaneId) -> Option<PaneId> {
+        if responder_pane_id.as_str() == PEEK_PANE_ID {
             return None;
         }
         let focused = self.selected_pane()?;
         let input = self.pending_input();
-        (input.waits(&focused) || focused != responder_pane_id && input.contains(&focused))
+        (input.waits(&focused) || &focused != responder_pane_id && input.contains(&focused))
             .then_some(focused)
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn blocks_pending_pane_input(&self, responder_pane_id: &str) -> bool {
-        if responder_pane_id == PEEK_PANE_ID {
+    pub(crate) fn blocks_pending_pane_input(&self, responder_pane_id: &PaneId) -> bool {
+        if responder_pane_id.as_str() == PEEK_PANE_ID {
             return false;
         }
         let Some(client) = self.current_client() else {
@@ -1415,7 +1417,7 @@ impl LayoutController {
                     .as_ref()
                     .is_some_and(|id| view.waiting_pane_ids.contains(id))
                 || input.waits(responder_pane_id)
-                || view.focused_pane_id.as_deref().is_some_and(|focused| {
+                || view.focused_pane_id.as_ref().is_some_and(|focused| {
                     input.waits(focused)
                         || focused != responder_pane_id
                             && (input.has_waiters() || input.contains(focused))
@@ -1435,7 +1437,7 @@ impl LayoutController {
     #[cfg(target_os = "macos")]
     pub(crate) fn commit_pending_text(
         &self,
-        id: &str,
+        id: &PaneId,
         text: &str,
         responder: &sigo_terminal_client::TerminalPane,
         secure_at_admission: bool,
@@ -1447,10 +1449,9 @@ impl LayoutController {
             client.with_current_view(|view| {
                 let mut input = self.pending_input();
                 let environment_id = self.pending_input_environment(view);
-                if input.reconcile_binding(
-                    id,
-                    current_input_binding(view, id, environment_id.as_deref()),
-                ) {
+                if input
+                    .reconcile_binding(id, current_input_binding(view, id, environment_id.as_ref()))
+                {
                     let pane = self.inner.workbench.terminal_pane(id);
                     input.commit(id, text, pane.as_deref(), secure);
                 }
@@ -1464,7 +1465,7 @@ impl LayoutController {
     }
 
     #[cfg(target_os = "macos")]
-    fn pending_input_environment(&self, view: &LayoutSceneView) -> Option<String> {
+    fn pending_input_environment(&self, view: &LayoutSceneView) -> Option<EnvironmentId> {
         self.inner
             .workbench
             .connected_core()
@@ -1480,7 +1481,7 @@ impl LayoutController {
         for id in input.ids() {
             if input.reconcile_binding(
                 &id,
-                current_input_binding(view, &id, environment_id.as_deref()),
+                current_input_binding(view, &id, environment_id.as_ref()),
             ) && let Some(pane) = self.inner.workbench.terminal_pane(&id)
             {
                 input.drain(&id, &pane, secure);
@@ -1499,7 +1500,7 @@ impl LayoutController {
             .is_some_and(|id| scene.waiting_pane_ids.contains(id))
             || scene
                 .focused_pane_id
-                .as_deref()
+                .as_ref()
                 .and_then(|id| scene.model.locate_pane(id))
                 .is_some_and(|(_, _, pane)| pane.terminal_id().is_some())
     }
@@ -1519,6 +1520,11 @@ impl LayoutController {
     /// Returns the latest clipboard text written by `CopyTerminalId` (`DP-049`).
     #[must_use]
     pub fn clipboard_text(&self) -> String {
+        self.copied_terminal()
+            .map_or_else(String::new, TerminalId::into_inner)
+    }
+
+    fn copied_terminal(&self) -> Option<TerminalId> {
         self.inner
             .clipboard
             .lock()
@@ -1570,20 +1576,16 @@ impl LayoutController {
     fn solve_active_geometry(&self, view: &LayoutSceneView) -> SolvedLayoutGeometry {
         let active_tab = view
             .active_space_id
-            .as_deref()
-            .and_then(|id| view.model.space(id))
-            .and_then(|space| {
-                view.active_tab_id
-                    .as_deref()
-                    .and_then(|tid| space.tabs.iter().find(|t| t.id == tid))
-            });
+            .as_ref()
+            .zip(view.active_tab_id.as_ref())
+            .and_then(|(space, tab)| view.model.tab(space, tab));
         let Some(tab) = active_tab else {
             return SolvedLayoutGeometry::default();
         };
         solve_layout_geometry_with_overrides(
             &tab.root,
             self.current_stage_size(),
-            view.zoomed_pane_id.as_deref(),
+            view.zoomed_pane_id.as_ref(),
             &live_weights(view),
         )
     }
@@ -1592,13 +1594,13 @@ impl LayoutController {
     #[cfg(target_os = "macos")]
     pub(crate) fn begin_native_divider_drag(
         &self,
-        split_id: &str,
+        split_id: &SplitId,
         divider_index: usize,
         stage_size: StageSize,
     ) -> Option<NativeDividerDrag> {
         let view = self.current_client()?.snapshot();
-        let space_id = view.active_space_id.as_deref()?;
-        let tab_id = view.active_tab_id.as_deref()?;
+        let space_id = view.active_space_id.as_ref()?;
+        let tab_id = view.active_tab_id.as_ref()?;
         let tab = view.model.tab(space_id, tab_id)?;
         let preview = DividerDragSession::for_split(
             space_id,
@@ -1611,7 +1613,7 @@ impl LayoutController {
         let geometry = solve_layout_geometry_with_overrides(
             &tab.root,
             stage_size,
-            view.zoomed_pane_id.as_deref(),
+            view.zoomed_pane_id.as_ref(),
             &[],
         );
         let extent = geometry.divider(split_id, divider_index)?.container_extent;
@@ -1635,7 +1637,7 @@ impl LayoutController {
         let Some(client) = self.current_client() else {
             return;
         };
-        if client.core_id() != drag.core_id {
+        if client.core_id() != &drag.core_id {
             return;
         }
         if let Some(intent) = drag.preview.into_resize_intent()
@@ -1654,13 +1656,13 @@ impl LayoutController {
     ) -> Option<SolvedLayoutGeometry> {
         let view = self.current_client()?.snapshot();
         (view.core_id == drag.core_id
-            && view.active_space_id.as_deref() == Some(drag.preview.space_id.as_str())
-            && view.active_tab_id.as_deref() == Some(drag.preview.tab_id.as_str()))
+            && view.active_space_id.as_ref() == Some(&drag.preview.space_id)
+            && view.active_tab_id.as_ref() == Some(&drag.preview.tab_id))
         .then(|| self.solve_active_geometry(&view))
     }
 
     /// Called directly from native AppKit `sigo.divider` on double-click — equalizes split weights.
-    pub fn handle_native_divider_double_click(&self, split_id: String, spawner: &RuntimeSpawner) {
+    pub fn handle_native_divider_double_click(&self, split_id: SplitId, spawner: &RuntimeSpawner) {
         let controller = self.clone();
         spawner.spawn_tracked(async move {
             let _ = controller.equalize_split_async(&split_id).await;
@@ -1707,10 +1709,17 @@ impl LayoutController {
     }
 
     /// The pane that has the keyboard, unless a Peek covers it.
-    fn focused_pane(&self) -> Option<String> {
+    fn focused_pane(&self) -> Option<PaneId> {
         let view = self.current_client()?.snapshot();
         view.focused_pane_id
             .filter(|id| view.peek.is_none() && view.visible_pane_ids.contains(id))
+    }
+
+    async fn mount_peek(&self, terminal_id: TerminalId) {
+        let pane = PaneId::from_static(PEEK_PANE_ID);
+        let workbench = &self.inner.workbench;
+        workbench.unmount_pane_if_present(&pane);
+        let _ = workbench.mount_overlay_pane(pane, terminal_id, true).await;
     }
 
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
@@ -1783,8 +1792,8 @@ impl LayoutController {
             } => {
                 return self
                     .create_space(
-                        environment_id.as_deref(),
-                        machine_id.as_deref(),
+                        environment_id.as_ref(),
+                        machine_id.as_ref(),
                         (name, folder, terminal_launch(command)),
                     )
                     .await;
@@ -1845,7 +1854,7 @@ impl LayoutController {
                                         .model
                                         .locate_pane(&pane_id)
                                         .and_then(|(_, _, pane)| pane.terminal_id())
-                                        == Some(pane.address().terminal_id.as_str())
+                                        == Some(&pane.address().terminal_id)
                                     && pane.view_model().control_state == ControlPhase::Unmounted
                             })
                         {
@@ -1885,10 +1894,7 @@ impl LayoutController {
                 command,
                 name,
             } => {
-                let run = match command {
-                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
-                    _ => TerminalLaunch::Shell,
-                };
+                let run = terminal_launch(command);
                 #[cfg(target_os = "macos")]
                 let mut registration = None;
                 #[cfg(target_os = "macos")]
@@ -1898,7 +1904,7 @@ impl LayoutController {
                     .connected_core()
                     .map(|core| core.environment_id);
                 let result = client
-                    .create_split_with_preview(pane_id.as_deref(), direction, run, name, |id| {
+                    .create_split_with_preview(pane_id.as_ref(), direction, run, name, |id| {
                         #[cfg(target_os = "macos")]
                         {
                             registration = Some(pending_input::SplitRegistration::new(
@@ -2107,7 +2113,7 @@ impl LayoutController {
                     .with_current_view(|view| {
                         view.model
                             .locate_pane(&pane_id)
-                            .and_then(|(_, _, pane)| pane.terminal_id().map(str::to_owned))
+                            .and_then(|(_, _, pane)| pane.terminal_id().cloned())
                     })
                     .ok_or_else(|| ShellError::Workbench("no terminal in this pane".into()))?;
                 connected
@@ -2291,7 +2297,7 @@ impl LayoutController {
             }
             LayoutShellIntent::FinishDividerDrag => self.finish_divider_drag_async().await,
             LayoutShellIntent::BeginPaneResize { pane_id } => {
-                Ok(self.begin_pane_resize(pane_id.as_deref()))
+                Ok(self.begin_pane_resize(pane_id.as_ref()))
             }
             LayoutShellIntent::StepPaneResize { direction } => Ok(self.step_pane_resize(direction)),
             LayoutShellIntent::FinishPaneResize => Ok(self.finish_pane_resize_async().await),
@@ -2347,9 +2353,9 @@ impl LayoutController {
             } => {
                 let cols = initial_cols.unwrap_or(96).max(2);
                 let rows = initial_rows.unwrap_or(28).max(1);
-                let resolved_title = title.unwrap_or_else(|| terminal_id.clone());
-                let parent =
-                    parent_terminal_id.map(|pid| (pid.clone(), parent_title.unwrap_or(pid)));
+                let resolved_title = title.unwrap_or_else(|| terminal_id.to_string());
+                let parent = parent_terminal_id
+                    .map(|pid| (pid.clone(), parent_title.unwrap_or_else(|| pid.to_string())));
                 // Publish Peek header immediately (`loading = true`) before mounting/first frame (`DP-067`, `DP-070`).
                 let view = client.open_peek(
                     terminal_id.clone(),
@@ -2363,12 +2369,7 @@ impl LayoutController {
                 let _ = self.publish_from_view(&view);
 
                 // The Peek observes until a key, paste or click (`DP-064`); its surface measures the grid.
-                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
-                let _ = self
-                    .inner
-                    .workbench
-                    .mount_overlay_pane(String::from(PEEK_PANE_ID), terminal_id, true)
-                    .await;
+                self.mount_peek(terminal_id).await;
                 let _ = self.inner.workbench.sync_store_snapshot();
                 Ok(self.publish_from_view(&client.snapshot()))
             }
@@ -2378,7 +2379,11 @@ impl LayoutController {
             }
             LayoutShellIntent::PeekSendKey { code, text, mods } => {
                 let view = client.peek_take_control();
-                if let Some(pane) = self.inner.workbench.terminal_pane(PEEK_PANE_ID) {
+                if let Some(pane) = self
+                    .inner
+                    .workbench
+                    .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
+                {
                     pane.set_focused(true);
                     let (key, unshifted) = keys::from_w3c_code(&code);
                     let text_ref = text.as_deref().unwrap_or("");
@@ -2400,7 +2405,11 @@ impl LayoutController {
             }
             LayoutShellIntent::PeekTakeControl => {
                 let view = client.peek_take_control();
-                if let Some(pane) = self.inner.workbench.terminal_pane(PEEK_PANE_ID) {
+                if let Some(pane) = self
+                    .inner
+                    .workbench
+                    .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
+                {
                     pane.set_focused(true);
                     pane.request_take();
                 }
@@ -2429,32 +2438,20 @@ impl LayoutController {
                     status.unwrap_or(AgentState::InProgress),
                 );
                 let _ = self.publish_from_view(&view);
-                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
-                let _ = self
-                    .inner
-                    .workbench
-                    .mount_overlay_pane(String::from(PEEK_PANE_ID), terminal_id, true)
-                    .await;
+                self.mount_peek(terminal_id).await;
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::PeekNavigateParent => {
                 let view = client.peek_navigate_parent();
                 if let Some(peek) = view.peek.as_ref() {
-                    self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
-                    let _ = self
-                        .inner
-                        .workbench
-                        .mount_overlay_pane(
-                            String::from(PEEK_PANE_ID),
-                            peek.terminal_id.clone(),
-                            true,
-                        )
-                        .await;
+                    self.mount_peek(peek.terminal_id.clone()).await;
                 }
                 Ok(self.publish_from_view(&view))
             }
             LayoutShellIntent::PinPeek { direction } => {
-                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                self.inner
+                    .workbench
+                    .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
                 let _ = client
                     .pin_peek(direction.unwrap_or(SplitDirection::Right))
                     .await
@@ -2468,13 +2465,12 @@ impl LayoutController {
             LayoutShellIntent::CopyTerminalId { terminal_id } => {
                 let copied = terminal_id
                     .or_else(|| client.active_copy_terminal_id())
-                    .filter(|id| !id.is_empty())
                     .ok_or_else(|| ShellError::Workbench(String::from("no terminal to copy")))?;
                 if !self
                     .inner
                     .workbench
                     .interactions()
-                    .write_clipboard_text(&copied)
+                    .write_clipboard_text(copied.as_str())
                 {
                     return Err(ShellError::Workbench(String::from(
                         "the clipboard refused the terminal ID",
@@ -2484,7 +2480,7 @@ impl LayoutController {
                     .inner
                     .clipboard
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = copied;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(copied);
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::SetFullScreen { full_screen } => {
@@ -2538,10 +2534,10 @@ impl LayoutController {
     async fn move_pane_to_tab_async(
         &self,
         client: LayoutClient,
-        space_id: Option<String>,
-        source_tab_id: Option<String>,
-        pane_id: String,
-        target_tab_id: String,
+        space_id: Option<SpaceId>,
+        source_tab_id: Option<TabId>,
+        pane_id: PaneId,
+        target_tab_id: TabId,
         expected_version: Option<u64>,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let snap = client.snapshot();
@@ -2573,9 +2569,9 @@ impl LayoutController {
     async fn detach_pane_to_new_tab_async(
         &self,
         client: LayoutClient,
-        space_id: Option<String>,
-        source_tab_id: Option<String>,
-        pane_id: String,
+        space_id: Option<SpaceId>,
+        source_tab_id: Option<TabId>,
+        pane_id: PaneId,
         expected_version: Option<u64>,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let snap = client.snapshot();
@@ -2624,7 +2620,7 @@ impl LayoutController {
 
     async fn equalize_split_async(
         &self,
-        split_id: &str,
+        split_id: &SplitId,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let client = self.ensure_client().await?;
         let snap = client.snapshot();
@@ -2670,14 +2666,13 @@ impl LayoutController {
     }
 
     /// The Computer whose layout is in front, or empty before the first one.
-    fn environment_of_layout(&self) -> String {
+    fn environment_of_layout(&self) -> Option<EnvironmentId> {
         self.inner
             .client
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(|active| active.handle.environment_id.clone())
-            .unwrap_or_default()
     }
 
     fn client_for_target(&self, handle: &ConnectedCoreHandle) -> Option<LayoutClient> {
@@ -2804,7 +2799,9 @@ impl LayoutController {
                 self.end_closed_programs(left, old.handle.env.clone(), old.client.clone());
             }
             old.client.shutdown().await;
-            self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+            self.inner
+                .workbench
+                .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
         }
 
         self.watch_retained_shells(handle.clone(), &client, spawner);
@@ -2827,7 +2824,7 @@ impl LayoutController {
                 .work("layout.subscription");
             let mut coalesce_tick = tokio::time::interval(METADATA_COALESCE_INTERVAL);
             coalesce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut last_space = String::new();
+            let mut last_space = None;
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
@@ -2838,12 +2835,12 @@ impl LayoutController {
                         }
                         let _ = rx.borrow_and_update();
                         let front = controller.reconcile_and_publish().await;
-                        if front.core_id == handle.core_id
-                            && !front.active_space_id.is_empty()
-                            && front.active_space_id != last_space
+                        if front.core_id.as_ref() == Some(&handle.core_id)
+                            && let Some(space) = front.active_space_id.into_option()
+                            && last_space.as_ref() != Some(&space)
                         {
-                            last_space = front.active_space_id;
-                            save_last_space(&handle.state_dir, &last_space_key(&handle), &last_space);
+                            save_last_space(&handle.state_dir, &last_space_key(&handle), &space);
+                            last_space = Some(space);
                         }
                     }
                     _ = coalesce_tick.tick() => {
@@ -2857,7 +2854,7 @@ impl LayoutController {
                         // live PTY output chunks and initial VT snapshot delivery).
                         if let Some(peek) = &current.peek
                             && peek.loading
-                            && let Some(pane) = controller.inner.workbench.terminal_pane(PEEK_PANE_ID)
+                            && let Some(pane) = controller.inner.workbench.terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
                             && (pane.view_model().output_bytes > 0 || pane.dirty_generation() > 0)
                         {
                             active_client.mark_peek_frame_arrived();
@@ -2869,7 +2866,7 @@ impl LayoutController {
                             && controller
                                 .inner
                                 .workbench
-                                .terminal_pane(PEEK_PANE_ID)
+                                .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
                                 .is_some_and(|pane| pane.control_snapshot().is_controlled)
                         {
                             active_client.peek_take_control();
@@ -2967,9 +2964,15 @@ impl LayoutController {
                     return None;
                 }
                 if current.peek.is_none()
-                    && self.inner.workbench.terminal_pane(PEEK_PANE_ID).is_some()
+                    && self
+                        .inner
+                        .workbench
+                        .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
+                        .is_some()
                 {
-                    self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                    self.inner
+                        .workbench
+                        .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
                     // A terminal that was not on screen takes the keyboard when it appears.
                     #[cfg(target_os = "macos")]
                     if let Some(shown) = self.inner.scene_tx.borrow().as_ref() {
@@ -2997,7 +3000,7 @@ impl LayoutController {
                 // The Peek held the keyboard; the terminal below gets it back.
                 #[cfg(target_os = "macos")]
                 if let Some(pane_id) = uncovered {
-                    crate::appkit::pane::focus_pane_by_id(pane_id).await;
+                    crate::appkit::pane::focus_pane_by_id(Some(pane_id)).await;
                 }
                 return snapshot;
             }
@@ -3008,12 +3011,12 @@ impl LayoutController {
     /// Ensures every terminal pane present in the layout is mounted with its real layout `pane_id`,
     /// and hides panes in inactive tabs / non-zoomed siblings (0 GPU renders while VT keeps feeding).
     async fn reconcile_mounted_panes(&self, view: &LayoutSceneView) {
-        let visible_set: HashSet<&str> = view.visible_pane_ids.iter().map(String::as_str).collect();
-        let focused_id = view.focused_pane_id.as_deref();
+        let visible_set: HashSet<&PaneId> = view.visible_pane_ids.iter().collect();
+        let focused_id = view.focused_pane_id.as_ref();
 
         // Collect all terminal panes in deterministic document order (`space -> tab -> pane`).
-        let mut desired: Vec<(String, String)> = Vec::new();
-        let mut desired_ids: HashSet<String> = HashSet::new();
+        let mut desired: Vec<(PaneId, TerminalId)> = Vec::new();
+        let mut desired_ids: HashSet<PaneId> = HashSet::new();
         for space in &view.model.spaces {
             for tab in &space.tabs {
                 for pane in tab.panes() {
@@ -3027,7 +3030,7 @@ impl LayoutController {
         }
 
         // Unmount layout panes removed from the document.
-        let removed: Vec<String> = {
+        let removed: Vec<PaneId> = {
             let mounted = self
                 .inner
                 .mounted_layout_panes
@@ -3051,8 +3054,8 @@ impl LayoutController {
         // Mount visible panes first (focused before non-focused) so the active tab renders
         // immediately, then mount hidden background tabs.
         desired.sort_by_key(|(pane_id, _)| {
-            let is_focused = focused_id == Some(pane_id.as_str());
-            let is_visible = visible_set.contains(pane_id.as_str());
+            let is_focused = focused_id == Some(pane_id);
+            let is_visible = visible_set.contains(pane_id);
             match (is_focused, is_visible) {
                 (true, true) => 0u8,
                 (false, true) => 1u8,
@@ -3073,7 +3076,7 @@ impl LayoutController {
 
         // Mount newly added layout panes and synchronize visibility/focus on existing ones.
         for (pane_id, terminal_id) in &desired {
-            let visible = visible_set.contains(pane_id.as_str());
+            let visible = visible_set.contains(pane_id);
             let already_mounted = self
                 .inner
                 .workbench
@@ -3197,7 +3200,7 @@ impl LayoutController {
     }
 
     fn infer_writer_mode(&self, view: &LayoutSceneView) -> bool {
-        let Some(fid) = view.focused_pane_id.as_deref() else {
+        let Some(fid) = view.focused_pane_id.as_ref() else {
             return true;
         };
         let Some(pane) = self.inner.workbench.terminal_pane(fid) else {
@@ -3252,198 +3255,13 @@ impl LayoutController {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
-    fn build_snapshot(&self, view: &LayoutSceneView, next_rev: u64) -> LayoutShellSnapshot {
-        let spaces: Vec<SpaceSummaryVm> = view
-            .model
-            .spaces
-            .iter()
-            .map(|s| SpaceSummaryVm {
-                id: s.id.clone(),
-                name: s
-                    .name
-                    .clone()
-                    .filter(|n| !n.trim().is_empty())
-                    .unwrap_or_else(|| s.id.clone()),
-                folder: s.folder.clone().unwrap_or_default(),
-                tab_count: u32::try_from(s.tabs.len()).unwrap_or(u32::MAX),
-                active: view.active_space_id.as_deref() == Some(s.id.as_str()),
-            })
-            .collect();
-
-        let active_space = view
-            .active_space_id
-            .as_deref()
-            .and_then(|id| view.model.space(id));
-
-        let tabs: Vec<TabSummaryVm> = active_space
-            .map(|space| {
-                space
-                    .tabs
-                    .iter()
-                    .map(|t| TabSummaryVm {
-                        id: t.id.clone(),
-                        name: t
-                            .name
-                            .clone()
-                            .filter(|n| !n.trim().is_empty())
-                            .unwrap_or_else(|| t.id.clone()),
-                        pane_count: u32::try_from(t.panes().len()).unwrap_or(u32::MAX),
-                        available: t.is_available(),
-                        active: view.active_tab_id.as_deref() == Some(t.id.as_str()),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let active_tab = active_space.and_then(|space| {
-            view.active_tab_id
-                .as_deref()
-                .and_then(|tid| space.tabs.iter().find(|t| t.id == tid))
-        });
-
-        let agent_states = self
-            .inner
-            .agent_states
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let drag_viewer_lock = view
-            .divider_drag
-            .as_ref()
-            .is_some_and(|d| !d.should_resize_pty());
-        let visible_set: HashSet<&str> = view.visible_pane_ids.iter().map(String::as_str).collect();
-
-        let panes: Vec<PaneChromeVm> = active_tab
-            .map(|tab| {
-                let all_panes = tab.panes();
-                let solo = all_panes.len() == 1;
-                all_panes
-                    .into_iter()
-                    .map(|p| {
-                        let tid = p.terminal_id().unwrap_or("").to_owned();
-                        let live_vm = self
-                            .inner
-                            .workbench
-                            .terminal_pane(&p.id)
-                            .map(|tp| tp.view_model());
-                        let title = p
-                            .title
-                            .clone()
-                            .filter(|t| !t.trim().is_empty())
-                            .or_else(|| {
-                                live_vm
-                                    .as_ref()
-                                    .map(|v| v.title.clone())
-                                    .filter(|t| !t.trim().is_empty())
-                            })
-                            .unwrap_or_else(|| {
-                                if tid.is_empty() {
-                                    p.id.clone()
-                                } else {
-                                    tid.clone()
-                                }
-                            });
-                        let agent_state = agent_states
-                            .get(&tid)
-                            .copied()
-                            .unwrap_or(AgentState::Idle)
-                            .label()
-                            .to_owned();
-                        let (cols, rows, control_state, exited) = match live_vm {
-                            Some(vm) => (
-                                vm.cols,
-                                vm.rows,
-                                vm.control_state.label().to_owned(),
-                                vm.unmounted_reason.is_some(),
-                            ),
-                            None => (80, 24, String::from("Observing"), false),
-                        };
-                        PaneChromeVm {
-                            pane_id: p.id.clone(),
-                            terminal_id: tid,
-                            title,
-                            agent_state,
-                            control_state: control_state.clone(),
-                            cols,
-                            rows,
-                            visible: visible_set.contains(p.id.as_str()),
-                            focused: view.focused_pane_id.as_deref() == Some(p.id.as_str()),
-                            zoomed: view.zoomed_pane_id.as_deref() == Some(p.id.as_str()),
-                            solo,
-                            exited,
-                            fit_locked: drag_viewer_lock && control_state == "Observing",
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let live_weights = live_weights(view);
-
-        let solved = active_tab
-            .map(|tab| {
-                solve_layout_geometry_with_overrides(
-                    &tab.root,
-                    self.current_stage_size(),
-                    view.zoomed_pane_id.as_deref(),
-                    &live_weights,
-                )
-            })
-            .unwrap_or_default();
-
-        let stage_panes: Vec<StagePaneRectVm> = solved
-            .panes
-            .iter()
-            .map(|p| StagePaneRectVm {
-                pane_id: p.pane_id.clone(),
-                x: p.rect.x,
-                y: p.rect.y,
-                width: p.rect.width,
-                height: p.rect.height,
-                visible: p.visible,
-                zoomed: p.zoomed,
-            })
-            .collect();
-
-        let stage_dividers: Vec<StageDividerRectVm> = solved
-            .dividers
-            .iter()
-            .map(|d| StageDividerRectVm {
-                split_id: d.split_id.clone(),
-                axis: d.axis.as_doc_type().to_owned(),
-                divider_index: u32::try_from(d.divider_index).unwrap_or(u32::MAX),
-                x: d.rect.x,
-                y: d.rect.y,
-                width: d.rect.width,
-                height: d.rect.height,
-                container_extent: d.container_extent,
-            })
-            .collect();
-
-        let stage_gap = solved.gap;
-
-        let active_tree_json = active_tab
-            .and_then(|tab| {
-                let tree = if let Some(zoomed) = view.zoomed_pane_id.as_deref()
-                    && tab.root.find_pane(zoomed).is_some()
-                {
-                    ActiveTreeNodeJson::Pane {
-                        pane_id: zoomed.to_owned(),
-                        weight: 1.0,
-                    }
-                } else {
-                    encode_active_tree(&tab.root, &live_weights)
-                };
-                serde_json::to_string(&tree).ok()
-            })
-            .unwrap_or_default();
-
-        let peek = match &view.peek {
+    fn peek_snapshot(&self, view: &LayoutSceneView) -> PeekSnapshotVm {
+        match &view.peek {
             Some(p) => {
                 let live_peek = self
                     .inner
                     .workbench
-                    .terminal_pane(PEEK_PANE_ID)
+                    .terminal_pane(&PaneId::from_static(PEEK_PANE_ID))
                     .filter(|pane| !pane.awaits_first_mount())
                     .map(|tp| tp.view_model());
                 let (cols, rows) = match live_peek {
@@ -3452,10 +3270,10 @@ impl LayoutController {
                 };
                 PeekSnapshotVm {
                     open: true,
-                    pane_id: String::from(PEEK_PANE_ID),
-                    terminal_id: p.terminal_id.clone(),
+                    pane_id: PaneId::from_static(PEEK_PANE_ID).into(),
+                    terminal_id: p.terminal_id.clone().into(),
                     title: p.title.clone(),
-                    parent_terminal_id: p.parent_terminal_id.clone().unwrap_or_default(),
+                    parent_terminal_id: p.parent_terminal_id.clone().into(),
                     parent_title: p.parent_title.clone().unwrap_or_default(),
                     agent_state: p.status.label().to_owned(),
                     control_mode: p.control_mode.label().to_owned(),
@@ -3476,7 +3294,7 @@ impl LayoutController {
                         .helper_terminals
                         .iter()
                         .map(|h| PeekHelperVm {
-                            terminal_id: h.terminal_id.clone(),
+                            terminal_id: h.terminal_id.clone().into(),
                             title: h.title.clone(),
                             agent_state: h.status.label().to_owned(),
                         })
@@ -3484,8 +3302,180 @@ impl LayoutController {
                 }
             }
             None => PeekSnapshotVm::default(),
-        };
+        }
+    }
 
+    fn build_snapshot(&self, view: &LayoutSceneView, next_rev: u64) -> LayoutShellSnapshot {
+        let spaces: Vec<SpaceSummaryVm> = view
+            .model
+            .spaces
+            .iter()
+            .map(|s| SpaceSummaryVm {
+                id: s.id.clone().into(),
+                name: s
+                    .name
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| s.id.to_string()),
+                folder: s.folder.clone().unwrap_or_default(),
+                tab_count: u32::try_from(s.tabs.len()).unwrap_or(u32::MAX),
+                active: view.active_space_id.as_ref() == Some(&s.id),
+            })
+            .collect();
+
+        let active_space = view
+            .active_space_id
+            .as_ref()
+            .and_then(|id| view.model.space(id));
+
+        let tabs: Vec<TabSummaryVm> = active_space
+            .map(|space| {
+                space
+                    .tabs
+                    .iter()
+                    .map(|t| TabSummaryVm {
+                        id: t.id.clone().into(),
+                        name: t
+                            .name
+                            .clone()
+                            .filter(|n| !n.trim().is_empty())
+                            .unwrap_or_else(|| t.id.to_string()),
+                        pane_count: u32::try_from(t.panes().len()).unwrap_or(u32::MAX),
+                        available: t.is_available(),
+                        active: view.active_tab_id.as_ref() == Some(&t.id),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let active_tab = active_space.and_then(|space| {
+            view.active_tab_id
+                .as_ref()
+                .and_then(|tid| space.tabs.iter().find(|t| &t.id == tid))
+        });
+
+        let agent_states = self
+            .inner
+            .agent_states
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let drag_viewer_lock = view
+            .divider_drag
+            .as_ref()
+            .is_some_and(|d| !d.should_resize_pty());
+        let visible_set: HashSet<&PaneId> = view.visible_pane_ids.iter().collect();
+
+        let panes: Vec<PaneChromeVm> = active_tab
+            .map(|tab| {
+                let all_panes = tab.panes();
+                let solo = all_panes.len() == 1;
+                all_panes
+                    .into_iter()
+                    .map(|p| {
+                        let tid = p.terminal_id();
+                        let live_vm = self
+                            .inner
+                            .workbench
+                            .terminal_pane(&p.id)
+                            .map(|tp| tp.view_model());
+                        let title = p
+                            .title
+                            .clone()
+                            .filter(|t| !t.trim().is_empty())
+                            .or_else(|| {
+                                live_vm
+                                    .as_ref()
+                                    .map(|v| v.title.clone())
+                                    .filter(|t| !t.trim().is_empty())
+                            })
+                            .unwrap_or_else(|| {
+                                tid.map_or_else(|| p.id.to_string(), ToString::to_string)
+                            });
+                        let agent_state = tid
+                            .and_then(|id| agent_states.get(id))
+                            .copied()
+                            .unwrap_or(AgentState::Idle)
+                            .label()
+                            .to_owned();
+                        let (cols, rows, control_state, exited) = match live_vm {
+                            Some(vm) => (
+                                vm.cols,
+                                vm.rows,
+                                vm.control_state.label().to_owned(),
+                                vm.unmounted_reason.is_some(),
+                            ),
+                            None => (80, 24, String::from("Observing"), false),
+                        };
+                        PaneChromeVm {
+                            pane_id: p.id.clone().into(),
+                            terminal_id: tid.cloned().into(),
+                            title,
+                            agent_state,
+                            control_state: control_state.clone(),
+                            cols,
+                            rows,
+                            visible: visible_set.contains(&p.id),
+                            focused: view.focused_pane_id.as_ref() == Some(&p.id),
+                            zoomed: view.zoomed_pane_id.as_ref() == Some(&p.id),
+                            solo,
+                            exited,
+                            fit_locked: drag_viewer_lock && control_state == "Observing",
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let solved = self.solve_active_geometry(view);
+
+        let stage_panes: Vec<StagePaneRectVm> = solved
+            .panes
+            .iter()
+            .map(|p| StagePaneRectVm {
+                pane_id: p.pane_id.clone().into(),
+                x: p.rect.x,
+                y: p.rect.y,
+                width: p.rect.width,
+                height: p.rect.height,
+                visible: p.visible,
+                zoomed: p.zoomed,
+            })
+            .collect();
+
+        let stage_dividers: Vec<StageDividerRectVm> = solved
+            .dividers
+            .iter()
+            .map(|d| StageDividerRectVm {
+                split_id: d.split_id.clone().into(),
+                axis: d.axis.as_doc_type().to_owned(),
+                divider_index: u32::try_from(d.divider_index).unwrap_or(u32::MAX),
+                x: d.rect.x,
+                y: d.rect.y,
+                width: d.rect.width,
+                height: d.rect.height,
+                container_extent: d.container_extent,
+            })
+            .collect();
+
+        let stage_gap = solved.gap;
+
+        let active_tree_json = active_tab
+            .and_then(|tab| {
+                let tree = if let Some(zoomed) = view.zoomed_pane_id.as_ref()
+                    && tab.root.find_pane(zoomed).is_some()
+                {
+                    ActiveTreeNodeJson::Pane {
+                        pane_id: zoomed.into(),
+                        weight: 1.0,
+                    }
+                } else {
+                    encode_active_tree(&tab.root, &live_weights(view))
+                };
+                serde_json::to_string(&tree).ok()
+            })
+            .unwrap_or_default();
+
+        let peek = self.peek_snapshot(view);
         let undo_toast = match &view.undo_toast {
             Some(t) => UndoToastVm {
                 visible: true,
@@ -3510,8 +3500,8 @@ impl LayoutController {
             pane_edit_notice_id,
             pane_edit_notice,
             connected: true,
-            environment_id: self.environment_of_layout(),
-            core_id: view.core_id.clone(),
+            environment_id: self.environment_of_layout().into(),
+            core_id: view.core_id.clone().into(),
             version: view.version,
             revision: next_rev,
             window_title: view.window_title.clone(),
@@ -3523,17 +3513,22 @@ impl LayoutController {
             sidebar_toggle_x: view.chrome.sidebar_toggle_x,
             search_icon_x: view.chrome.search_icon_x,
             sidebar_toggle_aligned_with_search: view.chrome.sidebar_toggle_aligned_with_search,
-            active_space_id: view.active_space_id.clone().unwrap_or_default(),
-            active_tab_id: view.active_tab_id.clone().unwrap_or_default(),
-            focused_pane_id: view.focused_pane_id.clone().unwrap_or_default(),
-            waiting_pane_ids: view.waiting_pane_ids.clone(),
+            active_space_id: view.active_space_id.clone().into(),
+            active_tab_id: view.active_tab_id.clone().into(),
+            focused_pane_id: view.focused_pane_id.clone().into(),
+            waiting_pane_ids: js_ids(&view.waiting_pane_ids),
             #[cfg(target_os = "macos")]
-            pending_input_recovery_ids: self.pending_input().recovery_ids(),
+            pending_input_recovery_ids: self
+                .pending_input()
+                .recovery_ids()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             #[cfg(not(target_os = "macos"))]
             pending_input_recovery_ids: Vec::new(),
-            closing_pane_ids: view.closing_pane_ids.clone(),
+            closing_pane_ids: js_ids(&view.closing_pane_ids),
             pane_edit_frame: view.pane_edit_frame,
-            zoomed_pane_id: view.zoomed_pane_id.clone().unwrap_or_default(),
+            zoomed_pane_id: view.zoomed_pane_id.clone().into(),
             focus_directions: focus_direction_names(&view.focus_directions),
             spaces,
             tabs,
@@ -3546,12 +3541,12 @@ impl LayoutController {
             peek,
             undo_toast,
             close_question: self.close_question(),
-            closing_terminal_ids: view.closing_terminal_ids.clone(),
+            closing_terminal_ids: js_ids(&view.closing_terminal_ids),
             worktree_picker,
             closed_history_len: u32::try_from(view.closed_history_len).unwrap_or(u32::MAX),
             edit_write_count: view.edit_write_count,
             live_resize_present_count: self.inner.live_resize_presents.load(Ordering::Acquire),
-            last_copied_terminal_id: self.clipboard_text(),
+            last_copied_terminal_id: self.copied_terminal().into(),
         }
     }
 
@@ -3579,9 +3574,9 @@ impl LayoutController {
 /// pane, then what is in front. A pane does not have to be in front to be closed by its ID alone.
 fn pane_to_close(
     model: &LayoutModel,
-    named: (Option<String>, Option<String>, Option<String>),
-    front: (Option<String>, Option<String>, Option<String>),
-) -> Result<(String, String, String), ShellError> {
+    named: (Option<SpaceId>, Option<TabId>, Option<PaneId>),
+    front: (Option<SpaceId>, Option<TabId>, Option<PaneId>),
+) -> Result<(SpaceId, TabId, PaneId), ShellError> {
     let missing = |what: &str| ShellError::Workbench(String::from(what));
     let pane = named
         .2
@@ -3604,12 +3599,16 @@ fn pane_to_close(
     Ok((space, tab, pane))
 }
 
+fn js_ids<T: Clone>(ids: &[T]) -> Vec<JsId<T>> {
+    ids.iter().cloned().map(Into::into).collect()
+}
+
 /// Preview weights of the splits being resized by the mouse or the keyboard.
-fn live_weights(view: &LayoutSceneView) -> Vec<(&str, &[(String, f64)])> {
+fn live_weights(view: &LayoutSceneView) -> Vec<(&SplitId, &[(SplitChildId, f64)])> {
     let mut live: Vec<_> = view
         .divider_drag
         .iter()
-        .map(|drag| (drag.split_id.as_str(), drag.preview_weights.as_slice()))
+        .map(|drag| (&drag.split_id, drag.preview_weights.as_slice()))
         .collect();
     if let Some(resize) = &view.pane_resize {
         live.extend(resize.preview_weights());
@@ -3619,11 +3618,11 @@ fn live_weights(view: &LayoutSceneView) -> Vec<(&str, &[(String, f64)])> {
 
 fn encode_active_tree(
     node: &SplitNode,
-    live_weights: &[(&str, &[(String, f64)])],
+    live_weights: &[(&SplitId, &[(SplitChildId, f64)])],
 ) -> ActiveTreeNodeJson {
     match node {
         SplitNode::Pane(p) => ActiveTreeNodeJson::Pane {
-            pane_id: p.id.clone(),
+            pane_id: (&p.id).into(),
             weight: p.weight,
         },
         SplitNode::Split {
@@ -3635,13 +3634,13 @@ fn encode_active_tree(
         } => {
             let weights_for_this = live_weights
                 .iter()
-                .find_map(|(sid, ws)| (*sid == id.as_str()).then_some(*ws));
+                .find_map(|(sid, ws)| (*sid == id).then_some(*ws));
             let encoded_children = children
                 .iter()
                 .map(|c| {
                     let mut child_node = encode_active_tree(c, live_weights);
                     if let Some(ws) = weights_for_this
-                        && let Some((_, override_w)) = ws.iter().find(|(cid, _)| cid == c.id())
+                        && let Some((_, override_w)) = ws.iter().find(|(cid, _)| *cid == c.id())
                     {
                         match &mut child_node {
                             ActiveTreeNodeJson::Pane { weight, .. }
@@ -3667,11 +3666,11 @@ fn encode_active_tree(
     }
 }
 
-fn find_split_child_ids(node: &SplitNode, target_split_id: &str) -> Option<Vec<String>> {
+fn find_split_child_ids(node: &SplitNode, target_split_id: &SplitId) -> Option<Vec<SplitChildId>> {
     match node {
         SplitNode::Split { id, children, .. } => {
             if id == target_split_id {
-                return Some(children.iter().map(|c| c.id().to_owned()).collect());
+                return Some(children.iter().map(SplitNode::id).collect());
             }
             children
                 .iter()
@@ -3760,7 +3759,7 @@ mod tests {
         let mut entries = store.load();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].focused_pane_id, None);
-        entries[0].focused_pane_id = Some(String::from("p-right"));
+        entries[0].focused_pane_id = Some(PaneId::from_static("p-right"));
         store.save(&entries);
         assert_eq!(store.load(), entries);
         let saved = std::fs::read_to_string(&store.path).unwrap();
@@ -3778,8 +3777,8 @@ mod tests {
     #[test]
     fn file_intents_parse_with_and_without_their_optional_fields() {
         let opened = |direction| LayoutShellIntent::OpenFilePane {
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
+            environment_id: EnvironmentId::from_static("env-1"),
+            core_id: CoreId::from_static("core-1"),
             path: String::from("/repo/a.rs"),
             direction,
         };
@@ -3798,7 +3797,7 @@ mod tests {
         assert_eq!(
             intent(r#"{"type":"insertFile","paneId":"p-1"}"#),
             LayoutShellIntent::InsertFile {
-                pane_id: Some(String::from("p-1"))
+                pane_id: Some(PaneId::from_static("p-1"))
             }
         );
         assert_eq!(
@@ -3866,11 +3865,21 @@ mod tests {
         )
         .unwrap()
         .model;
-        let id = |value: &str| Some(String::from(value));
+        let id = |value: &str| Some(value.parse().unwrap());
         let ids = |space: &str, tab: &str, pane: &str| {
-            (space.to_owned(), tab.to_owned(), pane.to_owned())
+            (
+                space.parse().unwrap(),
+                tab.parse().unwrap(),
+                pane.parse().unwrap(),
+            )
         };
-        let front = || (id("sp-a"), id("tb-a"), id("p-a"));
+        let front = || {
+            (
+                Some(SpaceId::from_static("sp-a")),
+                Some(TabId::from_static("tb-a")),
+                id("p-a"),
+            )
+        };
         assert_eq!(
             pane_to_close(&model, (None, None, id("p-b")), front()).unwrap(),
             ids("sp-b", "tb-b", "p-b")
@@ -3887,7 +3896,7 @@ mod tests {
         assert_eq!(
             intent(r#"{"type":"copyTerminalId","terminalId":"t9"}"#),
             LayoutShellIntent::CopyTerminalId {
-                terminal_id: Some(String::from("t9"))
+                terminal_id: Some(TerminalId::from_static("t9"))
             }
         );
         assert_eq!(
@@ -3900,12 +3909,12 @@ mod tests {
     fn last_space_is_kept_for_each_core_and_a_broken_file_is_ignored() {
         let dir = std::env::temp_dir().join(format!("sigo-last-spaces-{}", uuid::Uuid::new_v4()));
         assert!(load_last_spaces(&dir).is_empty());
-        save_last_space(&dir, "core-a", "sp-1");
-        save_last_space(&dir, "core-b", "sp-9");
-        save_last_space(&dir, "core-a", "sp-2");
+        save_last_space(&dir, "core-a", &SpaceId::from_static("sp-1"));
+        save_last_space(&dir, "core-b", &SpaceId::from_static("sp-9"));
+        save_last_space(&dir, "core-a", &SpaceId::from_static("sp-2"));
         let spaces = load_last_spaces(&dir);
-        assert_eq!(spaces["core-a"], "sp-2");
-        assert_eq!(spaces["core-b"], "sp-9");
+        assert_eq!(spaces["core-a"].as_str(), "sp-2");
+        assert_eq!(spaces["core-b"].as_str(), "sp-9");
         std::fs::write(dir.join(LAST_SPACES_FILE), "{not json").unwrap();
         assert!(load_last_spaces(&dir).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -3958,7 +3967,7 @@ mod tests {
             parse(r#"{"type":"closeSpace","spaceId":"sp-1"}"#),
             LayoutShellIntent::CloseSpace {
                 target: None,
-                space_id: String::from("sp-1")
+                space_id: SpaceId::from_static("sp-1")
             }
         );
         assert_eq!(
@@ -3967,10 +3976,10 @@ mod tests {
             ),
             LayoutShellIntent::RenameTerminal {
                 target: Some(LayoutTarget {
-                    environment_id: String::from("vps"),
-                    core_id: String::from("gpu"),
+                    environment_id: EnvironmentId::from_static("vps"),
+                    core_id: CoreId::from_static("gpu"),
                 }),
-                terminal_id: String::from("t1"),
+                terminal_id: TerminalId::from_static("t1"),
                 name: String::new()
             }
         );

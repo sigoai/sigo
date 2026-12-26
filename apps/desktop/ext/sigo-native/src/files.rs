@@ -5,6 +5,8 @@
 //! view models published via equality-checked NSH `signal<T: PartialEq>` (`set`), names the
 //! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -126,9 +128,9 @@ impl From<FilesChangeEntrySlice> for FilesChangeEntrySliceVm {
 pub struct FilesRailSliceVm {
     pub open: bool,
     pub active_tab: String,
-    pub environment_id: String,
-    pub core_id: String,
-    pub space_id: String,
+    pub environment_id: OptionalJsId<EnvironmentId>,
+    pub core_id: OptionalJsId<CoreId>,
+    pub space_id: OptionalJsId<SpaceId>,
     pub root_handle: String,
     pub root_name: String,
     pub root_detail: String,
@@ -161,9 +163,9 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
         Self {
             open: s.open,
             active_tab: s.active_tab,
-            environment_id: s.environment_id,
-            core_id: s.core_id,
-            space_id: s.space_id,
+            environment_id: s.environment_id.into(),
+            core_id: s.core_id.into(),
+            space_id: s.space_id.into(),
             root_handle: s.root_handle,
             root_name: s.root_name,
             root_detail: s.root_detail,
@@ -216,8 +218,8 @@ impl From<FileLineRange> for FileLineRangeVm {
 pub struct FilePeekSliceVm {
     pub open: bool,
     pub source: String,
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: OptionalJsId<EnvironmentId>,
+    pub core_id: OptionalJsId<CoreId>,
     pub root_handle: String,
     pub path: String,
     pub resolved_path: String,
@@ -254,8 +256,8 @@ impl From<FilePeekSlice> for FilePeekSliceVm {
         Self {
             open: s.open,
             source: s.source,
-            environment_id: s.environment_id,
-            core_id: s.core_id,
+            environment_id: s.environment_id.into(),
+            core_id: s.core_id.into(),
             root_handle: s.root_handle,
             path: s.path,
             resolved_path: s.resolved_path,
@@ -299,8 +301,8 @@ impl ShellFilesPort for EnvironmentFilesPort {
     fn open_root_for_space<'a>(
         &'a self,
         files_target: &'a FilesTarget,
-        space_id: &'a str,
-        operation_id: &'a str,
+        space_id: &'a SpaceId,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -313,7 +315,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         &'a self,
         files_target: &'a FilesTarget,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -327,7 +329,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         source: &'a FilesTerminalSource,
         target: &'a FilesTerminalTarget,
         mode: FilesTerminalResolveModeInfo,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ResolveTerminalPathInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -340,7 +342,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         &'a self,
         root: &'a str,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ListDirInfo, EnvironmentClientError>> {
         Box::pin(async move { self.client.files_list_dir(root, path, operation_id).await })
     }
@@ -351,7 +353,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         path: &'a str,
         max_bytes: Option<u64>,
         purpose: FilesReadPurpose,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadFileResult, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -364,7 +366,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         &'a self,
         root: &'a str,
         path: &'a str,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadDiffResult, EnvironmentClientError>> {
         Box::pin(async move { self.client.files_read_diff(root, path, operation_id).await })
     }
@@ -372,8 +374,8 @@ impl ShellFilesPort for EnvironmentFilesPort {
     fn watch_files<'a>(
         &'a self,
         root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
+        operation_id: &'a OperationId,
+        session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -385,8 +387,8 @@ impl ShellFilesPort for EnvironmentFilesPort {
     fn watch_changes<'a>(
         &'a self,
         root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
+        operation_id: &'a OperationId,
+        session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -400,7 +402,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
         root: &'a str,
         query: &'a str,
         limit: Option<u32>,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             self.client
@@ -411,7 +413,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
 
     fn set_open_files<'a>(
         &'a self,
-        session_id: &'a str,
+        session_id: &'a FilesSessionId,
         root: &'a str,
         paths: &'a [String],
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
@@ -424,7 +426,7 @@ impl ShellFilesPort for EnvironmentFilesPort {
 
     fn cancel_operation<'a>(
         &'a self,
-        operation_id: &'a str,
+        operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async move { self.client.files_cancel_operation(operation_id).await })
     }
@@ -446,14 +448,14 @@ impl DesktopFilesConnector {
         let machine = self
             .workbench
             .connected_core()
-            .filter(|core| core.machine_target && core.core_id == target.core_id());
+            .filter(|core| core.machine_target && &core.core_id == target.core_id());
         if let Some(machine) = machine {
             return machine.core_name;
         }
         let computers = self.computers.snapshot().computers;
         computers
             .into_iter()
-            .find(|computer| computer.environment_id == target.environment_id())
+            .find(|computer| computer.environment_id.as_ref() == target.environment_id())
             .map(|computer| computer.name)
             .unwrap_or_default()
     }
@@ -469,7 +471,7 @@ impl FilesConnector for DesktopFilesConnector {
         Box::pin(async move {
             let (client, is_self) = self
                 .computers
-                .resolve_environment_client(target.environment_id())
+                .resolve_environment_client(Some(target.environment_id()))
                 .await
                 .map_err(|_| ChannelError::NotConnected)?;
             Ok(FilesConnection {
@@ -512,7 +514,13 @@ impl FilesController {
             workbench: workbench.clone(),
         };
         // Host keeps open files per session id, and several Desktops can reach one Host.
-        let session_id = format!("desktop-files-{}", uuid::Uuid::new_v4());
+        #[expect(
+            clippy::expect_used,
+            reason = "the static prefix and a UUID always form a valid session ID"
+        )]
+        let session_id = format!("desktop-files-{}", uuid::Uuid::new_v4())
+            .parse()
+            .expect("valid desktop Files session UUID");
         Self {
             projection: Arc::new(FilesProjection::new(
                 session_id,
@@ -608,13 +616,13 @@ impl FilesController {
     ///
     /// The rail shows the selected core's Space; `space_id` is used only when no focused pane
     /// names one. Without a selected core it opens offline and loads once there is one.
-    pub fn set_rail_open(&self, open: bool, space_id: String) {
+    pub fn set_rail_open(&self, open: bool, space_id: Option<SpaceId>) {
         let wait = self.renew_rail_wait();
         if !open {
             self.projection.close_rail();
             return;
         }
-        if self.open_rail(&space_id) {
+        if self.open_rail(space_id.as_ref()) {
             return;
         }
         self.open_rail_offline();
@@ -632,7 +640,7 @@ impl FilesController {
     pub fn restore_rail(&self) {
         let wait = self.renew_rail_wait();
         self.projection.open_rail_loading();
-        self.open_rail_once_possible(String::new(), wait, Some(RESTORE_WAIT));
+        self.open_rail_once_possible(None, wait, Some(RESTORE_WAIT));
     }
 
     /// Ends the wait of an earlier call and returns the token of the next one.
@@ -653,7 +661,7 @@ impl FilesController {
     /// `offline_after` it counts as offline meanwhile.
     fn open_rail_once_possible(
         &self,
-        space_id: String,
+        space_id: Option<SpaceId>,
         wait: CancellationToken,
         mut offline_after: Option<Duration>,
     ) {
@@ -670,7 +678,7 @@ impl FilesController {
                 if let Some(scene) = &mut scene {
                     scene.borrow_and_update();
                 }
-                if wait.is_cancelled() || this.open_rail(&space_id) {
+                if wait.is_cancelled() || this.open_rail(space_id.as_ref()) {
                     return;
                 }
                 let scene_changed = async {
@@ -704,7 +712,7 @@ impl FilesController {
     }
 
     /// Opens the rail for the selected core; `false` when none is selected or no Space is known.
-    fn open_rail(&self, space_id: &str) -> bool {
+    fn open_rail(&self, space_id: Option<&SpaceId>) -> bool {
         let Ok(target) = self.workbench.files_target() else {
             return false;
         };
@@ -712,22 +720,17 @@ impl FilesController {
         // when the resolver has no usable Workbench target (e.g. an empty workspace shell).
         let resolved_space_id = self
             .resolve_root_target()
-            .and_then(|target| match target.kind {
-                crate::files_root::FilesRootTargetKind::Space { space_id } => Some(space_id),
-                _ => (!target.space_id.is_empty()).then_some(target.space_id),
-            })
-            .filter(|id| !id.is_empty())
-            .or_else(|| (!space_id.is_empty()).then(|| space_id.to_owned()))
+            .map(|target| target.space_id)
+            .or_else(|| space_id.cloned())
             .or_else(|| {
                 let scene = self.layout.as_ref()?.current_scene()?;
-                (scene.core_id == target.core_id())
+                (&scene.core_id == target.core_id())
                     .then_some(scene.active_space_id)
                     .flatten()
-            })
-            .unwrap_or_default();
-        if resolved_space_id.is_empty() {
+            });
+        let Some(resolved_space_id) = resolved_space_id else {
             return false;
-        }
+        };
         self.projection.open_rail(&target, &resolved_space_id);
         true
     }
@@ -778,12 +781,15 @@ impl FilesController {
     /// Entry point #3: a Chat card names the Environment and core of the pane it is in.
     pub fn open_file_from_chat(
         &self,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         path: &str,
         diff_patch: Option<&str>,
     ) {
-        match (FilesTarget::parse(environment_id, core_id), diff_patch) {
+        match (
+            FilesTarget::new(environment_id.clone(), core_id.clone()),
+            diff_patch,
+        ) {
             (Ok(target), _) => self
                 .projection
                 .open_file_from_chat(target, path, diff_patch),
@@ -804,16 +810,23 @@ impl FilesController {
             return;
         }
         let path = &state.resolved_path;
-        let source = FilesTarget::parse(&state.environment_id, &state.core_id)
-            .and_then(|target| FilesTerminalSource::parse(target, &state.terminal_id));
-        let source = match source {
-            Ok(source) => source,
+        let (Some(environment), Some(core), Some(terminal)) = (
+            state.environment_id.as_ref(),
+            state.core_id.as_ref(),
+            state.terminal_id.as_ref(),
+        ) else {
+            self.close_file_peek();
+            return;
+        };
+        let target = match FilesTarget::new(environment.clone(), core.clone()) {
+            Ok(target) => target,
             Err(err) => {
                 self.projection
                     .apply_direct_file_peek(build_failed_file_slice("terminal", path, &err));
                 return;
             }
         };
+        let source = FilesTerminalSource::new(target, terminal.clone());
         let kind = if path.starts_with('/') || path.starts_with("~/") {
             FilesTerminalTargetKind::Path
         } else {
@@ -837,8 +850,13 @@ impl FilesController {
     /// Opens `FilePeek` for a file that a file of the same computer links to. Returns `false` when
     /// it does not open because the computer is offline.
     #[must_use]
-    pub fn open_linked_file(&self, environment_id: &str, core_id: &str, path: &str) -> bool {
-        match FilesTarget::parse(environment_id, core_id) {
+    pub fn open_linked_file(
+        &self,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        path: &str,
+    ) -> bool {
+        match FilesTarget::new(environment_id.clone(), core_id.clone()) {
             Ok(target) => self.projection.open_linked_file(target, path),
             Err(err) => {
                 self.projection
@@ -885,8 +903,13 @@ impl FilesController {
     /// Opens the file of a `PaneContent::File` pane (Entry point #4) on the Environment and core
     /// of the scene that holds the pane. It stays live until [`Self::close_file_pane`].
     #[must_use]
-    pub fn open_file_pane(&self, environment_id: &str, core_id: &str, path: &str) -> FileViewId {
-        match FilesTarget::parse(environment_id, core_id) {
+    pub fn open_file_pane(
+        &self,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        path: &str,
+    ) -> FileViewId {
+        match FilesTarget::new(environment_id.clone(), core_id.clone()) {
             Ok(target) => self.projection.open_file_pane(target, path),
             Err(err) => self.projection.open_failed_file_pane(path, &err),
         }
@@ -907,7 +930,8 @@ fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
     match account.phase.as_str() {
         "signedIn" => Some(format!(
             "account {} {}",
-            account.service_origin, account.account_id
+            account.service_origin,
+            account.account_id.as_str()
         )),
         "signedOut" => Some(String::from("signed-out")),
         _ => None,
@@ -916,23 +940,29 @@ fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
 
 /// Every Computer whose snapshots may stay: those of the account and this one. `None` until the
 /// account's list and this computer are both known.
-fn account_computers(now: &ComputersSnapshot) -> Option<BTreeSet<String>> {
+fn account_computers(now: &ComputersSnapshot) -> Option<BTreeSet<EnvironmentId>> {
     let complete = now.listed && now.computers.iter().any(|computer| computer.is_self);
     complete.then(|| {
-        let ids = now.computers.iter().map(|c| c.environment_id.clone());
+        let ids = now
+            .computers
+            .iter()
+            .map(|c| c.environment_id.as_ref().clone());
         ids.collect()
     })
 }
 
 /// Computers that began to refuse this device, or left the account, since the last call. `known`
 /// holds whether each refuses it. A sign-out empties the list without taking access away.
-fn lost_computers(known: &mut BTreeMap<String, bool>, now: &ComputersSnapshot) -> Vec<String> {
-    let next: BTreeMap<String, bool> = now
+fn lost_computers(
+    known: &mut BTreeMap<EnvironmentId, bool>,
+    now: &ComputersSnapshot,
+) -> Vec<EnvironmentId> {
+    let next: BTreeMap<EnvironmentId, bool> = now
         .computers
         .iter()
         .map(|computer| {
             (
-                computer.environment_id.clone(),
+                computer.environment_id.as_ref().clone(),
                 computer.status == "refused",
             )
         })

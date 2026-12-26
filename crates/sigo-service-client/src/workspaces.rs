@@ -1,6 +1,9 @@
 //! Workspace REST catalog, HTTP oRPC sync (`/v1/workspaces/:id/sync/rpc/*`),
 //! and hibernating WebSocket sync ([`WORKSPACE_SYNC_PROTOCOL`]).
 
+use sigo_types::id::{
+    AccountId, StreamId, TaskId, WorkspaceEntityId, WorkspaceId, WorkspaceMutationId,
+};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -11,18 +14,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use crate::ServiceClient;
-use crate::connect_websocket;
 use crate::error::{ServiceError, ServiceResult};
 pub use crate::sync_contract::{
     WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
     WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
 };
+use crate::{ServiceClient, connect_websocket};
 
 pub const WORKSPACES_PATH: &str = "/v1/workspaces";
 pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
@@ -31,8 +31,8 @@ pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedTask {
     pub status: String,
-    pub workspace_id: String,
-    pub task_id: String,
+    pub workspace_id: WorkspaceId,
+    pub task_id: TaskId,
     #[serde(default)]
     pub identifier: Option<String>,
 }
@@ -48,7 +48,7 @@ pub enum WorkspaceRole {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
-    pub id: String,
+    pub id: WorkspaceId,
     pub name: String,
     pub key: String,
     pub color: String,
@@ -95,9 +95,9 @@ pub struct WorkspaceChangeRecord {
     pub seq: i64,
     pub collection: String,
     pub op: WorkspaceChangeOp,
-    pub entity_id: String,
+    pub entity_id: WorkspaceEntityId,
     pub payload: Value,
-    pub actor_account_id: Option<String>,
+    pub actor_account_id: Option<AccountId>,
     pub created_at: i64,
 }
 
@@ -374,7 +374,7 @@ where
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceMutateInput {
-    pub mutation_id: String,
+    pub mutation_id: WorkspaceMutationId,
     #[serde(rename = "type")]
     pub mutation_type: String,
     pub payload: Value,
@@ -383,7 +383,7 @@ pub struct WorkspaceMutateInput {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceMutateOutput {
-    pub mutation_id: String,
+    pub mutation_id: WorkspaceMutationId,
     pub seq: i64,
     pub result: Value,
     pub changes: Vec<WorkspaceChangeRecord>,
@@ -594,7 +594,7 @@ impl ServiceClient {
     pub async fn get_workspace(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
     ) -> ServiceResult<Workspace> {
         let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}"))?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
@@ -657,7 +657,7 @@ impl ServiceClient {
     pub async fn update_workspace(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         input: &UpdateWorkspaceInput,
     ) -> ServiceResult<Workspace> {
         let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}"))?;
@@ -694,7 +694,7 @@ impl ServiceClient {
     pub async fn delete_workspace(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         version: i64,
     ) -> ServiceResult<()> {
         let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}"))?;
@@ -729,7 +729,7 @@ impl ServiceClient {
     async fn send_sync_rpc<T: Serialize + Sync>(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         operation: &str,
         input: &T,
     ) -> ServiceResult<reqwest::Response> {
@@ -762,7 +762,7 @@ impl ServiceClient {
     pub async fn pull_workspace(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         since_seq: i64,
     ) -> ServiceResult<WorkspacePullOutput> {
         let response = self
@@ -777,7 +777,7 @@ impl ServiceClient {
     pub async fn pull_workspace_streaming(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         since_seq: i64,
     ) -> ServiceResult<StreamedPull> {
         let response = self
@@ -816,7 +816,7 @@ impl ServiceClient {
     pub async fn mutate_workspace(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         input: &WorkspaceMutateInput,
     ) -> ServiceResult<WorkspaceMutateOutput> {
         let response = self
@@ -830,14 +830,14 @@ impl ServiceClient {
         &self,
         bearer: &str,
         identifier: &str,
-        workspace_id: Option<&str>,
+        workspace_id: Option<&WorkspaceId>,
     ) -> ServiceResult<Option<ResolvedTask>> {
         let mut url = self.endpoint(TASKS_RESOLVE_PATH)?;
         {
             let mut pairs = url.query_pairs_mut();
             pairs.append_pair("identifier", identifier);
             if let Some(ws_id) = workspace_id {
-                pairs.append_pair("workspaceId", ws_id);
+                pairs.append_pair("workspaceId", ws_id.as_str());
             }
         }
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
@@ -869,7 +869,7 @@ impl ServiceClient {
     pub async fn query_workspace(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         input: &WorkspaceQueryInput,
     ) -> ServiceResult<WorkspaceQueryOutput> {
         let response = self
@@ -883,7 +883,7 @@ impl ServiceClient {
     pub async fn connect_workspace_sync(
         &self,
         bearer: &str,
-        workspace_id: &str,
+        workspace_id: &WorkspaceId,
         since_seq: i64,
     ) -> ServiceResult<WorkspaceSyncStream> {
         let path = format!("{WORKSPACES_PATH}/{workspace_id}/sync");
@@ -951,7 +951,7 @@ impl ServiceClient {
 
         Ok(WorkspaceSyncStream {
             stream,
-            stream_id: "1".to_owned(),
+            stream_id: StreamId::from_static("1"),
             opened: false,
         })
     }
@@ -960,13 +960,13 @@ impl ServiceClient {
 /// Streaming client for oRPC hibernating Workspace sync events over WebSocket.
 pub struct WorkspaceSyncStream {
     stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
-    stream_id: String,
+    stream_id: StreamId,
     opened: bool,
 }
 
 #[derive(Deserialize)]
 struct OrpcPeerFrame {
-    i: String,
+    i: StreamId,
     #[serde(default)]
     t: Option<u8>,
     #[serde(default)]
@@ -1102,7 +1102,6 @@ impl WorkspaceSyncStream {
                         if raw_code == 4404 {
                             return Err(ServiceError::NotFound);
                         }
-                        let _ = CloseCode::from(raw_code);
                     }
                     return Ok(None);
                 }

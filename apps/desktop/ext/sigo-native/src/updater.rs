@@ -30,6 +30,7 @@ use url::Url;
 use crate::power::PowerEventStream;
 use crate::runtime::ShellRuntime;
 mod install;
+use crate::menu_probe::MenuItemId;
 use crate::state::{ShellStore, TrayItemProjection, tray_action, validate_external_url};
 use crate::updater_schedule::{self, Attendance, STARTUP_CHECK_DELAY, Unattended, UpdateWork};
 
@@ -1414,36 +1415,23 @@ impl UpdaterState {
         };
         let _ = self.shell_store.with_tray_mut(|tray| {
             let mut items = if tray.items.is_empty() {
-                vec![
-                    TrayItemProjection {
-                        id: String::from("open-sigo"),
-                        label: String::from("Open Sigo"),
-                        enabled: true,
-                        action: String::from(tray_action::OPEN_WINDOW),
-                    },
-                    TrayItemProjection {
-                        id: String::from("quit-sigo"),
-                        label: String::from("Quit Sigo"),
-                        enabled: true,
-                        action: String::from(tray_action::QUIT),
-                    },
-                ]
+                crate::state::TrayProjection::default().items
             } else {
                 tray.items
                     .iter()
-                    .filter(|item| item.id != "desktop-update-action")
+                    .filter(|item| item.id.as_str() != "desktop-update-action")
                     .cloned()
                     .collect()
             };
             if let Some((label, enabled, action)) = tray_update {
                 let insert_at = items
                     .iter()
-                    .position(|item| item.id == "open-sigo")
+                    .position(|item| item.id.as_str() == "open-sigo")
                     .map_or(0, |idx| idx + 1);
                 items.insert(
                     insert_at,
                     TrayItemProjection {
-                        id: String::from("desktop-update-action"),
+                        id: MenuItemId::from_static("desktop-update-action").into(),
                         label,
                         enabled,
                         action: String::from(action),
@@ -1452,7 +1440,7 @@ impl UpdaterState {
             }
             let labels = items
                 .iter()
-                .filter(|item| item.enabled || item.id == "desktop-update-action")
+                .filter(|item| item.enabled || item.id.as_str() == "desktop-update-action")
                 .map(|item| item.label.clone())
                 .collect();
             tray.items = items;
@@ -2058,7 +2046,7 @@ mod tests {
         let update_item = available
             .items
             .iter()
-            .find(|item| item.id == "desktop-update-action")
+            .find(|item| item.id.as_str() == "desktop-update-action")
             .expect("available update item");
         assert_eq!(update_item.label, "Download Update (v0.2.0)");
         assert_eq!(update_item.action, "update-download");
@@ -2073,7 +2061,7 @@ mod tests {
         let update_item = online
             .items
             .iter()
-            .find(|item| item.id == "desktop-update-action")
+            .find(|item| item.id.as_str() == "desktop-update-action")
             .expect("preserved update item");
         assert_eq!(update_item.label, "Download Update (v0.2.0)");
         assert_eq!(update_item.action, "update-download");
@@ -2099,7 +2087,7 @@ mod tests {
         let update_item = ready
             .items
             .iter()
-            .find(|item| item.id == "desktop-update-action")
+            .find(|item| item.id.as_str() == "desktop-update-action")
             .expect("ready update item");
         assert_eq!(update_item.label, "Restart to Update (v0.2.0)");
         assert_eq!(update_item.action, "update-install");

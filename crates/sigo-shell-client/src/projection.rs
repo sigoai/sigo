@@ -4,6 +4,10 @@
 //! Service computer metadata, and publishes 7 fine-grained `PartialEq` view-model slices with
 //! zero-notification deduplication on unchanged slices.
 
+mod time;
+
+pub use time::parse_last_seen_at_ms;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -15,10 +19,11 @@ use sigo_environment_client::{
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
-    TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
+    TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
     tab_display_title,
 };
 use sigo_service_client::environments::AccountEnvironment;
+use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TaskId, TerminalId};
 use tokio_util::sync::CancellationToken;
 
 use crate::coalesce::MetadataCoalescer;
@@ -42,13 +47,13 @@ use crate::slices::{
 const CHAT_PROGRAMS: &[&str] = &["antigravity", "claude", "codex"];
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
 )]
 pub struct ComputerMetadataInput {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub is_self: bool,
     /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
@@ -63,8 +68,25 @@ pub struct ComputerMetadataInput {
 }
 
 impl ComputerMetadataInput {
-    /// Builds computer metadata from `sigo-service-client`'s [`AccountEnvironment`], preserving
-    /// `last_seen_at` and `latency_ms`.
+    /// Initializes a disconnected Computer before its first stream event.
+    #[must_use]
+    pub fn new(environment_id: EnvironmentId) -> Self {
+        Self {
+            environment_id,
+            name: String::new(),
+            is_self: false,
+            status: String::new(),
+            online: false,
+            service_online: false,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            status_message: String::new(),
+            can_create: false,
+            can_remove: false,
+        }
+    }
+
+    /// Builds a projection from the Service computer catalog.
     #[must_use]
     pub fn from_account_environment(
         env: &AccountEnvironment,
@@ -124,87 +146,14 @@ pub struct PaneRuntimeInput {
     pub exit_code: Option<i32>,
 }
 
-/// Parses `AccountEnvironment.last_seen_at` (which Service may serialize as Unix milliseconds
-/// integer, numeric string, or ISO-8601 string) into Unix milliseconds when representable.
-#[must_use]
-pub fn parse_last_seen_at_ms(value: Option<&serde_json::Value>) -> Option<i64> {
-    let val = value?;
-    if let Some(n) = val.as_i64() {
-        return Some(n);
-    }
-    if let Some(n) = val.as_u64() {
-        return i64::try_from(n).ok();
-    }
-    if let Some(s) = val.as_str() {
-        let trimmed = s.trim();
-        if let Ok(parsed) = trimmed.parse::<i64>() {
-            return Some(parsed);
-        }
-        return parse_iso8601_utc_ms(trimmed);
-    }
-    None
-}
-
-/// Minimal dependency-free RFC-3339 UTC parser (`YYYY-MM-DDTHH:MM:SS[.sss]Z`) returning Unix ms.
-fn parse_iso8601_utc_ms(raw: &str) -> Option<i64> {
-    let stripped = raw.strip_suffix('Z')?;
-    let (date_part, time_part) = stripped.split_once('T')?;
-    let mut date_iter = date_part.split('-');
-    let year: i64 = date_iter.next()?.parse().ok()?;
-    let month: u32 = date_iter.next()?.parse().ok()?;
-    let day: u32 = date_iter.next()?.parse().ok()?;
-    if date_iter.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-
-    let (hms, frac) = match time_part.split_once('.') {
-        Some((h, f)) => (h, Some(f)),
-        None => (time_part, None),
-    };
-    let mut time_iter = hms.split(':');
-    let hour: i64 = time_iter.next()?.parse().ok()?;
-    let minute: i64 = time_iter.next()?.parse().ok()?;
-    let second: i64 = time_iter.next()?.parse().ok()?;
-    if time_iter.next().is_some()
-        || !(0..=23).contains(&hour)
-        || !(0..=59).contains(&minute)
-        || !(0..=60).contains(&second)
-    {
-        return None;
-    }
-
-    let millis: i64 = match frac {
-        None | Some("") => 0,
-        Some(f) => {
-            let digits: String = f.chars().take(3).collect();
-            let mut val: i64 = digits.parse().ok()?;
-            for _ in digits.len()..3 {
-                val *= 10;
-            }
-            val
-        }
-    };
-
-    // Howard Hinnant's civil-from-days inverse algorithm for days since 1970-01-01.
-    let adjusted_year = if month <= 2 { year - 1 } else { year };
-    let era = adjusted_year.div_euclid(400);
-    let yoe = adjusted_year - era * 400;
-    let m_adj = i64::from(if month > 2 { month - 3 } else { month + 9 });
-    let doy = (153 * m_adj + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second;
-    secs.checked_mul(1_000)?.checked_add(millis)
-}
-
 /// The part of a layout that lists Spaces, for one core.
 #[derive(Debug, Clone, PartialEq)]
 struct TargetLayout {
-    core_id: String,
+    core_id: CoreId,
     spaces: Vec<SpaceModel>,
-    places: BTreeMap<String, String>,
+    places: BTreeMap<SpaceId, String>,
     home: Option<String>,
-    repositories: BTreeMap<String, SpaceRepositoryInfo>,
+    repositories: BTreeMap<SpaceId, SpaceRepositoryInfo>,
 }
 
 impl From<&CoreLayout> for TargetLayout {
@@ -234,7 +183,7 @@ impl From<&LayoutSceneView> for TargetLayout {
 /// The layout in front. It can be ahead of the watched layout of the same core.
 #[derive(Debug)]
 struct ActiveScene {
-    environment_id: String,
+    environment_id: EnvironmentId,
     scene: LayoutSceneView,
 }
 
@@ -244,12 +193,12 @@ struct ComputerRecord {
     /// What `meta` said before the Computer was marked offline, for when its stream is back.
     meta_before_offline: Option<ComputerMetadataInput>,
     directory: Option<EnvironmentDirectoryInfo>,
-    machines: BTreeMap<String, ProjectedMachineTargetInfo>,
+    machines: BTreeMap<CoreId, ProjectedMachineTargetInfo>,
     freshness: DirectoryFreshnessKind,
     /// Last known layout of each core, kept while the core or the Computer is offline.
-    layouts: BTreeMap<String, TargetLayout>,
+    layouts: BTreeMap<CoreId, TargetLayout>,
     inbox: InboxSnapshotInfo,
-    inbox_entries: BTreeMap<(String, String), InboxEntryDetail>,
+    inbox_entries: BTreeMap<(CoreId, TerminalId), InboxEntryDetail>,
     bots: Vec<BotSummaryInfo>,
     bot_inbox: Vec<BotInboxEntryInfo>,
     /// Features that fail while the Computer is online.
@@ -355,7 +304,7 @@ impl ComputerRecord {
                     } else {
                         dir.cores.push(ProjectedCoreDirectoryInfo {
                             core_id: core_id.clone(),
-                            name: core_id.clone(),
+                            name: core_id.to_string(),
                             machine: None,
                             freshness,
                             terminals: Vec::new(),
@@ -441,7 +390,12 @@ impl ComputerRecord {
     }
 
     /// Shows a mark its Host accepted. A turn that finished meanwhile is not the marked one.
-    fn mark_inbox_entry(&mut self, key: &(String, String), turn: u64, action: InboxMarkActionKind) {
+    fn mark_inbox_entry(
+        &mut self,
+        key: &(CoreId, TerminalId),
+        turn: u64,
+        action: InboxMarkActionKind,
+    ) {
         let Some(entry) = self.inbox_entries.get_mut(key) else {
             return;
         };
@@ -497,21 +451,21 @@ impl ComputerRecord {
 
     /// The Remote machine that runs `core_id`. One that went offline is known by its machine alone,
     /// whose ID is also the ID of its core.
-    fn machine_of_core(&self, core_id: &str) -> Option<&ProjectedMachineTargetInfo> {
+    fn machine_of_core(&self, core_id: &CoreId) -> Option<&ProjectedMachineTargetInfo> {
         let listed = self
             .directory
             .iter()
             .flat_map(|directory| &directory.cores)
-            .find(|core| core.core_id == core_id)
+            .find(|core| &core.core_id == core_id)
             .and_then(|core| core.machine.as_ref());
         listed
             .map(|machine| self.machines.get(&machine.id).unwrap_or(machine))
             .or_else(|| self.machines.get(core_id))
     }
 
-    fn lists_core(&self, core_id: &str) -> bool {
+    fn lists_core(&self, core_id: &CoreId) -> bool {
         self.directory.as_ref().is_none_or(|directory| {
-            directory.cores.iter().any(|core| core.core_id == core_id)
+            directory.cores.iter().any(|core| &core.core_id == core_id)
                 || self.machines.contains_key(core_id)
         })
     }
@@ -542,13 +496,13 @@ impl ComputerRecord {
     /// Terminals by id. Terminal ids repeat across cores, so those of `scene_core_id` win.
     fn terminal_lookup(
         &self,
-        scene_core_id: &str,
-    ) -> BTreeMap<String, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)> {
+        scene_core_id: &CoreId,
+    ) -> BTreeMap<TerminalId, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)> {
         let mut map = BTreeMap::new();
         if let Some(dir) = &self.directory {
             for core in &dir.cores {
                 for term in &core.terminals {
-                    if core.core_id == scene_core_id || !map.contains_key(&term.terminal_id) {
+                    if &core.core_id == scene_core_id || !map.contains_key(&term.terminal_id) {
                         map.insert(term.terminal_id.clone(), (core, term));
                     }
                 }
@@ -565,10 +519,10 @@ impl ComputerRecord {
 )]
 struct ProjectionState {
     window_title: String,
-    active_environment_id: String,
-    active_space_id: String,
-    active_tab_id: String,
-    active_pane_id: String,
+    active_environment_id: Option<EnvironmentId>,
+    active_space_id: Option<SpaceId>,
+    active_tab_id: Option<TabId>,
+    active_pane_id: Option<PaneId>,
     active_scene: Option<ActiveScene>,
     connection_state: String,
     reduced_motion: bool,
@@ -578,10 +532,10 @@ struct ProjectionState {
     density: Density,
     inbox_collapsed: bool,
     group_collapsed_overrides: BTreeMap<String, bool>,
-    computers: BTreeMap<String, ComputerRecord>,
-    pane_runtime: BTreeMap<String, PaneRuntimeInput>,
+    computers: BTreeMap<EnvironmentId, ComputerRecord>,
+    pane_runtime: BTreeMap<PaneId, PaneRuntimeInput>,
     coalescer: MetadataCoalescer,
-    hidden_bot_ids: BTreeSet<String>,
+    hidden_bot_ids: BTreeSet<BotId>,
     workspaces: Vec<SidebarWorkspaceItemSlice>,
     explainer_available: bool,
     explainer_count: u32,
@@ -594,10 +548,10 @@ impl Default for ProjectionState {
     fn default() -> Self {
         Self {
             window_title: String::from("Sigo"),
-            active_environment_id: String::new(),
-            active_space_id: String::new(),
-            active_tab_id: String::new(),
-            active_pane_id: String::new(),
+            active_environment_id: None,
+            active_space_id: None,
+            active_tab_id: None,
+            active_pane_id: None,
             active_scene: None,
             connection_state: String::from("disconnected"),
             reduced_motion: false,
@@ -628,7 +582,7 @@ struct ProjectionInner {
     sidebar_bots: SliceSlot<SidebarBotsSlice>,
     sidebar_inbox: SliceSlot<SidebarInboxSlice>,
     tab_bar: SliceSlot<TabBarSlice>,
-    pane_chromes: Mutex<BTreeMap<String, SliceSlot<PaneChromeSlice>>>,
+    pane_chromes: Mutex<BTreeMap<PaneId, SliceSlot<PaneChromeSlice>>>,
     palette_index: SliceSlot<PaletteIndexSlice>,
 }
 
@@ -710,42 +664,52 @@ impl WorkbenchProjection {
     }
 
     /// Replaces the read-only Bot summaries for a Computer (sourced from `ListBots`/`StreamBots`).
-    pub fn set_computer_bots(&self, environment_id: &str, bots: Vec<BotSummaryInfo>) {
+    pub fn set_computer_bots(&self, environment_id: &EnvironmentId, bots: Vec<BotSummaryInfo>) {
         {
             let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let record =
+                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             record.bots = bots;
         }
         self.recompute_all();
     }
 
     /// Replaces the read-only Bot Inbox entries for a Computer (sourced from `GetBotInbox`).
-    pub fn set_computer_bot_inbox(&self, environment_id: &str, entries: Vec<BotInboxEntryInfo>) {
+    pub fn set_computer_bot_inbox(
+        &self,
+        environment_id: &EnvironmentId,
+        entries: Vec<BotInboxEntryInfo>,
+    ) {
         {
             let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let record =
+                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             record.bot_inbox = entries;
         }
         self.recompute_all();
     }
 
     /// Applies what changed in the Bot Inbox of a Computer (sourced from `StreamBots`).
-    pub(crate) fn apply_bot_inbox_change(&self, environment_id: &str, change: BotInboxChangeInfo) {
+    pub(crate) fn apply_bot_inbox_change(
+        &self,
+        environment_id: &EnvironmentId,
+        change: BotInboxChangeInfo,
+    ) {
         {
             let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let record =
+                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             if change.reset {
                 record.bot_inbox = change.entries;
             } else {
-                let gone: BTreeSet<&str> = change
+                let gone: BTreeSet<&TaskId> = change
                     .removed_task_ids
                     .iter()
                     .chain(change.entries.iter().map(|entry| &entry.task_id))
-                    .map(String::as_str)
                     .collect();
                 record
                     .bot_inbox
-                    .retain(|entry| !gone.contains(entry.task_id.as_str()));
+                    .retain(|entry| !gone.contains(&entry.task_id));
                 record.bot_inbox.extend(change.entries);
                 record.bot_inbox.sort_by(|a, b| {
                     bot_inbox_rank(&a.inbox_group)
@@ -760,13 +724,14 @@ impl WorkbenchProjection {
 
     pub(crate) fn set_feature_problem(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         feature: Feature,
         problem: Option<FeatureProblem>,
     ) {
         {
             let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let record =
+                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             let previous = match problem {
                 Some(problem) => record.problems.insert(feature, problem),
                 None => record.problems.remove(&feature),
@@ -780,18 +745,18 @@ impl WorkbenchProjection {
 
     /// Display name of a Bot, or `None` when its Computer has not listed it.
     #[must_use]
-    pub fn bot_name(&self, environment_id: &str, bot_id: &str) -> Option<String> {
+    pub fn bot_name(&self, environment_id: &EnvironmentId, bot_id: &BotId) -> Option<String> {
         self.lock_state()
             .computers
             .get(environment_id)?
             .bots
             .iter()
-            .find(|bot| bot.id == bot_id)
+            .find(|bot| &bot.id == bot_id)
             .map(|bot| bot.name.clone())
     }
 
     /// Replaces the Bots that the sidebar leaves out. Search still finds them.
-    pub fn set_hidden_bot_ids(&self, bot_ids: BTreeSet<String>) {
+    pub fn set_hidden_bot_ids(&self, bot_ids: BTreeSet<BotId>) {
         {
             let mut state = self.lock_state();
             state.hidden_bot_ids = bot_ids;
@@ -881,7 +846,7 @@ impl WorkbenchProjection {
     }
 
     #[must_use]
-    pub fn pane_chrome(&self, pane_id: &str) -> PaneChromeSlice {
+    pub fn pane_chrome(&self, pane_id: &PaneId) -> PaneChromeSlice {
         let mut guard = self
             .inner
             .pane_chromes
@@ -891,7 +856,7 @@ impl WorkbenchProjection {
             .entry(pane_id.to_owned())
             .or_insert_with(|| {
                 SliceSlot::new(PaneChromeSlice {
-                    pane_id: pane_id.to_owned(),
+                    pane_id: Some(pane_id.clone()),
                     ..PaneChromeSlice::default()
                 })
             })
@@ -899,7 +864,7 @@ impl WorkbenchProjection {
     }
 
     #[must_use]
-    pub fn subscribe_pane_chrome(&self, pane_id: &str) -> SliceReceiver<PaneChromeSlice> {
+    pub fn subscribe_pane_chrome(&self, pane_id: &PaneId) -> SliceReceiver<PaneChromeSlice> {
         let mut guard = self
             .inner
             .pane_chromes
@@ -909,7 +874,7 @@ impl WorkbenchProjection {
             .entry(pane_id.to_owned())
             .or_insert_with(|| {
                 SliceSlot::new(PaneChromeSlice {
-                    pane_id: pane_id.to_owned(),
+                    pane_id: Some(pane_id.clone()),
                     ..PaneChromeSlice::default()
                 })
             })
@@ -917,7 +882,7 @@ impl WorkbenchProjection {
     }
 
     #[must_use]
-    pub fn pane_chrome_notifications(&self, pane_id: &str) -> u64 {
+    pub fn pane_chrome_notifications(&self, pane_id: &PaneId) -> u64 {
         let guard = self
             .inner
             .pane_chromes
@@ -991,17 +956,17 @@ impl WorkbenchProjection {
     /// Sets the active Environment / Space / Tab / Pane focus selection.
     pub fn set_active_selection(
         &self,
-        environment_id: impl Into<String>,
-        space_id: impl Into<String>,
-        tab_id: impl Into<String>,
-        pane_id: impl Into<String>,
+        environment_id: Option<EnvironmentId>,
+        space_id: Option<SpaceId>,
+        tab_id: Option<TabId>,
+        pane_id: Option<PaneId>,
     ) {
         {
             let mut state = self.lock_state();
-            state.active_environment_id = environment_id.into();
-            state.active_space_id = space_id.into();
-            state.active_tab_id = tab_id.into();
-            state.active_pane_id = pane_id.into();
+            state.active_environment_id = environment_id;
+            state.active_space_id = space_id;
+            state.active_tab_id = tab_id;
+            state.active_pane_id = pane_id;
         }
         self.recompute_all();
     }
@@ -1032,8 +997,8 @@ impl WorkbenchProjection {
         {
             let mut state = self.lock_state();
             let env_id = meta.environment_id.clone();
-            if state.active_environment_id.is_empty() && meta.is_self {
-                state.active_environment_id.clone_from(&env_id);
+            if state.active_environment_id.is_none() && meta.is_self {
+                state.active_environment_id = Some(env_id.clone());
             }
             if let Some(existing) = state.computers.get_mut(&env_id) {
                 existing.meta = meta;
@@ -1046,7 +1011,11 @@ impl WorkbenchProjection {
     }
 
     /// Marks a Computer offline while preserving its last Inbox and layout snapshots.
-    pub fn set_computer_offline(&self, environment_id: &str, offline: ComputerOfflineState) {
+    pub fn set_computer_offline(
+        &self,
+        environment_id: &EnvironmentId,
+        offline: ComputerOfflineState,
+    ) {
         {
             let mut state = self.lock_state();
             if let Some(record) = state.computers.get_mut(environment_id) {
@@ -1058,7 +1027,7 @@ impl WorkbenchProjection {
 
     /// Returns the online Computer `environment_id`s that keep an Inbox stream subscription.
     #[must_use]
-    pub fn inbox_subscription_targets(&self) -> Vec<String> {
+    pub fn inbox_subscription_targets(&self) -> Vec<EnvironmentId> {
         let state = self.lock_state();
         ordered_computer_ids(&state)
             .into_iter()
@@ -1067,7 +1036,11 @@ impl WorkbenchProjection {
     }
 
     /// Applies a full directory snapshot for `environment_id`.
-    pub fn set_directory(&self, environment_id: &str, directory: EnvironmentDirectoryInfo) {
+    pub fn set_directory(
+        &self,
+        environment_id: &EnvironmentId,
+        directory: EnvironmentDirectoryInfo,
+    ) {
         {
             let mut state = self.lock_state();
             let record = ensure_computer_record(&mut state, environment_id, &directory.name);
@@ -1077,24 +1050,29 @@ impl WorkbenchProjection {
     }
 
     /// Applies one incremental `EnvironmentStreamEvent` for `environment_id`.
-    pub fn apply_directory_event(&self, environment_id: &str, event: EnvironmentStreamEvent) {
+    pub fn apply_directory_event(
+        &self,
+        environment_id: &EnvironmentId,
+        event: EnvironmentStreamEvent,
+    ) {
         {
             let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let record =
+                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             record.apply_directory_event(event);
         }
         self.recompute_all();
     }
 
     /// Puts `scene` of `environment_id` in front. Spaces of every other target stay listed.
-    pub fn set_active_scene(&self, environment_id: &str, scene: LayoutSceneView) {
+    pub fn set_active_scene(&self, environment_id: &EnvironmentId, scene: LayoutSceneView) {
         {
             let mut state = self.lock_state();
-            environment_id.clone_into(&mut state.active_environment_id);
-            state.active_space_id = scene.active_space_id.clone().unwrap_or_default();
-            state.active_tab_id = scene.active_tab_id.clone().unwrap_or_default();
-            state.active_pane_id = scene.focused_pane_id.clone().unwrap_or_default();
-            ensure_computer_record(&mut state, environment_id, environment_id)
+            state.active_environment_id = Some(environment_id.clone());
+            state.active_space_id.clone_from(&scene.active_space_id);
+            state.active_tab_id.clone_from(&scene.active_tab_id);
+            state.active_pane_id.clone_from(&scene.focused_pane_id);
+            ensure_computer_record(&mut state, environment_id, environment_id.as_str())
                 .layouts
                 .entry(scene.core_id.clone())
                 .or_insert_with(|| TargetLayout::from(&scene));
@@ -1107,12 +1085,13 @@ impl WorkbenchProjection {
     }
 
     /// Records the layout of one core of `environment_id`, whichever target is in front.
-    pub fn set_core_layout(&self, environment_id: &str, layout: &CoreLayout) {
+    pub fn set_core_layout(&self, environment_id: &EnvironmentId, layout: &CoreLayout) {
         let next = TargetLayout::from(layout);
         {
             let mut state = self.lock_state();
             let layouts =
-                &mut ensure_computer_record(&mut state, environment_id, environment_id).layouts;
+                &mut ensure_computer_record(&mut state, environment_id, environment_id.as_str())
+                    .layouts;
             if layouts.get(&next.core_id) == Some(&next) {
                 return;
             }
@@ -1123,7 +1102,7 @@ impl WorkbenchProjection {
 
     /// The cores of `environment_id` that a layout stream can reach now.
     #[must_use]
-    pub fn reachable_cores(&self, environment_id: &str) -> BTreeSet<String> {
+    pub fn reachable_cores(&self, environment_id: &EnvironmentId) -> BTreeSet<CoreId> {
         let state = self.lock_state();
         let Some(record) = state.computers.get(environment_id) else {
             return BTreeSet::new();
@@ -1132,17 +1111,18 @@ impl WorkbenchProjection {
             .directory
             .iter()
             .flat_map(|directory| &directory.cores)
-            .map(|core| core.core_id.as_str())
+            .map(|core| &core.core_id)
             .filter(|core_id| record.machine_of_core(core_id).is_none_or(machine_online))
-            .map(str::to_owned)
+            .cloned()
             .collect()
     }
 
     /// Applies a full `InboxSnapshotInfo` for `environment_id`.
-    pub fn set_inbox_snapshot(&self, environment_id: &str, snapshot: InboxSnapshotInfo) {
+    pub fn set_inbox_snapshot(&self, environment_id: &EnvironmentId, snapshot: InboxSnapshotInfo) {
         {
             let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let record =
+                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             record.apply_inbox_snapshot(snapshot);
         }
         self.recompute_all();
@@ -1172,10 +1152,11 @@ impl WorkbenchProjection {
     }
 
     /// Applies one incremental `InboxStreamEvent` for `environment_id`.
-    pub fn apply_inbox_event(&self, environment_id: &str, event: InboxStreamEvent) {
+    pub fn apply_inbox_event(&self, environment_id: &EnvironmentId, event: InboxStreamEvent) {
         {
             let mut state = self.lock_state();
-            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            let record =
+                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             record.apply_inbox_event(event);
         }
         self.recompute_all();
@@ -1183,16 +1164,16 @@ impl WorkbenchProjection {
 
     /// Updates runtime presentation metadata for one pane (`cols`, `rows`, `control_state`,
     /// `other_holder`, `viewers`, `viewer_presence`, etc.).
-    pub fn set_pane_runtime(&self, pane_id: impl Into<String>, runtime: PaneRuntimeInput) {
+    pub fn set_pane_runtime(&self, pane_id: PaneId, runtime: PaneRuntimeInput) {
         {
             let mut state = self.lock_state();
-            state.pane_runtime.insert(pane_id.into(), runtime);
+            state.pane_runtime.insert(pane_id, runtime);
         }
         self.recompute_all();
     }
 
     /// Pushes an output-driven terminal title update for `pane_id`, coalesced at 50ms.
-    pub fn push_pane_title(&self, pane_id: &str, title: String, now_ms: u64) -> bool {
+    pub fn push_pane_title(&self, pane_id: &PaneId, title: String, now_ms: u64) -> bool {
         let changed = {
             let mut state = self.lock_state();
             state.coalescer.push_title(pane_id, title, now_ms)
@@ -1204,7 +1185,7 @@ impl WorkbenchProjection {
     }
 
     /// Pushes a terminal `cwd` update for `pane_id`, frame-coalesced at 16ms.
-    pub fn push_pane_cwd(&self, pane_id: &str, cwd: Option<String>, now_ms: u64) -> bool {
+    pub fn push_pane_cwd(&self, pane_id: &PaneId, cwd: Option<String>, now_ms: u64) -> bool {
         let changed = {
             let mut state = self.lock_state();
             state.coalescer.push_cwd(pane_id, cwd, now_ms)
@@ -1216,7 +1197,7 @@ impl WorkbenchProjection {
     }
 
     /// Pushes a terminal `progress` update for `pane_id`, frame-coalesced at 16ms.
-    pub fn push_pane_progress(&self, pane_id: &str, progress: Option<u32>, now_ms: u64) -> bool {
+    pub fn push_pane_progress(&self, pane_id: &PaneId, progress: Option<u32>, now_ms: u64) -> bool {
         let changed = {
             let mut state = self.lock_state();
             state.coalescer.push_progress(pane_id, progress, now_ms)
@@ -1229,7 +1210,7 @@ impl WorkbenchProjection {
 
     /// Flushes any due coalesced title/cwd/progress values at `now_ms`, and ends operation
     /// approvals whose time ran out.
-    pub fn flush_coalesced(&self, now_ms: u64) -> Vec<String> {
+    pub fn flush_coalesced(&self, now_ms: u64) -> Vec<PaneId> {
         let (changed_panes, expired) = {
             let mut state = self.lock_state();
             let mut expired = false;
@@ -1247,7 +1228,7 @@ impl WorkbenchProjection {
     /// Consumes an environment directory stream port until clean completion, cancellation, or error.
     pub async fn ingest_directory_stream<P: ShellEnvironmentStreamPort>(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         stream: &mut P,
         cancel: CancellationToken,
     ) -> Result<(), ShellClientError> {
@@ -1273,7 +1254,7 @@ impl WorkbenchProjection {
     /// a reconnect on the same Environment client publishes no new Computer metadata.
     pub async fn ingest_inbox_stream<P: ShellInboxStreamPort>(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         stream: &mut P,
     ) -> Result<(), ShellClientError> {
         loop {
@@ -1312,7 +1293,7 @@ impl WorkbenchProjection {
         let state = self.lock_state();
 
         // 1. Build per-computer Space display names, terminal -> space maps, and SidebarSpacesSlice.
-        let mut space_name_maps: BTreeMap<String, BTreeMap<(String, String), String>> =
+        let mut space_name_maps: BTreeMap<EnvironmentId, BTreeMap<(CoreId, TerminalId), String>> =
             BTreeMap::new();
         let mut computer_groups: Vec<ComputerGroupSlice> = Vec::new();
         let mut palette_computers: Vec<PaletteComputerItem> = Vec::new();
@@ -1393,7 +1374,7 @@ impl WorkbenchProjection {
                                     non_empty_title(
                                         &term.title,
                                         term.name.as_deref(),
-                                        &term.terminal_id,
+                                        term.terminal_id.as_str(),
                                     )
                                 }),
                             program_key: term.program.as_ref().map(|p| p.key.clone()),
@@ -1432,8 +1413,7 @@ impl WorkbenchProjection {
             active_core_id: state
                 .active_scene
                 .as_ref()
-                .map(|active| active.scene.core_id.clone())
-                .unwrap_or_default(),
+                .map(|active| active.scene.core_id.clone()),
             active_space_id: state.active_space_id.clone(),
             computers: computer_groups,
         };
@@ -1446,7 +1426,7 @@ impl WorkbenchProjection {
                 let record = state.computers.get(env_id)?;
                 let space_names = space_name_maps.get(env_id).unwrap_or(&empty_map);
                 Some(ComputerInboxSource {
-                    environment_id: env_id.as_str(),
+                    environment_id: env_id,
                     computer_name: record.meta.name.as_str(),
                     offline: !record.meta.online,
                     snapshot: &record.inbox,
@@ -1493,7 +1473,10 @@ impl WorkbenchProjection {
             .collect();
 
         // 3. Build PaneChromeSlices and WindowChromeSlice for the active Environment.
-        let active_record = state.computers.get(&state.active_environment_id);
+        let active_record = state
+            .active_environment_id
+            .as_ref()
+            .and_then(|id| state.computers.get(id));
         let active_computer_name = active_record
             .map(|r| r.meta.name.clone())
             .unwrap_or_default();
@@ -1514,9 +1497,9 @@ impl WorkbenchProjection {
             .iter()
             .flat_map(|computer| &computer.spaces)
             .find(|space| {
-                space.environment_id == tab_bar_slice.environment_id
-                    && space.core_id == tab_bar_slice.core_id
-                    && space.space_id == tab_bar_slice.space_id
+                Some(&space.environment_id) == tab_bar_slice.environment_id.as_ref()
+                    && Some(&space.core_id) == tab_bar_slice.core_id.as_ref()
+                    && Some(&space.space_id) == tab_bar_slice.space_id.as_ref()
             })
             .map(|space| space.display_name.clone())
             .unwrap_or_default();
@@ -1576,7 +1559,7 @@ impl WorkbenchProjection {
 
 fn ensure_computer_record<'a>(
     state: &'a mut ProjectionState,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     default_name: &str,
 ) -> &'a mut ComputerRecord {
     state
@@ -1599,8 +1582,8 @@ fn ensure_computer_record<'a>(
         })
 }
 
-fn ordered_computer_ids(state: &ProjectionState) -> Vec<String> {
-    let mut ids: Vec<String> = state.computers.keys().cloned().collect();
+fn ordered_computer_ids(state: &ProjectionState) -> Vec<EnvironmentId> {
+    let mut ids: Vec<EnvironmentId> = state.computers.keys().cloned().collect();
     ids.sort_by(|a, b| {
         let ra = state.computers.get(a);
         let rb = state.computers.get(b);
@@ -1620,9 +1603,9 @@ fn ordered_computer_ids(state: &ProjectionState) -> Vec<String> {
 
 /// Where a terminal is in the layout of its target.
 struct TerminalPlace {
-    space_id: String,
+    space_id: SpaceId,
     space_name: String,
-    pane_id: String,
+    pane_id: PaneId,
     given_name: Option<String>,
 }
 
@@ -1630,7 +1613,7 @@ struct TerminalPlace {
 struct ProjectedSpaces {
     spaces: Vec<SidebarSpaceSlice>,
     /// By `(core_id, terminal_id)`.
-    places: BTreeMap<(String, String), TerminalPlace>,
+    places: BTreeMap<(CoreId, TerminalId), TerminalPlace>,
 }
 
 fn project_computer_spaces(record: &ComputerRecord, state: &ProjectionState) -> ProjectedSpaces {
@@ -1653,8 +1636,8 @@ fn project_target_spaces(
         &layout.places,
         layout.home.as_deref(),
     );
-    let space_by_id: BTreeMap<&str, &SpaceModel> =
-        layout.spaces.iter().map(|s| (s.id.as_str(), s)).collect();
+    let space_by_id: BTreeMap<&SpaceId, &SpaceModel> =
+        layout.spaces.iter().map(|s| (&s.id, s)).collect();
     let terminal_lookup = record.terminal_lookup(&layout.core_id);
     let machine = record.machine_of_core(&layout.core_id);
     let in_front = state.active_scene.as_ref().is_some_and(|active| {
@@ -1663,7 +1646,7 @@ fn project_target_spaces(
     });
 
     for entry in grouped {
-        let space_model = space_by_id.get(entry.space_id.as_str()).copied();
+        let space_model = space_by_id.get(&entry.space_id).copied();
         let tab_count = space_model.map_or(0, |s| u32::try_from(s.tabs.len()).unwrap_or(u32::MAX));
         let folder = space_model
             .and_then(|s| s.folder.clone())
@@ -1677,8 +1660,7 @@ fn project_target_spaces(
                 for pane in &panes {
                     if let Some(tid) = pane.terminal_id() {
                         let listed = terminal_lookup.get(tid);
-                        let core_id = listed
-                            .map_or(layout.core_id.as_str(), |(core, _)| core.core_id.as_str());
+                        let core_id = listed.map_or(&layout.core_id, |(core, _)| &core.core_id);
                         let program = listed.and_then(|(_, term)| term.program.as_ref());
                         let given = given_name(tab, &panes, pane, program);
                         projected.places.insert(
@@ -1726,7 +1708,7 @@ fn project_target_spaces(
             linked,
             highest_agent_state: highest_agent,
             tab_count,
-            active: in_front && entry.space_id == state.active_space_id,
+            active: in_front && Some(&entry.space_id) == state.active_space_id.as_ref(),
             folder,
             checkout_path,
             is_remote_machine: machine.is_some(),
@@ -1780,7 +1762,7 @@ fn sidebar_terminal(
         return None;
     }
     let title = given_name.map_or_else(
-        || non_empty_title(&term.title, term.name.as_deref(), &term.terminal_id),
+        || non_empty_title(&term.title, term.name.as_deref(), term.terminal_id.as_str()),
         str::to_owned,
     );
     Some(SidebarTerminalSlice {
@@ -1798,13 +1780,13 @@ fn project_remote_machines(
     record: &ComputerRecord,
     spaces: &[SidebarSpaceSlice],
 ) -> Vec<RemoteMachineGroupSlice> {
-    let mut space_counts: BTreeMap<&str, u32> = BTreeMap::new();
+    let mut space_counts: BTreeMap<&CoreId, u32> = BTreeMap::new();
     for space in spaces {
         if let Some(machine) = record.machine_of_core(&space.core_id) {
             *space_counts.entry(&machine.id).or_insert(0) += 1;
         }
     }
-    let mut terminal_counts: BTreeMap<String, u32> = BTreeMap::new();
+    let mut terminal_counts: BTreeMap<CoreId, u32> = BTreeMap::new();
     if let Some(dir) = &record.directory {
         for core in &dir.cores {
             if let Some(machine) = &core.machine {
@@ -1833,7 +1815,7 @@ fn project_remote_machines(
                 online: machine_online(machine),
                 freshness,
                 terminal_count: terminal_counts.get(&machine.id).copied().unwrap_or(0),
-                space_count: space_counts.get(machine.id.as_str()).copied().unwrap_or(0),
+                space_count: space_counts.get(&machine.id).copied().unwrap_or(0),
                 since_ms: machine.since_ms,
             }
         })
@@ -1859,18 +1841,16 @@ fn project_active_tab_and_panes(
     active_record: Option<&ComputerRecord>,
     state: &ProjectionState,
 ) -> (
-    String,
+    Option<TabId>,
     TabBarSlice,
-    BTreeMap<String, PaneChromeSlice>,
+    BTreeMap<PaneId, PaneChromeSlice>,
     String,
 ) {
     let mut tab_bar = TabBarSlice::default();
     let Some(record) = active_record else {
-        return (String::new(), tab_bar, BTreeMap::new(), String::new());
+        return (None, tab_bar, BTreeMap::new(), String::new());
     };
-    tab_bar
-        .environment_id
-        .clone_from(&record.meta.environment_id);
+    tab_bar.environment_id = Some(record.meta.environment_id.clone());
     let Some(layout) = state
         .active_scene
         .as_ref()
@@ -1886,34 +1866,37 @@ fn project_active_tab_and_panes(
         );
     };
 
-    tab_bar.core_id.clone_from(&layout.core_id);
+    tab_bar.core_id = Some(layout.core_id.clone());
 
     let term_lookup = record.terminal_lookup(&layout.core_id);
     let active_space = layout
         .model
         .spaces
         .iter()
-        .find(|s| s.id == state.active_space_id)
+        .find(|s| Some(&s.id) == state.active_space_id.as_ref())
         .or_else(|| layout.model.spaces.first());
 
     let Some(space) = active_space else {
-        return (String::new(), tab_bar, BTreeMap::new(), String::new());
+        return (None, tab_bar, BTreeMap::new(), String::new());
     };
-    tab_bar.space_id.clone_from(&space.id);
+    tab_bar.space_id = Some(space.id.clone());
 
-    let active_tab_id = if !state.active_tab_id.is_empty()
-        && space.tabs.iter().any(|t| t.id == state.active_tab_id)
+    let active_tab_id = if state.active_tab_id.is_some()
+        && space
+            .tabs
+            .iter()
+            .any(|t| Some(&t.id) == state.active_tab_id.as_ref())
     {
         state.active_tab_id.clone()
     } else {
-        space.tabs.first().map(|t| t.id.clone()).unwrap_or_default()
+        space.tabs.first().map(|t| t.id.clone())
     };
 
-    let mut pane_slices: BTreeMap<String, PaneChromeSlice> = BTreeMap::new();
+    let mut pane_slices: BTreeMap<PaneId, PaneChromeSlice> = BTreeMap::new();
     let mut viewer_presence = String::new();
 
     for tab in &space.tabs {
-        let is_active_tab = tab.id == active_tab_id;
+        let is_active_tab = Some(&tab.id) == active_tab_id.as_ref();
         let panes = tab.panes();
         tab_bar.tabs.push(build_tab_item(
             tab,
@@ -1933,7 +1916,7 @@ fn project_active_tab_and_panes(
                 &term_lookup,
                 state,
                 solo,
-                layout.zoomed_pane_id.as_deref() == Some(pane.id.as_str()),
+                layout.zoomed_pane_id.as_ref() == Some(&pane.id),
             );
             if is_active_tab && viewer_presence.is_empty() && !slice.viewer_presence.is_empty() {
                 viewer_presence.clone_from(&slice.viewer_presence);
@@ -1952,10 +1935,10 @@ fn build_tab_item(
     active: bool,
     record: &ComputerRecord,
     layout: &LayoutSceneView,
-    term_lookup: &BTreeMap<String, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)>,
+    term_lookup: &BTreeMap<TerminalId, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)>,
     state: &ProjectionState,
 ) -> TabItemSlice {
-    let mut addresses: Vec<String> = Vec::new();
+    let mut addresses = Vec::new();
     let mut terminals: Vec<TabLabelTerminalInfo> = Vec::new();
     let mut agent_state: Option<String> = None;
     let mut unread = false;
@@ -1964,10 +1947,10 @@ fn build_tab_item(
     for pane in panes {
         let PaneContent::Terminal { terminal_id } = &pane.content else {
             available = true;
-            addresses.push(pane.id.clone());
+            addresses.push(TabLabelPane::Other(pane.id.clone()));
             continue;
         };
-        addresses.push(terminal_id.clone());
+        addresses.push(TabLabelPane::Terminal(terminal_id.clone()));
         let dir_entry = term_lookup.get(terminal_id).copied();
         available |= record.meta.online && dir_entry.is_some();
         let title = state
@@ -1989,7 +1972,7 @@ fn build_tab_item(
                 }
             }),
         });
-        let core_id = dir_entry.map_or(layout.core_id.as_str(), |(c, _)| c.core_id.as_str());
+        let core_id = dir_entry.map_or(&layout.core_id, |(c, _)| &c.core_id);
         if let Some(entry) = inbox_entry_for_terminal(&record.inbox_entries, core_id, terminal_id) {
             let shown = shown_agent_state(entry);
             unread |= !entry.mark.read && shown == Some("Done");
@@ -2003,9 +1986,9 @@ fn build_tab_item(
         .or_else(|| {
             terminals
                 .iter()
-                .find(|t| addresses.first() == Some(&t.address))
+                .find(|t| matches!(addresses.first(), Some(TabLabelPane::Terminal(id)) if id == &t.address))
         });
-    let mut terminal_ids: Vec<String> = Vec::with_capacity(terminals.len());
+    let mut terminal_ids: Vec<TerminalId> = Vec::with_capacity(terminals.len());
     for terminal in lead.into_iter().chain(&terminals) {
         if !terminal_ids.contains(&terminal.address) {
             terminal_ids.push(terminal.address.clone());
@@ -2041,7 +2024,7 @@ fn build_pane_chrome(
     pane: &PaneNode,
     record: &ComputerRecord,
     layout: &LayoutSceneView,
-    term_lookup: &BTreeMap<String, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)>,
+    term_lookup: &BTreeMap<TerminalId, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)>,
     state: &ProjectionState,
     solo: bool,
     zoomed: bool,
@@ -2057,10 +2040,10 @@ fn build_pane_chrome(
                 .filter(|s| !s.is_empty())
                 .unwrap_or(path.as_str());
             PaneChromeSlice {
-                pane_id: pane.id.clone(),
-                environment_id: record.meta.environment_id.clone(),
-                core_id: layout.core_id.clone(),
-                terminal_id: String::new(),
+                pane_id: Some(pane.id.clone()),
+                environment_id: Some(record.meta.environment_id.clone()),
+                core_id: Some(layout.core_id.clone()),
+                terminal_id: None,
                 title: pane.title.clone().unwrap_or_else(|| file_name.to_owned()),
                 cwd: None,
                 progress: None,
@@ -2080,7 +2063,7 @@ fn build_pane_chrome(
                 cols: 0,
                 rows: 0,
                 visible: layout.visible_pane_ids.contains(&pane.id),
-                focused: state.active_pane_id == pane.id,
+                focused: state.active_pane_id.as_ref() == Some(&pane.id),
                 zoomed,
                 solo,
                 exited: false,
@@ -2089,11 +2072,11 @@ fn build_pane_chrome(
             }
         }
         PaneContent::Empty => PaneChromeSlice {
-            pane_id: pane.id.clone(),
-            environment_id: record.meta.environment_id.clone(),
-            core_id: layout.core_id.clone(),
+            pane_id: Some(pane.id.clone()),
+            environment_id: Some(record.meta.environment_id.clone()),
+            core_id: Some(layout.core_id.clone()),
             title: pane.title.clone().unwrap_or_default(),
-            focused: state.active_pane_id == pane.id,
+            focused: state.active_pane_id.as_ref() == Some(&pane.id),
             zoomed,
             solo,
             ..PaneChromeSlice::default()
@@ -2126,7 +2109,7 @@ fn build_pane_chrome(
             // A terminal without a title is titled with its own address, which names nothing.
             let telling = |text: Option<&str>| {
                 text.map(str::trim)
-                    .filter(|t| !t.is_empty() && t != terminal_id)
+                    .filter(|t| !t.is_empty() && *t != terminal_id.as_str())
                     .map(str::to_owned)
             };
             let title = chosen_name(pane.title.as_deref(), program)
@@ -2170,10 +2153,10 @@ fn build_pane_chrome(
                 .or_else(|| runtime.and_then(|r| r.exit_code));
 
             PaneChromeSlice {
-                pane_id: pane.id.clone(),
-                environment_id: record.meta.environment_id.clone(),
-                core_id,
-                terminal_id: terminal_id.clone(),
+                pane_id: Some(pane.id.clone()),
+                environment_id: Some(record.meta.environment_id.clone()),
+                core_id: Some(core_id),
+                terminal_id: Some(terminal_id.clone()),
                 title,
                 cwd,
                 progress,
@@ -2195,7 +2178,7 @@ fn build_pane_chrome(
                 cols: runtime.map_or(0, |r| r.cols),
                 rows: runtime.map_or(0, |r| r.rows),
                 visible: layout.visible_pane_ids.contains(&pane.id),
-                focused: state.active_pane_id == pane.id,
+                focused: state.active_pane_id.as_ref() == Some(&pane.id),
                 zoomed,
                 solo,
                 exited,
@@ -2211,10 +2194,14 @@ fn build_pane_chrome(
 /// Every native entry that opens a Bot builds its route here. The Web surface parses it in
 /// `parseDesktopWebRoute`.
 #[must_use]
-pub fn bot_route(bot_id: &str, environment_id: &str) -> String {
+pub fn bot_route(bot_id: &BotId, environment_id: &EnvironmentId) -> String {
+    bot_page(bot_id.as_str(), environment_id.as_str())
+}
+
+fn bot_page(bot: &str, environment: &str) -> String {
     let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("bot", bot_id)
-        .append_pair("env", environment_id)
+        .append_pair("bot", bot)
+        .append_pair("env", environment)
         .finish();
     format!("/?{query}")
 }
@@ -2245,12 +2232,12 @@ fn new_bot_route(state: &ProjectionState) -> String {
         .find(|(_, record)| record.meta.is_self)
         // The Environment carrier resolves `local` to this computer until its ID is known.
         .map_or("local", |(id, _)| id.as_str());
-    bot_route("new", environment_id)
+    bot_page("new", environment_id)
 }
 
 fn project_sidebar_bots(
     state: &ProjectionState,
-    all_env_ids: &[String],
+    all_env_ids: &[EnvironmentId],
 ) -> (
     SidebarBotsSlice,
     Vec<PaletteBotItem>,
@@ -2365,31 +2352,26 @@ fn project_sidebar_bots(
 mod bots_projection_tests {
     use super::*;
     use crate::slices::{BotTaskTarget, InboxEntrySlice, InboxTarget};
-    use sigo_environment_client::BotAvatarInfo;
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
-        BotSummaryInfo {
-            id: id.into(),
-            environment_id: "env-local".into(),
-            name: name.into(),
-            avatar: BotAvatarInfo { seed: 2, tone: 3 },
-            runtime: runtime.into(),
-            status: status.into(),
-            ..Default::default()
-        }
+        serde_json::from_value(serde_json::json!({
+            "id": id, "environmentId": "env-local", "name": name,
+            "avatar": {"seed": 2, "tone": 3}, "runtime": runtime, "status": status
+        }))
+        .unwrap()
     }
 
     #[test]
     fn projects_bots_workspaces_explainers_and_inbox_merge() {
         let proj = WorkbenchProjection::new();
         proj.upsert_computer(ComputerMetadataInput {
-            environment_id: "env-local".into(),
+            environment_id: "env-local".parse().unwrap(),
             name: "MacBook Pro".into(),
             is_self: true,
             status: "online".into(),
             online: true,
             service_online: true,
-            ..Default::default()
+            ..ComputerMetadataInput::new("env-local".parse().unwrap())
         });
 
         let mut iris = sample_bot("bot-1", "Iris", "active", "cloud");
@@ -2400,25 +2382,21 @@ mod bots_projection_tests {
         let mut quota = sample_bot("bot-3", "Sentry on-call", "quota_exhausted", "cloud");
         quota.needs_you_count = 1;
 
-        proj.set_computer_bots("env-local", vec![iris, paused, quota]);
+        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![iris, paused, quota]);
         proj.set_computer_bot_inbox(
-            "env-local",
-            vec![BotInboxEntryInfo {
-                kind: "bot_task".into(),
-                environment_id: "env-local".into(),
-                bot_id: "bot-1".into(),
-                bot_name: "Iris".into(),
-                task_id: "task-43".into(),
-                task_number: 43,
-                title: "Guardrail awaiting approval".into(),
-                status: "waiting_for_you".into(),
-                inbox_group: "needs_you".into(),
-                unread: true,
-                ..Default::default()
-            }],
+            &"env-local".parse().unwrap(),
+            vec![
+                serde_json::from_value(serde_json::json!({
+                    "kind": "bot_task", "environmentId": "env-local", "botId": "bot-1",
+                    "botName": "Iris", "taskId": "task-43", "taskNumber": 43,
+                    "title": "Guardrail awaiting approval", "status": "waiting_for_you",
+                    "inboxGroup": "needs_you", "unread": true
+                }))
+                .unwrap(),
+            ],
         );
         proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
-            workspace_id: "ws-1".into(),
+            workspace_id: "ws-1".parse().unwrap(),
             name: "Payments".into(),
             shared: true,
             route: "/?workspaces=ws-1".into(),
@@ -2439,7 +2417,7 @@ mod bots_projection_tests {
         assert!(signed.signed_in);
         assert_eq!(signed.active_bots.len(), 2);
         assert_eq!(signed.paused_bots.len(), 1);
-        assert_eq!(signed.paused_bots[0].bot_id, "bot-2");
+        assert_eq!(signed.paused_bots[0].bot_id.as_str(), "bot-2");
         assert!(signed.active_bots[1].quota_exhausted);
         assert!(signed.has_workspaces_entry);
         assert!(!signed.explainer_entry_visible);
@@ -2466,7 +2444,7 @@ mod bots_projection_tests {
             .find(|row| row.item_kind == "bot")
             .expect("palette Bot row");
         assert_eq!(row.target_route, "/?bot=bot-1&env=env-local");
-        assert_eq!(bot_route("a&b", "c d"), "/?bot=a%26b&env=c+d");
+        assert_eq!(bot_page("a&b", "c d"), "/?bot=a%26b&env=c+d");
 
         // Bot Inbox merged into SidebarInboxSlice and PaletteIndexSlice.
         let inbox = proj.sidebar_inbox();
@@ -2475,9 +2453,9 @@ mod bots_projection_tests {
         assert_eq!(
             inbox.entries[0].target,
             InboxTarget::BotTask(BotTaskTarget {
-                environment_id: "env-local".into(),
-                bot_id: "bot-1".into(),
-                task_id: "task-43".into(),
+                environment_id: "env-local".parse().unwrap(),
+                bot_id: "bot-1".parse().unwrap(),
+                task_id: "task-43".parse().unwrap(),
             })
         );
         assert_eq!(inbox.entries[0].space_name, "Iris");
@@ -2488,9 +2466,12 @@ mod bots_projection_tests {
 
         // Hide from sidebar removes from sidebar_bots without affecting palette_bots.
         // A hidden Bot that no longer exists cannot be shown again, so it is not reported.
-        proj.set_hidden_bot_ids(["bot-1".into(), "bot-deleted".into()].into());
+        proj.set_hidden_bot_ids(["bot-1".parse().unwrap(), "bot-deleted".parse().unwrap()].into());
         assert_eq!(proj.sidebar_bots().active_bots.len(), 1);
-        assert_eq!(proj.sidebar_bots().hidden_bot_ids, ["bot-1"]);
+        assert_eq!(
+            proj.sidebar_bots().hidden_bot_ids,
+            ["bot-1".parse().unwrap()]
+        );
         assert_eq!(proj.palette_index().bots.len(), 3);
 
         // Bridge pushes Explainers summary and Web palette results.
@@ -2500,11 +2481,11 @@ mod bots_projection_tests {
 
         proj.set_web_palette_results(vec![PaletteWebResultItem {
             kind: "explainer".into(),
-            id: "exp-1".into(),
+            id: "exp-1".parse().unwrap(),
             title: "How auth works".into(),
             subtitle: "Explainer".into(),
             route: "/?explainers=exp-1".into(),
-            workspace_id: String::new(),
+            workspace_id: None,
             workspace_name: String::new(),
             unread: true,
         }]);
@@ -2521,19 +2502,19 @@ mod bots_projection_tests {
         let proj = WorkbenchProjection::new();
         proj.set_shell_flags("connected", true, false);
         proj.upsert_computer(ComputerMetadataInput {
-            environment_id: "env-local".into(),
+            environment_id: "env-local".parse().unwrap(),
             name: "MacBook Pro".into(),
             is_self: true,
             status: "offline".into(),
             online: false,
             service_online: false,
-            ..Default::default()
+            ..ComputerMetadataInput::new("env-local".parse().unwrap())
         });
 
         let mut local_bot = sample_bot("bot-local", "PR acceptance", "active", "local");
         local_bot.in_progress_count = 2;
         let cloud_bot = sample_bot("bot-cloud", "Sentry on-call", "active", "cloud");
-        proj.set_computer_bots("env-local", vec![local_bot, cloud_bot]);
+        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![local_bot, cloud_bot]);
 
         let bots = proj.sidebar_bots();
         assert_eq!(bots.active_bots.len(), 2);
@@ -2558,7 +2539,7 @@ mod scratch_palette_projection_tests {
 
     fn terminal(id: &str, scratch: Option<ProjectedTerminalScratchInfo>) -> ProjectedTerminalInfo {
         ProjectedTerminalInfo {
-            terminal_id: id.into(),
+            terminal_id: id.parse().unwrap(),
             name: Some(id.into()),
             title: id.into(),
             state: "live".into(),
@@ -2580,14 +2561,14 @@ mod scratch_palette_projection_tests {
     fn palette_terminal_list_excludes_scratch_terminals() {
         let proj = WorkbenchProjection::new();
         proj.set_directory(
-            "env-local",
+            &"env-local".parse().unwrap(),
             EnvironmentDirectoryInfo {
-                environment_id: "env-local".into(),
+                environment_id: "env-local".parse().unwrap(),
                 name: "Mac".into(),
                 freshness: DirectoryFreshnessKind::Fresh,
                 core_status: None,
                 cores: vec![ProjectedCoreDirectoryInfo {
-                    core_id: "core-1".into(),
+                    core_id: "core-1".parse().unwrap(),
                     name: "core-1".into(),
                     machine: None,
                     freshness: DirectoryFreshnessKind::Fresh,
@@ -2619,7 +2600,7 @@ mod scratch_palette_projection_tests {
     #[test]
     fn space_terminals_rest_unless_they_are_agents_or_run_something() {
         let core = ProjectedCoreDirectoryInfo {
-            core_id: "core-1".into(),
+            core_id: "core-1".parse().unwrap(),
             name: "core-1".into(),
             machine: None,
             freshness: DirectoryFreshnessKind::Fresh,

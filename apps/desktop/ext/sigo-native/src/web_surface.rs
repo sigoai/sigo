@@ -5,6 +5,8 @@
 //! 100% safe Rust and never imports `sigo_protocol` (all protobuf encoding/decoding is delegated
 //! to Layer 3 `sigo-account-client`).
 
+use crate::binding_id::{JsId, OptionalJsId};
+use sigo_types::id::{AccountId, BotId, OperationId, PaneId, TabId};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,7 +47,7 @@ const MAX_PENDING_OUTGOING_FRAMES: usize = 32;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct WebTabVm {
-    pub tab_id: String,
+    pub tab_id: JsId<TabId>,
     pub route: String,
     pub title: String,
     pub active: bool,
@@ -102,14 +104,14 @@ impl WebSurfacePresentation {
 pub struct WebSurfaceSnapshot {
     pub host: WebHostPhase,
     pub presentation: WebSurfacePresentation,
-    pub active_tab_id: String,
+    pub active_tab_id: OptionalJsId<TabId>,
     pub active_route: String,
     pub active_title: String,
     pub mounted_tabs: u32,
     pub open_tabs: Vec<WebTabVm>,
     /// The panel of the page in front; `None` when no page is.
     pub right_panel: WebRightPanel,
-    pub peek_tab_id: String,
+    pub peek_tab_id: OptionalJsId<TabId>,
     pub peek_route: String,
     pub peek_title: String,
     /// The page in front is a dialog over the whole window (New Bot), so the stage keeps showing
@@ -123,12 +125,12 @@ pub struct WebSurfaceSnapshot {
     pub page_zoom_percent: u32,
     pub reduced_motion: bool,
     pub service_origin: String,
-    pub account_id: String,
+    pub account_id: OptionalJsId<AccountId>,
     pub last_focus_target: String,
     pub blocked_bridge_count: u64,
     pub blocked_navigation_count: u64,
     pub store_wipe_count: u64,
-    pub last_wiped_account_id: String,
+    pub last_wiped_account_id: OptionalJsId<AccountId>,
     pub last_wiped_store_uuid: String,
     pub revision: u64,
 }
@@ -138,13 +140,13 @@ impl Default for WebSurfaceSnapshot {
         Self {
             host: WebHostPhase::Dormant,
             presentation: WebSurfacePresentation::Workbench,
-            active_tab_id: String::new(),
+            active_tab_id: OptionalJsId::default(),
             active_route: "/".into(),
             active_title: String::new(),
             mounted_tabs: 0,
             open_tabs: Vec::new(),
             right_panel: WebRightPanel::None,
-            peek_tab_id: String::new(),
+            peek_tab_id: OptionalJsId::default(),
             peek_route: String::new(),
             peek_title: String::new(),
             dialog: false,
@@ -155,12 +157,12 @@ impl Default for WebSurfaceSnapshot {
             page_zoom_percent: PageZoomLevel::default().percent(),
             reduced_motion: false,
             service_origin: String::new(),
-            account_id: String::new(),
+            account_id: OptionalJsId::default(),
             last_focus_target: "pane".into(),
             blocked_bridge_count: 0,
             blocked_navigation_count: 0,
             store_wipe_count: 0,
-            last_wiped_account_id: String::new(),
+            last_wiped_account_id: OptionalJsId::default(),
             last_wiped_store_uuid: String::new(),
             revision: 0,
         }
@@ -203,7 +205,7 @@ struct WebSurfaceInner {
     focus_generation: u64,
     navigation_epoch: u64,
     visits: VecDeque<Destination>,
-    tab_requests: HashMap<String, String>,
+    tab_requests: HashMap<TabId, OperationId>,
     focus_request: Option<WebFocusRequest>,
     pending_outgoing: VecDeque<String>,
     pending_palette_search: Option<String>,
@@ -218,13 +220,13 @@ struct WebSurfaceInner {
 /// Persistent Web storage to delete because its account signed out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoreWipe {
-    pub(crate) account_id: String,
+    pub(crate) account_id: AccountId,
     pub(crate) store_uuid: String,
 }
 
 impl StoreWipe {
     #[cfg(target_os = "macos")]
-    fn for_account(account_id: &str) -> Option<Self> {
+    fn for_account(account_id: &AccountId) -> Option<Self> {
         let store_uuid = crate::launch::current().web_data.store_uuid(account_id)?;
         Some(Self {
             account_id: account_id.to_owned(),
@@ -233,7 +235,7 @@ impl StoreWipe {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn for_account(_account_id: &str) -> Option<Self> {
+    fn for_account(_account_id: &AccountId) -> Option<Self> {
         None
     }
 }
@@ -247,7 +249,7 @@ enum WebFocusRequest {
 #[derive(PartialEq, Eq)]
 enum Destination {
     Workbench,
-    WebTab(String),
+    WebTab(TabId),
 }
 
 impl WebSurfaceInner {
@@ -273,11 +275,13 @@ impl WebSurfaceInner {
         }
     }
 
-    fn navigate(&mut self, tab_id: String, route: String, peek: bool) {
-        let request_id = self.navigation_epoch.to_string();
+    fn navigate(&mut self, tab_id: TabId, route: String, peek: bool) {
+        let Ok(request_id) = self.navigation_epoch.to_string().parse::<OperationId>() else {
+            return;
+        };
         self.tab_requests.insert(tab_id.clone(), request_id.clone());
         self.enqueue(&BridgeOutgoing::NavigateWebSurface {
-            request_id,
+            request_id: Some(request_id),
             tab_id,
             route,
             activate: true,
@@ -285,19 +289,18 @@ impl WebSurfaceInner {
         });
     }
 
-    fn forget_tab(&mut self, tab_id: String) {
+    fn forget_tab(&mut self, tab_id: TabId) {
         self.tab_requests.remove(&tab_id);
         self.visits
             .retain(|visit| !matches!(visit, Destination::WebTab(id) if id == &tab_id));
         self.enqueue(&BridgeOutgoing::CloseWebTab {
-            request_id: String::new(),
+            request_id: None,
             tab_id,
         });
     }
 
     fn dismiss_peek(&mut self) {
-        let tab_id = std::mem::take(&mut self.snapshot.peek_tab_id);
-        if !tab_id.is_empty() {
+        if let Some(tab_id) = std::mem::take(&mut self.snapshot.peek_tab_id).into_option() {
             self.snapshot.peek_route.clear();
             self.snapshot.peek_title.clear();
             self.forget_tab(tab_id);
@@ -309,12 +312,12 @@ impl WebSurfaceInner {
         self.visits.push_back(destination);
     }
 
-    fn select_page(&mut self, tab_id: &str, route: &str, title: &str) {
+    fn select_page(&mut self, tab_id: &TabId, route: &str, title: &str) {
         self.navigation_epoch = self.navigation_epoch.wrapping_add(1);
-        self.visit(Destination::WebTab(tab_id.into()));
+        self.visit(Destination::WebTab(tab_id.clone()));
         self.focus_request = Some(WebFocusRequest::AwaitingRoute);
         self.snapshot.presentation = WebSurfacePresentation::Page;
-        self.snapshot.active_tab_id = tab_id.into();
+        self.snapshot.active_tab_id = tab_id.clone().into();
         self.snapshot.active_route = route.into();
         self.snapshot.active_title = title.into();
     }
@@ -329,7 +332,7 @@ impl WebSurfaceInner {
             Some(Destination::WebTab(id)) if snap.dialog => snap
                 .open_tabs
                 .iter()
-                .find(|tab| &tab.tab_id == id)
+                .find(|tab| tab.tab_id.as_ref() == id)
                 .map(|tab| tab.route.clone())
                 .unwrap_or_default(),
             _ => String::new(),
@@ -353,7 +356,7 @@ impl WebSurfaceInner {
             .find(|tab| {
                 snap.presentation == WebSurfacePresentation::Page
                     && !snap.dialog
-                    && tab.tab_id == snap.active_tab_id
+                    && Some(tab.tab_id.as_ref()) == snap.active_tab_id.as_ref()
             })
             .map_or(WebRightPanel::None, |tab| tab.right_panel);
     }
@@ -448,6 +451,12 @@ pub struct WebSurfaceController {
 }
 
 impl WebSurfaceController {
+    fn state(&self) -> MutexGuard<'_, WebSurfaceInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Creates a new `WebSurfaceController` loading persisted appearance preferences from env.
     #[must_use]
     pub fn from_env(
@@ -594,10 +603,10 @@ impl WebSurfaceController {
 
                 if became_signed_out {
                     controller_acct
-                        .handle_account_signed_out(&next.service_origin, &prev_account_id);
-                } else if became_signed_in {
+                        .handle_account_signed_out(&next.service_origin, prev_account_id.as_ref());
+                } else if became_signed_in && let Some(account) = next.account_id.as_ref() {
                     controller_acct
-                        .handle_account_signed_in(&next.service_origin, &next.account_id)
+                        .handle_account_signed_in(&next.service_origin, account)
                         .await;
                 }
                 if service_origin_changed {
@@ -632,7 +641,7 @@ impl WebSurfaceController {
                         .map(|b| b.keystroke.clone())
                         .collect();
                     controller_sc.push_outgoing(&BridgeOutgoing::SyncShortcuts {
-                        request_id: String::new(),
+                        request_id: None,
                         preferences_json: snap.preferences_json,
                         global_keystrokes: globals,
                     });
@@ -742,10 +751,7 @@ impl WebSurfaceController {
         generation: Option<u64>,
         event: WebHostEvent,
     ) -> (WebHostEffect, u64, Option<RuntimeSpawner>) {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state();
         let effect = match generation {
             Some(generation) => guard.host.apply_from(generation, event),
             None => guard.host.apply(event),
@@ -831,7 +837,7 @@ impl WebSurfaceController {
             guard.next_search_seq += 1;
             let frame = BASE64_STD.encode(encode_bridge_outgoing(
                 &BridgeOutgoing::PaletteSearchRequest {
-                    request_id: format!("palette-search-{seq}"),
+                    request_id: format!("palette-search-{seq}").parse().ok(),
                     query: query.to_owned(),
                     limit: limit.clamp(1, 50),
                 },
@@ -905,7 +911,7 @@ impl WebSurfaceController {
     /// Opens or activates a Web surface tab in the bounded mounted tab pool and shows `sigo.webview`.
     pub fn open_tab(
         &self,
-        tab_id: Option<String>,
+        tab_id: Option<TabId>,
         route: &str,
         title: Option<String>,
     ) -> WebSurfaceSnapshot {
@@ -914,23 +920,23 @@ impl WebSurfaceController {
             self.shortcuts.set_settings_state(true, section);
             return self.snapshot();
         }
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let tid = tab_id
-            .filter(|id| !id.trim().is_empty())
-            .unwrap_or_else(|| {
-                let seq = guard.next_tab_seq;
-                guard.next_tab_seq = seq.saturating_add(1);
-                format!("web-tab-{seq}")
-            });
+        let mut guard = self.state();
+        let tid = if let Some(id) = tab_id {
+            id
+        } else {
+            let seq = guard.next_tab_seq;
+            guard.next_tab_seq = seq.saturating_add(1);
+            let Ok(id) = format!("web-tab-{seq}").parse::<TabId>() else {
+                return guard.snapshot.clone();
+            };
+            id
+        };
         let title = title
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| title_for_route(&normalized_route));
 
         for tab in &mut guard.snapshot.open_tabs {
-            tab.active = tab.tab_id == tid;
+            tab.active = tab.tab_id.as_ref() == &tid;
         }
         if let Some(tab) = guard.snapshot.open_tabs.iter_mut().find(|tab| tab.active) {
             tab.route.clone_from(&normalized_route);
@@ -945,15 +951,15 @@ impl WebSurfaceController {
                             .snapshot
                             .open_tabs
                             .iter()
-                            .position(|tab| &tab.tab_id == id),
+                            .position(|tab| tab.tab_id.as_ref() == id),
                         Destination::Workbench => None,
                     })
                     .unwrap_or(0);
                 let evicted = guard.snapshot.open_tabs.remove(oldest);
-                guard.forget_tab(evicted.tab_id);
+                guard.forget_tab(evicted.tab_id.into_inner());
             }
             guard.snapshot.open_tabs.push(WebTabVm {
-                tab_id: tid.clone(),
+                tab_id: tid.clone().into(),
                 route: normalized_route.clone(),
                 title: title.clone(),
                 active: true,
@@ -976,55 +982,52 @@ impl WebSurfaceController {
     }
 
     /// Selects an existing Web tab without unmounting the tab pool.
-    pub fn select_tab(&self, tab_id: &str) -> WebSurfaceSnapshot {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    pub fn select_tab(&self, tab_id: &TabId) -> WebSurfaceSnapshot {
+        let mut guard = self.state();
         let Some(tab) = guard
             .snapshot
             .open_tabs
             .iter()
-            .find(|tab| tab.tab_id == tab_id)
+            .find(|tab| tab.tab_id.as_ref() == tab_id)
             .cloned()
         else {
             return guard.snapshot.clone();
         };
         for existing in &mut guard.snapshot.open_tabs {
-            existing.active = existing.tab_id == tab_id;
+            existing.active = existing.tab_id.as_ref() == tab_id;
         }
         guard.dismiss_peek();
         guard.select_page(tab_id, &tab.route, &tab.title);
-        guard.navigate(tab.tab_id, tab.route, false);
+        guard.navigate(tab.tab_id.into_inner(), tab.route, false);
         self.publish_locked(&mut guard)
     }
 
     /// Closes a Web tab and evicts its mounted subtree from the SPA.
-    pub fn close_tab(&self, tab_id: &str) -> WebSurfaceSnapshot {
+    pub fn close_tab(&self, tab_id: &TabId) -> WebSurfaceSnapshot {
         self.close_tab_at(tab_id, None)
     }
 
     /// Closes the pages of a Bot. New Bot becomes the page of the Bot made in it, so its tab counts.
-    pub fn close_bot_pages(&self, bot_id: &str) {
+    pub fn close_bot_pages(&self, bot_id: &BotId) {
         for tab in self.snapshot().open_tabs {
-            if bot_of_route(&tab.route).as_deref() == Some(bot_id) {
-                self.close_tab(&tab.tab_id);
+            if bot_of_route(&tab.route).as_deref() == Some(bot_id.as_str()) {
+                self.close_tab(tab.tab_id.as_ref());
             }
         }
     }
 
-    fn close_tab_at(&self, tab_id: &str, epoch: Option<u64>) -> WebSurfaceSnapshot {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    fn close_tab_at(&self, tab_id: &TabId, epoch: Option<u64>) -> WebSurfaceSnapshot {
+        let mut guard = self.state();
         if epoch.is_some_and(|value| guard.navigation_epoch != value) {
             return guard.snapshot.clone();
         }
-        guard.snapshot.open_tabs.retain(|tab| tab.tab_id != tab_id);
-        guard.forget_tab(tab_id.into());
-        if guard.snapshot.active_tab_id == tab_id {
-            guard.snapshot.active_tab_id.clear();
+        guard
+            .snapshot
+            .open_tabs
+            .retain(|tab| tab.tab_id.as_ref() != tab_id);
+        guard.forget_tab(tab_id.clone());
+        if guard.snapshot.active_tab_id.as_ref() == Some(tab_id) {
+            guard.snapshot.active_tab_id = OptionalJsId::default();
             guard.snapshot.active_route = "/".into();
             guard.snapshot.active_title.clear();
             if guard.snapshot.presentation == WebSurfacePresentation::Page {
@@ -1033,7 +1036,7 @@ impl WebSurfaceController {
                         .snapshot
                         .open_tabs
                         .iter()
-                        .find(|tab| &tab.tab_id == id)
+                        .find(|tab| tab.tab_id.as_ref() == id)
                         .cloned(),
                     _ => None,
                 };
@@ -1046,8 +1049,8 @@ impl WebSurfaceController {
                     {
                         previous.active = true;
                     }
-                    guard.select_page(&tab.tab_id, &tab.route, &tab.title);
-                    guard.navigate(tab.tab_id, tab.route, false);
+                    guard.select_page(tab.tab_id.as_ref(), &tab.route, &tab.title);
+                    guard.navigate(tab.tab_id.into_inner(), tab.route, false);
                 } else {
                     guard.reveal_workbench();
                 }
@@ -1061,10 +1064,7 @@ impl WebSurfaceController {
     /// Hides the Web surface (without unmounting `WKWebView` or evicting mounted Web tabs) so
     /// switching back to native terminal panes preserves all Web state and latency stays < 20 ms.
     pub fn hide(&self) -> WebSurfaceSnapshot {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state();
         guard.reveal_workbench();
         self.publish_locked(&mut guard)
     }
@@ -1076,16 +1076,13 @@ impl WebSurfaceController {
         let peek_title = title
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "Explainer".to_owned());
-        let peek_tab_id = "explainer-peek".to_owned();
+        let peek_tab_id = TabId::from_static("explainer-peek");
 
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state();
         guard.navigation_epoch = guard.navigation_epoch.wrapping_add(1);
         guard.focus_request = Some(WebFocusRequest::AwaitingRoute);
         guard.snapshot.presentation = WebSurfacePresentation::Peek;
-        guard.snapshot.peek_tab_id.clone_from(&peek_tab_id);
+        guard.snapshot.peek_tab_id = peek_tab_id.clone().into();
         guard.snapshot.peek_route.clone_from(&normalized);
         guard.snapshot.peek_title = peek_title;
         guard.navigate(peek_tab_id, normalized, true);
@@ -1109,15 +1106,12 @@ impl WebSurfaceController {
                 seq
             })
         );
-        self.open_tab(Some(pinned_id), &route, Some(title))
+        self.open_tab(pinned_id.parse().ok(), &route, Some(title))
     }
 
     /// Closes the floating Explainer Peek and hides `sigo.webview` if no regular Web tab is active.
     pub fn close_explainer_peek(&self) -> WebSurfaceSnapshot {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state();
         if guard.snapshot.presentation == WebSurfacePresentation::Peek {
             guard.reveal_workbench();
         }
@@ -1135,28 +1129,27 @@ impl WebSurfaceController {
     )]
     pub async fn close_foreground(&self) -> bool {
         let (snap, epoch) = {
-            let guard = self
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let guard = self.state();
             (guard.snapshot.clone(), guard.navigation_epoch)
         };
         match snap.presentation {
             WebSurfacePresentation::Workbench => false,
             WebSurfacePresentation::Page => {
+                let Some(tab) = snap.active_tab_id.into_option() else {
+                    return false;
+                };
                 #[cfg(target_os = "macos")]
                 if snap.host == WebHostPhase::Ready {
                     let controller = self.clone();
-                    if !crate::appkit::webview::can_close_active_webview(
-                        snap.active_tab_id.clone(),
-                        move || controller.is_current_navigation(epoch),
-                    )
+                    if !crate::appkit::webview::can_close_active_webview(tab.clone(), move || {
+                        controller.is_current_navigation(epoch)
+                    })
                     .await
                     {
                         return true;
                     }
                 }
-                self.close_tab_at(&snap.active_tab_id, Some(epoch));
+                self.close_tab_at(&tab, Some(epoch));
                 true
             }
             WebSurfacePresentation::Peek => {
@@ -1174,19 +1167,13 @@ impl WebSurfaceController {
     }
 
     pub fn begin_workbench_navigation(&self) -> u64 {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state();
         guard.navigation_epoch = guard.navigation_epoch.wrapping_add(1);
         guard.navigation_epoch
     }
 
     pub fn complete_workbench_navigation(&self, epoch: u64) {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state();
         if guard.navigation_epoch == epoch {
             guard.reveal_workbench();
             self.publish_locked(&mut guard);
@@ -1258,7 +1245,7 @@ impl WebSurfaceController {
 
     /// Resolves the foreground Web focus target while checking the navigation epoch and
     /// presentation. Hidden workbench has no Web focus target.
-    fn focus_target(&self, expected: Option<u64>) -> Option<(u64, String, String)> {
+    fn focus_target(&self, expected: Option<u64>) -> Option<(u64, TabId, String)> {
         let guard = self.inner.lock().ok()?;
         let snap = &guard.snapshot;
         if expected.is_some_and(|epoch| guard.navigation_epoch != epoch) {
@@ -1268,12 +1255,12 @@ impl WebSurfaceController {
             WebSurfacePresentation::Workbench => None,
             WebSurfacePresentation::Page => Some((
                 guard.navigation_epoch,
-                snap.active_tab_id.clone(),
+                snap.active_tab_id.as_ref()?.clone(),
                 snap.active_route.clone(),
             )),
             WebSurfacePresentation::Peek => Some((
                 guard.navigation_epoch,
-                snap.peek_tab_id.clone(),
+                snap.peek_tab_id.as_ref()?.clone(),
                 snap.peek_route.clone(),
             )),
         }
@@ -1332,7 +1319,7 @@ impl WebSurfaceController {
 
         self.emit_web_focus_state(true, token);
         self.push_outgoing(&BridgeOutgoing::FocusWebSurface {
-            request_id: String::new(),
+            request_id: None,
             tab_id: active_tab_id,
             restore_caret,
             generation: token,
@@ -1347,20 +1334,14 @@ impl WebSurfaceController {
 
     pub async fn focus_reported_page(&self) {
         let epoch = {
-            let guard = self
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let guard = self.state();
             if guard.focus_request != Some(WebFocusRequest::Ready) {
                 return;
             }
             guard.navigation_epoch
         };
         if self.focus_web_for_navigation(Some(epoch), true).await.0 {
-            let mut guard = self
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut guard = self.state();
             if guard.navigation_epoch == epoch {
                 guard.focus_request = None;
             }
@@ -1374,7 +1355,7 @@ impl WebSurfaceController {
     }
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
-    pub async fn focus_pane(&self, pane_id: Option<String>) -> (bool, WebSurfaceSnapshot) {
+    pub async fn focus_pane(&self, pane_id: Option<PaneId>) -> (bool, WebSurfaceSnapshot) {
         let token = self.begin_focus_generation();
         self.focus_pane_with_token(pane_id, token).await
     }
@@ -1383,7 +1364,7 @@ impl WebSurfaceController {
     pub async fn focus_pane_guarded(
         &self,
         token: u64,
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
     ) -> (bool, WebSurfaceSnapshot) {
         if !self.is_focus_generation_current(token) {
             return (false, self.snapshot());
@@ -1401,7 +1382,7 @@ impl WebSurfaceController {
     )]
     async fn focus_pane_with_token(
         &self,
-        pane_id: Option<String>,
+        pane_id: Option<PaneId>,
         token: u64,
     ) -> (bool, WebSurfaceSnapshot) {
         if !self.is_focus_generation_current(token) {
@@ -1409,9 +1390,8 @@ impl WebSurfaceController {
         }
         #[cfg(target_os = "macos")]
         let focused = {
-            let target_pane = pane_id
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| self.layout.snapshot().focused_pane_id);
+            let target_pane =
+                pane_id.or_else(|| self.layout.snapshot().focused_pane_id.into_option());
             crate::appkit::pane::focus_pane_by_id(target_pane).await
         };
         #[cfg(not(target_os = "macos"))]
@@ -1494,7 +1474,7 @@ impl WebSurfaceController {
             .await;
 
         self.push_outgoing(&BridgeOutgoing::SyncPreferences {
-            request_id: String::new(),
+            request_id: None,
             theme: next_theme,
             density: next_density,
             reduced_motion: next_reduced,
@@ -1568,10 +1548,7 @@ impl WebSurfaceController {
         frame_b64: &str,
     ) -> Result<Option<String>, ShellError> {
         let generation = {
-            let guard = self
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let guard = self.state();
             guard.host.generation()
         };
         self.dispatch_bridge_frame(generation, frame_b64).await
@@ -1580,42 +1557,44 @@ impl WebSurfaceController {
     /// Follows a page to its new route. Returns whether that page is in front.
     fn report_web_route(
         &self,
-        request_id: &str,
-        tab_id: &str,
+        request_id: Option<&OperationId>,
+        tab_id: &TabId,
         route: String,
         title: String,
         peek: bool,
     ) -> bool {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.tab_requests.get(tab_id).map(String::as_str) != Some(request_id) {
+        let mut guard = self.state();
+        if guard.tab_requests.get(tab_id) != request_id {
             return false;
         }
         // `/` is My computers, which only a browser needs: here Settings has it. A page that goes
         // back there is done (New Bot was dismissed), so what was open before it is shown again.
-        let was_elsewhere = |tab: &WebTabVm| tab.tab_id == tab_id && tab.route != "/";
+        let was_elsewhere = |tab: &WebTabVm| tab.tab_id.as_ref() == tab_id && tab.route != "/";
         if !peek && route == "/" && guard.snapshot.open_tabs.iter().any(was_elsewhere) {
             drop(guard);
             self.close_tab(tab_id);
             return false;
         }
         let snap = &mut guard.snapshot;
-        let current = if peek && snap.peek_tab_id == tab_id {
+        let current = if peek && snap.peek_tab_id.as_ref() == Some(tab_id) {
             snap.peek_route = route;
             if !title.is_empty() {
                 snap.peek_title = title;
             }
             snap.presentation == WebSurfacePresentation::Peek
         } else {
-            if !peek && snap.active_tab_id == tab_id {
+            if !peek && snap.active_tab_id.as_ref() == Some(tab_id) {
                 snap.active_route.clone_from(&route);
                 if !title.is_empty() {
                     snap.active_title.clone_from(&title);
                 }
             }
-            if !peek && let Some(tab) = snap.open_tabs.iter_mut().find(|t| t.tab_id == tab_id) {
+            if !peek
+                && let Some(tab) = snap
+                    .open_tabs
+                    .iter_mut()
+                    .find(|t| t.tab_id.as_ref() == tab_id)
+            {
                 tab.route = route;
                 if !title.is_empty() {
                     tab.title = title;
@@ -1623,7 +1602,7 @@ impl WebSurfaceController {
             }
             !peek
                 && snap.presentation == WebSurfacePresentation::Page
-                && snap.active_tab_id == tab_id
+                && snap.active_tab_id.as_ref() == Some(tab_id)
         };
         if current && guard.focus_request == Some(WebFocusRequest::AwaitingRoute) {
             guard.focus_request = Some(WebFocusRequest::Ready);
@@ -1633,16 +1612,13 @@ impl WebSurfaceController {
     }
 
     /// Keeps what the page of `tab_id` has at its right edge.
-    fn report_right_panel(&self, tab_id: &str, panel: WebRightPanel) -> Result<(), ShellError> {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    fn report_right_panel(&self, tab_id: &TabId, panel: WebRightPanel) -> Result<(), ShellError> {
+        let mut guard = self.state();
         let tab = guard
             .snapshot
             .open_tabs
             .iter_mut()
-            .find(|tab| tab.tab_id == tab_id)
+            .find(|tab| tab.tab_id.as_ref() == tab_id)
             .ok_or_else(|| ShellError::InvalidIntent(format!("unknown Web tab: {tab_id}")))?;
         if tab.right_panel != panel {
             tab.right_panel = panel;
@@ -1653,14 +1629,13 @@ impl WebSurfaceController {
 
     /// Asks the page in front to show or hide its right panel. Returns `false` when it has none.
     pub fn toggle_right_panel(&self) -> bool {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state();
         if guard.snapshot.right_panel == WebRightPanel::None {
             return false;
         }
-        let tab_id = guard.snapshot.active_tab_id.clone();
+        let Some(tab_id) = guard.snapshot.active_tab_id.clone().into_option() else {
+            return false;
+        };
         guard.enqueue(&BridgeOutgoing::ToggleRightPanel { tab_id });
         true
     }
@@ -1718,37 +1693,26 @@ impl WebSurfaceController {
             BridgeIncoming::OpenTerminalPane {
                 terminal_id, peek, ..
             } => {
-                if !terminal_id.trim().is_empty() {
-                    if peek {
-                        let _ = crate::dispatch_desktop_layout_intent(
-                            &self.layout,
-                            self,
-                            LayoutShellIntent::OpenPeek {
-                                terminal_id,
-                                title: None,
-                                parent_terminal_id: None,
-                                parent_title: None,
-                                status: None,
-                                initial_cols: None,
-                                initial_rows: None,
-                                helpers: None,
-                            },
-                        )
-                        .await;
-                    } else {
-                        let _ = crate::dispatch_desktop_layout_intent(
-                            &self.layout,
-                            self,
-                            LayoutShellIntent::FocusTerminal {
-                                target: None,
-                                terminal_id,
-                            },
-                        )
-                        .await;
+                let intent = if peek {
+                    LayoutShellIntent::OpenPeek {
+                        terminal_id,
+                        title: None,
+                        parent_terminal_id: None,
+                        parent_title: None,
+                        status: None,
+                        initial_cols: None,
+                        initial_rows: None,
+                        helpers: None,
                     }
-                    if self.snapshot().presentation == WebSurfacePresentation::Workbench {
-                        let _ = self.focus_pane(None).await;
+                } else {
+                    LayoutShellIntent::FocusTerminal {
+                        target: None,
+                        terminal_id,
                     }
+                };
+                let _ = crate::dispatch_desktop_layout_intent(&self.layout, self, intent).await;
+                if self.snapshot().presentation == WebSurfacePresentation::Workbench {
+                    let _ = self.focus_pane(None).await;
                 }
                 Ok(None)
             }
@@ -1759,7 +1723,7 @@ impl WebSurfaceController {
                 title,
                 peek,
             } => {
-                if self.report_web_route(&request_id, &tab_id, route, title, peek) {
+                if self.report_web_route(request_id.as_ref(), &tab_id, route, title, peek) {
                     self.focus_reported_page().await;
                 }
                 Ok(None)
@@ -1818,9 +1782,10 @@ impl WebSurfaceController {
                         }
                     };
                     let replay = destination.and_then(|(tab_id, route, peek)| {
+                        let tab_id = tab_id.as_ref()?;
                         let request_id = guard.tab_requests.get(tab_id)?.clone();
                         Some(BridgeOutgoing::NavigateWebSurface {
-                            request_id,
+                            request_id: Some(request_id),
                             tab_id: tab_id.clone(),
                             route: route.clone(),
                             activate: true,
@@ -1836,7 +1801,7 @@ impl WebSurfaceController {
                 // Flush initial appearance, shortcut sync, and Account JWT immediately on WebSurfaceReady
                 // when presented; while hidden they queue so hidden presentation/work stays paused.
                 let prefs_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncPreferences {
-                    request_id: String::new(),
+                    request_id: None,
                     theme: BridgeThemePreference::parse(&snap.theme),
                     density: BridgeDensityPreference::parse(&snap.density),
                     reduced_motion: snap.reduced_motion,
@@ -1851,7 +1816,7 @@ impl WebSurfaceController {
                     .map(|b| b.keystroke.clone())
                     .collect();
                 let sc_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncShortcuts {
-                    request_id: String::new(),
+                    request_id: None,
                     preferences_json: sc_snap.preferences_json,
                     global_keystrokes: globals,
                 });
@@ -1979,13 +1944,13 @@ impl WebSurfaceController {
         }
     }
 
-    async fn handle_account_signed_in(&self, service_origin: &str, account_id: &str) {
+    async fn handle_account_signed_in(&self, service_origin: &str, account_id: &AccountId) {
         let previous_account = self.snapshot().account_id;
         self.update_snapshot(|snap| {
             service_origin.clone_into(&mut snap.service_origin);
-            account_id.clone_into(&mut snap.account_id);
+            snap.account_id = account_id.clone().into();
         });
-        if previous_account != account_id && !account_id.is_empty() {
+        if previous_account.as_ref() != Some(account_id) {
             self.apply_host_event(None, WebHostEvent::Replaced);
         }
 
@@ -1994,13 +1959,17 @@ impl WebSurfaceController {
         }
     }
 
-    fn handle_account_signed_out(&self, service_origin: &str, previous_account_id: &str) {
+    fn handle_account_signed_out(
+        &self,
+        service_origin: &str,
+        previous_account_id: Option<&AccountId>,
+    ) {
         self.carrier.reset_all("signed_out");
         let cleared = AccountClient::encode_session_cleared_frame(service_origin, "signed_out");
         deliver_b64(BASE64_STD.encode(cleared));
 
         if let Ok(mut guard) = self.inner.lock() {
-            guard.snapshot.account_id.clear();
+            guard.snapshot.account_id = OptionalJsId::default();
             service_origin.clone_into(&mut guard.snapshot.service_origin);
             guard.pending_palette_search = None;
             self.publish_locked(&mut guard);
@@ -2009,7 +1978,7 @@ impl WebSurfaceController {
             }
         }
 
-        let wipe = StoreWipe::for_account(previous_account_id);
+        let wipe = previous_account_id.and_then(StoreWipe::for_account);
         let (effect, generation, spawner) = self.transition_host(None, WebHostEvent::Replaced);
         if effect == WebHostEffect::Build {
             self.build_host(generation, wipe);
@@ -2021,10 +1990,10 @@ impl WebSurfaceController {
         }
     }
 
-    pub fn record_store_wiped(&self, account_id: String, store_uuid: String) {
+    pub fn record_store_wiped(&self, account_id: AccountId, store_uuid: String) {
         self.update_snapshot(|snap| {
             snap.store_wipe_count = snap.store_wipe_count.saturating_add(1);
-            snap.last_wiped_account_id = account_id;
+            snap.last_wiped_account_id = account_id.into();
             snap.last_wiped_store_uuid = store_uuid;
         });
     }
@@ -2303,13 +2272,20 @@ mod tests {
         let runtime = ShellRuntime::new().expect("runtime");
         let web = web_surface(&runtime);
         let report = |tab_id: &str, route: &str| {
-            let request_id = web.inner.lock().unwrap().tab_requests[tab_id].clone();
-            web.report_web_route(&request_id, tab_id, route.to_owned(), String::new(), false);
+            let tab_id = tab_id.parse::<TabId>().unwrap();
+            let request_id = web.inner.lock().unwrap().tab_requests[&tab_id].clone();
+            web.report_web_route(
+                Some(&request_id),
+                &tab_id,
+                route.to_owned(),
+                String::new(),
+                false,
+            );
             web.snapshot()
         };
 
         // Over the terminals.
-        web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
         let open = report("bot:new", NEW_BOT);
         assert_eq!(open.active_route, NEW_BOT);
         assert!(open.dialog);
@@ -2320,8 +2296,11 @@ mod tests {
         assert!(!closed.dialog);
 
         // Over the page of another Bot.
-        assert!(!web.open_tab(Some("bot:b-1".into()), BOT, None).dialog);
-        let open = web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        assert!(
+            !web.open_tab(Some(TabId::from_static("bot:b-1")), BOT, None)
+                .dialog
+        );
+        let open = web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
         assert!(open.dialog);
         assert_eq!(open.behind_route, BOT);
         let closed = report("bot:new", "/");
@@ -2329,14 +2308,14 @@ mod tests {
         assert_eq!(closed.active_route, BOT);
 
         // One that was opened there stays.
-        web.open_tab(Some("home".into()), "/", None);
+        web.open_tab(Some(TabId::from_static("home")), "/", None);
         assert_eq!(report("home", "/").active_route, "/");
-        web.close_tab("home");
+        web.close_tab(&TabId::from_static("home"));
 
         // The Bot made in New Bot is deleted again.
-        web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
         report("bot:new", "/?bot=b-2&env=e-1");
-        web.close_bot_pages("b-2");
+        web.close_bot_pages(&BotId::from_static("b-2"));
         assert_eq!(web.snapshot().active_route, BOT);
     }
 
@@ -2353,36 +2332,51 @@ mod tests {
         };
         let front = || web.snapshot().right_panel;
         let report_route = |tab_id: &str, route: &str| {
-            let request_id = web.inner.lock().unwrap().tab_requests[tab_id].clone();
-            web.report_web_route(&request_id, tab_id, route.to_owned(), String::new(), false);
+            let tab_id = tab_id.parse::<TabId>().unwrap();
+            let request_id = web.inner.lock().unwrap().tab_requests[&tab_id].clone();
+            web.report_web_route(
+                Some(&request_id),
+                &tab_id,
+                route.to_owned(),
+                String::new(),
+                false,
+            );
         };
         let open = WebRightPanel::BotHomeOpen;
         let closed = WebRightPanel::BotHomeClosed;
         start_page();
 
-        web.open_tab(Some("bot:b-1".into()), BOT, None);
+        web.open_tab(Some(TabId::from_static("bot:b-1")), BOT, None);
         assert_eq!(front(), WebRightPanel::None);
         assert!(!web.toggle_right_panel());
-        web.report_right_panel("bot:b-1", open).unwrap();
+        web.report_right_panel(&TabId::from_static("bot:b-1"), open)
+            .unwrap();
         assert_eq!(front(), open);
         assert!(web.toggle_right_panel());
 
         // A tab that is not open cannot report.
-        assert!(web.report_right_panel("bot:b-9", closed).is_err());
+        assert!(
+            web.report_right_panel(&TabId::from_static("bot:b-9"), closed)
+                .is_err()
+        );
         assert_eq!(front(), open);
 
         // Another page, New Bot and the terminals each hide it, and it is there again afterwards.
-        web.open_tab(Some("workspaces".into()), WORKSPACES, None);
+        web.open_tab(Some(TabId::from_static("workspaces")), WORKSPACES, None);
         assert_eq!(front(), WebRightPanel::None);
-        assert_eq!(web.select_tab("bot:b-1").right_panel, open);
-        web.open_tab(Some("bot:new".into()), NEW_BOT, None);
+        assert_eq!(
+            web.select_tab(&TabId::from_static("bot:b-1")).right_panel,
+            open
+        );
+        web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
         assert_eq!(front(), WebRightPanel::None);
         assert_eq!(web.hide().right_panel, WebRightPanel::None);
         assert!(!web.toggle_right_panel());
-        web.select_tab("bot:new");
+        web.select_tab(&TabId::from_static("bot:new"));
 
         // New Bot becomes the page of its Bot, whose report can come before the route.
-        web.report_right_panel("bot:new", closed).unwrap();
+        web.report_right_panel(&TabId::from_static("bot:new"), closed)
+            .unwrap();
         assert_eq!(front(), WebRightPanel::None);
         report_route("bot:new", "/?bot=b-2&env=e-1");
         assert_eq!(front(), closed);
@@ -2394,13 +2388,14 @@ mod tests {
         assert_eq!(front(), WebRightPanel::None);
 
         // A closed tab and a Web process that ended take their state with them.
-        web.close_tab("bot:new");
-        web.select_tab("bot:b-1");
+        web.close_tab(&TabId::from_static("bot:new"));
+        web.select_tab(&TabId::from_static("bot:b-1"));
         assert_eq!(front(), open);
-        web.close_tab("bot:b-1");
-        web.open_tab(Some("bot:b-1".into()), BOT, None);
+        web.close_tab(&TabId::from_static("bot:b-1"));
+        web.open_tab(Some(TabId::from_static("bot:b-1")), BOT, None);
         assert_eq!(front(), WebRightPanel::None);
-        web.report_right_panel("bot:b-1", open).unwrap();
+        web.report_right_panel(&TabId::from_static("bot:b-1"), open)
+            .unwrap();
         let at = std::time::Instant::now();
         web.apply_host_event(None, WebHostEvent::ProcessCrashed { at });
         assert_eq!(front(), WebRightPanel::None);

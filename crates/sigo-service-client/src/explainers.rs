@@ -3,6 +3,9 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{
+    CliSessionId, CoreId, EnvironmentId, ExplainerId, ExplainerPublishId, TerminalId,
+};
 
 use crate::signing::EnvironmentSigner;
 use crate::{ServiceClient, ServiceError, ServiceResult};
@@ -17,9 +20,9 @@ pub const MAX_EXPLAINER_HTML_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishExplainer<'a> {
-    pub publish_id: &'a str,
+    pub publish_id: &'a ExplainerPublishId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<&'a str>,
+    pub id: Option<&'a ExplainerId>,
     pub title: &'a str,
     pub html: &'a str,
     pub source_note: &'a str,
@@ -33,7 +36,7 @@ pub struct PublishExplainer<'a> {
 #[serde(rename_all = "camelCase")]
 pub struct ExplainerOrigin {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<String>,
+    pub environment_id: Option<EnvironmentId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<ExplainerTerminal>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,14 +48,14 @@ pub struct ExplainerOrigin {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplainerTerminal {
-    pub core_id: String,
-    pub address: String,
+    pub core_id: CoreId,
+    pub address: TerminalId,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct ExplainerConversation {
     pub agent: String,
-    pub id: String,
+    pub id: CliSessionId,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -68,7 +71,7 @@ pub struct ExplainerRepository {
 
 #[derive(Deserialize, Serialize)]
 pub struct ExplainerPublication {
-    pub id: String,
+    pub id: ExplainerId,
     pub version: u32,
     /// `1` when the service holds a picture of the page, `0` when it holds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,7 +100,7 @@ impl ServiceClient {
     pub async fn native_explainer_command(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         command: &serde_json::Value,
     ) -> ServiceResult<serde_json::Value> {
         let path = format!("/v1/explainers/native/{environment_id}");
@@ -136,7 +139,7 @@ impl ServiceClient {
         match response.status().as_u16() {
             201 => {
                 let receipt: ExplainerPublication = response.json().await?;
-                if uuid::Uuid::parse_str(&receipt.id).is_err() || receipt.version == 0 {
+                if uuid::Uuid::parse_str(receipt.id.as_str()).is_err() || receipt.version == 0 {
                     return Err(ServiceError::InvalidResponse(
                         "Invalid Explainer receipt".into(),
                     ));

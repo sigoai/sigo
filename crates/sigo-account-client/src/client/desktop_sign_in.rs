@@ -1,3 +1,4 @@
+use sigo_types::id::SignInRequestId;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -126,7 +127,9 @@ pub(super) fn restore_browser_request(
 impl AccountClient {
     /// Starts an HTTPS Desktop sign-in request and opens the system browser.
     /// Returns the reference for the caller's tracked polling task.
-    pub async fn begin_desktop_sign_in_request(&self) -> Result<Option<String>, AccountError> {
+    pub async fn begin_desktop_sign_in_request(
+        &self,
+    ) -> Result<Option<SignInRequestId>, AccountError> {
         let pkce = generate_pkce()?;
         let service = {
             let mut state = self.state.lock().await;
@@ -263,7 +266,7 @@ impl AccountClient {
     }
 
     /// Reference of the pending sign-in request restored from Keychain.
-    pub async fn pending_desktop_sign_in(&self) -> Option<String> {
+    pub async fn pending_desktop_sign_in(&self) -> Option<SignInRequestId> {
         let state = self.state.lock().await;
         match &state.lifecycle {
             AccountLifecycle::BrowserRequest {
@@ -276,10 +279,10 @@ impl AccountClient {
     }
 
     /// Polls one attempt until it completes, expires, or is replaced.
-    pub async fn complete_desktop_sign_in_request(&self, request_id: &str) {
+    pub async fn complete_desktop_sign_in_request(&self, request_id: &SignInRequestId) {
         let origin = {
             let state = self.state.lock().await;
-            if !matches!(&state.lifecycle, AccountLifecycle::BrowserRequest { pending, .. } if pending.request_id == request_id)
+            if !matches!(&state.lifecycle, AccountLifecycle::BrowserRequest { pending, .. } if &pending.request_id == request_id)
             {
                 return;
             }
@@ -293,7 +296,11 @@ impl AccountClient {
         }
     }
 
-    async fn poll_desktop_sign_in(&self, service: &ServiceClient, request_id: &str) -> bool {
+    async fn poll_desktop_sign_in(
+        &self,
+        service: &ServiceClient,
+        request_id: &SignInRequestId,
+    ) -> bool {
         let mut changes = self.subscribe();
         let (pending, staged_bearer) = {
             let state = self.state.lock().await;
@@ -306,7 +313,7 @@ impl AccountClient {
             else {
                 return false;
             };
-            if pending.request_id != request_id || service.origin() != &self.service_origin() {
+            if &pending.request_id != request_id || service.origin() != &self.service_origin() {
                 return false;
             }
             (
@@ -326,7 +333,7 @@ impl AccountClient {
             () = async {
                 while changes.changed().await.is_ok() {
                     if !matches!(&self.state.lock().await.lifecycle,
-                        AccountLifecycle::BrowserRequest { pending, retire_requested: false, .. } if pending.request_id == request_id)
+                        AccountLifecycle::BrowserRequest { pending, retire_requested: false, .. } if &pending.request_id == request_id)
                     {
                         break;
                     }
@@ -345,7 +352,7 @@ impl AccountClient {
         else {
             return false;
         };
-        if pending.request_id != request_id || service.origin() != &self.service_origin() {
+        if &pending.request_id != request_id || service.origin() != &self.service_origin() {
             return false;
         }
         let result = if !has_staged && self.clock.now() >= deadline {

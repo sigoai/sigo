@@ -6,6 +6,7 @@
 use sigo_environment_client::EnvironmentClientError;
 use sigo_records::records::{FileUploadStatus, PasteResult, TerminalReference, UnmountReason};
 use sigo_terminal_machine::{ControlPhase, GridSize, ViewerPresence};
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use sigo_vt::{KittyImageData, ScrollbackConfig, VtError};
 use thiserror::Error;
 
@@ -49,11 +50,11 @@ pub enum TerminalClientError {
 
     /// Duplicate pane identifier already mounted in this session.
     #[error("pane already mounted: {0}")]
-    DuplicatePane(String),
+    DuplicatePane(PaneId),
 
     /// Requested pane identifier is not mounted.
     #[error("pane not mounted: {0}")]
-    PaneNotFound(String),
+    PaneNotFound(PaneId),
 
     /// Invalid or empty binary upload payload.
     #[error("invalid terminal upload payload: {0}")]
@@ -63,17 +64,17 @@ pub enum TerminalClientError {
 /// Identifies a terminal hosted by a local or remote core.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TerminalAddress {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
 }
 
 impl TerminalAddress {
     pub(crate) fn to_record_reference(&self) -> TerminalReference {
         TerminalReference {
-            environment_id: self.environment_id.clone().into(),
-            core_id: self.core_id.clone().into(),
-            address: self.terminal_id.clone().into(),
+            environment_id: self.environment_id.to_string().into(),
+            core_id: self.core_id.to_string().into(),
+            address: self.terminal_id.to_string().into(),
         }
     }
 }
@@ -166,7 +167,7 @@ impl KeyboardAccessMode {
 #[derive(Debug, Clone)]
 pub struct TerminalPaneConfig {
     /// Stable UI pane identifier (e.g. `"pane-0"`).
-    pub pane_id: String,
+    pub pane_id: PaneId,
     /// Target terminal address in the Host daemon.
     pub address: TerminalAddress,
     /// Grid measured from the pane's viewport, or `None` when the layout has not measured it
@@ -194,12 +195,12 @@ impl TerminalPaneConfig {
     /// Creates a standard visible, focused pane config with default scrollback.
     #[must_use]
     pub fn new(
-        pane_id: impl Into<String>,
+        pane_id: PaneId,
         address: TerminalAddress,
         grid: impl Into<Option<GridSize>>,
     ) -> Self {
         Self {
-            pane_id: pane_id.into(),
+            pane_id,
             address,
             grid: grid.into(),
             cell_width_px: 0,
@@ -221,8 +222,8 @@ impl TerminalPaneConfig {
     reason = "read model published to the Desktop bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
 )]
 pub struct TerminalViewModel {
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub pane_id: PaneId,
+    pub terminal_id: TerminalId,
     pub title: String,
     pub cols: u16,
     pub rows: u16,
@@ -257,7 +258,7 @@ pub struct TerminalViewModel {
 /// Visible grid text snapshot used by the feature-gated automation seam (`pane.gridText`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneGridText {
-    pub pane_id: String,
+    pub pane_id: PaneId,
     pub cols: u16,
     pub rows: u16,
     pub lines: Vec<String>,
@@ -267,7 +268,7 @@ pub struct PaneGridText {
 /// Native accessibility tree snapshot read directly by macOS `NSAccessibility` (`NT-11`, zero JS).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneAccessibilitySnapshot {
-    pub pane_id: String,
+    pub pane_id: PaneId,
     pub label: String,
     pub role_description: &'static str,
     pub visible_lines: Vec<String>,

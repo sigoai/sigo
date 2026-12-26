@@ -60,10 +60,10 @@ impl WorkspaceReplicaStore {
                  FROM replica_entities
                  WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
                 )?;
-                let rows = stmt
-                    .query_map(params![scope_id, workspace.id, DOCUMENTS_COLLECTION], |r| {
-                        r.get::<_, String>(0)
-                    })?;
+                let rows = stmt.query_map(
+                    params![scope_id, workspace.id.as_str(), DOCUMENTS_COLLECTION],
+                    |r| r.get::<_, String>(0),
+                )?;
                 for raw in rows {
                     let text = raw?;
                     let item: WorkspaceDocumentListItem = serde_json::from_str::<
@@ -118,7 +118,7 @@ impl WorkspaceReplicaStore {
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
                         params![
                             scope_id,
-                            workspace.id,
+                            workspace.id.as_str(),
                             DOCUMENTS_COLLECTION,
                             document_id.as_str()
                         ],

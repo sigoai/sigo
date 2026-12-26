@@ -12,6 +12,7 @@ use sigo_environment_client::{
     ReplaceModelCredentialSpec, StartCodingPlanSignInInfo, UpdateModelSlotsInfo,
     UpdateModelSlotsSpec,
 };
+use sigo_types::id::{BotId, CredentialId, EnvironmentId, ModelId};
 use sigo_types::secret::SecretString;
 
 use crate::computers::ComputersManager;
@@ -38,20 +39,19 @@ fn optional_secret(raw: &str) -> Option<SecretString> {
 
 pub(crate) async fn get_overview(
     computers: &ComputersManager,
-    environment_id: &str,
-    bot_id: &str,
+    environment_id: Option<&EnvironmentId>,
+    bot_id: Option<&BotId>,
 ) -> Result<ModelAccessOverviewInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
-    let bot = (!bot_id.trim().is_empty()).then_some(bot_id.trim());
     client
-        .get_model_access_overview(bot)
+        .get_model_access_overview(bot_id)
         .await
         .map_err(|err| ShellError::Workbench(err.to_string()))
 }
 
 pub(crate) async fn detect_cli_agents(
     computers: &ComputersManager,
-    environment_id: &str,
+    environment_id: Option<&EnvironmentId>,
 ) -> Result<DetectCliAgentsInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     client
@@ -62,14 +62,14 @@ pub(crate) async fn detect_cli_agents(
 
 pub(crate) async fn update_slots(
     computers: &ComputersManager,
-    environment_id: &str,
-    bot_id: &str,
+    environment_id: Option<&EnvironmentId>,
+    bot_id: &BotId,
     brain_json: &str,
     routine_cheap_json: &str,
 ) -> Result<UpdateModelSlotsInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     let spec = UpdateModelSlotsSpec {
-        bot_id: bot_id.trim().to_owned(),
+        bot_id: bot_id.clone(),
         brain: parse_optional_slot_target(brain_json)?,
         routine_cheap: parse_optional_slot_target(routine_cheap_json)?,
     };
@@ -81,11 +81,11 @@ pub(crate) async fn update_slots(
 
 pub(crate) async fn connect_credential(
     computers: &ComputersManager,
-    environment_id: &str,
+    environment_id: Option<&EnvironmentId>,
     provider: &str,
     api_key: String,
-    model_id: &str,
-    bot_id: &str,
+    model_id: Option<&ModelId>,
+    bot_id: Option<&BotId>,
 ) -> Result<ConnectModelCredentialInfo, ShellError> {
     let key = optional_secret(&api_key)
         .ok_or_else(|| ShellError::InvalidIntent("API key is required".into()))?;
@@ -93,8 +93,8 @@ pub(crate) async fn connect_credential(
     let spec = ConnectModelCredentialSpec {
         provider: provider.trim().to_owned(),
         api_key: key,
-        model_id: model_id.trim().to_owned(),
-        bot_id: bot_id.trim().to_owned(),
+        model_id: model_id.cloned(),
+        bot_id: bot_id.cloned(),
     };
     client
         .connect_model_credential(&spec)
@@ -104,20 +104,20 @@ pub(crate) async fn connect_credential(
 
 pub(crate) async fn connect_custom_endpoint(
     computers: &ComputersManager,
-    environment_id: &str,
+    environment_id: Option<&EnvironmentId>,
     base_url: &str,
     protocol: &str,
     api_key: String,
-    model_id: &str,
-    bot_id: &str,
+    model_id: Option<&ModelId>,
+    bot_id: Option<&BotId>,
 ) -> Result<ConnectModelCredentialInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     let spec = ConnectCustomEndpointSpec {
         base_url: base_url.trim().to_owned(),
         protocol: protocol.trim().to_owned(),
         api_key: optional_secret(&api_key),
-        model_id: model_id.trim().to_owned(),
-        bot_id: bot_id.trim().to_owned(),
+        model_id: model_id.cloned(),
+        bot_id: bot_id.cloned(),
     };
     client
         .connect_custom_endpoint(&spec)
@@ -127,18 +127,18 @@ pub(crate) async fn connect_custom_endpoint(
 
 pub(crate) async fn replace_credential(
     computers: &ComputersManager,
-    environment_id: &str,
-    credential_id: &str,
+    environment_id: Option<&EnvironmentId>,
+    credential_id: &CredentialId,
     api_key: String,
-    model_id: &str,
+    model_id: Option<&ModelId>,
 ) -> Result<ReplaceModelCredentialInfo, ShellError> {
     let key = optional_secret(&api_key)
         .ok_or_else(|| ShellError::InvalidIntent("New API key is required".into()))?;
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     let spec = ReplaceModelCredentialSpec {
-        credential_id: credential_id.trim().to_owned(),
+        credential_id: credential_id.clone(),
         api_key: key,
-        model_id: model_id.trim().to_owned(),
+        model_id: model_id.cloned(),
     };
     client
         .replace_model_credential(&spec)
@@ -148,45 +148,45 @@ pub(crate) async fn replace_credential(
 
 pub(crate) async fn recheck_credential(
     computers: &ComputersManager,
-    environment_id: &str,
-    credential_id: &str,
+    environment_id: Option<&EnvironmentId>,
+    credential_id: &CredentialId,
 ) -> Result<RecheckModelCredentialInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     client
-        .recheck_model_credential(credential_id.trim())
+        .recheck_model_credential(credential_id)
         .await
         .map_err(|err| ShellError::Workbench(err.to_string()))
 }
 
 pub(crate) async fn disconnect_credential(
     computers: &ComputersManager,
-    environment_id: &str,
-    credential_id: &str,
+    environment_id: Option<&EnvironmentId>,
+    credential_id: &CredentialId,
     replacement_json: &str,
 ) -> Result<DisconnectModelCredentialInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     let replacement = parse_optional_slot_target(replacement_json)?;
     client
-        .disconnect_model_credential(credential_id.trim(), replacement.as_ref())
+        .disconnect_model_credential(credential_id, replacement.as_ref())
         .await
         .map_err(|err| ShellError::Workbench(err.to_string()))
 }
 
 pub(crate) async fn get_credential_balance(
     computers: &ComputersManager,
-    environment_id: &str,
-    credential_id: &str,
+    environment_id: Option<&EnvironmentId>,
+    credential_id: &CredentialId,
 ) -> Result<ModelCredentialBalanceInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     client
-        .get_model_credential_balance(credential_id.trim())
+        .get_model_credential_balance(credential_id)
         .await
         .map_err(|err| ShellError::Workbench(err.to_string()))
 }
 
 pub(crate) async fn discover_custom_models(
     computers: &ComputersManager,
-    environment_id: &str,
+    environment_id: Option<&EnvironmentId>,
     base_url: &str,
     protocol: &str,
     api_key: String,
@@ -205,7 +205,7 @@ pub(crate) async fn discover_custom_models(
 
 pub(crate) async fn get_quota(
     computers: &ComputersManager,
-    environment_id: &str,
+    environment_id: Option<&EnvironmentId>,
 ) -> Result<ModelQuotaInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     client
@@ -216,7 +216,7 @@ pub(crate) async fn get_quota(
 
 pub(crate) async fn start_coding_plan_sign_in(
     computers: &ComputersManager,
-    environment_id: &str,
+    environment_id: Option<&EnvironmentId>,
     coding_plan: &str,
 ) -> Result<StartCodingPlanSignInInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;

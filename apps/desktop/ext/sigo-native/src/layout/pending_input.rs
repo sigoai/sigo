@@ -1,5 +1,6 @@
 //! Native-only ownership of committed text while a split is awaiting a terminal stream.
 
+use sigo_types::id::{CoreId, EnvironmentId, OperationId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -10,11 +11,11 @@ use sigo_terminal_client::{
 /// Cancelling a desktop dispatch also ends that dispatch's text admission.
 pub(super) struct SplitRegistration<'a> {
     input: &'a Mutex<PendingInput>,
-    id: String,
+    id: PaneId,
 }
 
 impl<'a> SplitRegistration<'a> {
-    pub(super) fn new(input: &'a Mutex<PendingInput>, id: &str) -> Self {
+    pub(super) fn new(input: &'a Mutex<PendingInput>, id: &PaneId) -> Self {
         input
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -28,8 +29,8 @@ impl<'a> SplitRegistration<'a> {
     pub(super) fn confirm(
         &self,
         outcome: &sigo_layout_client::LayoutEditResult,
-        core_id: &str,
-        environment_id: Option<String>,
+        core_id: &CoreId,
+        environment_id: Option<EnvironmentId>,
     ) {
         if let sigo_layout_client::LayoutEditResult::Settled {
             document,
@@ -73,8 +74,8 @@ impl Drop for SplitRegistration<'_> {
 
 #[derive(Default)]
 pub(super) struct PendingInput {
-    splits: BTreeMap<String, SplitInput>,
-    recovered: BTreeMap<String, String>,
+    splits: BTreeMap<PaneId, SplitInput>,
+    recovered: BTreeMap<OperationId, String>,
 }
 
 #[derive(Default)]
@@ -94,23 +95,23 @@ enum Destination {
 }
 
 impl PendingInput {
-    fn register(&mut self, id: &str) {
+    fn register(&mut self, id: &PaneId) {
         self.splits.insert(id.to_owned(), SplitInput::default());
     }
 
-    fn confirm(&mut self, id: &str, address: TerminalAddress) {
+    fn confirm(&mut self, id: &PaneId, address: TerminalAddress) {
         if let Some(split) = self.splits.get_mut(id) {
             split.destination = Destination::Terminal(address);
         }
     }
 
-    pub(super) fn waits(&self, id: &str) -> bool {
+    pub(super) fn waits(&self, id: &PaneId) -> bool {
         self.splits.get(id).is_some_and(|split| {
             !split.text.is_empty() || !matches!(split.destination, Destination::Ready(_))
         })
     }
 
-    pub(super) fn contains(&self, id: &str) -> bool {
+    pub(super) fn contains(&self, id: &PaneId) -> bool {
         self.splits.contains_key(id)
     }
 
@@ -120,11 +121,11 @@ impl PendingInput {
         })
     }
 
-    pub(super) fn ids(&self) -> Vec<String> {
+    pub(super) fn ids(&self) -> Vec<PaneId> {
         self.splits.keys().cloned().collect()
     }
 
-    pub(super) fn is_layout_pending(&self, id: &str) -> bool {
+    pub(super) fn is_layout_pending(&self, id: &PaneId) -> bool {
         self.splits
             .get(id)
             .is_some_and(|split| matches!(split.destination, Destination::Layout))
@@ -133,8 +134,8 @@ impl PendingInput {
     /// Reconciles the receipt owner before admitting or draining committed text.
     pub(super) fn reconcile_binding(
         &mut self,
-        id: &str,
-        current: Option<(&str, &str, &str)>,
+        id: &PaneId,
+        current: Option<(&EnvironmentId, &CoreId, &TerminalId)>,
     ) -> bool {
         let matches = match self.splits.get(id).map(|split| &split.destination) {
             Some(Destination::Layout) => true,
@@ -156,7 +157,7 @@ impl PendingInput {
 
     pub(super) fn commit(
         &mut self,
-        id: &str,
+        id: &PaneId,
         text: &str,
         pane: Option<&TerminalPane>,
         secure: bool,
@@ -190,7 +191,7 @@ impl PendingInput {
         }
     }
 
-    pub(super) fn drain(&mut self, id: &str, pane: &TerminalPane, secure: bool) {
+    pub(super) fn drain(&mut self, id: &PaneId, pane: &TerminalPane, secure: bool) {
         let Some(split) = self.splits.get_mut(id) else {
             return;
         };
@@ -225,28 +226,29 @@ impl PendingInput {
         }
     }
 
-    pub(super) fn fail(&mut self, id: &str) {
+    pub(super) fn fail(&mut self, id: &PaneId) {
         if let Some(split) = self.splits.remove(id) {
             self.recover(split.text);
         }
     }
 
-    pub(super) fn recovery_ids(&self) -> Vec<String> {
+    pub(super) fn recovery_ids(&self) -> Vec<OperationId> {
         self.recovered.keys().cloned().collect()
     }
 
-    pub(super) fn recovery_text(&self, id: &str) -> Option<String> {
+    pub(super) fn recovery_text(&self, id: &OperationId) -> Option<String> {
         self.recovered.get(id).cloned()
     }
 
-    pub(super) fn discard(&mut self, id: &str) {
+    pub(super) fn discard(&mut self, id: &OperationId) {
         self.recovered.remove(id);
     }
 
     fn recover(&mut self, text: String) {
-        if !text.is_empty() {
-            self.recovered
-                .insert(uuid::Uuid::new_v4().to_string(), text);
+        if !text.is_empty()
+            && let Ok(id) = uuid::Uuid::new_v4().to_string().parse()
+        {
+            self.recovered.insert(id, text);
         }
     }
 }
@@ -258,23 +260,32 @@ mod tests {
     #[test]
     fn a_confirmed_but_unready_split_only_admits_text_for_its_receipt_binding() {
         let mut input = PendingInput::default();
-        input.register("split");
-        input.commit("split", "first", None, false);
+        let split = &PaneId::from_static("split");
+        let env = &EnvironmentId::from_static("env");
+        let core = &CoreId::from_static("core");
+        input.register(split);
+        input.commit(split, "first", None, false);
         input.confirm(
-            "split",
+            split,
             TerminalAddress {
-                environment_id: "env".into(),
-                core_id: "core".into(),
-                terminal_id: "original".into(),
+                environment_id: env.clone(),
+                core_id: core.clone(),
+                terminal_id: TerminalId::from_static("original"),
             },
         );
-        assert!(input.reconcile_binding("split", Some(("env", "core", "original"))));
-        input.commit("split", " second", None, false);
-        assert_eq!(input.recovery_ids(), Vec::<String>::new());
+        assert!(input.reconcile_binding(
+            split,
+            Some((env, core, &TerminalId::from_static("original")))
+        ));
+        input.commit(split, " second", None, false);
+        assert_eq!(input.recovery_ids(), []);
 
-        assert!(!input.reconcile_binding("split", Some(("env", "core", "replacement"))));
-        input.commit("split", "later", None, false);
-        assert!(!input.waits("split"));
+        assert!(!input.reconcile_binding(
+            split,
+            Some((env, core, &TerminalId::from_static("replacement")))
+        ));
+        input.commit(split, "later", None, false);
+        assert!(!input.waits(split));
         let ids = input.recovery_ids();
         assert_eq!(ids.len(), 1);
         assert_eq!(

@@ -6,6 +6,8 @@
 //!
 //! What TSX and automation read holds no address, session or grant.
 
+use crate::binding_id::JsId;
+use sigo_types::id::{BotId, EnvironmentId, PreviewSessionId, PreviewWindowId, ProofId};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use nsh_core::prelude::JsObject;
@@ -24,14 +26,14 @@ use crate::power::PowerEventStream;
 use crate::runtime::RuntimeSpawner;
 
 /// One window, as TSX reads it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact"
 )]
 pub struct LivePreviewWindowVm {
-    pub id: String,
+    pub id: JsId<PreviewWindowId>,
     /// Grows when the person opens the same preview again, which brings its window to the front.
     pub focus_request: u32,
     pub title: String,
@@ -54,11 +56,11 @@ pub struct LivePreviewSnapshot {
 }
 
 /// Names a preview, and what its window says about it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct PreviewRequest {
-    pub environment_id: String,
-    pub bot_id: String,
-    pub proof_id: String,
+    pub environment_id: EnvironmentId,
+    pub bot_id: BotId,
+    pub proof_id: ProofId,
     pub title: String,
     pub bot: String,
     pub wake: bool,
@@ -86,7 +88,7 @@ pub(crate) enum ViewCommand {
 /// What a window learns from its native view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ViewEvent {
-    SessionStarted { id: String },
+    SessionStarted { id: PreviewSessionId },
     PageShown,
     Answered { status: u16 },
     Unreachable,
@@ -98,17 +100,25 @@ pub(crate) type ViewEvents = Arc<dyn Fn(ViewEvent) + Send + Sync>;
 
 /// The computers, the native views and the browser.
 pub(crate) trait PreviewPort: Send + Sync + 'static {
-    fn computer_name(&self, environment_id: &str) -> String;
+    fn computer_name(&self, environment_id: &EnvironmentId) -> String;
     /// Whether the computer is connected, for as long as the receiver lives.
-    fn connection(&self, environment_id: &str) -> watch::Receiver<bool>;
+    fn connection(&self, environment_id: &EnvironmentId) -> watch::Receiver<bool>;
     fn ask(
         &self,
         request: &PreviewRequest,
         wake: bool,
     ) -> BoxFuture<'static, Result<PreviewLink, NoLink>>;
-    fn renew(&self, environment_id: &str, session: &str) -> BoxFuture<'static, Renewal>;
-    fn end(&self, environment_id: &str, session: &str) -> BoxFuture<'static, ()>;
-    fn view(&self, id: &str, command: ViewCommand, events: &ViewEvents);
+    fn renew(
+        &self,
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, Renewal>;
+    fn end(
+        &self,
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, ()>;
+    fn view(&self, id: &PreviewWindowId, command: ViewCommand, events: &ViewEvents);
     fn open_in_browser(&self, url: &str);
 }
 
@@ -182,19 +192,25 @@ impl LivePreviewController {
             return;
         }
         windows.opened += 1;
-        let id = format!("live-preview-{}", windows.opened);
+        let Ok(id) = format!("live-preview-{}", windows.opened).parse::<PreviewWindowId>() else {
+            return;
+        };
         let (input, inputs) = mpsc::unbounded_channel();
         let closed = CancellationToken::new();
         let connection = self.inner.port.connection(&request.environment_id);
         let (machine, effects) = Machine::open(request.wake, *connection.borrow());
         windows.open.push(PreviewWindow {
             vm: LivePreviewWindowVm {
-                id: id.clone(),
+                id: id.clone().into(),
                 title: request.title.clone(),
                 computer: self.inner.port.computer_name(&request.environment_id),
                 bot: request.bot.clone(),
                 state: machine.state(super::machine::Moment::ZERO),
-                ..LivePreviewWindowVm::default()
+                focus_request: 0,
+                has_words: false,
+                can_go_back: false,
+                can_go_forward: false,
+                has_terminal: false,
             },
             request: request.clone(),
             terminal: None,
@@ -226,8 +242,8 @@ impl LivePreviewController {
     }
 
     /// Closes a window and ends its session.
-    pub(crate) fn close(&self, id: &str) {
-        self.close_where(|window| window.vm.id == id);
+    pub(crate) fn close(&self, id: &PreviewWindowId) {
+        self.close_where(|window| window.vm.id.as_ref() == id);
     }
 
     /// Closes the previews of other computers when another person signs in, or nobody is signed in
@@ -257,7 +273,7 @@ impl LivePreviewController {
         });
     }
 
-    fn close_remote(&self, is_this_computer: impl Fn(&str) -> bool) {
+    fn close_remote(&self, is_this_computer: impl Fn(&EnvironmentId) -> bool) {
         self.close_where(|window| !is_this_computer(&window.request.environment_id));
     }
 
@@ -273,26 +289,32 @@ impl LivePreviewController {
         self.publish(&windows);
     }
 
-    pub(crate) fn try_again(&self, id: &str) {
+    pub(crate) fn try_again(&self, id: &PreviewWindowId) {
         self.send(id, Input::Machine(Event::TryAgain));
     }
 
-    pub(crate) fn reload(&self, id: &str) {
+    pub(crate) fn reload(&self, id: &PreviewWindowId) {
         self.send(id, Input::Machine(Event::Reload));
     }
 
-    pub(crate) fn go_back(&self, id: &str) {
+    pub(crate) fn go_back(&self, id: &PreviewWindowId) {
         self.send(id, Input::Command(ViewCommand::Back));
     }
 
-    pub(crate) fn go_forward(&self, id: &str) {
+    pub(crate) fn go_forward(&self, id: &PreviewWindowId) {
         self.send(id, Input::Command(ViewCommand::Forward));
     }
 
     /// The computer and the terminal that delivered the proof of a window.
-    pub(crate) fn terminal(&self, id: &str) -> Option<(String, LivePreviewTerminal)> {
+    pub(crate) fn terminal(
+        &self,
+        id: &PreviewWindowId,
+    ) -> Option<(EnvironmentId, LivePreviewTerminal)> {
         let windows = self.windows();
-        let window = windows.open.iter().find(|window| window.vm.id == id)?;
+        let window = windows
+            .open
+            .iter()
+            .find(|window| window.vm.id.as_ref() == id)?;
         Some((
             window.request.environment_id.clone(),
             window.terminal.clone()?,
@@ -300,9 +322,12 @@ impl LivePreviewController {
     }
 
     /// The computer and the Bot of a window.
-    pub(crate) fn bot(&self, id: &str) -> Option<(String, String)> {
+    pub(crate) fn bot(&self, id: &PreviewWindowId) -> Option<(EnvironmentId, BotId)> {
         let windows = self.windows();
-        let window = windows.open.iter().find(|window| window.vm.id == id)?;
+        let window = windows
+            .open
+            .iter()
+            .find(|window| window.vm.id.as_ref() == id)?;
         Some((
             window.request.environment_id.clone(),
             window.request.bot_id.clone(),
@@ -332,16 +357,24 @@ impl LivePreviewController {
         });
     }
 
-    fn send(&self, id: &str, input: Input) {
+    fn send(&self, id: &PreviewWindowId, input: Input) {
         let windows = self.windows();
-        if let Some(window) = windows.open.iter().find(|window| window.vm.id == id) {
+        if let Some(window) = windows
+            .open
+            .iter()
+            .find(|window| window.vm.id.as_ref() == id)
+        {
             let _ = window.input.send(input);
         }
     }
 
-    fn change(&self, id: &str, change: impl FnOnce(&mut PreviewWindow)) {
+    fn change(&self, id: &PreviewWindowId, change: impl FnOnce(&mut PreviewWindow)) {
         let mut windows = self.windows();
-        if let Some(window) = windows.open.iter_mut().find(|window| window.vm.id == id) {
+        if let Some(window) = windows
+            .open
+            .iter_mut()
+            .find(|window| window.vm.id.as_ref() == id)
+        {
             change(window);
             self.publish(&windows);
         }
@@ -373,7 +406,7 @@ impl LivePreviewController {
 /// Runs one window.
 struct PreviewTask {
     controller: LivePreviewController,
-    id: String,
+    id: PreviewWindowId,
     request: PreviewRequest,
     machine: Machine,
     opened: Instant,

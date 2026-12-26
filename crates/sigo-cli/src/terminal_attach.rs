@@ -391,11 +391,11 @@ async fn prepare_attach_target(
         () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
             return Ok(PreparedAttach::Cancelled);
         }
-        res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), entry.computer.id.as_str()) => res,
+        res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
     };
 
     let mut status = match status_res {
-        Ok(st) if st.environment_id == entry.computer.id.as_str() => st,
+        Ok(st) if st.environment_id == entry.computer.id => st,
         Err(ServiceError::NotFound) => return Err(initial_err.into_cli_error()),
         _ => {
             return Err(CliError::new(
@@ -460,13 +460,13 @@ async fn prepare_attach_target(
             }
             res = wake_client.wake_cloud_environment(
                 catalog.bearer.expose_secret(),
-                entry.computer.id.as_str(),
+                &entry.computer.id,
                 Some("terminal_attach"),
                 Some(&generation),
             ) => res,
         };
         match wake_res {
-            Ok(CloudWakeOutcome::Awake(st)) if st.environment_id == entry.computer.id.as_str() => {
+            Ok(CloudWakeOutcome::Awake(st)) if st.environment_id == entry.computer.id => {
                 status = st;
             }
             Ok(CloudWakeOutcome::QuotaExhausted) => return Err(cloud_quota_error()),
@@ -566,10 +566,10 @@ async fn prepare_attach_target(
             () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
                 return Err(cloud_timeout_error());
             }
-            res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), entry.computer.id.as_str()) => res,
+            res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
         };
         match refreshed {
-            Ok(st) if st.environment_id == entry.computer.id.as_str() => status = st,
+            Ok(st) if st.environment_id == entry.computer.id => status = st,
             _ => {
                 return Err(CliError::new(
                     ErrorCode::CloudWakeFailed,

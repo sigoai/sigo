@@ -177,7 +177,12 @@ pub(super) fn read_projected_project_rows(
             .query_row(
                 "SELECT data FROM replica_entities
                  WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                params![scope_id, workspace.id, PROJECTS_COLLECTION, pid.as_str()],
+                params![
+                    scope_id,
+                    workspace.id.as_str(),
+                    PROJECTS_COLLECTION,
+                    pid.as_str()
+                ],
                 |r| r.get(0),
             )
             .optional()?;
@@ -192,9 +197,10 @@ pub(super) fn read_projected_project_rows(
             "SELECT data FROM replica_entities
              WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
         )?;
-        let rows = stmt.query_map(params![scope_id, workspace.id, PROJECTS_COLLECTION], |r| {
-            r.get::<_, String>(0)
-        })?;
+        let rows = stmt.query_map(
+            params![scope_id, workspace.id.as_str(), PROJECTS_COLLECTION],
+            |r| r.get::<_, String>(0),
+        )?;
         for raw in rows {
             let text = raw?;
             let project = serde_json::from_str::<WorkspaceProject>(&text)
@@ -208,11 +214,8 @@ pub(super) fn read_projected_project_rows(
         return Ok(projected.into_values().collect());
     }
 
-    let workspace_id: WorkspaceId = workspace
-        .id
-        .parse()
-        .map_err(|err| invalid_data(format!("invalid workspace ID: {err}")))?;
-    let overlay = read_mutation_overlay(conn, scope_id, &workspace_id, seq)?;
+    let workspace_id = &workspace.id;
+    let overlay = read_mutation_overlay(conn, scope_id, workspace_id, seq)?;
     if overlay.is_empty() {
         return Ok(projected.into_values().collect());
     }

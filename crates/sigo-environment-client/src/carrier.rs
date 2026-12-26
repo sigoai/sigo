@@ -673,6 +673,7 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::id::CoreId;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -900,7 +901,7 @@ mod tests {
 
         fn read_layout<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
             _timeout: Duration,
         ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
             Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
@@ -908,7 +909,7 @@ mod tests {
 
         fn create_terminal<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
             _version: u64,
             _spec: CreateTerminalSpec,
             _timeout: Duration,

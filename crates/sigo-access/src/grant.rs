@@ -13,7 +13,7 @@ use sigo_channel::limits::POINT_SIZE;
 use sigo_service_client::account::ServiceSigningKey;
 use sigo_service_client::signing::{DeviceKeyJwk, verify_ed25519_b64u};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::id::{AccountId, EnvironmentId};
+use sigo_types::id::{AccountId, EnvironmentId, ServiceSigningKeyId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
@@ -176,7 +176,7 @@ fn format_verification_code(prefix: [u8; 5]) -> String {
 struct GrantHeader {
     alg: String,
     typ: String,
-    kid: String,
+    kid: ServiceSigningKeyId,
 }
 
 #[derive(Deserialize)]
@@ -198,18 +198,14 @@ struct GrantClaims {
 }
 
 /// Extracts `kid` from a BootstrapGrant JWT header, returning `None` if malformed or wrong `alg`/`typ`.
-pub(crate) fn parse_grant_kid(grant: &str) -> Option<String> {
+pub(crate) fn parse_grant_kid(grant: &str) -> Option<ServiceSigningKeyId> {
     if grant.is_empty() || grant.len() > MAX_GRANT_LEN {
         return None;
     }
     let header_b64 = grant.split('.').next()?;
     let header_bytes = URL_SAFE_NO_PAD.decode(header_b64).ok()?;
     let header: GrantHeader = serde_json::from_slice(&header_bytes).ok()?;
-    if header.alg != "EdDSA"
-        || header.typ != BOOTSTRAP_GRANT_TYPE
-        || header.kid.is_empty()
-        || header.kid.len() > 256
-    {
+    if header.alg != "EdDSA" || header.typ != BOOTSTRAP_GRANT_TYPE {
         return None;
     }
     Some(header.kid)
@@ -316,12 +312,12 @@ impl ServiceJwksCache {
     pub(crate) async fn signing_key(
         &self,
         service_origin: &str,
-        kid: &str,
+        kid: &ServiceSigningKeyId,
     ) -> Result<Option<ServiceSigningKey>, JwksFetchError> {
         {
             let guard = self.inner.lock_unpoisoned();
             if let Some(entry) = guard.keys.get(service_origin) {
-                if let Some(hit) = entry.keys.iter().find(|k| k.kid == kid) {
+                if let Some(hit) = entry.keys.iter().find(|k| &k.kid == kid) {
                     return Ok(Some(hit.clone()));
                 }
                 if entry.fetched_at.elapsed() < DISCOVERY_REFRESH_INTERVAL {
@@ -338,7 +334,7 @@ impl ServiceJwksCache {
             .fetch_jwks(&jwks_url)
             .await
             .map_err(|_| JwksFetchError)?;
-        let found = fetched.iter().find(|k| k.kid == kid).cloned();
+        let found = fetched.iter().find(|k| &k.kid == kid).cloned();
         {
             let mut guard = self.inner.lock_unpoisoned();
             guard.keys.insert(

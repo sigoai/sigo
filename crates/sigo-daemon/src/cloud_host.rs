@@ -189,11 +189,6 @@ impl CloudHostReporter {
         let _ = rx.wait_for(|&stopped| stopped).await;
     }
 
-    /// Reads the next scheduled Runtime wake timestamp (epoch ms) WITHOUT ever spawning Runtime.
-    pub(crate) fn next_scheduled_wake_at(&self) -> Option<i64> {
-        self.inner.runtime.next_wake_at()
-    }
-
     /// Spawns the periodic Cloud heartbeat & idle hibernation task.
     ///
     /// Strictly a no-op (zero tasks, zero timers, zero wakeups) when `is_enabled() == false`.
@@ -260,21 +255,22 @@ impl CloudHostReporter {
         let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
         let delta_seconds = explicit_delta_seconds
             .unwrap_or_else(|| u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000);
-        let next_wake_at = self.next_scheduled_wake_at();
 
         let Some((client, environment_id, signer)) = self.load_signed_client().await else {
             return CloudHeartbeatReport::default();
         };
 
-        let settlement_id = format!("hb-{environment_id}-{}", short_uuid());
+        let Ok(settlement_id) = format!("hb-{environment_id}-{}", short_uuid()).parse() else {
+            return CloudHeartbeatReport::default();
+        };
         let req = CloudHeartbeatRequest {
             runtime_seconds_delta: delta_seconds,
             settlement_id,
-            next_wake_at,
+            next_wake_at: self.inner.runtime.next_wake_at(),
         };
 
         match client
-            .report_cloud_heartbeat(&signer, environment_id.as_str(), &req)
+            .report_cloud_heartbeat(&signer, &environment_id, &req)
             .await
         {
             Ok(resp) => {
@@ -311,21 +307,22 @@ impl CloudHostReporter {
         let now = self.now_ms();
         let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
         let elapsed_seconds = u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000;
-        let next_wake_at = self.next_scheduled_wake_at();
 
         let Some((client, environment_id, signer)) = self.load_signed_client().await else {
             return false;
         };
 
-        let settlement_id = format!("hib-{environment_id}-{}", short_uuid());
+        let Ok(settlement_id) = format!("hib-{environment_id}-{}", short_uuid()).parse() else {
+            return false;
+        };
         let req = CloudHibernateRequest {
-            next_wake_at,
+            next_wake_at: self.inner.runtime.next_wake_at(),
             runtime_seconds_delta: elapsed_seconds,
             settlement_id,
         };
 
         match client
-            .report_cloud_hibernate(&signer, environment_id.as_str(), &req)
+            .report_cloud_hibernate(&signer, &environment_id, &req)
             .await
         {
             Ok(_) => {
@@ -382,34 +379,32 @@ impl CloudHostReporter {
     )> {
         let snapshot = read_environment_snapshot(&self.inner.state_dir)
             .await
-            .ok()
-            .flatten()
-            .filter(|s| s.ended.is_none())?;
+            .ok()??;
+        if snapshot.ended.is_some() {
+            return None;
+        }
         let pkcs8 = snapshot.identity_pkcs8?;
         let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
-        let origin_str = self
+        let origin = self
             .inner
             .config
             .service_origin_override
-            .clone()
-            .unwrap_or(snapshot.service_origin);
-        let client = self.get_or_build_client(&origin_str)?;
+            .as_deref()
+            .unwrap_or(&snapshot.service_origin);
+        let client = self.get_or_build_client(origin)?;
         Some((client, snapshot.environment_id, signer))
     }
 
     fn get_or_build_client(&self, origin_str: &str) -> Option<ServiceClient> {
+        let mut cache = self.inner.cached_client.lock_unpoisoned();
+        if let Some((cached_origin, client)) = cache.as_ref()
+            && cached_origin == origin_str
         {
-            let guard = self.inner.cached_client.lock_unpoisoned();
-            if let Some((ref cached_origin, ref client)) = *guard
-                && cached_origin == origin_str
-            {
-                return Some(client.clone());
-            }
+            return Some(client.clone());
         }
         let origin = ServiceOrigin::parse(origin_str).ok()?;
         let client = ServiceClient::with_timeout(origin, CLOUD_HTTP_TIMEOUT).ok()?;
-        let mut guard = self.inner.cached_client.lock_unpoisoned();
-        *guard = Some((origin_str.to_owned(), client.clone()));
+        *cache = Some((origin_str.to_owned(), client.clone()));
         Some(client)
     }
 }

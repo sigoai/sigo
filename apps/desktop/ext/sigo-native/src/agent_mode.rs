@@ -9,6 +9,7 @@
 //! Production release builds (without `--features automation` and without `debug_assertions`)
 //! ignore both `--agent` and `SIGO_TOKEN`.
 
+use sigo_types::id::AccountId;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -168,7 +169,7 @@ pub fn agent_expiry_warning(expires_at_ms: Option<i64>, now_ms: i64) -> Option<S
 #[must_use]
 pub fn agent_ready_line(
     service_origin: &ServiceOrigin,
-    account_id: &str,
+    account_id: &AccountId,
     automation_socket: &Path,
 ) -> String {
     format!(
@@ -404,7 +405,11 @@ mod tests {
     #[test]
     fn ready_line_and_expiry_warning_never_leak_email_or_token() {
         let origin = ServiceOrigin::parse("http://127.0.0.1:4321").unwrap();
-        let line = agent_ready_line(&origin, "acc-123", Path::new("/tmp/agent.sock"));
+        let line = agent_ready_line(
+            &origin,
+            &"acc-123".parse().unwrap(),
+            Path::new("/tmp/agent.sock"),
+        );
         assert_eq!(
             line,
             "READY service=http://127.0.0.1:4321 account=acc-123 automation=/tmp/agent.sock"

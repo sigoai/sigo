@@ -1,6 +1,7 @@
 //! Shared outbound Relay v2 + Noise NK handshake, channel-key refresh, device enrollment, and
 //! approval-status polling (ADR-0066, ADR-0082, ADR-0087).
 
+use sigo_types::id::EnvironmentId;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -94,11 +95,11 @@ pub fn decode_p256_point_b64u(raw: &str) -> Result<[u8; POINT_SIZE], RelayInitia
 /// Verifies a signed [`ChannelKeyCertificate`] against the pinned Environment identity key.
 pub fn verify_channel_certificate(
     cert: &ChannelKeyCertificate,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     identity_pin_b64u: &str,
     now: UnixMs,
 ) -> Result<[u8; POINT_SIZE], RelayInitiatorError> {
-    if cert.environment_id != environment_id
+    if &cert.environment_id != environment_id
         || cert.protocol_version != CHANNEL_KEY_PROTOCOL_VERSION
     {
         return Err(RelayInitiatorError::MetadataMismatch);
@@ -218,7 +219,7 @@ pub trait BootstrapGrantProvider: Send + Sync {
     /// Requests a 60-second BootstrapGrant JWT bound to `environment_id` and `device_key`.
     fn request_bootstrap_grant<'a>(
         &'a self,
-        environment_id: &'a str,
+        environment_id: &'a EnvironmentId,
         device_key: &'a DeviceKeyJwk,
     ) -> BoxFuture<'a, Result<SecretString, RelayInitiatorError>>;
 }
@@ -240,7 +241,7 @@ impl<'a> ServiceBootstrapGrantProvider<'a> {
 impl BootstrapGrantProvider for ServiceBootstrapGrantProvider<'_> {
     fn request_bootstrap_grant<'a>(
         &'a self,
-        environment_id: &'a str,
+        environment_id: &'a EnvironmentId,
         device_key: &'a DeviceKeyJwk,
     ) -> BoxFuture<'a, Result<SecretString, RelayInitiatorError>> {
         Box::pin(async move {
@@ -261,7 +262,7 @@ impl BootstrapGrantProvider for ServiceBootstrapGrantProvider<'_> {
 /// Target Environment metadata and device label presented during Noise NK initiation/enrollment.
 #[derive(Debug, Clone)]
 pub struct InitiatorTarget {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub public_key: String,
     pub channel_key_certificate: Option<ChannelKeyCertificate>,
     pub device_name: String,
@@ -302,7 +303,7 @@ pub enum ApprovalPollOutcome {
 pub async fn open_noise_with_refresh(
     carrier_opener: &dyn RelayCarrierOpener,
     relay_origin: &ServiceOrigin,
-    target_id: &str,
+    target_id: &EnvironmentId,
     target_pin: &str,
     mut static_key: [u8; POINT_SIZE],
     account_jwt: &str,
@@ -321,9 +322,7 @@ pub async fn open_noise_with_refresh(
             .ok_or(RelayInitiatorError::Signer)?;
         let mut cfg = InitiatorConfig::new(
             EnvironmentKey {
-                environment_id: target_id.parse().map_err(|_| {
-                    RelayInitiatorError::Failed(HandshakeError::InvalidIdentifier.to_string())
-                })?,
+                environment_id: target_id.clone(),
                 public_key: static_key,
             },
             signer,
@@ -631,7 +630,7 @@ mod tests {
         fn open_carrier<'a>(
             &'a self,
             _relay_origin: &'a ServiceOrigin,
-            _target_environment_id: &'a str,
+            _target_environment_id: &'a EnvironmentId,
             _account_jwt: &'a str,
             _origin_header: &'a str,
             _timeout: Duration,
@@ -650,7 +649,7 @@ mod tests {
     impl BootstrapGrantProvider for StaticGrantProvider {
         fn request_bootstrap_grant<'a>(
             &'a self,
-            _environment_id: &'a str,
+            _environment_id: &'a EnvironmentId,
             _device_key: &'a DeviceKeyJwk,
         ) -> BoxFuture<'a, Result<SecretString, RelayInitiatorError>> {
             let grant = self.0.clone();
@@ -659,7 +658,7 @@ mod tests {
     }
 
     fn responder_config(
-        env_id: &str,
+        env_id: &EnvironmentId,
         private_key: [u8; 32],
         public_key: [u8; POINT_SIZE],
         refresh_cert: Option<Vec<u8>>,
@@ -667,7 +666,7 @@ mod tests {
         reply: Vec<u8>,
     ) -> ResponderConfig {
         let static_key = StaticEnvironmentKey {
-            environment_id: env_id.parse().unwrap(),
+            environment_id: env_id.clone(),
             private_scalar: sigo_types::secret::SecretKey32::new(private_key),
             public_key,
         };
@@ -896,7 +895,7 @@ mod tests {
 
     fn make_cert(
         env_identity: &EnvironmentSigner,
-        env_id: &str,
+        env_id: &EnvironmentId,
         channel_pub: &[u8; POINT_SIZE],
         not_after: i64,
     ) -> ChannelKeyCertificate {
@@ -909,7 +908,7 @@ mod tests {
         );
         let sig = env_identity.sign_raw(msg.as_bytes()).unwrap();
         ChannelKeyCertificate {
-            environment_id: env_id.to_owned(),
+            environment_id: env_id.clone(),
             protocol_version: CHANNEL_KEY_PROTOCOL_VERSION,
             public_key: pub_b64,
             not_after,
@@ -992,11 +991,12 @@ mod tests {
         let kp_pub = AwsLcCryptoProvider
             .public_point_from_scalar(&[7u8; 32])
             .unwrap();
-        let valid = make_cert(&env_signer, "env-1", &kp_pub, 20_000);
+        let env_id = EnvironmentId::from_static("env-1");
+        let valid = make_cert(&env_signer, &env_id, &kp_pub, 20_000);
         assert_eq!(
             verify_channel_certificate(
                 &valid,
-                "env-1",
+                &env_id,
                 env_signer.public_key_b64u(),
                 UnixMs(10_000)
             )
@@ -1006,7 +1006,7 @@ mod tests {
         assert!(matches!(
             verify_channel_certificate(
                 &valid,
-                "env-1",
+                &env_id,
                 env_signer.public_key_b64u(),
                 UnixMs(20_000)
             ),
@@ -1015,7 +1015,7 @@ mod tests {
         assert!(matches!(
             verify_channel_certificate(
                 &valid,
-                "env-other",
+                &EnvironmentId::from_static("env-other"),
                 env_signer.public_key_b64u(),
                 UnixMs(10_000)
             ),
@@ -1027,7 +1027,7 @@ mod tests {
     async fn memory_carrier_noise_nk_handles_trusted_revoked_and_pending_enrollment() {
         let env_signer = EnvironmentSigner::generate().unwrap();
         let device_signer = Arc::new(EnvironmentSigner::generate().unwrap());
-        let env_id = "env-remote-1";
+        let env_id = EnvironmentId::from_static("env-remote-1");
         let relay_origin = ServiceOrigin::parse("https://relay.example.test").unwrap();
         let clock = FakeClock::new(UnixMs(10_000));
 
@@ -1039,8 +1039,8 @@ mod tests {
         let fresh_pub = AwsLcCryptoProvider
             .public_point_from_scalar(&fresh_priv)
             .unwrap();
-        let old_cert = make_cert(&env_signer, env_id, &old_pub, 50_000);
-        let fresh_cert = make_cert(&env_signer, env_id, &fresh_pub, 60_000);
+        let old_cert = make_cert(&env_signer, &env_id, &old_pub, 50_000);
+        let fresh_cert = make_cert(&env_signer, &env_id, &fresh_pub, 60_000);
         let fresh_cert_json = serde_json::to_vec(&fresh_cert).unwrap();
 
         let (c1_init, c1_resp) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
@@ -1048,9 +1048,10 @@ mod tests {
 
         let r1_task = tokio::spawn({
             let cert_bytes = fresh_cert_json.clone();
+            let env_id = env_id.clone();
             async move {
                 let cfg = responder_config(
-                    env_id,
+                    &env_id,
                     fresh_priv,
                     fresh_pub,
                     Some(cert_bytes),
@@ -1063,9 +1064,10 @@ mod tests {
         });
         let r2_task = tokio::spawn({
             let cert_bytes = fresh_cert_json.clone();
+            let env_id = env_id.clone();
             async move {
                 let cfg = responder_config(
-                    env_id,
+                    &env_id,
                     fresh_priv,
                     fresh_pub,
                     Some(cert_bytes),
@@ -1081,7 +1083,7 @@ mod tests {
         let opener = ScriptedCarrierOpener::new(vec![c1_init, c2_init]);
         let grants = StaticGrantProvider("grant-unused".to_owned());
         let target = InitiatorTarget {
-            environment_id: env_id.to_owned(),
+            environment_id: env_id.clone(),
             public_key: env_signer.public_key_b64u().to_owned(),
             channel_key_certificate: Some(old_cert),
             device_name: "Studio MacBook".to_owned(),
@@ -1129,9 +1131,10 @@ mod tests {
 
         let e1_task = tokio::spawn({
             let cert_bytes = fresh_cert_json.clone();
+            let env_id = env_id.clone();
             async move {
                 let cfg = responder_config(
-                    env_id,
+                    &env_id,
                     fresh_priv,
                     fresh_pub,
                     Some(cert_bytes),
@@ -1142,11 +1145,12 @@ mod tests {
             }
         });
         let e2_task = tokio::spawn({
+            let env_id = env_id.clone();
             let cert_bytes = fresh_cert_json;
             let svc = access_svc.clone();
             async move {
                 let mut cfg = responder_config(
-                    env_id,
+                    &env_id,
                     fresh_priv,
                     fresh_pub,
                     Some(cert_bytes),
@@ -1175,7 +1179,7 @@ mod tests {
         let opener2 = ScriptedCarrierOpener::new(vec![e1_init, e2_init]);
         let grants2 = StaticGrantProvider("bootstrap-grant-jwt".to_owned());
         let target2 = InitiatorTarget {
-            environment_id: env_id.to_owned(),
+            environment_id: env_id.clone(),
             public_key: env_signer.public_key_b64u().to_owned(),
             channel_key_certificate: Some(fresh_cert),
             device_name: "Studio MacBook".to_owned(),

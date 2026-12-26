@@ -7,6 +7,11 @@
 //! on the Web surface carrier proxy). Generated `sigo_protocol` types are strictly private to
 //! this module and never appear in the public API.
 
+mod target;
+
+pub use target::{FilesTarget, FilesTerminalSource};
+
+use sigo_types::id::{FilesSessionId, OperationId, SpaceId};
 use std::fmt::Write as _;
 
 use prost::Message as _;
@@ -29,7 +34,7 @@ use sigo_protocol::files::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 
 use crate::EnvironmentClient;
-use crate::error::{CallError, ChannelError, EnvironmentClientError};
+use crate::error::{CallError, EnvironmentClientError};
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
 
 pub(crate) const FILES_HELLO_PATH: &str = "/sigo.files.v1.FilesService/FilesHello";
@@ -113,70 +118,6 @@ pub struct FilesTerminalTarget {
     pub value: String,
     pub raw_value: String,
     pub directory_uri: String,
-}
-
-/// Environment and core of the surface that starts a Files request.
-///
-/// Host refuses blank ids, and a Remote machine shares its Environment with the computer it is
-/// reached through, so only `core_id` tells the two apart. Both ids are checked once, here.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FilesTarget {
-    environment_id: String,
-    core_id: String,
-}
-
-impl FilesTarget {
-    /// Rejects blank ids and the `local` alias: a surface without real ids has no connected core.
-    pub fn parse(environment_id: &str, core_id: &str) -> Result<Self, EnvironmentClientError> {
-        let (environment_id, core_id) = (environment_id.trim(), core_id.trim());
-        if environment_id.is_empty() || environment_id == "local" || core_id.is_empty() {
-            return Err(EnvironmentClientError::Channel(ChannelError::NotConnected));
-        }
-        Ok(Self {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
-        })
-    }
-
-    #[must_use]
-    pub fn environment_id(&self) -> &str {
-        &self.environment_id
-    }
-
-    #[must_use]
-    pub fn core_id(&self) -> &str {
-        &self.core_id
-    }
-}
-
-/// Terminal whose output holds a clicked path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FilesTerminalSource {
-    target: FilesTarget,
-    terminal_id: String,
-}
-
-impl FilesTerminalSource {
-    pub fn parse(target: FilesTarget, terminal_id: &str) -> Result<Self, EnvironmentClientError> {
-        let terminal_id = terminal_id.trim();
-        if terminal_id.is_empty() {
-            return Err(EnvironmentClientError::Channel(ChannelError::NotConnected));
-        }
-        Ok(Self {
-            target,
-            terminal_id: terminal_id.to_owned(),
-        })
-    }
-
-    #[must_use]
-    pub const fn target(&self) -> &FilesTarget {
-        &self.target
-    }
-
-    #[must_use]
-    pub fn terminal_id(&self) -> &str {
-        &self.terminal_id
-    }
 }
 
 /// Response from `FilesService/FilesHello`.
@@ -631,14 +572,14 @@ pub(crate) fn encode_files_hello_request() -> Vec<u8> {
 
 pub(crate) fn encode_open_root_for_space_request(
     target: &FilesTarget,
-    space_id: &str,
-    operation_id: &str,
+    space_id: &SpaceId,
+    operation_id: &OperationId,
 ) -> Vec<u8> {
     OpenRootForSpaceRequest {
-        environment_id: target.environment_id.clone(),
-        core_id: target.core_id.clone(),
-        space_id: space_id.to_owned(),
-        operation_id: operation_id.to_owned(),
+        environment_id: target.environment_id().to_string(),
+        core_id: target.core_id().to_string(),
+        space_id: space_id.to_string(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -646,13 +587,13 @@ pub(crate) fn encode_open_root_for_space_request(
 pub(crate) fn encode_open_root_for_file_request(
     target: &FilesTarget,
     path: &str,
-    operation_id: &str,
+    operation_id: &OperationId,
 ) -> Vec<u8> {
     OpenRootForFileRequest {
-        environment_id: target.environment_id.clone(),
-        core_id: target.core_id.clone(),
+        environment_id: target.environment_id().to_string(),
+        core_id: target.core_id().to_string(),
         path: path.to_owned(),
-        operation_id: operation_id.to_owned(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -661,7 +602,7 @@ pub(crate) fn encode_resolve_terminal_path_request(
     source: &FilesTerminalSource,
     target: &FilesTerminalTarget,
     mode: FilesTerminalResolveModeInfo,
-    operation_id: &str,
+    operation_id: &OperationId,
 ) -> Vec<u8> {
     let kind = match target.kind {
         FilesTerminalTargetKind::Path => FilesTerminalPathTargetKind::Path as i32,
@@ -674,9 +615,9 @@ pub(crate) fn encode_resolve_terminal_path_request(
     };
     ResolveTerminalPathRequest {
         reference: Some(TerminalRef {
-            environment_id: source.target.environment_id.clone(),
-            core_id: source.target.core_id.clone(),
-            terminal_id: source.terminal_id.clone(),
+            environment_id: source.target().environment_id().to_string(),
+            core_id: source.target().core_id().to_string(),
+            terminal_id: source.terminal_id().to_string(),
         }),
         target: Some(FilesTerminalPathTarget {
             kind,
@@ -685,16 +626,20 @@ pub(crate) fn encode_resolve_terminal_path_request(
             directory_uri: target.directory_uri.clone(),
         }),
         mode: proto_mode,
-        operation_id: operation_id.to_owned(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
 
-pub(crate) fn encode_list_dir_request(root: &str, path: &str, operation_id: &str) -> Vec<u8> {
+pub(crate) fn encode_list_dir_request(
+    root: &str,
+    path: &str,
+    operation_id: &OperationId,
+) -> Vec<u8> {
     ListDirRequest {
         root: root.to_owned(),
         path: path.to_owned(),
-        operation_id: operation_id.to_owned(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -704,7 +649,7 @@ pub(crate) fn encode_read_file_request(
     path: &str,
     max_bytes: Option<u64>,
     purpose: FilesReadPurpose,
-    operation_id: &str,
+    operation_id: &OperationId,
 ) -> Vec<u8> {
     let proto_purpose = match purpose {
         FilesReadPurpose::Open => FilesFileReadPurpose::Open as i32,
@@ -716,38 +661,46 @@ pub(crate) fn encode_read_file_request(
         max_bytes: max_bytes.unwrap_or(0),
         has_max_bytes: max_bytes.is_some(),
         purpose: proto_purpose,
-        operation_id: operation_id.to_owned(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
 
-pub(crate) fn encode_read_diff_request(root: &str, path: &str, operation_id: &str) -> Vec<u8> {
+pub(crate) fn encode_read_diff_request(
+    root: &str,
+    path: &str,
+    operation_id: &OperationId,
+) -> Vec<u8> {
     ReadDiffRequest {
         root: root.to_owned(),
         path: path.to_owned(),
-        operation_id: operation_id.to_owned(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
 
-pub(crate) fn encode_watch_request(root: &str, operation_id: &str, session_id: &str) -> Vec<u8> {
+pub(crate) fn encode_watch_request(
+    root: &str,
+    operation_id: &OperationId,
+    session_id: &FilesSessionId,
+) -> Vec<u8> {
     WatchRequest {
         root: root.to_owned(),
-        operation_id: operation_id.to_owned(),
-        session_id: session_id.to_owned(),
+        operation_id: operation_id.to_string(),
+        session_id: session_id.to_string(),
     }
     .encode_to_vec()
 }
 
 pub(crate) fn encode_watch_changes_request(
     root: &str,
-    operation_id: &str,
-    session_id: &str,
+    operation_id: &OperationId,
+    session_id: &FilesSessionId,
 ) -> Vec<u8> {
     WatchChangesRequest {
         root: root.to_owned(),
-        operation_id: operation_id.to_owned(),
-        session_id: session_id.to_owned(),
+        operation_id: operation_id.to_string(),
+        session_id: session_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -756,34 +709,34 @@ pub(crate) fn encode_search_request(
     root: &str,
     query: &str,
     limit: Option<u32>,
-    operation_id: &str,
+    operation_id: &OperationId,
 ) -> Vec<u8> {
     SearchRequest {
         root: root.to_owned(),
         query: query.to_owned(),
         limit: limit.unwrap_or(0),
         has_limit: limit.is_some(),
-        operation_id: operation_id.to_owned(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
 
 pub(crate) fn encode_set_open_files_request(
-    session_id: &str,
+    session_id: &FilesSessionId,
     root: &str,
     paths: &[String],
 ) -> Vec<u8> {
     SetOpenFilesRequest {
-        session_id: session_id.to_owned(),
+        session_id: session_id.to_string(),
         root: root.to_owned(),
         paths: paths.to_vec(),
     }
     .encode_to_vec()
 }
 
-pub(crate) fn encode_cancel_operation_request(operation_id: &str) -> Vec<u8> {
+pub(crate) fn encode_cancel_operation_request(operation_id: &OperationId) -> Vec<u8> {
     CancelOperationRequest {
-        operation_id: operation_id.to_owned(),
+        operation_id: operation_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -1250,8 +1203,8 @@ impl EnvironmentClient {
     pub async fn files_open_root_for_space(
         &self,
         target: &FilesTarget,
-        space_id: &str,
-        operation_id: &str,
+        space_id: &SpaceId,
+        operation_id: &OperationId,
     ) -> Result<FilesRootInfo, EnvironmentClientError> {
         let req = encode_open_root_for_space_request(target, space_id, operation_id);
         let bytes = self
@@ -1265,7 +1218,7 @@ impl EnvironmentClient {
         &self,
         target: &FilesTarget,
         path: &str,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<OpenRootForFileInfo, EnvironmentClientError> {
         let req = encode_open_root_for_file_request(target, path, operation_id);
         let bytes = self
@@ -1280,7 +1233,7 @@ impl EnvironmentClient {
         source: &FilesTerminalSource,
         target: &FilesTerminalTarget,
         mode: FilesTerminalResolveModeInfo,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<ResolveTerminalPathInfo, EnvironmentClientError> {
         let req = encode_resolve_terminal_path_request(source, target, mode, operation_id);
         let bytes = self
@@ -1294,7 +1247,7 @@ impl EnvironmentClient {
         &self,
         root: &str,
         path: &str,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<ListDirInfo, EnvironmentClientError> {
         let req = encode_list_dir_request(root, path, operation_id);
         let bytes = self.unary_rpc_bytes(FILES_LIST_DIR_PATH, req, true).await?;
@@ -1308,7 +1261,7 @@ impl EnvironmentClient {
         path: &str,
         max_bytes: Option<u64>,
         purpose: FilesReadPurpose,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<FilesReadFileResult, EnvironmentClientError> {
         let req = encode_read_file_request(root, path, max_bytes, purpose, operation_id);
         let mut stream = self
@@ -1322,7 +1275,7 @@ impl EnvironmentClient {
         &self,
         root: &str,
         path: &str,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<FilesReadDiffResult, EnvironmentClientError> {
         let req = encode_read_diff_request(root, path, operation_id);
         let mut stream = self
@@ -1335,8 +1288,8 @@ impl EnvironmentClient {
     pub async fn files_watch(
         &self,
         root: &str,
-        operation_id: &str,
-        session_id: &str,
+        operation_id: &OperationId,
+        session_id: &FilesSessionId,
     ) -> Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError> {
         let req = encode_watch_request(root, operation_id, session_id);
         let stream = self.open_server_stream_bytes(FILES_WATCH_PATH, req).await?;
@@ -1347,8 +1300,8 @@ impl EnvironmentClient {
     pub async fn files_watch_changes(
         &self,
         root: &str,
-        operation_id: &str,
-        session_id: &str,
+        operation_id: &OperationId,
+        session_id: &FilesSessionId,
     ) -> Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError> {
         let req = encode_watch_changes_request(root, operation_id, session_id);
         let stream = self
@@ -1363,7 +1316,7 @@ impl EnvironmentClient {
         root: &str,
         query: &str,
         limit: Option<u32>,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError> {
         let req = encode_search_request(root, query, limit, operation_id);
         let stream = self
@@ -1375,7 +1328,7 @@ impl EnvironmentClient {
     /// Executes `FilesService/SetOpenFiles` to report open FilePeek/file-pane paths for watch priority.
     pub async fn files_set_open_files(
         &self,
-        session_id: &str,
+        session_id: &FilesSessionId,
         root: &str,
         paths: &[String],
     ) -> Result<(), EnvironmentClientError> {
@@ -1389,7 +1342,7 @@ impl EnvironmentClient {
     /// Executes `FilesService/CancelOperation` to cancel an in-flight Files RPC.
     pub async fn files_cancel_operation(
         &self,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<bool, EnvironmentClientError> {
         let req = encode_cancel_operation_request(operation_id);
         let bytes = self
@@ -1405,6 +1358,8 @@ impl EnvironmentClient {
 
 #[cfg(test)]
 mod tests {
+    use crate::error::ChannelError;
+    use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
     use std::collections::VecDeque;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -1501,8 +1456,14 @@ mod tests {
         assert_eq!(dir.entries[1].size, Some(1024));
 
         let resolve_req = encode_resolve_terminal_path_request(
-            &FilesTerminalSource::parse(FilesTarget::parse("env-1", "core-1").unwrap(), "term-1")
+            &FilesTerminalSource::new(
+                FilesTarget::new(
+                    EnvironmentId::from_static("env-1"),
+                    CoreId::from_static("core-1"),
+                )
                 .unwrap(),
+                TerminalId::from_static("term-1"),
+            ),
             &FilesTerminalTarget {
                 kind: FilesTerminalTargetKind::Relative,
                 value: "src/lib.rs".into(),
@@ -1510,7 +1471,7 @@ mod tests {
                 directory_uri: "file:///Users/dev/sigo/crates/sigo-files".into(),
             },
             FilesTerminalResolveModeInfo::Open,
-            "op-1",
+            &OperationId::from_static("op-1"),
         );
         let parsed_req = ResolveTerminalPathRequest::decode(resolve_req.as_slice()).unwrap();
         let reference = parsed_req.reference.unwrap();
@@ -1548,14 +1509,16 @@ mod tests {
 
     #[test]
     fn files_target_rejects_blank_ids_before_any_request() {
-        for (environment_id, core_id) in [("", "core-1"), ("env-1", " "), ("local", "core-1")] {
-            assert!(matches!(
-                FilesTarget::parse(environment_id, core_id),
-                Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
-            ));
-        }
-        let target = FilesTarget::parse("env-1", "core-1").unwrap();
-        assert!(FilesTerminalSource::parse(target, "").is_err());
+        assert!("".parse::<EnvironmentId>().is_err());
+        assert!("".parse::<CoreId>().is_err());
+        assert!("".parse::<TerminalId>().is_err());
+        assert!(matches!(
+            FilesTarget::new(
+                EnvironmentId::from_static("local"),
+                CoreId::from_static("core-1")
+            ),
+            Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
+        ));
     }
 
     #[tokio::test]

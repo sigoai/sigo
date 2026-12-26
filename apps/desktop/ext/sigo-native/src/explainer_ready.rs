@@ -4,6 +4,8 @@
 //! has at most one card, for its newest Explainer. The card goes when the person opens it, puts it
 //! off, or types in that terminal.
 
+use crate::binding_id::JsId;
+use sigo_types::id::{EnvironmentId, ExplainerId, PaneId};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -33,8 +35,8 @@ const CURSOR_LINE_INTERVAL: Duration = Duration::from_millis(100);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplainerReadyCardVm {
-    pub pane_id: String,
-    pub explainer_id: String,
+    pub pane_id: JsId<PaneId>,
+    pub explainer_id: JsId<ExplainerId>,
     pub title: String,
     /// `data:` URL of the picture, or empty while there is none.
     pub thumbnail: String,
@@ -52,7 +54,7 @@ pub struct ExplainerReadySnapshot {
 
 /// What a card needs from the pane that shows its terminal.
 struct PaneFeed {
-    pane_id: String,
+    pane_id: PaneId,
     typed: watch::Receiver<u64>,
     cursor_line: watch::Receiver<Option<CursorLine>>,
 }
@@ -68,7 +70,7 @@ struct Card {
     explainer_id: Uuid,
     title: String,
     thumbnail: String,
-    place: Option<(String, CursorLine)>,
+    place: Option<(PaneId, CursorLine)>,
     _tasks: DropGuard,
 }
 
@@ -150,9 +152,9 @@ impl ExplainerReadyController {
 
     /// Shows a card for an Explainer that a terminal of `environment_id` published. It replaces the
     /// card that this terminal had.
-    pub fn observe(&self, environment_id: &str, ready: ReadyExplainer) {
+    pub fn observe(&self, environment_id: &EnvironmentId, ready: ReadyExplainer) {
         // The ID becomes a part of a route and of a request path.
-        let Ok(explainer_id) = Uuid::parse_str(&ready.explainer_id) else {
+        let Ok(explainer_id) = Uuid::parse_str(ready.explainer_id.as_str()) else {
             tracing::warn!("a ready Explainer has no valid ID");
             return;
         };
@@ -198,7 +200,7 @@ impl ExplainerReadyController {
     }
 
     /// Opens the Explainer of the card on `pane_id` in the Peek. Returns `false` without a card.
-    pub fn open(&self, pane_id: &str) -> bool {
+    pub fn open(&self, pane_id: &PaneId) -> bool {
         let Some(card) = self.take(pane_id) else {
             return false;
         };
@@ -207,11 +209,11 @@ impl ExplainerReadyController {
     }
 
     /// Puts the card on `pane_id` off for good. The Explainer stays on Home.
-    pub fn dismiss(&self, pane_id: &str) {
+    pub fn dismiss(&self, pane_id: &PaneId) {
         drop(self.take(pane_id));
     }
 
-    fn take(&self, pane_id: &str) -> Option<Card> {
+    fn take(&self, pane_id: &PaneId) -> Option<Card> {
         let mut cards = self.cards();
         let at = cards
             .iter()
@@ -324,8 +326,8 @@ impl ExplainerReadyController {
                 .filter_map(|card| {
                     let (pane_id, line) = card.place.as_ref()?;
                     Some(ExplainerReadyCardVm {
-                        pane_id: pane_id.clone(),
-                        explainer_id: card.explainer_id.to_string(),
+                        pane_id: pane_id.clone().into(),
+                        explainer_id: card.explainer_id.to_string().parse().ok()?,
                         title: card.title.clone(),
                         thumbnail: card.thumbnail.clone(),
                         cursor_top: line.top,
@@ -421,9 +423,9 @@ mod tests {
                     let panes = known.lock().unwrap();
                     let pane = panes
                         .iter()
-                        .find(|pane| pane.terminal_id == address.terminal_id)?;
+                        .find(|pane| pane.terminal_id == address.terminal_id.as_str())?;
                     Some(PaneFeed {
-                        pane_id: pane.id.to_owned(),
+                        pane_id: pane.id.parse().unwrap(),
                         typed: pane.typed.subscribe(),
                         cursor_line: pane.cursor_line.subscribe(),
                     })
@@ -458,13 +460,13 @@ mod tests {
 
         fn publish(&self, terminal_id: &str, explainer_id: &str, title: &str) {
             self.controller.observe(
-                "env-1",
+                &EnvironmentId::from_static("env-1"),
                 ReadyExplainer {
-                    explainer_id: explainer_id.to_owned(),
+                    explainer_id: explainer_id.parse().unwrap(),
                     version: 1,
                     title: title.to_owned(),
-                    core_id: "core-1".to_owned(),
-                    terminal_id: terminal_id.to_owned(),
+                    core_id: "core-1".parse().unwrap(),
+                    terminal_id: terminal_id.parse().unwrap(),
                     published_at_ms: 1,
                     has_thumbnail: Some(true),
                 },
@@ -501,7 +503,7 @@ mod tests {
         fixture.publish("term-1", OTHER_ID, "Second");
         fixture.wait_for(|cards| cards.len() == 2);
         let mut cards = fixture.cards();
-        cards.sort_by(|a, b| a.pane_id.cmp(&b.pane_id));
+        cards.sort_by(|a, b| a.pane_id.as_ref().cmp(b.pane_id.as_ref()));
         assert_eq!(cards[0].title, "Second");
         assert_eq!((cards[0].cursor_top, cards[0].cursor_bottom), (40, 57));
         assert_eq!(cards[1].title, "Other terminal");
@@ -517,7 +519,7 @@ mod tests {
         fixture.wait_for(|cards| cards.len() == 2);
         fixture.type_in("term-1");
         fixture.wait_for(|cards| cards.len() == 1);
-        assert_eq!(fixture.cards()[0].pane_id, "pane-2");
+        assert_eq!(fixture.cards()[0].pane_id.as_str(), "pane-2");
         assert!(fixture.opened.lock().unwrap().is_empty());
     }
 
@@ -525,11 +527,11 @@ mod tests {
     fn opening_shows_the_explainer_once_and_later_opens_nothing() {
         let fixture = Fixture::new(None);
         fixture.mount("term-1", "pane-1");
-        assert!(!fixture.controller.open("pane-1"));
+        assert!(!fixture.controller.open(&PaneId::from_static("pane-1")));
         fixture.publish("term-1", ID, "How it works");
         fixture.wait_for(|cards| cards.len() == 1);
-        assert!(fixture.controller.open("pane-1"));
-        assert!(!fixture.controller.open("pane-1"));
+        assert!(fixture.controller.open(&PaneId::from_static("pane-1")));
+        assert!(!fixture.controller.open(&PaneId::from_static("pane-1")));
         assert_eq!(fixture.cards(), []);
         assert_eq!(
             *fixture.opened.lock().unwrap(),
@@ -538,7 +540,7 @@ mod tests {
 
         fixture.publish("term-1", ID, "How it works");
         fixture.wait_for(|cards| cards.len() == 1);
-        fixture.controller.dismiss("pane-1");
+        fixture.controller.dismiss(&PaneId::from_static("pane-1"));
         assert_eq!(fixture.cards(), []);
         assert_eq!(fixture.opened.lock().unwrap().len(), 1);
     }

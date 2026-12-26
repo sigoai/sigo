@@ -2,6 +2,7 @@
 //! state and the account, written into the `ShellStore` for TSX and the automation seam.
 
 use crate::host_service::HostService;
+use crate::menu_probe::MenuItemId;
 use crate::state::{ShellError, ShellStore, TrayItemProjection, TraySnapshot, tray_action};
 
 /// A row that Rust runs by itself. TSX runs the others, which open something in the window.
@@ -15,8 +16,8 @@ pub(crate) enum TrayCommand {
 }
 
 impl TrayCommand {
-    pub(crate) fn parse(label_or_id: &str) -> Option<Self> {
-        Some(match label_or_id {
+    pub(crate) fn parse(selection: &MenuItemId) -> Option<Self> {
+        Some(match selection.as_ref() {
             "Open Sigo" | "open-sigo" => Self::Open,
             "Turn off on this computer" | tray_action::TURN_OFF => Self::TurnOff,
             "Turn on" | tray_action::TURN_ON => Self::TurnOn,
@@ -33,9 +34,9 @@ pub struct MenuBarController {
     shell_store: ShellStore,
 }
 
-fn item(id: &str, label: &str, action: &str) -> TrayItemProjection {
+fn item(id: &'static str, label: &str, action: &str) -> TrayItemProjection {
     TrayItemProjection {
-        id: id.to_owned(),
+        id: MenuItemId::from_static(id).into(),
         label: label.to_owned(),
         enabled: action != tray_action::NONE,
         action: action.to_owned(),
@@ -138,18 +139,18 @@ impl MenuBarController {
             if let Some(update_item) = tray
                 .items
                 .iter()
-                .find(|item| item.id == "desktop-update-action")
+                .find(|item| item.id.as_str() == "desktop-update-action")
                 .cloned()
             {
                 let insert_at = items
                     .iter()
-                    .position(|item| item.id == "open-sigo")
+                    .position(|item| item.id.as_str() == "open-sigo")
                     .map_or(items.len(), |idx| idx + 1);
                 items.insert(insert_at, update_item);
             }
             let labels: Vec<String> = items
                 .iter()
-                .filter(|item| item.enabled || item.id == "desktop-update-action")
+                .filter(|item| item.enabled || item.id.as_str() == "desktop-update-action")
                 .map(|item| item.label.clone())
                 .collect();
             status.clone_into(&mut tray.status);
@@ -160,9 +161,9 @@ impl MenuBarController {
     }
 
     /// Records a tray item click into `ShellStore` hooks (`DF-06`).
-    pub fn record_click(&self, id: &str) -> Result<(), ShellError> {
+    pub fn record_click(&self, id: &MenuItemId) -> Result<(), ShellError> {
         self.shell_store.with_tray_mut(|tray| {
-            tray.clicked_ids.push(id.to_owned());
+            tray.clicked_ids.push(id.clone().into());
         })?;
         Ok(())
     }
@@ -234,9 +235,9 @@ mod tests {
                 assert!(
                     !row.enabled
                         || of_tsx.contains(&row.action.as_str())
-                        || TrayCommand::parse(&row.id).is_some(),
+                        || TrayCommand::parse(row.id.as_ref()).is_some(),
                     "nothing runs {}",
-                    row.id
+                    row.id.as_str()
                 );
             }
         }
@@ -292,13 +293,13 @@ mod tests {
         assert!(!rx.has_changed().unwrap());
 
         // Click diagnostics live in the automation probe, not in the displayed projection.
-        menu.record_click("open-sigo").unwrap();
+        menu.record_click(&"open-sigo".parse().unwrap()).unwrap();
         assert!(!rx.has_changed().unwrap());
         assert_eq!(
             store
                 .with_hooks(|hooks| hooks.tray.clicked_ids.clone())
                 .unwrap(),
-            vec![String::from("open-sigo")]
+            vec![MenuItemId::from_static("open-sigo").into()]
         );
 
         menu.sync_tray(&HostService::Running, true, true).unwrap();

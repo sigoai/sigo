@@ -89,8 +89,9 @@ fn project_change(
     change: WorkspaceChangeRecord,
 ) -> Result<Option<ReplicaChange>, ReplicaValidationError> {
     let (collection, entity_id) = (change.collection.clone(), change.entity_id.clone());
-    read_change(change)
-        .inspect_err(|error| log_invalid_row(workspace_id, &collection, Some(&entity_id), error))
+    read_change(change).inspect_err(|error| {
+        log_invalid_row(workspace_id, &collection, Some(entity_id.as_str()), error)
+    })
 }
 
 fn read_change(
@@ -102,13 +103,13 @@ fn read_change(
     match change.op {
         WorkspaceChangeOp::Delete => Ok(Some(ReplicaChange::Delete {
             collection: change.collection,
-            id: change.entity_id,
+            id: change.entity_id.into_inner(),
         })),
         WorkspaceChangeOp::Upsert => {
             let Some(entity) = parse_replica_entity(&change.collection, change.payload)? else {
                 return Ok(None);
             };
-            if entity.id != change.entity_id {
+            if entity.id != change.entity_id.as_str() {
                 return Err(ReplicaValidationError::Rule(
                     "Invalid Workspace change entity ID.",
                 ));
@@ -152,7 +153,7 @@ pub(crate) async fn pull_workspace_replica(
         let response = tokio::select! {
             res = client.pull_workspace_streaming(
                 credential.bearer.expose_secret(),
-                workspace_id.as_str(),
+                workspace_id,
                 since_seq,
             ) => res,
             _ = cancel.wait_for(|&v| v) => return PullOutcome::Offline,
@@ -383,11 +384,8 @@ where
     F2: FnMut(),
 {
     let deadline = tokio::time::Instant::now() + INITIAL_CAUGHT_UP_DEADLINE;
-    let connect_fut = client.connect_workspace_sync(
-        credential.bearer.expose_secret(),
-        workspace_id.as_str(),
-        since_seq,
-    );
+    let connect_fut =
+        client.connect_workspace_sync(credential.bearer.expose_secret(), workspace_id, since_seq);
     let mut stream = tokio::select! {
         res = tokio::time::timeout_at(deadline, connect_fut) => match res {
             Ok(Ok(stream)) => stream,

@@ -198,7 +198,7 @@ pub(crate) async fn prepare_peer(
 
     match client.get_session(&target.bearer).await {
         Ok(Some(session)) => {
-            if session.user.id != link.account_id.as_str() {
+            if session.user.id != link.account_id {
                 return PrepareOutcome::Error("account_mismatch");
             }
         }
@@ -228,7 +228,7 @@ pub(crate) async fn prepare_peer(
     let Some(source_env) = envs
         .environments
         .iter()
-        .find(|e| e.id == link.environment_id.as_str())
+        .find(|e| e.id == link.environment_id)
     else {
         return PrepareOutcome::Error("link_changed");
     };
@@ -238,11 +238,7 @@ pub(crate) async fn prepare_peer(
     if source_env.public_key != identity_signer.public_key_b64u() {
         return PrepareOutcome::Error("link_changed");
     }
-    let Some(target_env) = envs
-        .environments
-        .iter()
-        .find(|e| e.id == environment.as_str())
-    else {
+    let Some(target_env) = envs.environments.iter().find(|e| &e.id == environment) else {
         return PrepareOutcome::Error("link_changed");
     };
     if target_env.generation.as_deref() != Some(target.generation.as_str()) {
@@ -432,14 +428,14 @@ pub(crate) async fn check_remote_computer_link(
     };
 
     let dest_req = EnvironmentLinkStatusRequest {
-        environment_id: link.environment_id.as_str().to_owned(),
-        account_id: link.account_id.as_str().to_owned(),
+        environment_id: link.environment_id.clone(),
+        account_id: link.account_id.clone(),
         include_active: Some(true),
         public_key: Some(local_public_key),
     };
     let src_req = EnvironmentLinkStatusRequest {
-        environment_id: source_environment_id.to_string(),
-        account_id: link.account_id.as_str().to_owned(),
+        environment_id: source_environment_id.clone(),
+        account_id: link.account_id.clone(),
         include_active: Some(true),
         public_key: Some(source_public_key_b64u),
     };

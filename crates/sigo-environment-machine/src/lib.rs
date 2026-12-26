@@ -14,9 +14,9 @@ pub mod convergence;
 pub mod core_health;
 pub mod login_item;
 
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
+use sigo_types::id::EnvironmentId;
 
 use sigo_types::time::UnixMs;
 
@@ -116,7 +116,7 @@ pub enum ConnectionState {
         /// Remote/local Host daemon PID reported by `Hello`.
         daemon_pid: u64,
         /// Environment identifier reported by `Hello`.
-        environment_id: String,
+        environment_id: Option<EnvironmentId>,
         /// Negotiated protocol version.
         protocol_version: u32,
     },
@@ -163,7 +163,7 @@ pub enum ConnectionEvent {
     /// `EnvironmentService/Hello` succeeded.
     HelloAccepted {
         daemon_pid: u64,
-        environment_id: String,
+        environment_id: Option<EnvironmentId>,
         protocol_version: u32,
     },
     /// `EnvironmentService/Hello` or transport open failed.
@@ -204,7 +204,7 @@ pub enum ConnectionAction {
     NotifyConnected {
         generation: u64,
         daemon_pid: u64,
-        environment_id: String,
+        environment_id: Option<EnvironmentId>,
         reconnected: bool,
     },
     /// Notify observers that the environment left `Connected` or failed.
@@ -603,7 +603,7 @@ mod tests {
         let a3 = machine.transition(
             ConnectionEvent::HelloAccepted {
                 daemon_pid: 101,
-                environment_id: String::from("env-local"),
+                environment_id: Some(EnvironmentId::from_static("env-local")),
                 protocol_version: 1,
             },
             UnixMs(1_050),
@@ -616,7 +616,7 @@ mod tests {
                 ConnectionAction::NotifyConnected {
                     generation: 1,
                     daemon_pid: 101,
-                    environment_id: String::from("env-local"),
+                    environment_id: Some(EnvironmentId::from_static("env-local")),
                     reconnected: false,
                 },
             ]
@@ -652,7 +652,7 @@ mod tests {
         let a6 = machine.transition(
             ConnectionEvent::HelloAccepted {
                 daemon_pid: 202,
-                environment_id: String::from("env-local"),
+                environment_id: Some(EnvironmentId::from_static("env-local")),
                 protocol_version: 1,
             },
             UnixMs(2_120),
@@ -665,7 +665,7 @@ mod tests {
                 ConnectionAction::NotifyConnected {
                     generation: 2,
                     daemon_pid: 202,
-                    environment_id: String::from("env-local"),
+                    environment_id: Some(EnvironmentId::from_static("env-local")),
                     reconnected: true,
                 },
             ]
@@ -775,7 +775,7 @@ mod tests {
         let _ = machine.transition(
             ConnectionEvent::HelloAccepted {
                 daemon_pid: 101,
-                environment_id: String::from("env-local"),
+                environment_id: Some(EnvironmentId::from_static("env-local")),
                 protocol_version: 1,
             },
             t0,
@@ -792,7 +792,7 @@ mod tests {
         let _ = machine.transition(
             ConnectionEvent::HelloAccepted {
                 daemon_pid: 202,
-                environment_id: String::from("env-local"),
+                environment_id: Some(EnvironmentId::from_static("env-local")),
                 protocol_version: 1,
             },
             UnixMs(1_220),
@@ -814,7 +814,7 @@ mod tests {
             &ConnectionState::Connected {
                 generation: 2,
                 daemon_pid: 202,
-                environment_id: String::from("env-local"),
+                environment_id: Some(EnvironmentId::from_static("env-local")),
                 protocol_version: 1,
             }
         );
@@ -892,7 +892,7 @@ mod tests {
             Just(ConnectionEvent::TransportOpened),
             (1_u64..10_000, 1_u32..3).prop_map(|(pid, ver)| ConnectionEvent::HelloAccepted {
                 daemon_pid: pid,
-                environment_id: String::from("env-1"),
+                environment_id: Some(EnvironmentId::from_static("env-1")),
                 protocol_version: ver,
             }),
             arb_reason().prop_map(|reason| ConnectionEvent::ConnectFailed { reason }),

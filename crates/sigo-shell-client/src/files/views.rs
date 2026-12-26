@@ -206,7 +206,7 @@ impl FilesProjection {
     /// sheet. It is empty when the file has no lines to show: binary, or over the size limit.
     pub async fn read_change(&self, path: &str) -> Result<String, EnvironmentClientError> {
         let (connection, root_handle) = self.rail_connection().await?;
-        let operation = self.next_operation_id("read-change");
+        let operation = self.next_operation_id("read-change")?;
         let diff = connection
             .port
             .read_diff(&root_handle, path, &operation)
@@ -297,8 +297,8 @@ impl FilesProjection {
             let source = file.slice.source.clone();
             let path = file.slice.path.clone();
             file.slice = FilePeekSlice {
-                environment_id: request.target().environment_id().to_owned(),
-                core_id: request.target().core_id().to_owned(),
+                environment_id: Some(request.target().environment_id().clone()),
+                core_id: Some(request.target().core_id().clone()),
                 origin_label: file.slice.origin_label.clone(),
                 highlight_line: file.slice.highlight_line,
                 highlight_column: file.slice.highlight_column,
@@ -398,10 +398,8 @@ impl FilesProjection {
     ) -> FileViewId {
         if let Some(request) = &request {
             let target = request.target();
-            target
-                .environment_id()
-                .clone_into(&mut slice.environment_id);
-            target.core_id().clone_into(&mut slice.core_id);
+            slice.environment_id = Some(target.environment_id().clone());
+            slice.core_id = Some(target.core_id().clone());
         }
         let id = self.next_id();
         let file = OpenFile {
@@ -534,7 +532,7 @@ impl FilesProjection {
         match request {
             FileRequest::Rail { root, path, .. } => Ok((root.clone(), path.clone())),
             FileRequest::Terminal { source, link } => {
-                let op_id = self.next_operation_id("resolve-terminal-path");
+                let op_id = self.next_operation_id("resolve-terminal-path")?;
                 let mode = FilesTerminalResolveModeInfo::Open;
                 match port
                     .resolve_terminal_path(source, link, mode, &op_id)
@@ -554,7 +552,7 @@ impl FilesProjection {
                 }
             }
             FileRequest::Chat { target, path, .. } | FileRequest::Absolute { target, path } => {
-                let op_id = self.next_operation_id("open-root-file");
+                let op_id = self.next_operation_id("open-root-file")?;
                 let opened = port.open_root_for_file(target, path, &op_id).await?;
                 Ok((opened.root, opened.relative_path))
             }
@@ -576,22 +574,26 @@ impl FilesProjection {
                 with_diff: file.is_git_repo || file.first_mode.as_deref() == Some("diff"),
             }
         };
-        let read_op = self.next_operation_id("read-file");
-        let read = port
-            .read_file(
+        let read = async {
+            let read_op = self.next_operation_id("read-file")?;
+            port.read_file(
                 &plan.root_handle,
                 &plan.path,
                 Some(READ_MAX_BYTES),
                 FilesReadPurpose::Open,
                 &read_op,
             )
-            .await;
+            .await
+        }
+        .await;
         let diff = if plan.with_diff {
-            let diff_op = self.next_operation_id("read-diff");
-            match port
-                .read_diff(&plan.root_handle, &plan.path, &diff_op)
-                .await
-            {
+            let result = async {
+                let diff_op = self.next_operation_id("read-diff")?;
+                port.read_diff(&plan.root_handle, &plan.path, &diff_op)
+                    .await
+            }
+            .await;
+            match result {
                 Ok(diff) => DiffRead::Shown(diff),
                 Err(err) if is_transient(&err) => DiffRead::Unanswered,
                 Err(_) => DiffRead::Nothing,

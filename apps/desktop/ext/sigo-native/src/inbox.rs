@@ -4,6 +4,8 @@
 //! Exposed to TSX as the `SigoInbox` `#[module]`. Zero `unsafe` code and
 //! zero `sigo-protocol` types appear here.
 
+use crate::binding_id::{JsId, OptionalJsId};
+use sigo_types::id::{BotId, DeviceId, EnvironmentId, PaneId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -36,7 +38,7 @@ pub struct InboxJumpResultVm {
     /// What opened, or `None` when nothing was waiting.
     pub target: Option<InboxTargetVm>,
     /// Pane that took focus. Empty for a Bot task.
-    pub pane_id: String,
+    pub pane_id: OptionalJsId<PaneId>,
     pub is_peek: bool,
 }
 
@@ -54,8 +56,8 @@ struct InboxControllerInner {
 
 #[derive(Clone, JsObject)]
 pub struct InboxDeviceApproval {
-    pub environment_id: String,
-    pub device_id: String,
+    pub environment_id: JsId<EnvironmentId>,
+    pub device_id: JsId<DeviceId>,
     pub name: String,
     pub code: String,
     pub expires_at_ms: i64,
@@ -100,6 +102,9 @@ impl InboxController {
         if !connection.connected {
             return Ok(Vec::new());
         }
+        let Some(environment) = connection.environment_id else {
+            return Ok(Vec::new());
+        };
         let devices = env
             .list_devices()
             .await
@@ -108,8 +113,8 @@ impl InboxController {
             .approvals
             .into_iter()
             .map(|approval| InboxDeviceApproval {
-                environment_id: connection.environment_id.clone(),
-                device_id: approval.device_id,
+                environment_id: environment.clone().into(),
+                device_id: approval.device_id.into(),
                 name: approval.name.unwrap_or_default(),
                 code: approval.code,
                 expires_at_ms: approval.expires_at_ms,
@@ -120,8 +125,8 @@ impl InboxController {
     /// Binds the local owner action to the Computer and request shown in Inbox.
     pub async fn approve_device(
         &self,
-        environment_id: String,
-        device_id: String,
+        environment_id: EnvironmentId,
+        device_id: DeviceId,
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
@@ -135,17 +140,12 @@ impl InboxController {
             .local_computer_identity(timeout)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        if environment.id.as_str() != environment_id
-            || self.inner.workbench.state_dir() != state_dir
-        {
+        if environment.id != environment_id || self.inner.workbench.state_dir() != state_dir {
             return Ok(false);
         }
-        let device = device_id
-            .parse()
-            .map_err(|_| ShellError::InvalidIntent("Refresh Inbox and try again.".into()))?;
         let approved = host
             .client
-            .approve_reviewed_device(&device, code, expires_at_ms, timeout)
+            .approve_reviewed_device(&device_id, code, expires_at_ms, timeout)
             .await
             .map_err(|error| ShellError::Workbench(error.to_string()))?;
         Ok(approved.done)
@@ -226,7 +226,7 @@ impl InboxController {
     }
 
     /// Shows the Bot in the main area.
-    pub(crate) async fn open_bot_async(&self, environment_id: &str, bot_id: &str) {
+    pub(crate) async fn open_bot_async(&self, environment_id: &EnvironmentId, bot_id: &BotId) {
         if self.inner.layout.snapshot().peek.open {
             let _ = self
                 .inner
@@ -236,7 +236,7 @@ impl InboxController {
         }
         let projection = self.inner.projection.workbench();
         let _ = self.inner.web_surface.open_tab(
-            Some(format!("bot:{bot_id}")),
+            format!("bot:{bot_id}").parse().ok(),
             &bot_route(bot_id, environment_id),
             projection.bot_name(environment_id, bot_id),
         );
@@ -267,8 +267,8 @@ impl InboxController {
     /// its row out of the sidebar.
     pub async fn delete_bot_async(
         &self,
-        environment_id: &str,
-        bot_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
     ) -> Result<(), ShellError> {
         let computer = self.inner.layout.reachable_computer(environment_id).await?;
         computer
@@ -286,7 +286,7 @@ impl InboxController {
         let (environment, _) = self
             .inner
             .computers
-            .resolve_environment_client(&target.environment_id)
+            .resolve_environment_client(Some(&target.environment_id))
             .await?;
         environment
             .mark_bot_task_read(&target.bot_id, &target.task_id)
@@ -300,7 +300,7 @@ impl InboxController {
         &self,
         target: &TerminalTarget,
     ) -> Result<InboxJumpResultVm, ShellError> {
-        let terminal_id = target.terminal_id.as_str();
+        let terminal_id = &target.terminal_id;
         let entry_opt = self.inner.projection.workbench().inbox_entry(target);
 
         // Try focusing a placed pane in Spaces first.
@@ -321,14 +321,18 @@ impl InboxController {
                 if snap
                     .panes
                     .iter()
-                    .any(|p| p.terminal_id == terminal_id && p.focused) =>
+                    .any(|p| p.terminal_id.as_ref() == Some(terminal_id) && p.focused) =>
             {
                 let focused_pane_id = snap
                     .panes
                     .iter()
-                    .find(|p| p.terminal_id == terminal_id && p.focused)
-                    .map(|p| p.pane_id.clone())
-                    .unwrap_or_default();
+                    .find(|p| p.terminal_id.as_ref() == Some(terminal_id) && p.focused)
+                    .map(|p| p.pane_id.as_ref().clone())
+                    .ok_or_else(|| {
+                        ShellError::Notice(
+                            "Refresh the workbench and open the terminal again.".into(),
+                        )
+                    })?;
                 self.inner.workbench.focus_pane_if_present(&focused_pane_id);
                 let _ = self.inner.workbench.sync_store_snapshot();
                 (focused_pane_id, false)
@@ -341,7 +345,7 @@ impl InboxController {
                     .as_ref()
                     .map(|e| e.title.clone())
                     .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| terminal_id.to_owned());
+                    .unwrap_or_else(|| terminal_id.to_string());
                 let parent_terminal_id = entry_opt
                     .as_ref()
                     .and_then(|e| e.parent_terminal_id.clone());
@@ -364,9 +368,11 @@ impl InboxController {
                         helpers: None,
                     })
                     .await?;
-                self.inner.workbench.focus_pane_if_present(PEEK_PANE_ID);
+                self.inner
+                    .workbench
+                    .focus_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
                 let _ = self.inner.workbench.sync_store_snapshot();
-                (String::from(PEEK_PANE_ID), true)
+                (PaneId::from_static(PEEK_PANE_ID), true)
             }
         };
 
@@ -379,7 +385,7 @@ impl InboxController {
 
         Ok(InboxJumpResultVm {
             target: Some(InboxTarget::Terminal(target.clone()).into()),
-            pane_id,
+            pane_id: pane_id.into(),
             is_peek,
         })
     }
@@ -407,9 +413,9 @@ impl InboxController {
         self.inner.projection.remove_inbox_entry(target);
         let front = layout.snapshot();
         if front.peek.open
-            && front.peek.terminal_id == target.terminal_id
-            && front.core_id == target.core_id
-            && front.environment_id == target.environment_id
+            && front.peek.terminal_id.as_ref() == Some(&target.terminal_id)
+            && front.core_id.as_ref() == Some(&target.core_id)
+            && front.environment_id.as_ref() == Some(&target.environment_id)
         {
             let _ = layout
                 .dispatch_intent_async(LayoutShellIntent::ClosePeek)
@@ -501,18 +507,18 @@ fn seen_targets(
         .panes
         .iter()
         .filter(|pane| pane.visible && !layout.waiting_pane_ids.contains(&pane.pane_id))
-        .map(|pane| pane.terminal_id.as_str());
+        .filter_map(|pane| pane.terminal_id.as_ref());
     let peek = Some(&layout.peek)
         .filter(|peek| peek.open && !peek.loading)
-        .map(|peek| peek.terminal_id.as_str());
+        .and_then(|peek| peek.terminal_id.as_ref());
     panes
         .chain(peek)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .filter_map(|terminal_id| {
             let target = TerminalTarget {
-                environment_id: layout.environment_id.clone(),
-                core_id: layout.core_id.clone(),
+                environment_id: layout.environment_id.as_ref()?.clone(),
+                core_id: layout.core_id.as_ref()?.clone(),
                 terminal_id: terminal_id.to_owned(),
             };
             let entry = inbox.inbox_entry(&target)?;
@@ -562,9 +568,9 @@ mod tests {
         parent: Option<&str>,
     ) -> InboxEntryDetail {
         InboxEntryDetail {
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
-            terminal_id: id.to_owned(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: id.parse().unwrap(),
             created_at: Some(1),
             group: group.to_owned(),
             state: state.to_owned(),
@@ -575,8 +581,8 @@ mod tests {
             progress: None,
             since: Some(since),
             turn: 1,
-            parent_core_id: parent.map(|_| String::from("core-1")),
-            parent_terminal_id: parent.map(str::to_owned),
+            parent_core_id: parent.map(|_| "core-1".parse().unwrap()),
+            parent_terminal_id: parent.map(|id| id.parse().unwrap()),
             detached: false,
             cwd: String::new(),
             request: None,
@@ -591,14 +597,14 @@ mod tests {
             entries,
             ..Default::default()
         };
-        inbox.set_inbox_snapshot(environment_id, snapshot);
+        inbox.set_inbox_snapshot(&environment_id.parse().unwrap(), snapshot);
         inbox
     }
 
     fn pane(terminal_id: &str, visible: bool) -> crate::layout::PaneChromeVm {
         crate::layout::PaneChromeVm {
-            pane_id: format!("{terminal_id}-pane"),
-            terminal_id: terminal_id.to_owned(),
+            pane_id: format!("{terminal_id}-pane").parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
             title: String::new(),
             agent_state: String::from("Done"),
             control_state: String::from("Controlled"),
@@ -616,8 +622,8 @@ mod tests {
     fn layout_with(panes: Vec<crate::layout::PaneChromeVm>) -> LayoutShellSnapshot {
         LayoutShellSnapshot {
             connected: true,
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
             panes,
             ..Default::default()
         }
@@ -630,7 +636,7 @@ mod tests {
     ) -> Vec<String> {
         seen_targets(inbox, &SettledTurns::new(), layout, foreground)
             .into_iter()
-            .map(|(target, _)| target.terminal_id)
+            .map(|(target, _)| target.terminal_id.into_inner())
             .collect()
     }
 
@@ -650,18 +656,18 @@ mod tests {
         assert_eq!(seen(&inbox, &layout, true), ["shown"]);
         assert_eq!(seen(&inbox, &layout, false), NOTHING);
 
-        layout.waiting_pane_ids = vec![String::from("shown-pane")];
+        layout.waiting_pane_ids = vec!["shown-pane".parse().unwrap()];
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
         layout.waiting_pane_ids.clear();
 
-        layout.core_id = String::from("core-2");
+        layout.core_id = "core-2".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.core_id = String::from("core-1");
+        layout.core_id = "core-1".parse().unwrap();
 
         // The same core and terminal ID on another Computer is another terminal.
-        layout.environment_id = String::from("env-2");
+        layout.environment_id = "env-2".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.environment_id = String::from("env-1");
+        layout.environment_id = "env-1".parse().unwrap();
 
         layout.connected = false;
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
@@ -674,7 +680,7 @@ mod tests {
             vec![sample_entry("helper", "Done", "Done", 1, None)],
         );
         let mut layout = layout_with(Vec::new());
-        layout.peek.terminal_id = String::from("helper");
+        layout.peek.terminal_id = "helper".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
         layout.peek.open = true;
         layout.peek.loading = true;
@@ -719,9 +725,9 @@ mod tests {
 
     fn target(environment_id: &str, terminal_id: &str) -> TerminalTarget {
         TerminalTarget {
-            environment_id: environment_id.to_owned(),
-            core_id: String::from("core-1"),
-            terminal_id: terminal_id.to_owned(),
+            environment_id: environment_id.parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
         }
     }
 
@@ -752,26 +758,34 @@ mod tests {
         let state = projection.workbench();
         state.set_shell_flags("connected", true, false);
         state.upsert_computer(sigo_shell_client::ComputerMetadataInput {
-            environment_id: String::from("env"),
+            environment_id: "env".parse().unwrap(),
             is_self: true,
             online: true,
-            ..Default::default()
+            ..sigo_shell_client::ComputerMetadataInput::new("env".parse().unwrap())
         });
         state.set_computer_bot_inbox(
-            "env",
+            &EnvironmentId::from_static("env"),
             vec![sigo_environment_client::BotInboxEntryInfo {
-                bot_id: String::from("iris"),
-                task_id: String::from("task"),
+                bot_id: "iris".parse().unwrap(),
+                task_id: "task".parse().unwrap(),
                 status: String::from("done"),
                 inbox_group: String::from("done"),
                 unread: true,
-                ..Default::default()
+                kind: String::new(),
+                environment_id: None,
+                bot_name: String::new(),
+                bot_avatar: sigo_environment_client::BotAvatarInfo::default(),
+                task_number: 0,
+                title: String::new(),
+                waiting_reason: None,
+                since: 0,
+                updated_at: 0,
             }],
         );
         let target = BotTaskTarget {
-            environment_id: String::from("env"),
-            bot_id: String::from("iris"),
-            task_id: String::from("task"),
+            environment_id: "env".parse().unwrap(),
+            bot_id: "iris".parse().unwrap(),
+            task_id: "task".parse().unwrap(),
         };
         let inbox = InboxController::new(workbench, layout, computers, web_surface, projection);
         (inbox, target)
@@ -804,25 +818,41 @@ mod tests {
             inbox.inner.workbench.bind_environment(local.client);
             let computers = &inbox.inner.computers;
             inbox.inner.layout.attach_computers(computers.clone());
-            inbox.open_bot_async("env-remote", "iris").await;
+            inbox
+                .open_bot_async(
+                    &EnvironmentId::from_static("env-remote"),
+                    &BotId::from_static("iris"),
+                )
+                .await;
 
             // Not reached yet, so the Bot is still there and so is its page.
-            assert!(inbox.delete_bot_async("env-remote", "iris").await.is_err());
-            assert_eq!(page(), "bot:iris");
+            assert!(
+                inbox
+                    .delete_bot_async(
+                        &EnvironmentId::from_static("env-remote"),
+                        &BotId::from_static("iris")
+                    )
+                    .await
+                    .is_err()
+            );
+            assert_eq!(page().as_str(), "bot:iris");
 
             computers.add_remote_for_test(
-                "env-remote",
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
             inbox
-                .delete_bot_async("env-remote", "iris")
+                .delete_bot_async(
+                    &EnvironmentId::from_static("env-remote"),
+                    &BotId::from_static("iris"),
+                )
                 .await
                 .expect("deleted");
             assert_eq!(remote.host.row_calls(), ["delete bot iris"]);
             assert_eq!(local.host.row_calls().len(), 0);
         });
-        assert_eq!(page(), "");
+        assert_eq!(page().as_str(), "");
     }
 
     /// The same terminal ID, finished and unread, on this computer and on another one.
@@ -830,9 +860,9 @@ mod tests {
         let (inbox, _) = offline_inbox(runtime);
         for environment_id in ["env-local", "env-remote"] {
             let mut entry = sample_entry("agent", "Done", "Done", 1, None);
-            entry.environment_id = environment_id.to_owned();
+            entry.environment_id = environment_id.parse().unwrap();
             inbox.inner.projection.workbench().set_inbox_snapshot(
-                environment_id,
+                &environment_id.parse().unwrap(),
                 sigo_environment_client::InboxSnapshotInfo {
                     entries: vec![entry],
                     ..Default::default()
@@ -859,7 +889,7 @@ mod tests {
             let remote = FakeHost::connect("env-remote").await;
             inbox.inner.workbench.bind_environment(local.client);
             inbox.inner.computers.add_remote_for_test(
-                "env-remote",
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
@@ -880,7 +910,7 @@ mod tests {
             );
             assert!(
                 sent.iter()
-                    .all(|(_, mark)| mark.environment_id == "env-remote")
+                    .all(|(_, mark)| mark.environment_id.as_str() == "env-remote")
             );
             assert_eq!(local.host.marks().len(), 0);
         });
@@ -915,7 +945,7 @@ mod tests {
             inbox.inner.workbench.window_demand().set_open(true);
             layout.attach_computers(inbox.inner.computers.clone());
             inbox.inner.computers.add_remote_for_test(
-                "env-remote",
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
@@ -924,18 +954,18 @@ mod tests {
             inbox.end_terminal_async(&agent).await.expect("ended");
             // The same Space ID on two Computers is two questions.
             let place = |environment_id: &str| LayoutTarget {
-                environment_id: environment_id.to_owned(),
-                core_id: String::from("core-1"),
+                environment_id: environment_id.parse().unwrap(),
+                core_id: "core-1".parse().unwrap(),
             };
             for environment_id in ["env-remote", "env-local"] {
                 let state = layout
-                    .worktree_state(place(environment_id), String::from("space"))
+                    .worktree_state(place(environment_id), "space".parse().unwrap())
                     .await
                     .expect("state");
                 assert_eq!(state.path, format!("/{environment_id}/space"));
             }
             layout
-                .remove_worktree(place("env-remote"), String::from("space"), false)
+                .remove_worktree(place("env-remote"), "space".parse().unwrap(), false)
                 .await
                 .expect("removed");
             assert_eq!(

@@ -1,5 +1,7 @@
 //! Rust-owned coordination between the Account Service and this Computer's Access authority.
 
+use crate::binding_id::JsId;
+use sigo_types::id::{AccountId, DeviceId, EnvironmentId};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -63,7 +65,7 @@ pub enum PhonePairingSnapshot {
     },
     Pending {
         target: PhonePairingTarget,
-        device_id: String,
+        device_id: JsId<DeviceId>,
         device_name: String,
         code: String,
         expires_at_ms: i64,
@@ -111,14 +113,14 @@ impl From<PairingFailure> for PhonePairingSnapshot {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Scope {
-    account_id: String,
+    account_id: AccountId,
     origin: ServiceOrigin,
     state_dir: PathBuf,
-    environment_id: String,
+    environment_id: EnvironmentId,
 }
 
 struct AccountSession {
-    id: String,
+    id: AccountId,
     name: String,
     provider: String,
     origin: ServiceOrigin,
@@ -257,7 +259,7 @@ impl PhonePairing {
 
     pub(crate) async fn approve(
         &self,
-        device_id: String,
+        device_id: DeviceId,
         code: String,
         expires_at_ms: i64,
     ) -> bool {
@@ -279,7 +281,9 @@ impl PhonePairing {
             else {
                 return false;
             };
-            if current_id != &device_id || current_code != &code || *current_expiry != expires_at_ms
+            if current_id.as_ref() != &device_id
+                || current_code != &code
+                || *current_expiry != expires_at_ms
             {
                 return false;
             }
@@ -293,13 +297,10 @@ impl PhonePairing {
         if context.scope != scope || stop.is_cancelled() {
             return false;
         }
-        let Ok(device) = device_id.parse() else {
-            return false;
-        };
         context
             .host
             .client
-            .approve_reviewed_device(&device, code, expires_at_ms, HOST_TIMEOUT)
+            .approve_reviewed_device(&device_id, code, expires_at_ms, HOST_TIMEOUT)
             .await
             .is_ok_and(|response| response.done)
     }
@@ -409,7 +410,7 @@ impl PhonePairing {
             .get_session(bearer.expose_secret())
             .await
             .map_err(|error| account_failure(&error))?
-            .filter(|session| session.user.id == snapshot.account_id)
+            .filter(|session| Some(&session.user.id) == snapshot.account_id.as_ref())
             .ok_or(PairingFailure::SessionExpired)?;
         Ok(AccountSession {
             id: signed_in.user.id,
@@ -454,14 +455,14 @@ impl PhonePairing {
         } else {
             PairingFailure::LinkRequired
         })?;
-        if linked.service != session.origin.as_str() || linked.account_id.as_str() != session.id {
+        if linked.service != session.origin.as_str() || linked.account_id != session.id {
             return Err(PairingFailure::AccountMismatch);
         }
         let scope = Scope {
             account_id: session.id.clone(),
             origin: session.origin.clone(),
             state_dir,
-            environment_id: local.id.into_inner(),
+            environment_id: local.id,
         };
         let target = PhonePairingTarget {
             account: display_label(&session.name, "Sigo account"),
@@ -482,7 +483,7 @@ impl PhonePairing {
     fn is_current(&self, scope: &Scope) -> bool {
         let active = self.account.snapshot();
         active.phase == "signedIn"
-            && active.account_id == scope.account_id
+            && active.account_id.as_ref() == Some(&scope.account_id)
             && active.service_origin == scope.origin.as_str()
             && self.workbench.state_dir() == scope.state_dir
     }
@@ -692,12 +693,19 @@ impl PhonePairing {
                     });
                 }
                 OwnerAddDeviceStatus::Pending(approval) => {
+                    let Ok(device_id) = approval.device_id.parse() else {
+                        return Some(View::Reconnecting {
+                            target: context.target.clone(),
+                            approval_pending: true,
+                            retry_available: true,
+                        });
+                    };
                     awaiting_review = true;
                     self.publish(
                         generation,
                         View::Pending {
                             target: context.target.clone(),
-                            device_id: approval.device_id,
+                            device_id,
                             device_name: display_label(&approval.name, "Your phone"),
                             code: approval.code,
                             expires_at_ms: approval.expires_at_ms,
@@ -751,9 +759,9 @@ async fn reconnect_host(scope: &Scope) -> Option<PairingHost> {
         .await
         .ok()?;
     let link = host.client.local_account_link(HOST_TIMEOUT).await.ok()??;
-    (local.id.as_str() == scope.environment_id
+    (local.id == scope.environment_id
         && link.service == scope.origin.as_str()
-        && link.account_id.as_str() == scope.account_id)
+        && link.account_id == scope.account_id)
         .then_some(host)
 }
 
@@ -802,7 +810,7 @@ fn qr_modules(
     };
     let id = uuid::Uuid::parse_str(ticket.environment_id.as_str()).ok()?;
     if id.to_string() != ticket.environment_id.as_str()
-        || ticket.environment_id.as_str() != scope.environment_id
+        || ticket.environment_id != scope.environment_id
         || !is_token(&ticket.code)
         || !is_token(&ticket.fingerprint)
         || !is_token(login.token.expose_secret())
@@ -844,10 +852,10 @@ mod tests {
     #[test]
     fn pairing_matrix_decodes_to_the_mobile_link_contract() {
         let scope = Scope {
-            account_id: "account".into(),
+            account_id: AccountId::from_static("account"),
             origin: ServiceOrigin::parse("https://pair.example.com").unwrap(),
             state_dir: PathBuf::new(),
-            environment_id: "01234567-89ab-cdef-0123-456789abcdef".into(),
+            environment_id: EnvironmentId::from_static("01234567-89ab-cdef-0123-456789abcdef"),
         };
         let target = PhonePairingTarget {
             account: "A & B".into(),
@@ -863,7 +871,7 @@ mod tests {
             fingerprint: "b".repeat(43),
             policy_enforced: true,
             expires_at_ms: 300_000,
-            environment_id: scope.environment_id.parse().unwrap(),
+            environment_id: scope.environment_id.clone(),
         };
         let modules = qr_modules(&scope, &target, "github", &login, &ticket).unwrap();
         let scale = 6;

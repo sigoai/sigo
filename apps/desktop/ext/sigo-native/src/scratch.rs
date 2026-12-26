@@ -11,6 +11,8 @@
 //! Every open, hide, root switch, core loss, retry, and placement attempt advances a generation
 //! so stale async results can never reopen the sheet, move focus, or route input to an old target.
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,18 +49,26 @@ pub const SCRATCH_PANE_ID: &str = "__sigo_scratch__";
 
 /// Returns whether `pane_id` belongs to any retained Scratch overlay pane.
 #[must_use]
-pub(crate) fn is_scratch_pane_id(pane_id: &str) -> bool {
-    pane_id == SCRATCH_PANE_ID || pane_id.starts_with("__sigo_scratch__:")
+pub(crate) fn is_scratch_pane_id(pane_id: &PaneId) -> bool {
+    pane_id.as_str() == SCRATCH_PANE_ID || pane_id.as_str().starts_with("__sigo_scratch__:")
 }
 
 /// Provides the deterministic per-root overlay pane ID so cached roots keep their own mounted
 /// pane (and live VT history) when switching roots.
 #[must_use]
-pub fn scratch_pane_id_for_root(environment_id: &str, core_id: &str, root: &str) -> String {
+#[expect(
+    clippy::expect_used,
+    reason = "the fixed Scratch prefix and a 16-digit digest are always a valid pane ID"
+)]
+pub fn scratch_pane_id_for_root(
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
+    root: &str,
+) -> PaneId {
     let mut hasher = Sha256::new();
-    hasher.update(environment_id.as_bytes());
+    hasher.update(environment_id.as_str().as_bytes());
     hasher.update([0]);
-    hasher.update(core_id.as_bytes());
+    hasher.update(core_id.as_str().as_bytes());
     hasher.update([0]);
     hasher.update(root.as_bytes());
     let digest = hasher.finalize();
@@ -68,6 +78,8 @@ pub fn scratch_pane_id_for_root(environment_id: &str, core_id: &str, root: &str)
         let _ = write!(hex, "{byte:02x}");
     }
     format!("{SCRATCH_PANE_ID}:{hex}")
+        .parse()
+        .expect("valid Scratch pane prefix and digest")
 }
 
 const DEFAULT_STAGE_WIDTH: f32 = 1120.0;
@@ -99,8 +111,8 @@ pub struct ScratchSnapshot {
     pub open: bool,
     /// `"hidden" | "opening" | "ready" | "core_lost" | "error" | "needs_space"`.
     pub phase: String,
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub pane_id: OptionalJsId<PaneId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
     /// Canonical Files root path (empty before the first Host resolution).
     pub root: String,
     /// Short root name (`repo`).
@@ -126,7 +138,7 @@ pub struct ScratchSnapshot {
     /// `"terminal" | "file" | "space" | "retained" | "workspace_space"`.
     pub root_source: String,
     /// Target Space ID for Workspace `Open as pane` reveal (`SIGO-1191`).
-    pub space_id: String,
+    pub space_id: OptionalJsId<SpaceId>,
     /// Whether the hidden Scratch for the current root has an active foreground process.
     pub foreground_busy: bool,
     /// Runtime menu state: whether Scratch can open right now.
@@ -164,8 +176,8 @@ impl Default for ScratchSnapshot {
         Self {
             open: false,
             phase: String::from("hidden"),
-            pane_id: String::from(SCRATCH_PANE_ID),
-            terminal_id: String::new(),
+            pane_id: PaneId::from_static(SCRATCH_PANE_ID).into(),
+            terminal_id: OptionalJsId::default(),
             root: String::new(),
             name: String::new(),
             heading: String::from("Scratch"),
@@ -180,7 +192,7 @@ impl Default for ScratchSnapshot {
             error: String::new(),
             recovery_action: String::new(),
             root_source: String::new(),
-            space_id: String::new(),
+            space_id: OptionalJsId::default(),
             foreground_busy: false,
             can_open: false,
             disabled_reason: String::from("core_lost"),
@@ -218,22 +230,27 @@ pub struct GuardedPasteOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct OpenAsPaneOutcome {
     pub ok: bool,
-    pub space_id: String,
-    pub tab_id: String,
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub space_id: OptionalJsId<SpaceId>,
+    pub tab_id: OptionalJsId<TabId>,
+    pub pane_id: OptionalJsId<PaneId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
     pub error: String,
     pub recovery_action: String,
 }
 
 impl OpenAsPaneOutcome {
-    fn failure(space_id: &str, tab_id: &str, terminal_id: &str, error: String) -> Self {
+    fn failure(
+        space_id: Option<&SpaceId>,
+        tab_id: Option<&TabId>,
+        terminal_id: Option<&TerminalId>,
+        error: String,
+    ) -> Self {
         Self {
             ok: false,
-            space_id: space_id.to_owned(),
-            tab_id: tab_id.to_owned(),
-            pane_id: String::new(),
-            terminal_id: terminal_id.to_owned(),
+            space_id: space_id.cloned().into(),
+            tab_id: tab_id.cloned().into(),
+            pane_id: OptionalJsId::default(),
+            terminal_id: terminal_id.cloned().into(),
             error,
             recovery_action: String::from("retry_open_as_pane"),
         }
@@ -255,20 +272,20 @@ fn compute_grid(sheet_width: f32, sheet_height: f32) -> (u16, u16) {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct ScratchKey {
-    environment_id: String,
-    core_id: String,
+    environment_id: EnvironmentId,
+    core_id: CoreId,
     root: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScratchSession {
-    environment_id: String,
-    core_id: String,
+    environment_id: EnvironmentId,
+    core_id: CoreId,
     root_path: String,
     name: String,
-    pane_id: String,
-    terminal_id: String,
-    space_id: String,
+    pane_id: PaneId,
+    terminal_id: TerminalId,
+    space_id: SpaceId,
     source: String,
     target_key: String,
     foreground_busy: bool,
@@ -287,13 +304,13 @@ impl ScratchSession {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ActiveInfo {
-    environment_id: String,
-    core_id: String,
-    pane_id: String,
-    terminal_id: String,
+    environment_id: EnvironmentId,
+    core_id: CoreId,
+    pane_id: Option<PaneId>,
+    terminal_id: Option<TerminalId>,
     root: String,
     name: String,
-    space_id: String,
+    space_id: SpaceId,
     source: String,
     target_key: String,
 }
@@ -303,8 +320,8 @@ impl ActiveInfo {
         Self {
             environment_id: target.environment_id.clone(),
             core_id: target.core_id.clone(),
-            pane_id: String::new(),
-            terminal_id: String::new(),
+            pane_id: None,
+            terminal_id: None,
             root: target.root_path_hint.clone(),
             name: target.name_hint.clone(),
             space_id: target.space_id.clone(),
@@ -317,8 +334,8 @@ impl ActiveInfo {
         Self {
             environment_id: session.environment_id.clone(),
             core_id: session.core_id.clone(),
-            pane_id: session.pane_id.clone(),
-            terminal_id: session.terminal_id.clone(),
+            pane_id: Some(session.pane_id.clone()),
+            terminal_id: Some(session.terminal_id.clone()),
             root: session.root_path.clone(),
             name: session.name.clone(),
             space_id: session.space_id.clone(),
@@ -328,13 +345,11 @@ impl ActiveInfo {
     }
 
     fn key(&self) -> Option<ScratchKey> {
-        (!self.environment_id.is_empty() && !self.core_id.is_empty() && !self.root.is_empty()).then(
-            || ScratchKey {
-                environment_id: self.environment_id.clone(),
-                core_id: self.core_id.clone(),
-                root: self.root.clone(),
-            },
-        )
+        (!self.root.is_empty()).then(|| ScratchKey {
+            environment_id: self.environment_id.clone(),
+            core_id: self.core_id.clone(),
+            root: self.root.clone(),
+        })
     }
 }
 
@@ -370,23 +385,28 @@ impl Phase {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FocusReturn {
-    Pane { pane_id: String },
-    Web { tab_id: String, route: String },
+    Pane {
+        pane_id: PaneId,
+    },
+    Web {
+        tab_id: OptionalJsId<TabId>,
+        route: String,
+    },
 }
 
 #[derive(Debug)]
 struct PendingHeldPaste {
     generation: u64,
     scratch_generation: u64,
-    target_pane_id: String,
+    target_pane_id: PaneId,
     tx: oneshot::Sender<String>,
 }
 
 #[derive(Debug, Clone)]
 struct Connectivity {
     connected: bool,
-    environment_id: String,
-    core_id: String,
+    environment_id: Option<EnvironmentId>,
+    core_id: Option<CoreId>,
     epoch: u64,
     disabled_reason: String,
     input_allowed: bool,
@@ -397,8 +417,8 @@ impl Default for Connectivity {
     fn default() -> Self {
         Self {
             connected: false,
-            environment_id: String::new(),
-            core_id: String::new(),
+            environment_id: None,
+            core_id: None,
             epoch: 0,
             disabled_reason: String::from("core_lost"),
             input_allowed: true,
@@ -410,17 +430,17 @@ impl Default for Connectivity {
 struct HideOutcome {
     generation: u64,
     restore_focus: Option<FocusReturn>,
-    pane_to_hide: Option<String>,
+    pane_to_hide: Option<PaneId>,
     was_open: bool,
 }
 
 struct ShellExitOutcome {
     was_open: bool,
     restore_focus: Option<FocusReturn>,
-    pane_to_unmount: Option<String>,
-    terminal_id: String,
-    environment_id: String,
-    core_id: String,
+    pane_to_unmount: Option<PaneId>,
+    terminal_id: TerminalId,
+    environment_id: EnvironmentId,
+    core_id: CoreId,
     /// The shell runs on as an ordinary terminal, so nothing may remove it.
     terminal_live: bool,
 }
@@ -429,7 +449,7 @@ enum CompleteOpen {
     Stale,
     Applied {
         flush: Vec<String>,
-        previous_pane: Option<String>,
+        previous_pane: Option<PaneId>,
     },
 }
 
@@ -496,9 +516,9 @@ struct ScratchCore {
     active: Option<ActiveInfo>,
     active_target: Option<FilesRootTarget>,
     sessions: BTreeMap<ScratchKey, ScratchSession>,
-    target_index: BTreeMap<(String, String, String), ScratchKey>,
+    target_index: BTreeMap<(EnvironmentId, CoreId, String), ScratchKey>,
     terminal_cwds: TerminalCwdIndex,
-    busy_roots: BTreeMap<(String, String, String), bool>,
+    busy_roots: BTreeMap<(EnvironmentId, CoreId, String), bool>,
     retained_target: Option<FilesRootTarget>,
     pending_input: VecDeque<String>,
     pending_input_bytes: usize,
@@ -656,13 +676,12 @@ impl ScratchCore {
         let open = self.phase.is_shown();
         let active = self.active.as_ref();
         let pane_id = active
-            .map(|a| a.pane_id.clone())
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| SCRATCH_PANE_ID.to_owned());
-        let terminal_id = active.map(|a| a.terminal_id.clone()).unwrap_or_default();
+            .and_then(|a| a.pane_id.clone())
+            .unwrap_or_else(|| PaneId::from_static(SCRATCH_PANE_ID));
+        let terminal_id = active.and_then(|a| a.terminal_id.clone());
         let root = active.map(|a| a.root.clone()).unwrap_or_default();
         let name = active.map(|a| a.name.clone()).unwrap_or_default();
-        let space_id = active.map(|a| a.space_id.clone()).unwrap_or_default();
+        let space_id = active.map(|a| a.space_id.clone());
         let root_source = active.map(|a| a.source.clone()).unwrap_or_default();
         let heading = if name.is_empty() {
             String::from("Scratch")
@@ -689,7 +708,9 @@ impl ScratchCore {
         } else {
             Some(root.clone())
         };
-        let foreground_busy = busy_root.as_ref().is_some_and(|root| {
+        let foreground_busy = if let (Some(env_id), Some(core_id), Some(root)) =
+            (env_id, core_id, busy_root.as_ref())
+        {
             self.busy_roots
                 .get(&(env_id.clone(), core_id.clone(), root.clone()))
                 .copied()
@@ -700,7 +721,9 @@ impl ScratchCore {
                         && &session.root_path == root
                         && session.foreground_busy
                 })
-        });
+        } else {
+            false
+        };
         let disabled_reason = self.disabled_reason();
         let can_open = !matches!(self.phase, Phase::CoreLost)
             && self.connectivity.connected
@@ -709,8 +732,8 @@ impl ScratchCore {
         ScratchSnapshot {
             open,
             phase: phase.to_owned(),
-            pane_id,
-            terminal_id,
+            pane_id: pane_id.into(),
+            terminal_id: terminal_id.into(),
             root,
             name,
             heading,
@@ -725,7 +748,7 @@ impl ScratchCore {
             error: self.error.clone(),
             recovery_action: self.recovery_action.clone(),
             root_source,
-            space_id,
+            space_id: space_id.into(),
             foreground_busy,
             can_open,
             disabled_reason,
@@ -891,8 +914,8 @@ impl ScratchCore {
 
     fn find_session_by_root(
         &self,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         root: &str,
     ) -> Option<ScratchSession> {
         self.sessions
@@ -928,13 +951,11 @@ impl ScratchCore {
         removed
     }
 
-    fn invalidate_session_pane(&mut self, pane_id: &str, terminal_id: &str) {
+    fn invalidate_session_pane(&mut self, pane_id: &PaneId, terminal_id: Option<&TerminalId>) {
         let keys: Vec<ScratchKey> = self
             .sessions
             .iter()
-            .filter(|(_, s)| {
-                s.pane_id == pane_id || (!terminal_id.is_empty() && s.terminal_id == terminal_id)
-            })
+            .filter(|(_, s)| &s.pane_id == pane_id || Some(&s.terminal_id) == terminal_id)
             .map(|(k, _)| k.clone())
             .collect();
         for key in keys {
@@ -950,10 +971,10 @@ impl ScratchCore {
         &mut self,
         generation: u64,
         info: &ScratchTerminalInfo,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         target: &FilesRootTarget,
-        pane_id: String,
+        pane_id: PaneId,
         foreground_busy: bool,
     ) -> CompleteOpen {
         if self.generation != generation
@@ -972,7 +993,7 @@ impl ScratchCore {
             .filter(|old| old.pane_id != pane_id)
             .map(|old| old.pane_id.clone());
         if let Some(old_pane) = &previous_pane {
-            self.invalidate_session_pane(old_pane, "");
+            self.invalidate_session_pane(old_pane, None);
         }
         let session = ScratchSession {
             environment_id: environment_id.to_owned(),
@@ -1002,8 +1023,8 @@ impl ScratchCore {
         self.active = Some(ActiveInfo {
             environment_id: environment_id.to_owned(),
             core_id: core_id.to_owned(),
-            pane_id,
-            terminal_id: info.terminal_id.clone(),
+            pane_id: Some(pane_id),
+            terminal_id: Some(info.terminal_id.clone()),
             root: info.root.clone(),
             name: info.name.clone(),
             space_id: target.space_id.clone(),
@@ -1087,11 +1108,7 @@ impl ScratchCore {
 
     fn hide(&mut self) -> HideOutcome {
         let was_open = self.phase.is_shown() || matches!(self.phase, Phase::NeedsSpace);
-        let pane_to_hide = self
-            .active
-            .as_ref()
-            .map(|a| a.pane_id.clone())
-            .filter(|p| !p.is_empty());
+        let pane_to_hide = self.active.as_ref().and_then(|a| a.pane_id.clone());
         self.bump_generation();
         self.bump_open_as_pane_generation();
         self.phase = Phase::Hidden;
@@ -1163,22 +1180,16 @@ impl ScratchCore {
         }
     }
 
-    fn active_pane_id(&self) -> Option<String> {
-        self.active
-            .as_ref()
-            .map(|a| a.pane_id.clone())
-            .filter(|p| !p.is_empty())
+    fn active_pane_id(&self) -> Option<PaneId> {
+        self.active.as_ref().and_then(|a| a.pane_id.clone())
     }
 
-    fn active_terminal_and_pane(&self) -> Option<(String, String)> {
+    fn active_terminal_and_pane(&self) -> Option<(TerminalId, PaneId)> {
         if !matches!(self.phase, Phase::Ready { .. }) {
             return None;
         }
         let active = self.active.as_ref()?;
-        if active.terminal_id.is_empty() || active.pane_id.is_empty() {
-            return None;
-        }
-        Some((active.terminal_id.clone(), active.pane_id.clone()))
+        Some((active.terminal_id.clone()?, active.pane_id.clone()?))
     }
 
     /// Ends every session after the core went away; returns whether the sheet was shown.
@@ -1232,8 +1243,8 @@ impl ScratchCore {
     fn apply_connectivity(
         &mut self,
         disabled_reason: &str,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: Option<&EnvironmentId>,
+        core_id: Option<&CoreId>,
         epoch: u64,
         input_allowed: bool,
         core_phase: &str,
@@ -1241,8 +1252,8 @@ impl ScratchCore {
     ) {
         self.connectivity = Connectivity {
             connected: disabled_reason.is_empty(),
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
+            environment_id: environment_id.cloned(),
+            core_id: core_id.cloned(),
             epoch,
             disabled_reason: disabled_reason.to_owned(),
             input_allowed,
@@ -1253,8 +1264,8 @@ impl ScratchCore {
 
     fn apply_terminal_event(
         &mut self,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         term: &ProjectedTerminalInfo,
     ) -> Option<ShellExitOutcome> {
         let is_live = term.state == "live";
@@ -1319,9 +1330,9 @@ impl ScratchCore {
 
     fn handle_removed_terminal(
         &mut self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Option<ShellExitOutcome> {
         self.terminal_cwds.remove(&(
             environment_id.to_owned(),
@@ -1334,23 +1345,23 @@ impl ScratchCore {
     /// The terminal is no longer the Scratch of its root.
     fn forget_terminal(
         &mut self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Option<ShellExitOutcome> {
         let session = self
             .sessions
             .values()
             .find(|s| {
-                s.environment_id == environment_id
-                    && s.core_id == core_id
-                    && s.terminal_id == terminal_id
+                &s.environment_id == environment_id
+                    && &s.core_id == core_id
+                    && &s.terminal_id == terminal_id
             })
             .cloned();
         let active_match = self.active.as_ref().is_some_and(|a| {
-            a.environment_id == environment_id
-                && a.core_id == core_id
-                && a.terminal_id == terminal_id
+            &a.environment_id == environment_id
+                && &a.core_id == core_id
+                && a.terminal_id.as_ref() == Some(terminal_id)
         });
         if let Some(session) = session {
             self.remove_session(&session.key());
@@ -1358,40 +1369,27 @@ impl ScratchCore {
                 || self
                     .active
                     .as_ref()
-                    .is_some_and(|a| a.root == session.root_path && a.core_id == core_id)
+                    .is_some_and(|a| a.root == session.root_path && &a.core_id == core_id)
             {
-                return Some(self.clear_active_after_exit(&session));
+                return Some(self.clear_active_after_exit(
+                    environment_id,
+                    core_id,
+                    terminal_id,
+                    Some(session.pane_id),
+                ));
             }
             return None;
         }
-        if active_match {
-            let active = self.active.as_ref()?;
-            let pane_id = active.pane_id.clone();
-            let was_open = self.phase.is_shown();
-            self.finish_exit_state();
-            return Some(ShellExitOutcome {
-                was_open,
-                restore_focus: if was_open {
-                    self.return_focus.clone()
-                } else {
-                    None
-                },
-                pane_to_unmount: (!pane_id.is_empty()).then_some(pane_id),
-                terminal_id: terminal_id.to_owned(),
-                environment_id: environment_id.to_owned(),
-                core_id: core_id.to_owned(),
-                terminal_live: false,
-            });
-        }
-        None
+        active_match
+            .then(|| self.clear_active_after_exit(environment_id, core_id, terminal_id, None))
     }
 
     fn handle_shell_gone(
         &mut self,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         root: &str,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
     ) -> Option<ShellExitOutcome> {
         let key = ScratchKey {
             environment_id: environment_id.to_owned(),
@@ -1413,51 +1411,38 @@ impl ScratchCore {
             false,
         );
         let active_match = self.active.as_ref().is_some_and(|a| {
-            a.environment_id == environment_id
-                && a.core_id == core_id
-                && (a.root == root || a.terminal_id == terminal_id)
+            &a.environment_id == environment_id
+                && &a.core_id == core_id
+                && (a.root == root || a.terminal_id.as_ref() == Some(terminal_id))
         });
-        if active_match {
-            let session = removed.unwrap_or_else(|| ScratchSession {
-                environment_id: environment_id.to_owned(),
-                core_id: core_id.to_owned(),
-                root_path: root.to_owned(),
-                name: String::new(),
-                pane_id: String::new(),
-                terminal_id: terminal_id.to_owned(),
-                space_id: String::new(),
-                source: String::new(),
-                target_key: String::new(),
-                foreground_busy: false,
-                terminal_live: false,
-            });
-            return Some(self.clear_active_after_exit(&session));
-        }
-        None
+        active_match.then(|| {
+            self.clear_active_after_exit(
+                environment_id,
+                core_id,
+                terminal_id,
+                removed.map(|session| session.pane_id),
+            )
+        })
     }
 
-    fn clear_active_after_exit(&mut self, session: &ScratchSession) -> ShellExitOutcome {
+    fn clear_active_after_exit(
+        &mut self,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
+        pane: Option<PaneId>,
+    ) -> ShellExitOutcome {
         let was_open = self.phase.is_shown();
-        let pane_to_unmount = self
-            .active
-            .as_ref()
-            .map(|a| a.pane_id.clone())
-            .filter(|p| !p.is_empty())
-            .or_else(|| (!session.pane_id.is_empty()).then(|| session.pane_id.clone()));
+        let pane_to_unmount = self.active_pane_id().or(pane);
         self.finish_exit_state();
-        let restore_focus = if was_open {
-            self.return_focus.take()
-        } else {
-            self.return_focus = None;
-            None
-        };
+        let restore_focus = self.return_focus.take().filter(|_| was_open);
         ShellExitOutcome {
             was_open,
             restore_focus,
             pane_to_unmount,
-            terminal_id: session.terminal_id.clone(),
-            environment_id: session.environment_id.clone(),
-            core_id: session.core_id.clone(),
+            terminal_id: terminal_id.clone(),
+            environment_id: environment_id.clone(),
+            core_id: core_id.clone(),
             terminal_live: false,
         }
     }
@@ -1476,28 +1461,12 @@ impl ScratchCore {
         self.apply_focus_locked("main-pane");
     }
 
-    fn begin_open_as_pane(&mut self) -> Option<(u64, String, String, FilesRootTarget)> {
+    fn begin_open_as_pane(&mut self) -> Option<(u64, TerminalId, PaneId, FilesRootTarget)> {
         if self.open_as_pane_busy {
             return None;
         }
         let (terminal_id, pane_id) = self.active_terminal_and_pane()?;
-        let active = self.active.as_ref()?;
-        let target = self
-            .active_target
-            .clone()
-            .unwrap_or_else(|| FilesRootTarget {
-                environment_id: active.environment_id.clone(),
-                core_id: active.core_id.clone(),
-                space_id: active.space_id.clone(),
-                tab_id: String::new(),
-                origin_pane_id: String::new(),
-                kind: FilesRootTargetKind::Space {
-                    space_id: active.space_id.clone(),
-                },
-                source: active.source.clone(),
-                root_path_hint: active.root.clone(),
-                name_hint: active.name.clone(),
-            });
+        let target = self.active_target.clone()?;
         self.open_as_pane_generation = self.open_as_pane_generation.saturating_add(1);
         self.open_as_pane_busy = true;
         self.error.clear();
@@ -1508,8 +1477,8 @@ impl ScratchCore {
     fn settle_open_as_pane_success(
         &mut self,
         token: u64,
-        terminal_id: &str,
-        pane_id: &str,
+        terminal_id: &TerminalId,
+        pane_id: &PaneId,
     ) -> bool {
         if token != self.open_as_pane_generation
             || !self.open_as_pane_busy
@@ -1520,14 +1489,16 @@ impl ScratchCore {
         let Some(active) = self.active.as_ref() else {
             return false;
         };
-        if active.terminal_id != terminal_id || active.pane_id != pane_id {
+        if active.terminal_id.as_ref() != Some(terminal_id)
+            || active.pane_id.as_ref() != Some(pane_id)
+        {
             return false;
         }
         let key = active.key();
         if let Some(key) = key {
             self.remove_session(&key);
         }
-        self.invalidate_session_pane(pane_id, terminal_id);
+        self.invalidate_session_pane(pane_id, Some(terminal_id));
         self.bump_generation();
         self.open_as_pane_busy = false;
         self.phase = Phase::Hidden;
@@ -1561,13 +1532,11 @@ impl ScratchCore {
         }
     }
 
-    fn open_as_pane_success_after_stale(&mut self, terminal_id: &str, pane_id: &str) {
-        self.invalidate_session_pane(pane_id, terminal_id);
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|a| a.terminal_id == terminal_id || a.pane_id == pane_id)
-        {
+    fn open_as_pane_success_after_stale(&mut self, terminal_id: &TerminalId, pane_id: &PaneId) {
+        self.invalidate_session_pane(pane_id, Some(terminal_id));
+        if self.active.as_ref().is_some_and(|a| {
+            a.terminal_id.as_ref() == Some(terminal_id) || a.pane_id.as_ref() == Some(pane_id)
+        }) {
             self.active = None;
             self.active_target = None;
             if self.phase.is_shown() {
@@ -1586,10 +1555,10 @@ impl ScratchCore {
     #[cfg(test)]
     fn shell_exit_state_for_test(
         &mut self,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         root: &str,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
     ) {
         let _ = self.handle_shell_gone(environment_id, core_id, root, terminal_id);
     }
@@ -1632,13 +1601,8 @@ impl ScratchController {
             core.height_user_set = true;
             core.recompute_geometry();
         }
-        let initial_core_snap = core.snapshot();
-        let last_menu_state = (
-            initial_core_snap.open,
-            initial_core_snap.can_open,
-            initial_core_snap.foreground_busy,
-        );
-        let initial = initial_core_snap;
+        let initial = core.snapshot();
+        let last_menu_state = (initial.open, initial.can_open, initial.foreground_busy);
         let (snapshot_tx, _) = watch::channel(initial);
         Self {
             inner: Arc::new(Mutex::new(ScratchInner {
@@ -1671,16 +1635,15 @@ impl ScratchController {
         self.workbench.connected_core()
     }
 
-    fn environment_id(&self) -> String {
+    fn environment_id(&self) -> Option<EnvironmentId> {
         self.connected()
             .map(|handle| handle.environment_id)
             .or_else(|| {
                 self.workbench
                     .store_snapshot()
                     .ok()
-                    .map(|snapshot| snapshot.environment_id)
+                    .and_then(|snapshot| snapshot.environment_id.into_option())
             })
-            .unwrap_or_default()
     }
 
     fn return_focus_now(&self) -> Option<FocusReturn> {
@@ -1700,12 +1663,8 @@ impl ScratchController {
             }
             WebSurfacePresentation::Workbench => {}
         }
-        let pane_id = self.layout.snapshot().focused_pane_id;
-        if pane_id.is_empty() {
-            None
-        } else {
-            Some(FocusReturn::Pane { pane_id })
-        }
+        let pane_id = self.layout.snapshot().focused_pane_id.into_option()?;
+        Some(FocusReturn::Pane { pane_id })
     }
 
     fn resolve_target(&self, core_retained: Option<&FilesRootTarget>) -> Option<FilesRootTarget> {
@@ -1714,7 +1673,7 @@ impl ScratchController {
             let connected = self.connected();
             let environment_id = self.environment_id();
             if let (Some(core), Some(retained)) = (connected, core_retained)
-                && retained.environment_id == environment_id
+                && Some(&retained.environment_id) == environment_id.as_ref()
                 && retained.core_id == core.core_id
             {
                 let mut target = retained.clone();
@@ -1843,8 +1802,8 @@ impl ScratchController {
             let ((), snap) = self.update_core(|core| {
                 core.apply_connectivity(
                     "",
-                    &environment_id,
-                    &core_id,
+                    Some(&environment_id),
+                    Some(&core_id),
                     connected.epoch,
                     true,
                     "connected",
@@ -1880,8 +1839,8 @@ impl ScratchController {
         let (_, snap) = self.update_core(|core| {
             core.apply_connectivity(
                 "",
-                &environment_id,
-                &core_id,
+                Some(&environment_id),
+                Some(&core_id),
                 connected.epoch,
                 true,
                 "connected",
@@ -1932,14 +1891,18 @@ impl ScratchController {
         let _ = self.workbench.sync_snapshot();
     }
 
-    fn visible_scratch_panes_except(&self, keep: &str) -> Vec<String> {
+    fn visible_scratch_panes_except(&self, keep: &PaneId) -> Vec<PaneId> {
         self.workbench
             .store_snapshot()
             .map(|s| {
                 s.panes
                     .into_iter()
-                    .filter(|p| p.visible && p.pane_id != keep && is_scratch_pane_id(&p.pane_id))
-                    .map(|p| p.pane_id)
+                    .filter(|p| {
+                        p.visible
+                            && p.pane_id.as_ref() != keep
+                            && is_scratch_pane_id(p.pane_id.as_ref())
+                    })
+                    .map(|p| p.pane_id.into_inner())
                     .collect()
             })
             .unwrap_or_default()
@@ -1950,8 +1913,8 @@ impl ScratchController {
         generation: u64,
         target: FilesRootTarget,
         connected: ConnectedCoreHandle,
-        environment_id: String,
-        core_id: String,
+        environment_id: EnvironmentId,
+        core_id: CoreId,
     ) {
         let this = self.clone();
         self.spawner.spawn_tracked(async move {
@@ -1987,8 +1950,8 @@ impl ScratchController {
     async fn finish_summon(
         &self,
         generation: u64,
-        environment_id: &str,
-        core_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
         target: &FilesRootTarget,
         result: Result<ScratchTerminalInfo, ShellError>,
     ) {
@@ -2089,10 +2052,10 @@ impl ScratchController {
         }
     }
 
-    fn pane_is_cached(&self, pane_id: &str) -> bool {
+    fn pane_is_cached(&self, pane_id: &PaneId) -> bool {
         self.inner
             .lock()
-            .is_ok_and(|guard| guard.core.sessions.values().any(|s| s.pane_id == pane_id))
+            .is_ok_and(|guard| guard.core.sessions.values().any(|s| &s.pane_id == pane_id))
     }
 
     fn is_opening_generation(&self, generation: u64) -> bool {
@@ -2108,7 +2071,7 @@ impl ScratchController {
         }
     }
 
-    fn flush_input(&self, pane_id: &str, chunks: &[String]) {
+    fn flush_input(&self, pane_id: &PaneId, chunks: &[String]) {
         let Some(pane) = self.workbench.terminal_pane(pane_id) else {
             return;
         };
@@ -2117,7 +2080,7 @@ impl ScratchController {
         }
     }
 
-    fn focus_scratch_guarded(&self, generation: u64, pane_id: &str) {
+    fn focus_scratch_guarded(&self, generation: u64, pane_id: &PaneId) {
         let focus_token = self.web_surface.begin_focus_generation();
         let this = self.clone();
         let pane = pane_id.to_owned();
@@ -2180,7 +2143,7 @@ impl ScratchController {
                         let target = this.valid_or_focused_pane(None);
                         let _ = this
                             .web_surface
-                            .focus_pane_guarded(focus_token, Some(target))
+                            .focus_pane_guarded(focus_token, target)
                             .await;
                         this.web_surface
                             .emit_web_focus_state_guarded(true, focus_token);
@@ -2192,7 +2155,7 @@ impl ScratchController {
                         let target = this.valid_or_focused_pane(Some(pane_id));
                         let _ = this
                             .web_surface
-                            .focus_pane_guarded(focus_token, Some(target))
+                            .focus_pane_guarded(focus_token, target)
                             .await;
                         this.web_surface
                             .emit_web_focus_state_guarded(true, focus_token);
@@ -2206,16 +2169,16 @@ impl ScratchController {
         });
     }
 
-    fn valid_or_focused_pane(&self, candidate: Option<String>) -> String {
+    fn valid_or_focused_pane(&self, candidate: Option<PaneId>) -> Option<PaneId> {
         if let Some(scene) = self.layout.current_scene() {
-            if let Some(candidate) = candidate.as_deref()
+            if let Some(candidate) = candidate.as_ref()
                 && scene.model.locate_pane(candidate).is_some()
             {
-                return candidate.to_owned();
+                return Some(candidate.to_owned());
             }
-            return scene.focused_pane_id.unwrap_or_default();
+            return scene.focused_pane_id;
         }
-        candidate.unwrap_or_else(|| self.layout.snapshot().focused_pane_id)
+        candidate.or_else(|| self.layout.snapshot().focused_pane_id.into_option())
     }
 
     /// Closes/hides the Scratch sheet without killing the underlying Scratch terminal; restores
@@ -2252,8 +2215,8 @@ impl ScratchController {
         let resolved = self.resolve_target(retained.as_ref());
         let (attempt, snap) = self.update_core(|core| {
             core.connectivity.connected = true;
-            core.connectivity.environment_id.clone_from(&environment_id);
-            core.connectivity.core_id.clone_from(&core_id);
+            core.connectivity.environment_id = Some(environment_id.clone());
+            core.connectivity.core_id = Some(core_id.clone());
             core.connectivity.disabled_reason.clear();
             core.refresh_root_available(resolved.as_ref());
             core.retry()
@@ -2278,12 +2241,7 @@ impl ScratchController {
     }
 
     /// Opens Scratch for an explicitly chosen Workspace Space (`SIGO-1191` chooser binding).
-    pub fn open_for_space(&self, space_id: &str) -> Result<ScratchSnapshot, ShellError> {
-        if space_id.trim().is_empty() {
-            return Err(ShellError::InvalidIntent(String::from(
-                "space_id is required",
-            )));
-        }
+    pub fn open_for_space(&self, space_id: &SpaceId) -> Result<ScratchSnapshot, ShellError> {
         let connected = self
             .connected()
             .ok_or_else(|| ShellError::Workbench(String::from("local core is not connected")))?;
@@ -2341,7 +2299,7 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(pane.as_deref(), grid);
+        self.resize_active_scratch_pane(pane.as_ref(), grid);
         self.snapshot()
     }
 
@@ -2349,24 +2307,28 @@ impl ScratchController {
     /// `"scratch-search"`, and `"sidebar"` (`DP-091`).
     pub fn set_focus(&self, target: &str) -> Result<ScratchSnapshot, ShellError> {
         let (_, snap) = self.update_core(|core| core.apply_focus_target(target));
-        if target == "scratch-input" && snap.phase == "ready" && !snap.pane_id.is_empty() {
-            self.focus_scratch_guarded(snap.generation, &snap.pane_id);
-            self.workbench.focus_pane_if_present(&snap.pane_id);
-        } else if target == "main-pane" && snap.open && snap.phase == "ready" {
-            let pane = self.valid_or_focused_pane(None);
-            if !pane.is_empty() {
-                let focus_token = self.web_surface.begin_focus_generation();
-                let this = self.clone();
-                let generation = snap.generation;
-                self.spawner.spawn_tracked(async move {
-                    if this.snapshot().generation == generation {
-                        let _ = this
-                            .web_surface
-                            .focus_pane_guarded(focus_token, Some(pane))
-                            .await;
-                    }
-                });
-            }
+        if target == "scratch-input"
+            && snap.phase == "ready"
+            && let Some(pane_id) = snap.pane_id.as_ref()
+        {
+            self.focus_scratch_guarded(snap.generation, pane_id);
+            self.workbench.focus_pane_if_present(pane_id);
+        } else if target == "main-pane"
+            && snap.open
+            && snap.phase == "ready"
+            && let Some(pane) = self.valid_or_focused_pane(None)
+        {
+            let focus_token = self.web_surface.begin_focus_generation();
+            let this = self.clone();
+            let generation = snap.generation;
+            self.spawner.spawn_tracked(async move {
+                if this.snapshot().generation == generation {
+                    let _ = this
+                        .web_surface
+                        .focus_pane_guarded(focus_token, Some(pane))
+                        .await;
+                }
+            });
         }
         Ok(snap)
     }
@@ -2379,7 +2341,11 @@ impl ScratchController {
                 "Search terminal is disabled for the current focus target.",
             )));
         }
-        if let Some(pane) = self.workbench.terminal_pane(&snap.pane_id) {
+        if let Some(pane) = snap
+            .pane_id
+            .as_ref()
+            .and_then(|id| self.workbench.terminal_pane(id))
+        {
             if open {
                 let _ = pane.open_search();
             } else {
@@ -2410,10 +2376,11 @@ impl ScratchController {
                 Ok(())
             }
             "ready" => {
-                let pane = self
-                    .workbench
-                    .terminal_pane(&snap.pane_id)
-                    .ok_or_else(|| ShellError::PaneNotFound(snap.pane_id.clone()))?;
+                let pane = snap
+                    .pane_id
+                    .as_ref()
+                    .and_then(|id| self.workbench.terminal_pane(id))
+                    .ok_or_else(|| ShellError::PaneNotFound(snap.pane_id.as_str().to_owned()))?;
                 let _ = pane.send_raw_bytes(text.as_bytes());
                 Ok(())
             }
@@ -2470,7 +2437,7 @@ impl ScratchController {
             || !is_paste_enabled_for_focus(&current_focus, &phase)
         {
             return Ok(GuardedPasteOutcome {
-                target: pending.target_pane_id,
+                target: pending.target_pane_id.into_inner(),
                 status: String::from("discarded_stale"),
                 bytes_sent: 0,
                 generation_at_start: pending.generation,
@@ -2482,13 +2449,13 @@ impl ScratchController {
         let pane = self
             .workbench
             .terminal_pane(&pending.target_pane_id)
-            .ok_or_else(|| ShellError::PaneNotFound(pending.target_pane_id.clone()))?;
+            .ok_or_else(|| ShellError::PaneNotFound(pending.target_pane_id.to_string()))?;
         self.workbench
             .interactions()
             .set_test_clipboard(ClipboardPayload::Text(text));
         let outcome = self.workbench.paste_into_pane(&pane)?;
         Ok(GuardedPasteOutcome {
-            target: pending.target_pane_id,
+            target: pending.target_pane_id.into_inner(),
             status: String::from("pasted"),
             bytes_sent: outcome.bytes_sent,
             generation_at_start: pending.generation,
@@ -2510,7 +2477,7 @@ impl ScratchController {
                     let bytes = text.len();
                     self.update_core(|core| core.queue_input(&text));
                     Ok(GuardedPasteOutcome {
-                        target: snap.pane_id,
+                        target: snap.pane_id.as_str().to_owned(),
                         status: String::from("queued"),
                         bytes_sent: 0,
                         generation_at_start: paste_gen,
@@ -2524,7 +2491,7 @@ impl ScratchController {
                     })
                 }
                 ClipboardPayload::Empty => Ok(GuardedPasteOutcome {
-                    target: snap.pane_id,
+                    target: snap.pane_id.as_str().to_owned(),
                     status: String::from("empty"),
                     bytes_sent: 0,
                     generation_at_start: paste_gen,
@@ -2537,7 +2504,7 @@ impl ScratchController {
                     }),
                 }),
                 _ => Ok(GuardedPasteOutcome {
-                    target: snap.pane_id,
+                    target: snap.pane_id.as_str().to_owned(),
                     status: String::from("discarded_unavailable"),
                     bytes_sent: 0,
                     generation_at_start: paste_gen,
@@ -2563,23 +2530,22 @@ impl ScratchController {
         }
 
         let target_pane_id = if snap.focus_target == "scratch-input" {
-            snap.pane_id.clone()
+            snap.pane_id.into_option()
         } else {
-            let focused = self.layout.snapshot().focused_pane_id;
-            if focused.is_empty() {
-                self.workbench
-                    .store_snapshot()
-                    .ok()
-                    .and_then(|s| s.panes.first().map(|p| p.pane_id.clone()))
-                    .unwrap_or_default()
-            } else {
-                focused
-            }
-        };
-
-        if target_pane_id.is_empty() {
-            return Err(ShellError::PaneNotFound(String::from("active")));
+            self.layout
+                .snapshot()
+                .focused_pane_id
+                .into_option()
+                .or_else(|| {
+                    self.workbench
+                        .store_snapshot()
+                        .ok()?
+                        .panes
+                        .first()
+                        .map(|p| p.pane_id.as_ref().clone())
+                })
         }
+        .ok_or_else(|| ShellError::PaneNotFound(String::from("active")))?;
 
         let hold_enabled = self
             .inner
@@ -2596,7 +2562,7 @@ impl ScratchController {
                 });
             });
             return Ok(GuardedPasteOutcome {
-                target: target_pane_id,
+                target: target_pane_id.into_inner(),
                 status: String::from("held"),
                 bytes_sent: 0,
                 generation_at_start: paste_gen,
@@ -2608,10 +2574,10 @@ impl ScratchController {
         let pane = self
             .workbench
             .terminal_pane(&target_pane_id)
-            .ok_or_else(|| ShellError::PaneNotFound(target_pane_id.clone()))?;
+            .ok_or_else(|| ShellError::PaneNotFound(target_pane_id.to_string()))?;
         let outcome = self.workbench.paste_into_pane(&pane)?;
         Ok(GuardedPasteOutcome {
-            target: target_pane_id,
+            target: target_pane_id.into_inner(),
             status: String::from("pasted"),
             bytes_sent: outcome.bytes_sent,
             generation_at_start: paste_gen,
@@ -2631,7 +2597,7 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(pane.as_deref(), grid);
+        self.resize_active_scratch_pane(pane.as_ref(), grid);
         self.snapshot()
     }
 
@@ -2646,7 +2612,7 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(pane.as_deref(), grid);
+        self.resize_active_scratch_pane(pane.as_ref(), grid);
         let snap = self.snapshot();
         save_sheet_height(&self.sheet_store_path, f32_from_u32(snap.height_px));
         snap
@@ -2662,11 +2628,11 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(pane.as_deref(), grid);
+        self.resize_active_scratch_pane(pane.as_ref(), grid);
         self.snapshot()
     }
 
-    fn resize_active_scratch_pane(&self, pane: Option<&str>, grid: (u16, u16)) {
+    fn resize_active_scratch_pane(&self, pane: Option<&PaneId>, grid: (u16, u16)) {
         if let Some(pane_id) = pane
             && let Some(pane) = self.workbench.terminal_pane(pane_id)
         {
@@ -2685,9 +2651,9 @@ impl ScratchController {
         let started = self.update_core(ScratchCore::begin_open_as_pane);
         let Some((token, terminal_id, pane_id, target)) = started.0 else {
             return Ok(OpenAsPaneOutcome::failure(
-                "",
-                "",
-                "",
+                None,
+                None,
+                None,
                 String::from("Scratch is not ready to open as a pane."),
             ));
         };
@@ -2697,9 +2663,9 @@ impl ScratchController {
                 let message = error.message();
                 self.update_core(|core| core.settle_open_as_pane_failure(token, message.clone()));
                 return Ok(OpenAsPaneOutcome::failure(
-                    &target.space_id,
-                    &target.tab_id,
-                    &terminal_id,
+                    Some(&target.space_id),
+                    target.tab_id.as_ref(),
+                    Some(&terminal_id),
                     message,
                 ));
             }
@@ -2722,24 +2688,25 @@ impl ScratchController {
             .await;
         match result {
             Ok(updated) => {
-                let focused = updated.focused_pane_id.clone();
-                let new_pane = (!focused.is_empty())
-                    .then_some(focused)
+                let new_pane = updated
+                    .focused_pane_id
+                    .into_option()
                     .filter(|id| {
                         !is_scratch_pane_id(id)
-                            && updated
-                                .panes
-                                .iter()
-                                .any(|p| &p.pane_id == id && p.terminal_id == terminal_id)
+                            && updated.panes.iter().any(|p| {
+                                p.pane_id.as_ref() == id
+                                    && p.terminal_id.as_ref() == Some(&terminal_id)
+                            })
                     })
                     .or_else(|| {
                         updated
                             .panes
                             .iter()
                             .find(|p| {
-                                !is_scratch_pane_id(&p.pane_id) && p.terminal_id == terminal_id
+                                !is_scratch_pane_id(p.pane_id.as_ref())
+                                    && p.terminal_id.as_ref() == Some(&terminal_id)
                             })
-                            .map(|p| p.pane_id.clone())
+                            .map(|p| p.pane_id.as_ref().clone())
                     });
                 let Some(new_pane) = new_pane else {
                     let message = String::from(
@@ -2749,9 +2716,9 @@ impl ScratchController {
                         core.settle_open_as_pane_failure(token, message.clone())
                     });
                     return Ok(OpenAsPaneOutcome::failure(
-                        &placement.space_id,
-                        &placement.tab_id,
-                        &terminal_id,
+                        Some(&placement.space_id),
+                        Some(&placement.tab_id),
+                        Some(&terminal_id),
                         message,
                     ));
                 };
@@ -2769,9 +2736,9 @@ impl ScratchController {
                         let _ = self.workbench.sync_snapshot();
                     }
                     return Ok(OpenAsPaneOutcome::failure(
-                        &placement.space_id,
-                        &placement.tab_id,
-                        &terminal_id,
+                        Some(&placement.space_id),
+                        Some(&placement.tab_id),
+                        Some(&terminal_id),
                         String::from("The Scratch request changed before placement finished."),
                     ));
                 }
@@ -2783,10 +2750,10 @@ impl ScratchController {
                     .await;
                 Ok(OpenAsPaneOutcome {
                     ok: true,
-                    space_id: placement.space_id,
-                    tab_id: placement.tab_id,
-                    pane_id: new_pane,
-                    terminal_id,
+                    space_id: placement.space_id.into(),
+                    tab_id: placement.tab_id.into(),
+                    pane_id: new_pane.into(),
+                    terminal_id: terminal_id.into(),
                     error: String::new(),
                     recovery_action: String::new(),
                 })
@@ -2795,9 +2762,9 @@ impl ScratchController {
                 let message = placement_error_message(&error);
                 self.update_core(|core| core.settle_open_as_pane_failure(token, message.clone()));
                 Ok(OpenAsPaneOutcome::failure(
-                    &placement.space_id,
-                    &placement.tab_id,
-                    &terminal_id,
+                    Some(&placement.space_id),
+                    Some(&placement.tab_id),
+                    Some(&terminal_id),
                     message,
                 ))
             }
@@ -2808,13 +2775,7 @@ impl ScratchController {
         let scene = self.layout.current_scene().ok_or_else(|| {
             PlacementError::new("The Workbench layout is not ready. Reconnect and try again.")
         })?;
-        let space_id = if target.space_id.is_empty() {
-            scene.active_space_id.clone().ok_or_else(|| {
-                PlacementError::new("Open the target Space, then try Open as pane again.")
-            })?
-        } else {
-            target.space_id.clone()
-        };
+        let space_id = target.space_id.clone();
         let space = scene.model.space(&space_id).ok_or_else(|| {
             PlacementError::new(
                 "Open the target Space in the Workbench, then try Open as pane again.",
@@ -2824,7 +2785,12 @@ impl ScratchController {
             .tabs
             .iter()
             .find(|t| Some(&t.id) == scene.active_tab_id.as_ref())
-            .or_else(|| space.tabs.iter().find(|t| t.id == target.tab_id))
+            .or_else(|| {
+                space
+                    .tabs
+                    .iter()
+                    .find(|t| Some(&t.id) == target.tab_id.as_ref())
+            })
             .or_else(|| space.tabs.first())
             .ok_or_else(|| {
                 PlacementError::new(
@@ -2835,7 +2801,11 @@ impl ScratchController {
         let pane_id = panes
             .iter()
             .find(|p| Some(&p.id) == scene.focused_pane_id.as_ref())
-            .or_else(|| panes.iter().find(|p| p.id == target.origin_pane_id))
+            .or_else(|| {
+                panes
+                    .iter()
+                    .find(|p| Some(&p.id) == target.origin_pane_id.as_ref())
+            })
             .or_else(|| panes.first())
             .map(|p| p.id.clone())
             .ok_or_else(|| {
@@ -2848,7 +2818,13 @@ impl ScratchController {
         })
     }
 
-    async fn reveal_placed_pane(&self, token: u64, space_id: &str, tab_id: &str, pane_id: &str) {
+    async fn reveal_placed_pane(
+        &self,
+        token: u64,
+        space_id: &SpaceId,
+        tab_id: &TabId,
+        pane_id: &PaneId,
+    ) {
         let focus_token = self.web_surface.begin_focus_generation();
         let ws = self.web_surface.snapshot();
         if ws.presentation != WebSurfacePresentation::Workbench {
@@ -2861,7 +2837,7 @@ impl ScratchController {
         };
         let layout = self.layout.clone();
         let snap = layout.snapshot();
-        if !space_id.is_empty() && snap.active_space_id != space_id && is_current() {
+        if snap.active_space_id.as_ref() != Some(space_id) && is_current() {
             let _ = layout
                 .dispatch_intent_async(LayoutShellIntent::SelectSpace {
                     target: None,
@@ -2870,16 +2846,16 @@ impl ScratchController {
                 .await;
         }
         let snap = layout.snapshot();
-        if !tab_id.is_empty() && snap.active_tab_id != tab_id && is_current() {
+        if snap.active_tab_id.as_ref() != Some(tab_id) && is_current() {
             let _ = layout
                 .dispatch_intent_async(LayoutShellIntent::SelectTab {
-                    space_id: (!space_id.is_empty()).then(|| space_id.to_owned()),
+                    space_id: Some(space_id.to_owned()),
                     tab_id: tab_id.to_owned(),
                     restored: false,
                 })
                 .await;
         }
-        if !pane_id.is_empty() && is_current() {
+        if is_current() {
             let _ = layout
                 .dispatch_intent_async(LayoutShellIntent::FocusPane {
                     pane_id: pane_id.to_owned(),
@@ -2903,18 +2879,20 @@ impl ScratchController {
         env: &EnvironmentClient,
         event: &EnvironmentStreamEvent,
     ) {
-        let environment_id = env.snapshot().environment_id;
-        let mut unmount: Vec<(String, String, String)> = Vec::new();
+        let Some(environment_id) = env.snapshot().environment_id else {
+            return;
+        };
+        let mut unmount: Vec<(EnvironmentId, CoreId, TerminalId)> = Vec::new();
         let mut focus_restores: Vec<Option<FocusReturn>> = Vec::new();
-        let mut hide_panes: Vec<String> = Vec::new();
-        let mut live_terminals: Vec<(String, String)> = Vec::new();
-        let mut snapshot_cores: Option<Vec<String>> = None;
+        let mut hide_panes: Vec<PaneId> = Vec::new();
+        let mut live_terminals: Vec<(CoreId, TerminalId)> = Vec::new();
+        let mut snapshot_cores: Option<Vec<CoreId>> = None;
 
         let (restore_generation, _) = self.update_core(|core| {
             let record = |outcome: ShellExitOutcome,
-                          unmount: &mut Vec<(String, String, String)>,
+                          unmount: &mut Vec<(EnvironmentId, CoreId, TerminalId)>,
                           focus_restores: &mut Vec<Option<FocusReturn>>,
-                          hide_panes: &mut Vec<String>| {
+                          hide_panes: &mut Vec<PaneId>| {
                 if let Some(pane) = &outcome.pane_to_unmount {
                     hide_panes.push(pane.clone());
                     if !outcome.terminal_live {
@@ -3008,7 +2986,7 @@ impl ScratchController {
         for (env_id, core_id, terminal_id) in unmount {
             if let Some(connected) = self.connected()
                 && connected.core_id == core_id
-                && connected.env.snapshot().environment_id == env_id
+                && connected.env.snapshot().environment_id.as_ref() == Some(&env_id)
             {
                 let env = connected.env.clone();
                 let env_id_clone = env_id.clone();
@@ -3099,11 +3077,10 @@ impl ScratchController {
         {
             return;
         }
-        let env_id = self.environment_id();
         let Some(connected) = self.connected() else {
             return;
         };
-        if !scene.core_id.is_empty() && scene.core_id != connected.core_id {
+        if scene.core_id != connected.core_id {
             return;
         }
         let current_retained = self
@@ -3112,7 +3089,7 @@ impl ScratchController {
             .map_or(None, |guard| guard.core.retained_target.clone());
         let resolved = resolve_target_from_scene(
             scene,
-            &env_id,
+            &connected.environment_id,
             &connected.core_id,
             current_retained.as_ref(),
         );
@@ -3140,8 +3117,10 @@ impl ScratchController {
 
     fn switch_root_to(&self, target: FilesRootTarget) {
         let old_pane = self.snapshot().pane_id;
-        if !old_pane.is_empty() && is_scratch_pane_id(&old_pane) {
-            let _ = self.workbench.set_pane_visibility_quiet(&old_pane, false);
+        if let Some(id) = old_pane.as_ref()
+            && is_scratch_pane_id(id)
+        {
+            let _ = self.workbench.set_pane_visibility_quiet(id, false);
         }
         let scene = self.layout.current_scene();
         let cached = self.cached_session_for_target(&target, scene.as_ref());
@@ -3171,7 +3150,7 @@ impl ScratchController {
             return;
         }
         if let Some(connected) = self.connected() {
-            let env_id = self.environment_id();
+            let env_id = connected.environment_id.clone();
             let core_id = connected.core_id.clone();
             self.capture_focus_from_web(snap.generation);
             self.spawn_summon(snap.generation, target, connected, env_id, core_id);
@@ -3192,11 +3171,8 @@ impl ScratchController {
         };
         let env_id = connected
             .as_ref()
-            .map_or_else(|| self.environment_id(), |h| h.environment_id.clone());
-        let core_id = connected
-            .as_ref()
-            .map(|h| h.core_id.clone())
-            .unwrap_or_default();
+            .map_or_else(|| self.environment_id(), |h| Some(h.environment_id.clone()));
+        let core_id = connected.as_ref().map(|h| h.core_id.clone());
         let epoch = connected.as_ref().map_or(0, |h| h.epoch);
         let input_allowed = computer.input_allowed;
         let is_connected = connected.is_some() && input_allowed;
@@ -3213,8 +3189,8 @@ impl ScratchController {
                 let had_live = core.phase.is_shown() || !core.sessions.is_empty();
                 core.apply_connectivity(
                     disabled_reason,
-                    &env_id,
-                    &core_id,
+                    env_id.as_ref(),
+                    core_id.as_ref(),
                     epoch,
                     false,
                     &computer.core_phase,
@@ -3239,8 +3215,8 @@ impl ScratchController {
                 .update_core(|core| {
                     core.apply_connectivity(
                         "",
-                        &env_id,
-                        &core_id,
+                        env_id.as_ref(),
+                        core_id.as_ref(),
                         epoch,
                         input_allowed,
                         &computer.core_phase,
@@ -3279,8 +3255,8 @@ impl ScratchController {
             }
             core.apply_connectivity(
                 "",
-                &env_id,
-                &core_id,
+                env_id.as_ref(),
+                core_id.as_ref(),
                 epoch,
                 input_allowed,
                 &computer.core_phase,
@@ -3303,7 +3279,7 @@ impl ScratchController {
         let Some(connected) = connected else {
             return;
         };
-        let env_id = connected.env.snapshot().environment_id;
+        let env_id = connected.environment_id.clone();
         let core_id = connected.core_id.clone();
         let retained = self
             .inner
@@ -3312,8 +3288,8 @@ impl ScratchController {
         let resolved = self.resolve_target(retained.as_ref());
         let attempt = self.update_core(|core| {
             core.connectivity.connected = true;
-            core.connectivity.environment_id.clone_from(&env_id);
-            core.connectivity.core_id.clone_from(&core_id);
+            core.connectivity.environment_id = Some(env_id.clone());
+            core.connectivity.core_id = Some(core_id.clone());
             core.connectivity.disabled_reason.clear();
             core.refresh_root_available(resolved.as_ref());
             core.begin_recovery()
@@ -3396,7 +3372,7 @@ impl ScratchController {
     }
 
     #[cfg(target_os = "macos")]
-    fn should_claim_native(&self, source_pane_id: Option<&str>) -> bool {
+    fn should_claim_native(&self, source_pane_id: Option<&PaneId>) -> bool {
         let snap = self.snapshot();
         if !snap.open {
             return false;
@@ -3404,8 +3380,7 @@ impl ScratchController {
         match snap.phase.as_str() {
             "opening" => true,
             "ready" => {
-                snap.focus_target == "scratch-input"
-                    && source_pane_id != Some(snap.pane_id.as_str())
+                snap.focus_target == "scratch-input" && source_pane_id != snap.pane_id.as_ref()
             }
             "error" | "core_lost" => snap.focus_target == "scratch-input",
             _ => false,
@@ -3413,7 +3388,7 @@ impl ScratchController {
     }
 
     #[cfg(target_os = "macos")]
-    fn handle_native_text(&self, source_pane_id: Option<&str>, text: &str) -> bool {
+    fn handle_native_text(&self, source_pane_id: Option<&PaneId>, text: &str) -> bool {
         if !self.should_claim_native(source_pane_id) {
             return false;
         }
@@ -3423,7 +3398,11 @@ impl ScratchController {
                 self.update_core(|core| core.queue_input(text));
             }
             "ready" => {
-                if let Some(pane) = self.workbench.terminal_pane(&snap.pane_id) {
+                if let Some(pane) = snap
+                    .pane_id
+                    .as_ref()
+                    .and_then(|id| self.workbench.terminal_pane(id))
+                {
                     let _ = pane.send_raw_bytes(text.as_bytes());
                 }
             }
@@ -3438,9 +3417,9 @@ impl ScratchController {
     reason = "the three layout ids of one placement keep the names used by the layout document"
 )]
 struct Placement {
-    space_id: String,
-    tab_id: String,
-    pane_id: String,
+    space_id: SpaceId,
+    tab_id: TabId,
+    pane_id: PaneId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3456,7 +3435,7 @@ impl PlacementError {
     }
 }
 
-fn is_scratch_target(pane_id: &str) -> bool {
+fn is_scratch_target(pane_id: &PaneId) -> bool {
     is_scratch_pane_id(pane_id)
 }
 
@@ -3517,7 +3496,7 @@ fn global_capture() -> Option<ScratchController> {
 /// Returns whether keys/paste from `source_pane_id` (`None` for capture/web) are currently
 /// aimed at Scratch and must not reach the previously focused pane or editor.
 #[cfg(target_os = "macos")]
-pub(crate) fn capture_should_claim(source_pane_id: Option<&str>) -> bool {
+pub(crate) fn capture_should_claim(source_pane_id: Option<&PaneId>) -> bool {
     global_capture().is_some_and(|c| c.should_claim_native(source_pane_id))
 }
 
@@ -3533,13 +3512,13 @@ pub(crate) fn capture_generation_current(generation: u64) -> bool {
 
 /// Routes typed text or a CJK IME commit into Scratch while gated/opening (`SIGO-1189`).
 #[cfg(target_os = "macos")]
-pub(crate) fn capture_text(source_pane_id: Option<&str>, text: &str) -> bool {
+pub(crate) fn capture_text(source_pane_id: Option<&PaneId>, text: &str) -> bool {
     global_capture().is_some_and(|c| c.handle_native_text(source_pane_id, text))
 }
 
 /// Routes paste into Scratch while `opening`/ready instead of pasting into the old pane.
 #[cfg(target_os = "macos")]
-pub(crate) fn capture_paste(source_pane_id: Option<&str>) -> bool {
+pub(crate) fn capture_paste(source_pane_id: Option<&PaneId>) -> bool {
     let Some(controller) = global_capture() else {
         return false;
     };
@@ -3553,7 +3532,7 @@ pub(crate) fn capture_paste(source_pane_id: Option<&str>) -> bool {
 /// Returns whether a mounted Scratch overlay pane currently owns logical focus and should become
 /// the AppKit first responder even though the underlying layout pane stays selected.
 #[cfg(target_os = "macos")]
-pub(crate) fn scratch_pane_should_focus(pane_id: &str) -> bool {
+pub(crate) fn scratch_pane_should_focus(pane_id: &PaneId) -> bool {
     if !is_scratch_pane_id(pane_id) {
         return false;
     }
@@ -3565,7 +3544,7 @@ pub(crate) fn scratch_pane_should_focus(pane_id: &str) -> bool {
 
 /// Returns whether `Cmd+Enter` while Scratch owns focus should trigger `Open as pane`.
 #[cfg(target_os = "macos")]
-pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&str>) -> bool {
+pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&PaneId>) -> bool {
     if source_pane_id.is_some_and(|id| !is_scratch_pane_id(id)) {
         return false;
     }
@@ -3592,13 +3571,13 @@ mod tests {
 
     fn target_terminal() -> FilesRootTarget {
         FilesRootTarget {
-            environment_id: "env-1".into(),
-            core_id: "core-1".into(),
-            space_id: "sp-1".into(),
-            tab_id: "tab-1".into(),
-            origin_pane_id: "main-pane".into(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            space_id: "sp-1".parse().unwrap(),
+            tab_id: "tab-1".parse().unwrap(),
+            origin_pane_id: "main-pane".parse().unwrap(),
             kind: FilesRootTargetKind::Terminal {
-                terminal_id: "term-1".into(),
+                terminal_id: "term-1".parse().unwrap(),
             },
             source: "terminal".into(),
             root_path_hint: String::new(),
@@ -3608,15 +3587,23 @@ mod tests {
 
     fn connected_core() -> ScratchCore {
         let mut core = ScratchCore::default();
-        core.apply_connectivity("", "env-1", "core-1", 1, true, "connected", true);
+        core.apply_connectivity(
+            "",
+            Some(&EnvironmentId::from_static("env-1")),
+            Some(&CoreId::from_static("core-1")),
+            1,
+            true,
+            "connected",
+            true,
+        );
         core
     }
 
     fn info(terminal_id: &str, root: &str, name: &str) -> ScratchTerminalInfo {
         ScratchTerminalInfo {
-            environment_id: "env-1".into(),
-            core_id: "core-1".into(),
-            terminal_id: terminal_id.into(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
             root: root.into(),
             name: name.into(),
         }
@@ -3630,7 +3617,7 @@ mod tests {
             Some(target.clone()),
             None,
             Some(FocusReturn::Pane {
-                pane_id: "main-pane".into(),
+                pane_id: "main-pane".parse().unwrap(),
             }),
             false,
         );
@@ -3643,12 +3630,16 @@ mod tests {
         core.queue_input("ls\r");
         core.queue_input("中文");
         assert!(core.snapshot().pending_input_bytes > 0);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let complete = core.complete_open(
             generation,
             &info("term-new", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane.clone(),
             false,
@@ -3659,8 +3650,8 @@ mod tests {
         assert_eq!(flush, vec!["ls\r".to_owned(), "中文".to_owned()]);
         let snap = core.snapshot();
         assert_eq!(snap.phase, "ready");
-        assert_eq!(snap.pane_id, pane);
-        assert_eq!(snap.terminal_id, "term-new");
+        assert_eq!(snap.pane_id.as_ref(), Some(&pane));
+        assert_eq!(snap.terminal_id.as_str(), "term-new");
         assert_eq!(snap.root, "/repo");
         assert_eq!(snap.heading, "Scratch · repo");
         assert_eq!(snap.focus_target, "scratch-input");
@@ -3678,10 +3669,10 @@ mod tests {
         let stale = core.complete_open(
             generation,
             &info("term-new", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
-            "pane-a".into(),
+            "pane-a".parse().unwrap(),
             false,
         );
         assert!(matches!(stale, CompleteOpen::Stale));
@@ -3704,10 +3695,10 @@ mod tests {
             core.complete_open(
                 g1,
                 &info("term-old", "/repo", "repo"),
-                "env-1",
-                "core-1",
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
                 &target,
-                "pane-old".into(),
+                "pane-old".parse().unwrap(),
                 false
             ),
             CompleteOpen::Stale
@@ -3716,15 +3707,15 @@ mod tests {
             core.complete_open(
                 g2,
                 &info("term-new", "/repo", "repo"),
-                "env-1",
-                "core-1",
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
                 &target,
-                "pane-new".into(),
+                "pane-new".parse().unwrap(),
                 false
             ),
             CompleteOpen::Applied { .. }
         ));
-        assert_eq!(core.snapshot().terminal_id, "term-new");
+        assert_eq!(core.snapshot().terminal_id.as_str(), "term-new");
     }
 
     #[test]
@@ -3732,12 +3723,16 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane.clone(),
             false,
@@ -3752,7 +3747,7 @@ mod tests {
         );
         let snap = core.snapshot();
         assert_eq!(snap.phase, "ready");
-        assert_eq!(snap.terminal_id, "term-1");
+        assert_eq!(snap.terminal_id.as_str(), "term-1");
         assert!(snap.open);
     }
 
@@ -3776,10 +3771,10 @@ mod tests {
         let _ = core.complete_open(
             gen2,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
-            "pane-1".into(),
+            "pane-1".parse().unwrap(),
             false,
         );
         core.apply_focus_target("scratch-header").unwrap();
@@ -3792,12 +3787,16 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane.clone(),
             false,
@@ -3814,7 +3813,7 @@ mod tests {
         assert_eq!(snap.error, "rejected");
         assert_eq!(snap.recovery_action, "retry_open_as_pane");
         assert!(snap.has_live_session);
-        assert_eq!(snap.pane_id, pane);
+        assert_eq!(snap.pane_id.as_ref(), Some(&pane));
         let Some((token2, _, _, _)) = core.begin_open_as_pane() else {
             panic!("retry placement begin");
         };
@@ -3832,18 +3831,22 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane,
             false,
         );
         let scratch_live = ProjectedTerminalInfo {
-            terminal_id: "term-1".into(),
+            terminal_id: "term-1".parse().unwrap(),
             name: Some("repo".into()),
             title: "repo".into(),
             state: "live".into(),
@@ -3869,18 +3872,26 @@ mod tests {
         // The placement of this app settles by itself.
         let (token, _, _, _) = core.begin_open_as_pane().expect("scratch is ready");
         assert!(
-            core.apply_terminal_event("env-1", "core-1", &converted)
-                .is_none()
+            core.apply_terminal_event(
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                &converted
+            )
+            .is_none()
         );
         assert_eq!(core.snapshot().phase, "ready");
         assert!(core.settle_open_as_pane_failure(token, "lost".into()));
 
         let outcome = core
-            .apply_terminal_event("env-1", "core-1", &converted)
+            .apply_terminal_event(
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                &converted,
+            )
             .expect("the sheet has to go");
         assert!(outcome.was_open);
         assert!(outcome.terminal_live, "a pane's shell must not be removed");
-        assert_eq!(outcome.terminal_id, "term-1");
+        assert_eq!(outcome.terminal_id.as_str(), "term-1");
         let snap = core.snapshot();
         assert_eq!(snap.phase, "hidden");
         assert!(!snap.open);
@@ -3895,29 +3906,41 @@ mod tests {
             Some(target.clone()),
             None,
             Some(FocusReturn::Pane {
-                pane_id: "main-pane".into(),
+                pane_id: "main-pane".parse().unwrap(),
             }),
             false,
         );
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane.clone(),
             false,
         );
         let outcome = core
-            .handle_shell_gone("env-1", "core-1", "/repo", "term-1")
+            .handle_shell_gone(
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                "/repo",
+                &TerminalId::from_static("term-1"),
+            )
             .expect("exit outcome");
         assert!(outcome.was_open);
-        assert_eq!(outcome.pane_to_unmount.as_deref(), Some(pane.as_str()));
+        assert_eq!(
+            outcome.pane_to_unmount.as_ref().map(PaneId::as_str),
+            Some(pane.as_str())
+        );
         let snap = core.snapshot();
         assert_eq!(snap.phase, "hidden");
         assert!(!snap.open);
-        assert_eq!(snap.terminal_id, "");
+        assert!(snap.terminal_id.is_empty());
         assert_eq!(snap.root, "");
         assert!(core.find_session_for_target(&target).is_none());
     }
@@ -3927,12 +3950,16 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane.clone(),
             false,
@@ -3948,9 +3975,17 @@ mod tests {
         assert_eq!(snap.recovery_action, "reconnect");
         assert_eq!(snap.pending_input_bytes, 0);
         assert!(!snap.has_live_session);
-        assert_eq!(snap.terminal_id, "term-1");
-        assert_eq!(snap.pane_id, pane);
-        core.apply_connectivity("", "env-1", "core-1", 2, true, "connected", true);
+        assert_eq!(snap.terminal_id.as_str(), "term-1");
+        assert_eq!(snap.pane_id.as_ref(), Some(&pane));
+        core.apply_connectivity(
+            "",
+            Some(&EnvironmentId::from_static("env-1")),
+            Some(&CoreId::from_static("core-1")),
+            2,
+            true,
+            "connected",
+            true,
+        );
         let recovered = core.begin_recovery().expect("recovery");
         assert!(recovered.0 > snap.generation);
         assert_eq!(core.snapshot().phase, "opening");
@@ -3990,7 +4025,7 @@ mod tests {
         let mut core = connected_core();
         core.refresh_root_available(None);
         let generation = core.begin_needs_space(Some(FocusReturn::Web {
-            tab_id: "tab-1".into(),
+            tab_id: "tab-1".parse().unwrap(),
             route: "/?workspaces=ws-1&task=task-1".into(),
         }));
         let snap = core.snapshot();
@@ -4000,7 +4035,7 @@ mod tests {
         assert_eq!(
             restore,
             FocusReturn::Web {
-                tab_id: "tab-1".into(),
+                tab_id: "tab-1".parse().unwrap(),
                 route: "/?workspaces=ws-1&task=task-1".into(),
             }
         );
@@ -4013,12 +4048,16 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane,
             false,
@@ -4069,18 +4108,22 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane,
             false,
         );
         let live = ProjectedTerminalInfo {
-            terminal_id: "term-1".into(),
+            terminal_id: "term-1".parse().unwrap(),
             name: Some("repo".into()),
             title: "repo".into(),
             state: "live".into(),
@@ -4100,8 +4143,12 @@ mod tests {
             shell_completion: None,
         };
         assert!(
-            core.apply_terminal_event("env-1", "core-1", &live)
-                .is_none()
+            core.apply_terminal_event(
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                &live
+            )
+            .is_none()
         );
         assert!(core.snapshot().foreground_busy);
         let finished = ProjectedTerminalInfo {
@@ -4109,7 +4156,11 @@ mod tests {
             ..live
         };
         let outcome = core
-            .apply_terminal_event("env-1", "core-1", &finished)
+            .apply_terminal_event(
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                &finished,
+            )
             .expect("exit outcome");
         assert!(outcome.was_open);
         let snap = core.snapshot();
@@ -4124,12 +4175,16 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane,
             false,
@@ -4150,21 +4205,36 @@ mod tests {
         let mut core = connected_core();
         let target = target_terminal();
         let generation = core.start_open(Some(target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &target,
             pane,
             false,
         );
         let _ = core.hide();
-        core.busy_roots
-            .insert(("env-1".into(), "core-1".into(), "/repo".into()), true);
+        core.busy_roots.insert(
+            (
+                EnvironmentId::from_static("env-1"),
+                CoreId::from_static("core-1"),
+                "/repo".into(),
+            ),
+            true,
+        );
         assert!(core.snapshot().foreground_busy);
-        core.shell_exit_state_for_test("env-1", "core-1", "/repo", "term-1");
+        core.shell_exit_state_for_test(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+            &TerminalId::from_static("term-1"),
+        );
         let snap = core.snapshot();
         assert_eq!(snap.phase, "hidden");
         assert!(!snap.foreground_busy);
@@ -4210,12 +4280,16 @@ mod tests {
         let mut core = connected_core();
         let terminal_target = target_terminal();
         let generation = core.start_open(Some(terminal_target.clone()), None, None, false);
-        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let pane = scratch_pane_id_for_root(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            "/repo",
+        );
         let _ = core.complete_open(
             generation,
             &info("term-1", "/repo", "repo"),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             &terminal_target,
             pane.clone(),
             false,
@@ -4224,7 +4298,7 @@ mod tests {
         assert_eq!(
             core.find_session_for_target(&terminal_target)
                 .map(|session| session.terminal_id),
-            Some(String::from("term-1"))
+            Some(TerminalId::from_static("term-1"))
         );
 
         // Same canonical root opened from a File pane surface (only the root hint differs).
@@ -4245,14 +4319,14 @@ mod tests {
         // Ready from the cached session is the warm path: no opening phase and no Host summon.
         assert_eq!(snap.phase, "ready");
         assert_eq!(snap.generation, generation);
-        assert_eq!(snap.terminal_id, "term-1");
-        assert_eq!(snap.pane_id, pane);
+        assert_eq!(snap.terminal_id.as_str(), "term-1");
+        assert_eq!(snap.pane_id.as_ref(), Some(&pane));
         assert_eq!(snap.root, "/repo");
 
         // The warm hit cached the new target-to-root mapping for subsequent exact lookups.
         let space_target = FilesRootTarget {
             kind: FilesRootTargetKind::Space {
-                space_id: String::from("sp-1"),
+                space_id: SpaceId::from_static("sp-1"),
             },
             source: String::from("space"),
             root_path_hint: String::from("/repo"),
@@ -4261,12 +4335,12 @@ mod tests {
         assert_eq!(
             core.find_session_for_target(&space_target)
                 .map(|session| session.terminal_id),
-            Some(String::from("term-1"))
+            Some(TerminalId::from_static("term-1"))
         );
         assert_eq!(
             core.find_session_for_target(&file_target)
                 .map(|session| session.terminal_id),
-            Some(String::from("term-1"))
+            Some(TerminalId::from_static("term-1"))
         );
     }
 
@@ -4275,7 +4349,7 @@ mod tests {
         use sigo_environment_client::{ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo};
         let mut core = connected_core();
         let live = ProjectedTerminalInfo {
-            terminal_id: "term-2".into(),
+            terminal_id: "term-2".parse().unwrap(),
             name: Some("repo".into()),
             title: "repo".into(),
             state: "live".into(),
@@ -4295,23 +4369,34 @@ mod tests {
             shell_completion: None,
         };
         assert!(
-            core.apply_terminal_event("env-1", "core-1", &live)
-                .is_none()
+            core.apply_terminal_event(
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                &live
+            )
+            .is_none()
         );
         assert_eq!(
-            core.terminal_cwds
-                .get(&("env-1".into(), "core-1".into(), "term-2".into())),
+            core.terminal_cwds.get(&(
+                EnvironmentId::from_static("env-1"),
+                CoreId::from_static("core-1"),
+                "term-2".parse().unwrap()
+            )),
             Some(&String::from("/repo/src"))
         );
         let finished = ProjectedTerminalInfo {
             state: "finished".into(),
             ..live
         };
-        let _ = core.apply_terminal_event("env-1", "core-1", &finished);
+        let _ = core.apply_terminal_event(
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            &finished,
+        );
         assert!(!core.terminal_cwds.contains_key(&(
-            "env-1".into(),
-            "core-1".into(),
-            "term-2".into()
+            EnvironmentId::from_static("env-1"),
+            CoreId::from_static("core-1"),
+            "term-2".parse().unwrap()
         )));
     }
 }

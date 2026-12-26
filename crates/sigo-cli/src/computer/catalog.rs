@@ -1,6 +1,6 @@
 use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
 use sigo_service_client::environments::AccountEnvironment;
-use sigo_types::id::{EnvironmentId, IdError};
+use sigo_types::id::EnvironmentId;
 use sigo_types::time::{Clock, SystemClock};
 use std::path::Path;
 
@@ -9,13 +9,13 @@ use super::{CatalogEntry, ComputerView, format_optional_timestamp, format_timest
 pub(super) fn convert_environment(
     env: AccountEnvironment,
     local_id: Option<&EnvironmentId>,
-) -> Result<CatalogEntry, IdError> {
-    let local = local_id.is_some_and(|id| id.as_str() == env.id);
+) -> CatalogEntry {
+    let local = local_id.is_some_and(|id| id == &env.id);
     let development = env.is_development();
-    Ok(CatalogEntry {
+    CatalogEntry {
         generation: env.generation,
         computer: ComputerView {
-            id: env.id.parse()?,
+            id: env.id,
             name: env.name,
             local,
             online: env.online,
@@ -24,7 +24,7 @@ pub(super) fn convert_environment(
             last_seen_at: format_optional_timestamp(env.last_seen_at.as_ref()),
             development,
         },
-    })
+    }
 }
 pub(super) fn write_catalog_completion_cache(
     state_dir: &Path,

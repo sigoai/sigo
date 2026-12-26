@@ -337,14 +337,14 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
     let client = ServiceClient::new(origin.clone()).unwrap();
 
     // 1. Link Rust environment identity to real Miniflare Service.
-    let env_id = Uuid::new_v4().to_string();
+    let env_id: sigo_types::id::EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
     let signer = EnvironmentSigner::generate().unwrap();
     let reported = ReportedEnvironmentOrigin::Installed {
         host_key: "h".repeat(43),
     };
     let link_msg = environment_link_message(
         origin.as_str(),
-        &worker.fixture.account_id,
+        &worker.fixture.account_id.parse().unwrap(),
         &env_id,
         &reported,
     );
@@ -368,7 +368,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
 
     seed_environment_sqlite(
         &state,
-        &env_id,
+        env_id.as_str(),
         origin.as_str(),
         &worker.fixture.account_id,
         &signer,
@@ -441,7 +441,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig {
             state_dir: state.clone(),
-            fallback_environment_id: env_id.parse().unwrap(),
+            fallback_environment_id: env_id.clone(),
             executable: Some(state.join("must-never-spawn-runtime")),
             idle_timeout: Duration::from_secs(60),
             retry_base_ms: 500,

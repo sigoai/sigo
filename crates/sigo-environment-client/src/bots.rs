@@ -12,6 +12,7 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
+use sigo_types::id::{BotId, EnvironmentId, TaskId};
 
 use crate::EnvironmentClient;
 use crate::error::{CallError, EnvironmentClientError};
@@ -31,43 +32,61 @@ pub struct BotAvatarInfo {
 }
 
 /// Read-only summary of a Bot projected for the native Desktop sidebar and palette.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BotSummaryInfo {
-    pub id: String,
-    pub environment_id: String,
+    pub id: BotId,
+    #[serde(default)]
+    pub environment_id: Option<EnvironmentId>,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub preset: String,
+    #[serde(default)]
     pub avatar: BotAvatarInfo,
+    #[serde(default)]
     pub responsibility: String,
+    #[serde(default)]
     pub runtime: String,
+    #[serde(default)]
     pub agent_driver: String,
+    #[serde(default)]
     pub status: String,
+    #[serde(default)]
     pub created_at: i64,
+    #[serde(default)]
     pub updated_at: i64,
+    #[serde(default)]
     pub last_activity_at: i64,
+    #[serde(default)]
     pub last_message_preview: String,
+    #[serde(default)]
     pub last_message_seq: u32,
+    #[serde(default)]
     pub read_seq: u32,
+    #[serde(default)]
     pub unread: bool,
+    #[serde(default)]
     pub needs_you_count: u32,
+    #[serde(default)]
     pub in_progress_count: u32,
+    #[serde(default)]
     pub paused_at: Option<i64>,
 }
 
 /// Read-only Bot task Inbox entry parsed from `BotsService/GetBotInbox`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotInboxEntryInfo {
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
-    pub environment_id: String,
-    pub bot_id: String,
+    pub environment_id: Option<EnvironmentId>,
+    pub bot_id: BotId,
     pub bot_name: String,
     #[serde(default)]
     pub bot_avatar: BotAvatarInfo,
-    pub task_id: String,
+    pub task_id: TaskId,
     #[serde(default)]
     pub task_number: u32,
     pub title: String,
@@ -86,10 +105,10 @@ pub struct BotInboxEntryInfo {
 }
 
 /// Response from `BotsService/GetBotInbox`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotInboxInfo {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub revision: i64,
     pub entries: Vec<BotInboxEntryInfo>,
 }
@@ -100,7 +119,7 @@ pub struct BotInboxChangeInfo {
     /// `entries` replace everything known before.
     pub reset: bool,
     pub entries: Vec<BotInboxEntryInfo>,
-    pub removed_task_ids: Vec<String>,
+    pub removed_task_ids: Vec<TaskId>,
 }
 
 /// One event yielded by `BotsService/StreamBots`. The events of conversations carry no data here:
@@ -191,7 +210,11 @@ fn decode_bot_inbox_change(
     Ok(BotInboxChangeInfo {
         reset: change.reset,
         entries: decode_bot_inbox_entries(&change.entries_json)?,
-        removed_task_ids: change.removed_task_ids,
+        removed_task_ids: change
+            .removed_task_ids
+            .into_iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()?,
     })
 }
 
@@ -212,19 +235,19 @@ pub(crate) fn encode_get_bot_inbox_request() -> Vec<u8> {
     GetBotInboxRequest {}.encode_to_vec()
 }
 
-pub(crate) fn encode_mark_bot_task_read_request(bot_id: &str, task_id: &str) -> Vec<u8> {
+pub(crate) fn encode_mark_bot_task_read_request(bot_id: &BotId, task_id: &TaskId) -> Vec<u8> {
     UpdateBotTaskRequest {
-        bot_id: bot_id.to_owned(),
-        task_id: task_id.to_owned(),
+        bot_id: bot_id.to_string(),
+        task_id: task_id.to_string(),
         action: String::from("mark_read"),
         ..Default::default()
     }
     .encode_to_vec()
 }
 
-pub(crate) fn encode_delete_bot_request(bot_id: &str) -> Vec<u8> {
+pub(crate) fn encode_delete_bot_request(bot_id: &BotId) -> Vec<u8> {
     DeleteBotRequest {
-        bot_id: bot_id.to_owned(),
+        bot_id: bot_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -248,7 +271,7 @@ pub(crate) fn decode_get_bot_inbox_response(
         )))
     })?;
     Ok(BotInboxInfo {
-        environment_id: resp.environment_id,
+        environment_id: resp.environment_id.parse()?,
         revision: resp.revision,
         entries: decode_bot_inbox_entries(&resp.entries_json)?,
     })
@@ -273,8 +296,8 @@ impl EnvironmentClient {
     /// so the call retries once after a silent reconnect.
     pub async fn mark_bot_task_read(
         &self,
-        bot_id: &str,
-        task_id: &str,
+        bot_id: &BotId,
+        task_id: &TaskId,
     ) -> Result<(), EnvironmentClientError> {
         let req = encode_mark_bot_task_read_request(bot_id, task_id);
         self.unary_rpc_bytes(BOTS_UPDATE_TASK_PATH, req, true)
@@ -328,7 +351,7 @@ mod tests {
         assert_eq!(bots[1].paused_at, Some(1_700_000_000_000));
         let inbox = event.inbox.unwrap();
         assert!(inbox.reset);
-        assert_eq!(inbox.entries[0].task_id, "task-43");
+        assert_eq!(inbox.entries[0].task_id.as_str(), "task-43");
     }
 
     #[test]
@@ -375,18 +398,21 @@ mod tests {
         .encode_to_vec();
 
         let decoded = decode_get_bot_inbox_response(&raw).unwrap();
-        assert_eq!(decoded.environment_id, "env-1");
+        assert_eq!(decoded.environment_id.as_str(), "env-1");
         assert_eq!(decoded.revision, 9);
         assert_eq!(decoded.entries.len(), 1);
-        assert_eq!(decoded.entries[0].bot_id, "bot-1");
-        assert_eq!(decoded.entries[0].task_id, "task-43");
+        assert_eq!(decoded.entries[0].bot_id.as_str(), "bot-1");
+        assert_eq!(decoded.entries[0].task_id.as_str(), "task-43");
         assert_eq!(decoded.entries[0].inbox_group, "needs_you");
         assert!(decoded.entries[0].unread);
     }
 
     #[test]
     fn mark_read_changes_nothing_else_on_the_task() {
-        let raw = encode_mark_bot_task_read_request("bot-1", "task-43");
+        let raw = encode_mark_bot_task_read_request(
+            &BotId::from_static("bot-1"),
+            &TaskId::from_static("task-43"),
+        );
         let request = UpdateBotTaskRequest::decode(raw.as_slice()).unwrap();
         assert_eq!(
             request,

@@ -3,6 +3,7 @@
 //! Each Computer has one directory stream and one `WatchLayout` stream over all its cores. Both end
 //! when the window closes (ADR-0093) or when the client of the Computer is replaced.
 
+use sigo_types::id::EnvironmentId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -78,17 +79,16 @@ impl ComputerWatch {
     /// Starts and stops watches so that each current client has exactly one.
     async fn reconcile(
         &self,
-        watched: &mut BTreeMap<String, Watched>,
+        watched: &mut BTreeMap<EnvironmentId, Watched>,
         signed_in: bool,
         window: &CancellationToken,
         spawner: &RuntimeSpawner,
     ) {
         let mut current = self.computers.remote_clients();
-        if let Some(env) = self.workbench.local_environment() {
-            let environment_id = env.snapshot().environment_id;
-            if !environment_id.is_empty() {
-                current.insert(environment_id, env);
-            }
+        if let Some(env) = self.workbench.local_environment()
+            && let Some(environment_id) = env.snapshot().environment_id
+        {
+            current.insert(environment_id, env);
         }
         watched.retain(|environment_id, watch| {
             let kept = current
@@ -116,7 +116,7 @@ impl ComputerWatch {
             });
             watched.insert(environment_id, Watched { env, cancel });
         }
-        let listed: BTreeSet<String> = self.computers.listed_ids();
+        let listed: BTreeSet<EnvironmentId> = self.computers.listed_ids();
         // The list is empty until the account loads it, so it says nothing before that.
         if !signed_in || !listed.is_empty() {
             self.layout.leave_missing_computers(&listed).await;
@@ -125,7 +125,7 @@ impl ComputerWatch {
 
     async fn follow(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         env: &EnvironmentClient,
         spawner: &RuntimeSpawner,
     ) {
@@ -144,7 +144,7 @@ impl ComputerWatch {
         }
     }
 
-    async fn follow_layouts(&self, environment_id: &str, hub: &LayoutWatchHub) {
+    async fn follow_layouts(&self, environment_id: &EnvironmentId, hub: &LayoutWatchHub) {
         let mut layouts = hub.subscribe();
         loop {
             let known = layouts.borrow_and_update().clone();
@@ -160,7 +160,7 @@ impl ComputerWatch {
     /// Follows one directory stream until it ends.
     async fn follow_directory(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         env: &EnvironmentClient,
         hub: &LayoutWatchHub,
         spawner: &RuntimeSpawner,
@@ -186,10 +186,14 @@ impl ComputerWatch {
 }
 
 /// Resolves with the Environment ID of `env` when it has a connection.
-pub(crate) async fn connected(env: &EnvironmentClient) -> String {
+pub(crate) async fn connected(env: &EnvironmentClient) -> EnvironmentId {
     let mut connection = env.subscribe();
-    if let Ok(snapshot) = connection.wait_for(|snapshot| snapshot.connected).await {
-        return snapshot.environment_id.clone();
+    if let Ok(snapshot) = connection
+        .wait_for(|snapshot| snapshot.connected && snapshot.environment_id.is_some())
+        .await
+        && let Some(id) = snapshot.environment_id.clone()
+    {
+        return id;
     }
     // The client was shut down. Its watch is cancelled when the next one arrives.
     std::future::pending().await
@@ -200,7 +204,7 @@ pub(crate) async fn connected(env: &EnvironmentClient) -> String {
 struct DirectoryEvents<'a> {
     stream: Box<dyn EnvironmentStreamPort>,
     watch: &'a ComputerWatch,
-    environment_id: &'a str,
+    environment_id: &'a EnvironmentId,
     env: &'a EnvironmentClient,
     hub: &'a LayoutWatchHub,
     spawner: &'a RuntimeSpawner,

@@ -18,11 +18,12 @@ use nsh_platform_macos::{ComponentContext, Components, FocusDirection, NativeCom
 
 use super::live_preview::{PreviewView, PreviewViewEvent};
 use crate::live_preview::controller::{ViewCommand, ViewEvent, ViewEvents};
+use sigo_types::id::PreviewWindowId;
 
 const NAME: &str = "sigo.livePreview";
 
 thread_local! {
-    static HOSTS: RefCell<BTreeMap<String, Host>> = const { RefCell::new(BTreeMap::new()) };
+    static HOSTS: RefCell<BTreeMap<PreviewWindowId, Host>> = const { RefCell::new(BTreeMap::new()) };
     static VIEWS_MADE: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -71,7 +72,7 @@ impl Host {
 }
 
 /// Carries out `command` for the window `id` on the main thread.
-pub(crate) fn run(id: String, command: ViewCommand, events: ViewEvents) {
+pub(crate) fn run(id: PreviewWindowId, command: ViewCommand, events: ViewEvents) {
     DispatchQueue::main().exec_async(move || {
         // A view is dropped, and told to load, only while `HOSTS` is free: WebKit may call back.
         let view = with_host(&id, Host::latest);
@@ -112,11 +113,11 @@ pub(crate) fn run(id: String, command: ViewCommand, events: ViewEvents) {
     });
 }
 
-fn with_host<T>(id: &str, read: impl FnOnce(&Host) -> Option<T>) -> Option<T> {
+fn with_host<T>(id: &PreviewWindowId, read: impl FnOnce(&Host) -> Option<T>) -> Option<T> {
     HOSTS.with_borrow(|hosts| hosts.get(id).and_then(read))
 }
 
-fn on_view_event(id: &str, number: u64, event: PreviewViewEvent, events: &ViewEvents) {
+fn on_view_event(id: &PreviewWindowId, number: u64, event: PreviewViewEvent, events: &ViewEvents) {
     let (is_next, is_latest) = HOSTS.with_borrow(|hosts| {
         hosts.get(id).map_or((false, false), |host| {
             let is = |view: &Option<Numbered>| view.as_ref().is_some_and(|v| v.number == number);
@@ -152,7 +153,7 @@ fn on_view_event(id: &str, number: u64, event: PreviewViewEvent, events: &ViewEv
     }
 }
 
-fn show_next(id: &str) {
+fn show_next(id: &PreviewWindowId) {
     let replaced = HOSTS.with_borrow_mut(|hosts| {
         let host = hosts.get_mut(id)?;
         let next = host.next.take()?;
@@ -167,7 +168,7 @@ fn show_next(id: &str) {
     drop(replaced);
 }
 
-fn report_history(id: &str, events: &ViewEvents) {
+fn report_history(id: &PreviewWindowId, events: &ViewEvents) {
     if let Some((back, forward)) = with_host(id, |host| Some(host.shown.as_ref()?.view.history())) {
         events(ViewEvent::History { back, forward });
     }
@@ -176,16 +177,16 @@ fn report_history(id: &str, events: &ViewEvents) {
 /// The place of a window's page. Unmounting it keeps the page.
 struct LivePreviewComponent {
     container: Retained<NSView>,
-    preview_id: String,
+    preview_id: Option<PreviewWindowId>,
 }
 
 impl LivePreviewComponent {
-    fn attach(&mut self, preview_id: &str) {
+    fn attach(&mut self, preview_id: Option<PreviewWindowId>) {
         self.detach();
-        preview_id.clone_into(&mut self.preview_id);
-        if preview_id.is_empty() {
+        self.preview_id = preview_id;
+        let Some(preview_id) = self.preview_id.as_ref() else {
             return;
-        }
+        };
         HOSTS.with_borrow_mut(|hosts| {
             let host = hosts.entry(preview_id.to_owned()).or_default();
             host.container = Some(self.container.clone());
@@ -194,15 +195,18 @@ impl LivePreviewComponent {
     }
 
     fn detach(&self) {
+        let Some(preview_id) = self.preview_id.as_ref() else {
+            return;
+        };
         HOSTS.with_borrow_mut(|hosts| {
-            let Some(host) = hosts.get_mut(&self.preview_id) else {
+            let Some(host) = hosts.get_mut(preview_id) else {
                 return;
             };
             // Another component may have taken the window's page over already.
             if host.container.as_ref() == Some(&self.container) {
                 host.container = None;
                 if host.shown.is_none() && host.next.is_none() {
-                    hosts.remove(&self.preview_id);
+                    hosts.remove(preview_id);
                 }
             }
         });
@@ -222,7 +226,11 @@ impl NativeComponent for LivePreviewComponent {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         match name {
-            "previewId" => self.attach(value.and_then(JsonValue::as_str).unwrap_or_default()),
+            "previewId" => self.attach(
+                value
+                    .and_then(JsonValue::as_str)
+                    .and_then(|id| id.parse().ok()),
+            ),
             "visible" => {
                 let visible = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 self.container.setHidden(!visible);
@@ -238,7 +246,9 @@ impl NativeComponent for LivePreviewComponent {
     }
 
     fn focus(&mut self, _direction: FocusDirection) -> bool {
-        HOSTS.with_borrow(|hosts| hosts.get(&self.preview_id).is_some_and(Host::focus))
+        self.preview_id
+            .as_ref()
+            .is_some_and(|id| HOSTS.with_borrow(|hosts| hosts.get(id).is_some_and(Host::focus)))
     }
 }
 
@@ -254,7 +264,7 @@ pub(crate) fn register(components: &Components) {
             container.setHidden(true);
             Box::new(LivePreviewComponent {
                 container,
-                preview_id: String::new(),
+                preview_id: None,
             })
         }),
     );

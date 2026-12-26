@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
 use sigo_shell_client::{InboxEntrySlice, SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver};
+use sigo_types::id::{SpaceId, TabId, TerminalId};
 
 use super::{ActiveLayout, LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
@@ -55,7 +56,11 @@ impl LayoutController {
 
     /// What the sidebar calls a terminal: the name it was given, else the title of its agent, else
     /// its own title.
-    pub(super) fn title_on_screen(&self, at: &LayoutTarget, terminal_id: &str) -> Option<String> {
+    pub(super) fn title_on_screen(
+        &self,
+        at: &LayoutTarget,
+        terminal_id: &TerminalId,
+    ) -> Option<String> {
         let sidebar = self.inner.sidebar.get()?.borrow_clone();
         let row = sidebar
             .computers
@@ -63,7 +68,7 @@ impl LayoutController {
             .filter(|computer| computer.environment_id == at.environment_id)
             .flat_map(|computer| &computer.spaces)
             .flat_map(|space| &space.terminals)
-            .find(|row| row.terminal_id == terminal_id && row.core_id == at.core_id)?;
+            .find(|row| &row.terminal_id == terminal_id && row.core_id == at.core_id)?;
         if let Some(name) = &row.given_name {
             return Some(name.clone());
         }
@@ -73,13 +78,13 @@ impl LayoutController {
             .find(|agent| terminal_at(at, agent) == Some(terminal_id))
             .map(|agent| agent.title)
             .filter(|title| !title.is_empty())
-            .or_else(|| (row.title != terminal_id).then(|| row.title.clone()))
+            .or_else(|| (row.title != terminal_id.as_str()).then(|| row.title.clone()))
     }
 
     pub(super) async fn close_space(
         &self,
         client: &LayoutClient,
-        space_id: String,
+        space_id: SpaceId,
     ) -> Result<LayoutShellSnapshot, ShellError> {
         let sidebar = self
             .inner
@@ -88,17 +93,17 @@ impl LayoutController {
             .map(SliceReceiver::borrow_clone)
             .unwrap_or_default();
         let environment_id = self.environment_of_layout();
-        let is_agent = |terminal_id: &str| {
+        let is_agent = |terminal_id: &TerminalId| {
             sidebar
                 .computers
                 .iter()
-                .filter(|computer| computer.environment_id == environment_id)
+                .filter(|computer| Some(&computer.environment_id) == environment_id.as_ref())
                 .flat_map(|computer| &computer.spaces)
                 .flat_map(|space| &space.terminals)
                 .any(|terminal| {
                     terminal.is_agent
-                        && terminal.terminal_id == terminal_id
-                        && terminal.core_id == client.core_id()
+                        && &terminal.terminal_id == terminal_id
+                        && &terminal.core_id == client.core_id()
                 })
         };
         let closed = client.close_space(space_id, is_agent).await;
@@ -112,7 +117,7 @@ impl LayoutController {
     pub(crate) async fn end_placed_terminal(
         &self,
         target: LayoutTarget,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
     ) -> Result<bool, ShellError> {
         let edit = self.begin_edit(Some(&target)).await?;
         let ended = edit.client.end_terminal(terminal_id).await;
@@ -136,7 +141,7 @@ impl LayoutController {
     pub async fn worktree_state(
         &self,
         target: LayoutTarget,
-        space_id: String,
+        space_id: SpaceId,
     ) -> Result<WorktreeStateVm, ShellError> {
         let handle = self.target_core(&target).await?;
         let info = handle
@@ -164,7 +169,7 @@ impl LayoutController {
     pub async fn remove_worktree(
         &self,
         target: LayoutTarget,
-        space_id: String,
+        space_id: SpaceId,
         discard_changes: bool,
     ) -> Result<(), ShellError> {
         let handle = self.target_core(&target).await?;
@@ -204,7 +209,8 @@ impl LayoutController {
     /// The folder each question showed, so an answer never removes another one.
     fn worktree_paths(
         &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<(LayoutTarget, String), String>> {
+    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<(LayoutTarget, SpaceId), String>>
+    {
         self.inner
             .worktree_paths
             .lock()
@@ -221,15 +227,18 @@ pub(super) fn target_of(handle: &ConnectedCoreHandle) -> LayoutTarget {
 
 /// The terminal of `agent` when it runs at `at`. Ids of terminals and cores repeat across
 /// computers.
-pub(super) fn terminal_at<'a>(at: &LayoutTarget, agent: &'a InboxEntrySlice) -> Option<&'a str> {
+pub(super) fn terminal_at<'a>(
+    at: &LayoutTarget,
+    agent: &'a InboxEntrySlice,
+) -> Option<&'a TerminalId> {
     let terminal = agent.target.as_terminal()?;
     (terminal.environment_id == at.environment_id && terminal.core_id == at.core_id)
-        .then_some(terminal.terminal_id.as_str())
+        .then_some(&terminal.terminal_id)
 }
 
 /// Closes a Space with its programs. `false` when something of it is left.
-async fn end_space(client: &LayoutClient, space_id: &str) -> bool {
-    let tabs: Vec<String> = client.with_current_view(|view| {
+async fn end_space(client: &LayoutClient, space_id: &SpaceId) -> bool {
+    let tabs: Vec<TabId> = client.with_current_view(|view| {
         let space = view.model.space(space_id);
         space.map_or_else(Vec::new, |space| {
             space.tabs.iter().map(|tab| tab.id.clone()).collect()

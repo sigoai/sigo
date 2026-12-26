@@ -4,6 +4,8 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, TerminalId};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,15 +37,15 @@ pub struct HandoffStateVm {
     /// True when the computer is currently locked/away.
     pub away: bool,
     /// Currently focused terminal's core ID (empty when unfocused).
-    pub focused_core_id: String,
+    pub focused_core_id: OptionalJsId<CoreId>,
     /// Currently focused terminal ID (empty when unfocused).
-    pub focused_terminal_id: String,
+    pub focused_terminal_id: OptionalJsId<TerminalId>,
     /// Focus start timestamp in Unix milliseconds (`0` when unfocused).
     pub focused_since_ms: u64,
     /// True when a dwelt handoff entry is currently surfaced.
     pub handoff_active: bool,
     /// Surfaced handoff terminal ID (empty when inactive).
-    pub handoff_terminal_id: String,
+    pub handoff_terminal_id: OptionalJsId<TerminalId>,
     /// Surfaced handoff terminal title (empty when inactive).
     pub handoff_title: String,
     /// Timestamp when the user left the computer (`0` when inactive).
@@ -223,7 +225,11 @@ impl HandoffController {
     }
 
     /// Records that a paired remote device opened `(core_id, terminal_id)`, clearing local handoff.
-    pub fn report_remote_opened(&self, core_id: &str, terminal_id: &str) -> HandoffStateVm {
+    pub fn report_remote_opened(
+        &self,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
+    ) -> HandoffStateVm {
         {
             let mut machine = self
                 .inner
@@ -275,28 +281,33 @@ impl HandoffController {
             let _ = self.report_focus_async(None, None).await;
             return;
         }
-        let core_id = if snap.core_id.is_empty() {
-            front.map(|c| c.core_id).unwrap_or_default()
-        } else {
-            snap.core_id.clone()
-        };
-        if core_id.is_empty() {
+        let Some(core_id) = snap
+            .core_id
+            .as_ref()
+            .cloned()
+            .or_else(|| front.map(|c| c.core_id))
+        else {
             return;
-        }
+        };
         let target = if snap.peek.open && !snap.peek.terminal_id.is_empty() {
-            Some(HandoffTarget {
-                core_id,
-                terminal_id: snap.peek.terminal_id.clone(),
-                title: snap.peek.title.clone(),
-            })
+            snap.peek
+                .terminal_id
+                .as_ref()
+                .map(|terminal_id| HandoffTarget {
+                    core_id,
+                    terminal_id: terminal_id.clone(),
+                    title: snap.peek.title.clone(),
+                })
         } else {
             snap.panes
                 .iter()
                 .find(|p| p.focused && !p.terminal_id.is_empty())
-                .map(|focused| HandoffTarget {
-                    core_id,
-                    terminal_id: focused.terminal_id.clone(),
-                    title: focused.title.clone(),
+                .and_then(|focused| {
+                    Some(HandoffTarget {
+                        core_id,
+                        terminal_id: focused.terminal_id.as_ref()?.clone(),
+                        title: focused.title.clone(),
+                    })
                 })
         };
         let _ = self.report_focus_async(target, None).await;
@@ -423,31 +434,31 @@ fn project_vm(
     let phase = machine.phase();
     let (focused_core_id, focused_terminal_id, focused_since_ms) = match phase.focus() {
         Some(f) => (
-            f.target.core_id.clone(),
-            f.target.terminal_id.clone(),
+            Some(f.target.core_id.clone()),
+            Some(f.target.terminal_id.clone()),
             f.since_ms,
         ),
-        None => (String::new(), String::new(), 0),
+        None => (None, None, 0),
     };
     let (handoff_active, handoff_terminal_id, handoff_title, handoff_left_at, handoff_expires_at) =
         match phase.entry() {
             Some(e) => (
                 true,
-                e.terminal_id.clone(),
+                Some(e.terminal_id.clone()),
                 e.title.clone(),
                 e.left_at_ms,
                 e.expires_at_ms,
             ),
-            None => (false, String::new(), String::new(), 0, 0),
+            None => (false, None, String::new(), 0, 0),
         };
     HandoffStateVm {
         phase: phase.label().to_owned(),
         away: phase.is_away(),
-        focused_core_id,
-        focused_terminal_id,
+        focused_core_id: focused_core_id.into(),
+        focused_terminal_id: focused_terminal_id.into(),
         focused_since_ms,
         handoff_active,
-        handoff_terminal_id,
+        handoff_terminal_id: handoff_terminal_id.into(),
         handoff_title,
         handoff_left_at,
         handoff_expires_at,
@@ -502,7 +513,7 @@ pub(crate) mod tests {
     impl FakeDaemon {
         fn descriptor() -> DaemonDescriptorInfo {
             DaemonDescriptorInfo {
-                environment_id: String::from("env-fake"),
+                environment_id: "env-fake".parse().unwrap(),
                 app_version: String::from("0.1.0"),
                 pid: 100,
                 started_at_ms: 1_000,
@@ -572,7 +583,7 @@ pub(crate) mod tests {
 
         fn read_layout<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
             _timeout: Duration,
         ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
             Box::pin(async { unsupported() })
@@ -580,7 +591,7 @@ pub(crate) mod tests {
 
         fn create_terminal<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
             _version: u64,
             _spec: CreateTerminalSpec,
             _timeout: Duration,
@@ -601,9 +612,9 @@ pub(crate) mod tests {
             _since_ms: u64,
             _timeout: Duration,
         ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
-            let _ = self
-                .reports
-                .send(Report::Focus(target.map(|target| target.terminal_id)));
+            let _ = self.reports.send(Report::Focus(
+                target.map(|target| target.terminal_id.to_string()),
+            ));
             Box::pin(async { Ok(true) })
         }
 
@@ -722,8 +733,8 @@ pub(crate) mod tests {
 
     fn terminal(id: &str) -> HandoffTarget {
         HandoffTarget {
-            core_id: String::from("c1"),
-            terminal_id: id.to_owned(),
+            core_id: CoreId::from_static("c1"),
+            terminal_id: id.parse().unwrap(),
             title: String::from("handoff-probe"),
         }
     }
@@ -842,8 +853,8 @@ pub(crate) mod tests {
         let controller = HandoffController::new(wb, layout);
 
         let target = HandoffTarget {
-            core_id: String::from("c1"),
-            terminal_id: String::from("t7"),
+            core_id: CoreId::from_static("c1"),
+            terminal_id: TerminalId::from_static("t7"),
             title: String::from("handoff-probe"),
         };
 
@@ -865,7 +876,7 @@ pub(crate) mod tests {
             .lock_screen_async(Some(20_000 + HANDOFF_DWELL_MS + 1_000))
             .await;
         assert!(surfaced.handoff_active);
-        assert_eq!(surfaced.handoff_terminal_id, "t7");
+        assert_eq!(surfaced.handoff_terminal_id.as_str(), "t7");
         assert_eq!(
             surfaced.handoff_expires_at - surfaced.handoff_left_at,
             HANDOFF_TTL_MS
@@ -879,7 +890,8 @@ pub(crate) mod tests {
         // Relock resurfaces; remote open clears it.
         let relocked = controller.lock_screen_async(Some(56_000)).await;
         assert!(relocked.handoff_active);
-        let cleared = controller.report_remote_opened("c1", "t7");
+        let cleared = controller
+            .report_remote_opened(&CoreId::from_static("c1"), &TerminalId::from_static("t7"));
         assert!(!cleared.handoff_active);
         assert!(cleared.away);
     }

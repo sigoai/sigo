@@ -110,7 +110,7 @@ impl EnvironmentConnectionPort for FakeConnection {
                 app_version: app_version.to_owned(),
                 features: vec![],
                 daemon: Some(DaemonDescriptorInfo {
-                    environment_id: String::from("env-fake"),
+                    environment_id: "env-fake".parse().unwrap(),
                     app_version: String::from("0.1.0"),
                     pid: 1000,
                     started_at_ms: 1_000,
@@ -144,7 +144,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn read_layout<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a sigo_types::id::CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         unused()
@@ -152,7 +152,7 @@ impl EnvironmentConnectionPort for FakeConnection {
 
     fn create_terminal<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a sigo_types::id::CoreId,
         _expected_revision: u64,
         _spec: CreateTerminalSpec,
         _timeout: Duration,
@@ -240,9 +240,9 @@ impl ChatConnect for Front {
 
 fn chat(front: &Front) -> ChatTerminal {
     let target = ChatTarget {
-        environment_id: String::from("env-fake"),
-        core_id: String::from("core"),
-        terminal_id: String::from("t1"),
+        environment_id: "env-fake".parse().unwrap(),
+        core_id: "core".parse().unwrap(),
+        terminal_id: "t1".parse().unwrap(),
     };
     ChatTerminal::new(target, String::from("MacBook Pro"), Arc::new(front.clone()))
 }

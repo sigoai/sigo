@@ -1,11 +1,13 @@
 //! Keyboard Resize mode of the workbench (decision 0183): the intents behind the pane menu, the
 //! palette, the arrow keys and the title row, and what the workbench draws while the mode is on.
 
+use crate::binding_id::{JsId, OptionalJsId};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_layout_client::{
     LayoutClientError, LayoutSceneView, PaneResizeSave, PaneResizeSession, SplitDirection,
 };
+use sigo_types::id::{PaneId, SplitId};
 
 use super::{LayoutController, LayoutShellSnapshot};
 #[cfg(target_os = "macos")]
@@ -16,18 +18,18 @@ use crate::runtime::RuntimeSpawner;
 #[serde(rename_all = "camelCase")]
 pub struct PaneResizeVm {
     /// The pane being resized; empty outside the mode.
-    pub pane_id: String,
+    pub pane_id: OptionalJsId<PaneId>,
     pub dividers: Vec<PaneResizeDividerVm>,
     /// Goes up each time a layout change from elsewhere ended the mode without saving.
     pub stopped_id: u32,
-    pub stopped_pane_id: String,
+    pub stopped_pane_id: OptionalJsId<PaneId>,
 }
 
 /// One divider the arrow keys move.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneResizeDividerVm {
-    pub split_id: String,
+    pub split_id: JsId<SplitId>,
     pub divider_index: u32,
     /// Whole percent of the left or upper side, and of the other one. They add up to 100.
     pub first_percent: u32,
@@ -45,7 +47,7 @@ impl PaneResizeVm {
             .as_ref()
             .filter(|resize| !resize.is_saving());
         Self {
-            pane_id: resize.map_or_else(String::new, |resize| resize.pane_id.clone()),
+            pane_id: resize.map(|resize| resize.pane_id.clone()).into(),
             dividers: resize
                 .into_iter()
                 .flat_map(PaneResizeSession::dividers)
@@ -53,7 +55,7 @@ impl PaneResizeVm {
                     let first_percent =
                         crate::numeric::saturating_u32((divider.first_share * 100.0).round());
                     PaneResizeDividerVm {
-                        split_id: divider.split_id.to_owned(),
+                        split_id: divider.split_id.to_owned().into(),
                         divider_index: u32::try_from(divider.divider_index).unwrap_or(u32::MAX),
                         first_percent,
                         second_percent: 100_u32.saturating_sub(first_percent),
@@ -64,7 +66,7 @@ impl PaneResizeVm {
                 })
                 .collect(),
             stopped_id: view.pane_resize_stop.count,
-            stopped_pane_id: view.pane_resize_stop.pane_id.clone(),
+            stopped_pane_id: view.pane_resize_stop.pane_id.clone().into(),
         }
     }
 }
@@ -86,7 +88,7 @@ impl LayoutController {
     pub(crate) fn pane_resize_geometry(
         &self,
         stage: sigo_layout_client::StageSize,
-    ) -> Option<(String, sigo_layout_client::SolvedLayoutGeometry)> {
+    ) -> Option<(PaneId, sigo_layout_client::SolvedLayoutGeometry)> {
         let view = self.current_client()?.snapshot();
         let resize = view.pane_resize.as_ref()?;
         let tab = view.model.tab(&resize.space_id, &resize.tab_id)?;
@@ -99,7 +101,7 @@ impl LayoutController {
         Some((resize.pane_id.clone(), geometry))
     }
 
-    pub(crate) fn begin_pane_resize(&self, pane_id: Option<&str>) -> LayoutShellSnapshot {
+    pub(crate) fn begin_pane_resize(&self, pane_id: Option<&PaneId>) -> LayoutShellSnapshot {
         let Some(client) = self.current_client() else {
             return self.snapshot();
         };

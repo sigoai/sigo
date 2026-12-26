@@ -168,7 +168,7 @@ impl ServiceAccountPort for FakeService {
             }
             Ok(Some(AccountSession {
                 user: AccountUser {
-                    id: "acc-ada".into(),
+                    id: "acc-ada".parse().unwrap(),
                     name: "Ada Lovelace".into(),
                     email: "ada@sigo.test".into(),
                     image: None,
@@ -232,7 +232,7 @@ impl ServiceAccountPort for FakeService {
             let token = generate_personal_access_token().unwrap();
             let parsed = parse_personal_access_token(token.expose_secret()).unwrap();
             Ok(CreatedPersonalAccessToken {
-                id: "pat-001".into(),
+                id: "pat-001".parse().unwrap(),
                 name: request.name.clone(),
                 display_prefix: parsed.display_prefix,
                 expires_at: request
@@ -256,7 +256,7 @@ impl ServiceAccountPort for FakeService {
                 return Err(ServiceError::Unauthorized);
             }
             Ok(vec![PersonalAccessTokenSummary {
-                id: "pat-001".into(),
+                id: "pat-001".parse().unwrap(),
                 name: "CI deploy".into(),
                 display_prefix: "sigo_pat_Ab3x".into(),
                 expires_at: Some(now_ms + 90 * 86_400_000),
@@ -269,7 +269,7 @@ impl ServiceAccountPort for FakeService {
     fn revoke_personal_access_token<'a>(
         &'a self,
         bearer: &'a str,
-        id: &'a str,
+        id: &'a sigo_types::id::PersonalAccessTokenId,
     ) -> BoxFuture<'a, Result<(), ServiceError>> {
         self.record(&format!("revoke_pat:{id}"));
         let revoked = *self.bearer_revoked.lock().unwrap();
@@ -307,7 +307,7 @@ impl ServiceAccountPort for FakeService {
                 return Err(ServiceError::Unauthorized);
             }
             Ok(CloudUsageSummary {
-                account_id: "acc-ada".into(),
+                account_id: "acc-ada".parse().unwrap(),
                 day: "2026-12-20".into(),
                 plan: "pro".into(),
                 limit_seconds: 14_400,
@@ -318,7 +318,7 @@ impl ServiceAccountPort for FakeService {
                 exhausted: false,
                 resets_at: "2026-12-21T00:00:00Z".into(),
                 environments: vec![CloudEnvironmentSummary {
-                    environment_id: "env-cloud-1".into(),
+                    environment_id: "env-cloud-1".parse().unwrap(),
                     name: "Cloud computer".into(),
                     state: CloudEnvironmentState::Running,
                     active_backup_key: None,
@@ -542,7 +542,7 @@ impl TestHarness {
                 service_origin: self.client.service_origin().as_str().to_owned(),
                 bearer: SecretString::new(TEST_BEARER.to_owned()),
                 account: AccountProfile {
-                    id: "acc-ada".into(),
+                    id: "acc-ada".parse().unwrap(),
                     name: "Ada Lovelace".into(),
                     email: "ada@sigo.test".into(),
                     image: None,
@@ -635,7 +635,7 @@ async fn existing_desktop_session_remains_usable_after_restart() {
     h.restore_existing_session().await;
     let stored = h.keychain.load_session(TEST_ORIGIN).unwrap().unwrap();
     assert_eq!(stored.bearer.expose_secret(), TEST_BEARER);
-    assert_eq!(stored.account.id, "acc-ada");
+    assert_eq!(stored.account.id.as_str(), "acc-ada");
 
     // Reconstructing AccountClient against the same Keychain restores SignedIn immediately.
     let restarted = AccountClient::new(AccountClientPorts {
@@ -651,7 +651,13 @@ async fn existing_desktop_session_remains_usable_after_restart() {
     });
     assert_eq!(restarted.view_model().phase, AccountPhase::SignedIn);
     assert_eq!(
-        restarted.verify_session().await.unwrap().unwrap().id,
+        restarted
+            .verify_session()
+            .await
+            .unwrap()
+            .unwrap()
+            .id
+            .as_str(),
         "acc-ada"
     );
     assert_eq!(
@@ -673,7 +679,7 @@ async fn account_jwt_validates_claims_caches_refreshes_before_expiry_and_handles
     // First mint validates iss/aud/sub/exp and caches in memory.
     let jwt1 = h.client.account_jwt(false).await.unwrap();
     assert_eq!(jwt1.service_origin, TEST_ORIGIN);
-    assert_eq!(jwt1.account_id, "acc-ada");
+    assert_eq!(jwt1.account_id.as_str(), "acc-ada");
     assert_eq!(jwt1.expires_at_ms, 1_700_000_000_000 + 900_000);
     assert_eq!(*h.service.minted_count.lock().unwrap(), 1);
 
@@ -710,7 +716,13 @@ async fn account_jwt_validates_claims_caches_refreshes_before_expiry_and_handles
     let events = h.sign_out_listener.events.lock().unwrap();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].reason, "session_expired");
-    assert_eq!(events[0].account_id.as_deref(), Some("acc-ada"));
+    assert_eq!(
+        events[0]
+            .account_id
+            .as_ref()
+            .map(sigo_types::id::AccountId::as_str),
+        Some("acc-ada")
+    );
 }
 
 #[tokio::test]
@@ -889,10 +901,10 @@ async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_ca
     let linked = h
         .client
         .execute_sensitive_action(SensitiveAction::LinkEnvironment {
-            environment_id: "env-1".into(),
+            environment_id: "env-1".parse().unwrap(),
             name: "Studio MacBook".into(),
             proof_request: Some(Box::new(EnvironmentLinkRequest {
-                environment_id: "env-1".into(),
+                environment_id: "env-1".parse().unwrap(),
                 public_key: "pk".into(),
                 name: "Studio MacBook".into(),
                 proof: "sig".into(),
@@ -910,7 +922,7 @@ async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_ca
         SensitiveActionResult::EnvironmentLinked {
             ref environment_id,
             ..
-        } if environment_id == "env-1"
+        } if environment_id.as_str() == "env-1"
     ));
 
     // DeleteAccount shows destructive prompt and wipes Keychain on completion.
@@ -1194,7 +1206,13 @@ impl DesktopService {
             self.send_start(socket, reference, expires_at).await
         };
         let (result, browser_url) = tokio::join!(begin, serve);
-        assert_eq!(result.unwrap().as_deref(), Some(reference));
+        assert_eq!(
+            result
+                .unwrap()
+                .as_ref()
+                .map(sigo_types::id::SignInRequestId::as_str),
+            Some(reference)
+        );
         browser_url
     }
 
@@ -1303,7 +1321,12 @@ async fn restart_before_approval_reopens_the_same_desktop_request() {
             .request_id,
         "begin"
     );
-    assert_eq!(started.as_deref(), Some(reference.as_str()));
+    assert_eq!(
+        started
+            .as_ref()
+            .map(sigo_types::id::SignInRequestId::as_str),
+        Some(reference.as_str())
+    );
     assert_eq!(
         h.client.view_model().failure,
         Some(SignInFailure::BrowserUnavailable)
@@ -1312,7 +1335,11 @@ async fn restart_before_approval_reopens_the_same_desktop_request() {
 
     let restarted = h.restart();
     assert_eq!(
-        restarted.pending_desktop_sign_in().await.as_deref(),
+        restarted
+            .pending_desktop_sign_in()
+            .await
+            .as_ref()
+            .map(sigo_types::id::SignInRequestId::as_str),
         Some(reference.as_str())
     );
     assert_eq!(restarted.view_model().phase, AccountPhase::SigningIn);
@@ -1333,7 +1360,11 @@ async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmat
     let poll = {
         let client = Arc::<AccountClient>::clone(&client);
         let reference = reference.clone();
-        tokio::spawn(async move { client.complete_desktop_sign_in_request(&reference).await })
+        tokio::spawn(async move {
+            client
+                .complete_desktop_sign_in_request(&reference.parse().unwrap())
+                .await;
+        })
     };
     drop(service.action(&reference, "claim").await);
     wait_for_failure(&client, SignInFailure::ServiceUnreachable).await;
@@ -1382,8 +1413,9 @@ async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmat
         )
         .await;
     };
+    let request_id = reference.parse().unwrap();
     tokio::join!(
-        restarted.complete_desktop_sign_in_request(&reference),
+        restarted.complete_desktop_sign_in_request(&request_id),
         serve
     );
     assert_eq!(restarted.view_model().phase, AccountPhase::SignedIn);
@@ -1406,7 +1438,10 @@ async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmat
         )
         .await;
     };
-    tokio::join!(restored.complete_desktop_sign_in_request(&reference), serve);
+    tokio::join!(
+        restored.complete_desktop_sign_in_request(&request_id),
+        serve
+    );
     assert_eq!(restored.view_model().phase, AccountPhase::SignedIn);
     assert_eq!(
         restored.session_bearer().await.unwrap().expose_secret(),
@@ -1427,7 +1462,11 @@ async fn service_switch_retires_an_in_flight_attempt_before_its_confirmation_ret
     let poll = {
         let client = Arc::<AccountClient>::clone(&client);
         let reference = reference.clone();
-        tokio::spawn(async move { client.complete_desktop_sign_in_request(&reference).await })
+        tokio::spawn(async move {
+            client
+                .complete_desktop_sign_in_request(&reference.parse().unwrap())
+                .await;
+        })
     };
     send_desktop_response(
         original.action(&reference, "claim").await,
@@ -1487,7 +1526,11 @@ async fn service_switch_retires_an_in_flight_attempt_before_its_confirmation_ret
     )
     .await;
     assert_eq!(
-        client.pending_desktop_sign_in().await.as_deref(),
+        client
+            .pending_desktop_sign_in()
+            .await
+            .as_ref()
+            .map(sigo_types::id::SignInRequestId::as_str),
         Some(new_reference.as_str())
     );
     assert!(client.session_bearer().await.is_err());
@@ -1504,7 +1547,9 @@ async fn waking_after_expiry_ends_the_old_request_and_leaves_sign_in_available()
         .start(&h.client, &reference, h.clock.now().0 + 300_000)
         .await;
     h.clock.advance(Duration::from_secs(301));
-    h.client.complete_desktop_sign_in_request(&reference).await;
+    h.client
+        .complete_desktop_sign_in_request(&reference.parse().unwrap())
+        .await;
     assert_eq!(h.client.view_model().phase, AccountPhase::Failed);
     assert_eq!(
         h.client.view_model().failure,
@@ -1543,7 +1588,11 @@ async fn canceled_creation_cannot_open_its_browser_or_replace_the_next_request()
 
     let restarted = Arc::new(h.restart());
     assert_eq!(
-        restarted.pending_desktop_sign_in().await.as_deref(),
+        restarted
+            .pending_desktop_sign_in()
+            .await
+            .as_ref()
+            .map(sigo_types::id::SignInRequestId::as_str),
         Some(latest.as_str())
     );
     let cleanup = tokio::spawn(async move { restarted.reconcile_retired_desktop_sign_ins().await });
@@ -1616,7 +1665,8 @@ async fn retry_after_startup_keychain_is_unlocked_reopens_the_same_request() {
             .begin_desktop_sign_in_request()
             .await
             .unwrap()
-            .as_deref(),
+            .as_ref()
+            .map(sigo_types::id::SignInRequestId::as_str),
         Some(reference.as_str())
     );
     assert_eq!(*h.browser.urls.lock().unwrap(), [url.clone(), url]);

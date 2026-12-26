@@ -11,6 +11,8 @@
 //!    pages keep the Workbench root without binding Workspace, Project, or Git remote data).
 //! 6. Otherwise `None` -> Scratch exposes `needsSpace` for the Space chooser (`SIGO-1191`).
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -22,29 +24,29 @@ use crate::layout::LayoutController;
 use crate::workbench::WorkbenchManager;
 
 /// Latest projected terminal working directories keyed by `(environment_id, core_id, terminal_id)`.
-pub type TerminalCwdIndex = BTreeMap<(String, String, String), String>;
+pub type TerminalCwdIndex = BTreeMap<(EnvironmentId, CoreId, TerminalId), String>;
 
 /// Host summon target kind for a resolved Files root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FilesRootTargetKind {
-    Terminal { terminal_id: String },
+    Terminal { terminal_id: TerminalId },
     File { path: String },
-    Space { space_id: String },
+    Space { space_id: SpaceId },
 }
 
 /// Resolved Files root target with the originating Workbench context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesRootTarget {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     /// Target Space for `Open as pane` and empty-tab resolution.
-    pub space_id: String,
+    pub space_id: SpaceId,
     /// Target Tab inside `space_id` when known.
-    pub tab_id: String,
+    pub tab_id: OptionalJsId<TabId>,
     /// Focused/layout pane that supplied the target when known.
-    pub origin_pane_id: String,
+    pub origin_pane_id: OptionalJsId<PaneId>,
     pub kind: FilesRootTargetKind,
     /// `"terminal" | "file" | "space" | "retained" | "workspace_space"`.
     pub source: String,
@@ -87,40 +89,20 @@ impl FilesRootTarget {
 #[must_use]
 pub fn resolve_target_from_scene(
     scene: &LayoutSceneView,
-    environment_id: &str,
-    core_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
     retained: Option<&FilesRootTarget>,
 ) -> Option<FilesRootTarget> {
-    if environment_id.is_empty()
-        || core_id.is_empty()
-        || (!scene.core_id.is_empty() && scene.core_id != core_id)
-    {
-        return retained
-            .filter(|r| r.environment_id == environment_id && r.core_id == core_id)
-            .cloned()
-            .map(|mut r| {
-                r.source = String::from("retained");
-                r
-            });
+    if scene.core_id != *core_id {
+        return fallback_retained(retained, environment_id, core_id);
     }
-
-    let mut space_id = scene.active_space_id.clone().unwrap_or_default();
-    let mut tab_id = scene.active_tab_id.clone().unwrap_or_default();
-    if let Some(focused_id) = scene.focused_pane_id.as_deref()
+    if let Some(focused_id) = scene.focused_pane_id.as_ref()
         && let Some((space, tab, pane)) = scene.model.locate_pane(focused_id)
     {
-        let target_space_id = if space.id.is_empty() {
-            std::mem::take(&mut space_id)
-        } else {
-            space.id.clone()
-        };
-        let target_tab_id = if tab.id.is_empty() {
-            std::mem::take(&mut tab_id)
-        } else {
-            tab.id.clone()
-        };
+        let target_space_id = space.id.clone();
+        let target_tab_id = tab.id.clone();
         let (kind, source) = match &pane.content {
-            PaneContent::Terminal { terminal_id } if !terminal_id.trim().is_empty() => (
+            PaneContent::Terminal { terminal_id } => (
                 FilesRootTargetKind::Terminal {
                     terminal_id: terminal_id.clone(),
                 },
@@ -129,17 +111,13 @@ pub fn resolve_target_from_scene(
             PaneContent::File { path } if !path.trim().is_empty() => {
                 (FilesRootTargetKind::File { path: path.clone() }, "file")
             }
-            PaneContent::Empty | PaneContent::Terminal { .. } | PaneContent::File { .. }
-                if space_has_usable_root(space) && !target_space_id.is_empty() =>
-            {
-                (
-                    FilesRootTargetKind::Space {
-                        space_id: target_space_id.clone(),
-                    },
-                    "space",
-                )
-            }
-            PaneContent::Empty | PaneContent::Terminal { .. } | PaneContent::File { .. } => {
+            PaneContent::Empty | PaneContent::File { .. } if space_has_usable_root(space) => (
+                FilesRootTargetKind::Space {
+                    space_id: target_space_id.clone(),
+                },
+                "space",
+            ),
+            PaneContent::Empty | PaneContent::File { .. } => {
                 return fallback_retained(retained, environment_id, core_id);
             }
         };
@@ -147,8 +125,8 @@ pub fn resolve_target_from_scene(
             environment_id: environment_id.to_owned(),
             core_id: core_id.to_owned(),
             space_id: target_space_id,
-            tab_id: target_tab_id,
-            origin_pane_id: focused_id.to_owned(),
+            tab_id: target_tab_id.into(),
+            origin_pane_id: focused_id.clone().into(),
             kind,
             source: source.to_owned(),
             root_path_hint: String::new(),
@@ -156,20 +134,20 @@ pub fn resolve_target_from_scene(
         });
     }
 
-    if !space_id.is_empty()
+    if let Some(space_id) = scene.active_space_id.as_ref()
         && scene
             .model
-            .space(&space_id)
+            .space(space_id)
             .is_some_and(space_has_usable_root)
     {
         return Some(FilesRootTarget {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
-            space_id,
-            tab_id,
-            origin_pane_id: String::new(),
+            environment_id: environment_id.clone(),
+            core_id: core_id.clone(),
+            space_id: space_id.clone(),
+            tab_id: scene.active_tab_id.clone().into(),
+            origin_pane_id: OptionalJsId::default(),
             kind: FilesRootTargetKind::Space {
-                space_id: scene.active_space_id.clone().unwrap_or_default(),
+                space_id: space_id.clone(),
             },
             source: String::from("space"),
             root_path_hint: String::new(),
@@ -189,22 +167,19 @@ fn space_has_usable_root(space: &sigo_layout_machine::SpaceModel) -> bool {
         .as_deref()
         .is_some_and(|folder| !folder.trim().is_empty())
         || space.tabs.iter().any(|tab| {
-            tab.panes().iter().any(|pane| {
-                matches!(
-                    &pane.content,
-                    PaneContent::Terminal { terminal_id } if !terminal_id.trim().is_empty()
-                )
-            })
+            tab.panes()
+                .iter()
+                .any(|pane| matches!(&pane.content, PaneContent::Terminal { .. }))
         })
 }
 
 fn fallback_retained(
     retained: Option<&FilesRootTarget>,
-    environment_id: &str,
-    core_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
 ) -> Option<FilesRootTarget> {
     retained
-        .filter(|r| r.environment_id == environment_id && r.core_id == core_id)
+        .filter(|r| &r.environment_id == environment_id && &r.core_id == core_id)
         .cloned()
         .map(|mut r| {
             r.source = String::from("retained");
@@ -288,16 +263,16 @@ pub fn target_root_hint(
 /// Workspace/Project/Git remote data (`SIGO-1191` wires the chooser UI).
 #[must_use]
 pub fn workspace_space_target(
-    environment_id: &str,
-    core_id: &str,
-    space_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
+    space_id: &SpaceId,
 ) -> FilesRootTarget {
     FilesRootTarget {
         environment_id: environment_id.to_owned(),
         core_id: core_id.to_owned(),
         space_id: space_id.to_owned(),
-        tab_id: String::new(),
-        origin_pane_id: String::new(),
+        tab_id: OptionalJsId::default(),
+        origin_pane_id: OptionalJsId::default(),
         kind: FilesRootTargetKind::Space {
             space_id: space_id.to_owned(),
         },
@@ -327,24 +302,24 @@ mod tests {
         peek_terminal: Option<&str>,
     ) -> LayoutSceneView {
         let pane = PaneNode {
-            id: "pane-a".into(),
+            id: "pane-a".parse().unwrap(),
             title: None,
             weight: 1.0,
             content,
         };
         let tab = TabModel {
-            id: active_tab.into(),
+            id: active_tab.parse().unwrap(),
             name: None,
             root: SplitNode::Pane(pane),
         };
         let space = SpaceModel {
-            id: active_space.into(),
+            id: active_space.parse().unwrap(),
             name: None,
             folder: Some("/repo".into()),
             tabs: vec![tab],
         };
         let peek = peek_terminal.map(|tid| PeekSession {
-            terminal_id: tid.into(),
+            terminal_id: tid.parse().unwrap(),
             title: tid.into(),
             parent_terminal_id: None,
             parent_title: None,
@@ -361,7 +336,7 @@ mod tests {
             menu_open: false,
         });
         LayoutSceneView {
-            core_id: "core-1".into(),
+            core_id: "core-1".parse().unwrap(),
             version: 1,
             model: LayoutModel {
                 version: 1,
@@ -371,14 +346,14 @@ mod tests {
             home: None,
             pending_repositories: Vec::new(),
             repositories: BTreeMap::new(),
-            active_space_id: Some(active_space.into()),
-            active_tab_id: Some(active_tab.into()),
-            focused_pane_id: focused.map(str::to_owned),
+            active_space_id: Some(active_space.parse().unwrap()),
+            active_tab_id: Some(active_tab.parse().unwrap()),
+            focused_pane_id: focused.map(|id| id.parse().unwrap()),
             zoomed_pane_id: None,
             waiting_pane_ids: Vec::new(),
             closing_pane_ids: Vec::new(),
             pane_edit_frame: 0,
-            visible_pane_ids: vec!["pane-a".into()],
+            visible_pane_ids: vec![PaneId::from_static("pane-a")],
             peek,
             divider_drag: None,
             pane_resize: None,
@@ -400,21 +375,21 @@ mod tests {
             &scene(
                 Some("pane-a"),
                 PaneContent::Terminal {
-                    terminal_id: "term-1".into(),
+                    terminal_id: "term-1".parse().unwrap(),
                 },
                 "sp-1",
                 "tab-1",
                 None,
             ),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("terminal target");
         assert_eq!(
             terminal.kind,
             FilesRootTargetKind::Terminal {
-                terminal_id: "term-1".into()
+                terminal_id: "term-1".parse().unwrap()
             }
         );
         assert_eq!(terminal.source, "terminal");
@@ -429,8 +404,8 @@ mod tests {
                 "tab-1",
                 None,
             ),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("file target");
@@ -447,50 +422,50 @@ mod tests {
             &scene(
                 Some("pane-a"),
                 PaneContent::Terminal {
-                    terminal_id: "term-1".into(),
+                    terminal_id: "term-1".parse().unwrap(),
                 },
                 "sp-1",
                 "tab-1",
                 Some("peek-term"),
             ),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("peek under target");
         assert_eq!(
             peek_under.kind,
             FilesRootTargetKind::Terminal {
-                terminal_id: "term-1".into()
+                terminal_id: "term-1".parse().unwrap()
             }
         );
 
         let space = resolve_target_from_scene(
             &scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None),
-            "env-1",
-            "core-1",
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
             None,
         )
         .expect("space target");
         assert_eq!(
             space.kind,
             FilesRootTargetKind::Space {
-                space_id: "sp-1".into()
+                space_id: "sp-1".parse().unwrap()
             }
         );
-        assert_eq!(space.space_id, "sp-1");
+        assert_eq!(space.space_id.as_str(), "sp-1");
     }
 
     #[test]
     fn falls_back_to_retained_workbench_root_for_workspace_pages() {
         let retained = FilesRootTarget {
-            environment_id: "env-1".into(),
-            core_id: "core-1".into(),
-            space_id: "sp-retained".into(),
-            tab_id: "tab-retained".into(),
-            origin_pane_id: "pane-retained".into(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            space_id: "sp-retained".parse().unwrap(),
+            tab_id: "tab-retained".parse().unwrap(),
+            origin_pane_id: "pane-retained".parse().unwrap(),
             kind: FilesRootTargetKind::Terminal {
-                terminal_id: "term-retained".into(),
+                terminal_id: "term-retained".parse().unwrap(),
             },
             source: "terminal".into(),
             root_path_hint: "/repo".into(),
@@ -503,18 +478,29 @@ mod tests {
             model: LayoutModel::default(),
             ..scene(None, PaneContent::Empty, "unused", "unused", None)
         };
-        let resolved = resolve_target_from_scene(&empty_scene, "env-1", "core-1", Some(&retained))
-            .expect("retained fallback");
+        let resolved = resolve_target_from_scene(
+            &empty_scene,
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            Some(&retained),
+        )
+        .expect("retained fallback");
         assert_eq!(resolved.source, "retained");
         assert_eq!(
             resolved.kind,
             FilesRootTargetKind::Terminal {
-                terminal_id: "term-retained".into()
+                terminal_id: "term-retained".parse().unwrap()
             }
         );
         // A different core never reuses another core's retained target.
         assert!(
-            resolve_target_from_scene(&empty_scene, "env-1", "core-2", Some(&retained)).is_none()
+            resolve_target_from_scene(
+                &empty_scene,
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-2"),
+                Some(&retained)
+            )
+            .is_none()
         );
     }
 
@@ -522,34 +508,52 @@ mod tests {
     fn unusable_empty_space_falls_back_to_retained_or_none() {
         let mut scene = scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None);
         scene.model.spaces[0].folder = None;
-        assert!(resolve_target_from_scene(&scene, "env-1", "core-1", None).is_none());
+        assert!(
+            resolve_target_from_scene(
+                &scene,
+                &EnvironmentId::from_static("env-1"),
+                &CoreId::from_static("core-1"),
+                None
+            )
+            .is_none()
+        );
         let retained = FilesRootTarget {
-            environment_id: "env-1".into(),
-            core_id: "core-1".into(),
-            space_id: "sp-retained".into(),
-            tab_id: "tab-retained".into(),
-            origin_pane_id: "pane-retained".into(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            space_id: "sp-retained".parse().unwrap(),
+            tab_id: "tab-retained".parse().unwrap(),
+            origin_pane_id: "pane-retained".parse().unwrap(),
             kind: FilesRootTargetKind::Terminal {
-                terminal_id: "term-retained".into(),
+                terminal_id: "term-retained".parse().unwrap(),
             },
             source: "terminal".into(),
             root_path_hint: "/repo".into(),
             name_hint: "repo".into(),
         };
-        let fallback = resolve_target_from_scene(&scene, "env-1", "core-1", Some(&retained))
-            .expect("retained fallback");
+        let fallback = resolve_target_from_scene(
+            &scene,
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            Some(&retained),
+        )
+        .expect("retained fallback");
         assert_eq!(fallback.source, "retained");
         // A Space with a terminal pane remains usable even without a folder on the Space itself.
         scene.model.spaces[0].tabs[0].root = SplitNode::Pane(PaneNode {
-            id: "pane-a".into(),
+            id: "pane-a".parse().unwrap(),
             title: None,
             weight: 1.0,
             content: PaneContent::Terminal {
-                terminal_id: "term-1".into(),
+                terminal_id: "term-1".parse().unwrap(),
             },
         });
-        let usable = resolve_target_from_scene(&scene, "env-1", "core-1", None)
-            .expect("space with terminal");
+        let usable = resolve_target_from_scene(
+            &scene,
+            &EnvironmentId::from_static("env-1"),
+            &CoreId::from_static("core-1"),
+            None,
+        )
+        .expect("space with terminal");
         assert_eq!(usable.source, "terminal");
     }
 
@@ -578,18 +582,18 @@ mod tests {
         let mut terminal_cwds = TerminalCwdIndex::new();
         terminal_cwds.insert(
             (
-                String::from("env-1"),
-                String::from("core-1"),
-                String::from("term-1"),
+                EnvironmentId::from_static("env-1"),
+                CoreId::from_static("core-1"),
+                "term-1".parse().unwrap(),
             ),
             nested.to_string_lossy().into_owned(),
         );
         let file_target = FilesRootTarget {
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
-            space_id: String::from("sp-1"),
-            tab_id: String::from("tab-1"),
-            origin_pane_id: String::from("pane-a"),
+            environment_id: EnvironmentId::from_static("env-1"),
+            core_id: CoreId::from_static("core-1"),
+            space_id: "sp-1".parse().unwrap(),
+            tab_id: "tab-1".parse().unwrap(),
+            origin_pane_id: "pane-a".parse().unwrap(),
             kind: FilesRootTargetKind::File {
                 path: repo
                     .join("src")
@@ -607,7 +611,7 @@ mod tests {
         );
         let terminal_target = FilesRootTarget {
             kind: FilesRootTargetKind::Terminal {
-                terminal_id: String::from("term-1"),
+                terminal_id: "term-1".parse().unwrap(),
             },
             source: String::from("terminal"),
             ..file_target.clone()
@@ -619,7 +623,7 @@ mod tests {
         let scene = scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None);
         let space_target = FilesRootTarget {
             kind: FilesRootTargetKind::Space {
-                space_id: String::from("sp-1"),
+                space_id: "sp-1".parse().unwrap(),
             },
             source: String::from("space"),
             ..file_target

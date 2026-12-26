@@ -1,6 +1,7 @@
 //! Adapts a paired `RelayDataChannel` into a `sigo_channel::carrier::CarrierParts`, plus a
 //! pluggable `RelayCarrierOpener` port for S2 in-memory Noise NK testing.
 
+use sigo_types::id::EnvironmentId;
 use std::time::Duration;
 
 use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
@@ -90,7 +91,7 @@ pub trait RelayCarrierOpener: Send + Sync {
     fn open_carrier<'a>(
         &'a self,
         relay_origin: &'a ServiceOrigin,
-        target_environment_id: &'a str,
+        target_environment_id: &'a EnvironmentId,
         account_jwt: &'a str,
         origin_header: &'a str,
         timeout: Duration,
@@ -110,7 +111,7 @@ impl RelayCarrierOpener for WebsocketRelayCarrierOpener {
     fn open_carrier<'a>(
         &'a self,
         relay_origin: &'a ServiceOrigin,
-        target_environment_id: &'a str,
+        target_environment_id: &'a EnvironmentId,
         account_jwt: &'a str,
         origin_header: &'a str,
         timeout: Duration,

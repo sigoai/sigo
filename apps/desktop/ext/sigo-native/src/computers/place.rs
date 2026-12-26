@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::LinkAccountResult;
 use sigo_service_client::environment_origin::{EnvironmentOrigin, ReportedEnvironmentOrigin};
 use sigo_service_client::environments::{AccountEnvironment, ActiveComputer};
+use sigo_types::id::EnvironmentId;
 
 /// The link of the local daemon with the Service that this app uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,16 +142,17 @@ pub(super) enum PlaceConflict {
 
 impl PlaceConflict {
     /// The other link of `own_id` in the Account's list, whichever of the two has the place.
-    pub(super) fn listed_twice(listed: &[AccountEnvironment], own_id: &str) -> Option<Self> {
+    pub(super) fn listed_twice(
+        listed: &[AccountEnvironment],
+        own_id: &EnvironmentId,
+    ) -> Option<Self> {
         let holder = listed
             .iter()
-            .find(|entry| entry.id == own_id)
-            .and_then(|own| own.duplicate_of.as_deref());
+            .find(|entry| &entry.id == own_id)
+            .and_then(|own| own.duplicate_of.as_ref());
         listed
             .iter()
-            .find(|entry| {
-                Some(entry.id.as_str()) == holder || entry.duplicate_of.as_deref() == Some(own_id)
-            })
+            .find(|entry| Some(&entry.id) == holder || entry.duplicate_of.as_ref() == Some(own_id))
             .map(|other| Self::ListedTwice(other.into()))
     }
 
@@ -318,7 +320,7 @@ mod tests {
         let answer = |state: &str| {
             LinkAnswer::from(LinkAccountResult {
                 linked_service: Some("https://api.example.com".to_owned()),
-                linked_account_id: Some("account".to_owned()),
+                linked_account_id: Some("account".parse().unwrap()),
                 linked_account_name: None,
                 login_state: Some(state.to_owned()),
                 login_reason: None,
@@ -337,7 +339,7 @@ mod tests {
             json!({ "id": "second", "name": "MacBook Pro 2", "generation": "g2", "duplicateOf": "first" }),
             json!({ "id": "mini", "name": "Mac mini", "generation": "g3" }),
         ]);
-        let twice = |id| asked(PlaceConflict::listed_twice(&list, id));
+        let twice = |id: &str| asked(PlaceConflict::listed_twice(&list, &id.parse().unwrap()));
         let question = |name: &str, generation: &str| {
             Some(("listedTwice".into(), name.into(), generation.into()))
         };
@@ -428,7 +430,7 @@ mod tests {
         }));
         place.ask_about(
             ActiveComputer {
-                id: "next".to_owned(),
+                id: EnvironmentId::from_static("next"),
                 name: "Studio".to_owned(),
                 generation: "g9".to_owned(),
             }

@@ -18,6 +18,7 @@ mod appkit;
 pub mod automation;
 #[cfg(feature = "automation")]
 mod automation_terminal;
+pub mod binding_id;
 mod bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
@@ -82,9 +83,16 @@ pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::binding_id::{JsId, OptionalJsId};
+use crate::chat::{ChatSelection, ChatViewId};
 use nsh_core::prelude::*;
-use sigo_chat_client::{ChatPress, ChatTarget, ChatTerminal};
+use sigo_chat_client::{ChatPress, ChatTerminal};
 use sigo_shell_client::{FileLink, parse_file_link};
+use sigo_types::id::{
+    ApprovalRequestId, BotId, ChatPanelId, ChatRequestId, ChatRowId, CoreId, CredentialId,
+    DeviceId, EnvironmentId, ModelId, PaneId, PersonalAccessTokenId, PreviewWindowId, SpaceId,
+    TabId, TerminalId,
+};
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
@@ -342,8 +350,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         web_surface.attach_projection(projection.clone());
         projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
         layout.attach_sidebar(
-            projection.subscribe_sidebar_spaces(),
-            projection.subscribe_sidebar_inbox(),
+            projection.workbench().subscribe_sidebar_spaces(),
+            projection.workbench().subscribe_sidebar_inbox(),
         );
         projection.start(&runtime, explainer_ready.clone());
         let inbox = InboxController::new(
@@ -551,6 +559,20 @@ pub(crate) fn web_surface_handles() -> Result<(RuntimeSpawner, WebSurfaceControl
 ///
 /// Uses `sig.set(next)` instead of `global::<T>()` or `update()` so identical snapshots emit zero
 /// QuickJS notifications (ADR-0087, SIGO-1104).
+fn root_signal<T>(
+    subscribe: impl FnOnce(&CompositionRoot) -> (T, tokio::sync::watch::Receiver<T>),
+) -> Signal<T>
+where
+    T: Default + Clone + PartialEq + Send + Sync + 'static,
+{
+    let Ok(active) = root() else {
+        return signal(T::default());
+    };
+    ensure_lifecycle_bridge(&active.store);
+    let (initial, rx) = subscribe(active);
+    watch_signal(initial, rx)
+}
+
 fn watch_signal<T>(initial: T, mut rx: tokio::sync::watch::Receiver<T>) -> Signal<T>
 where
     T: Clone + PartialEq + Send + Sync + 'static,
@@ -560,6 +582,24 @@ where
         while rx.changed().await.is_ok() {
             let next = rx.borrow_and_update().clone();
             sig.set(next);
+        }
+    }));
+    sig
+}
+
+/// Subscribe before reading the initial slice so a concurrent update cannot be missed.
+fn slice_signal<T, V>(slices: Option<sigo_shell_client::SliceReceiver<T>>, fallback: V) -> Signal<V>
+where
+    T: Clone + PartialEq + Send + Sync + 'static,
+    V: From<T> + Clone + PartialEq + Send + Sync + 'static,
+{
+    let Some(mut slices) = slices else {
+        return signal(fallback);
+    };
+    let sig = signal(slices.borrow_and_update_clone().into());
+    drop(spawn(async move {
+        while slices.changed().await.is_ok() {
+            sig.set(slices.borrow_and_update_clone().into());
         }
     }));
     sig
@@ -690,18 +730,16 @@ impl SigoShell {
         let intent: ShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let workbench = active.workbench.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { workbench.dispatch_intent_async(intent).await })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Increments the reactive demo counter and returns the updated view-model snapshot.
     pub fn increment(_cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.store.dispatch(ShellIntent::IncrementCounter)?;
-        Ok(updated)
+        active.store.dispatch(ShellIntent::IncrementCounter)
     }
 
     /// Reports whether the owned Tokio runtime is initialized and ready.
@@ -901,10 +939,10 @@ async fn dispatch_desktop_layout_intent(
     enum Target {
         /// Something new, which its intent also puts in front.
         Created,
-        Space(String),
-        Tab(String),
-        Terminal(String),
-        Peek(String),
+        Space(SpaceId),
+        Tab(TabId),
+        Terminal(TerminalId),
+        Peek(TerminalId),
     }
 
     if matches!(
@@ -931,18 +969,13 @@ async fn dispatch_desktop_layout_intent(
     if let Some((epoch, target)) = navigation {
         let selected = match target {
             Target::Created => true,
-            Target::Space(id) => !id.is_empty() && updated.active_space_id == id,
-            Target::Tab(id) => !id.is_empty() && updated.active_tab_id == id,
-            Target::Terminal(id) => {
-                !id.is_empty()
-                    && updated
-                        .panes
-                        .iter()
-                        .any(|pane| pane.focused && pane.terminal_id == id)
-            }
-            Target::Peek(id) => {
-                !id.is_empty() && updated.peek.open && updated.peek.terminal_id == id
-            }
+            Target::Space(id) => updated.active_space_id.as_ref() == Some(&id),
+            Target::Tab(id) => updated.active_tab_id.as_ref() == Some(&id),
+            Target::Terminal(id) => updated
+                .panes
+                .iter()
+                .any(|pane| pane.focused && pane.terminal_id.as_ref() == Some(&id)),
+            Target::Peek(id) => updated.peek.open && updated.peek.terminal_id.as_ref() == Some(&id),
         };
         if updated.connected && selected {
             web_surface.complete_workbench_navigation(epoch);
@@ -955,13 +988,7 @@ async fn dispatch_desktop_layout_intent(
 impl SigoLayout {
     /// Returns a read-only reactive signal of the desktop layout view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LayoutShellSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.layout.snapshot(), active.layout.subscribe())
-            }
-            Err(_) => signal(LayoutShellSnapshot::default()),
-        }
+        root_signal(|active| (active.layout.snapshot(), active.layout.subscribe()))
     }
 
     /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
@@ -974,13 +1001,12 @@ impl SigoLayout {
         })?;
         let layout = active.layout.clone();
         let web_surface = active.web_surface.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move {
                 dispatch_desktop_layout_intent(&layout, &web_surface, intent).await
             })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
@@ -1018,40 +1044,40 @@ impl SigoLayout {
 
     /// Reads what removing the worktree of a Space would mean. Changes nothing.
     pub async fn worktree_state(
-        environment_id: String,
-        core_id: String,
-        space_id: String,
+        environment_id: JsId<EnvironmentId>,
+        core_id: JsId<CoreId>,
+        space_id: JsId<SpaceId>,
     ) -> Result<WorktreeStateVm, ShellError> {
         let active = root()?;
         let layout = active.layout.clone();
         let target = LayoutTarget {
-            environment_id,
-            core_id,
+            environment_id: environment_id.into_inner(),
+            core_id: core_id.into_inner(),
         };
         active
             .runtime
-            .run_tracked(async move { layout.worktree_state(target, space_id).await })
+            .run_tracked(async move { layout.worktree_state(target, space_id.into_inner()).await })
             .await?
     }
 
     /// Deletes the worktree of a Space and closes the Space. Its branch stays.
     pub async fn remove_worktree(
-        environment_id: String,
-        core_id: String,
-        space_id: String,
+        environment_id: JsId<EnvironmentId>,
+        core_id: JsId<CoreId>,
+        space_id: JsId<SpaceId>,
         discard_changes: bool,
     ) -> Result<(), ShellError> {
         let active = root()?;
         let layout = active.layout.clone();
         let target = LayoutTarget {
-            environment_id,
-            core_id,
+            environment_id: environment_id.into_inner(),
+            core_id: core_id.into_inner(),
         };
         active
             .runtime
             .run_tracked(async move {
                 layout
-                    .remove_worktree(target, space_id, discard_changes)
+                    .remove_worktree(target, space_id.into_inner(), discard_changes)
                     .await
             })
             .await?
@@ -1130,7 +1156,7 @@ impl SigoAddPhone {
 
     /// Approves the exact request displayed by Add phone.
     pub async fn approve_phone(
-        device_id: String,
+        device_id: JsId<DeviceId>,
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
@@ -1138,7 +1164,11 @@ impl SigoAddPhone {
         let pairing = active.add_phone.clone();
         active
             .runtime
-            .run_tracked(async move { pairing.approve(device_id, code, expires_at_ms).await })
+            .run_tracked(async move {
+                pairing
+                    .approve(device_id.into_inner(), code, expires_at_ms)
+                    .await
+            })
             .await
     }
 
@@ -1161,13 +1191,7 @@ pub struct SigoAccount;
 impl SigoAccount {
     /// Returns a read-only reactive signal of the desktop account view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<AccountSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.account.snapshot(), active.account.subscribe())
-            }
-            Err(_) => signal(AccountSnapshot::default()),
-        }
+        root_signal(|active| (active.account.snapshot(), active.account.subscribe()))
     }
 
     /// Starts system-browser sign-in on the selected Service.
@@ -1234,141 +1258,124 @@ impl SigoAccount {
     ) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
-        let updated = active.account.snapshot();
-        Ok(updated)
+        Ok(active.account.snapshot())
     }
 
     /// Probes and switches to a self-hosted Service origin live without restart (`DP-047`).
     pub async fn switch_service_origin(address: String) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let account = active.account.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { account.switch_service_origin(&address).await })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
     pub async fn restore_official_server() -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let account = active.account.clone();
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { account.use_official_service().await })
-            .await??;
-        Ok(updated)
+            .await?
     }
 
     /// Clears any inline self-host server validation alert (`DP-047`).
     pub fn clear_service_switch_error(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.account.clear_service_switch_error();
-        Ok(updated)
+        Ok(active.account.clear_service_switch_error())
     }
 
-    /// Approves or declines a pending device pairing code via native confirmation (`DP-048`, SIGO-1119).
+    /// Approves or declines a pending device pairing code via native confirmation (DP-048).
     pub async fn approve_device_code(
         user_code: String,
         approve: bool,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode {
-                        user_code,
-                        approve,
-                    })
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize device-code response: {err}"))
-        })
+        sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode { user_code, approve })
+            .await
     }
 
     /// Initiates native-confirmed account deletion using Keychain credentials (SIGO-1119).
     pub async fn delete_account() -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(account::SensitiveActionRequest::DeleteAccount)
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize delete-account response: {err}"))
-        })
+        sensitive_action(account::SensitiveActionRequest::DeleteAccount).await
     }
 
-    /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`, SIGO-1120).
+    /// Fetches the zero-wake Cloud computer usage summary.
     pub async fn fetch_cloud_usage() -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let summary = active
-            .runtime
-            .run_tracked(async move { account.fetch_cloud_usage().await })
-            .await??;
-        serde_json::to_string(&summary)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize cloud usage: {err}")))
+        let account = root()?.account.clone();
+        json_response(async move { account.fetch_cloud_usage().await }).await
     }
 
-    /// Lists personal access token metadata for the signed-in account (SIGO-1120).
-    /// Never returns plaintext tokens.
+    /// Lists personal access token metadata for the signed-in account.
     pub async fn list_personal_access_tokens() -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let tokens = active
-            .runtime
-            .run_tracked(async move { account.list_personal_access_tokens().await })
-            .await??;
-        serde_json::to_string(&tokens)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize PAT list: {err}")))
+        let account = root()?.account.clone();
+        json_response(async move { account.list_personal_access_tokens().await }).await
     }
 
-    /// Creates a personal access token through the native confirmation broker (SIGO-1120).
-    /// `expires_in_days <= 0` means no expiry. The plaintext token is returned once directly
-    /// and never written to any view-model slice, snapshot, or log.
+    /// Returns the plaintext token once, without storing it in a snapshot or log.
     pub async fn create_personal_access_token(
         name: String,
         expires_in_days: i32,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let days = u32::try_from(expires_in_days).ok().filter(|days| *days > 0);
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(
-                        account::SensitiveActionRequest::CreatePersonalAccessToken {
-                            name,
-                            expires_in_days: days,
-                        },
-                    )
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize created PAT: {err}")))
+        sensitive_action(account::SensitiveActionRequest::CreatePersonalAccessToken {
+            name,
+            expires_in_days: u32::try_from(expires_in_days).ok().filter(|days| *days > 0),
+        })
+        .await
     }
 
     /// Revokes an active personal access token or deletes an expired one (SIGO-1120).
-    pub async fn revoke_personal_access_token(id: String) -> Result<String, ShellError> {
+    pub async fn revoke_personal_access_token(
+        id: JsId<PersonalAccessTokenId>,
+    ) -> Result<String, ShellError> {
         let active = root()?;
         let account = active.account.clone();
         active
             .runtime
-            .run_tracked(async move { account.revoke_personal_access_token(&id).await })
+            .run_tracked(async move { account.revoke_personal_access_token(id.as_ref()).await })
             .await??;
         Ok(r#"{"revoked":true}"#.to_owned())
     }
+}
+
+async fn sensitive_action(request: account::SensitiveActionRequest) -> Result<String, ShellError> {
+    let account = root()?.account.clone();
+    json_response(async move { account.execute_sensitive_action(request).await }).await
+}
+
+async fn json_response<T: serde::Serialize + Send + 'static>(
+    call: impl Future<Output = Result<T, ShellError>> + Send + 'static,
+) -> Result<String, ShellError> {
+    let response = root()?.runtime.run_tracked(call).await??;
+    serde_json::to_string(&response).map_err(|err| {
+        ShellError::InvalidIntent(format!(
+            "Cannot read the response. Refresh the view and try again. {err}"
+        ))
+    })
+}
+
+fn model_environment(value: &str) -> Result<Option<EnvironmentId>, ShellError> {
+    match value.trim() {
+        "" | "local" => Ok(None),
+        value => value.parse().map(Some).map_err(|_| {
+            ShellError::InvalidIntent(
+                "Invalid computer. Refresh My computers and try again.".to_owned(),
+            )
+        }),
+    }
+}
+
+async fn model_call<T, F>(
+    computer: &str,
+    call: impl FnOnce(ComputersManager, Option<EnvironmentId>) -> F,
+) -> Result<String, ShellError>
+where
+    T: serde::Serialize + Send + 'static,
+    F: Future<Output = Result<T, ShellError>> + Send + 'static,
+{
+    let environment = model_environment(computer)?;
+    json_response(call(root()?.computers.clone(), environment)).await
 }
 
 /// Native `ModelAccessService` bridge exposed to TSX via `import { SigoModels } from "sigo-native"`
@@ -1380,245 +1387,177 @@ pub struct SigoModels;
 #[module]
 impl SigoModels {
     pub async fn get_overview(
-        environment_id: String,
-        bot_id: String,
+        computer: String,
+        bot_id: OptionalJsId<BotId>,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(
-                async move { models::get_overview(&computers, &environment_id, &bot_id).await },
-            )
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize model overview: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::get_overview(&computers, environment.as_ref(), bot_id.as_ref()).await
+        })
+        .await
     }
 
-    pub async fn detect_cli_agents(environment_id: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(
-                async move { models::detect_cli_agents(&computers, &environment_id).await },
-            )
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize CLI agents: {err}")))
+    pub async fn detect_cli_agents(computer: String) -> Result<String, ShellError> {
+        model_call(&computer, |computers, environment| async move {
+            models::detect_cli_agents(&computers, environment.as_ref()).await
+        })
+        .await
     }
 
     pub async fn update_slots(
-        environment_id: String,
-        bot_id: String,
+        computer: String,
+        bot_id: JsId<BotId>,
         brain_json: String,
         routine_cheap_json: String,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::update_slots(
-                    &computers,
-                    &environment_id,
-                    &bot_id,
-                    &brain_json,
-                    &routine_cheap_json,
-                )
-                .await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize updated slots: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::update_slots(
+                &computers,
+                environment.as_ref(),
+                bot_id.as_ref(),
+                &brain_json,
+                &routine_cheap_json,
+            )
+            .await
+        })
+        .await
     }
 
     pub async fn connect_credential(
-        environment_id: String,
+        computer: String,
         provider: String,
         api_key: String,
-        model_id: String,
-        bot_id: String,
+        model_id: OptionalJsId<ModelId>,
+        bot_id: OptionalJsId<BotId>,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::connect_credential(
-                    &computers,
-                    &environment_id,
-                    &provider,
-                    api_key,
-                    &model_id,
-                    &bot_id,
-                )
-                .await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize connect cred: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::connect_credential(
+                &computers,
+                environment.as_ref(),
+                &provider,
+                api_key,
+                model_id.as_ref(),
+                bot_id.as_ref(),
+            )
+            .await
+        })
+        .await
     }
 
     pub async fn connect_custom_endpoint(
-        environment_id: String,
+        computer: String,
         base_url: String,
         protocol: String,
         api_key: String,
-        model_id: String,
-        bot_id: String,
+        model_id: OptionalJsId<ModelId>,
+        bot_id: OptionalJsId<BotId>,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::connect_custom_endpoint(
-                    &computers,
-                    &environment_id,
-                    &base_url,
-                    &protocol,
-                    api_key,
-                    &model_id,
-                    &bot_id,
-                )
-                .await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize custom endpoint: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::connect_custom_endpoint(
+                &computers,
+                environment.as_ref(),
+                &base_url,
+                &protocol,
+                api_key,
+                model_id.as_ref(),
+                bot_id.as_ref(),
+            )
+            .await
+        })
+        .await
     }
 
     pub async fn replace_credential(
-        environment_id: String,
-        credential_id: String,
+        computer: String,
+        credential_id: JsId<CredentialId>,
         api_key: String,
-        model_id: String,
+        model_id: OptionalJsId<ModelId>,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::replace_credential(
-                    &computers,
-                    &environment_id,
-                    &credential_id,
-                    api_key,
-                    &model_id,
-                )
-                .await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize replace cred: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::replace_credential(
+                &computers,
+                environment.as_ref(),
+                credential_id.as_ref(),
+                api_key,
+                model_id.as_ref(),
+            )
+            .await
+        })
+        .await
     }
 
     pub async fn recheck_credential(
-        environment_id: String,
-        credential_id: String,
+        computer: String,
+        credential_id: JsId<CredentialId>,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::recheck_credential(&computers, &environment_id, &credential_id).await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize recheck cred: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::recheck_credential(&computers, environment.as_ref(), credential_id.as_ref())
+                .await
+        })
+        .await
     }
 
     pub async fn disconnect_credential(
-        environment_id: String,
-        credential_id: String,
+        computer: String,
+        credential_id: JsId<CredentialId>,
         replacement_json: String,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::disconnect_credential(
-                    &computers,
-                    &environment_id,
-                    &credential_id,
-                    &replacement_json,
-                )
-                .await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize disconnect cred: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::disconnect_credential(
+                &computers,
+                environment.as_ref(),
+                credential_id.as_ref(),
+                &replacement_json,
+            )
+            .await
+        })
+        .await
     }
 
     pub async fn get_credential_balance(
-        environment_id: String,
-        credential_id: String,
+        computer: String,
+        credential_id: JsId<CredentialId>,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::get_credential_balance(&computers, &environment_id, &credential_id).await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize balance: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::get_credential_balance(&computers, environment.as_ref(), credential_id.as_ref())
+                .await
+        })
+        .await
     }
 
     pub async fn discover_custom_models(
-        environment_id: String,
+        computer: String,
         base_url: String,
         protocol: String,
         api_key: String,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::discover_custom_models(
-                    &computers,
-                    &environment_id,
-                    &base_url,
-                    &protocol,
-                    api_key,
-                )
-                .await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize custom models: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::discover_custom_models(
+                &computers,
+                environment.as_ref(),
+                &base_url,
+                &protocol,
+                api_key,
+            )
+            .await
+        })
+        .await
     }
 
-    pub async fn get_quota(environment_id: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move { models::get_quota(&computers, &environment_id).await })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize quota: {err}")))
+    pub async fn get_quota(computer: String) -> Result<String, ShellError> {
+        model_call(&computer, |computers, environment| async move {
+            models::get_quota(&computers, environment.as_ref()).await
+        })
+        .await
     }
 
     pub async fn start_coding_plan_sign_in(
-        environment_id: String,
+        computer: String,
         coding_plan: String,
     ) -> Result<String, ShellError> {
-        let active = root()?;
-        let computers = active.computers.clone();
-        let res = active
-            .runtime
-            .run_tracked(async move {
-                models::start_coding_plan_sign_in(&computers, &environment_id, &coding_plan).await
-            })
-            .await??;
-        serde_json::to_string(&res)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize coding plan login: {err}")))
+        model_call(&computer, |computers, environment| async move {
+            models::start_coding_plan_sign_in(&computers, environment.as_ref(), &coding_plan).await
+        })
+        .await
     }
 }
 
@@ -1630,13 +1569,7 @@ pub struct SigoComputers;
 impl SigoComputers {
     /// Returns a read-only reactive signal of the multi-computer view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputersSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.computers.snapshot(), active.computers.subscribe())
-            }
-            Err(_) => signal(ComputersSnapshot::default()),
-        }
+        root_signal(|active| (active.computers.snapshot(), active.computers.subscribe()))
     }
 
     /// Triggers an asynchronous refresh of `My computers` and remote Relay connections.
@@ -1653,13 +1586,13 @@ impl SigoComputers {
 
     /// Retries a refused or offline remote computer (`DP-032`).
     pub fn retry_computer(
-        environment_id: String,
+        environment_id: JsId<EnvironmentId>,
         _cx: &mut ModuleCx,
     ) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
         let computers = active.computers.clone();
         active.runtime.spawn_tracked(async move {
-            if let Err(err) = computers.retry_computer(&environment_id).await {
+            if let Err(err) = computers.retry_computer(environment_id.as_ref()).await {
                 tracing::debug!(error = %err, "retry computer failed");
             }
         });
@@ -1683,30 +1616,30 @@ impl SigoComputers {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn request_remove_computer(
-        environment_id: String,
+        environment_id: JsId<EnvironmentId>,
         _cx: &mut ModuleCx,
     ) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.request_remove_computer(&environment_id)?;
-        Ok(updated)
+        active
+            .computers
+            .request_remove_computer(environment_id.as_ref())
     }
 
     /// Cancels a pending offline computer removal prompt.
     pub fn cancel_remove_computer(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.cancel_remove_computer();
-        Ok(updated)
+        Ok(active.computers.cancel_remove_computer())
     }
 
     /// Confirms removal of an offline computer from `My computers` (`DP-045`).
     pub fn confirm_remove_computer(
-        environment_id: String,
+        environment_id: OptionalJsId<EnvironmentId>,
         _cx: &mut ModuleCx,
     ) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
         let computers = active.computers.clone();
         active.runtime.spawn_tracked(async move {
-            let expected = (!environment_id.trim().is_empty()).then_some(environment_id.as_str());
+            let expected = environment_id.as_ref();
             if let Err(err) = computers.confirm_remove_computer(expected).await {
                 tracing::warn!(error = %err, "confirm remove computer failed");
             }
@@ -1716,18 +1649,18 @@ impl SigoComputers {
 
     /// Dials a machine of a computer again. Rejects with the reason when it stays away.
     pub async fn reconnect_machine(
-        environment_id: String,
-        machine_id: String,
+        environment_id: JsId<EnvironmentId>,
+        machine_id: JsId<CoreId>,
     ) -> Result<(), ShellError> {
         let active = root()?;
         let layout = active.layout.clone();
         active
             .runtime
             .run_tracked(async move {
-                let computer = layout.reachable_computer(&environment_id).await?;
+                let computer = layout.reachable_computer(environment_id.as_ref()).await?;
                 computer
                     .env
-                    .reconnect_machine(&environment_id, &machine_id)
+                    .reconnect_machine(environment_id.as_ref(), machine_id.as_ref())
                     .await
                     .map_err(|error| ShellError::from_environment(&computer.name, error))
             })
@@ -1736,18 +1669,18 @@ impl SigoComputers {
 
     /// Forgets a machine of a computer. Its programs keep running there.
     pub async fn remove_machine(
-        environment_id: String,
-        machine_id: String,
+        environment_id: JsId<EnvironmentId>,
+        machine_id: JsId<CoreId>,
     ) -> Result<(), ShellError> {
         let active = root()?;
         let layout = active.layout.clone();
         active
             .runtime
             .run_tracked(async move {
-                let computer = layout.reachable_computer(&environment_id).await?;
+                let computer = layout.reachable_computer(environment_id.as_ref()).await?;
                 computer
                     .env
-                    .remove_machine(&environment_id, &machine_id)
+                    .remove_machine(environment_id.as_ref(), machine_id.as_ref())
                     .await
                     .map_err(|error| ShellError::from_environment(&computer.name, error))
             })
@@ -1757,15 +1690,13 @@ impl SigoComputers {
     /// Navigates back in cross-computer history (`DP-036`).
     pub fn history_back(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.history_back()?;
-        Ok(updated)
+        active.computers.history_back()
     }
 
     /// Navigates forward in cross-computer history (`DP-036`).
     pub fn history_forward(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.history_forward()?;
-        Ok(updated)
+        active.computers.history_forward()
     }
 }
 
@@ -1793,15 +1724,13 @@ impl SigoUpdater {
         _cx: &mut ModuleCx,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.spawn_check(&active.runtime, manual)?;
-        Ok(updated)
+        active.updater.spawn_check(&active.runtime, manual)
     }
 
     /// Downloads and verifies the available complete-app archive.
     pub fn download_update(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.spawn_download(&active.runtime)?;
-        Ok(updated)
+        active.updater.spawn_download(&active.runtime)
     }
 
     /// Checks for an update and downloads it for startup recovery.
@@ -1861,8 +1790,7 @@ impl SigoUpdater {
     /// Dismisses the one-time "Updated to `<version>`" completion banner.
     pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.clear_update_complete()?;
-        Ok(updated)
+        active.updater.clear_update_complete()
     }
 }
 
@@ -1874,13 +1802,7 @@ pub struct SigoComputer;
 impl SigoComputer {
     /// Returns a read-only reactive signal of the Host daemon service & core-health snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputerSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.computer.snapshot(), active.computer.subscribe())
-            }
-            Err(_) => signal(ComputerSnapshot::default()),
-        }
+        root_signal(|active| (active.computer.snapshot(), active.computer.subscribe()))
     }
 
     /// Refreshes the current local service diagnostics when opening This computer.
@@ -2006,12 +1928,12 @@ impl SigoComputer {
     }
 
     /// Dispatches a tray item click (`open-sigo`, `turn-off`, `turn-on`, `reconnect`, `quit-sigo`).
-    pub async fn click_tray_item(item_id: String) -> Result<(), ShellError> {
+    pub async fn click_tray_item(item: JsId<menu_probe::MenuItemId>) -> Result<(), ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
         let _ = active
             .runtime
-            .run_tracked(async move { computer.click_tray_item(&item_id).await })
+            .run_tracked(async move { computer.click_tray_item(item.as_ref()).await })
             .await??;
         Ok(())
     }
@@ -2046,17 +1968,15 @@ where
 #[module]
 pub struct SigoShortcuts;
 
+fn shortcuts_root() -> Result<&'static CompositionRoot, ShortcutError> {
+    root().map_err(|err| ShortcutError::Dispatch(err.to_string()))
+}
+
 #[module]
 impl SigoShortcuts {
     /// Returns a read-only reactive signal of `ShortcutsSnapshot` (decoupled from `ShellSnapshot`).
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShortcutsSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(active.shortcuts.snapshot(), active.shortcuts.subscribe())
-            }
-            Err(_) => signal(ShortcutsSnapshot::default()),
-        }
+        root_signal(|active| (active.shortcuts.snapshot(), active.shortcuts.subscribe()))
     }
 
     /// Returns workbench commands pressed while a native terminal owned the keyboard.
@@ -2072,7 +1992,7 @@ impl SigoShortcuts {
 
     /// Drops terminal commands up to `sequence` once TSX has run them.
     pub fn ack_terminal_commands(sequence: u64) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         active.shortcuts.ack_terminal_commands(sequence);
         Ok(())
     }
@@ -2086,9 +2006,8 @@ impl SigoShortcuts {
         preferences_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_preferences(&preferences_json)?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.save_preferences(&preferences_json)
     }
 
     /// Writes the current keyboard preferences to a path from the system's save dialog.
@@ -2097,7 +2016,7 @@ impl SigoShortcuts {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn export_preferences(path: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         active
             .shortcuts
             .export_preferences(std::path::Path::new(&path))
@@ -2105,9 +2024,8 @@ impl SigoShortcuts {
 
     /// Resets all keyboard preferences to macOS desktop defaults (`0600`).
     pub fn reset_all(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.reset_all_preferences()?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.reset_all_preferences()
     }
 
     /// Persists `@sigo/commands` palette memory JSON (`0600`).
@@ -2119,9 +2037,8 @@ impl SigoShortcuts {
         memory_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_palette_memory(&memory_json)?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.save_palette_memory(&memory_json)
     }
 
     /// Persists `@sigo/commands` palette favorites JSON (`0600`).
@@ -2133,9 +2050,8 @@ impl SigoShortcuts {
         favorites_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_palette_favorites(&favorites_json)?;
-        Ok(updated)
+        let active = shortcuts_root()?;
+        active.shortcuts.save_palette_favorites(&favorites_json)
     }
 
     /// Synchronizes live NSH `keymap.bind(...)` registrations and native menu items from TSX.
@@ -2147,11 +2063,10 @@ impl SigoShortcuts {
         payload_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let payload: RuntimeSyncPayload = serde_json::from_str(&payload_json)
             .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
-        let updated = active.shortcuts.sync_runtime_bindings(payload)?;
-        Ok(updated)
+        active.shortcuts.sync_runtime_bindings(payload)
     }
 
     /// Mirrors TSX Command palette UI state into `ShortcutsSnapshot`.
@@ -2163,11 +2078,10 @@ impl SigoShortcuts {
         update_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let update: PaletteStateUpdate = serde_json::from_str(&update_json)
             .map_err(|err| ShortcutError::InvalidPaletteData(err.to_string()))?;
-        let updated = active.shortcuts.sync_palette_state(update);
-        Ok(updated)
+        Ok(active.shortcuts.sync_palette_state(update))
     }
 
     /// Opens or closes Keyboard Settings (`section`: `"keyboard"` or `"general"`).
@@ -2176,9 +2090,8 @@ impl SigoShortcuts {
         section: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.set_settings_state(open, section);
-        Ok(updated)
+        let active = shortcuts_root()?;
+        Ok(active.shortcuts.set_settings_state(open, section))
     }
 
     /// Syncs Shortcut Diagnostic capture field state (`DP-117`).
@@ -2190,11 +2103,10 @@ impl SigoShortcuts {
         update_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let update: DiagnosticStateUpdate = serde_json::from_str(&update_json)
             .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
-        let updated = active.shortcuts.sync_diagnostic_state(update);
-        Ok(updated)
+        Ok(active.shortcuts.sync_diagnostic_state(update))
     }
 
     /// Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`).
@@ -2204,12 +2116,11 @@ impl SigoShortcuts {
     )]
     pub fn open_palette(
         scope: String,
-        restore_pane_id: String,
+        restore_pane_id: OptionalJsId<PaneId>,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.open_palette(&scope, restore_pane_id);
-        Ok(updated)
+        let active = shortcuts_root()?;
+        Ok(active.shortcuts.open_palette(&scope, restore_pane_id))
     }
 
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
@@ -2220,20 +2131,19 @@ impl SigoShortcuts {
     )]
     pub fn set_new_terminal_dialog_state(
         open: bool,
-        target_space_id: String,
+        target_space_id: OptionalJsId<SpaceId>,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         Ok(active
             .shortcuts
-            .set_new_terminal_dialog_state(open, &target_space_id))
+            .set_new_terminal_dialog_state(open, target_space_id.as_ref()))
     }
 
     /// Closes the native Command palette.
     pub fn close_palette(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.close_palette();
-        Ok(updated)
+        let active = shortcuts_root()?;
+        Ok(active.shortcuts.close_palette())
     }
 
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
@@ -2243,7 +2153,7 @@ impl SigoShortcuts {
         reason = "NSH exposes an `async` module function to TSX as a Promise; that is the binding's contract"
     )]
     pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let active = shortcuts_root()?;
         let _ = active.scratch.toggle();
         Ok(active.shortcuts.snapshot())
     }
@@ -2253,9 +2163,12 @@ impl SigoShortcuts {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn record_space_visit(space_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        active.shortcuts.record_space_visit(&space_id);
+    pub fn record_space_visit(
+        space_id: JsId<SpaceId>,
+        _cx: &mut ModuleCx,
+    ) -> Result<(), ShortcutError> {
+        let active = shortcuts_root()?;
+        active.shortcuts.record_space_visit(space_id.as_ref());
         Ok(())
     }
 
@@ -2264,13 +2177,16 @@ impl SigoShortcuts {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn focus_terminal_pane(pane_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
-        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+    pub fn focus_terminal_pane(
+        pane_id: OptionalJsId<PaneId>,
+        _cx: &mut ModuleCx,
+    ) -> Result<(), ShortcutError> {
+        let active = shortcuts_root()?;
         if active.web_surface.snapshot().presentation
             == web_surface::WebSurfacePresentation::Workbench
-            && !pane_id.is_empty()
+            && let Some(pane_id) = pane_id.as_ref()
         {
-            active.workbench.focus_pane_if_present(&pane_id);
+            active.workbench.focus_pane_if_present(pane_id);
         }
         Ok(())
     }
@@ -2301,10 +2217,13 @@ impl SigoChat {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn get_view_mode(pane_id: String, terminal_id: String) -> Result<String, ShellError> {
+    pub fn get_view_mode(
+        pane_id: JsId<PaneId>,
+        terminal_id: OptionalJsId<TerminalId>,
+    ) -> Result<String, ShellError> {
         let active = root()?;
-        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
-        Ok(active.chat.view_mode_for_pane(&pane_id, tid))
+        let tid = terminal_id.as_ref();
+        Ok(active.chat.view_mode_for_pane(pane_id.as_ref(), tid))
     }
 
     /// Toggles same-pane Terminal <-> Chat visibility without unmounting the terminal surface.
@@ -2313,14 +2232,17 @@ impl SigoChat {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn set_view_mode(
-        pane_id: String,
-        terminal_id: String,
+        pane_id: JsId<PaneId>,
+        terminal_id: OptionalJsId<TerminalId>,
         mode: String,
         _cx: &mut ModuleCx,
     ) -> Result<ChatViewModesSnapshot, ShellError> {
         let active = root()?;
-        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
-        let (updated, _elapsed_ms) = active.chat.set_pane_view_mode(&pane_id, tid, &mode)?;
+        let tid = terminal_id.as_ref();
+        let (updated, _elapsed_ms) =
+            active
+                .chat
+                .set_pane_view_mode(pane_id.as_ref(), tid, &mode)?;
         Ok(updated)
     }
 
@@ -2331,18 +2253,20 @@ impl SigoChat {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open(
-        pane_id: String,
-        environment_id: String,
-        core_id: String,
-        terminal_id: String,
+        pane_id: JsId<PaneId>,
+        environment_id: OptionalJsId<EnvironmentId>,
+        core_id: OptionalJsId<CoreId>,
+        terminal_id: OptionalJsId<TerminalId>,
     ) -> Result<String, ShellError> {
         let active = root()?;
-        let target = ChatTarget {
-            environment_id,
-            core_id,
-            terminal_id,
+        let target = ChatSelection {
+            environment_id: environment_id.into_inner(),
+            core_id: core_id.into_inner(),
+            terminal_id: terminal_id.into_inner(),
         };
-        active.chat.open(&active.runtime.handle(), &pane_id, target)
+        active
+            .chat
+            .open(&active.runtime.handle(), pane_id.as_ref(), target)
     }
 
     /// The rows of an open view, oldest first.
@@ -2350,8 +2274,11 @@ impl SigoChat {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn rows(view_id: String, _cx: &mut ModuleCx) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
-        root()?.chat.rows(&view_id)
+    pub fn rows(
+        view_id: JsId<ChatViewId>,
+        _cx: &mut ModuleCx,
+    ) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
+        root()?.chat.rows(view_id.as_ref())
     }
 
     /// JSON of everything else an open view draws: `{connection, state, sent, answeredHere}`.
@@ -2359,8 +2286,11 @@ impl SigoChat {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn view(view_id: String, _cx: &mut ModuleCx) -> Result<Signal<SharedString>, ShellError> {
-        root()?.chat.view(&view_id)
+    pub fn view(
+        view_id: JsId<ChatViewId>,
+        _cx: &mut ModuleCx,
+    ) -> Result<Signal<SharedString>, ShellError> {
+        root()?.chat.view(view_id.as_ref())
     }
 
     /// Closes a view. Its terminal is followed while another view shows it.
@@ -2368,8 +2298,8 @@ impl SigoChat {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn close(view_id: String) -> Result<(), ShellError> {
-        root()?.chat.close(&view_id);
+    pub fn close(view_id: JsId<ChatViewId>) -> Result<(), ShellError> {
+        root()?.chat.close(view_id.as_ref());
         Ok(())
     }
 
@@ -2378,47 +2308,60 @@ impl SigoChat {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn retry(view_id: String) -> Result<(), ShellError> {
-        root()?.chat.chat(&view_id)?.retry();
+    pub fn retry(view_id: JsId<ChatViewId>) -> Result<(), ShellError> {
+        root()?.chat.chat(view_id.as_ref())?.retry();
         Ok(())
     }
 
     /// Puts older rows in front of the ones loaded.
-    pub async fn load_older(view_id: String) -> Result<(), ShellError> {
-        chat_call(&view_id, |chat| async move { chat.load_older().await })
-            .await?
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    pub async fn load_older(view_id: JsId<ChatViewId>) -> Result<(), ShellError> {
+        chat_call(
+            view_id.as_ref(),
+            |chat| async move { chat.load_older().await },
+        )
+        .await?
+        .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
     /// JSON of the `ChatDetail` a row or a step opens to, or `null`.
-    pub async fn read_detail(view_id: String, id: String) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move { chat.read_detail(id).await })
-            .await?
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+    pub async fn read_detail(
+        view_id: JsId<ChatViewId>,
+        id: JsId<ChatRowId>,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.read_detail(id.into_inner()).await
+        })
+        .await?
+        .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
     /// JSON of the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
-    pub async fn read_commands(view_id: String) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move { chat.read_commands().await }).await
+    pub async fn read_commands(view_id: JsId<ChatViewId>) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.read_commands().await
+        })
+        .await
     }
 
     /// JSON of the `ChatServiceReadChoicesResponse` for one setting.
-    pub async fn read_choices(view_id: String, setting: String) -> Result<String, ShellError> {
-        chat_call(
-            &view_id,
-            |chat| async move { chat.read_choices(setting).await },
-        )
+    pub async fn read_choices(
+        view_id: JsId<ChatViewId>,
+        setting: String,
+    ) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.read_choices(setting).await
+        })
         .await
     }
 
     /// Sends a message with the paths of its images. JSON of the `ChatRefusal`, or `null`.
     pub async fn send(
-        view_id: String,
+        view_id: JsId<ChatViewId>,
         text: String,
         images: Vec<String>,
         replace_draft: bool,
     ) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move {
+        chat_call(view_id.as_ref(), |chat| async move {
             chat.send(text, images, replace_draft).await
         })
         .await
@@ -2426,11 +2369,11 @@ impl SigoChat {
 
     /// Saves an image on the terminal's computer. JSON of the `ChatServicePutImageResponse`.
     pub async fn put_image(
-        view_id: String,
+        view_id: JsId<ChatViewId>,
         media_type: String,
         bytes: Vec<u8>,
     ) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move {
+        chat_call(view_id.as_ref(), |chat| async move {
             chat.put_image(bytes, media_type).await
         })
         .await
@@ -2439,64 +2382,64 @@ impl SigoChat {
     /// Answers every question of a request together: `answers_json` is
     /// `[{questionId, optionIds, text}]`. JSON of the `ChatRefusal`, or `null`.
     pub async fn answer(
-        view_id: String,
-        request_id: String,
+        view_id: JsId<ChatViewId>,
+        request_id: JsId<ChatRequestId>,
         answers_json: String,
     ) -> Result<String, ShellError> {
         let answers = serde_json::from_str(&answers_json)
             .map_err(|err| ShellError::InvalidIntent(format!("invalid answers: {err}")))?;
-        chat_call(&view_id, |chat| async move {
-            chat.answer(request_id, answers).await
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.answer(request_id.into_inner(), answers).await
         })
         .await
     }
 
     /// Presses one of the open panel's keys. JSON of the `ChatRefusal`, or `null`.
     pub async fn press_key(
-        view_id: String,
-        panel_id: String,
+        view_id: JsId<ChatViewId>,
+        panel_id: JsId<ChatPanelId>,
         key: String,
     ) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move {
-            chat.press(panel_id, ChatPress::Key(key)).await
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.press(panel_id.into_inner(), ChatPress::Key(key)).await
         })
         .await
     }
 
     /// Types text into the open panel. JSON of the `ChatRefusal`, or `null`.
     pub async fn press_text(
-        view_id: String,
-        panel_id: String,
+        view_id: JsId<ChatViewId>,
+        panel_id: JsId<ChatPanelId>,
         text: String,
     ) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move {
-            chat.press(panel_id, ChatPress::Text(text)).await
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.press(panel_id.into_inner(), ChatPress::Text(text))
+                .await
         })
         .await
     }
 
     /// Ends the turn. JSON of the `ChatRefusal`, or `null`.
-    pub async fn stop(view_id: String) -> Result<String, ShellError> {
-        chat_call(&view_id, |chat| async move { chat.stop().await }).await
+    pub async fn stop(view_id: JsId<ChatViewId>) -> Result<String, ShellError> {
+        chat_call(view_id.as_ref(), |chat| async move { chat.stop().await }).await
     }
 
     /// Changes a setting for this conversation. JSON of the `ChatRefusal`, or `null`.
     pub async fn set(
-        view_id: String,
+        view_id: JsId<ChatViewId>,
         setting: String,
         choice: String,
     ) -> Result<String, ShellError> {
-        chat_call(
-            &view_id,
-            |chat| async move { chat.set(setting, choice).await },
-        )
+        chat_call(view_id.as_ref(), |chat| async move {
+            chat.set(setting, choice).await
+        })
         .await
     }
 }
 
 /// Runs a call of an open view on the Tokio runtime.
 async fn chat_call<T, F>(
-    view_id: &str,
+    view_id: &ChatViewId,
     call: impl FnOnce(ChatTerminal) -> F,
 ) -> Result<T, ShellError>
 where
@@ -2527,8 +2470,8 @@ impl SigoInbox {
     }
 
     pub async fn approve_device(
-        environment_id: String,
-        device_id: String,
+        environment_id: JsId<EnvironmentId>,
+        device_id: JsId<DeviceId>,
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
@@ -2538,7 +2481,12 @@ impl SigoInbox {
             .runtime
             .run_tracked(async move {
                 inbox
-                    .approve_device(environment_id, device_id, code, expires_at_ms)
+                    .approve_device(
+                        environment_id.into_inner(),
+                        device_id.into_inner(),
+                        code,
+                        expires_at_ms,
+                    )
                     .await
             })
             .await?
@@ -2547,8 +2495,8 @@ impl SigoInbox {
     /// Decides an operation approval on the Computer that asked, and returns the state its Host
     /// reports. Fails without sending anything when that Computer is not connected.
     pub async fn decide_operation_approval(
-        environment_id: String,
-        request_id: String,
+        environment_id: JsId<EnvironmentId>,
+        request_id: JsId<ApprovalRequestId>,
         decision: String,
     ) -> Result<String, ShellError> {
         let active = root()?;
@@ -2556,9 +2504,14 @@ impl SigoInbox {
         active
             .runtime
             .run_tracked(async move {
-                operation_approvals::decide(&computers, &environment_id, &request_id, &decision)
-                    .await
-                    .map(str::to_owned)
+                operation_approvals::decide(
+                    &computers,
+                    environment_id.as_ref(),
+                    request_id.as_ref(),
+                    &decision,
+                )
+                .await
+                .map(str::to_owned)
             })
             .await?
     }
@@ -2584,12 +2537,19 @@ impl SigoInbox {
     }
 
     /// Deletes a Bot with what it runs, and closes its page.
-    pub async fn delete_bot(environment_id: String, bot_id: String) -> Result<(), ShellError> {
+    pub async fn delete_bot(
+        environment_id: JsId<EnvironmentId>,
+        bot_id: JsId<BotId>,
+    ) -> Result<(), ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
         active
             .runtime
-            .run_tracked(async move { inbox.delete_bot_async(&environment_id, &bot_id).await })
+            .run_tracked(async move {
+                inbox
+                    .delete_bot_async(environment_id.as_ref(), bot_id.as_ref())
+                    .await
+            })
             .await?
     }
 
@@ -2631,41 +2591,47 @@ impl SigoDevices {
     }
 
     /// Answers a new-device notice with "That's me".
-    pub async fn confirm(device_id: String) -> Result<bool, ShellError> {
-        decide_device(OwnerDeviceAction::Confirm { device_id }).await
+    pub async fn confirm(device_id: JsId<DeviceId>) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Confirm {
+            device_id: device_id.into_inner(),
+        })
+        .await
     }
 
     /// Ends a device's access after the owner confirms.
-    pub async fn revoke(device_id: String, name: String) -> Result<bool, ShellError> {
+    pub async fn revoke(device_id: JsId<DeviceId>, name: String) -> Result<bool, ShellError> {
         decide_device(OwnerDeviceAction::Revoke {
-            device_id,
+            device_id: device_id.into_inner(),
             ask_as: Some(name),
         })
         .await
     }
 
     /// Ends an unrecognized device's access at once.
-    pub async fn revoke_now(device_id: String) -> Result<bool, ShellError> {
+    pub async fn revoke_now(device_id: JsId<DeviceId>) -> Result<bool, ShellError> {
         decide_device(OwnerDeviceAction::Revoke {
-            device_id,
+            device_id: device_id.into_inner(),
             ask_as: None,
         })
         .await
     }
 
     /// Lets a revoked or denied device connect again.
-    pub async fn restore(device_id: String) -> Result<bool, ShellError> {
-        decide_device(OwnerDeviceAction::Restore { device_id }).await
+    pub async fn restore(device_id: JsId<DeviceId>) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Restore {
+            device_id: device_id.into_inner(),
+        })
+        .await
     }
 
     /// Approves the request that showed `code` and `expires_at_ms`.
     pub async fn approve(
-        device_id: String,
+        device_id: JsId<DeviceId>,
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
         decide_device(OwnerDeviceAction::Approve {
-            device_id,
+            device_id: device_id.into_inner(),
             code,
             expires_at_ms,
         })
@@ -2673,8 +2639,11 @@ impl SigoDevices {
     }
 
     /// Denies a pending request and blocks the device.
-    pub async fn deny(device_id: String) -> Result<bool, ShellError> {
-        decide_device(OwnerDeviceAction::Deny { device_id }).await
+    pub async fn deny(device_id: JsId<DeviceId>) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Deny {
+            device_id: device_id.into_inner(),
+        })
+        .await
     }
 
     /// Sets whether a new device waits for approval.
@@ -2704,16 +2673,12 @@ pub struct SigoWebSurface;
 impl SigoWebSurface {
     /// Returns a read-only reactive signal of the Web surface view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<WebSurfaceSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                watch_signal(
-                    active.web_surface.snapshot(),
-                    active.web_surface.subscribe(),
-                )
-            }
-            Err(_) => signal(WebSurfaceSnapshot::default()),
-        }
+        root_signal(|active| {
+            (
+                active.web_surface.snapshot(),
+                active.web_surface.subscribe(),
+            )
+        })
     }
 
     /// Sends a `PaletteSearchRequest` to the embedded Web SPA when ready; returns `false` when
@@ -2757,16 +2722,15 @@ impl SigoWebSurface {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open_tab(
-        tab_id: String,
+        tab_id: OptionalJsId<TabId>,
         route: String,
         title: String,
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let tid = (!tab_id.trim().is_empty()).then_some(tab_id);
+        let tid = tab_id.into_inner();
         let ttl = (!title.trim().is_empty()).then_some(title);
-        let updated = active.web_surface.open_tab(tid, &route, ttl);
-        Ok(updated)
+        Ok(active.web_surface.open_tab(tid, &route, ttl))
     }
 
     /// Activates an existing Web tab without unmounting other tabs.
@@ -2775,12 +2739,11 @@ impl SigoWebSurface {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn select_tab(
-        tab_id: String,
+        tab_id: JsId<TabId>,
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.select_tab(&tab_id);
-        Ok(updated)
+        Ok(active.web_surface.select_tab(tab_id.as_ref()))
     }
 
     /// Closes a Web tab and evicts its mounted subtree from the Web SPA tab pool.
@@ -2788,17 +2751,18 @@ impl SigoWebSurface {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn close_tab(tab_id: String, _cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+    pub fn close_tab(
+        tab_id: JsId<TabId>,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.close_tab(&tab_id);
-        Ok(updated)
+        Ok(active.web_surface.close_tab(tab_id.as_ref()))
     }
 
     /// Hides `sigo.webview` (never unmounting it) when switching back to native terminal tabs.
     pub fn hide(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.hide();
-        Ok(updated)
+        Ok(active.web_surface.hide())
     }
 
     /// Opens an Explainer Peek floating above the native terminal pane grid (`DP-132`).
@@ -2813,22 +2777,19 @@ impl SigoWebSurface {
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         let ttl = (!title.trim().is_empty()).then_some(title);
-        let updated = active.web_surface.open_explainer_peek(&route, ttl);
-        Ok(updated)
+        Ok(active.web_surface.open_explainer_peek(&route, ttl))
     }
 
     /// Pins the currently open Explainer Peek into a full Web tab (`DP-132`).
     pub fn pin_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.pin_explainer_peek();
-        Ok(updated)
+        Ok(active.web_surface.pin_explainer_peek())
     }
 
     /// Closes the floating Explainer Peek without disturbing underlying terminal panes.
     pub fn close_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.web_surface.close_explainer_peek();
-        Ok(updated)
+        Ok(active.web_surface.close_explainer_peek())
     }
 
     /// Moves AppKit first responder to `sigo.webview` and requests caret restoration.
@@ -2847,12 +2808,12 @@ impl SigoWebSurface {
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
     pub fn focus_pane(
-        pane_id: String,
+        pane_id: OptionalJsId<PaneId>,
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         let ws = active.web_surface.clone();
-        let pid = (!pane_id.trim().is_empty()).then_some(pane_id);
+        let pid = pane_id.into_inner();
         let token = ws.begin_focus_generation();
         active.runtime.spawn_tracked(async move {
             let _ = ws.focus_pane_guarded(token, pid).await;
@@ -2871,11 +2832,10 @@ impl SigoWebSurface {
             .then(|| sigo_account_client::BridgeThemePreference::parse(&theme));
         let parsed_density = (!density.trim().is_empty())
             .then(|| sigo_account_client::BridgeDensityPreference::parse(&density));
-        let updated = active
+        active
             .runtime
             .run_tracked(async move { ws.set_appearance(parsed_theme, parsed_density, None).await })
-            .await?;
-        Ok(updated)
+            .await
     }
 }
 
@@ -2924,8 +2884,7 @@ impl SigoScratch {
     /// Toggles Scratch sheet zoom.
     pub fn toggle_zoom(_cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.scratch.toggle_zoom();
-        Ok(updated)
+        Ok(active.scratch.toggle_zoom())
     }
 
     /// Sets the Scratch sheet zoomed state explicitly (`SIGO-1190` zoom shortcut seam).
@@ -2941,15 +2900,13 @@ impl SigoScratch {
     )]
     pub fn set_focus(target: String, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.scratch.set_focus(&target)?;
-        Ok(updated)
+        active.scratch.set_focus(&target)
     }
 
     /// Opens or closes Scratch's in-pane search bar (`DP-091`).
     pub fn set_search_open(open: bool, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.scratch.set_search_open(open)?;
-        Ok(updated)
+        active.scratch.set_search_open(open)
     }
 
     /// Retries a failed or core-lost Scratch request with a fresh generation.
@@ -2963,9 +2920,9 @@ impl SigoScratch {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn open_for_space(space_id: String) -> Result<ScratchSnapshot, ShellError> {
+    pub fn open_for_space(space_id: JsId<SpaceId>) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        active.scratch.open_for_space(&space_id)
+        active.scratch.open_for_space(space_id.as_ref())
     }
 
     /// Cancels the Workspace Space chooser (`needsSpace`) and queues page focus restoration for
@@ -3028,56 +2985,26 @@ pub struct SigoProjection;
 impl SigoProjection {
     /// Returns a read-only equality-checked accessor for the window chrome slice.
     pub fn window_chrome(_cx: &mut ModuleCx) -> Signal<WindowChromeSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.window_chrome())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_window_chrome();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: WindowChromeSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_window_chrome());
+        slice_signal(slices, WindowChromeSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the sidebar Spaces slice.
     pub fn sidebar_spaces(_cx: &mut ModuleCx) -> Signal<SidebarSpacesSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.sidebar_spaces())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_sidebar_spaces();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: SidebarSpacesSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_sidebar_spaces());
+        slice_signal(slices, SidebarSpacesSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the sidebar Bots, Explainers, and Footer slice.
     pub fn sidebar_bots(_cx: &mut ModuleCx) -> Signal<SidebarBotsSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.sidebar_bots())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_sidebar_bots();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: SidebarBotsSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_sidebar_bots());
+        slice_signal(slices, SidebarBotsSliceVm::default())
     }
 
     /// `Try again` of `Bots unavailable`.
@@ -3094,80 +3021,42 @@ impl SigoProjection {
 
     /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.
     pub fn sidebar_inbox(_cx: &mut ModuleCx) -> Signal<SidebarInboxSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.sidebar_inbox())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_sidebar_inbox();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: SidebarInboxSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_sidebar_inbox());
+        slice_signal(slices, SidebarInboxSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the tabs of the active Space.
     pub fn tab_bar(_cx: &mut ModuleCx) -> Signal<TabBarSliceVm> {
-        let initial = root().map(|r| r.projection.tab_bar()).unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_tab_bar();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: TabBarSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_tab_bar());
+        slice_signal(slices, TabBarSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn pane_chrome(pane_id: String, _cx: &mut ModuleCx) -> Signal<PaneChromeSliceVm> {
-        let initial = root().map_or_else(
-            |_| PaneChromeSliceVm {
-                pane_id: pane_id.clone(),
+    pub fn pane_chrome(pane_id: JsId<PaneId>, _cx: &mut ModuleCx) -> Signal<PaneChromeSliceVm> {
+        let slices = root().ok().map(|r| {
+            r.projection
+                .workbench()
+                .subscribe_pane_chrome(pane_id.as_ref())
+        });
+        slice_signal(
+            slices,
+            PaneChromeSliceVm {
+                pane_id: pane_id.into_inner().into(),
                 ..PaneChromeSliceVm::default()
             },
-            |r| r.projection.pane_chrome(&pane_id),
-        );
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_pane_chrome(&pane_id);
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: PaneChromeSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        )
     }
 
     /// Returns a read-only equality-checked accessor for the Command palette index slice.
     pub fn palette_index(_cx: &mut ModuleCx) -> Signal<PaletteIndexSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.palette_index())
-            .unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.projection.subscribe_palette_index();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: PaletteIndexSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root()
+            .ok()
+            .map(|r| r.projection.workbench().subscribe_palette_index());
+        slice_signal(slices, PaletteIndexSliceVm::default())
     }
 
     /// Executes a cross-type Command palette query against the Rust `sigo-shell-client` index.
@@ -3182,34 +3071,14 @@ impl SigoProjection {
 
     /// Returns a read-only equality-checked accessor for the on-demand `Files` right rail slice.
     pub fn files_rail(_cx: &mut ModuleCx) -> Signal<FilesRailSliceVm> {
-        let initial = root().map(|r| r.files.files_rail()).unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.files.subscribe_files_rail();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: FilesRailSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root().ok().map(|r| r.files.subscribe_files_rail());
+        slice_signal(slices, FilesRailSliceVm::default())
     }
 
     /// Returns a read-only equality-checked accessor for the `FilePeek` floating viewer slice.
     pub fn file_peek(_cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
-        let initial = root().map(|r| r.files.file_peek()).unwrap_or_default();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active.files.subscribe_file_peek();
-            drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: FilePeekSliceVm = rx.borrow_and_update_clone().into();
-                    sig.set(next);
-                }
-            }));
-        }
-        sig
+        let slices = root().ok().map(|r| r.files.subscribe_file_peek());
+        slice_signal(slices, FilePeekSliceVm::default())
     }
 }
 
@@ -3235,8 +3104,8 @@ impl SigoExplainerReady {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn open(pane_id: String) -> Result<(), ShellError> {
-        root()?.explainer_ready.open(&pane_id);
+    pub fn open(pane_id: JsId<PaneId>) -> Result<(), ShellError> {
+        root()?.explainer_ready.open(pane_id.as_ref());
         Ok(())
     }
 
@@ -3245,8 +3114,8 @@ impl SigoExplainerReady {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn dismiss(pane_id: String) -> Result<(), ShellError> {
-        root()?.explainer_ready.dismiss(&pane_id);
+    pub fn dismiss(pane_id: JsId<PaneId>) -> Result<(), ShellError> {
+        root()?.explainer_ready.dismiss(pane_id.as_ref());
         Ok(())
     }
 }
@@ -3273,8 +3142,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn close(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.close(&id);
+    pub fn close(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.close(id.as_ref());
         Ok(())
     }
 
@@ -3283,8 +3152,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn try_again(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.try_again(&id);
+    pub fn try_again(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.try_again(id.as_ref());
         Ok(())
     }
 
@@ -3293,8 +3162,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn reload(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.reload(&id);
+    pub fn reload(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.reload(id.as_ref());
         Ok(())
     }
 
@@ -3303,8 +3172,8 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn back(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.go_back(&id);
+    pub fn back(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.go_back(id.as_ref());
         Ok(())
     }
 
@@ -3313,15 +3182,15 @@ impl SigoLivePreview {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn forward(id: String) -> Result<(), ShellError> {
-        root()?.live_previews.go_forward(&id);
+    pub fn forward(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
+        root()?.live_previews.go_forward(id.as_ref());
         Ok(())
     }
 
     /// Opens the terminal that ran the site in the workbench.
-    pub async fn open_terminal(id: String) -> Result<(), ShellError> {
+    pub async fn open_terminal(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         let active = root()?;
-        let Some((environment_id, terminal)) = active.live_previews.terminal(&id) else {
+        let Some((environment_id, terminal)) = active.live_previews.terminal(id.as_ref()) else {
             return Ok(());
         };
         let target = InboxTarget::Terminal(TerminalTarget {
@@ -3337,9 +3206,9 @@ impl SigoLivePreview {
     }
 
     /// Opens the Bot in the workbench.
-    pub async fn open_bot(id: String) -> Result<(), ShellError> {
+    pub async fn open_bot(id: JsId<PreviewWindowId>) -> Result<(), ShellError> {
         let active = root()?;
-        let Some((environment_id, bot_id)) = active.live_previews.bot(&id) else {
+        let Some((environment_id, bot_id)) = active.live_previews.bot(id.as_ref()) else {
             return Ok(());
         };
         active
@@ -3385,7 +3254,10 @@ impl SigoSidebarChrome {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn set_computer_open(environment_id: String, open: bool) -> Result<(), ShellError> {
+    pub fn set_computer_open(
+        environment_id: JsId<EnvironmentId>,
+        open: bool,
+    ) -> Result<(), ShellError> {
         let fold = if open {
             ComputerFold::Open
         } else {
@@ -3393,7 +3265,7 @@ impl SigoSidebarChrome {
         };
         root()?
             .sidebar_chrome
-            .set_computer_fold(&environment_id, fold);
+            .set_computer_fold(environment_id.as_ref(), fold);
         Ok(())
     }
 
@@ -3402,8 +3274,8 @@ impl SigoSidebarChrome {
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
-    pub fn hide_bot(bot_id: String) -> Result<(), ShellError> {
-        root()?.sidebar_chrome.hide_bot(&bot_id);
+    pub fn hide_bot(bot_id: JsId<BotId>) -> Result<(), ShellError> {
+        root()?.sidebar_chrome.hide_bot(bot_id.as_ref());
         Ok(())
     }
 
@@ -3422,10 +3294,10 @@ pub struct SigoFiles;
 #[module]
 impl SigoFiles {
     /// Opens or closes the `Files` right rail and keeps the choice (on-demand `Watch` / `WatchChanges` subscriptions).
-    pub fn set_rail_open(open: bool, space_id: String) -> Result<(), ShellError> {
+    pub fn set_rail_open(open: bool, space_id: OptionalJsId<SpaceId>) -> Result<(), ShellError> {
         let active = root()?;
         active.sidebar_chrome.set_files_rail_open(open);
-        active.files.set_rail_open(open, space_id);
+        active.files.set_rail_open(open, space_id.into_inner());
         Ok(())
     }
 
@@ -3435,8 +3307,7 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn set_rail_tab(tab: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.set_rail_tab(&tab);
+        root()?.files.set_rail_tab(&tab);
         Ok(())
     }
 
@@ -3453,22 +3324,19 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn select_path(path: Option<String>) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.select_path(path.as_deref());
+        root()?.files.select_path(path.as_deref());
         Ok(())
     }
 
     /// Opens/closes the inline filter bar and triggers `FilesService/Search`.
     pub fn set_filter(open: bool, query: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.set_filter(open, query);
+        root()?.files.set_filter(open, query);
         Ok(())
     }
 
     /// Lazily expands or collapses a directory via `FilesService/ListDir`.
     pub fn toggle_dir(path: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.toggle_dir(path);
+        root()?.files.toggle_dir(path);
         Ok(())
     }
 
@@ -3478,8 +3346,7 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open_file_peek(path: String, mode: Option<String>) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.open_file_peek(&path, mode.as_deref());
+        root()?.files.open_file_peek(&path, mode.as_deref());
         Ok(())
     }
 
@@ -3497,15 +3364,18 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open_file_from_chat(
-        environment_id: String,
-        core_id: String,
+        environment_id: JsId<EnvironmentId>,
+        core_id: JsId<CoreId>,
         path: String,
         diff_patch: Option<String>,
     ) -> Result<(), ShellError> {
         let active = root()?;
-        active
-            .files
-            .open_file_from_chat(&environment_id, &core_id, &path, diff_patch.as_deref());
+        active.files.open_file_from_chat(
+            environment_id.as_ref(),
+            core_id.as_ref(),
+            &path,
+            diff_patch.as_deref(),
+        );
         Ok(())
     }
 
@@ -3517,8 +3387,8 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open_file_link(
-        environment_id: String,
-        core_id: String,
+        environment_id: JsId<EnvironmentId>,
+        core_id: JsId<CoreId>,
         path: String,
         href: String,
     ) -> Result<Option<String>, ShellError> {
@@ -3526,9 +3396,10 @@ impl SigoFiles {
         match parse_file_link(&path, &href) {
             Some(FileLink::External(url)) => active.web_surface.handle_link_click(&url)?,
             Some(FileLink::File(path)) => {
-                let opened = active
-                    .files
-                    .open_linked_file(&environment_id, &core_id, &path);
+                let opened =
+                    active
+                        .files
+                        .open_linked_file(environment_id.as_ref(), core_id.as_ref(), &path);
                 return Ok((!opened).then_some(path));
             }
             None => {}
@@ -3554,8 +3425,7 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn set_peek_view_mode(mode: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.set_peek_view_mode(&mode);
+        root()?.files.set_peek_view_mode(&mode);
         Ok(())
     }
 
@@ -3573,13 +3443,15 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn insert_into_focused_terminal(
-        environment_id: String,
-        core_id: String,
+        environment_id: JsId<EnvironmentId>,
+        core_id: JsId<CoreId>,
         text: String,
     ) -> Result<Option<String>, ShellError> {
-        let inserted = root()?
-            .files
-            .insert_into_focused_terminal(&environment_id, &core_id, &text);
+        let inserted = root()?.files.insert_into_focused_terminal(
+            environment_id.as_ref(),
+            core_id.as_ref(),
+            &text,
+        );
         Ok(inserted.err().map(|err| err.code().to_owned()))
     }
 
@@ -3590,11 +3462,13 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn insert_path_into_focused_terminal(
-        environment_id: String,
-        core_id: String,
+        environment_id: JsId<EnvironmentId>,
+        core_id: JsId<CoreId>,
         path: String,
     ) -> Result<Option<String>, ShellError> {
-        let inserted = root()?.files.insert_path(&environment_id, &core_id, &path);
+        let inserted = root()?
+            .files
+            .insert_path(environment_id.as_ref(), core_id.as_ref(), &path);
         Ok(inserted.err().map(|err| err.code().to_owned()))
     }
 
@@ -3633,33 +3507,20 @@ impl SigoFiles {
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
     )]
     pub fn open_file_pane(
-        environment_id: String,
-        core_id: String,
+        environment_id: JsId<EnvironmentId>,
+        core_id: JsId<CoreId>,
         path: String,
     ) -> Result<u64, ShellError> {
         let active = root()?;
         Ok(active
             .files
-            .open_file_pane(&environment_id, &core_id, &path))
+            .open_file_pane(environment_id.as_ref(), core_id.as_ref(), &path))
     }
 
     /// The live slices of an open file pane.
     pub fn file_pane(id: u64, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
-        let slices = root()
-            .ok()
-            .and_then(|active| active.files.subscribe_file_pane(id));
-        let initial = slices
-            .as_ref()
-            .map(sigo_shell_client::SliceReceiver::borrow_clone);
-        let sig = signal(initial.unwrap_or_default().into());
-        if let Some(mut slices) = slices {
-            drop(spawn(async move {
-                while slices.changed().await.is_ok() {
-                    sig.set(slices.borrow_and_update_clone().into());
-                }
-            }));
-        }
-        sig
+        let slices = root().ok().and_then(|r| r.files.subscribe_file_pane(id));
+        slice_signal(slices, FilePeekSliceVm::default())
     }
 
     /// Ends the reads and the subscription of a file pane.

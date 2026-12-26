@@ -3,6 +3,8 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::binding_id::OptionalJsId;
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -131,9 +133,9 @@ impl PaneRenderMetrics {
 }
 
 struct MountPaneArgs {
-    pane_id: String,
-    requested_terminal: Option<String>,
-    layout_core_id: Option<String>,
+    pane_id: PaneId,
+    requested_terminal: Option<TerminalId>,
+    layout_core_id: Option<CoreId>,
     /// Measured grid, or `None` until the pane's render thread measures its viewport. The pane
     /// mounts with the first one, and mounting is passive (ADR-0095).
     grid: Option<GridSize>,
@@ -142,15 +144,15 @@ struct MountPaneArgs {
 }
 
 pub(crate) struct ActiveCatalog {
-    environment_id: String,
-    core_id: String,
+    environment_id: EnvironmentId,
+    core_id: CoreId,
     /// `(terminal_id, display_name, state_label, is_live)` tuples from the active core catalog.
-    terminals: Vec<(String, String, String, bool)>,
+    terminals: Vec<(TerminalId, String, String, bool)>,
 }
 
 impl ActiveCatalog {
     fn from_target(
-        environment_id: String,
+        environment_id: EnvironmentId,
         target: &sigo_environment_client::CatalogTargetInfo,
     ) -> Self {
         Self {
@@ -176,12 +178,12 @@ impl ActiveCatalog {
 #[derive(Clone)]
 pub struct ConnectedCoreHandle {
     pub env: EnvironmentClient,
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     /// Whether `env` is this Computer and not another one of the account.
     pub own_computer: bool,
     /// Name of the Computer, for messages.
     pub computer_name: String,
-    pub core_id: String,
+    pub core_id: CoreId,
     /// Name of a Remote machine; empty for a core on the Computer itself.
     pub core_name: String,
     pub state_dir: PathBuf,
@@ -213,8 +215,8 @@ struct WorkbenchInner {
     environment: RwLock<Option<EnvironmentClient>>,
     session: RwLock<Option<FrontSession>>,
     catalog: RwLock<Option<ActiveCatalog>>,
-    pane_order: RwLock<Vec<String>>,
-    render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
+    pane_order: RwLock<Vec<PaneId>>,
+    render_metrics: RwLock<BTreeMap<PaneId, Arc<PaneRenderMetrics>>>,
     bundled_runtime: BundledRuntime,
     /// Serializes connects to this computer. It holds a client whose workbench did not open: the next
     /// try goes on with its channel, because a failed call ends no connection generation (ADR-0095).
@@ -236,7 +238,7 @@ struct WorkbenchInner {
     session_lock: tokio::sync::Mutex<()>,
     stream_work_lease: Mutex<Option<WindowWorkLease>>,
     streams_suspended: AtomicBool,
-    pending_fallback_terminal: Mutex<Option<String>>,
+    pending_fallback_terminal: Mutex<Option<TerminalId>>,
 }
 
 /// Process-wide workbench controller coordinating local environment access and mounted panes.
@@ -479,7 +481,7 @@ impl WorkbenchManager {
             if panes_empty {
                 let _ = self
                     .mount_pane_async(MountPaneArgs {
-                        pane_id: String::from("pane-0"),
+                        pane_id: PaneId::from_static("pane-0"),
                         requested_terminal: Some(terminal_id),
                         layout_core_id: None,
                         grid: None,
@@ -688,14 +690,14 @@ impl WorkbenchManager {
         let handle = self
             .connected_core()
             .ok_or(EnvironmentClientError::Channel(ChannelError::NotConnected))?;
-        FilesTarget::parse(&handle.environment_id, &handle.core_id)
+        FilesTarget::new(handle.environment_id, handle.core_id)
     }
 
     /// Whether `core_id` is known to run on this Mac and not on a Remote machine reached from it.
     #[must_use]
-    pub fn is_local_core(&self, core_id: &str) -> bool {
+    pub fn is_local_core(&self, core_id: &CoreId) -> bool {
         self.connected_core().is_some_and(|handle| {
-            handle.own_computer && !handle.machine_target && handle.core_id == core_id
+            handle.own_computer && !handle.machine_target && &handle.core_id == core_id
         })
     }
 
@@ -704,7 +706,7 @@ impl WorkbenchManager {
     pub(crate) fn connect_core_for_test(
         &self,
         env: EnvironmentClient,
-        core_id: &str,
+        core_id: &CoreId,
         machine_target: bool,
     ) {
         *self
@@ -715,7 +717,7 @@ impl WorkbenchManager {
         self.inner
             .connected_core_tx
             .send_replace(Some(ConnectedCoreHandle {
-                environment_id: env.snapshot().environment_id,
+                environment_id: env.snapshot().environment_id.unwrap(),
                 own_computer: true,
                 computer_name: String::from("Test computer"),
                 env,
@@ -739,7 +741,7 @@ impl WorkbenchManager {
             own_computer,
             name,
         }: ReachableComputer,
-        core_id: Option<&str>,
+        core_id: Option<&CoreId>,
     ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
         let catalog = env
             .get_catalog()
@@ -749,7 +751,7 @@ impl WorkbenchManager {
             .targets
             .iter()
             .find(|target| match core_id {
-                Some(core_id) => target.id == core_id,
+                Some(core_id) => &target.id == core_id,
                 None => !target.is_remote_machine() && target.status == "ready",
             })
             .filter(|target| target.status == "ready")
@@ -795,7 +797,7 @@ impl WorkbenchManager {
 
     /// Returns cached `(terminal_id, display_name, state_label, is_live)` entries for the active core.
     #[must_use]
-    pub fn catalog_terminals(&self) -> Vec<(String, String, String, bool)> {
+    pub fn catalog_terminals(&self) -> Vec<(TerminalId, String, String, bool)> {
         self.inner
             .catalog
             .read()
@@ -867,14 +869,15 @@ impl WorkbenchManager {
 
     /// Resolves either an exact pane ID or a positional alias (`pane-0`, `pane-1`, ...)
     /// into the live mounted pane ID (skipping the transient Peek overlay pane).
-    fn resolve_pane_id(&self, pane_id: &str) -> String {
-        let exact_live = self
+    fn resolve_pane_id(&self, pane_id: &PaneId) -> PaneId {
+        if self
             .terminal_session()
-            .is_some_and(|session| session.pane(pane_id).is_some());
-        if exact_live {
+            .is_some_and(|session| session.pane(pane_id).is_some())
+        {
             return pane_id.to_owned();
         }
         if let Some(idx) = pane_id
+            .as_str()
             .strip_prefix("pane-")
             .and_then(|rest| rest.parse::<usize>().ok())
         {
@@ -883,15 +886,15 @@ impl WorkbenchManager {
                 .pane_order
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(mapped) = order
+            return order
                 .iter()
                 .filter(|id| {
-                    id.as_str() != "__sigo_peek__" && !crate::scratch::is_scratch_pane_id(id)
+                    id.as_str() != crate::layout::PEEK_PANE_ID
+                        && !crate::scratch::is_scratch_pane_id(id)
                 })
                 .nth(idx)
-            {
-                return mapped.clone();
-            }
+                .cloned()
+                .unwrap_or_else(|| pane_id.clone());
         }
         pane_id.to_owned()
     }
@@ -1005,7 +1008,7 @@ impl WorkbenchManager {
 
     /// Looks up a live [`TerminalPane`] handle by `pane_id` (used by `appkit::pane`).
     #[must_use]
-    pub fn terminal_pane(&self, pane_id: &str) -> Option<Arc<TerminalPane>> {
+    pub fn terminal_pane(&self, pane_id: &PaneId) -> Option<Arc<TerminalPane>> {
         let resolved = self.resolve_pane_id(pane_id);
         let session = self.terminal_session()?;
         session.pane(&resolved)
@@ -1021,16 +1024,17 @@ impl WorkbenchManager {
 
     /// Unmounts any synthetic fallback `pane-*` currently attached to `terminal_id` so
     /// layout-owned panes never double-mount the same terminal.
-    pub fn unmount_fallback_panes_for_terminal(&self, terminal_id: &str) {
+    pub fn unmount_fallback_panes_for_terminal(&self, terminal_id: &TerminalId) {
         let session = self.terminal_session();
         let Some(session) = session else {
             return;
         };
-        let to_remove: Vec<String> = session
+        let to_remove: Vec<PaneId> = session
             .panes()
             .into_iter()
             .filter(|pane| {
-                pane.pane_id().starts_with("pane-") && pane.view_model().terminal_id == terminal_id
+                pane.pane_id().as_str().starts_with("pane-")
+                    && &pane.view_model().terminal_id == terminal_id
             })
             .map(|pane| pane.pane_id().to_owned())
             .collect();
@@ -1041,7 +1045,7 @@ impl WorkbenchManager {
 
     /// Returns (or creates) the shared render metrics record for `pane_id`.
     #[must_use]
-    pub fn render_metrics(&self, pane_id: &str) -> Arc<PaneRenderMetrics> {
+    pub fn render_metrics(&self, pane_id: &PaneId) -> Arc<PaneRenderMetrics> {
         let mut map = self
             .inner
             .render_metrics
@@ -1098,7 +1102,7 @@ impl WorkbenchManager {
             }
             ShellIntent::SendPaneInput { pane_id, text } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane.send_text(&text);
                 self.sync_store_snapshot()
@@ -1110,7 +1114,7 @@ impl WorkbenchManager {
                 mods,
             } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let (key, unshifted) = keys::from_w3c_code(&code);
                 let text_ref = text.as_deref().unwrap_or("");
@@ -1132,7 +1136,7 @@ impl WorkbenchManager {
                 rows,
             } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 pane.resize(cols, rows, 0, 0);
                 self.sync_store_snapshot()
@@ -1143,7 +1147,7 @@ impl WorkbenchManager {
             }
             ShellIntent::SetPaneSearchOpen { pane_id, open } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 if open {
                     let _ = pane.open_search();
@@ -1160,7 +1164,7 @@ impl WorkbenchManager {
                 case_sensitive,
             } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane
                     .set_search_query(&query, case_sensitive)
@@ -1169,7 +1173,7 @@ impl WorkbenchManager {
             }
             ShellIntent::NavigatePaneSearch { pane_id, direction } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 if direction < 0 {
                     let _ = pane.search_prev();
@@ -1180,14 +1184,14 @@ impl WorkbenchManager {
             }
             ShellIntent::ScrollPaneToBottom { pane_id } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane.scroll_to_bottom();
                 self.sync_store_snapshot()
             }
             ShellIntent::ScrollPane { pane_id, target } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 target.apply(&pane);
                 self.sync_store_snapshot()
@@ -1216,14 +1220,14 @@ impl WorkbenchManager {
             }
             ShellIntent::RedrawPane { pane_id } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let _ = pane.trigger_redraw();
                 self.sync_store_snapshot()
             }
             ShellIntent::SetPaneKeyboardAccess { pane_id, mode } => {
                 let Some(pane) = self.terminal_pane(&pane_id) else {
-                    return Err(ShellError::PaneNotFound(pane_id));
+                    return Err(ShellError::PaneNotFound(pane_id.to_string()));
                 };
                 let parsed = if mode.eq_ignore_ascii_case("output") {
                     KeyboardAccessMode::Output
@@ -1245,7 +1249,7 @@ impl WorkbenchManager {
     }
 
     /// Reads live visible grid text from a mounted terminal pane (or falls back to test hook store).
-    pub fn pane_grid_text(&self, pane_id: &str) -> Result<PaneGridSnapshot, ShellError> {
+    pub fn pane_grid_text(&self, pane_id: &PaneId) -> Result<PaneGridSnapshot, ShellError> {
         if let Some(pane) = self.terminal_pane(pane_id) {
             let grid = pane
                 .grid_text()
@@ -1262,7 +1266,7 @@ impl WorkbenchManager {
     }
 
     /// Returns live render and stream metrics for a mounted pane (or historical metrics after unmount).
-    pub fn pane_metrics(&self, pane_id: &str) -> Result<PaneMetricsSnapshot, ShellError> {
+    pub fn pane_metrics(&self, pane_id: &PaneId) -> Result<PaneMetricsSnapshot, ShellError> {
         let resolved = self.resolve_pane_id(pane_id);
         let metrics = {
             let map = self
@@ -1292,7 +1296,7 @@ impl WorkbenchManager {
             };
             return Ok(PaneMetricsSnapshot {
                 pane_id: vm.pane_id,
-                terminal_id: vm.terminal_id,
+                terminal_id: vm.terminal_id.into(),
                 cols: vm.cols,
                 rows: vm.rows,
                 visible: vm.drawn,
@@ -1312,7 +1316,7 @@ impl WorkbenchManager {
         if let Some(m) = metrics {
             return Ok(PaneMetricsSnapshot {
                 pane_id: pane_id.to_owned(),
-                terminal_id: String::new(),
+                terminal_id: OptionalJsId::default(),
                 cols: 0,
                 rows: 0,
                 visible: false,
@@ -1328,7 +1332,7 @@ impl WorkbenchManager {
                 input_bytes: 0,
             });
         }
-        Err(ShellError::PaneNotFound(pane_id.to_owned()))
+        Err(ShellError::PaneNotFound(pane_id.to_string()))
     }
 
     /// Executes `EnvironmentService/Hello` via the active `EnvironmentClient`.
@@ -1567,7 +1571,8 @@ impl WorkbenchManager {
         let selected = self.connected_core();
         let active_target = match selected.as_ref().filter(|handle| {
             !handle.own_computer
-                || handle.machine_target && handle.environment_id == env_snap.environment_id
+                || handle.machine_target
+                    && Some(&handle.environment_id) == env_snap.environment_id.as_ref()
         }) {
             Some(handle) if !handle.own_computer => None,
             Some(handle) => catalog
@@ -1581,30 +1586,13 @@ impl WorkbenchManager {
                 .or_else(|| catalog.targets.first()),
         };
         if let Some(target) = active_target {
-            let terminals: Vec<(String, String, String, bool)> = target
-                .terminals
-                .iter()
-                .map(|t| {
-                    (
-                        t.terminal_id.clone(),
-                        t.name.clone(),
-                        t.state.clone(),
-                        t.state == "live",
-                    )
-                })
-                .collect();
-            let layout_terminal_ids: Vec<String> = target
+            let terminals =
+                ActiveCatalog::from_target(catalog.environment_id.clone(), target).terminals;
+            let has_layout = target
                 .spaces
                 .first()
                 .and_then(|s| s.tabs.first())
-                .map(|tab| {
-                    tab.panes
-                        .iter()
-                        .filter(|p| !p.terminal_id.is_empty())
-                        .map(|p| p.terminal_id.clone())
-                        .collect()
-                })
-                .unwrap_or_default();
+                .is_some_and(|tab| !tab.panes.is_empty());
 
             *self
                 .inner
@@ -1616,6 +1604,11 @@ impl WorkbenchManager {
                 terminals: terminals.clone(),
             });
 
+            let fallback = terminals
+                .iter()
+                .find(|(_, _, _, live)| *live)
+                .or_else(|| terminals.first())
+                .map(|(tid, _, _, _)| tid.clone());
             if self.inner.window_demand.is_open() {
                 let session = match TerminalSession::connect(&env).await {
                     Ok(session) => session,
@@ -1642,32 +1635,20 @@ impl WorkbenchManager {
                 // When a layout document already exists on this core, `LayoutController`
                 // owns mounting panes under their real layout pane IDs so each terminal is
                 // mounted exactly once. Fall back to `pane-0` only when no layout exists yet.
-                if layout_terminal_ids.is_empty() {
-                    let fallback = terminals
-                        .iter()
-                        .find(|(_, _, _, live)| *live)
-                        .or_else(|| terminals.first())
-                        .map(|(tid, _, _, _)| tid.clone());
-                    if let Some(tid) = fallback {
-                        let _ = self
-                            .mount_pane_async(MountPaneArgs {
-                                pane_id: String::from("pane-0"),
-                                requested_terminal: Some(tid),
-                                layout_core_id: None,
-                                grid: None,
-                                visible: true,
-                                focused: true,
-                            })
-                            .await;
-                    }
+                if !has_layout && let Some(tid) = fallback {
+                    let _ = self
+                        .mount_pane_async(MountPaneArgs {
+                            pane_id: PaneId::from_static("pane-0"),
+                            requested_terminal: Some(tid),
+                            layout_core_id: None,
+                            grid: None,
+                            visible: true,
+                            focused: true,
+                        })
+                        .await;
                 }
-            } else if layout_terminal_ids.is_empty() {
+            } else if !has_layout {
                 // No window is open yet: defer stream allocation and fallback mount until reopen.
-                let fallback = terminals
-                    .iter()
-                    .find(|(_, _, _, live)| *live)
-                    .or_else(|| terminals.first())
-                    .map(|(tid, _, _, _)| tid.clone());
                 *self
                     .inner
                     .pending_fallback_terminal
@@ -1696,7 +1677,7 @@ impl WorkbenchManager {
 
         let _ = self.inner.store.update_workbench(|snap| {
             env_snap.state_label.clone_into(&mut snap.connection_state);
-            snap.environment_id.clone_from(&env_snap.environment_id);
+            snap.environment_id = env_snap.environment_id.clone().into();
             snap.daemon_pid = env_snap.daemon_pid;
         });
         let _ = self.sync_store_snapshot();
@@ -1753,8 +1734,8 @@ impl WorkbenchManager {
     /// resizing any of them (`DP-091`, `DP-112`). Its surface measures the grid.
     pub async fn mount_overlay_pane(
         &self,
-        pane_id: String,
-        terminal_id: String,
+        pane_id: PaneId,
+        terminal_id: TerminalId,
         visible: bool,
     ) -> Result<(), ShellError> {
         self.mount_pane_async(MountPaneArgs {
@@ -1772,15 +1753,15 @@ impl WorkbenchManager {
 
     pub(crate) async fn mount_layout_pane(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        pane_id: String,
-        terminal_id: String,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        pane_id: PaneId,
+        terminal_id: TerminalId,
         visible: bool,
     ) -> Result<(), ShellError> {
         if self
             .connected_core()
-            .is_none_or(|handle| handle.environment_id != environment_id)
+            .is_none_or(|handle| &handle.environment_id != environment_id)
         {
             return Err(ShellError::Workbench(String::from(
                 "The active computer changed.",
@@ -1811,10 +1792,15 @@ impl WorkbenchManager {
 
         let (environment_id, core_id, terminal_id) = match (layout_core_id, requested_terminal) {
             (Some(core_id), Some(terminal_id)) => {
-                (env.snapshot().environment_id, core_id, terminal_id)
+                let environment_id = env.snapshot().environment_id.ok_or_else(|| {
+                    ShellError::Notice(
+                        "Reconnect to the computer and open the terminal again.".into(),
+                    )
+                })?;
+                (environment_id, core_id, terminal_id)
             }
             (_, requested) => {
-                self.resolve_terminal_target(&env, requested.as_deref())
+                self.resolve_terminal_target(&env, requested.as_ref())
                     .await?
             }
         };
@@ -1866,7 +1852,7 @@ impl WorkbenchManager {
     /// Toggles visibility of a single overlay pane without touching other panes (`DP-112`).
     pub fn set_pane_visibility_quiet(
         &self,
-        pane_id: &str,
+        pane_id: &PaneId,
         visible: bool,
     ) -> Result<(), ShellError> {
         let Some(pane) = self.terminal_pane(pane_id) else {
@@ -1878,33 +1864,33 @@ impl WorkbenchManager {
     }
 
     /// Unmounts a pane if currently mounted (no-op if already unmounted).
-    pub fn unmount_pane_if_present(&self, pane_id: &str) {
+    pub fn unmount_pane_if_present(&self, pane_id: &PaneId) {
         let _ = self.unmount_pane(pane_id);
     }
 
     /// Focuses `pane_id` across all mounted panes if present.
-    pub fn focus_pane_if_present(&self, pane_id: &str) {
+    pub fn focus_pane_if_present(&self, pane_id: &PaneId) {
         let _ = self.focus_pane(pane_id);
     }
 
     /// Updates visibility of `pane_id` if currently mounted.
-    pub fn set_pane_visibility_if_present(&self, pane_id: &str, visible: bool) {
+    pub fn set_pane_visibility_if_present(&self, pane_id: &PaneId, visible: bool) {
         if let Some(pane) = self.terminal_pane(pane_id) {
             pane.set_visible(visible);
         }
     }
 
     /// Covers or uncovers the screen of a pane that the layout shows, for example with Chat.
-    pub fn set_pane_drawn(&self, pane_id: &str, drawn: bool) {
+    pub fn set_pane_drawn(&self, pane_id: &PaneId, drawn: bool) {
         if let Some(pane) = self.terminal_pane(pane_id) {
             pane.set_drawn(drawn);
         }
     }
 
     /// Explicitly takes write control of an `Observing` pane (`SIGO-1056`).
-    pub fn take_control_pane(&self, pane_id: &str) -> Result<ShellSnapshot, ShellError> {
+    pub fn take_control_pane(&self, pane_id: &PaneId) -> Result<ShellSnapshot, ShellError> {
         let Some(pane) = self.terminal_pane(pane_id) else {
-            return Err(ShellError::PaneNotFound(pane_id.to_owned()));
+            return Err(ShellError::PaneNotFound(pane_id.to_string()));
         };
         pane.take_control();
         self.sync_store_snapshot()
@@ -1912,7 +1898,7 @@ impl WorkbenchManager {
 
     /// The user turned to this pane (opened, selected or focused it): it takes control. Restoring
     /// focus or showing a pane without the user is passive and does not come here (ADR-0095).
-    pub fn attend_pane(&self, pane_id: &str) {
+    pub fn attend_pane(&self, pane_id: &PaneId) {
         if let Some(pane) = self.terminal_pane(pane_id) {
             pane.request_take();
         }
@@ -1944,8 +1930,8 @@ impl WorkbenchManager {
     async fn resolve_terminal_target(
         &self,
         env: &EnvironmentClient,
-        requested: Option<&str>,
-    ) -> Result<(String, String, String), ShellError> {
+        requested: Option<&TerminalId>,
+    ) -> Result<(EnvironmentId, CoreId, TerminalId), ShellError> {
         let cached = self
             .inner
             .catalog
@@ -1990,18 +1976,8 @@ impl WorkbenchManager {
                 .ok_or_else(|| {
                     ShellError::Workbench(String::from("no local herdr-core target available"))
                 })?;
-                let terms: Vec<(String, String, String, bool)> = target
-                    .terminals
-                    .iter()
-                    .map(|t| {
-                        (
-                            t.terminal_id.clone(),
-                            t.name.clone(),
-                            t.state.clone(),
-                            t.state == "live",
-                        )
-                    })
-                    .collect();
+                let terms =
+                    ActiveCatalog::from_target(fresh.environment_id.clone(), target).terminals;
                 *self
                     .inner
                     .catalog
@@ -2018,7 +1994,7 @@ impl WorkbenchManager {
         if let Some(wanted) = requested {
             if let Some((tid, _, _, _)) = terminals
                 .iter()
-                .find(|(tid, name, _, _)| tid == wanted || name == wanted)
+                .find(|(tid, name, _, _)| tid == wanted || name == wanted.as_str())
             {
                 return Ok((env_id, core_id, tid.clone()));
             }
@@ -2061,7 +2037,9 @@ impl WorkbenchManager {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         let spec = CreateTerminalSpec {
-            intent_id: uuid::Uuid::new_v4().to_string(),
+            intent_id: uuid::Uuid::new_v4().to_string().parse().map_err(|_| {
+                ShellError::InvalidIntent("Try creating the terminal again.".into())
+            })?,
             space_name: if tab_space_id.is_none() {
                 Some(String::from("Local"))
             } else {
@@ -2093,7 +2071,11 @@ impl WorkbenchManager {
                         .read()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .len();
-                    let pane_id = format!("pane-{pane_idx}");
+                    let pane_id: PaneId = format!("pane-{pane_idx}").parse().map_err(|_| {
+                        ShellError::InvalidIntent(
+                            "Refresh the workbench and open the terminal again.".into(),
+                        )
+                    })?;
                     self.mount_pane_async(MountPaneArgs {
                         pane_id: pane_id.clone(),
                         requested_terminal: Some(newest.terminal_id.clone()),
@@ -2116,15 +2098,15 @@ impl WorkbenchManager {
         }
     }
 
-    fn unmount_pane(&self, pane_id: &str) -> Result<(), ShellError> {
+    fn unmount_pane(&self, pane_id: &PaneId) -> Result<(), ShellError> {
         let resolved = self.resolve_pane_id(pane_id);
         let session = self
             .terminal_session()
-            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_string()))?;
         session
             .unmount_pane(&resolved)
-            .map_err(|_| ShellError::PaneNotFound(pane_id.to_owned()))?;
-        if resolved != pane_id {
+            .map_err(|_| ShellError::PaneNotFound(pane_id.to_string()))?;
+        if &resolved != pane_id {
             let existing_metrics = self
                 .inner
                 .render_metrics
@@ -2148,16 +2130,16 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    fn focus_pane(&self, pane_id: &str) -> Result<(), ShellError> {
+    fn focus_pane(&self, pane_id: &PaneId) -> Result<(), ShellError> {
         let resolved = self.resolve_pane_id(pane_id);
         let session = self
             .terminal_session()
-            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_string()))?;
         if session.pane(&resolved).is_none() {
-            return Err(ShellError::PaneNotFound(pane_id.to_owned()));
+            return Err(ShellError::PaneNotFound(pane_id.to_string()));
         }
         for pane in session.panes() {
-            let is_target = pane.pane_id() == resolved;
+            let is_target = pane.pane_id() == &resolved;
             pane.set_focused(is_target);
             if is_target {
                 let _ = self
@@ -2169,9 +2151,9 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    fn require_pane(&self, pane_id: &str) -> Result<Arc<TerminalPane>, ShellError> {
+    fn require_pane(&self, pane_id: &PaneId) -> Result<Arc<TerminalPane>, ShellError> {
         self.terminal_pane(pane_id)
-            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_string()))
     }
 
     fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
@@ -2184,7 +2166,7 @@ impl WorkbenchManager {
     }
 
     /// Whether a visible pane refused input since the last call.
-    pub(crate) fn take_input_refusal(&self, visible: &[String]) -> bool {
+    pub(crate) fn take_input_refusal(&self, visible: &[PaneId]) -> bool {
         visible.iter().any(|id| {
             self.terminal_pane(id)
                 .is_some_and(|pane| pane.take_input_refusal())
@@ -2193,7 +2175,7 @@ impl WorkbenchManager {
 
     /// Publishes readiness and scroll-end changes that come from the stream or the wheel, even when
     /// the layout has not changed. Row counts change with every line, so they do not publish.
-    pub(crate) fn sync_visible_pane_input(&self, visible: &[String]) {
+    pub(crate) fn sync_visible_pane_input(&self, visible: &[PaneId]) {
         let snapshots = self.inner.store.subscribe_snapshots();
         let changed = {
             let shell = snapshots.borrow();
@@ -2202,8 +2184,8 @@ impl WorkbenchManager {
                     let views = pane.subscribe_view_model();
                     let live = views.borrow();
                     !shell.panes.iter().any(|published| {
-                        &published.pane_id == id
-                            && published.terminal_id == live.terminal_id
+                        published.pane_id.as_ref() == id
+                            && published.terminal_id.as_ref() == &live.terminal_id
                             && published.control_state == live.control_state.label()
                             && published.keyboard_access == live.keyboard_access
                             && published.input_gated == live.input_gated
@@ -2242,8 +2224,8 @@ impl WorkbenchManager {
                 if let Some(pane) = session.pane(&pane_id) {
                     let vm = pane.view_model();
                     pane_summaries.push(PaneSummarySnapshot {
-                        pane_id: vm.pane_id,
-                        terminal_id: vm.terminal_id,
+                        pane_id: vm.pane_id.into(),
+                        terminal_id: vm.terminal_id.into(),
                         mount_key: pane.mount_key(),
                         title: vm.title,
                         cols: vm.cols,
@@ -2287,7 +2269,7 @@ impl WorkbenchManager {
         self.inner.store.update_workbench(|snap| {
             if let Some(env_snap) = env_snap {
                 env_snap.state_label.clone_into(&mut snap.connection_state);
-                snap.environment_id = env_snap.environment_id;
+                snap.environment_id = env_snap.environment_id.into();
                 snap.daemon_pid = env_snap.daemon_pid;
             }
             snap.terminal_font_family = settings.font_family;
@@ -2317,8 +2299,8 @@ pub(crate) fn computer_offline(name: &str) -> String {
     format!("{name} is offline. Check that it is on and connected, then try again.")
 }
 
-fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&str>) -> String {
-    match core_id.and_then(|id| catalog.targets.iter().find(|target| target.id == id)) {
+fn target_offline(catalog: &EnvironmentCatalog, core_id: Option<&CoreId>) -> String {
+    match core_id.and_then(|id| catalog.targets.iter().find(|target| &target.id == id)) {
         Some(target) if target.is_remote_machine() => format!(
             "{} is offline. Check that {} can reach it, then try again.",
             target.name, catalog.name
@@ -2365,7 +2347,7 @@ mod tests {
         };
         let workbench = WorkbenchManager::new(ShellStore::new());
         let (core, _) = workbench.layout_target(computer, None).await.unwrap();
-        assert_eq!(core.core_id, "core-1");
+        assert_eq!(core.core_id.as_str(), "core-1");
         assert!(!core.machine_target);
     }
 

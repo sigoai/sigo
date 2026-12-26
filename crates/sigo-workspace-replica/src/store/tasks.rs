@@ -130,7 +130,12 @@ impl WorkspaceReplicaStore {
                     conn.query_row(
                         "SELECT data FROM replica_entities
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                        params![scope_id, workspace.id, TASKS_COLLECTION, id.as_str()],
+                        params![
+                            scope_id,
+                            workspace.id.as_str(),
+                            TASKS_COLLECTION,
+                            id.as_str()
+                        ],
                         |r| r.get(0),
                     )
                     .optional()?
@@ -138,7 +143,7 @@ impl WorkspaceReplicaStore {
                     conn.query_row(
                         "SELECT data FROM replica_entities
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND number = ?4",
-                        params![scope_id, workspace.id, TASKS_COLLECTION, num],
+                        params![scope_id, workspace.id.as_str(), TASKS_COLLECTION, num],
                         |r| r.get(0),
                     )
                     .optional()?
@@ -218,7 +223,12 @@ impl WorkspaceReplicaStore {
                         .query_row(
                             "SELECT data FROM replica_entities
                          WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                            params![scope_id, workspace.id, TASKS_COLLECTION, parent_id.as_str()],
+                            params![
+                                scope_id,
+                                workspace.id.as_str(),
+                                TASKS_COLLECTION,
+                                parent_id.as_str()
+                            ],
                             |r| r.get(0),
                         )
                         .optional()

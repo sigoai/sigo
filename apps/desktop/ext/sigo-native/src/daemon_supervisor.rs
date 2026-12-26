@@ -189,6 +189,12 @@ pub struct ComputerController {
 }
 
 impl ComputerController {
+    fn state_mut(&self) -> std::sync::RwLockWriteGuard<'_, ControllerState> {
+        self.inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Creates a new `ComputerController` and wires its reactive state snapshot publisher.
     #[must_use]
     pub fn from_env(
@@ -379,10 +385,7 @@ impl ComputerController {
 
     fn set_reached_by_account(&self, reached: bool) {
         let changed = {
-            let mut guard = self
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut guard = self.state_mut();
             std::mem::replace(&mut guard.reached_by_account, reached) != reached
         };
         if changed {
@@ -458,11 +461,7 @@ impl ComputerController {
 
     /// Clears recorded interruption notices before running a planned-restart test window.
     pub fn clear_interruption_notices(&self) {
-        self.inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .interruption_notices
-            .clear();
+        self.state_mut().interruption_notices.clear();
     }
 
     /// Returns process IDs for `DF-08` clean teardown verification.
@@ -493,10 +492,7 @@ impl ComputerController {
             return Ok(self.refresh_projection());
         };
         if let Ok(status) = env.status().await {
-            self.inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .degraded = status.degraded;
+            self.state_mut().degraded = status.degraded;
         }
         if let Ok(core_state) = env.get_core_state().await {
             self.apply_core_state_projection(&core_state);
@@ -552,10 +548,7 @@ impl ComputerController {
     }
 
     fn set_planned_restart(&self, planned: bool) {
-        self.inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .planned_restart = planned;
+        self.state_mut().planned_restart = planned;
         let _ = self.refresh_projection();
     }
 
@@ -731,10 +724,7 @@ impl ComputerController {
     }
 
     fn begin_action(&self) -> bool {
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state_mut();
         if guard.snapshot.action_in_flight {
             return false;
         }
@@ -746,18 +736,18 @@ impl ComputerController {
     }
 
     fn finish_action(&self, error: Option<&ShellError>) {
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state_mut();
         guard.snapshot.action_error = error.map(ToString::to_string).unwrap_or_default();
         guard.snapshot.action_in_flight = false;
     }
 
     /// Handles a tray item click by its label or id.
-    pub async fn click_tray_item(&self, label_or_id: &str) -> Result<TraySnapshot, ShellError> {
-        let _ = self.menu_bar.record_click(label_or_id);
-        match TrayCommand::parse(label_or_id) {
+    pub async fn click_tray_item(
+        &self,
+        selection: &crate::menu_probe::MenuItemId,
+    ) -> Result<TraySnapshot, ShellError> {
+        let _ = self.menu_bar.record_click(selection);
+        match TrayCommand::parse(selection) {
             Some(TrayCommand::Open) => {
                 let _ = self.login_item.activate_window();
                 self.workbench.window_demand().set_open(true);
@@ -819,10 +809,7 @@ impl ComputerController {
         health: &watch::Receiver<CoreHealthSnapshot>,
         accept: impl FnOnce(&CoreHealthSnapshot) -> bool,
     ) -> Option<(String, CoreHealthSnapshot)> {
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state_mut();
         let current = health.borrow().clone();
         if !accept(&current) {
             return None;
@@ -875,10 +862,7 @@ impl ComputerController {
     }
 
     fn apply_core_state_projection(&self, state: &CoreStateSnapshot) {
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state_mut();
         guard
             .snapshot
             .core_source_kind
@@ -938,10 +922,7 @@ impl ComputerController {
         });
         let transport_banner = service.opens_workbench() && env_reconnecting && !planned;
 
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.state_mut();
 
         if transport_banner && !guard.snapshot.transport_banner_visible {
             guard
@@ -1366,7 +1347,9 @@ impl ComputerController {
                                     continue;
                                 }
                                 if let EnvironmentStreamEvent::ExplainerReady(ready) = event {
-                                    explainers.observe(&env.snapshot().environment_id, ready);
+                                    if let Some(id) = env.snapshot().environment_id {
+                                        explainers.observe(&id, ready);
+                                    }
                                     continue;
                                 }
                                 if let EnvironmentStreamEvent::CaughtUp {

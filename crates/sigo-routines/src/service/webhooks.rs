@@ -331,7 +331,7 @@ impl RoutinesServiceState {
             serde_json::from_str(raw_json).map_err(|err| {
                 invalid_request(format!("Invalid Relay webhook delivery JSON: {err}"))
             })?;
-        let delivery_id = delivery_json.delivery_id.clone();
+        let delivery_id = delivery_json.delivery_id.to_string();
         let res = self
             .ingest_sealed_webhook(IngestSealedWebhookRequest {
                 delivery: Some(delivery_json_to_proto(delivery_json)),
@@ -386,9 +386,7 @@ impl RoutinesServiceState {
         let pending = self.relay.list_pending_mailbox().await;
         let mut deliveries_processed = 0usize;
         for delivery in pending {
-            let Ok(delivery_id) = delivery.delivery_id.parse() else {
-                continue;
-            };
+            let delivery_id = delivery.delivery_id.clone();
             if let Ok(res) = self
                 .ingest_sealed_webhook(IngestSealedWebhookRequest {
                     delivery: Some(delivery_json_to_proto(delivery)),

@@ -1,5 +1,6 @@
 //! Retains fresh core completion proofs until their exact layout binding is observable.
 
+use sigo_types::id::{CoreId, PaneId, TabId, TerminalId};
 use std::collections::BTreeMap;
 
 use sigo_environment_client::{
@@ -10,18 +11,18 @@ use sigo_layout_client::{LayoutIntent, LayoutModel, LayoutSceneView};
 #[derive(Default)]
 pub(super) struct ShellCompletions {
     environment: Option<EnvironmentClient>,
-    cores: BTreeMap<String, CoreCompletions>,
+    cores: BTreeMap<CoreId, CoreCompletions>,
 }
 
 #[derive(Default)]
 struct CoreCompletions {
     fresh: bool,
-    terminals: BTreeMap<String, Completion>,
+    terminals: BTreeMap<TerminalId, Completion>,
 }
 
 #[derive(PartialEq, Eq)]
 struct Completion {
-    pane_id: String,
+    pane_id: PaneId,
     created_ms: u64,
     finished_ms: u64,
     disposition: Disposition,
@@ -70,7 +71,11 @@ impl CoreCompletions {
         }
     }
 
-    fn take_matches(&mut self, model: &LayoutModel, active_tab: Option<&str>) -> Vec<LayoutIntent> {
+    fn take_matches(
+        &mut self,
+        model: &LayoutModel,
+        active_tab: Option<&TabId>,
+    ) -> Vec<LayoutIntent> {
         if !self.fresh {
             return Vec::new();
         }
@@ -81,7 +86,7 @@ impl CoreCompletions {
                     return None;
                 }
                 let (space, tab, pane) = model.locate_pane(&completion.pane_id)?;
-                if Some(tab.id.as_str()) != active_tab || pane.terminal_id() != Some(terminal) {
+                if Some(&tab.id) != active_tab || pane.terminal_id() != Some(terminal) {
                     return None;
                 }
                 completion.disposition = Disposition::Claimed;
@@ -203,7 +208,11 @@ impl ShellCompletions {
         }
     }
 
-    fn core_for(&mut self, env: &EnvironmentClient, core_id: &str) -> Option<&mut CoreCompletions> {
+    fn core_for(
+        &mut self,
+        env: &EnvironmentClient,
+        core_id: &CoreId,
+    ) -> Option<&mut CoreCompletions> {
         self.environment
             .as_ref()
             .filter(|active| active.same_client(env))?;
@@ -217,14 +226,14 @@ impl ShellCompletions {
     ) -> Vec<LayoutIntent> {
         self.core_for(env, &view.core_id)
             .map_or_else(Vec::new, |core| {
-                core.take_matches(&view.model, view.active_tab_id.as_deref())
+                core.take_matches(&view.model, view.active_tab_id.as_ref())
             })
     }
 
     pub(super) fn update_claim(
         &mut self,
         env: &EnvironmentClient,
-        core_id: &str,
+        core_id: &CoreId,
         intent: &LayoutIntent,
         dispatch: bool,
     ) -> bool {
@@ -268,13 +277,13 @@ mod tests {
             ..CoreCompletions::default()
         };
         let completion = ProjectedTerminalInfo {
-            terminal_id: String::from("t19"),
+            terminal_id: TerminalId::from_static("t19"),
             title: String::from("Shell"),
             state: String::from("finished"),
             finished_at_ms: Some(757),
             exit_code: Some(0),
             shell_completion: Some(sigo_environment_client::ProjectedShellCompletionInfo {
-                pane_id: String::from("origin"),
+                pane_id: PaneId::from_static("origin"),
                 created_ms: 413,
             }),
             name: None,
@@ -285,15 +294,18 @@ mod tests {
         };
         retained.ingest(&completion);
         assert_eq!(
-            retained.take_matches(&model("origin", None), Some("tb")),
+            retained.take_matches(&model("origin", None), Some(&TabId::from_static("tb"))),
             Vec::<LayoutIntent>::new()
         );
         assert_eq!(
-            retained.take_matches(&model("origin", Some("t20")), Some("tb")),
+            retained.take_matches(
+                &model("origin", Some("t20")),
+                Some(&TabId::from_static("tb"))
+            ),
             Vec::<LayoutIntent>::new()
         );
         assert_eq!(
-            retained.take_matches(&model("copy", Some("t19")), Some("tb")),
+            retained.take_matches(&model("copy", Some("t19")), Some(&TabId::from_static("tb"))),
             Vec::<LayoutIntent>::new()
         );
 
@@ -303,47 +315,52 @@ mod tests {
         retained.ingest(&duplicate_delta);
         retained.fresh = false;
         assert_eq!(
-            retained.take_matches(&confirmed, Some("tb")),
+            retained.take_matches(&confirmed, Some(&TabId::from_static("tb"))),
             Vec::<LayoutIntent>::new()
         );
         retained.fresh = true;
         assert!(
-            matches!(retained.take_matches(&confirmed, Some("tb")).as_slice(), [
+            matches!(retained.take_matches(&confirmed, Some(&TabId::from_static("tb"))).as_slice(), [
             LayoutIntent::CollapseFinishedShell { space_id, tab_id, pane_id, terminal, created_ms: 413, finished_ms: 757 }
-        ] if space_id == "sp" && tab_id == "tb" && pane_id == "origin" && terminal == "t19")
+        ] if space_id.as_str() == "sp" && tab_id.as_str() == "tb" && pane_id.as_str() == "origin" && terminal.as_str() == "t19")
         );
         retained.ingest(&completion);
         assert_eq!(
-            retained.take_matches(&confirmed, Some("tb")),
+            retained.take_matches(&confirmed, Some(&TabId::from_static("tb"))),
             Vec::<LayoutIntent>::new()
         );
 
         // An unsent claim can be selected again, but only while the proof is fresh.
         let intent = LayoutIntent::CollapseFinishedShell {
-            space_id: "sp".into(),
-            tab_id: "tb".into(),
-            pane_id: "origin".into(),
-            terminal: "t19".into(),
+            space_id: "sp".parse().unwrap(),
+            tab_id: "tb".parse().unwrap(),
+            pane_id: "origin".parse().unwrap(),
+            terminal: "t19".parse().unwrap(),
             created_ms: 413,
             finished_ms: 757,
         };
         retained.fresh = false;
         assert!(!retained.update_claim(&intent, true));
         assert_eq!(
-            retained.take_matches(&confirmed, Some("tb")),
+            retained.take_matches(&confirmed, Some(&TabId::from_static("tb"))),
             Vec::<LayoutIntent>::new()
         );
         retained.fresh = true;
         assert_eq!(
-            retained.take_matches(&confirmed, Some("other-tab")),
+            retained.take_matches(&confirmed, Some(&TabId::from_static("other-tab"))),
             Vec::<LayoutIntent>::new()
         );
-        assert_eq!(retained.take_matches(&confirmed, Some("tb")).len(), 1);
+        assert_eq!(
+            retained
+                .take_matches(&confirmed, Some(&TabId::from_static("tb")))
+                .len(),
+            1
+        );
         assert!(retained.update_claim(&intent, true));
         assert!(!retained.update_claim(&intent, false));
         retained.ingest(&completion);
         assert_eq!(
-            retained.take_matches(&confirmed, Some("tb")),
+            retained.take_matches(&confirmed, Some(&TabId::from_static("tb"))),
             Vec::<LayoutIntent>::new()
         );
     }

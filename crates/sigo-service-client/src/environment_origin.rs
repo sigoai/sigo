@@ -4,6 +4,7 @@ use aws_lc_rs::hmac;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{AccountId, EnvironmentId, OsUserId};
 use sigo_types::secret::SecretString;
 
 /// Longest development label the Service accepts, in UTF-16 code units.
@@ -51,12 +52,17 @@ impl EnvironmentOrigin {
 pub fn derive_host_key(
     platform_id: &SecretString,
     service_origin: &str,
-    account_id: &str,
-    os_user_id: &str,
+    account_id: &AccountId,
+    os_user_id: Option<&OsUserId>,
 ) -> String {
     let key = hmac::Key::new(hmac::HMAC_SHA256, platform_id.expose_secret().as_bytes());
     let mut context = hmac::Context::with_key(&key);
-    for field in [HOST_KEY_DOMAIN, service_origin, account_id, os_user_id] {
+    for field in [
+        HOST_KEY_DOMAIN,
+        service_origin,
+        account_id.as_str(),
+        os_user_id.map_or("", OsUserId::as_str),
+    ] {
         // No field comes near 4 GiB; saturating keeps the conversion total.
         let length = u32::try_from(field.len()).unwrap_or(u32::MAX);
         context.update(&length.to_be_bytes());
@@ -68,8 +74,8 @@ pub fn derive_host_key(
 /// Message that the Environment identity key signs to link; mirrors `environmentLinkMessage`.
 pub fn environment_link_message(
     service_origin: &str,
-    account_id: &str,
-    environment_id: &str,
+    account_id: &AccountId,
+    environment_id: &EnvironmentId,
     origin: &ReportedEnvironmentOrigin,
 ) -> String {
     let origin = match origin {
