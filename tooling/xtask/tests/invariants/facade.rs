@@ -49,3 +49,69 @@ fn private_modules_facades_and_other_layers_pass() {
         .write("crates/sigo-daemon/src/lib.rs", "//! Fixture.\npub mod rpc;\n");
     assert_eq!(fixture.violations(RULES), Vec::<String>::new());
 }
+
+#[test]
+fn indirect_aliases_follow_the_defining_module_across_files() {
+    let fixture = Fixture::new("facade-indirect");
+    fixture
+        .member("sigo-environment", "")
+        .write(
+            "crates/sigo-environment/src/lib.rs",
+            r"
+mod internal;
+mod api { pub use super::internal::storage as data; }
+pub use crate::internal::transport as api_transport;
+pub use self::api::data;
+pub use internal::Client;
+pub use internal::transport::Service;
+pub use internal::gateway::data as alias;
+pub use internal::gateway as public_api;
+",
+        )
+        .write(
+            "crates/sigo-environment/src/internal/mod.rs",
+            r"
+pub mod rpc { pub struct Service; }
+pub use self::rpc::{self as transport, Service as Client};
+pub mod nested;
+pub use nested::data as storage;
+pub use nested as gateway;
+",
+        )
+        .write(
+            "crates/sigo-environment/src/internal/nested.rs",
+            r"
+pub mod store {}
+pub use self::store as data;
+",
+        );
+    let errors = fixture.violations(RULES);
+    assert_eq!(errors.len(), 4, "{errors:?}");
+    assert!(errors[0].contains("lib.rs:4:") && errors[0].contains("'rpc'"));
+    assert!(errors[1].contains("lib.rs:5:") && errors[1].contains("'store'"));
+    assert!(errors[2].contains("lib.rs:8:") && errors[2].contains("'store'"));
+    assert!(errors[3].contains("lib.rs:9:") && errors[3].contains("'store'"));
+}
+
+#[test]
+fn glob_exports_follow_aliases_but_keep_individual_items_available() {
+    let fixture = Fixture::new("facade-glob");
+    fixture.member("sigo-inbox", "").write(
+        "crates/sigo-inbox/src/lib.rs",
+        r"
+mod internal {
+    pub mod rpc { pub struct Client; }
+    pub use self::rpc as transport;
+}
+mod safe {
+    pub struct Transport;
+    pub use super::internal::rpc::Client;
+}
+pub use safe::Transport;
+pub use internal::*;
+",
+    );
+    let errors = fixture.violations(RULES);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("lib.rs:11:") && errors[0].contains("'rpc'"));
+}

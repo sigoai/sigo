@@ -69,7 +69,7 @@ fn run() {
 }
 
 #[test]
-fn visible_signatures_and_fields_use_typed_ids() {
+fn signatures_and_fields_use_typed_ids() {
     let fixture = fixture("boundaries-ids");
     fixture.write(FILE, r"
 pub struct Session { pub core_id: String, pub(crate) terminal_id: std::string::String, private_id: String }
@@ -98,8 +98,70 @@ mod domain { pub fn parse(session_id: &str) {} }
             "pub fn decode(core_id: &str) {}",
         );
     let errors = violations(&fixture);
+    assert_eq!(errors.len(), 9, "{errors:?}");
+    assert!(errors.iter().all(|error| error.contains("newtype")));
+}
+
+#[test]
+fn private_signatures_and_enum_fields_reject_optional_strings() {
+    let fixture = fixture("boundaries-private-ids");
+    fixture.write(
+        FILE,
+        r"
+struct State { pub(super) session_id: Option<String> }
+pub enum Action { Open { core_id: String }, Close { pane_id: std::option::Option<String> } }
+fn close(terminal_id: Option<&str>) {}
+impl State { fn activate(&self, space_id: Option<String>) {} }
+trait Reader { fn read(file_id: String); }
+impl Reader for State { fn read(file_id: String) {} }
+struct Parsed { core_id: Option<CoreId>, text: Option<String> }
+mod rpc { enum Wire { Show { core_id: Option<String> } } }
+mod rows { struct Row { core_id: Option<String> } }
+",
+    );
+    let errors = violations(&fixture);
     assert_eq!(errors.len(), 7, "{errors:?}");
     assert!(errors.iter().all(|error| error.contains("newtype")));
+}
+
+#[test]
+fn wire_fields_do_not_exempt_nearby_domain_fields_or_signatures() {
+    let fixture = fixture("boundaries-wire-ids");
+    fixture.write(
+        FILE,
+        r#"
+#[derive(prost::Message)]
+struct Persisted {
+    #[prost(string, tag = "1")]
+    core_id: String,
+    session_id: String,
+    #[prost(string, tag = "2")]
+    pub account_id: String,
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Notice {
+    #[serde(default)]
+    request_id: Option<String>,
+    local_id: Option<String>,
+}
+impl Notice { fn read(&self, file_id: &str) {} }
+#[derive(Serialize)]
+pub struct Domain { #[serde(default)] pub core_id: Option<String> }
+#[derive(Deserialize)]
+struct State { device_id: String }
+#[derive(JsObject)]
+struct NonNative { pane_id: String }
+"#,
+    );
+    fixture.member("sigo-native", "").write(
+        "crates/sigo-native/src/lib.rs",
+        "struct State { pane_id: String } #[derive(JsObject)] struct Row { pane_id: String }",
+    );
+    let errors = violations(&fixture);
+    assert_eq!(errors.len(), 9, "{errors:?}");
+    assert!(errors.iter().all(|error| error.contains("newtype")));
+    assert!(errors.iter().any(|error| error.contains("request_id")));
 }
 
 #[test]
