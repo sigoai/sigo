@@ -10,16 +10,15 @@ use sigo_bots::{
     ModelAccessPort, ProposalCardOpener, RoutinesPort, SkillsPort,
 };
 use sigo_connectors::{BotConnectorTools, ConnectorsError, ConnectorsServiceState};
+use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
+use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
-use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
-use sigo_protocol::model_access::v1::ModelReadiness;
-use sigo_protocol::routines::v1::RoutineSummary;
+use sigo_routines::RoutineSummary;
 use sigo_routines::{
     ActivityLease as RoutineLease, AutomationError, BotDirectoryPort, BotRoutinesMigrationBundle,
     PreparedWebhookKeys, RepointedWebhookRoute, RoutineActivityPort, RoutinesServiceState,
     WebhookEndpointRecord,
 };
-use sigo_rpc::Trailer;
 use sigo_skills::{
     ActivityLease as SkillLease, ActivityPort, ExecutedSkillTool, PreprocessedSkillMessage,
     SkillsServiceState,
@@ -210,8 +209,8 @@ impl ConnectorsPort for ConnectorsAdapter {
 
     fn execute_tool(
         &self,
-        request: ExecuteConnectorToolRequest,
-    ) -> BoxFuture<'_, Result<ExecuteConnectorToolResponse, Trailer>> {
+        request: ConnectorToolInput,
+    ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
         Box::pin(async move { self.state.execute_tool(request).await })
     }
 }

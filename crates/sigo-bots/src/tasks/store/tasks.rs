@@ -405,16 +405,15 @@ impl TaskStore {
                             "enabled": r.enabled,
                             "nonDelegable": true,
                         });
-                        if r.has_max_duration_ms
-                            && r.max_duration_ms > 0
+                        if let Some(duration) = r.max_duration_ms.filter(|ms| *ms > 0)
                             && let Some(m) = obj.as_object_mut()
                         {
-                            m.insert("maxDurationMs".to_owned(), Value::from(r.max_duration_ms));
+                            m.insert("maxDurationMs".to_owned(), Value::from(duration));
                         }
-                        if !r.pattern.is_empty()
+                        if let Some(pattern) = &r.pattern
                             && let Some(m) = obj.as_object_mut()
                         {
-                            m.insert("pattern".to_owned(), Value::String(r.pattern.clone()));
+                            m.insert("pattern".to_owned(), Value::String(pattern.clone()));
                         }
                         obj
                     })

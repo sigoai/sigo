@@ -6,10 +6,10 @@ use sigo_types::id::{
 
 use std::path::Path;
 
+use crate::mcp_manifest::{McpFrozenManifest, McpFrozenTool};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_protocol::connectors::v1::{McpFrozenManifest, McpFrozenTool};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
 use sigo_types::secret::SecretString;
 use thiserror::Error;
@@ -36,28 +36,7 @@ pub(crate) struct StoredConnection {
     pub updated_at: i64,
     pub mcp_manifest: Option<McpFrozenManifest>,
 }
-impl From<StoredConnection> for sigo_protocol::connectors::v1::ConnectionView {
-    fn from(value: StoredConnection) -> Self {
-        Self {
-            id: value.id.into_inner(),
-            environment_id: value.environment_id.into_inner(),
-            connector_id: value.connector_id.into_inner(),
-            kind: value.kind,
-            display_name: value.display_name,
-            external_account_id: value.external_account_id.into_inner(),
-            external_account_label: value.external_account_label,
-            api_base_url: value.api_base_url,
-            scopes: value.scopes,
-            status: value.status,
-            last_error: value.last_error,
-            mcp_server_url: value.mcp_server_url,
-            has_authorized_at: value.has_authorized_at,
-            authorized_at: value.authorized_at,
-            updated_at: value.updated_at,
-            mcp_manifest: value.mcp_manifest,
-        }
-    }
-}
+
 #[derive(Debug, Clone)]
 pub(crate) struct StoredGrant {
     pub bot_id: BotId,
@@ -66,17 +45,7 @@ pub(crate) struct StoredGrant {
     pub own_write_auto: bool,
     pub updated_at: i64,
 }
-impl From<StoredGrant> for sigo_protocol::connectors::v1::ConnectionGrant {
-    fn from(value: StoredGrant) -> Self {
-        Self {
-            bot_id: value.bot_id.into_inner(),
-            connection_id: value.connection_id.into_inner(),
-            level: value.level,
-            own_write_auto: value.own_write_auto,
-            updated_at: value.updated_at,
-        }
-    }
-}
+
 pub(crate) const UNREADABLE_CREDENTIAL: &str =
     "The stored credential could not be read. Reconnect to continue.";
 

@@ -4,7 +4,12 @@
 use sigo_types::id::TaskId;
 use std::collections::{HashMap, HashSet};
 
-use sigo_protocol::bots::v1::BotInboxChange;
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct InboxChange {
+    pub reset: bool,
+    pub entries_json: Vec<String>,
+    pub removed_task_ids: Vec<TaskId>,
+}
 
 /// Task ID and the JSON form of its entry, in Inbox order.
 pub(crate) type InboxEntries = Vec<(TaskId, String)>;
@@ -23,9 +28,9 @@ pub(crate) struct SentInbox(HashMap<TaskId, String>);
 
 impl SentInbox {
     /// Everything, for a snapshot.
-    pub(crate) fn reset(&mut self, entries: InboxEntries) -> BotInboxChange {
+    pub(crate) fn reset(&mut self, entries: InboxEntries) -> InboxChange {
         self.0 = entries.iter().cloned().collect();
-        BotInboxChange {
+        InboxChange {
             reset: true,
             entries_json: entries.into_iter().map(|(_, json)| json).collect(),
             removed_task_ids: Vec::new(),
@@ -33,7 +38,7 @@ impl SentInbox {
     }
 
     /// What is different since the last call, or `None`.
-    pub(crate) fn change(&mut self, entries: InboxEntries) -> Option<BotInboxChange> {
+    pub(crate) fn change(&mut self, entries: InboxEntries) -> Option<InboxChange> {
         let present: HashSet<&TaskId> = entries.iter().map(|(id, _)| id).collect();
         let mut removed_task_ids: Vec<TaskId> = self
             .0
@@ -52,13 +57,10 @@ impl SentInbox {
                 self.0.insert(id, json);
             }
         }
-        (!entries_json.is_empty() || !removed_task_ids.is_empty()).then_some(BotInboxChange {
+        (!entries_json.is_empty() || !removed_task_ids.is_empty()).then_some(InboxChange {
             reset: false,
             entries_json,
-            removed_task_ids: removed_task_ids
-                .into_iter()
-                .map(TaskId::into_inner)
-                .collect(),
+            removed_task_ids,
         })
     }
 }
@@ -86,7 +88,7 @@ mod tests {
             .expect("the Inbox changed");
         assert!(!change.reset);
         assert_eq!(change.entries_json, ["2b", "4"]);
-        assert_eq!(change.removed_task_ids, ["one"]);
+        assert_eq!(change.removed_task_ids, [TaskId::from_static("one")]);
 
         let same = entries(&[("four", "4"), ("two", "2b"), ("three", "3")]);
         assert_eq!(sent.change(same), None);

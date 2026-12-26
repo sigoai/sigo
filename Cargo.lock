@@ -3313,6 +3313,7 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "prost",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -3598,6 +3599,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "herdr-client",
+ "prost",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -3820,6 +3822,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "proptest",
+ "prost",
  "rusqlite",
  "serde",
  "serde_json",

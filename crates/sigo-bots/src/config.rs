@@ -10,15 +10,14 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_connectors::{BotConnectorTools, ConnectorsError};
+use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
+use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
-use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
-use sigo_protocol::model_access::v1::ModelReadiness;
-use sigo_protocol::routines::v1::RoutineSummary;
+use sigo_routines::RoutineSummary;
 use sigo_routines::{
     AutomationError, BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute,
     WebhookEndpointRecord,
 };
-use sigo_rpc::Trailer;
 use sigo_skills::{ExecutedSkillTool, PreprocessedSkillMessage};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
@@ -115,8 +114,8 @@ pub trait ConnectorsPort: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>>;
     fn execute_tool(
         &self,
-        request: ExecuteConnectorToolRequest,
-    ) -> BoxFuture<'_, Result<ExecuteConnectorToolResponse, Trailer>>;
+        request: ConnectorToolInput,
+    ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>>;
 }
 
 /// Callback invoked by Routine proposal tools to open a Settings Decision card.

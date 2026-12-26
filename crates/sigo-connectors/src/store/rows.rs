@@ -4,8 +4,8 @@ use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId};
 
 use std::collections::HashMap;
 
+use crate::mcp_manifest::{McpFrozenManifest, McpFrozenTool};
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use sigo_protocol::connectors::v1::{McpFrozenManifest, McpFrozenTool};
 use sigo_store::StoreError;
 use sigo_types::secret::SecretString;
 use uuid::Uuid;
@@ -324,7 +324,7 @@ pub(super) fn save_mcp_manifest_tx(
             last_checked_at = excluded.last_checked_at,
             updated_at = excluded.updated_at",
         params![
-            manifest.connection_id,
+            manifest.connection_id.as_str(),
             manifest.server_url,
             manifest.server_name,
             manifest.manifest_hash,
@@ -381,7 +381,7 @@ pub(super) fn query_manifest_by_id(
 
 pub(super) fn load_all_manifests(
     conn: &Connection,
-) -> Result<HashMap<String, McpFrozenManifest>, StoreError> {
+) -> Result<HashMap<ConnectionId, McpFrozenManifest>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT connection_id, server_url, server_name, manifest_hash, tools_json,
                 has_drift, approved_at, approved_by, last_checked_at
@@ -404,7 +404,7 @@ pub(super) fn map_manifest_row(row: &Row<'_>) -> rusqlite::Result<McpFrozenManif
         .unwrap_or_default();
     Ok(McpFrozenManifest {
         live_manifest_hash: live_manifest_hash(&tools),
-        connection_id: row.get(0)?,
+        connection_id: row_id(row, 0)?,
         server_url: row.get(1)?,
         server_name: row.get(2)?,
         manifest_hash: row.get(3)?,
@@ -418,13 +418,13 @@ pub(super) fn map_manifest_row(row: &Row<'_>) -> rusqlite::Result<McpFrozenManif
 
 pub(super) fn map_connection_row(
     row: &Row<'_>,
-    manifests: &HashMap<String, McpFrozenManifest>,
+    manifests: &HashMap<ConnectionId, McpFrozenManifest>,
 ) -> rusqlite::Result<StoredConnection> {
     let id: ConnectionId = row_id(row, 0)?;
     let scopes_raw: String = row.get(8)?;
     let scopes: Vec<String> = serde_json::from_str(&scopes_raw).unwrap_or_default();
     let authorized_at: Option<i64> = row.get(12)?;
-    let mcp_manifest = manifests.get(id.as_str()).cloned();
+    let mcp_manifest = manifests.get(&id).cloned();
     Ok(StoredConnection {
         id,
         environment_id: row_id(row, 1)?,

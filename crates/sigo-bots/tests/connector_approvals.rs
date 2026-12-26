@@ -23,14 +23,16 @@ use sigo_bots::{
 use sigo_connectors::{
     BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorsError,
 };
+use sigo_connectors::{
+    ConnectorApproval, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
+    ConnectorToolResult,
+};
+use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
     GetBotRequest, GetBotResponse, SendBotMessageRequest, StartCleanBotContextRequest,
 };
-use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
-use sigo_protocol::model_access::v1::ModelReadiness;
-use sigo_rpc::Trailer;
 use sigo_types::BoxFuture;
 use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
@@ -103,11 +105,11 @@ impl ModelAccessPort for CliModelAccess {
 /// Applies the connector approval policy and records every action that really ran.
 #[derive(Default)]
 struct FakeConnectors {
-    executed: Mutex<Vec<ExecuteConnectorToolRequest>>,
+    executed: Mutex<Vec<ConnectorToolInput>>,
 }
 
 impl FakeConnectors {
-    fn executed(&self) -> Vec<ExecuteConnectorToolRequest> {
+    fn executed(&self) -> Vec<ConnectorToolInput> {
         self.executed.lock().unwrap().clone()
     }
 }
@@ -141,35 +143,32 @@ impl ConnectorsPort for FakeConnectors {
 
     fn execute_tool(
         &self,
-        request: ExecuteConnectorToolRequest,
-    ) -> BoxFuture<'_, Result<ExecuteConnectorToolResponse, Trailer>> {
+        request: ConnectorToolInput,
+    ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
         Box::pin(async move {
-            if request.tool_name == WRITE_TOOL && request.guardrail_approved != Some(true) {
-                return Ok(ExecuteConnectorToolResponse {
-                    outcome: "park_for_decision".to_owned(),
+            if request.tool_name == WRITE_TOOL && !request.guardrail_approved {
+                return Ok(ConnectorToolResult::NeedsApproval(ConnectorApproval {
                     code: "own_write_approval".to_owned(),
                     message: "Automatic own-write is off for Linear.".to_owned(),
-                    intent_hash: Some(format!("intent:{}", request.args_json)),
-                    ..Default::default()
-                });
+                    intent_hash: format!("intent:{}", request.args_json),
+                }));
             }
             if request.tool_name == FAILING_TOOL {
-                return Ok(ExecuteConnectorToolResponse {
-                    outcome: "error".to_owned(),
+                return Ok(ConnectorToolResult::Failure(ConnectorToolFailure {
+                    kind: ConnectorFailureKind::Error,
                     code: "upstream_error".to_owned(),
                     message: "Linear returned an error.".to_owned(),
                     text: "<untrusted_content>remote error text</untrusted_content>".to_owned(),
                     tainted: true,
-                    ..Default::default()
-                });
+                }));
             }
             let text = format!("{} finished", request.tool_name);
             self.executed.lock().unwrap().push(request);
-            Ok(ExecuteConnectorToolResponse {
-                ok: true,
+            Ok(ConnectorToolResult::Success {
+                effect: "read".to_owned(),
+                data_json: None,
                 text,
                 tainted: true,
-                ..Default::default()
             })
         })
     }
@@ -419,10 +418,10 @@ async fn approving_a_connector_action_runs_it_exactly_once() {
 
     let executed = fixture.connectors.executed();
     assert_eq!(executed.len(), 1);
-    assert_eq!(executed[0].connection_id, CONNECTION);
+    assert_eq!(executed[0].connection_id.as_str(), CONNECTION);
     assert_eq!(executed[0].tool_name, WRITE_TOOL);
     assert_eq!(executed[0].args_json, r#"{"title":"Fix checkout"}"#);
-    assert_eq!(executed[0].guardrail_approved, Some(true));
+    assert!(executed[0].guardrail_approved);
     assert_eq!(
         fixture.journal(&turn_id).await,
         [(WRITE_TOOL.to_owned(), "committed".to_owned(), Some(false))]

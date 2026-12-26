@@ -110,14 +110,13 @@ fn ask_everything_never_delegates_and_extracts_numbered_options() {
 #[test]
 fn normalize_guardrails_preserves_defaults_and_non_delegable() {
     let custom = BotGuardrailRule {
-        id: "prod_deploy".to_owned(),
+        id: "prod_deploy".parse().unwrap(),
         label: "No prod deploy".to_owned(),
         description: "Ask before deploying.".to_owned(),
         enabled: true,
         non_delegable: false,
-        has_max_duration_ms: false,
-        max_duration_ms: 0,
-        pattern: "deploy prod".to_owned(),
+        max_duration_ms: None,
+        pattern: Some("deploy prod".to_owned()),
     };
     let merged = normalize_guardrails(&[custom]);
     assert_eq!(merged.len(), 4);

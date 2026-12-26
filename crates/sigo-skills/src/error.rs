@@ -1,6 +1,5 @@
 //! Typed domain errors emitted by the Skills service and mapped to stable RPC trailers.
 
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use thiserror::Error;
 
@@ -19,6 +18,8 @@ pub enum SkillError {
     InvalidSkill(String),
     #[error("{0}")]
     InvalidRequest(String),
+    #[error(transparent)]
+    InvalidId(#[from] sigo_types::id::IdError),
     #[error("storage error: {0}")]
     Store(#[from] sigo_store::StoreError),
     #[error("sqlite error: {0}")]
@@ -52,16 +53,10 @@ impl IntoDomainError for SkillError {
             Self::InvalidRequest(msg) => {
                 DomainError::new(ErrorKind::InvalidArgument, codes::INVALID_REQUEST, msg)
             }
+            Self::InvalidId(err) => err.into_domain_error(),
             Self::Store(err) => DomainError::new(ErrorKind::Internal, "", err.to_string()),
             Self::Sqlite(err) => DomainError::new(ErrorKind::Internal, "", err.to_string()),
             Self::Io(err) => DomainError::new(ErrorKind::Internal, "", err.to_string()),
         }
-    }
-}
-
-impl SkillError {
-    pub fn to_trailer(self) -> Trailer {
-        let _ = StatusCode::Ok;
-        Trailer::from(self.into_domain_error())
     }
 }

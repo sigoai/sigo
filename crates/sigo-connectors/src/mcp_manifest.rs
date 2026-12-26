@@ -4,16 +4,61 @@ use sigo_types::id::ConnectionId;
 
 use std::collections::{HashMap, HashSet};
 
+use crate::vault::VaultError;
 use aws_lc_rs::error::Unspecified;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sigo_protocol::connectors::v1::{
-    McpFrozenManifest, McpFrozenTool, McpManifestDiff, McpToolDriftItem,
-};
 
-use crate::vault::VaultError;
+#[derive(Debug, Clone)]
+pub(crate) struct McpFrozenManifest {
+    pub connection_id: ConnectionId,
+    pub server_url: String,
+    pub server_name: String,
+    pub approved_at: i64,
+    pub approved_by: String,
+    pub manifest_hash: String,
+    pub last_checked_at: i64,
+    pub has_drift: bool,
+    pub tools: Vec<McpFrozenTool>,
+    pub live_manifest_hash: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct McpFrozenTool {
+    pub name: String,
+    pub description: String,
+    pub input_schema_json: String,
+    pub schema_hash: String,
+    pub effect: String,
+    pub enabled: bool,
+    pub drifted: bool,
+    pub drift_summary: Option<String>,
+    pub live_description: Option<String>,
+    pub live_input_schema_json: Option<String>,
+    pub live_schema_hash: Option<String>,
+    pub live_effect: Option<String>,
+    pub drift_kind: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct McpManifestDiff {
+    pub has_drift: bool,
+    pub items: Vec<McpToolDriftItem>,
+}
+
+#[derive(Debug, Clone)]
+pub struct McpToolDriftItem {
+    pub tool_name: String,
+    pub kind: String,
+    pub frozen_description: Option<String>,
+    pub live_description: Option<String>,
+    pub frozen_schema_hash: Option<String>,
+    pub live_schema_hash: Option<String>,
+    pub frozen_effect: Option<String>,
+    pub live_effect: Option<String>,
+}
 
 /// Raw tool definition returned by a remote MCP server's `tools/list` JSON-RPC call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -334,7 +379,7 @@ pub(crate) fn freeze_mcp_manifest(
         .collect();
 
     McpFrozenManifest {
-        connection_id: connection_id.to_string(),
+        connection_id: connection_id.clone(),
         server_url: server_url.to_owned(),
         server_name: server_name.to_owned(),
         approved_at: now_ms,
@@ -652,7 +697,7 @@ mod tests {
 
         // Re-approval clears drift and updates manifest hash.
         let reapproved = reapprove_mcp_manifest(
-            &drifted_manifest.connection_id.parse().unwrap(),
+            &drifted_manifest.connection_id,
             &drifted_manifest,
             &drifted_live,
             "owner",

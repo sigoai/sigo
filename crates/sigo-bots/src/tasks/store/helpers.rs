@@ -37,10 +37,8 @@ pub(crate) fn project_bot_tasks_to_inbox(
         let Some(bot) = bot_by_id.get(task.bot_id.as_str()) else {
             continue;
         };
-        let Ok(environment_id) = bot.environment_id.parse() else {
-            continue;
-        };
-        let avatar = bot.avatar.as_ref();
+        let environment_id = bot.environment_id.clone();
+        let avatar = bot.avatar;
         let pending_card = card_by_task_id.get(&task.id).copied().cloned();
         let since = pending_card
             .as_ref()
@@ -51,8 +49,8 @@ pub(crate) fn project_bot_tasks_to_inbox(
             bot_id: task.bot_id.clone(),
             bot_name: bot.name.clone(),
             bot_avatar: BotInboxAvatar {
-                seed: avatar.map_or(1, |a| a.seed),
-                tone: avatar.map_or(1, |a| a.tone),
+                seed: avatar.seed,
+                tone: avatar.tone,
             },
             task_id: task.id.clone(),
             task_number: task.number,

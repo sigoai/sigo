@@ -11,15 +11,15 @@ use std::fmt::Write as _;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_store::{SqliteStore, StoreError};
 use uuid::Uuid;
 
 use super::{
-    BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia,
+    BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofError,
     format_delivery_elapsed,
 };
 use crate::presets::truncate_preview;
+use crate::records::{BotConversationItem, BotSummary};
 use crate::store::{map_item_row, query_bot_by_id};
 use crate::tasks::store::{BotTask, BotTaskCriterion, BotTerminalRef, sync_bot_task_counts_tx};
 use crate::turns::store::DecisionCardView;
@@ -27,7 +27,7 @@ use crate::turns::store::DecisionCardView;
 /// Input to atomically persist a Delivery Proof, expire stale prior Delivery cards for the same
 /// task, create the linked Delivery DecisionCard, append the conversation item, and update task
 /// status to `needs_you`.
-pub struct CommitDeliveryProofInput {
+pub(crate) struct CommitDeliveryProofInput {
     pub bot_id: BotId,
     pub task_id: TaskId,
     pub run_id: Option<RunId>,
@@ -56,25 +56,6 @@ pub(crate) struct CommitDeliveryProofOutcome {
     pub item: BotConversationItem,
     pub task: BotTask,
     pub bot: BotSummary,
-}
-
-/// Failure classification when committing a Delivery Proof.
-pub(crate) enum CommitDeliveryProofError {
-    BotNotFound,
-    TaskNotFound,
-    Store(StoreError),
-}
-
-impl From<StoreError> for CommitDeliveryProofError {
-    fn from(value: StoreError) -> Self {
-        Self::Store(value)
-    }
-}
-
-impl From<rusqlite::Error> for CommitDeliveryProofError {
-    fn from(value: rusqlite::Error) -> Self {
-        Self::Store(StoreError::from(value))
-    }
 }
 
 /// Outcome of updating a Delivery Proof's Live Preview state (e.g. `asleep -> ready`).
@@ -162,19 +143,19 @@ impl ProofStore {
     pub(crate) async fn commit_delivery_proof(
         &self,
         input: CommitDeliveryProofInput,
-    ) -> Result<CommitDeliveryProofOutcome, CommitDeliveryProofError> {
+    ) -> Result<CommitDeliveryProofOutcome, ProofError> {
         let env_id = self.environment_id.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
-                    return Ok(Err(CommitDeliveryProofError::BotNotFound));
+                    return Ok(Err(ProofError::BotNotFound));
                 }
                 let Some(task) = query_task_by_id_tx(&tx, &input.task_id, &env_id)? else {
-                    return Ok(Err(CommitDeliveryProofError::TaskNotFound));
+                    return Ok(Err(ProofError::TaskNotFound));
                 };
                 if task.bot_id != input.bot_id {
-                    return Ok(Err(CommitDeliveryProofError::TaskNotFound));
+                    return Ok(Err(ProofError::TaskNotFound));
                 }
 
                 let now_ms = input.now_ms;
@@ -422,7 +403,7 @@ impl ProofStore {
                     bot: updated_bot,
                 }))
             }).await
-            .map_err(CommitDeliveryProofError::Store)?
+            .map_err(ProofError::Store)?
     }
 
     /// Updates a proof's Live Preview state and mirrors the updated `previewState` / `previewTitle`

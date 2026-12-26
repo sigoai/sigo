@@ -2,12 +2,12 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::records::{
+    AffectedRevocationSkill, CascadeRevocationPreview, CascadeRevocationResult, SkillReferenceFile,
+    SkillVersion,
+};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use sigo_protocol::skills::v1::{
-    AffectedRevocationSkill, CascadeRevocationPreview, CascadeRevocationResult, SkillReferenceFile,
-    SkillVersionRecord,
-};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError};
 use sigo_types::id::{BotId, SkillId, SkillVersionId, TurnId};
 use uuid::Uuid;
@@ -159,7 +159,7 @@ pub(crate) struct CommitSkillVersionInput {
 #[derive(Debug, Clone)]
 pub(crate) struct CommitSkillVersionResult {
     pub skill: StoredSkillRow,
-    pub version: SkillVersionRecord,
+    pub version: SkillVersion,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -229,7 +229,7 @@ impl SkillStore {
     pub(crate) async fn get_version_by_id(
         &self,
         version_id: &SkillVersionId,
-    ) -> Result<Option<SkillVersionRecord>, StoreError> {
+    ) -> Result<Option<SkillVersion>, StoreError> {
         let id = version_id.to_owned();
         self.sqlite
             .read_async(move |conn| get_version_by_id_conn(conn, &id).map_err(StoreError::from))
@@ -239,7 +239,7 @@ impl SkillStore {
     pub(crate) async fn list_versions(
         &self,
         skill_id: &SkillId,
-    ) -> Result<Vec<SkillVersionRecord>, StoreError> {
+    ) -> Result<Vec<SkillVersion>, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite
             .read_async(move |conn| list_versions_conn(conn, &id).map_err(StoreError::from))
@@ -586,7 +586,7 @@ fn get_skill_by_slug_conn(
 fn get_version_by_id_conn(
     conn: &Connection,
     version_id: &SkillVersionId,
-) -> rusqlite::Result<Option<SkillVersionRecord>> {
+) -> rusqlite::Result<Option<SkillVersion>> {
     conn.query_row(
         "SELECT * FROM skill_versions WHERE id = ?1",
         params![version_id.as_str()],
@@ -598,7 +598,7 @@ fn get_version_by_id_conn(
 fn list_versions_conn(
     conn: &Connection,
     skill_id: &SkillId,
-) -> rusqlite::Result<Vec<SkillVersionRecord>> {
+) -> rusqlite::Result<Vec<SkillVersion>> {
     let mut stmt = conn
         .prepare("SELECT * FROM skill_versions WHERE skill_id = ?1 ORDER BY version_number DESC")?;
     let rows = stmt
@@ -650,17 +650,7 @@ fn row_to_stored_skill(row: &Row<'_>) -> rusqlite::Result<StoredSkillRow> {
     let source_kind = normalize_source_kind(&raw_source).to_owned();
     let taint_source = non_empty_opt(row.get("taint_source")?);
     let forked_from = non_empty_opt(row.get("forked_from_official_slug")?);
-    let active_version_id = non_empty_opt(row.get("active_version_id")?)
-        .map(|value| {
-            value.parse().map_err(|err| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    10,
-                    rusqlite::types::Type::Text,
-                    Box::new(err),
-                )
-            })
-        })
-        .transpose()?;
+    let active_version_id = optional_stored_id(row, "active_version_id")?;
     Ok(StoredSkillRow {
         id: sigo_store::row_id(row, 0)?,
         slug: row.get("slug")?,
@@ -679,7 +669,7 @@ fn row_to_stored_skill(row: &Row<'_>) -> rusqlite::Result<StoredSkillRow> {
     })
 }
 
-fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersionRecord> {
+fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersion> {
     let raw_source: String = row.get("source_kind")?;
     let raw_creator: String = row.get("created_by")?;
     let refs_raw: String = row.get("references_json")?;
@@ -695,9 +685,9 @@ fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersionRecord> {
             })
             .collect();
     let revoked_opt: Option<i64> = row.get("revoked_at")?;
-    Ok(SkillVersionRecord {
-        id: row.get("id")?,
-        skill_id: row.get("skill_id")?,
+    Ok(SkillVersion {
+        id: sigo_store::row_id(row, row.as_ref().column_index("id")?)?,
+        skill_id: sigo_store::row_id(row, row.as_ref().column_index("skill_id")?)?,
         version_number: saturating_u32(row.get("version_number")?),
         content_sha256: row.get("content_sha256")?,
         name: row.get("name")?,
@@ -708,16 +698,34 @@ fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersionRecord> {
         source_kind: normalize_source_kind(&raw_source).to_owned(),
         tainted: row.get::<_, i64>("tainted")? != 0,
         taint_source: non_empty_opt(row.get("taint_source")?),
-        origin_turn_id: non_empty_opt(row.get("origin_turn_id")?),
-        parent_version_id: non_empty_opt(row.get("parent_version_id")?),
-        derived_from_skill_id: non_empty_opt(row.get("derived_from_skill_id")?),
-        derived_from_version_id: non_empty_opt(row.get("derived_from_version_id")?),
+        origin_turn_id: optional_stored_id(row, "origin_turn_id")?,
+        parent_version_id: optional_stored_id(row, "parent_version_id")?,
+        derived_from_skill_id: optional_stored_id(row, "derived_from_skill_id")?,
+        derived_from_version_id: optional_stored_id(row, "derived_from_version_id")?,
         created_by: normalize_creator(&raw_creator).to_owned(),
         created_at: row.get("created_at")?,
-        has_revoked_at: revoked_opt.is_some(),
-        revoked_at: revoked_opt.unwrap_or(0),
-        revocation_id: non_empty_opt(row.get("revocation_id")?),
+        revoked_at: revoked_opt,
+        revocation_id: optional_stored_id(row, "revocation_id")?,
     })
+}
+
+// Earlier Skills writers used both NULL and the empty string for absent links.
+fn optional_stored_id<T: std::str::FromStr<Err = sigo_types::id::IdError>>(
+    row: &Row<'_>,
+    column: &str,
+) -> rusqlite::Result<Option<T>> {
+    let index = row.as_ref().column_index(column)?;
+    non_empty_opt(row.get(index)?)
+        .map(|value| {
+            value.parse().map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    index,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
+        })
+        .transpose()
 }
 
 fn non_empty_opt(val: Option<String>) -> Option<String> {
@@ -836,7 +844,7 @@ mod tests {
                     forked_from_official_slug: None,
                     origin_turn_id: Some("turn_1".parse().unwrap()),
                     derived_from_skill_id: Some(imported.skill.id.clone()),
-                    derived_from_version_id: Some(imported.version.id.parse().unwrap()),
+                    derived_from_version_id: Some(imported.version.id.clone()),
                     created_by: "bot".to_owned(),
                     enabled: None,
                     now_ms: 2000,
@@ -889,7 +897,7 @@ mod tests {
                     forked_from_official_slug: None,
                     origin_turn_id: Some("turn_2".parse().unwrap()),
                     derived_from_skill_id: Some(derived.skill.id.clone()),
-                    derived_from_version_id: Some(derived.version.id.parse().unwrap()),
+                    derived_from_version_id: Some(derived.version.id.clone()),
                     created_by: "bot".to_owned(),
                     enabled: None,
                     now_ms: 3000,
@@ -909,7 +917,7 @@ mod tests {
         let actions: HashMap<&str, &str> = preview
             .affected_skills
             .iter()
-            .map(|a| (a.slug.as_str(), a.action.as_str()))
+            .map(|a| (a.slug.as_str(), a.action()))
             .collect();
         assert_eq!(actions["vendor-playbook"], "disable");
         assert_eq!(actions["derived-rule"], "disable");

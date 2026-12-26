@@ -118,8 +118,12 @@ impl TurnEngine {
 
         let inserted = async {
             // The retried message keeps its taint even after a clean context start.
+            let original_id = user_item
+                .turn_id
+                .as_ref()
+                .ok_or_else(|| io::Error::other("Missing original turn."))?;
             let tainted = ts
-                .get_turn(&user_item.turn_id.parse().map_err(io::Error::other)?)
+                .get_turn(original_id)
                 .await?
                 .is_none_or(|original| original.tainted);
             ts.insert_retry_turn(
@@ -137,9 +141,7 @@ impl TurnEngine {
         .flatten();
         if let Some(turn) = inserted {
             let engine = self.clone();
-            let Ok(item_id) = user_item.id.parse() else {
-                return;
-            };
+            let item_id = user_item.id;
             let _ = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
@@ -174,7 +176,7 @@ impl TurnEngine {
             .await
             .ok()
             .flatten()
-            .and_then(|i| i.id.parse().ok());
+            .map(|i| i.id);
 
         if resumed.approved
             && let Err(err) = self
@@ -355,7 +357,7 @@ impl TurnEngine {
             self.emit_documents_updated(bot_id, &bot, &docs);
         }
         if let Some(receipt) = executed.memory_receipt {
-            self.push_live_activity(bot_id, receipt);
+            self.push_live_activity(bot_id, receipt).await;
         }
         Ok(())
     }
@@ -575,7 +577,9 @@ impl TurnEngine {
             let mut step_outcome;
             let mut retried_after_resume_error = false;
             loop {
-                let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<ProviderStreamEvent>();
+                // Slow consumers apply backpressure to provider reads. Never discard text
+                // deltas or tool events, and drain the receiver before finishing the step.
+                let (ev_tx, mut ev_rx) = mpsc::channel::<ProviderStreamEvent>(64);
                 let engine_for_stream = self.clone();
                 let bot_for_stream = bot_id.clone();
                 let turn_for_stream = turn_id.clone();
@@ -583,11 +587,9 @@ impl TurnEngine {
                     .supervisor
                     .spawn_task(Box::pin(async move {
                         while let Some(evt) = ev_rx.recv().await {
-                            engine_for_stream.apply_provider_stream_event(
-                                &bot_for_stream,
-                                &turn_for_stream,
-                                evt,
-                            );
+                            engine_for_stream
+                                .apply_provider_stream_event(&bot_for_stream, &turn_for_stream, evt)
+                                .await;
                         }
                     }))
                     .await;

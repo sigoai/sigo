@@ -11,12 +11,12 @@ use common::{FakeActivity, clock, open_state};
 use sigo_bots::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config, ModelAccessPort,
 };
+use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, DeleteBotRequest, GetBotRequest, SaveBotDocumentRequest,
     SendBotMessageRequest,
 };
-use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;

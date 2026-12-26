@@ -26,6 +26,7 @@ uuid = { workspace = true, features = ["v4"] }
 zeroize.workspace = true
 
 [dev-dependencies]
+prost.workspace = true
 proptest.workspace = true
 sigo-channel.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }

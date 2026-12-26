@@ -2,10 +2,10 @@
 
 use std::collections::HashSet;
 
+use crate::catalog::DetectedCliAgent;
+use crate::store::QuotaWindowState;
 use serde::{Deserialize, Serialize};
-use sigo_protocol::model_access::v1::{
-    CodingPlanReadiness, DetectedCliAgent, ModelReadiness, ModelReadinessFix, QuotaWindowState,
-};
+use sigo_types::id::CredentialId;
 
 use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, brain_adapter_for_cli_kind, get_coding_plan_setup, get_model_provider,
@@ -13,8 +13,51 @@ use super::catalog::{
 };
 use super::store::{StoredCredential, StoredSlotTarget};
 
+/// Readiness of the selected model and its available recovery action.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelReadiness {
+    pub state: String,
+    pub coding_plan: String,
+    pub credential_id: Option<CredentialId>,
+    pub fix: Option<ModelReadinessFix>,
+    pub checked_at: Option<i64>,
+}
+
+/// The action a person can take to restore model availability.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelReadinessFix {
+    Install {
+        coding_plan: String,
+        command: String,
+        guide_url: String,
+    },
+    SignIn {
+        coding_plan: String,
+        command: String,
+    },
+    WaitForReset {
+        resets_at: Option<i64>,
+    },
+    ReplaceKey {
+        credential_id: Option<CredentialId>,
+    },
+    AddCredit {
+        credential_id: Option<CredentialId>,
+        provider_name: String,
+        billing_url: String,
+    },
+    OpenModelSettings,
+}
+
+pub(crate) struct CodingPlanReadiness {
+    pub coding_plan: String,
+    pub display_name: String,
+    pub readiness: ModelReadiness,
+}
+
 /// Sanitized normalized model error matching `NormalizedModelError` in `@sigo/model-access/contract`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{message}")]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NormalizedModelError {
     pub kind: String,
@@ -64,7 +107,7 @@ fn resolve_slot_error(
             if exhausted_subscriptions.contains(&subscription_key_for_cli(cli_kind)) {
                 return Some("limit_reached");
             }
-            let agent = discovery.iter().find(|item| item.id == cli_kind);
+            let agent = discovery.iter().find(|item| item.id.as_str() == cli_kind);
             match agent.map(|a| a.status.as_str()) {
                 None | Some("not_found") => Some("not_found"),
                 Some("sign_in_required") => Some("sign_in_required"),
@@ -78,8 +121,7 @@ fn resolve_slot_error(
 fn coding_plan_fix(state: &str, coding_plan: &str, resets_at: Option<i64>) -> ModelReadinessFix {
     let setup = get_coding_plan_setup(coding_plan);
     match state {
-        "not_found" => ModelReadinessFix {
-            kind: "install".to_owned(),
+        "not_found" => ModelReadinessFix::Install {
             coding_plan: coding_plan.to_owned(),
             command: setup
                 .and_then(|s| s.install_command)
@@ -89,52 +131,16 @@ fn coding_plan_fix(state: &str, coding_plan: &str, resets_at: Option<i64>) -> Mo
                 .map(|s| s.install_guide_url)
                 .unwrap_or_default()
                 .to_owned(),
-            has_resets_at: false,
-            resets_at: 0,
-            credential_id: String::new(),
-            provider_name: String::new(),
-            billing_url: String::new(),
         },
-        "sign_in_required" => ModelReadinessFix {
-            kind: "sign_in".to_owned(),
+        "sign_in_required" => ModelReadinessFix::SignIn {
             coding_plan: coding_plan.to_owned(),
             command: setup
                 .map(|s| s.sign_in_command)
                 .unwrap_or_default()
                 .to_owned(),
-            guide_url: String::new(),
-            has_resets_at: false,
-            resets_at: 0,
-            credential_id: String::new(),
-            provider_name: String::new(),
-            billing_url: String::new(),
         },
-        "limit_reached" => ModelReadinessFix {
-            kind: "wait_for_reset".to_owned(),
-            coding_plan: String::new(),
-            command: String::new(),
-            guide_url: String::new(),
-            has_resets_at: resets_at.is_some(),
-            resets_at: resets_at.unwrap_or(0),
-            credential_id: String::new(),
-            provider_name: String::new(),
-            billing_url: String::new(),
-        },
-        _ => open_model_settings_fix(),
-    }
-}
-
-fn open_model_settings_fix() -> ModelReadinessFix {
-    ModelReadinessFix {
-        kind: "open_model_settings".to_owned(),
-        coding_plan: String::new(),
-        command: String::new(),
-        guide_url: String::new(),
-        has_resets_at: false,
-        resets_at: 0,
-        credential_id: String::new(),
-        provider_name: String::new(),
-        billing_url: String::new(),
+        "limit_reached" => ModelReadinessFix::WaitForReset { resets_at },
+        _ => ModelReadinessFix::OpenModelSettings,
     }
 }
 
@@ -148,20 +154,8 @@ fn fix_for(
         return None;
     }
     if state == "credential_rejected" {
-        return Some(ModelReadinessFix {
-            kind: "replace_key".to_owned(),
-            coding_plan: String::new(),
-            command: String::new(),
-            guide_url: String::new(),
-            has_resets_at: false,
-            resets_at: 0,
-            credential_id: target
-                .credential_id
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_default(),
-            provider_name: String::new(),
-            billing_url: String::new(),
+        return Some(ModelReadinessFix::ReplaceKey {
+            credential_id: target.credential_id.clone(),
         });
     }
     if state == "limit_reached" && (target.mode == "byok_api" || target.mode == "custom_https") {
@@ -175,24 +169,10 @@ fn fix_for(
                 .find(|c| Some(&c.id) == target.credential_id.as_ref())
         };
         let provider_def = credential.and_then(|c| get_model_provider(&c.provider));
-        let credential_id = credential.map_or_else(
-            || {
-                target
-                    .credential_id
-                    .as_ref()
-                    .map(ToString::to_string)
-                    .unwrap_or_default()
-            },
-            |c| c.id.to_string(),
-        );
-        return Some(ModelReadinessFix {
-            kind: "add_credit".to_owned(),
-            coding_plan: String::new(),
-            command: String::new(),
-            guide_url: String::new(),
-            has_resets_at: false,
-            resets_at: 0,
-            credential_id,
+        return Some(ModelReadinessFix::AddCredit {
+            credential_id: credential
+                .map(|c| c.id.clone())
+                .or_else(|| target.credential_id.clone()),
             provider_name: provider_def
                 .map(|p| p.display_name.to_owned())
                 .unwrap_or_default(),
@@ -203,14 +183,14 @@ fn fix_for(
         });
     }
     if target.mode != "subscription_cli" || state == "no_model" {
-        return Some(open_model_settings_fix());
+        return Some(ModelReadinessFix::OpenModelSettings);
     }
     let coding_plan = target.cli_kind.as_deref().unwrap_or("claude-code");
     let sub_key = subscription_key_for_cli(coding_plan);
     let resets_at = quota_windows
         .iter()
         .find(|w| w.subscription_key == sub_key)
-        .and_then(|w| w.has_resets_at.then_some(w.resets_at));
+        .and_then(|w| w.resets_at);
     Some(coding_plan_fix(state, coding_plan, resets_at))
 }
 
@@ -226,10 +206,9 @@ pub(crate) fn bot_model_readiness(
         return ModelReadiness {
             state: "no_model".to_owned(),
             coding_plan: String::new(),
-            credential_id: String::new(),
-            fix: Some(open_model_settings_fix()),
-            has_checked_at: checked_at.is_some(),
-            checked_at: checked_at.unwrap_or(0),
+            credential_id: None,
+            fix: Some(ModelReadinessFix::OpenModelSettings),
+            checked_at,
         };
     };
 
@@ -250,13 +229,9 @@ pub(crate) fn bot_model_readiness(
         String::new()
     };
     let credential_id = if target.mode == "byok_api" || target.mode == "custom_https" {
-        target
-            .credential_id
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_default()
+        target.credential_id.clone()
     } else {
-        String::new()
+        None
     };
 
     ModelReadiness {
@@ -264,8 +239,7 @@ pub(crate) fn bot_model_readiness(
         coding_plan,
         credential_id,
         fix: fix_for(state, target, quota_windows, credentials),
-        has_checked_at: checked_at.is_some(),
-        checked_at: checked_at.unwrap_or(0),
+        checked_at,
     }
 }
 
@@ -292,12 +266,7 @@ pub(crate) fn coding_plan_readiness(
             CodingPlanReadiness {
                 coding_plan: coding_plan.to_owned(),
                 display_name,
-                readiness: Some(bot_model_readiness(
-                    Some(&brain),
-                    discovery,
-                    credentials,
-                    quota_windows,
-                )),
+                readiness: bot_model_readiness(Some(&brain), discovery, credentials, quota_windows),
             }
         })
         .collect()

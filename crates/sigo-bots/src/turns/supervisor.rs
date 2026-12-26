@@ -137,13 +137,13 @@ enum TurnCommand {
     WaitEmpty {
         reply: oneshot::Sender<()>,
     },
-    Shutdown,
 }
 
 /// Handle to the single-owner [`TurnSupervisor`] Actor.
 #[derive(Clone)]
 pub struct TurnSupervisor {
-    tx: mpsc::UnboundedSender<TurnCommand>,
+    tx: mpsc::Sender<TurnCommand>,
+    stop: CancellationToken,
     view_rx: watch::Receiver<Arc<TurnViewMap>>,
     running_rx: watch::Receiver<bool>,
 }
@@ -154,7 +154,10 @@ impl TurnSupervisor {
         tracker: &TaskTracker,
         shutdown_token: CancellationToken,
     ) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
+        // Backpressure producers without dropping deltas, lifecycle commands or replies.
+        // An explicit shutdown must still be able to interrupt a saturated queue.
+        let (tx, rx) = mpsc::channel(128);
+        let stop = CancellationToken::new();
         let (view_tx, view_rx) = watch::channel(Arc::new(HashMap::new()));
         let (running_tx, running_rx) = watch::channel(false);
         let actor = TurnSupervisorActor {
@@ -165,6 +168,7 @@ impl TurnSupervisor {
             running_tx,
             empty_waiters: Vec::new(),
             shutdown_token,
+            stop: stop.clone(),
             rx,
         };
         // The actor task is owned by the same Runtime lifecycle tracker as active turns.
@@ -174,6 +178,7 @@ impl TurnSupervisor {
         });
         Self {
             tx,
+            stop,
             view_rx,
             running_rx,
         }
@@ -187,36 +192,45 @@ impl TurnSupervisor {
         cancelled: bool,
     ) -> (watch::Sender<bool>, watch::Receiver<bool>) {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::Register {
-            bot_id: bot_id.to_owned(),
-            turn_id: turn_id.to_owned(),
-            started_at,
-            cancelled,
-            reply: reply_tx,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::Register {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+                started_at,
+                cancelled,
+                reply: reply_tx,
+            })
+            .await;
         reply_rx
             .await
             .unwrap_or_else(|_| (watch::channel(cancelled).0, watch::channel(cancelled).1))
     }
 
-    pub(crate) fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
-        let _ = self.tx.send(TurnCommand::PushActivity {
-            bot_id: bot_id.to_owned(),
-            entry,
-        });
+    pub(crate) async fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
+        let _ = self
+            .tx
+            .send(TurnCommand::PushActivity {
+                bot_id: bot_id.to_owned(),
+                entry,
+            })
+            .await;
     }
 
-    pub(crate) fn apply_provider_stream_event(
+    pub(crate) async fn apply_provider_stream_event(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         event: ProviderStreamEvent,
     ) {
-        let _ = self.tx.send(TurnCommand::StreamEvent {
-            bot_id: bot_id.to_owned(),
-            turn_id: turn_id.to_owned(),
-            event,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::StreamEvent {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+                event,
+            })
+            .await;
     }
 
     pub(crate) async fn finish_snapshot(
@@ -225,11 +239,14 @@ impl TurnSupervisor {
         turn_id: &TurnId,
     ) -> Option<TurnFinishSnapshot> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::TakeFinished {
-            bot_id: bot_id.to_owned(),
-            turn_id: turn_id.to_owned(),
-            reply: reply_tx,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::TakeFinished {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok().flatten()
     }
 
@@ -239,11 +256,14 @@ impl TurnSupervisor {
         turn_id: &TurnId,
     ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::TakeParked {
-            bot_id: bot_id.to_owned(),
-            turn_id: turn_id.to_owned(),
-            reply: reply_tx,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::TakeParked {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok().flatten()
     }
 
@@ -253,27 +273,36 @@ impl TurnSupervisor {
         turn_id: &TurnId,
     ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::CancelMatching {
-            bot_id: bot_id.to_owned(),
-            turn_id: turn_id.to_owned(),
-            reply: reply_tx,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::CancelMatching {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok().flatten()
     }
 
     pub(crate) async fn cancel_for_migration(&self, bot_id: &BotId) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::CancelMigration {
-            bot_id: bot_id.to_owned(),
-            reply: reply_tx,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::CancelMigration {
+                bot_id: bot_id.to_owned(),
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok().flatten()
     }
 
-    pub(crate) fn cancel_bot(&self, bot_id: &BotId) {
-        let _ = self.tx.send(TurnCommand::CancelBot {
-            bot_id: bot_id.to_owned(),
-        });
+    pub(crate) async fn cancel_bot(&self, bot_id: &BotId) {
+        let _ = self
+            .tx
+            .send(TurnCommand::CancelBot {
+                bot_id: bot_id.to_owned(),
+            })
+            .await;
     }
 
     /// Completion of the Bot's active run, or of `turn_id`'s active run when one is given.
@@ -283,11 +312,14 @@ impl TurnSupervisor {
         turn_id: Option<&TurnId>,
     ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::WaitIdle {
-            bot_id: bot_id.to_owned(),
-            turn_id: turn_id.map(ToOwned::to_owned),
-            reply: reply_tx,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::WaitIdle {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.map(ToOwned::to_owned),
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok().flatten()
     }
 
@@ -296,20 +328,26 @@ impl TurnSupervisor {
         future: BoxFuture<'static, ()>,
     ) -> Option<JoinHandle<()>> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::Spawn {
-            future,
-            reply: reply_tx,
-        });
+        let _ = self
+            .tx
+            .send(TurnCommand::Spawn {
+                future,
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok()
     }
 
     pub(crate) fn shutdown(&self) {
-        let _ = self.tx.send(TurnCommand::Shutdown);
+        self.stop.cancel();
     }
 
     pub(crate) async fn wait_empty(&self) {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.tx.send(TurnCommand::WaitEmpty { reply: reply_tx });
+        let _ = self
+            .tx
+            .send(TurnCommand::WaitEmpty { reply: reply_tx })
+            .await;
         let _ = reply_rx.await;
     }
 
@@ -381,7 +419,8 @@ struct TurnSupervisorActor {
     running_tx: watch::Sender<bool>,
     empty_waiters: Vec<oneshot::Sender<()>>,
     shutdown_token: CancellationToken,
-    rx: mpsc::UnboundedReceiver<TurnCommand>,
+    stop: CancellationToken,
+    rx: mpsc::Receiver<TurnCommand>,
 }
 
 impl TurnSupervisorActor {
@@ -389,6 +428,7 @@ impl TurnSupervisorActor {
         loop {
             let command = tokio::select! {
                 biased;
+                () = self.stop.cancelled() => break,
                 () = self.shutdown_token.cancelled(), if self.sessions.is_empty() => break,
                 command = self.rx.recv() => command,
             };
@@ -533,7 +573,6 @@ impl TurnSupervisorActor {
                         self.empty_waiters.push(reply);
                     }
                 }
-                TurnCommand::Shutdown => break,
             }
         }
     }

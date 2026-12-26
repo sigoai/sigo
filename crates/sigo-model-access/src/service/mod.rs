@@ -1,25 +1,14 @@
-//! Protobuf `sigo.model_access.v1.ModelAccessService` handlers for all 14 Model Access routes
-//! inside `sigo-runtime`.
+//! Model Access state and operations shared by the Runtime and RPC adapter.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigo_protocol::model_access::v1::{
-    ClearQuotaRequest, ClearQuotaResponse, ConnectCredentialRequest, ConnectCredentialResponse,
-    ConnectCustomEndpointRequest, ConnectCustomEndpointResponse, DetectCliAgentsRequest,
-    DetectCliAgentsResponse, DetectedCliAgent, DisconnectCredentialRequest,
-    DisconnectCredentialResponse, DiscoverCustomModelsRequest, DiscoverCustomModelsResponse,
-    GetCredentialBalanceRequest, GetCredentialBalanceResponse, GetOverviewRequest,
-    GetOverviewResponse, GetQuotaRequest, GetQuotaResponse, ModelAccessService, ModelSlotTarget,
-    RecheckCredentialRequest, RecheckCredentialResponse, ReplaceCredentialRequest,
-    ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse,
-    StartCodingPlanSignInRequest, StartCodingPlanSignInResponse, UpdateSlotsRequest,
-    UpdateSlotsResponse,
-};
-use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
+use crate::catalog::DetectedCliAgent;
+use crate::error::{RequestError, invalid_request};
+use crate::readiness::ModelReadiness;
 use sigo_store::SqliteStore;
-use sigo_types::error::codes;
+
 use sigo_types::id::{BotId, CredentialId, ModelId};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
@@ -28,10 +17,10 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio_util::task::TaskTracker;
 
 use super::catalog::{
-    CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, PROVIDER_PROBE_ERROR_CODES,
-    brain_adapter_for_cli_kind, coding_plan_model_id, get_coding_plan_setup, get_model_provider,
-    get_provider_endpoint, is_listed_provider, is_valid_effort, is_valid_mode, is_valid_protocol,
-    pick_recommended_coding_cli, subscription_key_for_cli, undiscovered_host_runtimes,
+    CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
+    coding_plan_model_id, get_coding_plan_setup, get_model_provider, get_provider_endpoint,
+    is_listed_provider, is_valid_protocol, pick_recommended_coding_cli, subscription_key_for_cli,
+    undiscovered_host_runtimes,
 };
 use super::choices::read_coding_plan_choices;
 use super::discovery::probe_host_runtimes;
@@ -41,7 +30,7 @@ use super::probe::{
     probe_custom_endpoint, probe_model_provider,
 };
 use super::readiness::{NormalizedModelError, bot_model_readiness, coding_plan_readiness};
-use super::sign_in::{SignInError, start_coding_plan_sign_in};
+use super::sign_in::start_coding_plan_sign_in;
 use super::store::{
     DisconnectCredentialOutcome, ModelAccessStore, ModelStoreError, ReplaceCredentialSecretInput,
     SaveCredentialInput, StoredCredential, StoredSlotTarget, UpdateCredentialCheckInput,
@@ -84,7 +73,7 @@ pub enum ResolvedModelTarget {
     },
 }
 
-/// Shared state backing `ModelAccessService` inside `sigo-runtime`.
+/// Model Access state shared by the Runtime and its RPC adapter.
 #[derive(Clone)]
 pub struct ModelAccessServiceState {
     store: ModelAccessStore,
@@ -129,7 +118,7 @@ impl ModelAccessServiceState {
 
     /// Returns the shared model-access HTTP client (provider probes and Runtime model calls).
     pub fn http_client() -> Result<reqwest::Client, ModelAccessHttpError> {
-        super::probe::build_http_client().map_err(|err| ModelAccessHttpError::new(err.to_string()))
+        super::probe::build_http_client().map_err(ModelAccessHttpError)
     }
 
     /// Returns the clean login-shell environment used for CLI discovery and Coding coding_plan turns.
@@ -138,10 +127,7 @@ impl ModelAccessServiceState {
     }
 
     /// Returns the persisted model readiness for `bot_id`.
-    pub async fn model_readiness(
-        &self,
-        bot_id: &BotId,
-    ) -> sigo_protocol::model_access::v1::ModelReadiness {
+    pub async fn model_readiness(&self, bot_id: &BotId) -> ModelReadiness {
         let selection = self.store.get_bot_model(bot_id).await.ok().flatten();
         let discovery = self
             .store
@@ -218,7 +204,7 @@ impl ModelAccessServiceState {
                 let discovery = self.store.list_cli_detections().await?;
                 let agent = discovery
                     .iter()
-                    .find(|a| a.id == cli_kind)
+                    .find(|a| a.id.as_str() == cli_kind)
                     .ok_or_else(|| ModelTargetError::PlanNotDetected(cli_kind.clone()))?;
                 if agent.executable_path.is_empty() {
                     return Err(ModelTargetError::ExecutableMissing(cli_kind));
@@ -409,18 +395,14 @@ impl ModelAccessServiceState {
         }));
     }
 
-    async fn check_bot_exists(&self, bot_id: &BotId) -> Result<(), Trailer> {
-        let exists = self
+    async fn check_bot_exists(&self, bot_id: &BotId) -> Result<(), RequestError> {
+        if !self
             .bots
             .bot_exists(bot_id)
             .await
-            .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
-        if !exists {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
-                codes::BOT_NOT_FOUND,
-                "Bot not found.",
-            ));
+            .map_err(RequestError::BotLookup)?
+        {
+            return Err(RequestError::BotNotFound);
         }
         Ok(())
     }
@@ -446,79 +428,6 @@ async fn find_slot_model_id_for_credential(
         }
     }
     None
-}
-
-fn validate_slot_target(target: ModelSlotTarget) -> Result<StoredSlotTarget, Trailer> {
-    if !is_valid_mode(&target.mode)
-        || target.provider.trim().is_empty()
-        || target.provider.len() > 120
-        || target.model_id.trim().is_empty()
-        || target.model_id.len() > 200
-        || target.credential_id.len() > 128
-    {
-        return Err(invalid_request("Invalid model slot target."));
-    }
-    if !target.cli_kind.is_empty() && get_coding_plan_setup(&target.cli_kind).is_none() {
-        return Err(invalid_request("Invalid cliKind in model slot target."));
-    }
-    if !target.effort.is_empty() && !is_valid_effort(&target.effort) {
-        return Err(invalid_request("Invalid effort in model slot target."));
-    }
-    target
-        .try_into()
-        .map_err(|_| invalid_request("Invalid model slot target."))
-}
-
-fn model_error_trailer(error: NormalizedModelError) -> Trailer {
-    let (status, http_status) = if error.code == "credential_not_found" {
-        (StatusCode::NotFound, 404u16)
-    } else if error.code == "credential_in_use" {
-        (StatusCode::FailedPrecondition, 409u16)
-    } else if error.kind == "circuit_open" {
-        (StatusCode::Unavailable, 503u16)
-    } else if PROVIDER_PROBE_ERROR_CODES.contains(&error.code.as_str()) {
-        (StatusCode::FailedPrecondition, 422u16)
-    } else {
-        (StatusCode::InvalidArgument, 400u16)
-    };
-    let mut details = HashMap::new();
-    details.insert("http_status".to_owned(), http_status.to_string());
-    if let Ok(encoded) = serde_json::to_string(&error) {
-        details.insert("normalized_error".to_owned(), encoded);
-    }
-    Trailer::error(status, error.code, error.message).with_details(details)
-}
-
-fn provider_already_connected_trailer(provider: &str) -> Trailer {
-    model_error_trailer(NormalizedModelError {
-        kind: "invalid_request".to_owned(),
-        code: "provider_already_connected".to_owned(),
-        message: format!("A credential for \"{provider}\" is already connected on this computer."),
-        retryable: false,
-        billing_mode: Some("byok_api".to_owned()),
-        resets_at: None,
-        http_status: None,
-    })
-}
-
-fn credential_not_found_trailer() -> Trailer {
-    model_error_trailer(NormalizedModelError {
-        kind: "credential_missing".to_owned(),
-        code: "credential_not_found".to_owned(),
-        message: "That credential was not found on this computer.".to_owned(),
-        retryable: false,
-        billing_mode: None,
-        resets_at: None,
-        http_status: None,
-    })
-}
-
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn store_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 
 mod credentials;

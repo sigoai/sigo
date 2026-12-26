@@ -1,15 +1,68 @@
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
-    DecisionCardView, FinishedCliSession, HashMap, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
+    DecisionCardView, FinishedCliSession, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS, ModelNotReady,
     MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget, ResolvedModelTarget,
-    StartupRecoveryReport, StatusCode, StoreError, StreamEventEnvelope, Trailer, TurnEngine, Value,
-    bot_document_to_json, bot_item_to_json, bot_not_found, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, internal_err, list_bot_tasks_for_snapshot,
-    model_readiness_to_json,
+    StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
+    bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
+    compute_cli_cursor_prefix_hash, list_bot_tasks_for_snapshot, model_readiness_to_json,
 };
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationItemId, TurnId};
+use thiserror::Error;
+
+/// A conversation snapshot could not be assembled for a subscriber.
+#[derive(Debug, Error)]
+pub enum TurnSnapshotError {
+    #[error("Bot not found.")]
+    BotNotFound,
+    #[error("{0}")]
+    Store(#[from] StoreError),
+    #[error("{0}")]
+    Document(#[from] std::io::Error),
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl IntoDomainError for TurnSnapshotError {
+    fn into_domain_error(self) -> DomainError {
+        match self {
+            Self::BotNotFound => {
+                DomainError::new(ErrorKind::NotFound, codes::BOT_NOT_FOUND, self.to_string())
+            }
+            Self::Store(_) | Self::Document(_) | Self::Json(_) => {
+                DomainError::new(ErrorKind::Internal, "", self.to_string())
+            }
+        }
+    }
+}
 
 impl TurnEngine {
+    pub(super) async fn reset_context(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
+        self.core
+            .turn_store
+            .start_clean_context(bot_id, self.core.now_ms())
+            .await?
+            .ok_or(super::TurnCommandError::BotNotFound)?
+            .map_err(super::TurnCommandError::TurnActive)
+    }
+
+    pub(super) async fn compact_bot_context(
+        &self,
+        bot_id: &BotId,
+        instructions: Option<&str>,
+    ) -> Result<super::CompactionMirrorRecord, super::TurnCommandError> {
+        if self.core.bot_store.get_bot(bot_id).await?.is_none() {
+            return Err(super::TurnCommandError::BotNotFound);
+        }
+        let _lease = self.core.activity.acquire_lease();
+        Ok(self
+            .run_compaction_checkpoint(bot_id, None, instructions)
+            .await?)
+    }
+
     /// Opens (or deduplicates) a standalone `DecisionCard` for a Bot, optionally marking the Bot
     /// read immediately (used for first-run onboarding `Connect services` SettingsCards).
     pub async fn open_decision_card(
@@ -73,7 +126,7 @@ impl TurnEngine {
         Ok(Some(card))
     }
 
-    pub async fn run_startup_reconciliation(&self) -> Result<StartupRecoveryReport, Trailer> {
+    pub async fn run_startup_reconciliation(&self) -> Result<StartupRecoveryReport, StoreError> {
         let computer_name = self
             .core
             .environment_name
@@ -84,7 +137,6 @@ impl TurnEngine {
             .turn_store
             .reconcile_on_startup(self.core.now_ms(), computer_name)
             .await
-            .map_err(internal_err)
     }
 
     /// Auto-assigns the first Ready coding plan to a newly created Bot (ADR-0057 / SIGO-638).
@@ -123,7 +175,7 @@ impl TurnEngine {
                 .bot_store
                 .list_bots()
                 .await
-                .map(|bots| bots.into_iter().filter_map(|b| b.id.parse().ok()).collect())
+                .map(|bots| bots.into_iter().map(|b| b.id).collect())
                 .unwrap_or_default(),
         };
         for bot_id in ids {
@@ -205,7 +257,7 @@ impl TurnEngine {
     }
 
     pub async fn emit_bot_deleted(&self, bot_id: &BotId) {
-        self.supervisor.cancel_bot(bot_id);
+        self.supervisor.cancel_bot(bot_id).await;
         self.core.emit_bot_deleted(bot_id).await;
     }
 
@@ -213,20 +265,18 @@ impl TurnEngine {
         &self,
         bot_id: &BotId,
         bot: &BotSummary,
-    ) -> Result<Vec<BotDocument>, Trailer> {
+    ) -> std::io::Result<Vec<BotDocument>> {
         let soul = self
             .core
             .files
             .read_document(bot_id, "soul")
-            .await
-            .map_err(internal_err)?
+            .await?
             .unwrap_or_default();
         let memory = self
             .core
             .files
             .read_document(bot_id, "memory")
-            .await
-            .map_err(internal_err)?
+            .await?
             .unwrap_or_default();
         Ok(vec![
             BotDocument {
@@ -249,39 +299,18 @@ impl TurnEngine {
     pub async fn build_snapshot_event(
         &self,
         bot_id: Option<&BotId>,
-    ) -> Result<StreamEventEnvelope, Trailer> {
-        let bots = self
-            .core
-            .bot_store
-            .list_bots()
-            .await
-            .map_err(internal_err)?;
+    ) -> Result<StreamEventEnvelope, TurnSnapshotError> {
+        let bots = self.core.bot_store.list_bots().await?;
         let rev = self.current_revision();
         let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
 
         let conversation = if let Some(target_id) = bot_id {
-            let Some(bot) = self
-                .core
-                .bot_store
-                .get_bot(target_id)
-                .await
-                .map_err(internal_err)?
-            else {
-                return Err(bot_not_found());
+            let Some(bot) = self.core.bot_store.get_bot(target_id).await? else {
+                return Err(TurnSnapshotError::BotNotFound);
             };
-            let items = self
-                .core
-                .bot_store
-                .list_items(target_id)
-                .await
-                .map_err(internal_err)?;
+            let items = self.core.bot_store.list_items(target_id).await?;
             let documents = self.load_documents(target_id, &bot).await?;
-            let cards = self
-                .core
-                .turn_store
-                .list_decision_cards(target_id)
-                .await
-                .map_err(internal_err)?;
+            let cards = self.core.turn_store.list_decision_cards(target_id).await?;
             let (tasks, delegated_answers) =
                 list_bot_tasks_for_snapshot(&self.core.task_store, target_id).await;
             let proofs = self
@@ -325,7 +354,7 @@ impl TurnEngine {
         {
             obj.insert("conversation".to_owned(), conv);
         }
-        let event_json = serde_json::to_string(&payload).map_err(internal_err)?;
+        let event_json = serde_json::to_string(&payload)?;
         Ok(StreamEventEnvelope {
             kind: "snapshot".to_owned(),
             revision: rev,
@@ -348,51 +377,30 @@ impl TurnEngine {
         &self,
         bot_id: &BotId,
         bot: &BotSummary,
-    ) -> Result<(), Trailer> {
+    ) -> Result<(), ModelNotReady> {
         let Some(ref ma) = self.ports.model_access else {
             return Ok(());
         };
-        let readiness = self.model_readiness_value(bot_id).await;
-        if readiness
-            .as_ref()
-            .and_then(|r| r.get("state"))
-            .and_then(Value::as_str)
-            == Some("ready")
-        {
+        if ma.model_readiness(bot_id).await.state == "ready" {
             return Ok(());
         }
         // Re-probe host runtimes once before refusing send (ADR-0057).
-        let () = ma.refresh_host_runtimes(false).await;
-        let readiness = self.model_readiness_value(bot_id).await;
-        if readiness
-            .as_ref()
-            .and_then(|r| r.get("state"))
-            .and_then(Value::as_str)
-            == Some("ready")
-        {
-            self.publish_model_readiness(Some(std::slice::from_ref(bot_id)))
-                .await;
-            return Ok(());
+        ma.refresh_host_runtimes(false).await;
+        let readiness = ma.model_readiness(bot_id).await;
+        let ready = readiness.state == "ready";
+        if !ready {
+            // Force-publish readiness so open clients show the fix card immediately.
+            self.published_readiness.lock_unpoisoned().remove(bot_id);
         }
-
-        // Force-publish readiness so open clients show the fix card immediately.
-        self.published_readiness.lock_unpoisoned().remove(bot_id);
         self.publish_model_readiness(Some(std::slice::from_ref(bot_id)))
             .await;
-
-        let mut details = HashMap::new();
-        if let Some(ref r) = readiness
-            && let Ok(raw) = serde_json::to_string(r)
-        {
-            details.insert("model_readiness".to_owned(), raw);
+        if ready {
+            return Ok(());
         }
-        details.insert("http_status".to_owned(), "412".to_owned());
-        Err(Trailer::error(
-            StatusCode::FailedPrecondition,
-            codes::MODEL_NOT_READY,
-            format!("{} cannot answer until its model is ready.", bot.name),
-        )
-        .with_details(details))
+        Err(ModelNotReady {
+            name: bot.name.clone(),
+            readiness: Box::new(readiness),
+        })
     }
 
     pub(super) async fn resolve_brain_target(
@@ -435,18 +443,19 @@ impl TurnEngine {
         })
     }
 
-    pub(super) fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
-        self.supervisor.push_live_activity(bot_id, entry);
+    pub(super) async fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
+        self.supervisor.push_live_activity(bot_id, entry).await;
     }
 
-    pub(super) fn apply_provider_stream_event(
+    pub(super) async fn apply_provider_stream_event(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         evt: ProviderStreamEvent,
     ) {
         self.supervisor
-            .apply_provider_stream_event(bot_id, turn_id, evt);
+            .apply_provider_stream_event(bot_id, turn_id, evt)
+            .await;
     }
 
     pub(super) async fn release_active_turn_for_park(&self, bot_id: &BotId, turn_id: &TurnId) {

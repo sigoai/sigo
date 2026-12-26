@@ -153,7 +153,7 @@ mod tests {
                     )
                     .await
             );
-            assert!(client.list_pending_mailbox().await.is_empty());
+            assert_eq!(client.list_pending_mailbox().await, []);
             assert!(!client.ack_delivery(&"delivery-1".parse().unwrap()).await);
         }
     }

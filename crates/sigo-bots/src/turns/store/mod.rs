@@ -14,8 +14,8 @@ pub(crate) use helpers::*;
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;
 
+use crate::records::{BotConversationItem, BotSummary};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_store::{SqliteStore, StoreError};
 use sigo_types::id::ModelId;
 

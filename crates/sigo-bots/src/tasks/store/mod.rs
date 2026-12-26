@@ -13,10 +13,10 @@ pub use types::{BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef};
 
 use std::collections::HashMap;
 
+pub(crate) use crate::records::{BotConversationItem, BotGuardrailRule, BotSummary};
 pub(crate) use rusqlite::{Connection, OptionalExtension, Row, params};
 pub(crate) use serde::{Deserialize, Serialize};
 pub(crate) use serde_json::Value;
-pub(crate) use sigo_protocol::bots::v1::{BotConversationItem, BotGuardrailRule, BotSummary};
 pub(crate) use sigo_store::{SqliteStore, StoreError};
 pub(crate) use uuid::Uuid;
 

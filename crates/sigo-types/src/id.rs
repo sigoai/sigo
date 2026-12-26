@@ -240,6 +240,7 @@ define_ids! {
     WebhookDeliveryId: 128, is_opaque;
     RoutineOutputId: 128, is_opaque;
     SkillVersionId: 128, is_opaque;
+    SkillRevocationId: 128, is_opaque;
     SnapshotKeyId: 128, is_opaque;
     /// The JWS key identifier in a Service's public signing-key set.
     ServiceSigningKeyId: 256, is_opaque;

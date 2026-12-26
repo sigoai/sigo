@@ -9,15 +9,12 @@ use std::sync::{Arc, Mutex};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CompactBotContextRequest, CreateBotRequest, ImportMigrationRequest,
-    StartCleanBotContextRequest,
-};
-use sigo_protocol::routines::v1::{
-    RoutineSummary, RoutineTrigger, WebhookTrigger, routine_trigger::Trigger,
+    BotAvatar, CompactBotContextRequest, CreateBotRequest, ExportMigrationRequest,
+    ImportMigrationRequest, StartCleanBotContextRequest,
 };
 use sigo_routines::{
     AutomationError, BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute,
-    WebhookEndpointRecord,
+    RoutineSummary, RoutineTrigger, WebhookEndpointRecord, WebhookTrigger,
 };
 use sigo_service_client::runtime_relay::{
     RelayIdentity, RelayOperation, RuntimeRelay, sign_relay_request,
@@ -41,7 +38,9 @@ use super::crypto::{
 };
 use super::migration::{build_migration_bundle, import_bot_migration};
 use super::publisher::{BotSnapshotPublisher, RevocationEpochPort, SnapshotPublisherConfig};
+use super::rpc::{export_migration, import_migration};
 use crate::config::{ActivityLease, ActivityPort, Config, ProposalCardOpener, RoutinesPort};
+use crate::tasks::store::CreateTaskInput;
 use crate::turns::store::InsertUserTurnInput;
 use crate::{BotsServiceState, BotsStore};
 
@@ -65,23 +64,29 @@ impl RoutinesPort for SignedWebhookRoutine {
     ) -> BoxFuture<'a, Result<Vec<RoutineSummary>, DomainError>> {
         Box::pin(async move {
             Ok(vec![RoutineSummary {
-                id: "rtn_deploy".to_owned(),
-                bot_id: bot_id.to_string(),
+                id: "rtn_deploy".parse().unwrap(),
+                environment_id: "env".parse().unwrap(),
+                bot_id: bot_id.clone(),
                 name: "Deploy Hook".to_owned(),
                 instructions: "Check the deploy.".to_owned(),
-                trigger: Some(RoutineTrigger {
-                    trigger: Some(Trigger::Webhook(WebhookTrigger {
-                        route_id: "route-1".to_owned(),
-                        masked_url: "https://hooks.example.test/wh/masked".to_owned(),
-                        hmac_header: String::new(),
-                        hmac_algorithm: "sha256".to_owned(),
-                        has_hmac_secret: true,
-                        relay_registered: true,
-                    })),
+                trigger: RoutineTrigger::Webhook(WebhookTrigger {
+                    route_id: "route-1".parse().unwrap(),
+                    masked_url: "https://hooks.example.test/wh/masked".to_owned(),
+                    hmac_header: None,
+                    hmac_algorithm: "sha256".to_owned(),
+                    has_hmac_secret: true,
+                    relay_registered: true,
                 }),
                 model_slot: "routineCheap".to_owned(),
                 enabled: true,
-                ..Default::default()
+                cooldown_ms: 0,
+                last_notified_at: None,
+                last_fired_at: None,
+                next_run_at: None,
+                version: 1,
+                condition_state: None,
+                created_at: 0,
+                updated_at: 0,
             }])
         })
     }
@@ -291,6 +296,13 @@ impl Computer {
 
     /// Imports `bundle` as it arrives from `source`.
     async fn import(&self, bundle: &Value, bot_id: &BotId) -> Result<(), String> {
+        import_migration(&self.bots, self.import_request(bundle, bot_id))
+            .await
+            .map(|_| ())
+            .map_err(|trailer| trailer.domain_code)
+    }
+
+    fn import_request(&self, bundle: &Value, bot_id: &BotId) -> ImportMigrationRequest {
         let key = generate_snapshot_key().unwrap();
         let aad = bot_migration_bundle_aad(
             &"mig".parse().unwrap(),
@@ -300,21 +312,15 @@ impl Computer {
         );
         let secret = key.key_base64_url.expose_secret();
         let ciphertext = encrypt_e2e_json(secret, &aad, bundle).unwrap();
-        import_bot_migration(
-            &self.bots,
-            ImportMigrationRequest {
-                migration_id: "mig".to_owned(),
-                bot_id: bot_id.to_string(),
-                source_environment_id: "env-source".to_owned(),
-                target_runtime: "local".to_owned(),
-                content_hash: sha256_hex_str(&ciphertext),
-                ciphertext,
-                key_base64_url: secret.to_owned(),
-            },
-        )
-        .await
-        .map(|_| ())
-        .map_err(|trailer| trailer.domain_code)
+        ImportMigrationRequest {
+            migration_id: "mig".to_owned(),
+            bot_id: bot_id.to_string(),
+            source_environment_id: "env-source".to_owned(),
+            target_runtime: "local".to_owned(),
+            content_hash: sha256_hex_str(&ciphertext),
+            ciphertext,
+            key_base64_url: secret.to_owned(),
+        }
     }
 }
 
@@ -444,7 +450,7 @@ async fn open_publisher(computer: &Computer, revocations: &Revocations) -> BotSn
             debounce_ms: 10,
         },
         Arc::new(revocations.clone()),
-        computer.host.clone(),
+        Arc::<Host>::clone(&computer.host),
     )
     .await
     .unwrap()
@@ -573,7 +579,17 @@ async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
     assert!(!bundle.to_string().contains(HMAC_SECRET));
     let route = &bundle["routines"]["routines"][0];
     assert_eq!(route["webhookRoute"]["routeId"], "route-1");
-    assert_eq!(route["trigger"]["hasHmacSecret"], json!(true));
+    assert_eq!(
+        route["trigger"],
+        json!({
+            "kind": "webhook",
+            "routeId": "route-1",
+            "maskedUrl": "https://hooks.example.test/wh/masked",
+            "hmacAlgorithm": "sha256",
+            "hasHmacSecret": true,
+            "relayRegistered": true,
+        })
+    );
 
     // The destination says what the user has to do before deliveries are accepted again.
     let target = Computer::new(&"env-target".parse().unwrap()).await;
@@ -721,5 +737,192 @@ async fn a_moved_bot_keeps_its_context_taint() {
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn migration_preserves_the_wire_errors_for_invalid_input_and_a_missing_bot() {
+    let computer = Computer::new(&"env-source".parse().unwrap()).await;
+    let request = ExportMigrationRequest {
+        bot_id: "missing".to_owned(),
+        target_environment_id: "env-target".to_owned(),
+        target_runtime: "local".to_owned(),
+        ..Default::default()
+    };
+    let invalid = export_migration(
+        &computer.bots,
+        ExportMigrationRequest {
+            active_task_mode: "cancel".to_owned(),
+            ..request.clone()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        invalid,
+        sigo_rpc::Trailer::error(
+            sigo_rpc::StatusCode::InvalidArgument,
+            "invalid_request",
+            "Invalid activeTaskMode.",
+        )
+    );
+    let missing = export_migration(&computer.bots, request).await.unwrap_err();
+    assert_eq!(
+        missing,
+        sigo_rpc::Trailer::error(
+            sigo_rpc::StatusCode::NotFound,
+            "bot_not_found",
+            "Bot not found.",
+        )
+    );
+}
+
+#[tokio::test]
+async fn migration_preserves_wire_errors_for_corrupt_bundles() {
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = "bot".parse().unwrap();
+    let request = target.import_request(&json!({}), &bot);
+    let mut tampered = request.clone();
+    tampered.ciphertext.push('A');
+    let mismatch = import_migration(&target.bots, tampered.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        mismatch,
+        sigo_rpc::Trailer::error(
+            sigo_rpc::StatusCode::InvalidArgument,
+            "hash_mismatch",
+            "Migration ciphertext hash mismatch.",
+        )
+    );
+    tampered.content_hash = sha256_hex_str(&tampered.ciphertext);
+    let failure = import_bot_migration(&target.bots, tampered.clone().try_into().unwrap())
+        .await
+        .unwrap_err();
+    assert!(
+        std::error::Error::source(&failure)
+            .is_some_and(|source| source.is::<super::crypto::SnapshotCryptoError>())
+    );
+    let failed = import_migration(&target.bots, tampered).await.unwrap_err();
+    assert_eq!(
+        failed,
+        sigo_rpc::Trailer::error(
+            sigo_rpc::StatusCode::InvalidArgument,
+            "decryption_failed",
+            "Failed to decrypt migration bundle.",
+        )
+    );
+    let invalid = import_migration(&target.bots, request).await.unwrap_err();
+    assert_eq!(
+        invalid,
+        sigo_rpc::Trailer::error(
+            sigo_rpc::StatusCode::InvalidArgument,
+            "invalid_bundle",
+            "Invalid migration bundle payload.",
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_failed_migration_rolls_back_the_bot_and_its_tasks() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+    let before = target.bundle(&bot).await;
+    bundle["core"]["bot"]["name"] = json!("Renamed");
+    bundle["core"]["tasks"] = json!([{"id":"task-1"}, {"id":"task-1"}]);
+    let request = target.import_request(&bundle, &bot);
+    let failure = import_migration(&target.bots, request).await.unwrap_err();
+    assert_eq!(failure.status, sigo_rpc::StatusCode::Internal as i32);
+    assert_eq!(failure.domain_code, "");
+    assert!(
+        failure
+            .message
+            .starts_with("SQLite error: UNIQUE constraint failed: bot_tasks.")
+    );
+    assert!(failure.details.is_empty());
+    assert_eq!(target.bundle(&bot).await, before);
+}
+
+#[tokio::test]
+async fn migration_checks_active_tasks_before_exporting_an_encrypted_bundle() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let request = ExportMigrationRequest {
+        bot_id: bot.to_string(),
+        target_environment_id: "env-target".to_owned(),
+        target_runtime: "local".to_owned(),
+        check_only: true,
+        ..Default::default()
+    };
+    let ready = export_migration(&source.bots, request.clone())
+        .await
+        .unwrap();
+    assert_eq!(ready.status, "ready");
+    assert_eq!(ready.source_environment_id, "env-source");
+    assert_eq!(ready.source_environment_name, "Studio Mac");
+    assert_eq!(ready.bot_id, bot.as_str());
+    assert!(ready.active_tasks_json.is_empty());
+    assert!(ready.interrupted_task_ids.is_empty());
+    let imported = import_migration(
+        &target.bots,
+        ImportMigrationRequest {
+            bot_id: ready.bot_id,
+            migration_id: ready.migration_id,
+            source_environment_id: ready.source_environment_id,
+            target_runtime: "local".to_owned(),
+            ciphertext: ready.ciphertext,
+            content_hash: ready.content_hash,
+            key_base64_url: ready.key_base64_url,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(imported.bot.unwrap().id, bot.as_str());
+    assert_eq!(imported.imported_routines_count, 1);
+    assert_eq!(imported.imported_skills_count, 0);
+    assert_eq!(imported.imported_tasks_count, 0);
+
+    let (task, _) = source
+        .bots
+        .core
+        .task_store
+        .create_task(CreateTaskInput {
+            bot_id: bot.clone(),
+            title: "Check deploy".to_owned(),
+            source: "conversation".to_owned(),
+            status: "in_progress".to_owned(),
+            max_retries: 2,
+            acceptance_criteria: vec![],
+            now_ms: 100,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let active = export_migration(&source.bots, request).await.unwrap();
+    assert_eq!(active.status, "active_tasks_running");
+    assert!(active.ciphertext.is_empty());
+    assert!(active.key_base64_url.is_empty());
+    assert_eq!(active.active_tasks_json.len(), 1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&active.active_tasks_json[0]).unwrap(),
+        json!({
+            "id": task.id,
+            "botId": bot,
+            "number": 1,
+            "title": "Check deploy",
+            "source": "conversation",
+            "status": "in_progress",
+            "acceptanceCriteria": [],
+            "attemptCount": 0,
+            "retryCount": 0,
+            "maxRetries": 2,
+            "read": false,
+            "createdAt": 100,
+            "updatedAt": 100,
+        })
     );
 }

@@ -1,48 +1,32 @@
-//! Protobuf `sigo.connectors.v1.ConnectorsService` RPC handlers inside `sigo-runtime` (ADR-0031,
-//! ADR-0072). Every handler acquires a `RuntimeActivityTracker` active lease so idle exit never
-//! interrupts in-flight OAuth exchanges, MCP inspections, or tool calls.
+//! Connector operations, activity tracking, and Bot tool discovery.
 use sigo_types::id::{BotId, ConnectionId, EnvironmentId};
 
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use sigo_protocol::connectors::v1::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
-    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
-    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, InspectMcpServerRequest,
-    InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest, ListConnectorsResponse,
-    McpFrozenManifest, RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
-    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
-    StartConnectorOAuthResponse,
-};
-use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
-use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
-use url::Url;
 
 use crate::catalog::{find_first_party_tool, first_party_manifests, get_connector_manifest};
-use crate::config::{ActivityPort, Config, WorkbenchCall};
+use crate::config::{ActivityPort, Config};
 use crate::error::ConnectorsError;
 use crate::http::{
     ConnectorHttpClient, ConnectorHttpError, assert_allowed_connector_url, generate_oauth_state,
     generate_pkce_pair,
 };
 use crate::mcp_manifest::{
-    FenceNonce, classify_mcp_tool_effect, diff_mcp_manifest, format_untrusted_mcp_description,
-    format_untrusted_mcp_output, freeze_mcp_manifest, hash_live_mcp_tools, hash_mcp_tool_schema,
-    reapprove_mcp_manifest, schema_without_prose, wrap_untrusted_content,
+    FenceNonce, McpFrozenManifest, classify_mcp_tool_effect, diff_mcp_manifest,
+    format_untrusted_mcp_description, format_untrusted_mcp_output, freeze_mcp_manifest,
+    hash_live_mcp_tools, hash_mcp_tool_schema, reapprove_mcp_manifest, schema_without_prose,
+    wrap_untrusted_content,
 };
 use crate::policy::{PolicyDecision, PolicyInput, evaluate_connector_tool_access};
 use crate::store::{
     ConnectorStore, ConnectorStoreError, SetGrantInput, StoredConnectionSecret, StoredOAuthState,
     UNREADABLE_CREDENTIAL, UpsertConnectionInput,
 };
-use crate::vault::VaultError;
 
 const OAUTH_STATE_TTL_MS: i64 = 15 * 60 * 1000;
 
@@ -230,26 +214,12 @@ impl ConnectorsServiceState {
     }
 }
 
-use rpc::{parse_bot_id, parse_connection_id};
-
-fn is_valid_grant_level(level: &str) -> bool {
+pub(crate) fn is_valid_grant_level(level: &str) -> bool {
     matches!(level, "off" | "read" | "write")
 }
 
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn connection_not_found(connection_id: &ConnectionId) -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::CONNECTION_NOT_FOUND,
-        format!("Connection \"{connection_id}\" not found."),
-    )
-}
-
-fn auth_failed(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::Unauthenticated, codes::AUTH_FAILED, message)
+fn invalid_request(message: impl Into<String>) -> ConnectorsError {
+    ConnectorsError::InvalidRequest(message.into())
 }
 
 fn bearer_token(secret: Option<&StoredConnectionSecret>) -> Option<&str> {
@@ -259,45 +229,20 @@ fn bearer_token(secret: Option<&StoredConnectionSecret>) -> Option<&str> {
         .map(SecretString::expose_secret)
 }
 
-fn map_http_err(err: ConnectorHttpError) -> Trailer {
-    match err {
-        ConnectorHttpError::InvalidUrl(msg) | ConnectorHttpError::InvalidArgument(msg) => {
-            invalid_request(msg)
-        }
-        ConnectorHttpError::AuthFailed { message, .. } => auth_failed(message),
-        ConnectorHttpError::Upstream(msg) => {
-            Trailer::error(StatusCode::Unavailable, codes::UPSTREAM_ERROR, msg)
-        }
-    }
-}
-
-fn exec_fail(
-    outcome: &str,
-    code: &str,
-    message: impl Into<String>,
-) -> ExecuteConnectorToolResponse {
-    ExecuteConnectorToolResponse {
-        ok: false,
-        text: String::new(),
-        tainted: false,
-        effect: String::new(),
-        data_json: None,
-        outcome: outcome.to_owned(),
-        code: code.to_owned(),
-        message: message.into(),
-        decision_card_id: None,
-        intent_hash: None,
-        diff: None,
-    }
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
 mod connections;
 mod execute;
 mod mcp;
 mod rpc;
 
+pub(crate) use connections::{
+    ConnectToken, Connected, ConnectorList, GrantChange, OAuthStart, StartOAuth,
+};
+pub use execute::{
+    ConnectorApproval, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
+    ConnectorToolResult,
+};
+pub(crate) use mcp::{
+    ApproveMcpDrift, InspectedMcpTool, McpInspection, RefreshedMcpServer, SaveMcpServer,
+    SavedMcpServer,
+};
 pub use rpc::ConnectorsRpc;

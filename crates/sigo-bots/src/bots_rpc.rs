@@ -20,12 +20,31 @@ use sigo_protocol::bots::v1::{
     UpdateBotResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
-use sigo_types::error::codes;
+use sigo_types::error::{IntoDomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::bots_service::{BotsServiceState, invalid_request};
+use crate::bots_service::BotsServiceState;
+mod service;
+
+fn invalid_request(message: &str) -> Trailer {
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+}
 use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
-use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
+use crate::stream_inbox::{InboxChange, InboxEntries, SentInbox, changes_inbox};
+
+impl From<InboxChange> for sigo_protocol::bots::v1::BotInboxChange {
+    fn from(change: InboxChange) -> Self {
+        Self {
+            reset: change.reset,
+            entries_json: change.entries_json,
+            removed_task_ids: change
+                .removed_task_ids
+                .into_iter()
+                .map(sigo_types::id::TaskId::into_inner)
+                .collect(),
+        }
+    }
+}
 
 /// Generated RPC service adapter for `sigo.bots.v1.BotsService`.
 pub struct BotsRpc {
@@ -39,7 +58,7 @@ impl BotsRpc {
 }
 
 async fn read_inbox(state: &BotsServiceState) -> Result<InboxEntries, Trailer> {
-    state.tasks.inbox_entries().await
+    state.tasks.inbox_entries().await.map_err(Into::into)
 }
 
 /// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
@@ -48,9 +67,13 @@ async fn snapshot_frame(
     target_bot: Option<&BotId>,
     sent_inbox: Option<&mut SentInbox>,
 ) -> Result<StreamBotsResponse, Trailer> {
-    let snapshot = state.turns.build_snapshot_event(target_bot).await?;
+    let snapshot = state
+        .turns
+        .build_snapshot_event(target_bot)
+        .await
+        .map_err(IntoDomainError::into_domain_error)?;
     let inbox = match sent_inbox {
-        Some(sent) => Some(sent.reset(read_inbox(state).await?)),
+        Some(sent) => Some(sent.reset(read_inbox(state).await?).into()),
         None => None,
     };
     Ok(StreamBotsResponse {
@@ -259,7 +282,7 @@ where
                             // failed read ends the stream and the client asks again.
                             let inbox = match sent_inbox.as_mut() {
                                 Some(sent) if changes_inbox(&envelope.kind) => {
-                                    sent.change(read_inbox(state).await?)
+                                    sent.change(read_inbox(state).await?).map(Into::into)
                                 }
                                 _ => None,
                             };

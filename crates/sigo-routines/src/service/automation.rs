@@ -5,9 +5,9 @@ use sigo_types::id::{BotId, DecisionCardId, RoutineProposalId};
 use sigo_types::tool_args::ToolArgumentError;
 
 use super::{
-    AutomationError, CreateRoutineRequest, DEFAULT_ROUTINE_COOLDOWN_MS, DeleteRoutineRequest,
-    InsertRoutineProposal, RoutineSummary, RoutinesServiceState, TriggerOneof,
-    UpdateRoutineRequest, codes, format_trigger_summary, short_hex_12,
+    AutomationError, CreateRoutine, DEFAULT_ROUTINE_COOLDOWN_MS, InsertRoutineProposal,
+    RoutineError, RoutineSummary, RoutinesServiceState, UpdateRoutine, format_trigger_summary,
+    short_hex_12,
 };
 
 // Match the deployed sorted-key encoding even when another crate enables preserve_order.
@@ -132,10 +132,7 @@ impl RoutinesServiceState {
             (kind.to_owned(), summary)
         } else {
             let kind = routine_trigger_kind(&existing);
-            let summary = existing
-                .trigger
-                .as_ref()
-                .map_or_else(|| kind.to_owned(), format_trigger_summary);
+            let summary = format_trigger_summary(&existing.trigger);
             (kind.to_owned(), summary)
         };
         let model_slot = input
@@ -163,10 +160,7 @@ impl RoutinesServiceState {
         self.store
             .insert_proposal(InsertRoutineProposal {
                 id: proposal_id.clone(),
-                bot_id: existing
-                    .bot_id
-                    .parse()
-                    .map_err(|_| AutomationError::Invalid("Invalid Bot ID."))?,
+                bot_id: existing.bot_id.clone(),
                 card_id: None,
                 action: "update".to_owned(),
                 target_routine_id: Some(input.routine_id.clone()),
@@ -219,10 +213,7 @@ impl RoutinesServiceState {
             .filter(|&version| version > 0)
             .unwrap_or(existing.version);
         let kind = routine_trigger_kind(&existing);
-        let trigger_summary = existing
-            .trigger
-            .as_ref()
-            .map_or_else(|| kind.to_owned(), format_trigger_summary);
+        let trigger_summary = format_trigger_summary(&existing.trigger);
 
         let now_ms = self.now_ms();
         let proposal_id: RoutineProposalId = format!("rprop_{}", short_hex_12())
@@ -237,10 +228,7 @@ impl RoutinesServiceState {
         self.store
             .insert_proposal(InsertRoutineProposal {
                 id: proposal_id.clone(),
-                bot_id: existing
-                    .bot_id
-                    .parse()
-                    .map_err(|_| AutomationError::Invalid("Invalid Bot ID."))?,
+                bot_id: existing.bot_id.clone(),
                 card_id: None,
                 action: "delete".to_owned(),
                 target_routine_id: Some(input.routine_id.clone()),
@@ -288,7 +276,7 @@ impl RoutinesServiceState {
             ));
         }
         let parsed: StoredProposal = serde_json::from_str(&proposal.proposal_json)
-            .map_err(|_| AutomationError::Invalid("Invalid automation proposal."))?;
+            .map_err(AutomationError::InvalidProposal)?;
         match parsed {
             StoredProposal::Create { input } => {
                 let req = input
@@ -302,17 +290,8 @@ impl RoutinesServiceState {
                     .store
                     .settle_proposal(&proposal.id, "applied", now_ms, None)
                     .await;
-                if !created.one_time_webhook_url.is_empty()
-                    && let Some(routine) = created.routine
-                {
-                    self.register_pending_proposal_url(
-                        card_id.clone(),
-                        created.one_time_webhook_url,
-                        routine
-                            .id
-                            .parse()
-                            .map_err(|_| AutomationError::Invalid("Invalid Routine ID."))?,
-                    );
+                if let Some(url) = created.one_time_webhook_url {
+                    self.register_pending_proposal_url(card_id.clone(), url, created.routine.id);
                 }
                 Ok(())
             }
@@ -326,10 +305,7 @@ impl RoutinesServiceState {
                             .await;
                         Ok(())
                     }
-                    Err(trailer)
-                        if trailer.domain_code == codes::VERSION_CONFLICT
-                            || trailer.domain_code == codes::ROUTINE_NOT_FOUND =>
-                    {
+                    Err(RoutineError::VersionConflict | RoutineError::NotFound) => {
                         let reason = "Stale request · already changed in Bot settings";
                         let _ = self
                             .store
@@ -337,30 +313,23 @@ impl RoutinesServiceState {
                             .await;
                         Err(AutomationError::Stale(reason.to_owned()))
                     }
-                    Err(trailer) => Err(AutomationError::Rejected(trailer)),
+                    Err(err) => Err(AutomationError::Rejected(err)),
                 }
             }
             StoredProposal::Delete {
                 routine_id,
                 expected_version,
             } => {
-                let req = DeleteRoutineRequest {
-                    routine_id: routine_id.into_inner(),
-                    has_expected_version: expected_version > 0,
-                    expected_version,
-                };
-                match self.delete_routine(req).await {
-                    Ok(_) => {
+                let version = (expected_version > 0).then_some(expected_version);
+                match self.delete_routine(&routine_id, version).await {
+                    Ok(()) => {
                         let _ = self
                             .store
                             .settle_proposal(&proposal.id, "applied", now_ms, None)
                             .await;
                         Ok(())
                     }
-                    Err(trailer)
-                        if trailer.domain_code == codes::VERSION_CONFLICT
-                            || trailer.domain_code == codes::ROUTINE_NOT_FOUND =>
-                    {
+                    Err(RoutineError::VersionConflict | RoutineError::NotFound) => {
                         let reason = "Stale request · already changed in Bot settings";
                         let _ = self
                             .store
@@ -368,7 +337,7 @@ impl RoutinesServiceState {
                             .await;
                         Err(AutomationError::Stale(reason.to_owned()))
                     }
-                    Err(trailer) => Err(AutomationError::Rejected(trailer)),
+                    Err(err) => Err(AutomationError::Rejected(err)),
                 }
             }
         }
@@ -521,57 +490,43 @@ struct StoredCreate {
 }
 
 impl Create {
-    fn into_request(self, bot_id: BotId) -> Result<CreateRoutineRequest, AutomationError> {
-        Ok(CreateRoutineRequest {
-            bot_id: bot_id.into_inner(),
+    fn into_request(self, bot_id: BotId) -> Result<CreateRoutine, AutomationError> {
+        Ok(CreateRoutine {
+            bot_id,
             name: self.name,
             instructions: self.instructions,
-            trigger: Some(self.trigger.into_input()?.2),
+            trigger: self.trigger.into_input()?.2,
             model_slot: self
                 .model_slot
                 .unwrap_or(ModelSlot::RoutineCheap)
                 .as_str()
                 .to_owned(),
             cooldown_ms: self.cooldown_ms.unwrap_or(DEFAULT_ROUTINE_COOLDOWN_MS),
-            has_cooldown_ms: self.cooldown_ms.is_some(),
             enabled: self.enabled.unwrap_or(true),
-            has_enabled: self.enabled.is_some(),
         })
     }
 }
 
 impl Update {
-    fn into_request(self) -> Result<UpdateRoutineRequest, AutomationError> {
+    fn into_request(self) -> Result<UpdateRoutine, AutomationError> {
         let expected_version = self.expected_version.unwrap_or_default();
-        Ok(UpdateRoutineRequest {
-            routine_id: self.routine_id.into_inner(),
-            has_expected_version: expected_version > 0,
-            expected_version,
-            has_name: self.name.is_some(),
-            name: self.name.unwrap_or_default(),
-            has_instructions: self.instructions.is_some(),
-            instructions: self.instructions.unwrap_or_default(),
+        Ok(UpdateRoutine {
+            routine_id: self.routine_id,
+            expected_version: (expected_version > 0).then_some(expected_version),
+            name: self.name,
+            instructions: self.instructions,
             trigger: self
                 .trigger
                 .map(|trigger| trigger.into_input().map(|(_, _, input)| input))
                 .transpose()?,
-            has_model_slot: self.model_slot.is_some(),
-            model_slot: self
-                .model_slot
-                .map_or_else(String::new, |slot| slot.as_str().to_owned()),
-            has_cooldown_ms: self.cooldown_ms.is_some(),
-            cooldown_ms: self.cooldown_ms.unwrap_or_default(),
-            has_enabled: self.enabled.is_some(),
-            enabled: self.enabled.unwrap_or(true),
+            model_slot: self.model_slot.map(|slot| slot.as_str().to_owned()),
+            cooldown_ms: self.cooldown_ms,
+            enabled: self.enabled,
             rotate_webhook_token: self.rotate_webhook_token.unwrap_or_default(),
         })
     }
 }
 
 pub fn routine_trigger_kind(routine: &RoutineSummary) -> &'static str {
-    match routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()) {
-        Some(TriggerOneof::Condition(_)) => "condition",
-        Some(TriggerOneof::Webhook(_)) => "webhook",
-        Some(TriggerOneof::Schedule(_)) | None => "schedule",
-    }
+    routine.trigger.kind()
 }

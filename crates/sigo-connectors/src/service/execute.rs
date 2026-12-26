@@ -1,86 +1,132 @@
 //! Connector tool execution handler with policy, drift, and credential checks.
 
+use crate::mcp_manifest::McpManifestDiff;
+use sigo_types::id::{BotId, ConnectionId};
+
 use super::{
-    ConnectorHttpError, ConnectorStoreError, ConnectorsServiceState, ExecuteConnectorToolRequest,
-    ExecuteConnectorToolResponse, FenceNonce, McpFrozenManifest, PolicyDecision, PolicyInput,
-    StoredConnectionSecret, Trailer, UNREADABLE_CREDENTIAL, Value, bearer_token, diff_mcp_manifest,
-    evaluate_connector_tool_access, exec_fail, find_first_party_tool, format_untrusted_mcp_output,
-    internal_err, invalid_request, json, wrap_untrusted_content,
+    ConnectorHttpError, ConnectorStoreError, ConnectorsError, ConnectorsServiceState, FenceNonce,
+    McpFrozenManifest, PolicyDecision, PolicyInput, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
+    Value, bearer_token, diff_mcp_manifest, evaluate_connector_tool_access, find_first_party_tool,
+    format_untrusted_mcp_output, invalid_request, json, wrap_untrusted_content,
 };
+
+/// A Bot's tool invocation on an authorized Connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectorToolInput {
+    pub bot_id: BotId,
+    pub connection_id: ConnectionId,
+    pub tool_name: String,
+    pub args_json: String,
+    pub tainted: bool,
+    pub guardrail_approved: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum ConnectorToolResult {
+    Success {
+        text: String,
+        tainted: bool,
+        effect: String,
+        data_json: Option<String>,
+    },
+    Failure(ConnectorToolFailure),
+    NeedsApproval(ConnectorApproval),
+}
+
+#[derive(Debug, Clone)]
+pub struct ConnectorApproval {
+    pub code: String,
+    pub message: String,
+    pub intent_hash: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum ConnectorFailureKind {
+    Denied,
+    Error,
+    DriftBlocked(Option<McpManifestDiff>),
+}
+
+#[derive(Debug, Clone)]
+pub struct ConnectorToolFailure {
+    pub kind: ConnectorFailureKind,
+    pub code: String,
+    pub message: String,
+    pub text: String,
+    pub tainted: bool,
+}
 
 impl ConnectorsServiceState {
     #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn execute_tool(
         &self,
-        req: ExecuteConnectorToolRequest,
-    ) -> Result<ExecuteConnectorToolResponse, Trailer> {
-        let (bot_id, connection_id) = super::rpc::parse_tool_ids(&req)?;
+        req: ConnectorToolInput,
+    ) -> Result<ConnectorToolResult, ConnectorsError> {
+        let ConnectorToolInput {
+            bot_id,
+            connection_id,
+            tainted,
+            guardrail_approved,
+            ..
+        } = req;
         if req.tool_name.is_empty() || req.tool_name.len() > 160 {
             return Err(invalid_request("Invalid execute tool request."));
         }
         let args: Value = if req.args_json.trim().is_empty() {
             json!({})
         } else {
-            let parsed: Value = serde_json::from_str(&req.args_json)
-                .map_err(|_| invalid_request("Invalid args_json."))?;
+            let parsed: Value =
+                serde_json::from_str(&req.args_json).map_err(ConnectorsError::InvalidArguments)?;
             if !parsed.is_object() {
                 return Err(invalid_request("args_json must be a JSON object."));
             }
             parsed
         };
 
-        let (connection, grant) = async {
-            let conn = self.store.get_connection(&connection_id).await?;
-            let grant = self.store.get_grant(&bot_id, &connection_id).await?;
-            Ok::<_, sigo_store::StoreError>((conn, grant))
-        }
-        .await
-        .map_err(internal_err)?;
+        let connection = self.store.get_connection(&connection_id).await?;
+        let grant = self.store.get_grant(&bot_id, &connection_id).await?;
 
         let Some(connection) = connection else {
-            return Ok(exec_fail(
-                "denied",
+            return Ok(ConnectorToolResult::Failure(exec_fail(
+                ConnectorFailureKind::Denied,
                 "connection_not_found",
-                format!("Connection \"{}\" not found.", req.connection_id),
-            ));
+                format!("Connection \"{connection_id}\" not found."),
+            )));
         };
-
-        let tainted = req.tainted.unwrap_or(false);
-        let guardrail_approved = req.guardrail_approved.unwrap_or(false);
 
         let effect: String;
         // The approved manifest and decrypted credential; `None` for a first-party connector.
         let mcp_target: Option<(McpFrozenManifest, Option<StoredConnectionSecret>)>;
         if connection.kind == "first_party" {
             let Some((manifest, tool)) = find_first_party_tool(&req.tool_name) else {
-                return Ok(exec_fail(
-                    "denied",
+                return Ok(ConnectorToolResult::Failure(exec_fail(
+                    ConnectorFailureKind::Denied,
                     "unknown_tool",
                     format!(
                         "Tool \"{}\" is not declared on connector \"{}\".",
                         req.tool_name, connection.connector_id
                     ),
-                ));
+                )));
             };
-            if manifest.id != connection.connector_id.as_str() {
-                return Ok(exec_fail(
-                    "denied",
+            if manifest.id != connection.connector_id {
+                return Ok(ConnectorToolResult::Failure(exec_fail(
+                    ConnectorFailureKind::Denied,
                     "unknown_tool",
                     format!(
                         "Tool \"{}\" is not declared on connector \"{}\".",
                         req.tool_name, connection.connector_id
                     ),
-                ));
+                )));
             }
             effect = tool.effect;
             mcp_target = None;
         } else {
             let Some(manifest) = connection.mcp_manifest.clone() else {
-                return Ok(exec_fail(
-                    "drift_blocked",
+                return Ok(ConnectorToolResult::Failure(exec_fail(
+                    ConnectorFailureKind::DriftBlocked(None),
                     "mcp_manifest_missing",
                     "Remote MCP server has no approved frozen manifest.",
-                ));
+                )));
             };
 
             let sec_res = self.store.get_decrypted_secret(&connection.id).await;
@@ -92,13 +138,13 @@ impl ConnectorsServiceState {
                         .store
                         .mark_reauth_required(&connection.id, UNREADABLE_CREDENTIAL, now_ms)
                         .await;
-                    return Ok(exec_fail(
-                        "denied",
+                    return Ok(ConnectorToolResult::Failure(exec_fail(
+                        ConnectorFailureKind::Denied,
                         "connection_reauth_required",
                         UNREADABLE_CREDENTIAL,
-                    ));
+                    )));
                 }
-                Err(err) => return Err(internal_err(err)),
+                Err(err) => return Err(err.into()),
             };
 
             let live = match self
@@ -113,10 +159,12 @@ impl ConnectorsServiceState {
                         .store
                         .mark_reauth_required(&connection.id, &message, now_ms)
                         .await;
-                    return Ok(after_remote_contact(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        message,
+                    return Ok(ConnectorToolResult::Failure(after_remote_contact(
+                        exec_fail(
+                            ConnectorFailureKind::Denied,
+                            "connection_reauth_required",
+                            message,
+                        ),
                     )));
                 }
                 Err(err) => {
@@ -151,19 +199,13 @@ impl ConnectorsServiceState {
                             req.tool_name
                         )
                     });
-                return Ok(ExecuteConnectorToolResponse {
-                    ok: false,
+                return Ok(ConnectorToolResult::Failure(ConnectorToolFailure {
+                    kind: ConnectorFailureKind::DriftBlocked(Some(diff)),
                     text: String::new(),
                     tainted: true,
-                    effect: String::new(),
-                    data_json: None,
-                    outcome: "drift_blocked".to_owned(),
                     code: "mcp_manifest_drifted".to_owned(),
                     message,
-                    decision_card_id: None,
-                    intent_hash: None,
-                    diff: Some(diff),
-                });
+                }));
             };
             effect = tool.effect.clone();
             mcp_target = Some((manifest, mcp_secret));
@@ -182,36 +224,28 @@ impl ConnectorsServiceState {
         match decision {
             PolicyDecision::Allow => {}
             PolicyDecision::Deny { code, reason } => {
-                let denied = exec_fail("denied", code, reason);
-                return Ok(if mcp_target.is_some() {
+                let denied = exec_fail(ConnectorFailureKind::Denied, code, reason);
+                return Ok(ConnectorToolResult::Failure(if mcp_target.is_some() {
                     after_remote_contact(denied)
                 } else {
                     denied
-                });
+                }));
             }
             PolicyDecision::ParkForDecision {
                 rule_id,
                 intent_hash,
                 detail,
             } => {
-                return Ok(ExecuteConnectorToolResponse {
-                    ok: false,
-                    text: String::new(),
-                    tainted: false,
-                    effect: String::new(),
-                    data_json: None,
-                    outcome: "park_for_decision".to_owned(),
+                return Ok(ConnectorToolResult::NeedsApproval(ConnectorApproval {
                     code: rule_id.to_owned(),
                     message: detail,
-                    decision_card_id: None,
-                    intent_hash: Some(intent_hash),
-                    diff: None,
-                });
+                    intent_hash,
+                }));
             }
         }
 
         if let Some((manifest, mcp_secret)) = mcp_target {
-            let nonce = FenceNonce::generate().map_err(internal_err)?;
+            let nonce = FenceNonce::generate()?;
             match self
                 .http
                 .call_mcp_tool(
@@ -230,18 +264,11 @@ impl ConnectorsServiceState {
                         &res.text,
                     );
                     let data_json = serde_json::to_string(&res.data).ok();
-                    Ok(ExecuteConnectorToolResponse {
-                        ok: true,
+                    Ok(ConnectorToolResult::Success {
                         text: wrapped,
                         tainted: true,
                         effect,
                         data_json,
-                        outcome: String::new(),
-                        code: String::new(),
-                        message: String::new(),
-                        decision_card_id: None,
-                        intent_hash: None,
-                        diff: None,
                     })
                 }
                 Err(ConnectorHttpError::AuthFailed { message, .. }) => {
@@ -250,10 +277,12 @@ impl ConnectorsServiceState {
                         .store
                         .mark_reauth_required(&connection.id, &message, now_ms)
                         .await;
-                    Ok(after_remote_contact(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        message,
+                    Ok(ConnectorToolResult::Failure(after_remote_contact(
+                        exec_fail(
+                            ConnectorFailureKind::Denied,
+                            "connection_reauth_required",
+                            message,
+                        ),
                     )))
                 }
                 Err(err) => remote_failure(
@@ -272,13 +301,13 @@ impl ConnectorsServiceState {
                         .store
                         .mark_reauth_required(&connection.id, UNREADABLE_CREDENTIAL, now_ms)
                         .await;
-                    return Ok(exec_fail(
-                        "denied",
+                    return Ok(ConnectorToolResult::Failure(exec_fail(
+                        ConnectorFailureKind::Denied,
                         "connection_reauth_required",
                         UNREADABLE_CREDENTIAL,
-                    ));
+                    )));
                 }
-                Err(err) => return Err(internal_err(err)),
+                Err(err) => return Err(err.into()),
             };
             let Some(access_token) = secret.and_then(|s| s.access_token) else {
                 let now_ms = self.clock.now().0;
@@ -290,13 +319,13 @@ impl ConnectorsServiceState {
                         now_ms,
                     )
                     .await;
-                return Ok(exec_fail(
-                    "denied",
+                return Ok(ConnectorToolResult::Failure(exec_fail(
+                    ConnectorFailureKind::Denied,
                     "connection_reauth_required",
                     format!("{} needs re-authorization.", connection.display_name),
-                ));
+                )));
             };
-            let nonce = FenceNonce::generate().map_err(internal_err)?;
+            let nonce = FenceNonce::generate()?;
             match self
                 .http
                 .execute_first_party_tool(
@@ -315,18 +344,11 @@ impl ConnectorsServiceState {
                         &format!("connector:{}:{}", connection.connector_id, req.tool_name),
                     );
                     let data_json = serde_json::to_string(&res.data).ok();
-                    Ok(ExecuteConnectorToolResponse {
-                        ok: true,
+                    Ok(ConnectorToolResult::Success {
                         text: wrapped,
                         tainted: true,
                         effect,
                         data_json,
-                        outcome: String::new(),
-                        code: String::new(),
-                        message: String::new(),
-                        decision_card_id: None,
-                        intent_hash: None,
-                        diff: None,
                     })
                 }
                 Err(ConnectorHttpError::AuthFailed { message, .. }) => {
@@ -335,10 +357,12 @@ impl ConnectorsServiceState {
                         .store
                         .mark_reauth_required(&connection.id, &message, now_ms)
                         .await;
-                    Ok(after_remote_contact(exec_fail(
-                        "denied",
-                        "connection_reauth_required",
-                        message,
+                    Ok(ConnectorToolResult::Failure(after_remote_contact(
+                        exec_fail(
+                            ConnectorFailureKind::Denied,
+                            "connection_reauth_required",
+                            message,
+                        ),
                     )))
                 }
                 Err(err) => remote_failure(
@@ -359,8 +383,8 @@ impl ConnectorsServiceState {
 const MAX_REMOTE_ERROR_CHARS: usize = 1_000;
 
 /// Marks a refusal that was decided after the remote service had been contacted.
-fn after_remote_contact(response: ExecuteConnectorToolResponse) -> ExecuteConnectorToolResponse {
-    ExecuteConnectorToolResponse {
+fn after_remote_contact(response: ConnectorToolFailure) -> ConnectorToolFailure {
+    ConnectorToolFailure {
         tainted: true,
         ..response
     }
@@ -373,18 +397,33 @@ fn remote_failure(
     message: &str,
     source: &str,
     err: &ConnectorHttpError,
-) -> Result<ExecuteConnectorToolResponse, Trailer> {
-    let detail = match err {
-        // Rejected on this computer before any request was sent.
-        ConnectorHttpError::InvalidUrl(reason) | ConnectorHttpError::InvalidArgument(reason) => {
-            return Ok(exec_fail("error", code, reason.clone()));
-        }
-        ConnectorHttpError::AuthFailed { .. } | ConnectorHttpError::Upstream(_) => err.to_string(),
-    };
+) -> Result<ConnectorToolResult, ConnectorsError> {
+    if err.is_local() {
+        return Ok(ConnectorToolResult::Failure(exec_fail(
+            ConnectorFailureKind::Error,
+            code,
+            err.to_string(),
+        )));
+    }
+    let detail = err.to_string();
     let capped: String = detail.chars().take(MAX_REMOTE_ERROR_CHARS).collect();
-    let nonce = FenceNonce::generate().map_err(internal_err)?;
-    Ok(ExecuteConnectorToolResponse {
+    let nonce = FenceNonce::generate()?;
+    Ok(ConnectorToolResult::Failure(ConnectorToolFailure {
         text: wrap_untrusted_content(nonce, &capped, source),
-        ..after_remote_contact(exec_fail("error", code, message))
-    })
+        ..after_remote_contact(exec_fail(ConnectorFailureKind::Error, code, message))
+    }))
+}
+
+fn exec_fail(
+    kind: ConnectorFailureKind,
+    code: &str,
+    message: impl Into<String>,
+) -> ConnectorToolFailure {
+    ConnectorToolFailure {
+        kind,
+        code: code.to_owned(),
+        message: message.into(),
+        text: String::new(),
+        tainted: false,
+    }
 }

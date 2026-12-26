@@ -2,9 +2,9 @@
 //! CAS-versioned Decision cards, compaction checkpoints, CLI session cursors, and startup
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 
+use crate::records::{BotConversationItem, BotSummary};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_types::id::{
     BotId, CliSessionId, DecisionCardId, OperationId, TaskId, ToolCallId, TurnId, TurnMessageId,
 };

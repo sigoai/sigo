@@ -9,6 +9,8 @@ pub(crate) mod supervisor;
 pub(crate) mod worktrees;
 
 mod decisions;
+mod error;
+mod rpc;
 mod runs;
 mod service;
 
@@ -17,16 +19,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::records::BotSummary;
 use herdr_client::types::{AgentStatusState, Terminal};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{
-    BotSummary, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
-    CreateBotTaskRequest, CreateBotTaskResponse, GetBotInboxResponse, ListBotTasksResponse,
-    UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
-};
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
-use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::{mpsc, watch};
@@ -35,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
+pub use self::error::{CreateTaskToolError, TaskError};
 use self::guardrails::{
     RunInterruptionDecision, RunRequest, add_release, answer_to_run, evaluate_run_interruption,
     is_valid_autonomy_level, normalize_guardrails,
@@ -83,15 +80,6 @@ impl TaskStoreHandle {
     ) -> Result<Vec<BotDelegatedAnswer>, StoreError> {
         self.store.list_delegated_answers(bot_id).await
     }
-}
-
-/// Failure while creating a task from the `bot_create_task` tool. The text is shown to the model.
-#[derive(Debug, Error)]
-pub enum CreateTaskToolError {
-    #[error("{}", .0.message)]
-    Rejected(Trailer),
-    #[error(transparent)]
-    Decode(#[from] serde_json::Error),
 }
 
 /// Failure while starting a run for an existing task.
@@ -166,34 +154,6 @@ fn short_hex_12() -> String {
     hex[..12].to_owned()
 }
 
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn bot_not_found() -> Trailer {
-    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
-}
-
-fn task_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::TASK_NOT_FOUND,
-        "Bot task not found.",
-    )
-}
-
-fn delegated_answer_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::DELEGATED_ANSWER_NOT_FOUND,
-        "Delegated answer not found.",
-    )
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
 impl TaskCoordinator {
     pub(crate) fn new(
         core: Arc<BotCore>,
@@ -204,7 +164,9 @@ impl TaskCoordinator {
     ) -> Arc<Self> {
         let task_store = core.task_store.clone();
         let state_dir = core.state_dir.clone();
-        let (events_tx, events_rx) = mpsc::unbounded_channel();
+        // Facts and terminal losses must reach the coordinator in order. A full queue
+        // pauses producers until the coordinator catches up or its receiver closes.
+        let (events_tx, events_rx) = mpsc::channel(128);
         let supervisor = RunSupervisor::new_with_lifecycle(
             state_dir,
             run_supervisor_token.clone(),
@@ -233,7 +195,7 @@ impl TaskCoordinator {
 
     async fn run_supervisor_events(
         self: Arc<Self>,
-        mut events_rx: mpsc::UnboundedReceiver<RunSupervisorEvent>,
+        mut events_rx: mpsc::Receiver<RunSupervisorEvent>,
         token: CancellationToken,
     ) {
         loop {
@@ -332,12 +294,8 @@ impl TaskCoordinator {
     pub async fn interrupt_active_tasks_for_migration(
         self: &Arc<Self>,
         bot_id: &BotId,
-    ) -> Result<(Vec<TaskId>, u32), Trailer> {
-        let tasks = self
-            .task_store
-            .list_tasks(Some(bot_id))
-            .await
-            .map_err(internal_err)?;
+    ) -> Result<(Vec<TaskId>, u32), StoreError> {
+        let tasks = self.task_store.list_tasks(Some(bot_id)).await?;
         let pending_acceptance =
             u32::try_from(tasks.iter().filter(|t| t.status == "needs_you").count())
                 .unwrap_or(u32::MAX);
@@ -365,10 +323,7 @@ impl TaskCoordinator {
         for task_id in active_ids {
             let ts = &self.task_store;
 
-            let cancelled = ts
-                .cancel_task(bot_id, &task_id, now_ms)
-                .await
-                .map_err(internal_err)?;
+            let cancelled = ts.cancel_task(bot_id, &task_id, now_ms).await?;
             if cancelled.is_some() {
                 interrupted.push(task_id);
             }

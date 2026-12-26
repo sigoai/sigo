@@ -1,16 +1,23 @@
 //! Generated `sigo.connectors.v1.ConnectorsService` implementation.
 
-use super::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
+use sigo_protocol::connectors::v1::{
+    ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, ConnectorsServiceState, DisconnectConnectorRequest,
-    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, InspectMcpServerResponse, ListConnectorsRequest,
-    ListConnectorsResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SaveMcpServerRequest,
-    SaveMcpServerResponse, SetConnectionGrantRequest, SetConnectionGrantResponse,
-    StartConnectorOAuthRequest, StartConnectorOAuthResponse, Trailer, WorkbenchCall,
+    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
+    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, InspectMcpServerRequest,
+    InspectMcpServerResponse, ListConnectorsRequest, ListConnectorsResponse,
+    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
+    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
+    StartConnectorOAuthResponse,
 };
+use sigo_rpc::{RpcAuthorizer, Trailer};
+use sigo_types::error::IntoDomainError;
+use std::sync::Arc;
+
+use super::ConnectorsServiceState;
+use crate::conversion::{bearer, connection_id, optional_bot_id};
+use crate::{ConnectorsError, WorkbenchCall};
 
 /// Generated RPC service adapter for `sigo.connectors.v1.ConnectorsService`.
 pub struct ConnectorsRpc {
@@ -33,7 +40,11 @@ where
         request: ListConnectorsRequest,
     ) -> Result<ListConnectorsResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.list_connectors(&request).await
+        self.state
+            .list_connectors(optional_bot_id(request.bot_id.as_deref()).map_err(trailer)?)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn start_connector_o_auth(
@@ -42,7 +53,11 @@ where
         request: StartConnectorOAuthRequest,
     ) -> Result<StartConnectorOAuthResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.start_oauth(request).await
+        self.state
+            .start_oauth(request.try_into().map_err(trailer)?)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn complete_connector_o_auth(
@@ -51,7 +66,11 @@ where
         request: CompleteConnectorOAuthRequest,
     ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.complete_oauth(request).await
+        self.state
+            .complete_oauth(request.state, request.code)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn connect_connector_token(
@@ -60,7 +79,11 @@ where
         request: ConnectConnectorTokenRequest,
     ) -> Result<ConnectConnectorTokenResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.connect_with_token(request).await
+        self.state
+            .connect_with_token(request.try_into().map_err(trailer)?)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn disconnect_connector(
@@ -69,7 +92,14 @@ where
         request: DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.disconnect(&request).await
+        let connection = self
+            .state
+            .disconnect(connection_id(&request.connection_id).map_err(trailer)?)
+            .await
+            .map_err(trailer)?;
+        Ok(DisconnectConnectorResponse {
+            connection: Some(connection.into()),
+        })
     }
 
     async fn set_connection_grant(
@@ -78,7 +108,14 @@ where
         request: SetConnectionGrantRequest,
     ) -> Result<SetConnectionGrantResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.set_grant(request).await
+        let grant = self
+            .state
+            .set_grant(request.try_into().map_err(trailer)?)
+            .await
+            .map_err(trailer)?;
+        Ok(SetConnectionGrantResponse {
+            grant: Some(grant.into()),
+        })
     }
 
     async fn execute_connector_tool(
@@ -87,7 +124,11 @@ where
         request: ExecuteConnectorToolRequest,
     ) -> Result<ExecuteConnectorToolResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.execute_tool(request).await
+        self.state
+            .execute_tool(request.try_into().map_err(trailer)?)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn inspect_mcp_server(
@@ -96,7 +137,11 @@ where
         request: InspectMcpServerRequest,
     ) -> Result<InspectMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.inspect_mcp_server(request).await
+        self.state
+            .inspect_mcp_server(request.server_url, bearer(request.bearer_token.as_deref()))
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn save_mcp_server(
@@ -105,7 +150,11 @@ where
         request: SaveMcpServerRequest,
     ) -> Result<SaveMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.save_mcp_server(request).await
+        self.state
+            .save_mcp_server(request.try_into().map_err(trailer)?)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn refresh_mcp_server(
@@ -114,7 +163,11 @@ where
         request: RefreshMcpServerRequest,
     ) -> Result<RefreshMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.refresh_mcp_server(request).await
+        self.state
+            .refresh_mcp_server(connection_id(&request.connection_id).map_err(trailer)?)
+            .await
+            .map_err(trailer)
+            .map(Into::into)
     }
 
     async fn approve_mcp_drift(
@@ -123,7 +176,15 @@ where
         request: ApproveMcpDriftRequest,
     ) -> Result<ApproveMcpDriftResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.approve_mcp_drift(request).await
+        let (connection, manifest) = self
+            .state
+            .approve_mcp_drift(request.try_into().map_err(trailer)?)
+            .await
+            .map_err(trailer)?;
+        Ok(ApproveMcpDriftResponse {
+            connection: Some(connection.into()),
+            manifest: Some(manifest.into()),
+        })
     }
 
     async fn remove_mcp_server(
@@ -132,28 +193,64 @@ where
         request: RemoveMcpServerRequest,
     ) -> Result<RemoveMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.remove_mcp_server(request).await
+        let connection_id = connection_id(&request.connection_id).map_err(trailer)?;
+        self.state
+            .remove_mcp_server(connection_id.clone())
+            .await
+            .map_err(trailer)?;
+        Ok(RemoveMcpServerResponse {
+            removed: true,
+            connection_id: connection_id.into_inner(),
+        })
     }
 }
 
-use super::{BotId, ConnectionId, invalid_request};
-pub(super) fn parse_bot_id(raw: Option<&str>) -> Result<Option<BotId>, Trailer> {
-    raw.map(BotId::try_from)
-        .transpose()
-        .map_err(|_| invalid_request("Invalid botId."))
+fn trailer(error: ConnectorsError) -> Trailer {
+    error.into_domain_error().into()
 }
 
-pub(super) fn parse_connection_id(raw: &str) -> Result<ConnectionId, Trailer> {
-    raw.parse()
-        .map_err(|_| invalid_request("Invalid connectionId."))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ConnectorHttpError;
+    use sigo_rpc::StatusCode;
+    use sigo_types::error::codes;
+    use std::error::Error;
 
-pub(super) fn parse_tool_ids(
-    req: &ExecuteConnectorToolRequest,
-) -> Result<(BotId, ConnectionId), Trailer> {
-    let bot_id = req
-        .bot_id
-        .parse()
-        .map_err(|_| invalid_request("Invalid botId."))?;
-    Ok((bot_id, parse_connection_id(&req.connection_id)?))
+    #[test]
+    fn http_errors_retain_the_source_and_project_the_original_message() {
+        for (cause, expected) in [
+            (
+                ConnectorHttpError::AuthFailed {
+                    status: 401,
+                    message: "Reconnect.".to_owned(),
+                },
+                Trailer::error(
+                    StatusCode::Unauthenticated,
+                    codes::AUTH_FAILED,
+                    "Reconnect.",
+                ),
+            ),
+            (
+                ConnectorHttpError::Upstream("Unavailable.".to_owned()),
+                Trailer::error(
+                    StatusCode::Unavailable,
+                    codes::UPSTREAM_ERROR,
+                    "Unavailable.",
+                ),
+            ),
+            (
+                ConnectorHttpError::InvalidUrl("Invalid URL.".to_owned()),
+                Trailer::error(
+                    StatusCode::InvalidArgument,
+                    codes::INVALID_REQUEST,
+                    "Invalid URL.",
+                ),
+            ),
+        ] {
+            let error = ConnectorsError::from(cause);
+            assert!(error.source().unwrap().is::<ConnectorHttpError>());
+            assert_eq!(trailer(error), expected);
+        }
+    }
 }

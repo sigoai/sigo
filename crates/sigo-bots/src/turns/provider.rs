@@ -114,7 +114,7 @@ pub(crate) struct ProviderInvokeRequest {
 /// incremental events to `event_tx` and honoring cooperative cancellation via `cancel_rx`.
 pub(crate) async fn invoke_brain_provider(
     req: ProviderInvokeRequest,
-    event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
+    event_tx: mpsc::Sender<ProviderStreamEvent>,
     cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
     match req.target.clone() {
@@ -173,7 +173,7 @@ async fn invoke_http_provider(
     base_url: &str,
     api_key: &str,
     model_id: &ModelId,
-    event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
+    event_tx: mpsc::Sender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
     let trimmed_base = base_url.trim_end_matches('/');
@@ -380,7 +380,9 @@ async fn invoke_http_provider(
     };
 
     if !text.is_empty() {
-        let _ = event_tx.send(ProviderStreamEvent::TextDelta(text.clone()));
+        let _ = event_tx
+            .send(ProviderStreamEvent::TextDelta(text.clone()))
+            .await;
     }
 
     ProviderStepOutcome::Completed {

@@ -3,19 +3,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use serde_json::Value;
-use sigo_protocol::skills::v1::{
-    CascadeRevocationPreview, CascadeRevocationResult, DeleteSkillRequest, DeleteSkillResponse,
-    DiscoverCheckoutSkillsRequest, DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest,
-    ExecuteRevocationResponse, ExportSkillRequest, ExportSkillResponse, ForkOfficialSkillRequest,
-    ForkOfficialSkillResponse, GetSkillCatalogRequest, GetSkillCatalogResponse, GetSkillRequest,
-    GetSkillResponse, ImportSkillRequest, ImportSkillResponse, ListSkillVersionsRequest,
-    ListSkillVersionsResponse, ListSkillsRequest, ListSkillsResponse, PreviewRevocationRequest,
-    PreviewRevocationResponse, SaveSkillRequest, SaveSkillResponse, SkillBundle,
-    SkillCatalogSnapshot, SkillDetail, SkillReferenceFile, SkillSummary, SkillVersionRecord,
-    SkillsService, ToggleSkillRequest, ToggleSkillResponse,
+use crate::records::{
+    CascadeRevocationPreview, CascadeRevocationResult, SkillBundle, SkillCatalogSnapshot,
+    SkillDetail, SkillReferenceFile, SkillSummary, SkillVersion,
 };
-use sigo_rpc::{RpcAuthorizer, Trailer, WorkbenchCall};
+use serde_json::Value;
 use sigo_types::id::{BotId, SkillId, SkillVersionId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
@@ -60,6 +52,33 @@ pub struct ExecutedSkillTool {
     pub tainted_output: bool,
 }
 
+struct SkillDraft {
+    slug: String,
+    name: String,
+    description: String,
+    body: String,
+    references: Vec<SkillReferenceFile>,
+    user_authored_description: Option<bool>,
+    bot_id: Option<BotId>,
+}
+
+struct SkillImport {
+    slug: Option<String>,
+    name: Option<String>,
+    description: Option<String>,
+    skill_markdown: Option<String>,
+    references: Vec<SkillReferenceFile>,
+    directory_path: Option<String>,
+    source_label: Option<String>,
+    user_authored_description: Option<bool>,
+    bot_id: Option<BotId>,
+}
+
+struct SavedSkill {
+    detail: SkillDetail,
+    version: SkillVersion,
+}
+
 /// Shared state backing `sigo.skills.v1.SkillsService` inside `sigo-runtime`.
 #[derive(Clone)]
 pub struct SkillsServiceState {
@@ -74,9 +93,7 @@ pub struct SkillsServiceState {
 fn parse_id<T: std::str::FromStr<Err = sigo_types::id::IdError>>(
     value: &str,
 ) -> Result<T, SkillError> {
-    value
-        .parse()
-        .map_err(|err: sigo_types::id::IdError| SkillError::InvalidRequest(err.to_string()))
+    Ok(value.parse()?)
 }
 
 fn optional_id<T: std::str::FromStr<Err = sigo_types::id::IdError>>(
@@ -123,7 +140,7 @@ impl SkillsServiceState {
         let Some(version) = self.store.get_version_by_id(version_id).await? else {
             return self.files.remove_synced_skill(&row.slug).await;
         };
-        if version.has_revoked_at {
+        if version.revoked_at.is_some() {
             return self.files.remove_synced_skill(&row.slug).await;
         }
         self.files
@@ -173,7 +190,7 @@ impl SkillsServiceState {
             .get_skill_detail(&invocation.slug, Some(bot_id), None)
             .await
             .ok()??;
-        let summary = detail.summary.as_ref()?;
+        let summary = &detail.summary;
         if !summary.enabled || !summary.enabled_for_bot {
             return None;
         }
@@ -191,7 +208,7 @@ impl SkillsServiceState {
                 &detail.skill_markdown,
                 Some(&format!("skill:{}", summary.slug)),
             );
-            let skill_id: SkillId = summary.id.parse().ok()?;
+            let skill_id = summary.id.clone();
             self.runtime_events
                 .on_event(SkillRuntimeEvent::UntrustedSkillRead {
                     bot_id: bot_id.clone(),
@@ -203,10 +220,7 @@ impl SkillsServiceState {
                 bot_id.to_owned(),
                 TurnTaintLineage {
                     skill_id,
-                    version_id: summary
-                        .active_version_id
-                        .as_deref()
-                        .and_then(|id| id.parse().ok()),
+                    version_id: summary.active_version_id.clone(),
                     taint_source: Some(taint_source.clone()),
                 },
             );
@@ -238,12 +252,11 @@ impl SkillsServiceState {
         let active_version = row
             .active_version_id
             .as_ref()
-            .map(SkillVersionId::as_str)
-            .and_then(|id| versions.iter().find(|v| v.id == id))
+            .and_then(|id| versions.iter().find(|v| &v.id == id))
             .or_else(|| versions.first());
         let summary = to_stored_summary(row, &versions, bot_bindings);
         Ok(SkillDetail {
-            summary: Some(summary),
+            summary,
             skill_markdown: active_version
                 .map(|v| v.skill_markdown.clone())
                 .unwrap_or_default(),
@@ -255,10 +268,12 @@ impl SkillsServiceState {
     }
 }
 
+mod conversions;
 mod mutations;
+mod projection;
 mod queries;
 mod rpc;
 mod tools;
 
+use projection::to_stored_summary;
 pub use rpc::SkillsRpc;
-use rpc::to_stored_summary;

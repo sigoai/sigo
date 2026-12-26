@@ -1,28 +1,29 @@
-use super::*;
-use sigo_types::id::{BotId, DecisionCardId, WebhookDeliveryId, WebhookRouteId};
+use super::{
+    BASE64_STD, RelayDelivery, RelaySync, RoutineError, RoutineId, RoutinesServiceState, RunResult,
+    SealedBoxWire, SealedWebhookDeliveryJson, WEBHOOK_DELIVERY_MAX_AGE_MS, WebhookOutcome,
+    WebhookReceipt, extract_webhook_dedup_key, invalid_request, is_uuid_lower,
+    open_webhook_payload, requires_hmac, verify_webhook_hmac,
+};
+use base64::Engine as _;
+use sigo_types::id::{BotId, DecisionCardId};
 use sigo_types::patch::Patch;
+use sigo_types::sync::MutexExt;
 
 impl RoutinesServiceState {
-    pub async fn ingest_sealed_webhook(
+    pub(super) async fn ingest_sealed_webhook(
         &self,
-        req: IngestSealedWebhookRequest,
-    ) -> Result<IngestSealedWebhookResponse, Trailer> {
+        delivery: SealedWebhookDeliveryJson,
+    ) -> Result<WebhookReceipt, RoutineError> {
         let _lease = self.activity.acquire_lease();
-        let delivery = req
-            .delivery
-            .ok_or_else(|| invalid_request("delivery is required."))?;
-        if !is_uuid_lower(&delivery.delivery_id)
-            || !is_uuid_lower(&delivery.route_id)
-            || delivery.bot_id.parse::<BotId>().is_err()
+        if !is_uuid_lower(delivery.delivery_id.as_str())
+            || !is_uuid_lower(delivery.route_id.as_str())
             || delivery.received_at < 0
         {
             return Err(invalid_request("Invalid sealed webhook delivery."));
         }
-        let route_id: WebhookRouteId = delivery.route_id.parse().map_err(internal_err)?;
-        let delivery_id: WebhookDeliveryId = delivery.delivery_id.parse().map_err(internal_err)?;
-        let sealed_box = delivery
-            .r#box
-            .ok_or_else(|| invalid_request("delivery.box is required."))?;
+        let route_id = delivery.route_id;
+        let delivery_id = delivery.delivery_id;
+        let sealed_box = delivery.sealed_box;
         if sealed_box.version != 1 || sealed_box.epk.len() != 43 || sealed_box.ciphertext.len() < 22
         {
             return Err(invalid_request("Invalid sealed webhook box."));
@@ -33,34 +34,25 @@ impl RoutinesServiceState {
         let endpoint = self
             .store
             .get_webhook_endpoint_by_route_id(&route_id)
-            .await
-            .map_err(internal_err)?;
+            .await?;
 
         let Some(endpoint) = endpoint else {
-            return Ok(IngestSealedWebhookResponse {
-                outcome: "ignored".to_owned(),
-                ack: true,
-                routine_id: String::new(),
-                turn_id: String::new(),
-                has_coalesced_count: false,
-                coalesced_count: 0,
+            return Ok(WebhookReceipt {
+                outcome: WebhookOutcome::Ignored,
+                routine_id: None,
+                turn_id: None,
+                coalesced_count: None,
             });
         };
 
-        let routine = self
-            .store
-            .get_routine(&endpoint.routine_id)
-            .await
-            .map_err(internal_err)?;
+        let routine = self.store.get_routine(&endpoint.routine_id).await?;
 
         let Some(routine) = routine.filter(|r| r.enabled) else {
-            return Ok(IngestSealedWebhookResponse {
-                outcome: "ignored".to_owned(),
-                ack: true,
-                routine_id: endpoint.routine_id.to_string(),
-                turn_id: String::new(),
-                has_coalesced_count: false,
-                coalesced_count: 0,
+            return Ok(WebhookReceipt {
+                outcome: WebhookOutcome::Ignored,
+                routine_id: Some(endpoint.routine_id),
+                turn_id: None,
+                coalesced_count: None,
             });
         };
 
@@ -73,7 +65,7 @@ impl RoutinesServiceState {
                     &endpoint.routine_id,
                     &route_id,
                     &endpoint.bot_id,
-                    &format!("expired:{}", delivery.delivery_id),
+                    &format!("expired:{delivery_id}"),
                     "expired",
                     received_at,
                     Some(now_ms),
@@ -81,16 +73,13 @@ impl RoutinesServiceState {
                     None,
                     now_ms,
                 )
-                .await
-                .map_err(internal_err)?;
+                .await?;
 
-            return Ok(IngestSealedWebhookResponse {
-                outcome: "expired".to_owned(),
-                ack: true,
-                routine_id: routine.id,
-                turn_id: String::new(),
-                has_coalesced_count: false,
-                coalesced_count: 0,
+            return Ok(WebhookReceipt {
+                outcome: WebhookOutcome::Expired,
+                routine_id: Some(routine.id),
+                turn_id: None,
+                coalesced_count: None,
             });
         }
 
@@ -106,13 +95,11 @@ impl RoutinesServiceState {
             &endpoint.route_id,
             &wire_box,
         ) else {
-            return Ok(IngestSealedWebhookResponse {
-                outcome: "rejected_hmac".to_owned(),
-                ack: true,
-                routine_id: routine.id,
-                turn_id: String::new(),
-                has_coalesced_count: false,
-                coalesced_count: 0,
+            return Ok(WebhookReceipt {
+                outcome: WebhookOutcome::RejectedHmac,
+                routine_id: Some(routine.id),
+                turn_id: None,
+                coalesced_count: None,
             });
         };
 
@@ -141,7 +128,7 @@ impl RoutinesServiceState {
                     &endpoint.routine_id,
                     &route_id,
                     &endpoint.bot_id,
-                    &format!("rejected:{}", delivery.delivery_id),
+                    &format!("rejected:{delivery_id}"),
                     "rejected_hmac",
                     received_at,
                     Some(now_ms),
@@ -149,16 +136,13 @@ impl RoutinesServiceState {
                     None,
                     now_ms,
                 )
-                .await
-                .map_err(internal_err)?;
+                .await?;
 
-            return Ok(IngestSealedWebhookResponse {
-                outcome: "rejected_hmac".to_owned(),
-                ack: true,
-                routine_id: routine.id,
-                turn_id: String::new(),
-                has_coalesced_count: false,
-                coalesced_count: 0,
+            return Ok(WebhookReceipt {
+                outcome: WebhookOutcome::RejectedHmac,
+                routine_id: Some(routine.id),
+                turn_id: None,
+                coalesced_count: None,
             });
         }
 
@@ -169,17 +153,14 @@ impl RoutinesServiceState {
         let existing = self
             .store
             .find_delivery_by_dedup_key(&endpoint.routine_id, &dedup_key)
-            .await
-            .map_err(internal_err)?;
+            .await?;
 
         if existing.is_some() {
-            return Ok(IngestSealedWebhookResponse {
-                outcome: "duplicate".to_owned(),
-                ack: true,
-                routine_id: routine.id,
-                turn_id: String::new(),
-                has_coalesced_count: false,
-                coalesced_count: 0,
+            return Ok(WebhookReceipt {
+                outcome: WebhookOutcome::Duplicate,
+                routine_id: Some(routine.id),
+                turn_id: None,
+                coalesced_count: None,
             });
         }
 
@@ -210,16 +191,13 @@ impl RoutinesServiceState {
                     compact_summary,
                     now_ms,
                 )
-                .await
-                .map_err(internal_err)?;
+                .await?;
 
-            return Ok(IngestSealedWebhookResponse {
-                outcome: "coalesced".to_owned(),
-                ack: true,
-                routine_id: routine.id,
-                turn_id: String::new(),
-                has_coalesced_count: true,
-                coalesced_count: count,
+            return Ok(WebhookReceipt {
+                outcome: WebhookOutcome::Coalesced,
+                routine_id: Some(routine.id),
+                turn_id: None,
+                coalesced_count: Some(count),
             });
         }
 
@@ -241,8 +219,7 @@ impl RoutinesServiceState {
                 Some(entity_key),
                 now_ms,
             )
-            .await
-            .map_err(internal_err)?;
+            .await?;
 
         let run_result = self
             .execute_routine_hit(
@@ -250,9 +227,7 @@ impl RoutinesServiceState {
                 format!("Inbound webhook ({})", plaintext.method),
                 &endpoint.bot_id,
                 compact_summary,
-                format!("rtn_wh_{}", delivery.delivery_id)
-                    .parse()
-                    .map_err(internal_err)?,
+                format!("rtn_wh_{delivery_id}").parse()?,
                 true,
                 now_ms,
                 Patch::Keep,
@@ -260,86 +235,49 @@ impl RoutinesServiceState {
             )
             .await?;
 
-        Ok(IngestSealedWebhookResponse {
-            outcome: if run_result.queued {
-                "coalesced".to_owned()
-            } else {
-                "processed".to_owned()
+        Ok(WebhookReceipt {
+            outcome: WebhookOutcome::Processed,
+            routine_id: Some(routine.id),
+            turn_id: match run_result {
+                RunResult::Executed(output) => output.turn_id,
+                RunResult::Paused | RunResult::Duplicate => None,
             },
-            ack: true,
-            routine_id: routine.id,
-            turn_id: run_result.turn_id,
-            has_coalesced_count: false,
-            coalesced_count: 0,
+            coalesced_count: None,
         })
     }
 
-    pub async fn set_bot_routine_mute(
+    pub(super) async fn set_bot_routine_mute(
         &self,
-        req: SetBotRoutineMuteRequest,
-    ) -> Result<SetBotRoutineMuteResponse, Trailer> {
-        let bot_id: BotId = req
-            .bot_id
-            .parse()
-            .map_err(|_| invalid_request("Invalid botId."))?;
+        bot_id: &BotId,
+        muted: bool,
+    ) -> Result<bool, RoutineError> {
         let notifications_muted = self
             .store
-            .set_bot_muted(&bot_id, req.muted, self.now_ms())
-            .await
-            .map_err(internal_err)?;
+            .set_bot_muted(bot_id, muted, self.now_ms())
+            .await?;
         self.notify_changed();
-        Ok(SetBotRoutineMuteResponse {
-            bot_id: req.bot_id,
-            notifications_muted,
-        })
+        Ok(notifications_muted)
     }
 
-    pub fn claim_proposal_webhook_url(
+    pub(super) fn claim_proposal_webhook_url(
         &self,
-        req: &ClaimProposalWebhookUrlRequest,
-    ) -> Result<ClaimProposalWebhookUrlResponse, Trailer> {
-        if req.card_id.is_empty() || req.card_id.len() > 128 {
-            return Err(invalid_request("Invalid cardId."));
-        }
-        let entry = self.pending_proposal_urls.lock_unpoisoned().remove(
-            &req.card_id
-                .parse::<DecisionCardId>()
-                .map_err(internal_err)?,
-        );
-        match entry {
-            Some((url, routine_id)) => Ok(ClaimProposalWebhookUrlResponse {
-                has_one_time_webhook_url: true,
-                one_time_webhook_url: url,
-                has_routine_id: true,
-                routine_id: routine_id.into_inner(),
-            }),
-            None => Ok(ClaimProposalWebhookUrlResponse {
-                has_one_time_webhook_url: false,
-                one_time_webhook_url: String::new(),
-                has_routine_id: false,
-                routine_id: String::new(),
-            }),
-        }
+        card_id: &DecisionCardId,
+    ) -> Option<(String, RoutineId)> {
+        self.pending_proposal_urls.lock_unpoisoned().remove(card_id)
     }
 
     pub async fn deliver_relay_webhook_json(
         &self,
         raw_json: &str,
-    ) -> Result<WebhookDeliverResponse, Trailer> {
+    ) -> Result<RelayDelivery, RoutineError> {
         let _lease = self.activity.acquire_lease();
         let delivery_json: SealedWebhookDeliveryJson =
-            serde_json::from_str(raw_json).map_err(|err| {
-                invalid_request(format!("Invalid Relay webhook delivery JSON: {err}"))
-            })?;
-        let delivery_id = delivery_json.delivery_id.to_string();
-        let res = self
-            .ingest_sealed_webhook(IngestSealedWebhookRequest {
-                delivery: Some(delivery_json_to_proto(delivery_json)),
-            })
-            .await?;
+            serde_json::from_str(raw_json).map_err(RoutineError::InvalidDelivery)?;
+        let delivery_id = delivery_json.delivery_id.clone();
+        let res = self.ingest_sealed_webhook(delivery_json).await?;
         let next_wake = self.refresh_next_wake().await;
-        Ok(WebhookDeliverResponse {
-            ack: res.ack,
+        Ok(RelayDelivery {
+            ack: true,
             outcome: res.outcome,
             delivery_id,
             next_wake_at_ms: next_wake,
@@ -348,17 +286,13 @@ impl RoutinesServiceState {
 
     /// Synchronizes unregistered webhook routes to the linked Service and drains the HTTP
     /// fallback mailbox (`GET /v1/environments/:id/webhooks` + `ack`).
-    pub async fn sync_relay_webhooks(&self) -> Result<RelaySyncResponse, Trailer> {
+    pub async fn sync_relay_webhooks(&self) -> Result<RelaySync, RoutineError> {
         let _lease = self.activity.acquire_lease();
         let now_ms = self.now_ms();
 
         // 1. Register any locally persisted webhook routes not yet registered on Relay/Service.
 
-        let unregistered = self
-            .store
-            .list_unregistered_webhook_endpoints()
-            .await
-            .map_err(internal_err)?;
+        let unregistered = self.store.list_unregistered_webhook_endpoints().await?;
 
         let mut routes_synced = 0usize;
         for ep in unregistered {
@@ -387,21 +321,14 @@ impl RoutinesServiceState {
         let mut deliveries_processed = 0usize;
         for delivery in pending {
             let delivery_id = delivery.delivery_id.clone();
-            if let Ok(res) = self
-                .ingest_sealed_webhook(IngestSealedWebhookRequest {
-                    delivery: Some(delivery_json_to_proto(delivery)),
-                })
-                .await
-            {
-                if res.ack {
-                    let _ = self.relay.ack_delivery(&delivery_id).await;
-                }
+            if self.ingest_sealed_webhook(delivery).await.is_ok() {
+                let _ = self.relay.ack_delivery(&delivery_id).await;
                 deliveries_processed += 1;
             }
         }
 
         let next_wake = self.refresh_next_wake().await;
-        Ok(RelaySyncResponse {
+        Ok(RelaySync {
             routes_synced: routes_synced as u64,
             deliveries_processed: deliveries_processed as u64,
             next_wake_at_ms: next_wake,
@@ -427,10 +354,7 @@ impl RoutinesServiceState {
             if !routine.enabled {
                 continue;
             }
-            let Ok(bot_id) = routine.bot_id.parse() else {
-                continue;
-            };
-            if !self.is_bot_active(&bot_id).await.unwrap_or(false) {
+            if !self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
                 continue;
             }
             let summary = if item.coalesced_count > 1 {
@@ -448,7 +372,7 @@ impl RoutinesServiceState {
                 .execute_routine_hit(
                     &routine,
                     summary,
-                    &bot_id,
+                    &routine.bot_id,
                     item.payload_summary.unwrap_or_default(),
                     operation_id,
                     true,

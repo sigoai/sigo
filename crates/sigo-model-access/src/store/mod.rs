@@ -7,15 +7,16 @@ use sigo_types::id::{BotId, CredentialId, EnvironmentId, ModelId};
 
 use std::path::Path;
 
+use crate::catalog::DetectedCliAgent;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use sigo_protocol::model_access::v1::DetectedCliAgent;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
 use sigo_types::secret::{SecretKey32, SecretString};
 use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
 mod quota;
+pub(crate) use quota::{CoalescedQuotaEvent, QuotaWindowState};
 
 use super::catalog::{brain_adapter_for_cli_kind, extract_key_last4};
 use super::crypto::{credential_aad, load_or_create_master_key, open_envelope, seal_envelope};
@@ -122,41 +123,6 @@ pub(crate) struct StoredSlotTarget {
     pub effort: Option<String>,
 }
 
-impl TryFrom<sigo_protocol::model_access::v1::ModelSlotTarget> for StoredSlotTarget {
-    type Error = sigo_types::id::IdError;
-
-    fn try_from(
-        target: sigo_protocol::model_access::v1::ModelSlotTarget,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            mode: target.mode,
-            provider: target.provider,
-            model_id: target.model_id.parse()?,
-            credential_id: (!target.credential_id.is_empty())
-                .then(|| target.credential_id.parse())
-                .transpose()?,
-            cli_kind: (!target.cli_kind.is_empty()).then_some(target.cli_kind),
-            effort: (!target.effort.is_empty()).then_some(target.effort),
-        })
-    }
-}
-
-impl From<StoredSlotTarget> for sigo_protocol::model_access::v1::ModelSlotTarget {
-    fn from(target: StoredSlotTarget) -> Self {
-        Self {
-            mode: target.mode,
-            provider: target.provider,
-            model_id: target.model_id.into_inner(),
-            credential_id: target
-                .credential_id
-                .map(CredentialId::into_inner)
-                .unwrap_or_default(),
-            cli_kind: target.cli_kind.unwrap_or_default(),
-            effort: target.effort.unwrap_or_default(),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct StoredCredential {
     pub id: CredentialId,
@@ -166,31 +132,11 @@ pub(crate) struct StoredCredential {
     pub base_url: String,
     pub key_last4: String,
     pub status: String,
-    pub has_checked_at: bool,
-    pub checked_at: i64,
+    pub checked_at: Option<i64>,
     pub region: String,
     pub protocol: String,
     pub created_at: i64,
     pub updated_at: i64,
-}
-impl From<StoredCredential> for sigo_protocol::model_access::v1::ModelCredentialSummary {
-    fn from(value: StoredCredential) -> Self {
-        Self {
-            id: value.id.into_inner(),
-            environment_id: value.environment_id.into_inner(),
-            provider: value.provider,
-            mode: value.mode,
-            base_url: value.base_url,
-            key_last4: value.key_last4,
-            status: value.status,
-            has_checked_at: value.has_checked_at,
-            checked_at: value.checked_at,
-            region: value.region,
-            protocol: value.protocol,
-            created_at: value.created_at,
-            updated_at: value.updated_at,
-        }
-    }
 }
 #[derive(Debug, Clone)]
 pub(crate) struct SlotConfig {
@@ -198,16 +144,6 @@ pub(crate) struct SlotConfig {
     pub brain: Option<StoredSlotTarget>,
     pub routine_cheap: Option<StoredSlotTarget>,
     pub updated_at: i64,
-}
-impl From<SlotConfig> for sigo_protocol::model_access::v1::ModelSlotConfig {
-    fn from(value: SlotConfig) -> Self {
-        Self {
-            bot_id: value.bot_id.into_inner(),
-            brain: value.brain.map(Into::into),
-            routine_cheap: value.routine_cheap.map(Into::into),
-            updated_at: value.updated_at,
-        }
-    }
 }
 #[derive(Debug, Clone)]
 pub struct SaveCredentialInput {
@@ -836,8 +772,7 @@ fn map_credential_row(row: &Row<'_>) -> rusqlite::Result<StoredCredential> {
         base_url: base_url.unwrap_or_default(),
         key_last4: row.get(5)?,
         status: row.get(6)?,
-        has_checked_at: checked_at.is_some(),
-        checked_at: checked_at.unwrap_or(0),
+        checked_at,
         region: region.unwrap_or_default(),
         protocol: protocol.unwrap_or_default(),
         created_at: row.get(10)?,
@@ -846,7 +781,7 @@ fn map_credential_row(row: &Row<'_>) -> rusqlite::Result<StoredCredential> {
 }
 
 fn map_host_runtime_row(row: &Row<'_>) -> rusqlite::Result<DetectedCliAgent> {
-    let id = row.get::<_, String>(0)?;
+    let id: sigo_types::id::CliAgentId = row_id(row, 0)?;
     let binary: String = row.get(1)?;
     let display_name: String = row.get(2)?;
     let status: String = row.get(3)?;
@@ -855,7 +790,7 @@ fn map_host_runtime_row(row: &Row<'_>) -> rusqlite::Result<DetectedCliAgent> {
     let updated_at: i64 = row.get(6)?;
     Ok(DetectedCliAgent {
         detected: status != "not_found",
-        brain_adapter_kind: brain_adapter_for_cli_kind(&id).to_owned(),
+        brain_adapter_kind: brain_adapter_for_cli_kind(id.as_str()).to_owned(),
         coding_run_command: binary.clone(),
         id,
         binary,
