@@ -6,7 +6,7 @@ import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 
-import { ComputerUpdateCallout } from "./account/computer-screen.tsx";
+import { ComputerUpdateCallout } from "./account/computer-update-callout.tsx";
 import { chatClientFor } from "./chat-client.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
@@ -172,14 +172,15 @@ export function TerminalScreen({
     );
   }
 
-  if (projection.state.updateAction) {
+  if (projection.state.update) {
     const subtitle = terminalPlaceSubtitle(place, link.reference.terminalId, link.reference.coreId);
     return (
       <View style={styles.screen}>
         <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
         <FormScrollView contentContainerClassName="gap-3 p-4">
           <ComputerUpdateCallout
-            action={projection.state.updateAction}
+            environment={environment}
+            update={projection.state.update}
             testID="terminal-update-required"
           />
         </FormScrollView>

@@ -25,6 +25,7 @@ export function fakeEnvironmentConnection(
     openRecords: async () => unexpected("terminal records"),
     join: async () => undefined,
     observeLive: () => () => undefined,
+    requestUpdate: () => unexpected("an update"),
     ...overrides,
   };
 }

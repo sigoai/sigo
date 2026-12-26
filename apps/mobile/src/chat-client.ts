@@ -6,11 +6,14 @@ import { clearMobileEnvironment } from "./security/access-scopes.ts";
 
 const clients = new WeakMap<EnvironmentConnection, ChatClient>();
 
-/** The computer's name for a sentence that starts with it. */
-export function computerName(environment: EnvironmentConnection): string {
+/** The computer's name; without one, `fallback`, which suits the start of a sentence. */
+export function computerName(
+  environment: EnvironmentConnection,
+  fallback = "The computer",
+): string {
   const id = environment.access?.scope.environmentId;
   const inbox = accountInboxesStore.getState().find(({ computer }) => computer.id === id);
-  return inbox?.computer.name ?? "The computer";
+  return inbox?.computer.name ?? fallback;
 }
 
 /** The Chat views of a computer connection; one connects while somebody watches it. */

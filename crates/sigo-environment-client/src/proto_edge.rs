@@ -14,7 +14,8 @@ use sigo_protocol::environment::v1::{
     GetHostDaemonStatusResponse, GetLocalEnvironmentResponse, HelloResponse,
     HostActivity as WireHostActivity, LinkAccountResponse, MachineTargetConnectionState,
     MachineTargetStatus, PrepareRestartResponse, ReportCorePowerResponse, SelectCoreResponse,
-    StatusResponse, StreamEnvironmentResponse, stream_environment_response,
+    StatusResponse, StreamEnvironmentResponse, UpdateStage as WireUpdateStage,
+    stream_environment_response,
 };
 use sigo_protocol::layout::v1::{
     CommandLaunch, CreateTerminalIntent, EditLayoutRequest, EditLayoutResponse, ReadLayoutResponse,
@@ -47,7 +48,7 @@ use crate::types::{
     CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
     DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentDevicesInfo,
     EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult, PendingDeviceApprovalInfo, RevokedDeviceInfo,
+    LinkAccountResult, PendingDeviceApprovalInfo, RevokedDeviceInfo, UpdateStage,
 };
 
 /// Why the local Secure channel could not be opened.
@@ -274,6 +275,15 @@ pub(crate) fn map_activity(value: i32) -> Option<HostActivity> {
         WireHostActivity::Unspecified => None,
         WireHostActivity::Idle => Some(HostActivity::Idle),
         WireHostActivity::BotTurnRunning => Some(HostActivity::BotTurnRunning),
+    }
+}
+
+pub(crate) const fn wire_update_stage(stage: UpdateStage) -> WireUpdateStage {
+    match stage {
+        UpdateStage::Downloading => WireUpdateStage::Downloading,
+        UpdateStage::Installing => WireUpdateStage::Installing,
+        UpdateStage::UpToDate => WireUpdateStage::UpToDate,
+        UpdateStage::Failed => WireUpdateStage::Failed,
     }
 }
 

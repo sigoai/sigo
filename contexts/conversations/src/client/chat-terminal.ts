@@ -35,9 +35,8 @@ export interface ChatSent {
  * - `live`: updates arrive.
  * - `failed`: the computer answered with an error; it is tried again, sooner with `retry`.
  * - `ended`: this device lost access.
- * - `unsupported`: the computer runs a Sigo without this Chat.
  */
-export type ChatConnection = "idle" | "waiting" | "live" | "failed" | "ended" | "unsupported";
+export type ChatConnection = "idle" | "waiting" | "live" | "failed" | "ended";
 
 export interface ChatSnapshot {
   readonly connection: ChatConnection;
@@ -385,10 +384,6 @@ export class ChatTerminal {
         if (accessLost(error)) {
           this.#set({ connection: "ended" });
           this.#options.onAccessLost();
-          return;
-        }
-        if (isDaemonRpcError(error) && error.status === StatusCode.UNIMPLEMENTED) {
-          this.#set({ connection: "unsupported" });
           return;
         }
         if (isDaemonRpcError(error) && error.status !== StatusCode.UNAVAILABLE)

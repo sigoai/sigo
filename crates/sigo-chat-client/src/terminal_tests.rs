@@ -239,22 +239,18 @@ async fn a_lost_stream_is_opened_again_and_an_error_waits_for_the_person() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_older_computer_and_a_lost_access_are_not_tried_again() {
-    for (error, connection) in [
-        (
-            CallError::new(ErrorKind::Unimplemented, "").into(),
-            "unsupported",
-        ),
-        (ChannelError::DeviceRevoked.into(), "ended"),
-    ] {
-        let computer = Arc::new(Computer::default());
-        computer.streams.lock().unwrap().push_back(Err(error));
-        let chat = computer.chat();
-        let _watch = chat.watch(&Handle::current());
-        tokio::time::sleep(Duration::from_secs(60)).await;
-        assert_eq!(view(&chat)["connection"], connection);
-        assert_eq!(computer.watched.load(Ordering::Relaxed), 1);
-    }
+async fn a_lost_access_is_not_tried_again() {
+    let computer = Arc::new(Computer::default());
+    computer
+        .streams
+        .lock()
+        .unwrap()
+        .push_back(Err(ChannelError::DeviceRevoked.into()));
+    let chat = computer.chat();
+    let _watch = chat.watch(&Handle::current());
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(view(&chat)["connection"], "ended");
+    assert_eq!(computer.watched.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test(start_paused = true)]
