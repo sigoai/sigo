@@ -25,7 +25,7 @@ pub(crate) enum PolicyDecision {
         reason: String,
     },
     ParkForDecision {
-        rule_id: &'static str,
+        rule_code: &'static str,
         intent_hash: String,
         detail: String,
     },
@@ -88,7 +88,7 @@ pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyD
         }
         if input.tainted {
             return PolicyDecision::ParkForDecision {
-                rule_id: "tainted_write",
+                rule_code: "tainted_write",
                 intent_hash: compute_intent_hash(&json!({
                     "gate": "connector_tainted_write",
                     "botId": input.bot_id,
@@ -102,7 +102,7 @@ pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyD
         let own_write_auto = input.grant.is_some_and(|g| g.own_write_auto);
         if !own_write_auto {
             return PolicyDecision::ParkForDecision {
-                rule_id: "own_write_approval",
+                rule_code: "own_write_approval",
                 intent_hash: compute_intent_hash(&json!({
                     "gate": "connector_own_write",
                     "botId": input.bot_id,
@@ -124,7 +124,7 @@ pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyD
         return PolicyDecision::Allow;
     }
     PolicyDecision::ParkForDecision {
-        rule_id: "external_send",
+        rule_code: "external_send",
         intent_hash: compute_intent_hash(&json!({
             "gate": "connector_external_send",
             "botId": input.bot_id,
