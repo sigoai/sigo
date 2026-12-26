@@ -4,7 +4,7 @@ pub use crate::bindings::account::requests::SensitiveActionRequest;
 pub use crate::bindings::account::snapshot::{AccountSnapshot, AccountStatus};
 use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord};
 use crate::keychain::DesktopKeychain;
-use crate::runtime::{RuntimeSpawner, ShellRuntime};
+use crate::runtime::ShellRuntime;
 use crate::self_host::{read_service_override, resolve_service_origin_file};
 use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,7 @@ use sigo_account_client::{
 };
 use sigo_daemon_client::{LocalAccountLink, LocalHost};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
-use sigo_types::id::{AccountId, PersonalAccessTokenId, SignInRequestId};
+use sigo_types::id::{AccountId, PersonalAccessTokenId};
 use sigo_types::{BoxFuture, secret::SecretString};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -83,7 +83,6 @@ pub(crate) fn open_in_os_browser(url: &str) -> Result<(), AccountError> {
 #[derive(Clone)]
 pub struct AccountController {
     account: DesktopAccount,
-    runtime: RuntimeSpawner,
     keychain: DesktopKeychain,
     snapshot_rx: watch::Receiver<AccountSnapshot>,
 }
@@ -212,8 +211,8 @@ impl AccountController {
         Self::with_ports_and_official(
             runtime,
             store,
-            &service_origin.clone(),
-            service_origin,
+            &service_origin,
+            ServiceOrigin::parse(DEFAULT_SERVICE_ORIGIN).expect("valid default Service"),
             service_origin_file,
             service,
             keychain,
@@ -239,7 +238,6 @@ impl AccountController {
         computer_name: Option<String>,
         state_dir: Option<PathBuf>,
     ) -> Self {
-        let has_host = state_dir.is_some();
         let (account, owner) = DesktopAccount::new(DesktopAccountPorts {
             origin: service_origin.clone(),
             official_origin,
@@ -261,30 +259,11 @@ impl AccountController {
                 () = async { tokio::join!(owner, projection); } => {}
             }
         });
-        let controller = Self {
+        Self {
             account,
-            runtime: runtime.spawner(),
             keychain,
             snapshot_rx,
-        };
-        let resumed = controller.clone();
-        runtime.spawn_tracked(async move {
-            if let Some(request_id) = resumed.account.client().pending_desktop_sign_in().await {
-                resumed.poll_sign_in_request(request_id);
-            }
-            if has_host {
-                resumed.refresh_linked_notice().await;
-            }
-        });
-        let account = controller.account.clone();
-        let shutdown = runtime.spawner().shutdown_token();
-        runtime.spawn_tracked(async move {
-            tokio::select! {
-                () = shutdown.cancelled() => {}
-                () = account.client().reconcile_retired_desktop_sign_ins() => {}
-            }
-        });
-        controller
+        }
     }
 
     /// Returns the latest acyclic, secret-free account snapshot.
@@ -416,27 +395,11 @@ impl AccountController {
 
     /// Begins versioned system-browser Account sign-in on the selected Service.
     pub async fn begin_sign_in(&self) -> Result<AccountSnapshot, ShellError> {
-        let request = self
-            .account
-            .client()
-            .begin_desktop_sign_in_request()
+        self.account
+            .begin_sign_in()
             .await
             .map_err(map_account_error)?;
-        if let Some(request_id) = request {
-            self.poll_sign_in_request(request_id);
-        }
         Ok(self.snapshot())
-    }
-
-    fn poll_sign_in_request(&self, request_id: SignInRequestId) {
-        let account = self.account.clone();
-        let shutdown = self.runtime.shutdown_token();
-        self.runtime.spawn_tracked(async move {
-            tokio::select! {
-                () = shutdown.cancelled() => {}
-                () = account.client().complete_desktop_sign_in_request(&request_id) => {}
-            }
-        });
     }
 
     /// Reopens the exact pending browser sign-in URL (`DP-048`).
@@ -565,9 +528,7 @@ impl AccountController {
     /// `AccountClient` and returns the base64-encoded `NativeToWeb` response frame.
     pub async fn dispatch_bridge_frame_b64(&self, frame_b64: &str) -> Result<String, ShellError> {
         self.account
-            .dispatch_bridge_frame_b64(frame_b64, |request_id| {
-                self.poll_sign_in_request(request_id)
-            })
+            .dispatch_bridge_frame_b64(frame_b64)
             .await
             .map_err(map_account_error)
     }
