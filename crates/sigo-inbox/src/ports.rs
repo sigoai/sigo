@@ -6,7 +6,8 @@ use herdr_client::types::{MachineView, Terminal as CoreTerminal};
 use sigo_types::BoxFuture;
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_types::peer::PeerCredentials;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use crate::agent_context::AgentContext;
 use crate::approvals::ApprovalAuthority;
@@ -69,7 +70,7 @@ pub trait TerminalCorePort: Send + Sync + 'static {
     fn subscribe_core_feed(
         &self,
         environment_id: EnvironmentId,
-        shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
     ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>>;
 
     fn is_machine_target<'a>(

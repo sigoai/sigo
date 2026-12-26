@@ -24,7 +24,11 @@ async fn host_rechecks_link_and_selection_on_each_private_call() {
     let child =
         MuxSession::open_local_unix(child, SessionRole::Responder, SessionOptions::default())
             .unwrap();
-    let task = tokio::spawn(serve_runtime_requests(parent, path.clone()));
+    let task = tokio::spawn(serve_runtime_requests(
+        parent,
+        path.clone(),
+        CancellationToken::new(),
+    ));
     let client = RuntimeHostServiceClient::new(RpcClient::new(child.clone()));
     let options = || RpcCallOptions {
         deadline_ms: 2000,

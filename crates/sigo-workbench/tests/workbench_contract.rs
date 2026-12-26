@@ -26,7 +26,8 @@ use sigo_protocol::terminals::v1::{
     ReconnectMachineRequest, ReconnectMachineResponse, RemoveMachineRequest, RemoveMachineResponse,
     RemoveScratchRequest, RemoveWorktreeRequest, RemoveWorktreeResponse, RerunTerminalRequest,
     StageScreenshotRequest, SummonScratchRequest, TerminalDirectoryServiceServer,
-    WorktreeServiceServer, terminal_directory_service::methods as dir_methods,
+    WorkbenchServiceServer, WorktreeServiceServer,
+    terminal_directory_service::methods as dir_methods,
     worktree_service::methods as worktree_methods,
 };
 use sigo_rpc::{
@@ -39,8 +40,8 @@ use sigo_types::time::{Clock, FakeClock, UnixMs};
 use sigo_workbench::{
     AgentLaunchHookPort, AgentProjectionPort, Config, CoreStatePort, DocInvalidatedEvent,
     EnvironmentProjectionHub, EnvironmentScopePort, LayoutManager, LayoutRpcService,
-    LocalEnvironment, TerminalDirectoryManager, TerminalDirectoryRpcService, WorktreeManager,
-    WorktreeRpcService,
+    LocalEnvironment, TerminalDirectoryManager, TerminalDirectoryRpcService, WorkbenchRpcService,
+    WorktreeManager, WorktreeRpcService,
 };
 use tokio::sync::{broadcast, watch};
 use tokio_util::task::TaskTracker;
@@ -294,7 +295,11 @@ impl Harness {
             sigo_terminal_streams::Config::new(state_dir.clone()),
             Arc::new(FakeHost),
         );
-        let hub = EnvironmentProjectionHub::new(Arc::clone(&core_state), Arc::clone(&scope));
+        let hub = EnvironmentProjectionHub::new(
+            Arc::clone(&core_state),
+            Arc::clone(&scope),
+            &tokio_util::sync::CancellationToken::new(),
+        );
         let layout = LayoutManager::new(config.clone(), streams.clone());
         let directory = TerminalDirectoryManager::new(
             config.clone(),
@@ -305,6 +310,10 @@ impl Harness {
         let worktree = WorktreeManager::new(config, streams.clone(), layout.clone());
         let router = Arc::new(
             RpcRouter::new(TestAuthorizer)
+                .with_service(WorkbenchServiceServer::new(WorkbenchRpcService::new(
+                    streams.clone(),
+                    scope,
+                )))
                 .with_service(LayoutServiceServer::new(LayoutRpcService::new(layout)))
                 .with_service(TerminalDirectoryServiceServer::new(
                     TerminalDirectoryRpcService::new(directory),
@@ -355,6 +364,48 @@ fn domain_code(err: RpcError) -> (i32, String) {
         } => (status, domain_code),
         other => panic!("expected a status trailer, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn workbench_catalog_and_screen_reads_are_scoped_to_this_environment() {
+    use sigo_protocol::terminals::v1::{
+        GetCatalogRequest, GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, TerminalRef,
+        workbench_service::methods,
+    };
+
+    let harness = Harness::new(false, false).await;
+    let catalog = harness
+        .rpc
+        .unary::<_, GetCatalogResponse>(
+            methods::GET_CATALOG,
+            &GetCatalogRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap()
+        .catalog
+        .unwrap();
+    assert_eq!(catalog.environment_id, harness.environment_id);
+    assert_eq!(catalog.name, "test-env");
+    assert!(catalog.targets.is_empty());
+    let error = harness
+        .rpc
+        .unary::<_, ReadScreenResponse>(
+            methods::READ_SCREEN,
+            &ReadScreenRequest {
+                reference: Some(TerminalRef {
+                    environment_id: "another-environment".into(),
+                    core_id: "core".into(),
+                    terminal_id: "terminal".into(),
+                }),
+                lines: 1,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(domain_code(error).1, codes::TERMINAL_UNAVAILABLE);
+    harness.finish().await;
 }
 
 #[tokio::test]

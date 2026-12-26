@@ -3,7 +3,8 @@ use sigo_terminal_streams::TerminalStreams;
 use sigo_types::BoxFuture;
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_workbench::EnvironmentProjectionHub;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 /// Core sessions and the shared Environment projection consumed by Inbox.
@@ -110,15 +111,15 @@ impl TerminalCorePort for InboxCore {
     fn subscribe_core_feed(
         &self,
         environment_id: EnvironmentId,
-        shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
     ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>> {
         let streams = self.streams.clone();
         let tasks = self.tasks.clone();
         let projection = self.projection.clone();
         Box::pin(async move {
-            let mut forward_shutdown = shutdown.clone();
+            let forward_shutdown = shutdown.clone();
             let mut source = projection
-                .subscribe_core_feed(&streams, environment_id, shutdown)
+                .subscribe_core_feed(&streams, environment_id)
                 .await;
             // Preserve event order. Backpressure lets the source detect lag and
             // recover with a fresh snapshot instead of dropping incremental updates.
@@ -127,7 +128,7 @@ impl TerminalCorePort for InboxCore {
                 loop {
                     let event = tokio::select! {
                         biased;
-                        _ = forward_shutdown.wait_for(|&v| v) => break,
+                        () = forward_shutdown.cancelled() => break,
                         event = source.recv() => event,
                     };
                     let Some(event) = event else {
@@ -135,7 +136,7 @@ impl TerminalCorePort for InboxCore {
                     };
                     if tokio::select! {
                         biased;
-                        _ = forward_shutdown.wait_for(|&v| v) => true,
+                        () = forward_shutdown.cancelled() => true,
                         result = tx.send(map_feed_event(event)) => result.is_err(),
                     } {
                         break;

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use rusqlite::{OptionalExtension, params};
 use sigo_host_state::DegradedCode;
@@ -620,13 +621,13 @@ impl InboxMarksStore {
     pub fn spawn_loop(
         &self,
         agents: AgentProjectionManager,
-        mut shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
     ) -> tokio::task::JoinHandle<()> {
         let store = self.clone();
         self.inner.config.tasks.spawn(async move {
             let mut proj_rx = agents.subscribe_version();
             loop {
-                if *shutdown.borrow() {
+                if shutdown.is_cancelled() {
                     break;
                 }
                 if let Some(projected) = agents.current()
@@ -647,7 +648,7 @@ impl InboxMarksStore {
                                 }
                             }
                             () = store.inner.loop_wake.notified() => {}
-                            _ = shutdown.wait_for(|&v| v) => break,
+                            () = shutdown.cancelled() => break,
                         }
                     }
                     None => {
@@ -658,7 +659,7 @@ impl InboxMarksStore {
                                 }
                             }
                             () = store.inner.loop_wake.notified() => {}
-                            _ = shutdown.wait_for(|&v| v) => break,
+                            () = shutdown.cancelled() => break,
                         }
                     }
                 }

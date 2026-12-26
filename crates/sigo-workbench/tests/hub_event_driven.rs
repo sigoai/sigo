@@ -225,7 +225,11 @@ async fn supervisor_waits_event_driven_without_polling_and_rescans_on_socket_cha
         root: watched.clone(),
         selection_tx,
     });
-    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+    let hub = EnvironmentProjectionHub::new(
+        core_state,
+        Arc::new(TestScope),
+        &tokio_util::sync::CancellationToken::new(),
+    );
 
     // No core is present, so subscribe returns None after starting the supervisor.
     let subscribed = hub
@@ -286,7 +290,11 @@ async fn supervisor_with_healthy_watcher_has_no_periodic_wakeups() {
         root: watched.clone(),
         selection_tx,
     });
-    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+    let hub = EnvironmentProjectionHub::new(
+        core_state,
+        Arc::new(TestScope),
+        &tokio_util::sync::CancellationToken::new(),
+    );
 
     let subscribed = hub
         .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
@@ -333,7 +341,11 @@ async fn hears(machine_states: &'static [&'static str], expected: &str) {
         root: watched.clone(),
         selection_tx,
     });
-    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+    let hub = EnvironmentProjectionHub::new(
+        core_state,
+        Arc::new(TestScope),
+        &tokio_util::sync::CancellationToken::new(),
+    );
 
     let (snapshot, _, _, mut updates) = hub
         .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)

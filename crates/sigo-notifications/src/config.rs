@@ -8,7 +8,15 @@ use sigo_store::{Migration, SchemaPlan};
 use sigo_types::time::{Clock, SystemClock};
 use tokio_util::task::TaskTracker;
 
+use crate::BotPushSnapshotPort;
 use crate::transport::PushTransportConfig;
+use tokio::sync::Notify;
+
+#[derive(Clone)]
+pub struct BotPushFeed {
+    pub source: Arc<dyn BotPushSnapshotPort>,
+    pub changed: Arc<Notify>,
+}
 
 /// SQLite database filename owned exclusively by `sigo-notifications`.
 pub const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
@@ -88,6 +96,7 @@ pub struct Config {
     pub clock: Arc<dyn Clock>,
     pub tasks: TaskTracker,
     pub transport: PushTransportConfig,
+    pub bot_push: Option<BotPushFeed>,
 }
 
 impl Config {
@@ -97,7 +106,17 @@ impl Config {
             clock: Arc::new(SystemClock),
             tasks,
             transport: PushTransportConfig::from_env(),
+            bot_push: None,
         }
+    }
+
+    pub fn with_bot_push(
+        mut self,
+        source: Arc<dyn BotPushSnapshotPort>,
+        changed: Arc<Notify>,
+    ) -> Self {
+        self.bot_push = Some(BotPushFeed { source, changed });
+        self
     }
 
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {

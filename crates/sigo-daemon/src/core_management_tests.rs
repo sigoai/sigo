@@ -4,7 +4,7 @@ use sigo_environment::{CoreConfig, CoreManager};
 use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::environment::v1::CoreSourceKind as WireSourceKind;
 use std::{fs, path::PathBuf, sync::Arc};
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 fn temp_dir(prefix: &str) -> PathBuf {
@@ -39,84 +39,26 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
     };
     let supervision = SupervisionRegistry::new();
     let relay_state = sigo_relay_host::RelayState::new();
-    let (_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_rx = CancellationToken::new();
     let core_manager = CoreManager::new(dir.clone(), &core_config, supervision.clone());
     let account_linker =
-        sigo_environment::AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx);
+        sigo_environment::AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx.clone());
     let streams = TerminalStreamManager::with_services(
         dir.clone(),
         core_config.clone(),
         core_manager,
         account_linker,
+        &shutdown_rx,
     );
-    let access = crate::access_ports::daemon_access(dir.clone());
-    let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-        streams.local_environment_id().await,
-        "This computer".to_owned(),
+    let router = Arc::new(crate::test_support::test_router(
         &dir,
+        &streams.local_environment_id().await,
         &streams,
-        supervision.clone(),
-        sigo_inbox::DEFAULT_SNOOZE_MS,
-        access.clone(),
-        watch::channel(false).1,
-        tokio_util::task::TaskTracker::new(),
-    );
-    let agents = inbox_stack.agents;
-    let inbox = inbox_stack.inbox;
-    let notifications = inbox_stack.notifications;
-    let operation_approvals = inbox_stack.operation_approvals;
-    let wb_config = crate::workbench_wiring::workbench_config(
-        &dir,
-        &streams,
-        &agents,
-        tokio_util::task::TaskTracker::new(),
-        false,
-    );
-    let (layout, terminal_directory, worktree) =
-        crate::workbench_wiring::build_managers(wb_config, &streams);
-    let workspace_replica = crate::new_workspace_replica_manager(&dir, None);
-    let runtime = sigo_runtime_supervisor::RuntimeSupervisor::new(
-        sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
-            dir.clone(),
-            streams.local_environment_id().await,
-        ),
-        supervision.clone(),
-    );
-    let state = Arc::new(crate::rpc_router::DaemonWiring {
-        state_dir: dir.clone(),
-        app_version: "0.1.0".to_owned(),
-        host: "cli".to_owned(),
-        pid: 4242,
-        started_at_ms: 1_700_000_000_000,
-        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-        features: vec![],
-        workbench_origin: "http://127.0.0.1:0".to_owned(),
-        relay_state,
         supervision,
-        access,
-        files: crate::files_wiring::new_files_manager(
-            &streams,
-            &agents,
-            "env-test".parse().unwrap(),
-            tokio_util::task::TaskTracker::new(),
-        ),
-        streams: streams.clone(),
-        agents,
-        inbox,
-        operation_approvals,
-        notifications,
-        layout,
-        terminal_directory,
-        worktree,
-        workspace_replica,
-        runtime,
-        restart_tx: None,
-        allow_remote_writes: false,
-        remote_updater: None,
-        claude_home: sigo_conversations::resolve_claude_home(),
-        explainer_outbox: None,
-    });
-    let router = crate::rpc_router::DaemonRouter::new(&state);
+        &[],
+        false,
+        None,
+    ));
 
     let all_methods: &[(&str, Vec<u8>)] = &[
         (
@@ -276,7 +218,7 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
             .get_host_daemon_status(&GetHostDaemonStatusRequest {}, RpcCallOptions::default())
             .await
             .unwrap();
-        assert_eq!(status_resp.pid, 4242);
+        assert_eq!(status_resp.pid, u64::from(crate::test_support::TEST_PID));
         assert_eq!(status_resp.host, "cli");
 
         let report = core_client

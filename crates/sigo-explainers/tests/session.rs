@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use sigo_access::{RelayDeviceContext, SessionCaller};
 use sigo_environment_store::EnvironmentStore;
@@ -16,7 +17,8 @@ async fn relinking_fences_an_existing_publication_session() {
         .await
         .unwrap();
 
-    let (stop, shutdown) = watch::channel(false);
+    let stop = CancellationToken::new();
+    let shutdown = stop.clone();
     let (_link, changes) = watch::channel(0);
     let outbox = ExplainerOutbox::start(
         environment.clone(),
@@ -45,7 +47,7 @@ async fn relinking_fences_an_existing_publication_session() {
         .unwrap();
     assert!(!sees_publications(&environment, &caller).await);
 
-    stop.send(true).unwrap();
+    stop.cancel();
     outbox.shutdown().await;
     std::fs::remove_dir_all(dir).unwrap();
 }

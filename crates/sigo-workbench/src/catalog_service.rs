@@ -1,9 +1,11 @@
 //! Owner-scope local WorkbenchService RPC handlers (`GetCatalog`, `ReadScreen`)
 //! supporting local `herdr-core` targets and `hc machine` Remote machines (ADR-0063, ADR-0072).
 
-use sigo_workbench::{checkout_root, resolve_local_home};
+use crate::{EnvironmentScopePort, checkout_root, resolve_local_home};
+use sigo_terminal_streams::TerminalStreams;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
@@ -11,196 +13,195 @@ use herdr_client::types::{
     CoreErrorKind, DocGetParams, DocGetResult, METHOD_DOC_GET, MachineState, Terminal,
     TerminalListParams, TerminalReadParams, TerminalState,
 };
-use sigo_peer_environment::{
+use sigo_types::catalog::{
     CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal, EnvironmentCatalog,
     ReadScreen,
 };
 use sigo_types::error::{DomainError, ErrorKind, codes};
 mod rpc;
-use crate::streams::TerminalStreamManager;
-
-/// Generated `sigo.terminals.v1.WorkbenchService` implementation (ADR-0081).
-pub(crate) struct Workbench {
-    streams: TerminalStreamManager,
+/// Local Workbench reads shared by the RPC adapter and the PeerEnvironment bridge.
+#[derive(Clone)]
+pub struct WorkbenchRpcService {
+    streams: TerminalStreams,
+    scope: Arc<dyn EnvironmentScopePort>,
 }
 
-impl Workbench {
-    pub(crate) fn new(streams: TerminalStreamManager) -> Self {
-        Self { streams }
+impl WorkbenchRpcService {
+    pub fn new(streams: TerminalStreams, scope: Arc<dyn EnvironmentScopePort>) -> Self {
+        Self { streams, scope }
     }
-}
 
-/// Handles workbench catalog projection with `local_owner` controlling whether local core socket
-/// paths and local git checkout roots are resolved (disabled for remote Trusted device callers).
-pub(crate) async fn handle_get_catalog_for_caller(
-    streams: &TerminalStreamManager,
-    local_owner: bool,
-) -> EnvironmentCatalog {
-    let environment_id = streams.local_environment_id().await;
-    let cores = streams.list_core_sessions().await;
-    let mut targets = Vec::new();
+    /// Only the local owner sees socket paths and checkout roots.
+    pub async fn get_catalog(&self, local_owner: bool) -> EnvironmentCatalog {
+        let streams = &self.streams;
+        let environment_id = streams.local_environment_id().await;
+        let cores = streams.live_core_sessions().await;
+        let mut targets = Vec::new();
 
-    for (core_id, socket_path, session) in cores {
-        let socket_str = if local_owner {
-            socket_path.to_string_lossy().into_owned()
-        } else {
-            String::new()
-        };
-        let list_res = session
-            .terminal_list(TerminalListParams {
-                all: Some(true),
-                labels: None,
-            })
+        for (core_id, socket_path, session) in cores {
+            let socket_str = if local_owner {
+                socket_path.to_string_lossy().into_owned()
+            } else {
+                String::new()
+            };
+            let list_res = session
+                .terminal_list(TerminalListParams {
+                    all: Some(true),
+                    labels: None,
+                })
+                .await;
+
+            let Ok(list) = list_res else {
+                targets.push(CatalogTarget {
+                    id: core_id,
+                    name: String::new(),
+                    socket_path: socket_str,
+                    status: "offline".to_owned(),
+                    spaces: Vec::new(),
+                    terminals: Vec::new(),
+                });
+                continue;
+            };
+
+            let mut local_raw: Vec<Terminal> = Vec::new();
+            let mut machine_raw: HashMap<String, Vec<Terminal>> = HashMap::new();
+            for term in list.terminals {
+                if let Some((machine_name, stripped_addr)) = term.address.split_once('/') {
+                    if !machine_name.is_empty() && !stripped_addr.is_empty() {
+                        let mut cloned = term.clone();
+                        stripped_addr.clone_into(&mut cloned.address);
+                        machine_raw
+                            .entry(machine_name.to_owned())
+                            .or_default()
+                            .push(cloned);
+                    }
+                } else {
+                    local_raw.push(term);
+                }
+            }
+
+            let (local_terminals, local_names, local_cwds, local_titles) =
+                summarize_terminals(&local_raw);
+            let (local_spaces, local_status) = read_spaces_for_target(
+                &session,
+                None,
+                &local_names,
+                &local_cwds,
+                &local_titles,
+                local_owner,
+            )
             .await;
 
-        let Ok(list) = list_res else {
             targets.push(CatalogTarget {
                 id: core_id,
                 name: String::new(),
                 socket_path: socket_str,
-                status: "offline".to_owned(),
-                spaces: Vec::new(),
-                terminals: Vec::new(),
+                status: local_status.to_owned(),
+                spaces: local_spaces,
+                terminals: local_terminals,
             });
-            continue;
-        };
 
-        let mut local_raw: Vec<Terminal> = Vec::new();
-        let mut machine_raw: HashMap<String, Vec<Terminal>> = HashMap::new();
-        for term in list.terminals {
-            if let Some((machine_name, stripped_addr)) = term.address.split_once('/') {
-                if !machine_name.is_empty() && !stripped_addr.is_empty() {
-                    let mut cloned = term.clone();
-                    stripped_addr.clone_into(&mut cloned.address);
-                    machine_raw
-                        .entry(machine_name.to_owned())
-                        .or_default()
-                        .push(cloned);
-                }
-            } else {
-                local_raw.push(term);
-            }
-        }
+            // Include Remote machines (`hc machine`) hosted through this local core.
+            if let Ok(machines) = session.machine_list().await {
+                for machine in machines.machines {
+                    if machine.id.is_empty() || machine.name.is_empty() {
+                        continue;
+                    }
+                    let Ok(core_id) = machine.id.parse() else {
+                        continue;
+                    };
+                    let raw_terms = machine_raw.remove(&machine.name).unwrap_or_default();
+                    let (m_terminals, m_names, m_cwds, m_titles) = summarize_terminals(&raw_terms);
+                    let connected = machine.state == MachineState::Connected;
+                    if !connected {
+                        targets.push(CatalogTarget {
+                            id: core_id,
+                            name: machine.name,
+                            socket_path: String::new(),
+                            status: "offline".to_owned(),
+                            spaces: Vec::new(),
+                            terminals: m_terminals,
+                        });
+                        continue;
+                    }
 
-        let (local_terminals, local_names, local_cwds, local_titles) =
-            summarize_terminals(&local_raw);
-        let (local_spaces, local_status) = read_spaces_for_target(
-            &session,
-            None,
-            &local_names,
-            &local_cwds,
-            &local_titles,
-            local_owner,
-        )
-        .await;
+                    let (m_spaces, m_status) = read_spaces_for_target(
+                        &session,
+                        Some(&machine.name),
+                        &m_names,
+                        &m_cwds,
+                        &m_titles,
+                        false,
+                    )
+                    .await;
 
-        targets.push(CatalogTarget {
-            id: core_id,
-            name: String::new(),
-            socket_path: socket_str,
-            status: local_status.to_owned(),
-            spaces: local_spaces,
-            terminals: local_terminals,
-        });
-
-        // Include Remote machines (`hc machine`) hosted through this local core.
-        if let Ok(machines) = session.machine_list().await {
-            for machine in machines.machines {
-                if machine.id.is_empty() || machine.name.is_empty() {
-                    continue;
-                }
-                let Ok(core_id) = machine.id.parse() else {
-                    continue;
-                };
-                let raw_terms = machine_raw.remove(&machine.name).unwrap_or_default();
-                let (m_terminals, m_names, m_cwds, m_titles) = summarize_terminals(&raw_terms);
-                let connected = machine.state == MachineState::Connected;
-                if !connected {
                     targets.push(CatalogTarget {
                         id: core_id,
                         name: machine.name,
                         socket_path: String::new(),
-                        status: "offline".to_owned(),
-                        spaces: Vec::new(),
+                        status: m_status.to_owned(),
+                        spaces: m_spaces,
                         terminals: m_terminals,
                     });
-                    continue;
                 }
-
-                let (m_spaces, m_status) = read_spaces_for_target(
-                    &session,
-                    Some(&machine.name),
-                    &m_names,
-                    &m_cwds,
-                    &m_titles,
-                    false,
-                )
-                .await;
-
-                targets.push(CatalogTarget {
-                    id: core_id,
-                    name: machine.name,
-                    socket_path: String::new(),
-                    status: m_status.to_owned(),
-                    spaces: m_spaces,
-                    terminals: m_terminals,
-                });
             }
+        }
+
+        EnvironmentCatalog {
+            environment_id,
+            name: self.scope.local_environment().await.name,
+            targets,
         }
     }
 
-    EnvironmentCatalog {
-        environment_id,
-        name: streams.account_linker().local_environment().await.name,
-        targets,
-    }
-}
-
-/// Handles `WorkbenchService/ReadScreen` for a local core terminal or Remote machine terminal.
-pub(crate) async fn handle_read_screen(
-    streams: &TerminalStreamManager,
-    req: ReadScreen,
-) -> Result<String, DomainError> {
-    let Some(reference) = req.reference else {
-        return Err(DomainError::new(
-            ErrorKind::InvalidArgument,
-            codes::INVALID_ARGUMENT,
-            "Missing Terminal reference.",
-        ));
-    };
-    if reference.environment_id != streams.local_environment_id().await
-        || reference.terminal_id.as_str().contains('/')
-    {
-        return Err(terminal_unavailable());
-    }
-
-    let cores = streams.list_core_sessions().await;
-
-    // 1. Direct local core match.
-    if let Some((_, _, session)) = cores.iter().find(|(id, _, _)| *id == reference.core_id) {
-        return read_screen_from_session(session, reference.terminal_id.into_inner(), req.lines)
-            .await;
-    }
-
-    // 2. Remote machine (`hc machine`) match hosted by a local core.
-    for (_, _, session) in &cores {
-        let Ok(machines) = session.machine_list().await else {
-            continue;
+    /// Handles `WorkbenchService/ReadScreen` for a local core terminal or Remote machine terminal.
+    pub async fn read_screen(&self, req: ReadScreen) -> Result<String, DomainError> {
+        let streams = &self.streams;
+        let Some(reference) = req.reference else {
+            return Err(DomainError::new(
+                ErrorKind::InvalidArgument,
+                codes::INVALID_ARGUMENT,
+                "Missing Terminal reference.",
+            ));
         };
-        if let Some(machine) = machines
-            .machines
-            .into_iter()
-            .find(|m| m.id == reference.core_id.as_str())
+        if reference.environment_id != streams.local_environment_id().await
+            || reference.terminal_id.as_str().contains('/')
         {
-            if machine.state != MachineState::Connected || machine.name.is_empty() {
-                return Err(core_unavailable());
-            }
-            let routed = format!("{}/{}", machine.name, reference.terminal_id);
-            return read_screen_from_session(session, routed, req.lines).await;
+            return Err(terminal_unavailable());
         }
-    }
 
-    Err(core_unavailable())
+        let cores = streams.live_core_sessions().await;
+
+        // 1. Direct local core match.
+        if let Some((_, _, session)) = cores.iter().find(|(id, _, _)| *id == reference.core_id) {
+            return read_screen_from_session(
+                session,
+                reference.terminal_id.into_inner(),
+                req.lines,
+            )
+            .await;
+        }
+
+        // 2. Remote machine (`hc machine`) match hosted by a local core.
+        for (_, _, session) in &cores {
+            let Ok(machines) = session.machine_list().await else {
+                continue;
+            };
+            if let Some(machine) = machines
+                .machines
+                .into_iter()
+                .find(|m| m.id == reference.core_id.as_str())
+            {
+                if machine.state != MachineState::Connected || machine.name.is_empty() {
+                    return Err(core_unavailable());
+                }
+                let routed = format!("{}/{}", machine.name, reference.terminal_id);
+                return read_screen_from_session(session, routed, req.lines).await;
+            }
+        }
+
+        Err(core_unavailable())
+    }
 }
 
 async fn read_screen_from_session(

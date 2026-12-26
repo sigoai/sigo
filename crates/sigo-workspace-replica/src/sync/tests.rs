@@ -14,10 +14,11 @@ use sigo_types::secret::SecretString;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{Notify, watch};
+use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
@@ -181,7 +182,7 @@ async fn serve_http_once(
 }
 
 async fn pull(store: &WorkspaceReplicaStore, credential: &ReplicaCredential) -> PullOutcome {
-    let (_cancel, cancelled) = watch::channel(false);
+    let cancelled = CancellationToken::new();
     pull_workspace_replica(
         store,
         credential,
@@ -274,7 +275,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
         let (origin, attempts) = refuse_websockets(frame).await;
         let credential = credential(origin);
         let store = seeded_store(&credential.scope).await;
-        let (_cancel, cancelled) = watch::channel(false);
+        let cancelled = CancellationToken::new();
         let ended = tokio::time::timeout(
             Duration::from_secs(5),
             sync_workspace_replica(
@@ -337,7 +338,7 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
         )
         .await
         .unwrap();
-    let (_cancel, cancelled) = watch::channel(false);
+    let cancelled = CancellationToken::new();
     let drained = run_workspace_outbox(
         store.clone(),
         sending.clone(),
