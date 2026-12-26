@@ -1,6 +1,6 @@
 //! Layer 3 desktop client for Sigo Environments (ADR-0087).
 //!
-//! Reuses `sigo-host-core::LocalDaemonClient`, `sigo-channel::MuxSession::open_local_unix`, and
+//! Reuses `sigo-daemon-client::LocalDaemonClient`, `sigo-channel::MuxSession::open_local_unix`, and
 //! `sigo-rpc::RpcClient` on the local transport path, driven by the sans-IO
 //! `sigo-environment-machine` with structured concurrency (`TaskTracker` + `CancellationToken`).
 //! Generated `sigo-protocol` types are translated strictly inside a private edge module and never
@@ -81,7 +81,7 @@ pub use sigo_environment_machine::{
     CoreHealthKind, DisconnectReason, HostActivity, HostDaemonObservation, LoginItemMachine,
     LoginItemPolicy, ServingDaemon, decide_convergence,
 };
-pub use sigo_host_core::SocketEndpoint;
+pub use sigo_host_state::SocketEndpoint;
 pub use sigo_types::error::ErrorKind;
 pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,

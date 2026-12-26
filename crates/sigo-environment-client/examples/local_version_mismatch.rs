@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_host_core::{ensure_private_socket_dir, resolve_socket_endpoint};
+use sigo_host_state::{ensure_private_socket_dir, resolve_socket_endpoint};
 use sigo_rpc::{StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_types::error::codes;
 

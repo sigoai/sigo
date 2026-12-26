@@ -98,7 +98,7 @@ impl ChannelLog {
 mod tests {
     use std::path::PathBuf;
 
-    use sigo_host_core::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
+    use sigo_logging::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
 
     use super::*;
 

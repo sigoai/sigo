@@ -3,7 +3,8 @@
 
 use sigo_channel::MuxError;
 use sigo_environment_machine::HostActivity;
-use sigo_host_core::{LocalClientError, SocketPermissionError};
+use sigo_daemon_client::LocalClientError;
+use sigo_host_state::SocketPermissionError;
 use sigo_protocol::access::v1::{
     ListDevicesResponse, ListOwnerDevicesResponse, PendingApproval, TrustedDevice,
 };
