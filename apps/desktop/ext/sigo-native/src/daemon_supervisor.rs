@@ -760,7 +760,7 @@ impl ComputerController {
         selection: &crate::menu_probe::MenuItemId,
     ) -> Result<TraySnapshot, ShellError> {
         let _ = self.menu_bar.record_click(selection);
-        match TrayCommand::parse(selection.as_str()) {
+        match TrayCommand::parse(selection.as_ref()) {
             Some(TrayCommand::Open) => {
                 let _ = self.login_item.activate_window();
                 self.workbench.window_demand().set_open(true);
@@ -1369,7 +1369,9 @@ impl ComputerController {
                                     continue;
                                 }
                                 if let EnvironmentStreamEvent::ExplainerReady(ready) = event {
-                                    explainers.observe(&env.snapshot().environment_id, ready);
+                                    if let Some(id) = env.snapshot().environment_id {
+                                        explainers.observe(&id, ready);
+                                    }
                                     continue;
                                 }
                                 if let EnvironmentStreamEvent::CaughtUp {

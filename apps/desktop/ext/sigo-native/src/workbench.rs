@@ -215,7 +215,7 @@ struct WorkbenchInner {
     session: RwLock<Option<FrontSession>>,
     catalog: RwLock<Option<ActiveCatalog>>,
     pane_order: RwLock<Vec<PaneId>>,
-    render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
+    render_metrics: RwLock<BTreeMap<PaneId, Arc<PaneRenderMetrics>>>,
     bundled_runtime: BundledRuntime,
     /// Serializes connects to this computer. It holds a client whose workbench did not open: the next
     /// try goes on with its channel, because a failed call ends no connection generation (ADR-0095).
@@ -237,7 +237,7 @@ struct WorkbenchInner {
     session_lock: tokio::sync::Mutex<()>,
     stream_work_lease: Mutex<Option<WindowWorkLease>>,
     streams_suspended: AtomicBool,
-    pending_fallback_terminal: Mutex<Option<String>>,
+    pending_fallback_terminal: Mutex<Option<TerminalId>>,
 }
 
 /// Process-wide workbench controller coordinating local environment access and mounted panes.
@@ -1028,7 +1028,7 @@ impl WorkbenchManager {
         let Some(session) = session else {
             return;
         };
-        let to_remove: Vec<String> = session
+        let to_remove: Vec<PaneId> = session
             .panes()
             .into_iter()
             .filter(|pane| {

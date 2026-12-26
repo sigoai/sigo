@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
 use sigo_shell_client::{InboxEntrySlice, SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver};
-use sigo_types::id::{SpaceId, TerminalId};
+use sigo_types::id::{SpaceId, TabId, TerminalId};
 
 use super::{ActiveLayout, LayoutController, LayoutShellSnapshot, LayoutTarget};
 use crate::state::ShellError;
@@ -209,7 +209,8 @@ impl LayoutController {
     /// The folder each question showed, so an answer never removes another one.
     fn worktree_paths(
         &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<(LayoutTarget, String), String>> {
+    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<(LayoutTarget, SpaceId), String>>
+    {
         self.inner
             .worktree_paths
             .lock()
@@ -237,7 +238,7 @@ pub(super) fn terminal_at<'a>(
 
 /// Closes a Space with its programs. `false` when something of it is left.
 async fn end_space(client: &LayoutClient, space_id: &SpaceId) -> bool {
-    let tabs: Vec<String> = client.with_current_view(|view| {
+    let tabs: Vec<TabId> = client.with_current_view(|view| {
         let space = view.model.space(space_id);
         space.map_or_else(Vec::new, |space| {
             space.tabs.iter().map(|tab| tab.id.clone()).collect()

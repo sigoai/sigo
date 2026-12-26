@@ -483,7 +483,7 @@ impl PhonePairing {
     fn is_current(&self, scope: &Scope) -> bool {
         let active = self.account.snapshot();
         active.phase == "signedIn"
-            && active.account_id == scope.account_id
+            && active.account_id.as_ref() == Some(&scope.account_id)
             && active.service_origin == scope.origin.as_str()
             && self.workbench.state_dir() == scope.state_dir
     }
@@ -693,12 +693,19 @@ impl PhonePairing {
                     });
                 }
                 OwnerAddDeviceStatus::Pending(approval) => {
+                    let Ok(device_id) = approval.device_id.parse() else {
+                        return Some(View::Reconnecting {
+                            target: context.target.clone(),
+                            approval_pending: true,
+                            retry_available: true,
+                        });
+                    };
                     awaiting_review = true;
                     self.publish(
                         generation,
                         View::Pending {
                             target: context.target.clone(),
-                            device_id: approval.device_id.into(),
+                            device_id,
                             device_name: display_label(&approval.name, "Your phone"),
                             code: approval.code,
                             expires_at_ms: approval.expires_at_ms,

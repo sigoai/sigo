@@ -13,7 +13,7 @@ use sigo_service_client::environments::AccountEnvironment;
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
-use sigo_types::secret::SecretString;
+use sigo_types::{id::EnvironmentId, secret::SecretString};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -73,7 +73,7 @@ impl RelayCredentialPort for EndTrustCredentials {
 
     fn bootstrap_grant<'a>(
         &'a self,
-        _environment_id: &'a str,
+        _environment_id: &'a EnvironmentId,
         _device_key: &'a DeviceKeyJwk,
     ) -> BoxFuture<'a, Result<SecretString, ChannelError>> {
         self.untrusted.store(true, Ordering::Release);
@@ -101,7 +101,7 @@ impl ComputersManager {
                 .state
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let own: Vec<String> = state
+            let own: Vec<EnvironmentId> = state
                 .computers
                 .values()
                 .filter(|entry| entry.is_self)

@@ -569,7 +569,7 @@ fn render_loop(
     let gpu = match GpuContext::global(rt_handle) {
         Ok(ctx) => ctx,
         Err(err) => {
-            tracing::error!(pane_id = pane.pane_id(), error = %err, "failed to initialize Metal GPU context");
+            tracing::error!(pane_id = %pane.pane_id(), error = %err, "failed to initialize Metal GPU context");
             return;
         }
     };
@@ -582,7 +582,7 @@ fn render_loop(
     } {
         Ok(s) => s,
         Err(err) => {
-            tracing::error!(pane_id = pane.pane_id(), error = %err, "failed to create CAMetalLayer wgpu surface");
+            tracing::error!(pane_id = %pane.pane_id(), error = %err, "failed to create CAMetalLayer wgpu surface");
             return;
         }
     };
@@ -1045,7 +1045,7 @@ fn render_loop(
                 },
             );
             if let Some(error) = rt_handle.block_on(validation.pop()) {
-                tracing::warn!(pane_id = pane.pane_id(), %error, "Metal surface configuration failed");
+                tracing::warn!(pane_id = %pane.pane_id(), %error, "Metal surface configuration failed");
                 configured = (0, 0);
                 std::thread::sleep(period);
                 shared.signal();

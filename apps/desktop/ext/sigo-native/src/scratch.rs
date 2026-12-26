@@ -713,7 +713,7 @@ impl ScratchCore {
                 .unwrap_or(false)
                 || self.sessions.values().any(|session| {
                     session.environment_id == env_id
-                        && &session.core_id == core_id
+                        && session.core_id == core_id
                         && &session.root_path == root
                         && session.foreground_busy
                 })
@@ -729,7 +729,7 @@ impl ScratchCore {
             open,
             phase: phase.to_owned(),
             pane_id: pane_id.into(),
-            terminal_id: terminal_id.parse().unwrap(),
+            terminal_id: terminal_id.into(),
             root,
             name,
             heading,
@@ -951,7 +951,7 @@ impl ScratchCore {
         let keys: Vec<ScratchKey> = self
             .sessions
             .iter()
-            .filter(|(_, s)| &&s.pane_id == pane_id || Some(&s.terminal_id) == terminal_id)
+            .filter(|(_, s)| &s.pane_id == pane_id || Some(&s.terminal_id) == terminal_id)
             .map(|(k, _)| k.clone())
             .collect();
         for key in keys {
@@ -2797,7 +2797,7 @@ impl ScratchController {
                     space_id: placement.space_id.into(),
                     tab_id: placement.tab_id.into(),
                     pane_id: new_pane.into(),
-                    terminal_id: terminal_id.parse().unwrap(),
+                    terminal_id: terminal_id.into(),
                     error: String::new(),
                     recovery_action: String::new(),
                 })

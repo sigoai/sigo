@@ -105,7 +105,7 @@ impl LayoutController {
         drop(pane);
         // The next key goes on with the command, wherever the keyboard was before.
         #[cfg(target_os = "macos")]
-        crate::appkit::pane::focus_pane_by_id(pane_id).await;
+        crate::appkit::pane::focus_pane_by_id(Some(pane_id)).await;
         Ok(self.snapshot())
     }
 

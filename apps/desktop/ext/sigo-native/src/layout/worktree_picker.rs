@@ -206,7 +206,7 @@ impl LayoutController {
                         path: c.path,
                         branch: c.branch.unwrap_or_default(),
                         head: c.head.unwrap_or_default(),
-                        space_id: c.space.as_ref().map(|s| s.id.clone()).unwrap_or_default(),
+                        space_id: c.space.as_ref().map(|s| s.id.clone()).into(),
                         space_name: c.space.map(|s| s.name).unwrap_or_default(),
                     })
                     .collect();

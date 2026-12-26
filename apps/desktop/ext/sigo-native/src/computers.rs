@@ -85,7 +85,7 @@ pub struct ComputerInboxEntrySnapshot {
 }
 
 /// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
@@ -2303,7 +2303,7 @@ impl ComputersManager {
                 ShellError::InvalidIntent("no pending computer removal confirmation".to_owned())
             })?;
             if let Some(expected) = environment_id
-                && pending.environment_id != expected
+                && &pending.environment_id != expected
             {
                 state.remove_confirm = Some(pending);
                 return Err(ShellError::InvalidIntent(

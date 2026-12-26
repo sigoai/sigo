@@ -107,7 +107,7 @@ enum StoredClosedHistory {
 impl FileClosedHistoryStore {
     fn new(handle: &ConnectedCoreHandle) -> Self {
         let state_dir = if handle.machine_target {
-            let id = Sha256::digest(handle.core_id.as_bytes());
+            let id = Sha256::digest(handle.core_id.as_str().as_bytes());
             handle
                 .state_dir
                 .join("machine-layouts")
@@ -291,7 +291,7 @@ pub struct WorktreeEntryVm {
     pub path: String,
     pub branch: String,
     pub head: String,
-    pub space_id: JsId<SpaceId>,
+    pub space_id: OptionalJsId<SpaceId>,
     pub space_name: String,
     pub is_main: bool,
 }
@@ -1641,7 +1641,7 @@ impl LayoutController {
         let Some(client) = self.current_client() else {
             return;
         };
-        if client.core_id() != drag.core_id {
+        if client.core_id() != &drag.core_id {
             return;
         }
         if let Some(intent) = drag.preview.into_resize_intent()
@@ -2113,7 +2113,7 @@ impl LayoutController {
                     .with_current_view(|view| {
                         view.model
                             .locate_pane(&pane_id)
-                            .and_then(|(_, _, pane)| pane.terminal_id().map(str::to_owned))
+                            .and_then(|(_, _, pane)| pane.terminal_id().cloned())
                     })
                     .ok_or_else(|| ShellError::Workbench("no terminal in this pane".into()))?;
                 connected
@@ -2353,9 +2353,9 @@ impl LayoutController {
             } => {
                 let cols = initial_cols.unwrap_or(96).max(2);
                 let rows = initial_rows.unwrap_or(28).max(1);
-                let resolved_title = title.unwrap_or_else(|| terminal_id.clone());
-                let parent =
-                    parent_terminal_id.map(|pid| (pid.clone(), parent_title.unwrap_or(pid)));
+                let resolved_title = title.unwrap_or_else(|| terminal_id.to_string());
+                let parent = parent_terminal_id
+                    .map(|pid| (pid.clone(), parent_title.unwrap_or_else(|| pid.to_string())));
                 // Publish Peek header immediately (`loading = true`) before mounting/first frame (`DP-067`, `DP-070`).
                 let view = client.open_peek(
                     terminal_id.clone(),
@@ -3025,7 +3025,7 @@ impl LayoutController {
                 // The Peek held the keyboard; the terminal below gets it back.
                 #[cfg(target_os = "macos")]
                 if let Some(pane_id) = uncovered {
-                    crate::appkit::pane::focus_pane_by_id(pane_id).await;
+                    crate::appkit::pane::focus_pane_by_id(Some(pane_id)).await;
                 }
                 return snapshot;
             }
@@ -3452,7 +3452,7 @@ impl LayoutController {
                     && tab.root.find_pane(zoomed).is_some()
                 {
                     ActiveTreeNodeJson::Pane {
-                        pane_id: zoomed.to_owned().into(),
+                        pane_id: zoomed.into(),
                         weight: 1.0,
                     }
                 } else {

@@ -313,7 +313,7 @@ impl LayoutController {
     ) {
         let Some(front) = self.inner.workbench.connected_core().filter(|front| {
             !front.own_computer
-                && front.environment_id == environment_id
+                && &front.environment_id == environment_id
                 && !front.env.same_client(env)
         }) else {
             return;

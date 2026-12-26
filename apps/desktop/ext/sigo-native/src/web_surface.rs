@@ -2420,12 +2420,15 @@ mod tests {
         // Another page, New Bot and the terminals each hide it, and it is there again afterwards.
         web.open_tab(Some(TabId::from_static("workspaces")), WORKSPACES, None);
         assert_eq!(front(), WebRightPanel::None);
-        assert_eq!(web.select_tab("bot:b-1").right_panel, open);
+        assert_eq!(
+            web.select_tab(&TabId::from_static("bot:b-1")).right_panel,
+            open
+        );
         web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
         assert_eq!(front(), WebRightPanel::None);
         assert_eq!(web.hide().right_panel, WebRightPanel::None);
         assert!(!web.toggle_right_panel());
-        web.select_tab("bot:new");
+        web.select_tab(&TabId::from_static("bot:new"));
 
         // New Bot becomes the page of its Bot, whose report can come before the route.
         web.report_right_panel(&TabId::from_static("bot:new"), closed)
@@ -2442,7 +2445,7 @@ mod tests {
 
         // A closed tab and a Web process that ended take their state with them.
         web.close_tab(&TabId::from_static("bot:new"));
-        web.select_tab("bot:b-1");
+        web.select_tab(&TabId::from_static("bot:b-1"));
         assert_eq!(front(), open);
         web.close_tab(&TabId::from_static("bot:b-1"));
         web.open_tab(Some(TabId::from_static("bot:b-1")), BOT, None);

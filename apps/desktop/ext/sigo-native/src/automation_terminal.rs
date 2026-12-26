@@ -59,11 +59,17 @@ pub(crate) fn dispatch(
     DispatchResult::Handled(result)
 }
 
-fn require_pane_id(params: &Value) -> Result<&str, (i32, String)> {
+fn require_pane_id(params: &Value) -> Result<sigo_types::id::PaneId, (i32, String)> {
     params
         .get("paneId")
         .and_then(Value::as_str)
-        .ok_or_else(|| (-32602, String::from("missing string param: paneId")))
+        .and_then(|id| id.parse().ok())
+        .ok_or_else(|| {
+            (
+                -32602,
+                String::from("Refresh the workbench and select the pane again."),
+            )
+        })
 }
 
 fn map_shell_err(err: &ShellError) -> (i32, String) {
@@ -101,8 +107,8 @@ fn require_pane(
 ) -> Result<std::sync::Arc<sigo_terminal_client::TerminalPane>, (i32, String)> {
     let pane_id = require_pane_id(params)?;
     workbench
-        .terminal_pane(pane_id)
-        .ok_or_else(|| map_shell_err(&ShellError::PaneNotFound(pane_id.to_owned())))
+        .terminal_pane(&pane_id)
+        .ok_or_else(|| map_shell_err(&ShellError::PaneNotFound(pane_id.to_string())))
 }
 
 fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {

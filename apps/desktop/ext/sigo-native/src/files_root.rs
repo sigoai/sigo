@@ -167,12 +167,9 @@ fn space_has_usable_root(space: &sigo_layout_machine::SpaceModel) -> bool {
         .as_deref()
         .is_some_and(|folder| !folder.trim().is_empty())
         || space.tabs.iter().any(|tab| {
-            tab.panes().iter().any(|pane| {
-                matches!(
-                    &pane.content,
-                    PaneContent::Terminal { terminal_id } if !terminal_id.trim().is_empty()
-                )
-            })
+            tab.panes()
+                .iter()
+                .any(|pane| matches!(&pane.content, PaneContent::Terminal { .. }))
         })
 }
 
@@ -182,7 +179,7 @@ fn fallback_retained(
     core_id: &CoreId,
 ) -> Option<FilesRootTarget> {
     retained
-        .filter(|r| r.environment_id == environment_id && r.core_id == core_id)
+        .filter(|r| &r.environment_id == environment_id && &r.core_id == core_id)
         .cloned()
         .map(|mut r| {
             r.source = String::from("retained");
@@ -585,18 +582,18 @@ mod tests {
         let mut terminal_cwds = TerminalCwdIndex::new();
         terminal_cwds.insert(
             (
-                String::from(&EnvironmentId::from_static("env-1")),
-                String::from(&CoreId::from_static("core-1")),
-                String::from("term-1"),
+                EnvironmentId::from_static("env-1"),
+                CoreId::from_static("core-1"),
+                "term-1".parse().unwrap(),
             ),
             nested.to_string_lossy().into_owned(),
         );
         let file_target = FilesRootTarget {
-            environment_id: String::from(&EnvironmentId::from_static("env-1")),
-            core_id: String::from(&CoreId::from_static("core-1")),
-            space_id: String::from("sp-1"),
-            tab_id: String::from("tab-1"),
-            origin_pane_id: String::from("pane-a"),
+            environment_id: EnvironmentId::from_static("env-1"),
+            core_id: CoreId::from_static("core-1"),
+            space_id: "sp-1".parse().unwrap(),
+            tab_id: "tab-1".parse().unwrap(),
+            origin_pane_id: "pane-a".parse().unwrap(),
             kind: FilesRootTargetKind::File {
                 path: repo
                     .join("src")
@@ -614,7 +611,7 @@ mod tests {
         );
         let terminal_target = FilesRootTarget {
             kind: FilesRootTargetKind::Terminal {
-                terminal_id: String::from("term-1"),
+                terminal_id: "term-1".parse().unwrap(),
             },
             source: String::from("terminal"),
             ..file_target.clone()
@@ -626,7 +623,7 @@ mod tests {
         let scene = scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None);
         let space_target = FilesRootTarget {
             kind: FilesRootTargetKind::Space {
-                space_id: String::from("sp-1"),
+                space_id: "sp-1".parse().unwrap(),
             },
             source: String::from("space"),
             ..file_target

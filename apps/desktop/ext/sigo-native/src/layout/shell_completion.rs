@@ -332,10 +332,10 @@ mod tests {
 
         // An unsent claim can be selected again, but only while the proof is fresh.
         let intent = LayoutIntent::CollapseFinishedShell {
-            space_id: "sp".into(),
-            tab_id: "tb".into(),
-            pane_id: "origin".into(),
-            terminal: "t19".into(),
+            space_id: "sp".parse().unwrap(),
+            tab_id: "tb".parse().unwrap(),
+            pane_id: "origin".parse().unwrap(),
+            terminal: "t19".parse().unwrap(),
             created_ms: 413,
             finished_ms: 757,
         };

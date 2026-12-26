@@ -423,9 +423,9 @@ mod tests {
                     let panes = known.lock().unwrap();
                     let pane = panes
                         .iter()
-                        .find(|pane| pane.terminal_id == address.terminal_id)?;
+                        .find(|pane| pane.terminal_id == address.terminal_id.as_str())?;
                     Some(PaneFeed {
-                        pane_id: pane.id.to_owned(),
+                        pane_id: pane.id.parse().unwrap(),
                         typed: pane.typed.subscribe(),
                         cursor_line: pane.cursor_line.subscribe(),
                     })
@@ -460,13 +460,13 @@ mod tests {
 
         fn publish(&self, terminal_id: &str, explainer_id: &str, title: &str) {
             self.controller.observe(
-                "env-1",
+                &EnvironmentId::from_static("env-1"),
                 ReadyExplainer {
-                    explainer_id: explainer_id.to_owned(),
+                    explainer_id: explainer_id.parse().unwrap(),
                     version: 1,
                     title: title.to_owned(),
-                    core_id: "core-1".to_owned(),
-                    terminal_id: terminal_id.to_owned(),
+                    core_id: "core-1".parse().unwrap(),
+                    terminal_id: terminal_id.parse().unwrap(),
                     published_at_ms: 1,
                     has_thumbnail: Some(true),
                 },
@@ -503,7 +503,7 @@ mod tests {
         fixture.publish("term-1", OTHER_ID, "Second");
         fixture.wait_for(|cards| cards.len() == 2);
         let mut cards = fixture.cards();
-        cards.sort_by(|a, b| a.pane_id.cmp(&b.pane_id));
+        cards.sort_by(|a, b| a.pane_id.as_ref().cmp(b.pane_id.as_ref()));
         assert_eq!(cards[0].title, "Second");
         assert_eq!((cards[0].cursor_top, cards[0].cursor_bottom), (40, 57));
         assert_eq!(cards[1].title, "Other terminal");
@@ -519,7 +519,7 @@ mod tests {
         fixture.wait_for(|cards| cards.len() == 2);
         fixture.type_in("term-1");
         fixture.wait_for(|cards| cards.len() == 1);
-        assert_eq!(fixture.cards()[0].pane_id, "pane-2");
+        assert_eq!(fixture.cards()[0].pane_id.as_str(), "pane-2");
         assert!(fixture.opened.lock().unwrap().is_empty());
     }
 
@@ -527,11 +527,11 @@ mod tests {
     fn opening_shows_the_explainer_once_and_later_opens_nothing() {
         let fixture = Fixture::new(None);
         fixture.mount("term-1", "pane-1");
-        assert!(!fixture.controller.open("pane-1"));
+        assert!(!fixture.controller.open(&PaneId::from_static("pane-1")));
         fixture.publish("term-1", ID, "How it works");
         fixture.wait_for(|cards| cards.len() == 1);
-        assert!(fixture.controller.open("pane-1"));
-        assert!(!fixture.controller.open("pane-1"));
+        assert!(fixture.controller.open(&PaneId::from_static("pane-1")));
+        assert!(!fixture.controller.open(&PaneId::from_static("pane-1")));
         assert_eq!(fixture.cards(), []);
         assert_eq!(
             *fixture.opened.lock().unwrap(),
@@ -540,7 +540,7 @@ mod tests {
 
         fixture.publish("term-1", ID, "How it works");
         fixture.wait_for(|cards| cards.len() == 1);
-        fixture.controller.dismiss("pane-1");
+        fixture.controller.dismiss(&PaneId::from_static("pane-1"));
         assert_eq!(fixture.cards(), []);
         assert_eq!(fixture.opened.lock().unwrap().len(), 1);
     }
