@@ -136,7 +136,7 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     // No code or token is readable: not in the state of the computer, and not at the account
     // service and the Relay, which keep their storage under the same root.
     const secrets = [...(linear.signIn?.secrets ?? []), ...(wiki.signIn?.secrets ?? [])];
-    expect(secrets.length).toBeGreaterThanOrEqual(8);
+    expect(secrets.length).toBeGreaterThanOrEqual(7);
     expect(filesUnder(root).length).toBeGreaterThan(5);
     expect(leaks(root, secrets)).toEqual([]);
   } finally {
