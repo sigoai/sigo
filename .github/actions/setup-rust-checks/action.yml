@@ -1,0 +1,61 @@
+name: Set up Rust checks
+description: >-
+  Tools, linker, and caches shared by the jobs that run tooling/check/rust-check.mjs. Run after checkout, Node,
+  and setup-rust.
+inputs:
+  tools:
+    description: Comma-separated Cargo tools to install.
+    required: true
+  sccache-endpoint:
+    description: S3-compatible R2 endpoint URL for sccache.
+    default: ""
+  sccache-read-write-access-key-id:
+    description: Write-capable R2 S3 access key ID for sccache; setup-sccache uses it only on trusted runs.
+    default: ""
+  sccache-read-write-secret-access-key:
+    description: Write-capable R2 S3 secret access key for sccache; see sccache-read-write-access-key-id.
+    default: ""
+  sccache-access-key-id:
+    description: Read-only R2 S3 access key ID for sccache.
+    default: ""
+  sccache-secret-access-key:
+    description: Read-only R2 S3 secret access key for sccache.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: ${{ inputs.tools }}${{ runner.os == 'Linux' && ',mold' || '' }}
+    - name: Enable the mold linker for Linux host dev and test builds
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$(command -v mold)" "$HOME/.local/bin/ld.mold"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+    - uses: ./.github/actions/setup-sccache
+      with:
+        endpoint: ${{ inputs.sccache-endpoint }}
+        read-write-access-key-id: ${{ inputs.sccache-read-write-access-key-id }}
+        read-write-secret-access-key: ${{ inputs.sccache-read-write-secret-access-key }}
+        access-key-id: ${{ inputs.sccache-access-key-id }}
+        secret-access-key: ${{ inputs.sccache-secret-access-key }}
+    - name: Cache C sys crate build script outputs
+      if: runner.os == 'Linux'
+      uses: actions/cache@v4
+      with:
+        path: |
+          target/debug/build/aws-lc-sys-*
+          target/debug/build/libsqlite3-sys-*
+          target/debug/.fingerprint/aws-lc-sys-*
+          target/debug/.fingerprint/libsqlite3-sys-*
+        key: rust-c-sys-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+    # sccache does not cover this Zig build, and every crate that uses sigo-vt waits for it.
+    - name: Cache the native libghostty-vt archive
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/sigo/ghostty-native
+        key: ghostty-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tooling/ghostty/**') }}

@@ -1,0 +1,32 @@
+name: macOS
+# macOS checks outside the required tier (ADR-0041). They run three times a day, and the nightly full tier in ci.yml
+# is the fourth run. A Desktop release needs a green run of this workflow for its exact commit: dispatch it on main.
+on:
+  schedule:
+    # 09:40, 15:40, and 21:40 Asia/Shanghai.
+    - cron: "40 1,7,13 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/macos-checks.yml
+    secrets: inherit
+  report:
+    # A failed scheduled run opens or updates one `ci-macos` issue; a green one closes it. Releases are not blocked.
+    if: always() && github.event_name == 'schedule'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/report-scheduled-run
+        with:
+          label: ci-macos
+          name: macOS CI
+          result: ${{ needs.checks.result }}

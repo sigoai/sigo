@@ -1,6 +1,7 @@
 name: CI
 # PRs and pushes to main run the required tier; docs-only changes run formatting and docs checks (ADR-0047).
-# Nightly, manual dispatch, and PRs labeled ci:full execute the full matrix.
+# Nightly, manual dispatch, and PRs labeled ci:full execute the full matrix. macOS checks are in the full tier and
+# also run on their own schedule (macos.yml).
 # `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
 on:
   pull_request:
@@ -143,21 +144,29 @@ jobs:
         with:
           job: mobile-bundle
           shard: ${{ matrix.platform }}
-  rust-macos:
-    # Both clippy passes and nextest for the macOS-specific crates (`cargo xtask macos-crates`), so AppKit, Keychain,
-    # and file-watching code meets the same zero-panic and `unsafe` rules as Linux code (ADR-0097 section 7).
-    # A PR checks the affected macOS-specific crates and ends after the plan step when there are none; main pushes,
-    # nightly runs, and forced runs check all of them. The `rust` job keeps fmt, docs, invariants, and audits.
-    # Required tier, so it uses the Intel runner to avoid the constrained arm64 hosted pool, like `cli-binary`.
-    # Clippy checks and nextest builds, so they share only build scripts and proc-macros: each has its own runner.
+  macos:
+    # The macOS-specific crates and the macOS service lifecycle. Full tier only: the hosted Intel pool is small, and its
+    # queue set the length of every release (ADR-0041). macos.yml runs the same checks on a schedule.
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'rust-macos')
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'macos')
+    uses: ./.github/workflows/macos-checks.yml
+    secrets: inherit
+  rust-lint:
+    # Every other check of `pnpm rust:check`. `checks` names the tools passed to `--only`; ci-workflow.test.mjs fails
+    # when a check belongs to no Rust job.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'rust-lint')
+    name: rust-lint (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        check: [clippy, cargo-nextest]
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+        include:
+          - name: clippy
+            checks: clippy
+          - name: docs and audits
+            checks: cargo,node,rustfmt,cargo-deny,cargo-machete
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       SIGO_RUST_AFFECTED_BASE: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.force != 'true') && 'HEAD^1' || '' }}
     steps:
@@ -166,51 +175,40 @@ jobs:
           # PRs check out a merge commit whose first parent (HEAD^1) is the base branch.
           fetch-depth: 2
           persist-credentials: false
-      # Node only runs the check scripts and the libghostty-vt build; no Rust crate or test here needs npm packages.
+      # Node only runs the check scripts and the libghostty-vt build; these checks need no npm packages.
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-rust
-      # Before the plan step, so the xtask build that computes the macOS-specific set is cached too.
-      - uses: ./.github/actions/setup-sccache
-        with:
-          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
-          read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
-          access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - id: rust-plan
-        name: Resolve affected macOS-specific Rust crates
-        run: node tooling/check/rust-check.mjs --macos --plan-only --github-output
-      - if: steps.rust-plan.outputs.macos == 'true'
-        uses: taiki-e/install-action@v2
+        name: Resolve affected Rust crate scope
+        run: node tooling/check/rust-check.mjs --plan-only --github-output
+      - uses: ./.github/actions/setup-rust-checks
+        if: steps.rust-plan.outputs.scope != 'none'
         with:
-          tool: cargo-nextest
-      # sccache does not cover this Zig build, and every crate that uses sigo-vt waits for it.
-      - name: Cache the native libghostty-vt archive
-        if: steps.rust-plan.outputs.macos == 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/sigo/ghostty-native
-          key: ghostty-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tooling/ghostty/**') }}
-      - if: steps.rust-plan.outputs.macos == 'true'
-        uses: ./.github/actions/setup-herdr-core
-      - name: Run ${{ matrix.check }} on macOS-specific crates
-        if: steps.rust-plan.outputs.macos == 'true'
-        run: node tooling/check/rust-check.mjs --macos --only ${{ matrix.check }}
+          tools: cargo-deny,cargo-machete
+          sccache-endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          sccache-read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          sccache-read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          sccache-access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          sccache-secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+      - name: Run ${{ matrix.name }}
+        run: node tooling/check/rust-check.mjs --only ${{ matrix.checks }}
       - name: Report sccache statistics
         if: always() && env.RUSTC_WRAPPER == 'sccache'
         shell: bash
         run: |
           {
-            echo "### sccache stats (macOS, ${{ matrix.check }})"
+            echo "### sccache stats (${{ matrix.name }})"
             echo '```text'
             sccache --show-stats || true
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" || true
-  rust:
+  rust-test:
+    # nextest and the Rust <-> TypeScript contract checks. Test builds and clippy share only build scripts and
+    # proc-macros, so splitting them from `rust-lint` repeats little work.
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'rust')
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'rust-test')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -233,51 +231,22 @@ jobs:
         # `work` is true when any later step needs the Rust toolchain: a crate scope, the
         # Secure channel interop check, or the Worker contract tests.
         run: node tooling/check/rust-check.mjs --plan-only --github-output
-      - name: Install Rust test tools
+      - uses: ./.github/actions/setup-rust-checks
         if: steps.rust-plan.outputs.work == 'true'
-        uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny,cargo-nextest,cargo-machete,mold
-      - name: Enable mold linker for Linux host dev/test builds
-        if: steps.rust-plan.outputs.work == 'true'
-        shell: bash
-        run: |
-          if command -v mold >/dev/null 2>&1; then
-            mkdir -p "$HOME/.local/bin"
-            ln -sf "$(command -v mold)" "$HOME/.local/bin/ld.mold"
-            export PATH="$HOME/.local/bin:$PATH"
-            if printf 'int main(void) { return 0; }\n' | cc -x c - -fuse-ld=mold -o /tmp/sigo-mold-probe 2>/dev/null; then
-              rm -f /tmp/sigo-mold-probe
-              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-              echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
-            fi
-          fi
-      - name: Set up sccache
-        if: steps.rust-plan.outputs.work == 'true'
-        uses: ./.github/actions/setup-sccache
-        with:
-          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
-          read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
-          access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
-      - name: Cache C sys crate build script outputs
-        if: steps.rust-plan.outputs.work == 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            target/debug/build/aws-lc-sys-*
-            target/debug/build/libsqlite3-sys-*
-            target/debug/.fingerprint/aws-lc-sys-*
-            target/debug/.fingerprint/libsqlite3-sys-*
-          key: rust-c-sys-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          tools: cargo-nextest
+          sccache-endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          sccache-read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          sccache-read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          sccache-access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          sccache-secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - if: steps.rust-plan.outputs.scope != 'none'
         run: pnpm proto:gen
       - if: steps.rust-plan.outputs.scope != 'none'
         uses: ./.github/actions/setup-herdr-core
-      - run: pnpm rust:check
+      - run: pnpm rust:check --only cargo-nextest
       - name: Run property and simulation tests with the deep budget
-        # `pnpm rust:check` already ran them with the fast budget (ADR-0085).
+        # The step above already ran them with the fast budget (ADR-0085).
         if: needs.plan.outputs.force == 'true'
         env:
           SIGO_PROPTEST_PROFILE: deep
@@ -489,7 +458,6 @@ jobs:
     # and desktop reuse the exact same executable without recompiling Rust.
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'sigo-bin')
-    # Required-tier consumers (cli-binary) use the Intel runner to avoid the constrained arm64 hosted pool.
     strategy:
       fail-fast: false
       matrix:
@@ -534,11 +502,7 @@ jobs:
   cli-binary:
     if: contains(fromJSON(needs.plan.outputs.jobs), 'cli-binary')
     needs: [plan, sigo-bin]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
@@ -551,54 +515,37 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          # Only Linux builds @sigo/web for standalone CLI E2E;
-          # macOS only builds @sigo/server and @sigo/relay-worker for daemon-service.spec.ts.
-          rust: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
-          terminal-vt: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
           playwright-cache: "false"
       - name: Download prepared sigo release binary
         uses: actions/download-artifact@v4
         with:
-          name: sigo-bin-${{ matrix.os }}
+          name: sigo-bin-ubuntu-24.04
           path: target/release
       - name: Stage sigo release binary
         shell: bash
         run: |
           set -euo pipefail
           chmod +x target/release/sigo
-          if [[ "$RUNNER_OS" == "Linux" ]]; then
-            mkdir -p target/x86_64-unknown-linux-musl/release
-            cp target/release/sigo target/x86_64-unknown-linux-musl/release/sigo
-            chmod +x target/x86_64-unknown-linux-musl/release/sigo
-          fi
+          mkdir -p target/x86_64-unknown-linux-musl/release
+          cp target/release/sigo target/x86_64-unknown-linux-musl/release/sigo
       - name: Build Linux E2E test dependencies
-        if: runner.os == 'Linux'
         run: pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
-      - name: Build macOS service test dependencies
-        if: runner.os == 'macOS'
-        run: pnpm build:test --filter=@sigo/server... --filter=@sigo/relay-worker...
       - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
-        if: runner.os == 'Linux'
         run: node tooling/check/measure-cli-startup.mjs --warmup 1 --samples 100 --baseline auto --budget-p50 5 --budget-p99 15 target/x86_64-unknown-linux-musl/release/sigo
       - name: Require cached completion median <= 5 ms
-        if: runner.os == 'Linux'
         run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs --baseline auto --budget-p50 5 target/x86_64-unknown-linux-musl/release/sigo
       - name: Require Rust Host daemon start-to-hello budget (p95 <= 50 ms)
-        if: runner.os == 'Linux'
         run: >-
           node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs
           target/x86_64-unknown-linux-musl/release/sigo
           --warmup 1 --samples 100 --budget-p95 50
-      - if: runner.os == 'Linux'
-        uses: ./.github/actions/setup-herdr-core
+      - uses: ./.github/actions/setup-herdr-core
       - name: Require Rust Host daemon memory budgets (ADR-0072)
-        if: runner.os == 'Linux'
         run: >-
           node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs
           target/x86_64-unknown-linux-musl/release/sigo
           --hc "$(command -v hc)"
       - name: Prepare the disposable Linux user service manager
-        if: runner.os == 'Linux'
         shell: bash
         run: |
           sudo loginctl enable-linger "$(id -un)"
@@ -619,13 +566,10 @@ jobs:
         env:
           SIGO_TEST_USER_SERVICES: "1"
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/daemon-service.spec.ts
-      - if: runner.os == 'Linux'
-        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps chromium
       - name: Verify the standalone binary against isolated core and Service
-        if: runner.os == 'Linux'
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/sigo-cli.spec.ts tooling/tests/cli-doctor.spec.ts tooling/tests/token-login.spec.ts
       - name: Verify offline overview and completion against the isolated Service and core
-        if: runner.os == 'Linux'
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/cli-agent.spec.ts tooling/tests/cli-workspace.spec.ts --grep 'offline overview|compiled completion'
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
@@ -849,8 +793,9 @@ jobs:
         plan,
         static,
         types,
-        rust,
-        rust-macos,
+        rust-lint,
+        rust-test,
+        macos,
         test,
         test-discovery,
         test-web,
@@ -901,6 +846,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tooling/check/ci-summary.mjs
+  release-build:
+    # Builds the release artifact while the checks run, so a green commit deploys at once. The build holds no
+    # credentials and nothing is deployed before ci-ok. `release` builds again when this artifact is missing or
+    # belongs to an earlier run attempt.
+    if: >-
+      ${{ github.repository == 'sigoai/sigo' && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.plan.outputs.docs-only != 'true' && vars.RELEASE_PAUSED != 'true' }}
+    needs: plan
+    uses: ./.github/workflows/build-official-service.yml
+    with:
+      sha: ${{ github.sha }}
   release:
     # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
     # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.
@@ -910,13 +866,16 @@ jobs:
       ${{ !cancelled() && needs.ci-ok.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.plan.outputs.docs-only != 'true' && vars.RELEASE_PAUSED != 'true' }}
-    needs: [plan, ci-ok]
+    needs: [plan, ci-ok, release-build]
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/release.yml
     with:
       sha: ${{ github.sha }}
+      artifact-id: ${{ needs.release-build.outputs.artifact-id }}
+      archive-digest: ${{ needs.release-build.outputs.archive-digest }}
+      build-attempt: ${{ needs.release-build.outputs.build-attempt }}
     secrets: inherit
   nightly-report:
     # A failed nightly opens or updates one `ci-nightly` issue; a green nightly closes it. Releases are not blocked.
@@ -925,24 +884,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RESULT: ${{ needs.ci-ok.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SHA: ${{ github.sha }}
-        run: |
-          open=$(gh issue list --label ci-nightly --state open --json number --jq '.[0].number // empty')
-          if [ "$RESULT" = "success" ]; then
-            if [ -n "$open" ]; then gh issue close "$open" --comment "Nightly is green again at $SHA: $RUN_URL"; fi
-            exit 0
-          fi
-          body="Nightly full tier failed at $SHA: $RUN_URL"
-          if [ -n "$open" ]; then
-            gh issue comment "$open" --body "$body"
-          else
-            gh label create ci-nightly --color B60205 --description "Nightly full-tier CI failure" 2>/dev/null || true
-            gh issue create --title "Nightly CI is failing" --label ci-nightly --body "$body"
-          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/report-scheduled-run
+        with:
+          label: ci-nightly
+          name: Nightly CI
+          result: ${{ needs.ci-ok.result }}

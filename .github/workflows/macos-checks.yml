@@ -1,0 +1,87 @@
+name: macOS checks
+# Called by macos.yml on its schedule and by the full tier of ci.yml. Intel runners keep these jobs off the constrained
+# Apple Silicon hosted pool.
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  rust:
+    # Both clippy passes and nextest for the macOS-specific crates (`cargo xtask macos-crates`), so AppKit, Keychain,
+    # and file-watching code meets the same zero-panic and `unsafe` rules as Linux code (ADR-0097 section 7).
+    # The `rust-lint` job in ci.yml keeps fmt, docs, invariants, and audits.
+    # Clippy checks and nextest builds, so they share only build scripts and proc-macros: each has its own runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [clippy, cargo-nextest]
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Node only runs the check scripts and the libghostty-vt build; no Rust crate or test here needs npm packages.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: ./.github/actions/setup-rust
+      - uses: ./.github/actions/setup-rust-checks
+        with:
+          tools: cargo-nextest
+          sccache-endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          sccache-read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          sccache-read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          sccache-access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          sccache-secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+      - uses: ./.github/actions/setup-herdr-core
+      - name: Run ${{ matrix.check }} on macOS-specific crates
+        run: node tooling/check/rust-check.mjs --macos --only ${{ matrix.check }}
+      - name: Report sccache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        shell: bash
+        run: |
+          {
+            echo "### sccache stats (macOS, ${{ matrix.check }})"
+            echo '```text'
+            sccache --show-stats || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" || true
+  cli-binary:
+    # Build the release binary, check its linkage and size, and run it as a launchd user service.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      # Only the nightly run of ci.yml rebuilds without caches.
+      FRESH: ${{ github.event_name == 'schedule' && github.workflow == 'CI' }}
+      TURBO_API: ${{ ((github.event_name == 'schedule' && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (github.event_name == 'schedule' && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - uses: ./.github/actions/prepare-e2e-binary
+        with:
+          cache-token: ${{ env.TURBO_TOKEN }}
+          restore-cache: ${{ env.FRESH != 'true' && 'true' || 'false' }}
+          save-cache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          save-cache-token: ${{ secrets.TURBO_TOKEN }}
+          sccache-endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          sccache-read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          sccache-read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          sccache-access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          sccache-secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+          require-bloat: ${{ env.FRESH }}
+      - name: Build service test dependencies
+        env:
+          TURBO_FORCE: ${{ env.FRESH }}
+        run: pnpm build:test --filter=@sigo/server... --filter=@sigo/relay-worker...
+      - name: Verify the native user service lifecycle
+        env:
+          SIGO_TEST_USER_SERVICES: "1"
+        run: pnpm test:e2e --project=web --workers=1 tooling/tests/daemon-service.spec.ts

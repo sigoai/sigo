@@ -1,0 +1,40 @@
+name: Report a scheduled run
+description: >-
+  Keep one open issue per label while a scheduled workflow fails, and close it when the workflow is green again.
+  The job needs `issues: write`.
+inputs:
+  label:
+    description: Issue label that identifies the workflow
+    required: true
+  name:
+    description: Workflow name in the issue title and comments
+    required: true
+  result:
+    description: Result of the job that gates the workflow
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        LABEL: ${{ inputs.label }}
+        NAME: ${{ inputs.name }}
+        RESULT: ${{ inputs.result }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+        open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+        if [ "$RESULT" = "success" ]; then
+          if [ -n "$open" ]; then gh issue close "$open" --comment "$NAME is green again at $SHA: $RUN_URL"; fi
+          exit 0
+        fi
+        body="$NAME failed at $SHA: $RUN_URL"
+        if [ -n "$open" ]; then
+          gh issue comment "$open" --body "$body"
+        else
+          gh label create "$LABEL" --color B60205 --description "$NAME failure" 2>/dev/null || true
+          gh issue create --title "$NAME is failing" --label "$LABEL" --body "$body"
+        fi

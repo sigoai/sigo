@@ -1,4 +1,4 @@
-// The deep property-test tier in the `rust` job (ADR-0085 section 4).
+// The deep property-test tier in the `rust-test` job (ADR-0085 section 4).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -10,11 +10,11 @@ const prepareBinaryAction = readFileSync(
   "utf8",
 );
 
-/** The source of one step of the `rust` job, without its neighbors. */
+/** The source of one step of the `rust-test` job, without its neighbors. */
 function rustStep(name) {
-  const job = workflow.match(/^ {2}rust:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  const job = workflow.match(/^ {2}rust-test:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
   const step = job.split(/^ {6}- /m).find((source) => source.startsWith(`name: ${name}\n`));
-  assert.ok(step, `the rust job has no step named "${name}"`);
+  assert.ok(step, `the rust-test job has no step named "${name}"`);
   return step;
 }
 
@@ -73,35 +73,59 @@ test("prepare-e2e-binary installs cargo-bloat whenever a build or bloat check ca
   }
 });
 
-test("the macOS Rust job plans its own crates and runs clippy and nextest on separate runners", () => {
-  const job = workflow.match(/^ {2}rust-macos:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
-  const rust = workflow.match(/^ {2}rust:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+const source = (name) =>
+  readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8");
+
+test("the macOS checks run clippy and nextest on separate Intel runners", () => {
+  const checks = source("macos-checks.yml");
+  const job = checks.match(/^ {2}rust:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
   assert.match(job, /^ {4}runs-on: macos-15-intel$/m);
-  assert.match(job, /^ {4}if: contains\(fromJSON\(needs\.plan\.outputs\.jobs\), 'rust-macos'\)$/m);
-  // PRs prune by the same base as the Linux job; main, nightly, and forced runs take the full plan.
-  const base = (source) => source.match(/^ {6}SIGO_RUST_AFFECTED_BASE: (.+)$/m)?.[1];
-  assert.ok(base(job));
-  assert.equal(base(job), base(rust));
-  assert.match(
-    job,
-    /run: node tooling\/check\/rust-check\.mjs --macos --plan-only --github-output\n/,
-  );
-  const checks = job
-    .split(/^ {6}- /m)
-    .find((step) => step.startsWith("name: Run ${{ matrix.check }} on macOS-specific crates\n"));
-  assert.ok(checks, "the rust-macos job has no check step");
-  assert.match(checks, /^ {8}if: steps\.rust-plan\.outputs\.macos == 'true'$/m);
-  assert.match(
-    checks,
-    /run: node tooling\/check\/rust-check\.mjs --macos --only \$\{\{ matrix\.check \}\}\n/,
-  );
   assert.match(job, /^ {8}check: \[clippy, cargo-nextest\]$/m);
   // A failure on one runner must not cancel the other check.
   assert.match(job, /^ {6}fail-fast: false$/m);
-  assert.match(job, /uses: \.\/\.github\/actions\/setup-sccache/);
-  // The directory `buildNativeLibVt` writes; sccache cannot cache that Zig build.
-  assert.match(job, /^ {10}path: ~\/\.cache\/sigo\/ghostty-native$/m);
-  assert.match(workflow, /^ {8}rust-macos,$/m);
+  assert.match(
+    job,
+    /run: node tooling\/check\/rust-check\.mjs --macos --only \$\{\{ matrix\.check \}\}\n/,
+  );
+  // These checks cover every macOS-specific crate, never a diff.
+  assert.doesNotMatch(checks, /SIGO_RUST_AFFECTED_BASE|--affected-base/);
+  assert.match(job, /uses: \.\/\.github\/actions\/setup-rust-checks/);
+});
+
+test("the full tier and a separate schedule share the macOS checks (ADR-0041)", () => {
+  const call = /^ {4}uses: \.\/\.github\/workflows\/macos-checks\.yml$/m;
+  const job = workflow.match(/^ {2}macos:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  assert.match(job, /^ {4}if: contains\(fromJSON\(needs\.plan\.outputs\.jobs\), 'macos'\)$/m);
+  assert.match(job, call);
+  assert.match(workflow, /^ {8}macos,$/m);
+  // The Intel pool is small: no other job of this workflow may wait for it.
+  assert.doesNotMatch(workflow, /macos-15-intel/);
+
+  const scheduled = source("macos.yml");
+  assert.match(scheduled, call);
+  assert.match(scheduled, /^ {4}- cron: /m);
+  assert.match(scheduled, /^ {2}workflow_dispatch:$/m);
+  assert.match(scheduled, /label: ci-macos\n/);
+});
+
+test("a push builds its release beside the checks but deploys only after ci-ok", () => {
+  const build = workflow.match(/^ {2}release-build:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  assert.match(build, /^ {4}needs: plan$/m);
+  assert.match(build, /^ {4}uses: \.\/\.github\/workflows\/build-official-service\.yml$/m);
+  // The early build runs before any check passed, so it must hold no credentials.
+  assert.doesNotMatch(build, /secrets/);
+  assert.doesNotMatch(source("build-official-service.yml"), /secrets/);
+
+  const release = workflow.match(/^ {2}release:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  assert.match(release, /needs\.ci-ok\.result == 'success'/);
+  assert.match(release, /^ {4}needs: \[plan, ci-ok, release-build\]$/m);
+
+  // Rerunning failed jobs keeps the old build, which authorization rejects, so release.yml builds again.
+  const releaseWorkflow = source("release.yml");
+  assert.match(
+    releaseWorkflow,
+    /^ {2}build:\n {4}needs: plan\n(?: {4}#.*\n)* {4}if: \$\{\{ inputs\.build-attempt != github\.run_attempt \}\}$/m,
+  );
 });
 
 const rootManifest = readFileSync(new URL("../../Cargo.toml", import.meta.url), "utf8");
@@ -120,16 +144,48 @@ test("local and CI builds share one dev profile with panic line numbers (ADR-009
   assert.doesNotMatch(workflow, /CARGO_PROFILE_/);
 });
 
-test("the rust job gates its toolchain setup on the plan's single work output", () => {
+/** Every `--only` list that a Rust job of ci.yml passes to rust-check. */
+function rustJobChecks() {
+  const lint = workflow.match(/^ {2}rust-lint:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  assert.match(
+    lint,
+    /run: node tooling\/check\/rust-check\.mjs --only \$\{\{ matrix\.checks \}\}\n/,
+  );
+  assert.match(lint, /^ {6}fail-fast: false$/m);
+  const direct = workflow.match(/run: pnpm rust:check --only (\S+)\n/)?.[1] ?? "";
+  return [...lint.matchAll(/^ {12}checks: (\S+)$/gm)].map(([, list]) => list).concat(direct);
+}
+
+test("the parallel Rust jobs together run every rust-check tool exactly once", () => {
+  const checks = readFileSync(new URL("./rust-check.mjs", import.meta.url), "utf8");
+  const body = checks.slice(checks.indexOf("function buildChecks("));
+  const tools = [...body.matchAll(/^ {4,6}(?:\{ )?tool: (?:"([a-z-]+)"|NODE_TOOL)/gm)].map(
+    ([, tool]) => tool ?? "node",
+  );
+  assert.ok(tools.includes("node") && tools.includes("cargo-machete"));
+  const scheduled = rustJobChecks().flatMap((list) => list.split(","));
+  assert.deepEqual(scheduled.sort(), [...new Set(tools)].sort());
+});
+
+test("the Rust jobs set up their toolchain only when the plan has work", () => {
   assert.doesNotMatch(workflow, /run-channel-interop == 'true' \|\|/);
-  for (const name of [
-    "Install Rust test tools",
-    "Enable mold linker for Linux host dev/test builds",
-    "Set up sccache",
-    "Cache C sys crate build script outputs",
-  ]) {
-    assert.match(rustStep(name), /^ {8}if: steps\.rust-plan\.outputs\.work == 'true'$/m);
-  }
+  const setups = workflow
+    .split(/^ {6}- /m)
+    .filter((step) => step.startsWith("uses: ./.github/actions/setup-rust-checks\n"));
+  assert.deepEqual(
+    setups.map((step) => step.match(/^ {8}if: (.+)$/m)?.[1]),
+    ["steps.rust-plan.outputs.scope != 'none'", "steps.rust-plan.outputs.work == 'true'"],
+  );
+});
+
+test("Linux and macOS Rust checks cache the libghostty-vt build, which sccache cannot", () => {
+  const action = readFileSync(
+    new URL("../../.github/actions/setup-rust-checks/action.yml", import.meta.url),
+    "utf8",
+  );
+  // The directory `buildNativeLibVt` writes.
+  assert.match(action, /^ {8}path: ~\/\.cache\/sigo\/ghostty-native$/m);
+  assert.match(action, /uses: \.\/\.github\/actions\/setup-sccache/);
 });
 
 test("sccache picks read-write or read-only credentials in one place (ADR-0097 section 7)", () => {
@@ -140,6 +196,11 @@ test("sccache picks read-write or read-only credentials in one place (ADR-0097 s
   // Only trusted runs (push to main, the nightly schedule) may write, and only with both RW keys.
   assert.match(action, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   assert.match(action, /github\.event_name == 'schedule'/);
+  // macos.yml runs several times a day and must reuse the cache that the nightly run rewrites.
+  assert.match(
+    action,
+    /RECACHE: \$\{\{ github\.event_name == 'schedule' && github\.workflow == 'CI' \}\}/,
+  );
   assert.doesNotMatch(workflow, /SCCACHE_RW_[A-Z_]+ != ''/);
   assert.doesNotMatch(workflow, /'schedule'\) && secrets\.SCCACHE/);
   const uses = workflow

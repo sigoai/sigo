@@ -8,13 +8,11 @@ import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { plannedMatrices } from "./ci-shard-plan.mjs";
 
 const SIGO_BIN_LINUX_JOBS = ["cli-binary", "e2e"];
-const SIGO_BIN_MACOS_INTEL_JOBS = ["cli-binary"];
 const SIGO_BIN_MACOS_ARM64_JOBS = ["e2e-real-core", "desktop"];
 
 export function plannedSigoBinPlatforms(jobs) {
   const platforms = [];
   if (SIGO_BIN_LINUX_JOBS.some((job) => jobs.includes(job))) platforms.push("ubuntu-24.04");
-  if (SIGO_BIN_MACOS_INTEL_JOBS.some((job) => jobs.includes(job))) platforms.push("macos-15-intel");
   if (SIGO_BIN_MACOS_ARM64_JOBS.some((job) => jobs.includes(job))) platforms.push("macos-15");
   return platforms;
 }
@@ -34,8 +32,8 @@ export function planCi({ event, labels, files }) {
   if (fullTier || !docsOnly)
     jobs.push(
       "types",
-      "rust",
-      "rust-macos",
+      "rust-lint",
+      "rust-test",
       "test",
       "test-discovery",
       "test-web",
@@ -44,7 +42,8 @@ export function planCi({ event, labels, files }) {
       "cli-binary",
       "mobile-bundle",
     );
-  if (fullTier) jobs.push("test-browser", "gallery-linux", "e2e", "e2e-real-core", "desktop");
+  if (fullTier)
+    jobs.push("macos", "test-browser", "gallery-linux", "e2e", "e2e-real-core", "desktop");
   if (event === "schedule") jobs.push("clean-build");
   return { jobs, force: fullTier, docsOnly };
 }
