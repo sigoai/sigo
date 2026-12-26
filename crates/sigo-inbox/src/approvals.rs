@@ -11,19 +11,20 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use sigo_host_core::EnvironmentStore;
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::agent_context::{AgentContext, CallerPeer};
+use crate::agent_context::AgentContext;
 use crate::config::{Config, InboxEvent};
 use crate::inbox::TerminalReference;
 use crate::ports::{ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort};
@@ -176,8 +177,7 @@ impl ApprovalAuthority {
     }
 }
 
-type BoxExecFuture = Pin<Box<dyn Future<Output = ApprovalExecutionOutcome> + Send>>;
-type ExecuteFn = Box<dyn FnOnce() -> BoxExecFuture + Send>;
+type ExecuteFn = Box<dyn FnOnce() -> BoxFuture<'static, ApprovalExecutionOutcome> + Send>;
 
 struct PendingEntry {
     view: OperationApproval,
@@ -412,7 +412,7 @@ impl OperationApprovals {
     }
 
     /// Classifies a local Unix caller against live `herdr-core` panes (fail-closed).
-    pub async fn classify(&self, peer: CallerPeer) -> AgentContext {
+    pub async fn classify(&self, peer: PeerCredentials) -> AgentContext {
         self.classifier.classify(peer).await
     }
 
@@ -424,7 +424,7 @@ impl OperationApprovals {
     ///     `Err(ApprovalRequired { request_id })` without running the operation yet.
     pub async fn admit<T, FI, FutI, FD, FutD>(
         &self,
-        peer: &CallerPeer,
+        peer: &PeerCredentials,
         facts: OperationApprovalFacts,
         immediate: FI,
         deferred: FD,
@@ -651,13 +651,13 @@ mod tests {
 
     use super::*;
     use crate::agent_context::CallerPane;
-    use crate::ports::PortFuture;
+    use sigo_types::peer::PeerOrigin;
     use tokio_util::task::TaskTracker;
 
     struct FakeClassifier(AgentContext);
 
     impl CallerClassifierPort for FakeClassifier {
-        fn classify(&self, _peer: CallerPeer) -> PortFuture<'_, AgentContext> {
+        fn classify(&self, _peer: PeerCredentials) -> BoxFuture<'_, AgentContext> {
             let context = self.0.clone();
             Box::pin(async move { context })
         }
@@ -679,13 +679,13 @@ mod tests {
         }
     }
 
-    fn sample_peer() -> CallerPeer {
-        CallerPeer {
+    fn sample_peer() -> PeerCredentials {
+        PeerCredentials {
             uid: 501,
             pid: 4242,
             start_time_us: 1_700_000_000_000_000,
             is_local_owner: true,
-            origin: crate::agent_context::CallerOrigin::UnixSocket,
+            origin: PeerOrigin::UnixSocket,
         }
     }
 

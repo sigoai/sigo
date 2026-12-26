@@ -3,12 +3,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigo_types::sync::MutexExt;
+use sigo_types::{BoxFuture, sync::MutexExt};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tokio_util::task::TaskTracker;
 
-use crate::carrier::{BoxFuture, CarrierCloser, CarrierParts};
+use crate::carrier::{CarrierCloser, CarrierParts};
 use crate::compression::{decompress_message, try_compress_message};
 use crate::crypto::{AwsLcCryptoProvider, CryptoProvider, DeviceSigner};
 use crate::error::{HandshakeError, MuxError};

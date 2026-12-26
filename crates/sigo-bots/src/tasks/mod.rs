@@ -12,9 +12,7 @@ mod runs;
 mod service;
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,6 +25,7 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
@@ -67,21 +66,21 @@ pub(crate) trait TaskOperationsPort: Send + Sync + 'static {
         &'a self,
         card: &'a DecisionCardView,
         text: &'a str,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+    ) -> BoxFuture<'a, bool>;
     fn on_decision_answered<'a>(
         self: Arc<Self>,
         card: &'a DecisionCardView,
         answer: &'a Value,
         updated_task: Option<&'a BotTask>,
         bot: &'a BotSummary,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    ) -> BoxFuture<'a, ()>;
     fn create_task_from_tool<'a>(
         self: Arc<Self>,
         bot_id: &'a str,
         title: &'a str,
         acceptance_criteria: Vec<String>,
         command: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = Result<BotTask, CreateTaskToolError>> + Send + 'a>>;
+    ) -> BoxFuture<'a, Result<BotTask, CreateTaskToolError>>;
 }
 
 /// Read-only handle used by the Bots service facade to access Task persistence.
@@ -168,7 +167,7 @@ impl TaskOperationsPort for TaskCoordinator {
         &'a self,
         card: &'a DecisionCardView,
         text: &'a str,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+    ) -> BoxFuture<'a, bool> {
         let coord = self;
         Box::pin(async move {
             let task_term = card
@@ -189,7 +188,7 @@ impl TaskOperationsPort for TaskCoordinator {
         answer: &'a Value,
         updated_task: Option<&'a BotTask>,
         bot: &'a BotSummary,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             TaskCoordinator::on_decision_answered(&self, card, answer, updated_task, bot).await;
         })
@@ -201,7 +200,7 @@ impl TaskOperationsPort for TaskCoordinator {
         title: &'a str,
         acceptance_criteria: Vec<String>,
         command: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = Result<BotTask, CreateTaskToolError>> + Send + 'a>> {
+    ) -> BoxFuture<'a, Result<BotTask, CreateTaskToolError>> {
         Box::pin(async move {
             self.create_task_from_tool_impl(bot_id, title, acceptance_criteria, command)
                 .await

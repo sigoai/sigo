@@ -73,7 +73,7 @@ impl FakePort {
         self.calls.lock().unwrap().push(name);
     }
 
-    fn request(&self, name: &'static str) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn request(&self, name: &'static str) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         self.call(name);
         Box::pin(std::future::ready(self.request_result.clone()))
     }
@@ -97,15 +97,15 @@ impl HostServicePort for FakePort {
         self.converges.then(|| version(BUNDLED))
     }
 
-    fn observe(&self) -> PortFuture<'_, HostObservation> {
+    fn observe(&self) -> BoxFuture<'_, HostObservation> {
         Box::pin(std::future::ready(self.look()))
     }
 
-    fn permission(&self) -> PortFuture<'_, Option<ServicePermission>> {
+    fn permission(&self) -> BoxFuture<'_, Option<ServicePermission>> {
         Box::pin(std::future::ready(Some(self.look().permission)))
     }
 
-    fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn update(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         self.call("update");
         Box::pin(async {
             tokio::time::sleep(self.update_time).await;
@@ -113,15 +113,15 @@ impl HostServicePort for FakePort {
         })
     }
 
-    fn idle(&self) -> PortFuture<'_, ()> {
+    fn idle(&self) -> BoxFuture<'_, ()> {
         Box::pin(self.idle.notified())
     }
 
-    fn turn_on(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn turn_on(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         self.request("turn on")
     }
 
-    fn restart(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn restart(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         self.call("restart");
         Box::pin(async {
             tokio::time::sleep(self.update_time).await;
@@ -129,15 +129,15 @@ impl HostServicePort for FakePort {
         })
     }
 
-    fn turn_off(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn turn_off(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         self.request("turn off")
     }
 
-    fn remove(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn remove(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         self.request("remove")
     }
 
-    fn install_command(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         self.request("install command")
     }
 

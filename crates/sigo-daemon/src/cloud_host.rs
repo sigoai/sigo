@@ -12,9 +12,7 @@
 //! - On idle hibernation (when `SIGO_CLOUD_IDLE_HIBERNATE_MS` is configured) or graceful daemon
 //!   shutdown: flushes and reports signed `/v1/cloud/environments/:id/hibernate` idempotently.
 
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -22,6 +20,7 @@ use std::time::Duration;
 use sigo_service_client::cloud::{CloudHeartbeatRequest, CloudHibernateRequest};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
@@ -47,8 +46,7 @@ const MIN_HEARTBEAT_INTERVAL_MS: u64 = 100;
 const CLOUD_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Optional async callback invoked before hibernation when daily Cloud quota hits 100%.
-pub(crate) type QuotaFlushHook =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+pub(crate) type QuotaFlushHook = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
 /// Configuration for [`CloudHostReporter`].
 #[derive(Clone)]

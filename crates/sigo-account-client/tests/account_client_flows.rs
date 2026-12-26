@@ -9,8 +9,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use prost::Message as _;
 use sigo_account_client::{
     ACCOUNT_JWT_REFRESH_LEAD_MS, AccountClient, AccountClientPorts, AccountError, AccountPhase,
-    AccountProfile, BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
-    CredentialSource, DESKTOP_KEYCHAIN_SERVICE, DeviceTrustPort, ExternalBrowserPort, KeychainPort,
+    AccountProfile, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt, CredentialSource,
+    DESKTOP_KEYCHAIN_SERVICE, DeviceTrustPort, ExternalBrowserPort, KeychainPort,
     LinkedAccountNotice, PlatformKeychainPort, SensitiveAction, SensitiveActionResult,
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, StoredDesktopSession,
     desktop_keychain_account_key,
@@ -39,6 +39,7 @@ use sigo_service_client::pat::{
     generate_personal_access_token, parse_personal_access_token,
 };
 use sigo_service_client::{ServiceError, ServiceOrigin};
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 

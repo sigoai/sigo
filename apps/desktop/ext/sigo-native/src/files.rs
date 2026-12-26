@@ -19,10 +19,11 @@ use sigo_environment_client::{
     OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
 use sigo_shell_client::{
-    BoxFuture, FileLineRange, FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection,
+    FileLineRange, FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection,
     FilesConnector, FilesProjection, FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache,
     ShellFilesPort, SliceReceiver, build_direct_chat_patch_peek, build_failed_file_slice,
 };
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;

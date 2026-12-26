@@ -1,8 +1,6 @@
 //! Narrow constructor-injected ports for identity, approvals, and local stream bridging.
 
 use std::any::Any;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use sigo_channel::session::MuxStream;
@@ -16,12 +14,10 @@ use sigo_protocol::terminals::v1::{
     SendInputResponse, StopAgentRequest, StopAgentResponse, WaitAgentRequest,
 };
 use sigo_rpc::{ResponseSink, RpcContext, Trailer};
+use sigo_types::BoxFuture;
 use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::secret::SecretBytes;
 use sigo_types::time::UnixMs;
-
-/// Boxed future returned by port methods that must stay object-safe.
-pub type PortFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 /// Account-linked Environment identity snapshot read without creating database files.
 #[derive(Debug, Clone)]
@@ -52,9 +48,6 @@ pub struct ApprovalFacts {
     pub action: String,
     pub target: String,
 }
-
-/// Boxed future returned by the approval gate.
-pub type ApprovalFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 /// Outcome of running a deferred operation after a human approves it in Inbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,37 +114,39 @@ pub trait ApprovalGatePort: Send + Sync + 'static {
         &self,
         caller_identity: Arc<dyn Any + Send + Sync>,
         facts: ApprovalFacts,
-        immediate: Box<dyn FnOnce() -> ApprovalFuture<ApprovalResponse> + Send + 'static>,
-        deferred: Box<dyn FnOnce() -> ApprovalFuture<ApprovalExecutionOutcome> + Send + 'static>,
-    ) -> ApprovalFuture<Result<ApprovalResponse, ApprovalAdmissionError>>;
+        immediate: Box<dyn FnOnce() -> BoxFuture<'static, ApprovalResponse> + Send + 'static>,
+        deferred: Box<
+            dyn FnOnce() -> BoxFuture<'static, ApprovalExecutionOutcome> + Send + 'static,
+        >,
+    ) -> BoxFuture<'static, Result<ApprovalResponse, ApprovalAdmissionError>>;
 }
 
 /// Narrow port bridging target-side local workbench, agents, terminals, and records streams.
 pub trait LocalStreamBridgePort: Send + Sync + 'static {
-    fn get_catalog(&self) -> PortFuture<EnvironmentCatalog>;
+    fn get_catalog(&self) -> BoxFuture<'static, EnvironmentCatalog>;
     fn read_screen(
         &self,
         request: ReadScreenRequest,
-    ) -> PortFuture<Result<ReadScreenResponse, Trailer>>;
-    fn list_agents(&self) -> PortFuture<ListAgentsResponse>;
+    ) -> BoxFuture<'static, Result<ReadScreenResponse, Trailer>>;
+    fn list_agents(&self) -> BoxFuture<'static, ListAgentsResponse>;
     fn wait_agent(
         &self,
         request: WaitAgentRequest,
         responses: ResponseSink<WaitTargetAgentResponse>,
         ctx: RpcContext,
-    ) -> PortFuture<Result<(), Trailer>>;
+    ) -> BoxFuture<'static, Result<(), Trailer>>;
     fn reply_agent(
         &self,
         device_id: String,
         request: ReplyAgentRequest,
-    ) -> PortFuture<ReplyAgentResponse>;
-    fn stop_agent(&self, request: StopAgentRequest) -> PortFuture<StopAgentResponse>;
-    fn send_input(&self, request: SendInputRequest) -> PortFuture<SendInputResponse>;
-    fn exec_program(&self, request: ExecProgramRequest) -> PortFuture<ExecProgramResponse>;
+    ) -> BoxFuture<'static, ReplyAgentResponse>;
+    fn stop_agent(&self, request: StopAgentRequest) -> BoxFuture<'static, StopAgentResponse>;
+    fn send_input(&self, request: SendInputRequest) -> BoxFuture<'static, SendInputResponse>;
+    fn exec_program(&self, request: ExecProgramRequest) -> BoxFuture<'static, ExecProgramResponse>;
     fn target_terminal_records(
         &self,
         stream: Arc<MuxStream>,
         device_id: Option<String>,
         ctx: RpcContext,
-    ) -> PortFuture<()>;
+    ) -> BoxFuture<'static, ()>;
 }

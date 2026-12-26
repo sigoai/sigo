@@ -13,6 +13,7 @@ use sigo_protocol::chat::v1::{
     chat_row::Kind, chat_service_press_request::Input, chat_status::Phase,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -21,8 +22,7 @@ use crate::adapter::{AdapterPaths, TerminalFacts};
 use crate::chats::{Chats, Lease};
 use crate::log::tests::TestDir;
 use crate::ports::{
-    AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, PortFuture,
-    TerminalPort,
+    AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, TerminalPort,
 };
 use crate::updates::Snapshot;
 
@@ -470,7 +470,7 @@ impl TerminalPort for Claude {
         "env".to_owned()
     }
 
-    fn facts<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>> {
+    fn facts<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
         let state = self.state();
         let facts = TerminalFacts {
             live: true,
@@ -485,7 +485,7 @@ impl TerminalPort for Claude {
         Box::pin(std::future::ready(Some(facts)))
     }
 
-    fn paint<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
+    fn paint<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<String>> {
         Box::pin(std::future::ready(Some(
             self.state().screen().replace('\n', "\r\n"),
         )))
@@ -495,7 +495,7 @@ impl TerminalPort for Claude {
         &'a self,
         _: &'a TerminalRef,
         keys: Vec<String>,
-    ) -> PortFuture<'a, Result<(), InputFailure>> {
+    ) -> BoxFuture<'a, Result<(), InputFailure>> {
         let mut state = self.state();
         for key in keys {
             state.key(&key);
@@ -508,7 +508,7 @@ impl TerminalPort for Claude {
         _: &'a TerminalRef,
         text: String,
         force: bool,
-    ) -> PortFuture<'a, Result<Option<bool>, InputFailure>> {
+    ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>> {
         let mut state = self.state();
         if state.reports == AgentStatusState::Blocked && !force {
             return Box::pin(std::future::ready(Err(InputFailure::Blocked)));
@@ -525,7 +525,7 @@ impl TerminalPort for Claude {
         })
     }
 
-    fn stop<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Result<bool, InputFailure>> {
+    fn stop<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Result<bool, InputFailure>> {
         let mut state = self.state();
         if !state.stubborn {
             state.reports = AgentStatusState::Idle;
@@ -534,7 +534,7 @@ impl TerminalPort for Claude {
         Box::pin(std::future::ready(Ok(!state.stubborn)))
     }
 
-    fn changes<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, mpsc::UnboundedReceiver<()>> {
+    fn changes<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
         let (told, receiver) = mpsc::unbounded_channel();
         self.told.lock().unwrap().push(told);
         Box::pin(std::future::ready(receiver))
@@ -545,7 +545,7 @@ impl TerminalPort for Claude {
         _: &'a TerminalRef,
         _: &'a str,
         _: &'a [u8],
-    ) -> PortFuture<'a, Result<String, InputFailure>> {
+    ) -> BoxFuture<'a, Result<String, InputFailure>> {
         Box::pin(std::future::ready(Err(InputFailure::Unavailable)))
     }
 }
@@ -557,7 +557,7 @@ impl InboxPort for Nobody {
         &'a self,
         _: &'a TerminalRef,
         _: &'a str,
-    ) -> PortFuture<'a, Box<dyn Send + 'a>> {
+    ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async {
             let nothing: Box<dyn Send> = Box::new(());
             nothing
@@ -580,7 +580,7 @@ impl CallerContextPort for Nobody {
     fn native_caller_input(
         &self,
         _: Arc<dyn std::any::Any + Send + Sync>,
-    ) -> PortFuture<'_, NativeCallerInput> {
+    ) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(std::future::ready(NativeCallerInput::default()))
     }
 }

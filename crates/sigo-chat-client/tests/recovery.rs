@@ -8,11 +8,12 @@ use std::time::Duration;
 use sigo_chat_client::{ChatConnect, ChatPort, ChatTarget, ChatTerminal};
 use sigo_environment_client::transport::RpcResponseStreamPort;
 use sigo_environment_client::{
-    BoxFuture, ChannelClose, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo,
-    DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    ChannelClose, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
+    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
     EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
     LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, TerminalStreamPriority, TransportTarget,
 };
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 use tokio::runtime::Handle;
 use tokio::sync::watch;

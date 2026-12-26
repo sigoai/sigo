@@ -8,9 +8,7 @@
 //! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_uploads, dispose.
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +22,7 @@ use sigo_records::records::{
     FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, MAX_TERMINAL_UPLOAD_PATH_BYTES, PasteResult,
     TerminalImageType,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::task::TaskTracker;
 
@@ -339,10 +338,10 @@ pub(crate) struct LandingChunk {
 
 /// Callbacks injected by the terminal records mount for settling pastes and writing paths.
 pub(crate) trait MountLandingCallbacks: Send + Sync + 'static {
-    fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+    fn holds(&self, epoch: u32) -> BoxFuture<'_, bool>;
     /// Writes a path at the cursor, after a text paste that is still open. Dropping the future
     /// before that withdraws the path.
-    fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+    fn write(&self, epoch: u32, bytes: &[u8]) -> BoxFuture<'_, bool>;
     fn reply_paste(&self, paste_id: u32, result: PasteResult);
     fn reply_file(&self, paste_id: u32, status: FileUploadStatus);
 }
@@ -840,10 +839,10 @@ mod tests {
     struct Replies(mpsc::UnboundedSender<(u32, PasteResult)>);
 
     impl MountLandingCallbacks for Replies {
-        fn holds(&self, _: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        fn holds(&self, _: u32) -> BoxFuture<'_, bool> {
             Box::pin(async { true })
         }
-        fn write(&self, _: u32, _: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        fn write(&self, _: u32, _: &[u8]) -> BoxFuture<'_, bool> {
             Box::pin(async { true })
         }
         fn reply_paste(&self, paste_id: u32, result: PasteResult) {

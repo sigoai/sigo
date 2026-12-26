@@ -889,13 +889,12 @@ async fn run_remote_root_coordinator(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sigo_types::BoxFuture;
 
     struct NoCore;
 
     impl TerminalRootPort for NoCore {
-        fn list_core_sessions(
-            &self,
-        ) -> std::pin::Pin<Box<dyn Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
+        fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
         }
     }

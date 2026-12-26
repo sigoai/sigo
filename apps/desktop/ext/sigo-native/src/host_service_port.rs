@@ -17,13 +17,14 @@ use sigo_host_core::{
     query_service_status, read_startup_health, restart_service, start_service, stop_service,
     uninstall_service,
 };
+use sigo_types::BoxFuture;
 use sigo_types::version::SemVer;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::time::Instant;
 
 use crate::bundled_runtime::{BUILD, Build, VerifiedRuntime};
 use crate::host_service::{
-    HostObservation, HostServicePort, PortFuture, ServicePermission, StartFailure, UpdateFailure,
+    HostObservation, HostServicePort, ServicePermission, StartFailure, UpdateFailure,
 };
 use crate::updater::APP_VERSION;
 use crate::workbench::WorkbenchManager;
@@ -316,7 +317,7 @@ impl HostServicePort for SystemHostService {
         }
     }
 
-    fn observe(&self) -> PortFuture<'_, HostObservation> {
+    fn observe(&self) -> BoxFuture<'_, HostObservation> {
         Box::pin(async {
             let launching = self.launching.swap(false, Ordering::AcqRel);
             let answer = if launching && !self.manages() {
@@ -348,14 +349,14 @@ impl HostServicePort for SystemHostService {
         })
     }
 
-    fn permission(&self) -> PortFuture<'_, Option<ServicePermission>> {
+    fn permission(&self) -> BoxFuture<'_, Option<ServicePermission>> {
         Box::pin(async {
             let status = self.service(query_service_status).await.ok()?;
             Some(permission_of(status.state))
         })
     }
 
-    fn update(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn update(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             let result = self.run_updater().await;
             self.rejoin().await;
@@ -363,7 +364,7 @@ impl HostServicePort for SystemHostService {
         })
     }
 
-    fn idle(&self) -> PortFuture<'_, ()> {
+    fn idle(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {
             let mut environments = self.workbench.subscribe_environment();
             loop {
@@ -381,7 +382,7 @@ impl HostServicePort for SystemHostService {
         })
     }
 
-    fn turn_on(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn turn_on(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             if self.manages() && self.service(query_service_status).await?.installed {
                 self.service(start_service).await?;
@@ -391,7 +392,7 @@ impl HostServicePort for SystemHostService {
         })
     }
 
-    fn restart(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn restart(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             if self.manages() {
                 self.service(restart_service).await?;
@@ -402,7 +403,7 @@ impl HostServicePort for SystemHostService {
         })
     }
 
-    fn turn_off(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn turn_off(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             if self.manages() {
                 self.service(stop_service).await?;
@@ -411,7 +412,7 @@ impl HostServicePort for SystemHostService {
         })
     }
 
-    fn remove(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn remove(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             if self.manages() && self.service(query_service_status).await?.installed {
                 self.service(uninstall_service).await?;
@@ -420,7 +421,7 @@ impl HostServicePort for SystemHostService {
         })
     }
 
-    fn install_command(&self) -> PortFuture<'_, Result<(), UpdateFailure>> {
+    fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
         Box::pin(async {
             tokio::task::spawn_blocking(|| {
                 let home = std::env::var_os("HOME").filter(|home| !home.is_empty());

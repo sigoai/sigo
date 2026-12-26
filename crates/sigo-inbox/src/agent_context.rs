@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use herdr_client::types::{TerminalListParams, TerminalState};
 use sigo_platform::process::{ProcessIdentity, inspect_process};
+use sigo_types::peer::{PeerCredentials, PeerOrigin};
 
 use crate::inbox::{BOT_OWNED_TERMINAL_LABEL, TerminalReference};
 use crate::ports::TerminalCorePort;
@@ -17,43 +18,6 @@ use crate::ports::TerminalCorePort;
 const MAX_ANCESTRY_DEPTH: usize = 48;
 const MAX_ROOT_START_SKEW_MS: i64 = 10_000;
 const CORE_CALLER_QUERY_TIMEOUT: Duration = Duration::from_millis(1_500);
-
-/// Transport origin for a local Unix caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallerOrigin {
-    /// Authenticated via kernel peer credentials on the local Unix domain socket.
-    UnixSocket,
-}
-
-impl CallerOrigin {
-    pub fn caller_kind(self) -> &'static str {
-        match self {
-            Self::UnixSocket => "local",
-        }
-    }
-}
-
-/// Verified identity of a local caller used by Agent context classification and approvals.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallerPeer {
-    pub uid: u32,
-    pub pid: u32,
-    pub start_time_us: u64,
-    pub is_local_owner: bool,
-    pub origin: CallerOrigin,
-}
-
-impl CallerPeer {
-    pub fn non_owner() -> Self {
-        Self {
-            uid: 0,
-            pid: 0,
-            start_time_us: 0,
-            is_local_owner: false,
-            origin: CallerOrigin::UnixSocket,
-        }
-    }
-}
 
 /// Local `herdr-core` live pane metadata used for fail-closed caller attribution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,10 +53,10 @@ fn current_euid() -> u32 {
 /// Walks the process ancestry from `caller` up to init (`ppid <= 1`), guarding against UID
 /// transitions, PID reuse (`parent.started > current.started`), cycles, and depth >= 48.
 pub fn walk_ancestry(
-    caller: &CallerPeer,
+    caller: &PeerCredentials,
     read: &impl Fn(u32) -> Option<ProcessIdentity>,
 ) -> Option<Vec<ProcessIdentity>> {
-    if caller.origin != CallerOrigin::UnixSocket || caller.pid == 0 || caller.start_time_us == 0 {
+    if caller.origin != PeerOrigin::UnixSocket || caller.pid == 0 || caller.start_time_us == 0 {
         return None;
     }
     let first = read(caller.pid)?;
@@ -344,7 +308,7 @@ pub async fn read_caller_panes(
 /// Classifies a native Unix socket caller using kernel peer credentials, full process ancestry,
 /// fresh local `herdr-core` pane facts, and secondary post-query TOCTOU re-verification.
 pub async fn classify_native_caller(
-    caller: &CallerPeer,
+    caller: &PeerCredentials,
     core: &dyn TerminalCorePort,
     environment_id: &str,
 ) -> AgentContext {
@@ -357,7 +321,7 @@ pub async fn classify_native_caller(
     #[cfg(unix)]
     {
         if !caller.is_local_owner
-            || caller.origin != CallerOrigin::UnixSocket
+            || caller.origin != PeerOrigin::UnixSocket
             || caller.uid != current_euid()
         {
             return AgentContext::Unknown;
@@ -405,13 +369,13 @@ mod tests {
         }
     }
 
-    fn caller_for(proc: &ProcessIdentity) -> CallerPeer {
-        CallerPeer {
+    fn caller_for(proc: &ProcessIdentity) -> PeerCredentials {
+        PeerCredentials {
             uid: proc.uid,
             pid: proc.pid,
             start_time_us: proc.start_time_us,
             is_local_owner: true,
-            origin: CallerOrigin::UnixSocket,
+            origin: PeerOrigin::UnixSocket,
         }
     }
 

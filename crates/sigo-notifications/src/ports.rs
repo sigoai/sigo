@@ -1,13 +1,12 @@
 //! Narrow constructor-injected ports for cross-domain dependencies (ADR-0082 section 3).
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use sigo_inbox::{
     HandoffTarget, InboxEntryIdentity, PersistedMarkAction, ProjectedInbox, ProjectionOrigin,
     TerminalInbox, TerminalReference,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
 use sigo_types::secret::SecretBytes;
@@ -16,9 +15,6 @@ use tokio::sync::{mpsc, watch};
 
 use crate::bot_push::BotPushAlert;
 use crate::transport::BotLiveActivitySummary;
-
-/// Boxed future returned by port methods that must stay object-safe.
-pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Listener invoked synchronously on every Inbox projection publication.
 pub type InboxPublishListener = Arc<dyn Fn(&ProjectedInbox, ProjectionOrigin) + Send + Sync>;
@@ -50,7 +46,7 @@ pub trait InboxPort: Send + Sync + 'static {
     fn subscribe_projection(&self) -> watch::Receiver<u64>;
 
     /// Follows the core if nothing does yet, and waits briefly for its first snapshot.
-    fn ensure_projected(&self) -> PortFuture<'_, ()>;
+    fn ensure_projected(&self) -> BoxFuture<'_, ()>;
 
     fn subscribe_marks(&self) -> watch::Receiver<u64>;
 
@@ -64,7 +60,7 @@ pub trait InboxPort: Send + Sync + 'static {
         identity: &InboxEntryIdentity,
     ) -> Result<(), DomainError>;
 
-    fn read_inbox_fresh(&self) -> PortFuture<'_, Option<ProjectedInbox>>;
+    fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>>;
 
     fn handoff_opened(&self, core_id: &CoreId, terminal_id: &TerminalId);
 
@@ -86,12 +82,10 @@ pub trait TerminalPort: Send + Sync + 'static {
         &'a self,
         reference: &'a TerminalReference,
         max_lines: usize,
-    ) -> PortFuture<'a, Vec<String>>;
+    ) -> BoxFuture<'a, Vec<String>>;
 
-    fn is_observed_by_device<'a>(
-        &'a self,
-        reference: &'a TerminalReference,
-    ) -> PortFuture<'a, bool>;
+    fn is_observed_by_device<'a>(&'a self, reference: &'a TerminalReference)
+    -> BoxFuture<'a, bool>;
 
     fn set_on_device_observe(&self, callback: DeviceObserveCallback);
 }

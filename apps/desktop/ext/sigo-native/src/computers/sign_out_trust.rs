@@ -7,13 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, Weak};
 use std::time::Duration;
 
-use sigo_account_client::{BoxFuture, DeviceTrustPort};
-use sigo_environment_client::{
-    BoxFuture as EnvBoxFuture, ChannelError, EnvironmentClient, RelayCredentialPort,
-};
+use sigo_account_client::DeviceTrustPort;
+use sigo_environment_client::{ChannelError, EnvironmentClient, RelayCredentialPort};
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -68,7 +67,7 @@ impl RelayCredentialPort for EndTrustCredentials {
     fn account_jwt(
         &self,
         force_refresh: bool,
-    ) -> EnvBoxFuture<'_, Result<SecretString, ChannelError>> {
+    ) -> BoxFuture<'_, Result<SecretString, ChannelError>> {
         self.account.account_jwt(force_refresh)
     }
 
@@ -76,7 +75,7 @@ impl RelayCredentialPort for EndTrustCredentials {
         &'a self,
         _environment_id: &'a str,
         _device_key: &'a DeviceKeyJwk,
-    ) -> EnvBoxFuture<'a, Result<SecretString, ChannelError>> {
+    ) -> BoxFuture<'a, Result<SecretString, ChannelError>> {
         self.untrusted.store(true, Ordering::Release);
         Box::pin(async { Err(ChannelError::DeviceRevoked) })
     }

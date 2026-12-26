@@ -15,6 +15,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-protocol = { workspace = true }
+sigo-types = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
@@ -23,5 +24,4 @@ uuid = { workspace = true, features = ["v4"] }
 [dev-dependencies]
 base64 = { workspace = true }
 sigo-host-core = { workspace = true }
-sigo-types = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }

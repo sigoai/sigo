@@ -10,8 +10,9 @@ use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
 use sigo_types::error::codes;
 use tokio::sync::watch;
 
-use crate::caller::{PeerCredentials, RelayDeviceContext, SessionCaller};
+use crate::caller::{RelayDeviceContext, SessionCaller};
 use crate::manager::AccessManager;
+use sigo_types::peer::PeerCredentials;
 
 /// `AUTH_POLICY_PUBLIC_NEGOTIATION`: any caller, with no trust implied.
 pub struct PublicCtx {

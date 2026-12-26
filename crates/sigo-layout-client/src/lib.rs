@@ -17,7 +17,7 @@ pub use naming::{
     GroupedSpaceEntry, SpaceWorktreeSummary, TabLabelTerminalInfo, TabTerminalProgramInfo,
     group_spaces_by_worktree, is_default_branch, space_display_name, tab_display_title,
 };
-pub use port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
+pub use port::{LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;
 pub use sigo_layout_machine::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, CreateTerminalPlacement,

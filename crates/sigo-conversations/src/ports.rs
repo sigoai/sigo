@@ -1,18 +1,15 @@
 //! What the Conversations domain needs from the Host daemon (ADR-0082 section 3).
 
 use std::any::Any;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_types::BoxFuture;
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use tokio::sync::mpsc;
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
-
-pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Why keys or text did not reach a terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,16 +27,16 @@ pub trait TerminalPort: Send + Sync {
     fn environment_id(&self) -> String;
 
     /// None when there is no such terminal.
-    fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>>;
+    fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>>;
 
     /// The bytes that draw its whole screen, with styles and the cursor.
-    fn paint<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Option<String>>;
+    fn paint<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<String>>;
 
     fn keys<'a>(
         &'a self,
         terminal: &'a TerminalRef,
         keys: Vec<String>,
-    ) -> PortFuture<'a, Result<(), InputFailure>>;
+    ) -> BoxFuture<'a, Result<(), InputFailure>>;
 
     /// Pastes `text` and presses Enter, with `force` also while the agent waits for an answer. Tells whether the agent
     /// went to work within a few seconds; none when it does not report that.
@@ -48,16 +45,16 @@ pub trait TerminalPort: Send + Sync {
         terminal: &'a TerminalRef,
         text: String,
         force: bool,
-    ) -> PortFuture<'a, Result<Option<bool>, InputFailure>>;
+    ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>>;
 
     /// Interrupts the agent and tells whether it stopped.
-    fn stop<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Result<bool, InputFailure>>;
+    fn stop<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Result<bool, InputFailure>>;
 
     /// Says when core reports something new about the terminal. It ends when the receiver is dropped.
     fn changes<'a>(
         &'a self,
         terminal: &'a TerminalRef,
-    ) -> PortFuture<'a, mpsc::UnboundedReceiver<()>>;
+    ) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>>;
 
     /// Saves an image where the terminal's programs can read it, and gives its path as a shell argument.
     fn save_image<'a>(
@@ -65,7 +62,7 @@ pub trait TerminalPort: Send + Sync {
         terminal: &'a TerminalRef,
         media_type: &'a str,
         data: &'a [u8],
-    ) -> PortFuture<'a, Result<String, InputFailure>>;
+    ) -> BoxFuture<'a, Result<String, InputFailure>>;
 }
 
 /// The Inbox answers the same requests by Quick reply, so the two know of each other.
@@ -75,7 +72,7 @@ pub trait InboxPort: Send + Sync {
         &'a self,
         terminal: &'a TerminalRef,
         session_id: &'a str,
-    ) -> PortFuture<'a, Box<dyn Send + 'a>>;
+    ) -> BoxFuture<'a, Box<dyn Send + 'a>>;
 
     /// This device typed into the terminal.
     fn typed(&self, terminal: &TerminalRef, session_id: &str);
@@ -96,7 +93,7 @@ pub trait CallerContextPort: Send + Sync {
     fn native_caller_input(
         &self,
         peer: Arc<dyn Any + Send + Sync>,
-    ) -> PortFuture<'_, NativeCallerInput>;
+    ) -> BoxFuture<'_, NativeCallerInput>;
 }
 
 /// Host facts gathered for `ConversationsService/GetCallerContext`.

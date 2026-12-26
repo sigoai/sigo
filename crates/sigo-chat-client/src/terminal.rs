@@ -3,11 +3,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::transport::{BoxFuture, RpcResponseStreamPort};
+use sigo_environment_client::transport::RpcResponseStreamPort;
 use sigo_environment_client::{CallError, ChannelError, EnvironmentClient, EnvironmentClientError};
 use sigo_protocol::chat::v1 as pb;
 use sigo_protocol::chat::v1::chat_service::methods;
 use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_types::BoxFuture;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;

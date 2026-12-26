@@ -7,9 +7,10 @@ use std::time::Duration;
 use proptest::prelude::*;
 use sigo_inbox::{
     Config, CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget,
-    HandoffTitlePort, InboxEntry, InboxGroup, InboxMark, PortFuture, TerminalReference,
-    compare_inbox_entries, icu_root_cmp, project_inbox,
+    HandoffTitlePort, InboxEntry, InboxGroup, InboxMark, TerminalReference, compare_inbox_entries,
+    icu_root_cmp, project_inbox,
 };
+use sigo_types::BoxFuture;
 use sigo_types::test_support::PropTier;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio_util::task::TaskTracker;
@@ -174,7 +175,7 @@ proptest! {
 struct StaticTitle;
 
 impl HandoffTitlePort for StaticTitle {
-    fn title<'a>(&'a self, target: &'a HandoffTarget) -> PortFuture<'a, Option<String>> {
+    fn title<'a>(&'a self, target: &'a HandoffTarget) -> BoxFuture<'a, Option<String>> {
         let title = format!("Agent {}", target.address);
         Box::pin(async move { Some(title) })
     }

@@ -4,10 +4,10 @@
 //! No generated `sigo_protocol` types appear in this module (ADR-0087 section 9).
 
 use sigo_environment_machine::CoreHealthEvent;
+use sigo_types::BoxFuture;
 
 use crate::EnvironmentClient;
 use crate::error::EnvironmentClientError;
-use crate::transport::BoxFuture;
 
 /// Domain view of `CoreManagementService/GetLocalEnvironment`.
 #[derive(Debug, Clone, PartialEq, Eq)]

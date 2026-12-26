@@ -6,6 +6,7 @@
 use std::borrow::Borrow;
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use crate::error::{DomainError, ErrorKind, IntoDomainError, codes};
 
@@ -89,7 +90,7 @@ macro_rules! define_ids {
     ($($(#[$doc:meta])* $name:ident: $max_bytes:literal, $format:ident;)+) => {$(
         $(#[$doc])*
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct $name(String);
+        pub struct $name(Arc<str>);
 
         impl $name {
             pub fn as_str(&self) -> &str {
@@ -97,7 +98,7 @@ macro_rules! define_ids {
             }
 
             pub fn into_inner(self) -> String {
-                self.0
+                self.0.to_string()
             }
         }
 
@@ -105,8 +106,16 @@ macro_rules! define_ids {
             type Error = IdError;
 
             fn try_from(value: String) -> Result<Self, Self::Error> {
-                validate(stringify!($name), &value, $max_bytes, $format)?;
-                Ok(Self(value))
+                Self::try_from(value.as_str())
+            }
+        }
+
+        impl TryFrom<&str> for $name {
+            type Error = IdError;
+
+            fn try_from(value: &str) -> Result<Self, Self::Error> {
+                validate(stringify!($name), value, $max_bytes, $format)?;
+                Ok(Self(Arc::from(value)))
             }
         }
 
@@ -114,8 +123,7 @@ macro_rules! define_ids {
             type Err = IdError;
 
             fn from_str(value: &str) -> Result<Self, Self::Err> {
-                validate(stringify!($name), value, $max_bytes, $format)?;
-                Ok(Self(value.to_owned()))
+                Self::try_from(value)
             }
         }
 

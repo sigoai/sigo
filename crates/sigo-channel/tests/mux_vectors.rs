@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
-use sigo_channel::carrier::{BoxFuture, CarrierParts, CarrierSender, memory_carrier_pair};
+use sigo_channel::carrier::{CarrierParts, CarrierSender, memory_carrier_pair};
 use sigo_channel::compression::decompress_message;
 use sigo_channel::crypto::{AwsLcCryptoProvider, AwsLcDeviceSigner, CryptoProvider};
 use sigo_channel::error::MuxError;
@@ -15,6 +15,7 @@ use sigo_channel::limits::{HEARTBEAT_DEAD_TIMEOUT, HEARTBEAT_INTERVAL, MAX_SECUR
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::transport::RekeyConfig;
+use sigo_types::BoxFuture;
 
 #[derive(Deserialize)]
 struct MuxVectors {

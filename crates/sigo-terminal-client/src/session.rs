@@ -792,7 +792,7 @@ fn lookup_mount(
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
-    use sigo_environment_client::{BoxFuture, EnvironmentClientError};
+    use sigo_environment_client::EnvironmentClientError;
     use sigo_records::records::{
         ControlOwner, DownstreamRecord, RecordDecoder, TakeResult, TerminalGrid, encode_downstream,
     };
@@ -801,6 +801,7 @@ mod tests {
 
     use super::*;
     use crate::types::{TerminalAddress, WakeSink};
+    use sigo_types::BoxFuture;
 
     struct FakeStream {
         upstream_tx: mpsc::UnboundedSender<Vec<u8>>,

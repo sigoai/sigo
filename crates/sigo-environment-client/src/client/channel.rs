@@ -16,13 +16,14 @@ use std::time::Duration;
 use sigo_environment_machine::{
     ConnectionAction, ConnectionEvent, ConnectionState, DisconnectReason,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{MutexGuard, Notify};
 use tokio_util::sync::CancellationToken;
 
 use super::channel_log::ChannelLog;
 use super::{EnvironmentClient, RelayStateDetail, jitter_seed, snapshot_terminal_error};
 use crate::error::{ChannelError, EnvironmentClientError};
-use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
+use crate::transport::{ChannelClose, EnvironmentConnectionPort};
 use crate::types::{
     EnvironmentClientOptions, RelayAccessInfo, TransportTarget, VersionMismatchInfo,
 };

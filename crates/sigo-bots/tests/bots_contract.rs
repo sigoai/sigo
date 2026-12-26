@@ -3,8 +3,6 @@
 
 mod common;
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +17,7 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::BoxFuture;
 use sigo_types::id::BotId;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, UnixMs};
@@ -65,7 +64,7 @@ impl ModelAccessPort for SlowModelAccess {
 
     fn report_credential_runtime_failure(&self, _credential_id: &str, _status: &str) {}
 
-    fn refresh_host_runtimes(&self, _fresh: bool) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
 }

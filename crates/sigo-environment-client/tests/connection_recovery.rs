@@ -7,12 +7,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sigo_environment_client::{
-    BackoffConfig, BoxFuture, CallError, ChannelError, CorePowerEvent, DaemonDiagnostics,
-    DaemonStatus, DisconnectReason, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    BackoffConfig, CallError, ChannelError, CorePowerEvent, DaemonDiagnostics, DaemonStatus,
+    DisconnectReason, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
     EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
     LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, RelayAccessInfo, TerminalStreamPriority,
     TransportTarget,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::ErrorKind;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use tokio::sync::watch;

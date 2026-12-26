@@ -1,9 +1,7 @@
 //! Construction-time configuration and narrow constructor-injected Ports for `sigo-bots`.
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use rusqlite::Connection;
@@ -20,6 +18,7 @@ use sigo_routines::{
 use sigo_rpc::Trailer;
 use sigo_skills::{ExecutedSkillTool, PreprocessedSkillMessage};
 use sigo_store::StoreError;
+use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
 use sigo_types::id::BotId;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
@@ -50,7 +49,7 @@ pub trait ModelAccessPort: Send + Sync + 'static {
         affected_bot_ids: Vec<String>,
     );
     fn report_credential_runtime_failure(&self, credential_id: &str, status: &str);
-    fn refresh_host_runtimes(&self, fresh: bool) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
+    fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()>;
 }
 
 /// Narrow port for Skill bindings, message preprocessing, and skill tool execution.
@@ -76,7 +75,7 @@ pub trait ConnectorsPort: Send + Sync + 'static {
     fn execute_tool<'a>(
         &'a self,
         request: ExecuteConnectorToolRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<ExecuteConnectorToolResponse, Trailer>> + Send + 'a>>;
+    ) -> BoxFuture<'a, Result<ExecuteConnectorToolResponse, Trailer>>;
 }
 
 /// Callback invoked by Routine proposal tools to open a Settings Decision card.
@@ -94,7 +93,7 @@ pub trait RoutinesPort: Send + Sync + 'static {
     fn apply_proposal_by_card_id<'a>(
         &'a self,
         card_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<(), AutomationError>> + Send + 'a>>;
+    ) -> BoxFuture<'a, Result<(), AutomationError>>;
     fn reject_proposal_by_card_id(&self, card_id: &str);
     fn propose_create_from_tool(
         &self,

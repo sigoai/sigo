@@ -19,6 +19,7 @@ use sigo_terminal_streams::{
     HandoffStream, RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, take_handoff_file,
     write_handoff_file,
 };
+use sigo_types::BoxFuture;
 use sigo_types::test_support::PropTier;
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -308,20 +309,17 @@ impl ActivationRollbackPorts for FakeRollbackPorts {
             .contains(executable)
     }
 
-    fn old_still_serving(
-        &self,
-        _old_pid: u32,
-    ) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send>> {
+    fn old_still_serving(&self, _old_pid: u32) -> BoxFuture<'static, bool> {
         let alive = self.state.lock().unwrap().old_still_serving;
         Box::pin(async move { alive })
     }
 
-    fn terminate_candidate(&self, pid: u32) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+    fn terminate_candidate(&self, pid: u32) -> BoxFuture<'static, ()> {
         self.state.lock().unwrap().terminated.push(pid);
         Box::pin(async {})
     }
 
-    fn wait_process_exit(&self, pid: u32) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+    fn wait_process_exit(&self, pid: u32) -> BoxFuture<'static, ()> {
         self.state.lock().unwrap().exited.push(pid);
         Box::pin(async {})
     }
@@ -345,7 +343,7 @@ impl ActivationRollbackPorts for FakeRollbackPorts {
         _old_pid: u32,
         _expected_pid: u32,
         _expected_version: Option<String>,
-    ) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send>> {
+    ) -> BoxFuture<'static, bool> {
         Box::pin(async { true })
     }
 }

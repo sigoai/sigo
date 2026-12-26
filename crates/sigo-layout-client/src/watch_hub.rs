@@ -9,11 +9,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_layout_machine::{LayoutIntent, VersionedLayoutDocument};
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
+use crate::port::{LayoutTransportPort, LayoutWatchStreamPort};
 use crate::types::{
     LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutWatchFrame,
     SpaceRepositoryInfo,

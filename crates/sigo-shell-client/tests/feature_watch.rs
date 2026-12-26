@@ -12,8 +12,9 @@ use sigo_environment_client::{
     InboxStreamPort,
 };
 use sigo_shell_client::{
-    BoxFuture, ComputerMetadataInput, FeatureProblem, ShellFeaturesPort, WorkbenchProjection,
+    ComputerMetadataInput, FeatureProblem, ShellFeaturesPort, WorkbenchProjection,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
 use tokio::sync::Notify;
 use tokio::time::Instant;

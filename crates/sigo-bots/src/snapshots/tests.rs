@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -22,6 +21,7 @@ use sigo_routines::{
 };
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_store::StoreError;
+use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -103,7 +103,7 @@ impl RoutinesPort for SignedWebhookRoutine {
     fn apply_proposal_by_card_id<'a>(
         &'a self,
         _card_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<(), AutomationError>> + Send + 'a>> {
+    ) -> BoxFuture<'a, Result<(), AutomationError>> {
         unreachable!("no proposal is made")
     }
 

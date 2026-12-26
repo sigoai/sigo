@@ -3,11 +3,10 @@
 //! Everything here that does not name a message type is shared by all methods, which keeps the
 //! generated code small.
 
-use sigo_channel::carrier::BoxFuture;
-
 use crate::server::{RpcRequestReader, RpcResponseWriter};
 use crate::trace::run_to_completion;
 use crate::wire::Trailer;
+use sigo_types::BoxFuture;
 
 pub use crate::server::decode_request;
 pub use prost::Message;

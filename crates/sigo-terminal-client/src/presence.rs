@@ -90,6 +90,7 @@ impl SessionPresenceTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sigo_types::BoxFuture;
 
     #[test]
     fn maps_holders_and_aggregates_session_presence_without_duplicates() {
@@ -128,7 +129,7 @@ mod tests {
         use std::time::Duration;
 
         use sigo_environment_client::{
-            BoxFuture, EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority,
+            EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority,
         };
         use sigo_records::records::{
             ControlOwner, DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,

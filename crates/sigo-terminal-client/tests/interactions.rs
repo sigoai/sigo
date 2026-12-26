@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_environment_client::{BoxFuture, EnvironmentClientError, RecordsStreamPort};
+use sigo_environment_client::{EnvironmentClientError, RecordsStreamPort};
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, PasteResult, RecordDecoder,
     TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalImageType, UpstreamRecord,
@@ -17,6 +17,7 @@ use sigo_terminal_client::{
     TerminalPaneConfig, TerminalSession, TerminalStreamPriority, UploadReceipt, WheelDelta,
     WheelInput, WheelMotion, WheelPhase, WheelPointer,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 struct FakeStream {

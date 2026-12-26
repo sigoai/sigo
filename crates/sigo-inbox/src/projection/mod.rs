@@ -422,6 +422,7 @@ mod tests {
 mod lazy_feed_tests {
     use super::*;
     use crate::ports::{CoreFeedEvent, CoreSessionRef, TerminalCorePort};
+    use sigo_types::BoxFuture;
     use std::sync::atomic::AtomicUsize;
     use tokio::sync::mpsc;
     use tokio_util::task::TaskTracker;
@@ -434,23 +435,23 @@ mod lazy_feed_tests {
         fn local_environment_id(&self) -> String {
             "env-test".to_owned()
         }
-        fn list_core_sessions(&self) -> crate::ports::PortFuture<'_, Vec<CoreSessionRef>> {
+        fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
         }
-        fn live_core_sessions(&self) -> crate::ports::PortFuture<'_, Vec<CoreSessionRef>> {
+        fn live_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
         }
         fn find_core_session<'a>(
             &'a self,
             _core_id: &'a str,
-        ) -> crate::ports::PortFuture<'a, Option<CoreSessionRef>> {
+        ) -> BoxFuture<'a, Option<CoreSessionRef>> {
             Box::pin(async { None })
         }
         fn subscribe_core_feed(
             &self,
             _environment_id: String,
             _shutdown: watch::Receiver<bool>,
-        ) -> crate::ports::PortFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+        ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
             self.subscriptions.fetch_add(1, Ordering::SeqCst);
             let (_tx, rx) = mpsc::unbounded_channel();
             Box::pin(async move { rx })
@@ -459,7 +460,7 @@ mod lazy_feed_tests {
             &'a self,
             _core_id: &'a str,
             _terminal_id: &'a str,
-        ) -> crate::ports::PortFuture<'a, bool> {
+        ) -> BoxFuture<'a, bool> {
             Box::pin(async { false })
         }
     }

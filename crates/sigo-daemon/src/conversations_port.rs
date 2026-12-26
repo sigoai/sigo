@@ -15,13 +15,14 @@ use herdr_client::types::{
 use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
 use sigo_protocol::conversations::v1::{CallerConversation, GetCallerContextResponse};
 use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use tokio::sync::mpsc;
 
 use sigo_access::AccessManager;
 use sigo_conversations::{
     AccessPort, AdapterPaths, CallerContextPort, InboxPort, InputFailure, NativeCallerInput,
-    NativeCallerPane, PortFuture, TerminalFacts, TerminalPort,
+    NativeCallerPane, TerminalFacts, TerminalPort,
 };
 use sigo_host_core::EnvironmentStore;
 use sigo_inbox::{AgentContext, CallerPane, HandlerHolder, InboxService};
@@ -224,11 +225,11 @@ impl TerminalPort for ConversationsPort {
             .unwrap_or_else(|| self.streams.local_environment_id())
     }
 
-    fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>> {
+    fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
         Box::pin(self.facts_of(terminal))
     }
 
-    fn paint<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
+    fn paint<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             tokio::time::timeout(PAINT_TIMEOUT, self.first_paint(terminal))
                 .await
@@ -240,7 +241,7 @@ impl TerminalPort for ConversationsPort {
         &'a self,
         terminal: &'a TerminalRef,
         keys: Vec<String>,
-    ) -> PortFuture<'a, Result<(), InputFailure>> {
+    ) -> BoxFuture<'a, Result<(), InputFailure>> {
         Box::pin(async move {
             self.live(terminal)
                 .await?
@@ -264,7 +265,7 @@ impl TerminalPort for ConversationsPort {
         terminal: &'a TerminalRef,
         text: String,
         force: bool,
-    ) -> PortFuture<'a, Result<Option<bool>, InputFailure>> {
+    ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>> {
         Box::pin(async move {
             self.live(terminal)
                 .await?
@@ -287,7 +288,7 @@ impl TerminalPort for ConversationsPort {
         })
     }
 
-    fn stop<'a>(&'a self, terminal: &'a TerminalRef) -> PortFuture<'a, Result<bool, InputFailure>> {
+    fn stop<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Result<bool, InputFailure>> {
         Box::pin(async move {
             self.live(terminal)
                 .await?
@@ -308,7 +309,7 @@ impl TerminalPort for ConversationsPort {
     fn changes<'a>(
         &'a self,
         terminal: &'a TerminalRef,
-    ) -> PortFuture<'a, mpsc::UnboundedReceiver<()>> {
+    ) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
         Box::pin(async move {
             self.streams
                 .environment_projection()
@@ -321,7 +322,7 @@ impl TerminalPort for ConversationsPort {
         terminal: &'a TerminalRef,
         media_type: &'a str,
         data: &'a [u8],
-    ) -> PortFuture<'a, Result<String, InputFailure>> {
+    ) -> BoxFuture<'a, Result<String, InputFailure>> {
         Box::pin(async move {
             let session = self.live(terminal).await?;
             let extension = sigo_conversations::terminal_image_extension(media_type)
@@ -342,7 +343,7 @@ impl InboxPort for ConversationsPort {
         &'a self,
         terminal: &'a TerminalRef,
         session_id: &'a str,
-    ) -> PortFuture<'a, Box<dyn Send + 'a>> {
+    ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async move {
             let guard: Box<dyn Send + 'a> = Box::new(
                 self.inbox
@@ -395,7 +396,7 @@ impl CallerContextPort for ConversationsPort {
     fn native_caller_input(
         &self,
         peer: Arc<dyn Any + Send + Sync>,
-    ) -> PortFuture<'_, NativeCallerInput> {
+    ) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(async move {
             let Some(peer) = peer.downcast_ref::<PeerCredentials>() else {
                 return NativeCallerInput::default();

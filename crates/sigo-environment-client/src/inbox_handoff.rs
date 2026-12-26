@@ -17,9 +17,10 @@ use sigo_protocol::terminals::v1::{
     StreamInboxDisplayRequest, StreamInboxDisplayResponse, StreamInboxResponse, TerminalRef,
     stream_inbox_display_response, stream_inbox_response,
 };
+use sigo_types::BoxFuture;
 
 use crate::error::{CallError, EnvironmentClientError};
-use crate::transport::BoxFuture;
+
 use crate::{EnvironmentClient, EnvironmentInbox};
 
 /// Pure domain representation of Environment-side Inbox marks (`read`, `snoozed`, `muted`, `pinned`).

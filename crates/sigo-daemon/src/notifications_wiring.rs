@@ -13,8 +13,9 @@ use sigo_inbox::{
 };
 use sigo_notifications::{
     AccessEvent, DeviceAccessPort, DeviceObserveCallback, InboxPort, InboxPublishListener,
-    LinkedEnvironment, LinkedEnvironmentPort, NotificationsManager, PortFuture, TerminalPort,
+    LinkedEnvironment, LinkedEnvironmentPort, NotificationsManager, TerminalPort,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -57,7 +58,7 @@ impl InboxPort for DaemonInboxPort {
         self.agents.subscribe_version()
     }
 
-    fn ensure_projected(&self) -> PortFuture<'_, ()> {
+    fn ensure_projected(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             self.agents.ensure_projected().await;
         })
@@ -83,7 +84,7 @@ impl InboxPort for DaemonInboxPort {
         self.marks.mark(action, identity)
     }
 
-    fn read_inbox_fresh(&self) -> PortFuture<'_, Option<ProjectedInbox>> {
+    fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>> {
         Box::pin(async move {
             self.agents
                 .read_inbox_fresh()
@@ -129,7 +130,7 @@ impl TerminalPort for DaemonTerminalPort {
         &'a self,
         reference: &'a TerminalReference,
         max_lines: usize,
-    ) -> PortFuture<'a, Vec<String>> {
+    ) -> BoxFuture<'a, Vec<String>> {
         Box::pin(async move {
             let cores = self.streams.list_core_sessions().await;
             let Some((_, _, session)) = cores
@@ -166,7 +167,7 @@ impl TerminalPort for DaemonTerminalPort {
     fn is_observed_by_device<'a>(
         &'a self,
         reference: &'a TerminalReference,
-    ) -> PortFuture<'a, bool> {
+    ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             self.streams
                 .is_observed_by_device(

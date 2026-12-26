@@ -3934,6 +3934,7 @@ dependencies = [
 name = "sigo-types"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "serde",
  "serde_json",
  "sigo-types",

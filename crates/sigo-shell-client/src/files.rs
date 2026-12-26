@@ -25,8 +25,8 @@ use sigo_environment_client::{
     FilesTerminalTarget, FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo,
     OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
-use sigo_types::error::codes;
 use sigo_types::time::{Clock, UnixMs};
+use sigo_types::{BoxFuture, error::codes};
 use tokio_util::sync::CancellationToken;
 
 pub use self::links::{FileLink, parse_file_link};
@@ -39,7 +39,7 @@ use self::views::OpenFile;
 pub use self::views::{FileRequest, FileViewId};
 pub use self::written_lines::FileLineRange;
 use crate::error::ShellClientError;
-use crate::ports::{BoxFuture, SliceReceiver, SliceSlot};
+use crate::ports::{SliceReceiver, SliceSlot};
 
 /// The largest image Host serves. It shortens text on its own, whatever this asks for.
 const READ_MAX_BYTES: u64 = 8 * 1024 * 1024;

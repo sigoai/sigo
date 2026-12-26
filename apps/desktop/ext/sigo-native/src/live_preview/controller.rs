@@ -6,12 +6,12 @@
 //!
 //! What TSX and automation read holds no address, session or grant.
 
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::LivePreviewTerminal;
+use sigo_types::BoxFuture;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -22,8 +22,6 @@ use crate::account::AccountSnapshot;
 use crate::computers::ComputersManager;
 use crate::power::PowerEventStream;
 use crate::runtime::RuntimeSpawner;
-
-type PortFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// One window, as TSX reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -103,9 +101,13 @@ pub(crate) trait PreviewPort: Send + Sync + 'static {
     fn computer_name(&self, environment_id: &str) -> String;
     /// Whether the computer is connected, for as long as the receiver lives.
     fn connection(&self, environment_id: &str) -> watch::Receiver<bool>;
-    fn ask(&self, request: &PreviewRequest, wake: bool) -> PortFuture<Result<PreviewLink, NoLink>>;
-    fn renew(&self, environment_id: &str, session: &str) -> PortFuture<Renewal>;
-    fn end(&self, environment_id: &str, session: &str) -> PortFuture<()>;
+    fn ask(
+        &self,
+        request: &PreviewRequest,
+        wake: bool,
+    ) -> BoxFuture<'static, Result<PreviewLink, NoLink>>;
+    fn renew(&self, environment_id: &str, session: &str) -> BoxFuture<'static, Renewal>;
+    fn end(&self, environment_id: &str, session: &str) -> BoxFuture<'static, ()>;
     fn view(&self, id: &str, command: ViewCommand, events: &ViewEvents);
     fn open_in_browser(&self, url: &str);
 }

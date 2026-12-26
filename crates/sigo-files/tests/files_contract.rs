@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,6 +24,7 @@ use sigo_rpc::{
     RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcError, RpcRouter,
     StatusCode, Trailer,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::sync::watch;
@@ -34,7 +34,7 @@ use uuid::Uuid;
 struct NoCore;
 
 impl TerminalRootPort for NoCore {
-    fn list_core_sessions(&self) -> Pin<Box<dyn Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
+    fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
         Box::pin(async { Vec::new() })
     }
 }
@@ -45,9 +45,7 @@ struct StaticAgents {
 }
 
 impl AgentActivityPort for StaticAgents {
-    fn working_agents(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = Vec<ActiveAgentTerminal>> + Send + '_>> {
+    fn working_agents(&self) -> BoxFuture<'_, Vec<ActiveAgentTerminal>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let terminals = self.terminals.lock().unwrap().clone();
         Box::pin(async move { terminals })

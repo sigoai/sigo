@@ -23,11 +23,12 @@ use sigo_service_client::signing::{
     channel_key_certificate_message, random_token_b64u,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, UnixMs};
 
-use crate::carrier::{BoxFuture, RelayCarrierOpener};
+use crate::carrier::RelayCarrierOpener;
 use crate::error::RelayInitiatorError;
 
 /// Default HTTP `Origin` header presented to Relay v2 client sockets.

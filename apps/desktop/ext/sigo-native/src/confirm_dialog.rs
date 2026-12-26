@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use sigo_account_client::{
-    AccountError, BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
+    AccountError, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{oneshot, watch};
 
 use crate::state::ShellError;

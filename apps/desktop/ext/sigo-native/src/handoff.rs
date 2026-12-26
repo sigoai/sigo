@@ -470,7 +470,7 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     use sigo_environment_client::{
-        BoxFuture, CallError, ChannelError, CoreHealth, CorePowerEvent, CreateTerminalSpec,
+        CallError, ChannelError, CoreHealth, CorePowerEvent, CreateTerminalSpec,
         DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
         EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
         EnvironmentConnector, HelloInfo, LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort,
@@ -483,6 +483,7 @@ pub(crate) mod tests {
     use crate::power::PowerEvents;
     use crate::presence::{PresenceSample, ScreenLockEvent};
     use crate::state::ShellStore;
+    use sigo_types::BoxFuture;
 
     /// One handoff RPC as the Host daemon received it.
     #[derive(Debug, Clone, PartialEq, Eq)]

@@ -88,7 +88,7 @@ pub use transport::local::{
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
-    ActivityStreamPort, BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
+    ActivityStreamPort, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort,
     EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
 };
 pub use types::{

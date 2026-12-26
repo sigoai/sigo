@@ -17,6 +17,7 @@ use sigo_protocol::files::v1::{
 };
 use sigo_rpc::Trailer;
 use sigo_service_client::explainer_delivery::FollowUpResponder;
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};
 
@@ -76,9 +77,7 @@ async fn run_cancellable<T, F>(
     make_fut: F,
 ) -> Result<T, Trailer>
 where
-    F: FnOnce(
-        watch::Receiver<bool>,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, FilesError>> + Send>>,
+    F: FnOnce(watch::Receiver<bool>) -> BoxFuture<'static, Result<T, FilesError>>,
 {
     if ctx.is_cancelled() {
         return Err(FilesError::cancelled().into_trailer());

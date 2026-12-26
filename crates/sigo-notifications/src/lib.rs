@@ -25,7 +25,7 @@ pub use crypto::{
 pub use manager::{NotificationsManager, OpenInboxResult, resolve_alert};
 pub use ports::{
     AccessEvent, BotPushSnapshotPort, DeviceAccessPort, DeviceObserveCallback, InboxPort,
-    InboxPublishListener, LinkedEnvironment, LinkedEnvironmentPort, PortFuture, TerminalPort,
+    InboxPublishListener, LinkedEnvironment, LinkedEnvironmentPort, TerminalPort,
 };
 pub use rpc::NotificationsRpcService;
 pub use sigo_inbox::{

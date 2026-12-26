@@ -1,7 +1,5 @@
 //! Port adapters wiring `sigo-bots` and the four capability crates to the Runtime shell.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use sigo_bots::{
@@ -24,6 +22,7 @@ use sigo_skills::{
     SkillsServiceState,
 };
 use sigo_store::StoreError;
+use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
@@ -113,7 +112,7 @@ impl ModelAccessPort for ModelAccessAdapter {
             .report_credential_runtime_failure(credential_id, status);
     }
 
-    fn refresh_host_runtimes(&self, fresh: bool) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let _ = self.state.refresh_host_runtimes(fresh).await;
         })
@@ -187,8 +186,7 @@ impl ConnectorsPort for ConnectorsAdapter {
     fn execute_tool<'a>(
         &'a self,
         request: ExecuteConnectorToolRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<ExecuteConnectorToolResponse, Trailer>> + Send + 'a>>
-    {
+    ) -> BoxFuture<'a, Result<ExecuteConnectorToolResponse, Trailer>> {
         Box::pin(async move { self.state.execute_tool(request).await })
     }
 }
@@ -223,7 +221,7 @@ impl RoutinesPort for RoutinesAdapter {
     fn apply_proposal_by_card_id<'a>(
         &'a self,
         card_id: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<(), AutomationError>> + Send + 'a>> {
+    ) -> BoxFuture<'a, Result<(), AutomationError>> {
         Box::pin(async move { self.state.apply_proposal_by_card_id(card_id).await })
     }
 

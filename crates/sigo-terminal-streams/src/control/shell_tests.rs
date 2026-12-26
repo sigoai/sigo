@@ -1,5 +1,3 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -9,10 +7,11 @@ use sigo_records::records::{
     ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
     InputRejection, PasteResult, TakeResult, TerminalGrid, TerminalReference,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::task::TaskTracker;
 
-use super::super::attach::{AttachFuture, AttachTerminal, BoxLeaseIo, DynLeaseIo, GridFuture};
+use super::super::attach::{AttachTerminal, BoxLeaseIo, DynLeaseIo};
 use super::super::core::{ControlCore, Viewer, ViewerId};
 use super::super::{CONTROL_GRACE, Client, ControlRegistry, ControllerId, Departure, PtyInstance};
 use super::{ActorHooks, ControlTake, TerminalControl, ViewerRuntime};
@@ -64,7 +63,11 @@ impl Counters {
 struct FakeAttach(Arc<Counters>);
 
 impl AttachTerminal for FakeAttach {
-    fn attach(self: Box<Self>, grid: TerminalGrid, _display: CoreDisplay) -> AttachFuture {
+    fn attach(
+        self: Box<Self>,
+        grid: TerminalGrid,
+        _display: CoreDisplay,
+    ) -> BoxFuture<'static, Option<BoxLeaseIo>> {
         Box::pin(async move {
             *self.0.pty.lock().unwrap() = grid;
             self.0.attaches.fetch_add(1, Ordering::SeqCst);
@@ -92,7 +95,7 @@ impl DynLeaseIo for FakeIo {
 
     fn apply_display(&mut self, _display: &CoreDisplay) {}
 
-    fn actual_grid(&self) -> GridFuture {
+    fn actual_grid(&self) -> BoxFuture<'static, Option<TerminalGrid>> {
         let counters = Arc::clone(&self.0);
         Box::pin(async move {
             let silent = counters
@@ -115,11 +118,11 @@ impl DynLeaseIo for FakeIo {
 struct NoLanding;
 
 impl MountLandingCallbacks for NoLanding {
-    fn holds(&self, _epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+    fn holds(&self, _epoch: u32) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
 
-    fn write(&self, _epoch: u32, _bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+    fn write(&self, _epoch: u32, _bytes: &[u8]) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
 
@@ -471,7 +474,11 @@ async fn a_resume_states_the_grid_core_has_now() {
 struct LateAttach(Arc<Counters>, Arc<tokio::sync::Notify>);
 
 impl AttachTerminal for LateAttach {
-    fn attach(self: Box<Self>, grid: TerminalGrid, display: CoreDisplay) -> AttachFuture {
+    fn attach(
+        self: Box<Self>,
+        grid: TerminalGrid,
+        display: CoreDisplay,
+    ) -> BoxFuture<'static, Option<BoxLeaseIo>> {
         Box::pin(async move {
             self.1.notified().await;
             Box::new(FakeAttach(self.0)).attach(grid, display).await

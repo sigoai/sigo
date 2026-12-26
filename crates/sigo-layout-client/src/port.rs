@@ -1,16 +1,11 @@
 //! Consumer-owned transport ports for `sigo-layout-client` (ADR-0087 section 9).
 
-use std::future::Future;
-use std::pin::Pin;
-
 use sigo_layout_machine::LayoutIntent;
+use sigo_types::BoxFuture;
 
 use crate::types::{
     LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutWatchFrame,
 };
-
-/// Heap-allocated `Send` future alias for object-safe async ports.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Server-streaming watch port delivering decoded `LayoutWatchFrame`s.
 pub trait LayoutWatchStreamPort: Send {

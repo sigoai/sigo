@@ -7,6 +7,7 @@ use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, ErrorKind, LivePreviewOffer, LivePreviewRenewal,
     TransportTarget,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
 
 use super::controller::{PreviewLink, PreviewPort, PreviewRequest, ViewCommand, ViewEvents};
@@ -46,7 +47,7 @@ impl PreviewPort for DesktopPreviewPort {
         &self,
         request: &PreviewRequest,
         wake: bool,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<PreviewLink, NoLink>> + Send>> {
+    ) -> BoxFuture<'static, Result<PreviewLink, NoLink>> {
         let computers = self.computers.clone();
         let request = request.clone();
         Box::pin(async move {
@@ -79,11 +80,7 @@ impl PreviewPort for DesktopPreviewPort {
         })
     }
 
-    fn renew(
-        &self,
-        environment_id: &str,
-        session: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Renewal> + Send>> {
+    fn renew(&self, environment_id: &str, session: &str) -> BoxFuture<'static, Renewal> {
         let client = self.computers.connected_client(environment_id);
         let session = session.to_owned();
         Box::pin(async move {
@@ -99,11 +96,7 @@ impl PreviewPort for DesktopPreviewPort {
         })
     }
 
-    fn end(
-        &self,
-        environment_id: &str,
-        session: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+    fn end(&self, environment_id: &str, session: &str) -> BoxFuture<'static, ()> {
         let client = self.computers.connected_client(environment_id);
         let session = session.to_owned();
         Box::pin(async move {

@@ -4,11 +4,10 @@ pub mod local;
 mod records;
 pub mod relay;
 
-use std::future::Future;
-use std::pin::Pin;
 use std::time::Duration;
 
 use sigo_environment_machine::HostActivity;
+pub(super) use sigo_types::BoxFuture;
 
 use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
@@ -32,9 +31,6 @@ use crate::worktree::{
     WorktreeSourceInfo,
 };
 use sigo_types::error::{ErrorKind, codes};
-
-/// Heap-allocated `Send` future alias used by object-safe async ports.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Bidirectional binary stream port carrying rev-7 terminal records (`sigo-records`).
 pub trait RecordsStreamPort: Send + Sync {

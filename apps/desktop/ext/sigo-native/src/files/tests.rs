@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use sigo_account_client::HttpServiceAccountPort;
 use sigo_environment_client::{
-    BoxFuture, CallError, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo,
-    DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    CallError, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
+    DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
     EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, ErrorKind,
     HelloInfo, LayoutEditOutcome, LayoutSnapshot, LocalEnvironmentInfo, RecordsStreamPort,
     TerminalStreamPriority, TransportTarget,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 use tokio::sync::mpsc;
 

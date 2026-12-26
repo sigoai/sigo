@@ -1,11 +1,8 @@
 //! Narrow constructor-injected ports for cross-domain Access dependencies (ADR-0082).
 
-use std::future::Future;
-use std::pin::Pin;
-
 use sigo_rpc::Trailer;
-
-use crate::caller::PeerCredentials;
+use sigo_types::BoxFuture;
+use sigo_types::peer::PeerCredentials;
 
 /// Linked Environment identity read from `environment.sqlite` without creating files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,12 +20,9 @@ pub trait EnvironmentPort: Send + Sync + 'static {
     fn environment_public_key_b64u(&self) -> Option<String>;
 }
 
-/// Boxed future returned by the approval gate port.
-pub type ApprovalFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
-
 /// Deferred operation executed after a human approves it in Inbox.
 pub type ApprovalDeferred =
-    Box<dyn FnOnce() -> ApprovalFuture<ApprovalExecutionOutcome> + Send + 'static>;
+    Box<dyn FnOnce() -> BoxFuture<'static, ApprovalExecutionOutcome> + Send + 'static>;
 
 /// Display facts for an approval-guarded owner operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +47,7 @@ pub trait ApprovalGatePort: Send + Sync + 'static {
         &self,
         peer: PeerCredentials,
         facts: ApprovalFacts,
-        immediate: ApprovalFuture<Result<bool, Trailer>>,
+        immediate: BoxFuture<'static, Result<bool, Trailer>>,
         deferred: ApprovalDeferred,
-    ) -> ApprovalFuture<Result<bool, Trailer>>;
+    ) -> BoxFuture<'static, Result<bool, Trailer>>;
 }

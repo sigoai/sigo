@@ -10,7 +10,8 @@ use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, EnvironmentStreamEvent, EnvironmentStreamPort,
 };
 use sigo_layout_client::LayoutWatchHub;
-use sigo_shell_client::{BoxFuture, ShellEnvironmentStreamPort, WorkbenchProjection};
+use sigo_shell_client::{ShellEnvironmentStreamPort, WorkbenchProjection};
+use sigo_types::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use crate::computers::ComputersManager;

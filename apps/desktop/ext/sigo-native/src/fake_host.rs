@@ -6,14 +6,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BoxFuture, CallError, CatalogTargetInfo, ChannelError, CreateTerminalSpec,
-    DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionPort,
-    EnvironmentConnector, HelloInfo, InboxMarkActionKind, InboxMarkTarget, LayoutEditOutcome,
-    LayoutSnapshot, OperationApprovalDecisionKind, OperationApprovalInfo,
-    OperationApprovalStateKind, RecordsStreamPort, TerminalStreamPriority, TransportTarget,
-    WorktreeRemovalInfo, WorktreeRemovalStep,
+    CallError, CatalogTargetInfo, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo,
+    DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
+    InboxMarkActionKind, InboxMarkTarget, LayoutEditOutcome, LayoutSnapshot,
+    OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
+    RecordsStreamPort, TerminalStreamPriority, TransportTarget, WorktreeRemovalInfo,
+    WorktreeRemovalStep,
 };
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 
 type Recorded<T> = Arc<Mutex<Vec<T>>>;
