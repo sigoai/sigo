@@ -2,9 +2,6 @@
 
 use sigo_types::id::CliSessionId;
 use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::{BufRead as _, BufReader, Read as _};
-use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -21,7 +18,6 @@ use crate::model::{
     ToolKind, ToolResultEntry, ToolResultStatus,
 };
 
-const MAX_BASE_DEPTH: usize = 8;
 const NETWORK_PREFIX: &str = "network-access ";
 
 const IGNORED_CODEX_RECORDS: &[&str] = &[
@@ -92,88 +88,6 @@ pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
         version,
         base,
     })
-}
-
-pub(crate) fn read_first_line(path: &Path) -> Option<String> {
-    let file = File::open(path).ok()?;
-    let mut reader = BufReader::new(file);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line).ok()?;
-    Some(line.trim_end_matches(['\r', '\n']).to_owned())
-}
-
-fn find_file_with_suffix_recursive(dir: &Path, suffix: &str) -> Option<PathBuf> {
-    let entries = fs::read_dir(dir).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if let Some(found) = find_file_with_suffix_recursive(&path, suffix) {
-                return Some(found);
-            }
-        } else if path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with(suffix))
-        {
-            return Some(path);
-        }
-    }
-    None
-}
-
-/// Reads the paginated fork's parent base history recursively up to `MAX_BASE_DEPTH`.
-pub(crate) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<Entry> {
-    if depth >= MAX_BASE_DEPTH {
-        return Vec::new();
-    }
-    let Some(head) = read_first_line(transcript_path) else {
-        return Vec::new();
-    };
-    let Some(base) = codex_session_meta(&head).and_then(|m| m.base) else {
-        return Vec::new();
-    };
-    // Rollouts live at `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
-    let Some(sessions_dir) = transcript_path
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-    else {
-        return Vec::new();
-    };
-    let suffix = format!("-{}.jsonl", base.thread_id);
-    let Some(parent_path) = find_file_with_suffix_recursive(sessions_dir, &suffix) else {
-        return Vec::new();
-    };
-    let mut entries = codex_base_history(&parent_path, depth + 1);
-    let Ok(mut file) = File::open(&parent_path) else {
-        return entries;
-    };
-    let mut buf = vec![0u8; base.end_byte_offset];
-    let mut read_total = 0usize;
-    while let Some(unread) = buf.get_mut(read_total..).filter(|rest| !rest.is_empty()) {
-        match file.read(unread) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => read_total += n,
-        }
-    }
-    buf.truncate(read_total);
-    let prefix = String::from_utf8_lossy(&buf);
-    let mut parser = CodexLineParser::new();
-    for line in prefix.split('\n') {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Line::Entries {
-            entries: line_entries,
-            ..
-        } = parser.parse(trimmed)
-        {
-            entries.extend(line_entries);
-        }
-    }
-    entries
 }
 
 /// Stateful per-rollout Codex JSONL line parser (tracks `cwd` from `session_meta`
@@ -371,7 +285,62 @@ fn parse_unified_hunk_header(line: &str) -> Option<(u32, u32)> {
     Some((old_start, new_start))
 }
 
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
+fn parse_command_execution(
+    item: &Map<String, Value>,
+    at: Option<String>,
+    id: &str,
+    invocation: sigo_types::id::ProviderToolId,
+) -> CodexItemParse {
+    let (Some(cmd_arr), Some(status)) = (
+        item.get("command").and_then(Value::as_array),
+        item.get("status").and_then(Value::as_str),
+    ) else {
+        return CodexItemParse::Malformed;
+    };
+    let mut cmd = Vec::with_capacity(cmd_arr.len());
+    for v in cmd_arr {
+        let Some(s) = v.as_str() else {
+            return CodexItemParse::Malformed;
+        };
+        cmd.push(s);
+    }
+    let text = if let [_, "-c" | "-lc", script] = cmd.as_slice() {
+        (*script).to_owned()
+    } else {
+        cmd.join(" ")
+    };
+    let output = item
+        .get("aggregated_output")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let (cut_text, line_count) = cut_output(output);
+    let exit_code = item
+        .get("exit_code")
+        .and_then(Value::as_i64)
+        .and_then(|v| i32::try_from(v).ok());
+    CodexItemParse::Entries(vec![
+        Entry::ToolCall(ToolCallEntry {
+            id: id.to_owned(),
+
+            tool: ToolKind::Command,
+            name: "exec".to_owned(),
+            text: truncate_chars(&text, TOOL_OUTPUT_MAX_CHARS),
+            at: at.clone(),
+            ..ToolCallEntry::new(invocation.clone())
+        }),
+        Entry::ToolResult(ToolResultEntry {
+            id: format!("{id}:result"),
+
+            status: codex_tool_status(status),
+            text: cut_text,
+            line_count,
+            exit_code,
+            at,
+            ..ToolResultEntry::new(invocation)
+        }),
+    ])
+}
+
 fn parse_codex_item(
     item_type: &str,
     item: &Map<String, Value>,
@@ -455,56 +424,7 @@ fn parse_codex_item(
                 })])
             }
         }
-        "CommandExecution" => {
-            let (Some(cmd_arr), Some(status)) = (
-                item.get("command").and_then(Value::as_array),
-                item.get("status").and_then(Value::as_str),
-            ) else {
-                return CodexItemParse::Malformed;
-            };
-            let mut cmd = Vec::with_capacity(cmd_arr.len());
-            for v in cmd_arr {
-                let Some(s) = v.as_str() else {
-                    return CodexItemParse::Malformed;
-                };
-                cmd.push(s);
-            }
-            let text = if let [_, "-c" | "-lc", script] = cmd.as_slice() {
-                (*script).to_owned()
-            } else {
-                cmd.join(" ")
-            };
-            let output = item
-                .get("aggregated_output")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let (cut_text, line_count) = cut_output(output);
-            let exit_code = item
-                .get("exit_code")
-                .and_then(Value::as_i64)
-                .and_then(|v| i32::try_from(v).ok());
-            CodexItemParse::Entries(vec![
-                Entry::ToolCall(ToolCallEntry {
-                    id: id.to_owned(),
-
-                    tool: ToolKind::Command,
-                    name: "exec".to_owned(),
-                    text: truncate_chars(&text, TOOL_OUTPUT_MAX_CHARS),
-                    at: at.clone(),
-                    ..ToolCallEntry::new(invocation.clone())
-                }),
-                Entry::ToolResult(ToolResultEntry {
-                    id: format!("{id}:result"),
-
-                    status: codex_tool_status(status),
-                    text: cut_text,
-                    line_count,
-                    exit_code,
-                    at,
-                    ..ToolResultEntry::new(invocation)
-                }),
-            ])
-        }
+        "CommandExecution" => parse_command_execution(item, at, id, invocation),
         "FileChange" => {
             let (Some(status), Some(changes)) = (
                 item.get("status").and_then(Value::as_str),

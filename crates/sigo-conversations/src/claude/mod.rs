@@ -376,6 +376,39 @@ fn read_limits(path: &Path) -> Option<Reading> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reads_every_line_of_a_real_transcript() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contexts/conversations/test/fixtures/claude-real-shape.jsonl");
+        let log = crate::log::Log::open(Source {
+            path,
+            parser: Box::new(|| {
+                Box::new(|line| {
+                    let parsed = parse_claude_line(line, None);
+                    assert!(!matches!(parsed, Line::Malformed), "cannot read {line}");
+                    parsed
+                })
+            }),
+            first_line_counts: false,
+            before: None,
+        })
+        .unwrap();
+        let mut counts = [0; 5];
+        for entry in log.entries() {
+            let kind = match entry {
+                Entry::Message(message) if message.kind == MessageKind::User => 0,
+                Entry::Message(message) if message.kind == MessageKind::Assistant => 1,
+                Entry::Thinking(_) => 2,
+                Entry::ToolCall(_) => 3,
+                Entry::ToolResult(_) => 4,
+                _ => continue,
+            };
+            counts[kind] += 1;
+        }
+        let all = log.entries().len();
+        assert_eq!((all, counts), (81, [1, 4, 20, 28, 28]));
+    }
+
     #[tokio::test]
     async fn a_session_is_named_after_the_first_thing_the_user_wrote() {
         let home = crate::log::tests::TestDir::new();
