@@ -425,7 +425,7 @@ impl ProofCoordinator {
             proof_json: serde_json::to_string(&outcome.proof).map_err(internal_err)?,
             card_json: serde_json::to_string(&outcome.card).map_err(internal_err)?,
             task_json: serde_json::to_string(&outcome.task).map_err(internal_err)?,
-            bot: Some(outcome.bot),
+            bot: Some(outcome.bot.into()),
         })
     }
 

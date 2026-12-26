@@ -7,9 +7,9 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::id::{BotId, ConversationItemId, DecisionCardId, EnvironmentId, RunId, TaskId};
 
+use crate::records::BotSummary;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use sigo_protocol::bots::v1::BotSummary;
 use sigo_protocol::routines::v1::{RoutineTrigger, routine_trigger::Trigger as TriggerOneof};
 use sigo_store::{StoreError, row_id, row_optional_id};
 use uuid::Uuid;

@@ -8,10 +8,10 @@ use sigo_types::id::{
 
 use std::fmt::Write as _;
 
+use crate::records::{BotConversationItem, BotSummary};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_store::{SqliteStore, StoreError};
 use uuid::Uuid;
 

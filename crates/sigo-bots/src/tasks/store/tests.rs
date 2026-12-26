@@ -38,7 +38,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     // Create #1 and #2
     let (t1, b1) = ts
         .create_task(CreateTaskInput {
-            bot_id: bot.id.parse().unwrap(),
+            bot_id: bot.id.clone(),
             title: "Fix Safari click".to_owned(),
             source: "conversation".to_owned(),
             acceptance_criteria: vec![BotTaskCriterion {
@@ -59,7 +59,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
 
     let (t2, b2) = ts
         .create_task(CreateTaskInput {
-            bot_id: bot.id.parse().unwrap(),
+            bot_id: bot.id.clone(),
             title: "Upgrade Vite".to_owned(),
             source: "conversation".to_owned(),
             acceptance_criteria: vec![],
@@ -85,7 +85,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
             InsertRunInput {
                 id: "run_001".parse().unwrap(),
                 task_id: t1.id.clone(),
-                bot_id: bot.id.parse().unwrap(),
+                bot_id: bot.id.clone(),
                 attempt: 1,
                 core_id: "core-1".parse().unwrap(),
                 terminal_address: "t1".to_owned(),
@@ -108,7 +108,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     let (del, _item, _) = ts
         .record_delegated_answer(
             InsertDelegatedInput {
-                bot_id: bot.id.parse().unwrap(),
+                bot_id: bot.id.clone(),
                 task_id: t1.id.clone(),
                 task_number: 1,
                 run_id: Some(run1.id.clone()),
@@ -123,12 +123,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
         .unwrap()
         .unwrap();
     let corrected = ts
-        .correct_delegated_answer(
-            &bot.id.parse().unwrap(),
-            &del.id,
-            "Use workspace vitest",
-            2_700,
-        )
+        .correct_delegated_answer(&bot.id, &del.id, "Use workspace vitest", 2_700)
         .await
         .unwrap()
         .unwrap();
@@ -143,7 +138,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
     // Open question card on #1 -> status becomes needs_you, Inbox projects attention group
     let opened = ts
         .open_task_decision_card(
-            &bot.id.parse().unwrap(),
+            &bot.id,
             "question",
             "run_001:q1",
             serde_json::json!({
@@ -174,7 +169,7 @@ async fn task_numbering_runs_delegation_correction_and_inbox_projection_work() {
 
     // Cancel #1 -> pending card superseded, active run canceled, omitted from Inbox
     let canceled = ts
-        .cancel_task(&bot.id.parse().unwrap(), &t1.id, 3_500)
+        .cancel_task(&bot.id, &t1.id, 3_500)
         .await
         .unwrap()
         .unwrap();

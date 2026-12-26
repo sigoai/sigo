@@ -74,9 +74,9 @@ impl TurnEngine {
                 .and_then(|v| v.get("steered").and_then(Value::as_bool))
                 .unwrap_or(false);
             return Ok(SendBotMessageResponse {
-                bot: Some(bot),
+                bot: Some(bot.into()),
                 turn_id: existing_turn.id.into_inner(),
-                user_item: Some(item),
+                user_item: Some(item.into()),
                 steered,
             });
         }
@@ -130,9 +130,9 @@ impl TurnEngine {
 
         if outcome.replayed {
             return Ok(SendBotMessageResponse {
-                bot: Some(outcome.bot),
+                bot: Some(outcome.bot.into()),
                 turn_id: outcome.turn.id.into_inner(),
-                user_item: Some(outcome.user_item),
+                user_item: Some(outcome.user_item.into()),
                 steered: outcome.steered,
             });
         }
@@ -166,7 +166,7 @@ impl TurnEngine {
         // Spawn the durable turn execution loop (holding an active lease until completion or park).
         let engine = self.clone();
         let turn_for_bg = outcome.turn.clone();
-        let user_item_id = outcome.user_item.id.parse().map_err(internal_err)?;
+        let user_item_id = outcome.user_item.id.clone();
         let _ = self
             .supervisor
             .spawn_task(Box::pin(async move {
@@ -175,9 +175,9 @@ impl TurnEngine {
             .await;
 
         Ok(SendBotMessageResponse {
-            bot: Some(outcome.bot),
+            bot: Some(outcome.bot.into()),
             turn_id: outcome.turn.id.into_inner(),
-            user_item: Some(outcome.user_item),
+            user_item: Some(outcome.user_item.into()),
             steered: outcome.steered,
         })
     }
@@ -319,7 +319,9 @@ impl TurnEngine {
             return Err(bot_not_found());
         };
         self.emit_bots_updated().await;
-        Ok(MarkBotReadResponse { bot: Some(bot) })
+        Ok(MarkBotReadResponse {
+            bot: Some(bot.into()),
+        })
     }
 
     pub async fn answer_decision(
@@ -563,7 +565,7 @@ impl TurnEngine {
                     reason: String::new(),
                     detail: String::new(),
                     card_json,
-                    bot: Some(bot),
+                    bot: Some(bot.into()),
                     task_json,
                 })
             }
@@ -696,7 +698,7 @@ impl TurnEngine {
                 if answer_resp.ok {
                     return Ok(ReplyDecisionCardResponse {
                         bot: answer_resp.bot,
-                        user_item: Some(user_item),
+                        user_item: Some(user_item.into()),
                         routed_to_terminal: has_terminal,
                     });
                 }
@@ -704,8 +706,8 @@ impl TurnEngine {
                 let routed = card.kind == "question"
                     && self.ports.tasks.route_decision_reply(&card, text).await;
                 return Ok(ReplyDecisionCardResponse {
-                    bot: Some(bot),
-                    user_item: Some(user_item),
+                    bot: Some(bot.into()),
+                    user_item: Some(user_item.into()),
                     routed_to_terminal: routed,
                 });
             }
@@ -736,8 +738,8 @@ impl TurnEngine {
             );
             self.emit_bots_updated().await;
             return Ok(ReplyDecisionCardResponse {
-                bot: Some(bot),
-                user_item: Some(user_item),
+                bot: Some(bot.into()),
+                user_item: Some(user_item.into()),
                 routed_to_terminal: true,
             });
         }
@@ -791,7 +793,7 @@ impl TurnEngine {
 
             let engine = self.clone();
             let turn = outcome.turn.clone();
-            let user_item_id = outcome.user_item.id.parse().map_err(internal_err)?;
+            let user_item_id = outcome.user_item.id.clone();
             let _ = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
@@ -801,8 +803,8 @@ impl TurnEngine {
         }
 
         Ok(ReplyDecisionCardResponse {
-            bot: Some(outcome.bot),
-            user_item: Some(outcome.user_item),
+            bot: Some(outcome.bot.into()),
+            user_item: Some(outcome.user_item.into()),
             routed_to_terminal: false,
         })
     }

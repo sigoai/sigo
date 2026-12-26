@@ -17,12 +17,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::records::BotSummary;
 use herdr_client::types::{AgentStatusState, Terminal};
 use serde_json::Value;
 use sigo_protocol::bots::v1::{
-    BotSummary, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
-    CreateBotTaskRequest, CreateBotTaskResponse, GetBotInboxResponse, ListBotTasksResponse,
-    UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
+    CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse, CreateBotTaskRequest,
+    CreateBotTaskResponse, GetBotInboxResponse, ListBotTasksResponse, UpdateBotPolicyRequest,
+    UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;

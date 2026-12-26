@@ -685,7 +685,7 @@ pub(crate) async fn import_bot_migration(
     }
 
     Ok(ImportMigrationResponse {
-        bot: Some(imported_bot),
+        bot: Some(imported_bot.into()),
         webhook_routes_to_repoint,
         imported_skills_count,
         imported_routines_count,

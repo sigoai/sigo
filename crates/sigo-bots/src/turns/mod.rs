@@ -29,13 +29,14 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotConversationItem, BotDocument,
-    BotSummary, CompactBotContextRequest, CompactBotContextResponse, MarkBotReadRequest,
-    MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
-    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
-    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse,
+    AnswerDecisionCardRequest, AnswerDecisionCardResponse, CompactBotContextRequest,
+    CompactBotContextResponse, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
+    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
+    StopBotTurnResponse,
 };
 use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
@@ -261,11 +262,11 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
                 "nonDelegable": g.non_delegable,
             });
             if let Some(m) = obj.as_object_mut() {
-                if g.has_max_duration_ms {
-                    m.insert("maxDurationMs".to_owned(), Value::from(g.max_duration_ms));
+                if let Some(duration) = g.max_duration_ms {
+                    m.insert("maxDurationMs".to_owned(), Value::from(duration));
                 }
-                if !g.pattern.is_empty() {
-                    m.insert("pattern".to_owned(), Value::String(g.pattern.clone()));
+                if let Some(pattern) = &g.pattern {
+                    m.insert("pattern".to_owned(), Value::String(pattern.clone()));
                 }
             }
             obj
@@ -277,8 +278,8 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
         "name": bot.name,
         "preset": bot.preset,
         "avatar": {
-            "seed": bot.avatar.as_ref().map_or(1, |a| a.seed),
-            "tone": bot.avatar.as_ref().map_or(1, |a| a.tone),
+            "seed": bot.avatar.seed,
+            "tone": bot.avatar.tone,
         },
         "responsibility": bot.responsibility,
         "runtime": bot.runtime,
@@ -293,7 +294,7 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
         "unread": bot.unread,
         "needsYouCount": bot.needs_you_count,
         "inProgressCount": bot.in_progress_count,
-        "pausedAt": if bot.has_paused_at { Value::from(bot.paused_at) } else { Value::Null },
+        "pausedAt": bot.paused_at,
         "soulUpdatedAt": bot.soul_updated_at,
         "soulUpdatedBy": bot.soul_updated_by,
         "memoryUpdatedAt": bot.memory_updated_at,
@@ -321,12 +322,14 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
         .unwrap_or_else(|| serde_json::json!({ "kind": item.kind }));
     if let Some(map) = obj.as_object_mut() {
         map.insert("kind".to_owned(), Value::String(item.kind.clone()));
-        map.insert("id".to_owned(), Value::String(item.id.clone()));
-        map.insert("botId".to_owned(), Value::String(item.bot_id.clone()));
+        map.insert("id".to_owned(), Value::String(item.id.to_string()));
+        map.insert("botId".to_owned(), Value::String(item.bot_id.to_string()));
         map.insert("seq".to_owned(), Value::from(item.seq));
         map.insert("createdAt".to_owned(), Value::from(item.created_at));
-        if !item.turn_id.is_empty() && !map.contains_key("turnId") {
-            map.insert("turnId".to_owned(), Value::String(item.turn_id.clone()));
+        if let Some(turn_id) = &item.turn_id
+            && !map.contains_key("turnId")
+        {
+            map.insert("turnId".to_owned(), Value::String(turn_id.to_string()));
         }
     }
     obj

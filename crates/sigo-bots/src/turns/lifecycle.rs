@@ -123,7 +123,7 @@ impl TurnEngine {
                 .bot_store
                 .list_bots()
                 .await
-                .map(|bots| bots.into_iter().filter_map(|b| b.id.parse().ok()).collect())
+                .map(|bots| bots.into_iter().map(|b| b.id).collect())
                 .unwrap_or_default(),
         };
         for bot_id in ids {

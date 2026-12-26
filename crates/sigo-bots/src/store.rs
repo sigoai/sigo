@@ -3,17 +3,13 @@
 //! Enforces WAL mode, 1 dedicated writer thread, a `query_only` reader pool, explicit
 //! `PRAGMA cache_size` (`-2048` KiB writer, `-1024` KiB readers), and copy-rehearsal migrations.
 use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{
-    BotId, ConversationItemId, EnvironmentId, GuardrailRuleId, ReplyPartId, TurnId,
-};
+use sigo_types::id::{BotId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId};
 
 use std::path::{Path, PathBuf};
 
+use crate::records::{BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use sigo_protocol::bots::v1::{
-    BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary,
-};
 use sigo_store::{
     Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, verify_migration_ledger,
 };
@@ -490,59 +486,6 @@ pub(crate) const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StoredGuardrailRule {
-    id: GuardrailRuleId,
-    label: String,
-    description: String,
-    enabled: bool,
-    non_delegable: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    max_duration_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pattern: Option<String>,
-}
-
-impl TryFrom<&BotGuardrailRule> for StoredGuardrailRule {
-    type Error = sigo_types::id::IdError;
-    fn try_from(rule: &BotGuardrailRule) -> Result<Self, Self::Error> {
-        Ok(Self {
-            id: rule.id.parse()?,
-            label: rule.label.clone(),
-            description: rule.description.clone(),
-            enabled: rule.enabled,
-            non_delegable: rule.non_delegable,
-            max_duration_ms: rule.has_max_duration_ms.then_some(rule.max_duration_ms),
-            pattern: (!rule.pattern.is_empty()).then(|| rule.pattern.clone()),
-        })
-    }
-}
-
-impl From<StoredGuardrailRule> for BotGuardrailRule {
-    fn from(rule: StoredGuardrailRule) -> Self {
-        Self {
-            id: rule.id.into_inner(),
-            label: rule.label,
-            description: rule.description,
-            enabled: rule.enabled,
-            non_delegable: rule.non_delegable,
-            has_max_duration_ms: rule.max_duration_ms.is_some(),
-            max_duration_ms: rule.max_duration_ms.unwrap_or(0),
-            pattern: rule.pattern.unwrap_or_default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredReplyPart {
-    id: ReplyPartId,
-    kind: String,
-    #[serde(default)]
-    text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct StoredItemPayload {
     kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -552,7 +495,7 @@ struct StoredItemPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    parts: Vec<StoredReplyPart>,
+    parts: Vec<BotReplyPart>,
 }
 
 /// Parameters for inserting a brand-new Bot along with its initial opening conversation items.
@@ -655,10 +598,7 @@ impl BotStore {
     ) -> Result<(BotSummary, Vec<BotConversationItem>), StoreError> {
         self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
-            let guardrails: Vec<StoredGuardrailRule> = create_default_bot_guardrails()
-                .iter()
-                .map(StoredGuardrailRule::try_from)
-                .collect::<Result<_, _>>().map_err(std::io::Error::other)?;
+            let guardrails = create_default_bot_guardrails();
             let guardrails_json = serde_json::to_string(&guardrails)
                 .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
@@ -718,7 +658,7 @@ impl BotStore {
                 turn_id: Some(input.opening_turn_id.clone()),
                 code: None,
                 text: None,
-                parts: vec![StoredReplyPart {
+                parts: vec![BotReplyPart {
                     id: ReplyPartId::from_static("reply"),
                     kind: "text".to_owned(),
                     text: input.opening_text,
@@ -985,20 +925,17 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     let paused_at: Option<i64> = row.get(18)?;
     let guardrails_raw: String = row.get(25)?;
     let guardrails: Vec<BotGuardrailRule> =
-        serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw).map_or_else(
-            |_| create_default_bot_guardrails(),
-            |items| items.into_iter().map(BotGuardrailRule::from).collect(),
-        );
+        serde_json::from_str(&guardrails_raw).unwrap_or_else(|_| create_default_bot_guardrails());
 
     Ok(BotSummary {
-        id: row_id::<BotId>(row, 0)?.into_inner(),
-        environment_id: row_id::<EnvironmentId>(row, 1)?.into_inner(),
+        id: row_id(row, 0)?,
+        environment_id: row_id(row, 1)?,
         name: row.get(2)?,
         preset: row.get(3)?,
-        avatar: Some(BotAvatar {
+        avatar: BotAvatar {
             seed: row.get(4)?,
             tone: row.get(5)?,
-        }),
+        },
         responsibility: row.get(6)?,
         runtime: row.get(7)?,
         agent_driver: row.get(8)?,
@@ -1012,8 +949,7 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
         unread: last_message_seq > read_seq,
         needs_you_count: row.get(16)?,
         in_progress_count: row.get(17)?,
-        has_paused_at: paused_at.is_some(),
-        paused_at: paused_at.unwrap_or(0),
+        paused_at,
         soul_updated_at: row.get(19)?,
         soul_updated_by: row.get(20)?,
         memory_updated_at: row.get(21)?,
@@ -1025,8 +961,8 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
 }
 
 pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationItem> {
-    let id = row_id::<ConversationItemId>(row, 0)?.into_inner();
-    let bot_id = row_id::<BotId>(row, 1)?.into_inner();
+    let id = row_id(row, 0)?;
+    let bot_id = row_id(row, 1)?;
     let seq: u32 = row.get(2)?;
     let kind: String = row.get(3)?;
     let turn_id = row_optional_id::<TurnId>(row, 4)?;
@@ -1044,21 +980,9 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         .unwrap_or_default();
     let parts = parsed
         .as_ref()
-        .map(|p| {
-            p.parts
-                .iter()
-                .map(|part| BotReplyPart {
-                    id: part.id.to_string(),
-                    kind: part.kind.clone(),
-                    text: part.text.clone(),
-                })
-                .collect()
-        })
+        .map(|payload| payload.parts.clone())
         .unwrap_or_default();
-    let effective_turn_id = turn_id
-        .or_else(|| parsed.and_then(|p| p.turn_id))
-        .map(TurnId::into_inner)
-        .unwrap_or_default();
+    let effective_turn_id = turn_id.or_else(|| parsed.and_then(|payload| payload.turn_id));
 
     Ok(BotConversationItem {
         kind,

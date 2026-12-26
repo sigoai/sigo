@@ -3,11 +3,11 @@ use sigo_types::id::{BotId, EnvironmentId};
 
 use std::sync::Arc;
 
+use crate::records::{BotDocument, BotSummary};
 use sigo_protocol::bots::v1::{
-    BotDocument, BotSummary, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
-    DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
-    GetBotResponse, ListBotsResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
-    UpdateBotRequest, UpdateBotResponse,
+    CreateBotRequest, CreateBotResponse, DeleteBotRequest, DeleteBotResponse,
+    GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotsResponse,
+    SaveBotDocumentRequest, SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
@@ -164,7 +164,7 @@ impl BotsServiceState {
         Ok(ListBotsResponse {
             environment_id: self.core.environment_id.to_string(),
             revision: self.current_revision(),
-            bots,
+            bots: bots.into_iter().map(Into::into).collect(),
         })
     }
 
@@ -329,9 +329,9 @@ impl BotsServiceState {
         let documents = self.build_documents(&bot_id, &bot).await?;
         let model_readiness_json = self.turns.model_readiness_json(&bot_id).await;
         Ok(CreateBotResponse {
-            bot: Some(bot),
-            items,
-            documents,
+            bot: Some(bot.into()),
+            items: items.into_iter().map(Into::into).collect(),
+            documents: documents.into_iter().map(Into::into).collect(),
             model_readiness_json,
         })
     }
@@ -406,9 +406,9 @@ impl BotsServiceState {
             .collect();
         Ok(GetBotResponse {
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-            bot: Some(bot),
-            items,
-            documents,
+            bot: Some(bot.into()),
+            items: items.into_iter().map(Into::into).collect(),
+            documents: documents.into_iter().map(Into::into).collect(),
             decision_cards_json,
             active_turn_json,
             model_readiness_json,
@@ -458,7 +458,9 @@ impl BotsServiceState {
             return Err(bot_not_found());
         };
         self.turns.emit_bots_updated().await;
-        Ok(UpdateBotResponse { bot: Some(bot) })
+        Ok(UpdateBotResponse {
+            bot: Some(bot.into()),
+        })
     }
 
     pub async fn delete_bot(&self, req: DeleteBotRequest) -> Result<DeleteBotResponse, Trailer> {
@@ -514,7 +516,7 @@ impl BotsServiceState {
             .find(|d| d.kind == req.kind)
             .ok_or_else(bot_not_found)?;
         Ok(GetBotDocumentResponse {
-            document: Some(doc),
+            document: Some(doc.into()),
         })
     }
 
@@ -578,14 +580,17 @@ impl BotsServiceState {
         };
 
         Ok(SaveBotDocumentResponse {
-            document: Some(BotDocument {
-                kind: req.kind,
-                file_name,
-                content: req.content,
-                updated_at,
-                updated_by,
-            }),
-            bot: Some(updated),
+            document: Some(
+                BotDocument {
+                    kind: req.kind,
+                    file_name,
+                    content: req.content,
+                    updated_at,
+                    updated_by,
+                }
+                .into(),
+            ),
+            bot: Some(updated.into()),
         })
     }
 }

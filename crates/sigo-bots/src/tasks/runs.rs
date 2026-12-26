@@ -656,16 +656,16 @@ impl TaskCoordinator {
             let Some(rule) = bot
                 .guardrails
                 .iter()
-                .find(|r| r.id == "max_run_duration" && r.enabled)
+                .find(|r| r.id.as_str() == "max_run_duration" && r.enabled)
             else {
                 continue;
             };
-            if !rule.has_max_duration_ms || rule.max_duration_ms <= 0 {
+            let Some(limit) = rule.max_duration_ms.filter(|ms| *ms > 0) else {
                 continue;
-            }
+            };
             let elapsed = (now_ms - run.started_at).max(0);
-            if elapsed >= rule.max_duration_ms {
-                let bucket = elapsed / rule.max_duration_ms;
+            if elapsed >= limit {
+                let bucket = elapsed / limit;
                 let prompt_key = format!("max_run_duration:{bucket}");
                 self.handle_run_interruption(
                     &run.id,

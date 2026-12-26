@@ -1,6 +1,7 @@
 //! Bot presets, guardrails, validation constants, and Markdown builders (parity with `@sigo/bots/contract`).
 
-use sigo_protocol::bots::v1::BotGuardrailRule;
+use crate::records::BotGuardrailRule;
+use sigo_types::id::GuardrailRuleId;
 
 /// Major version of the live Bot conversation protocol (`contexts/bots/src/contract/core-schemas.ts`).
 pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 2;
@@ -69,38 +70,35 @@ pub(crate) fn default_preset_responsibility(preset: &str) -> &'static str {
 pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
     vec![
         BotGuardrailRule {
-            id: "merge_main".to_owned(),
+            id: GuardrailRuleId::from_static("merge_main"),
             label: "No unapproved merge to main branch".to_owned(),
             description:
                 "Merging or pushing directly to the main branch requires explicit approval."
                     .to_owned(),
             enabled: true,
             non_delegable: true,
-            has_max_duration_ms: false,
-            max_duration_ms: 0,
-            pattern: String::new(),
+            max_duration_ms: None,
+            pattern: None,
         },
         BotGuardrailRule {
-            id: "signin_2fa".to_owned(),
+            id: GuardrailRuleId::from_static("signin_2fa"),
             label: "Pause on sign-in or 2FA prompt".to_owned(),
             description: "Authentication, OAuth, password, and 2FA prompts always pause for you."
                 .to_owned(),
             enabled: true,
             non_delegable: true,
-            has_max_duration_ms: false,
-            max_duration_ms: 0,
-            pattern: String::new(),
+            max_duration_ms: None,
+            pattern: None,
         },
         BotGuardrailRule {
-            id: "max_run_duration".to_owned(),
+            id: GuardrailRuleId::from_static("max_run_duration"),
             label: "Maximum single-session duration".to_owned(),
             description: "Pause and ask before continuing past the single-session duration limit."
                 .to_owned(),
             enabled: true,
             non_delegable: true,
-            has_max_duration_ms: true,
-            max_duration_ms: DEFAULT_MAX_RUN_DURATION_MS,
-            pattern: String::new(),
+            max_duration_ms: Some(DEFAULT_MAX_RUN_DURATION_MS),
+            pattern: None,
         },
     ]
 }

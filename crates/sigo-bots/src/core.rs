@@ -5,8 +5,8 @@ use sigo_types::id::{BotId, EnvironmentId};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use crate::records::{BotDocument, BotSummary};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{BotDocument, BotSummary};
 use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 

@@ -889,7 +889,7 @@ impl TurnEngine {
             if item.seq <= after_seq {
                 continue;
             }
-            if item.turn_id == turn_id.as_str() && item.kind == "user_message" {
+            if item.turn_id.as_ref() == Some(turn_id) && item.kind == "user_message" {
                 // Current turn messages come from `bot_turn_messages` (preserving untrusted fences!).
                 continue;
             }

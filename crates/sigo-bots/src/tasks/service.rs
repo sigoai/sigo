@@ -152,7 +152,7 @@ impl TaskCoordinator {
 
         let task_json = serde_json::to_string(&task).map_err(internal_err)?;
         Ok(CreateBotTaskResponse {
-            bot: Some(bot),
+            bot: Some(bot.into()),
             task_json,
         })
     }
@@ -230,7 +230,7 @@ impl TaskCoordinator {
                 self.emit_bot_and_task(&bot, &task).await;
                 let task_json = serde_json::to_string(&task).map_err(internal_err)?;
                 Ok(UpdateBotTaskResponse {
-                    bot: Some(bot),
+                    bot: Some(bot.into()),
                     task_json,
                 })
             }
@@ -254,7 +254,7 @@ impl TaskCoordinator {
                 self.refresh_active_lease().await;
                 let task_json = serde_json::to_string(&outcome.task).map_err(internal_err)?;
                 Ok(UpdateBotTaskResponse {
-                    bot: Some(outcome.bot),
+                    bot: Some(outcome.bot.into()),
                     task_json,
                 })
             }
@@ -309,7 +309,7 @@ impl TaskCoordinator {
                 self.emit_bot_and_task(&bot, &task).await;
                 let task_json = serde_json::to_string(&task).map_err(internal_err)?;
                 Ok(UpdateBotTaskResponse {
-                    bot: Some(bot),
+                    bot: Some(bot.into()),
                     task_json,
                 })
             }
@@ -378,7 +378,7 @@ impl TaskCoordinator {
         let delegated_answer_json =
             serde_json::to_string(&outcome.delegated_answer).map_err(internal_err)?;
         Ok(CorrectDelegatedAnswerResponse {
-            bot: Some(outcome.bot),
+            bot: Some(outcome.bot.into()),
             delegated_answer_json,
             routed_to_terminal,
         })
@@ -407,7 +407,14 @@ impl TaskCoordinator {
             if req.guardrails.len() > MAX_GUARDRAILS_COUNT {
                 return Err(invalid_request("Too many guardrail rules."));
             }
-            Some(normalize_guardrails(&req.guardrails))
+            let rules = req
+                .guardrails
+                .iter()
+                .cloned()
+                .map(TryInto::try_into)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| invalid_request("Invalid guardrail ID."))?;
+            Some(normalize_guardrails(&rules))
         } else {
             None
         };
@@ -420,7 +427,9 @@ impl TaskCoordinator {
             return Err(bot_not_found());
         };
         self.core.emit_bots_updated().await;
-        Ok(UpdateBotPolicyResponse { bot: Some(bot) })
+        Ok(UpdateBotPolicyResponse {
+            bot: Some(bot.into()),
+        })
     }
 
     /// The Bot Inbox as task ID and JSON of each entry, in Inbox order.

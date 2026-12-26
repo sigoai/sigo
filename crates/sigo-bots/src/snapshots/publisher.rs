@@ -438,10 +438,7 @@ impl BotSnapshotPublisher {
             if !matches!(self.current_key().await, Ok(current) if current.key_id == key.key_id) {
                 return BotsPublished::KeyReplaced;
             }
-            let Ok(bot_id) = bot.id.parse() else {
-                complete = false;
-                continue;
-            };
+            let bot_id = bot.id;
             let published = self.publish_for_bot(client, key, &bot_id).await;
             count += u32::from(published.read);
             complete &= published.read && published.pages && published.migration;

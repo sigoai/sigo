@@ -3,13 +3,13 @@
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
+use crate::records::{BotConversationItem, BotSummary};
 use crate::store::{map_item_row, query_bot_by_id};
 use crate::tasks::store::sync_bot_task_counts_tx;
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
 use crate::turns::taint::ToolEffect;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_store::{StoreError, row_id, row_optional_id};
 use sigo_types::id::{
     BotId, ConversationItemId, DecisionCardId, OperationId, ToolCallId, TurnId, TurnMessageId,

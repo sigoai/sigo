@@ -118,8 +118,12 @@ impl TurnEngine {
 
         let inserted = async {
             // The retried message keeps its taint even after a clean context start.
+            let original_id = user_item
+                .turn_id
+                .as_ref()
+                .ok_or_else(|| io::Error::other("Missing original turn."))?;
             let tainted = ts
-                .get_turn(&user_item.turn_id.parse().map_err(io::Error::other)?)
+                .get_turn(original_id)
                 .await?
                 .is_none_or(|original| original.tainted);
             ts.insert_retry_turn(
@@ -137,9 +141,7 @@ impl TurnEngine {
         .flatten();
         if let Some(turn) = inserted {
             let engine = self.clone();
-            let Ok(item_id) = user_item.id.parse() else {
-                return;
-            };
+            let item_id = user_item.id;
             let _ = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
@@ -174,7 +176,7 @@ impl TurnEngine {
             .await
             .ok()
             .flatten()
-            .and_then(|i| i.id.parse().ok());
+            .map(|i| i.id);
 
         if resumed.approved
             && let Err(err) = self
