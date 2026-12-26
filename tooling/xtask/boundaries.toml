@@ -1,19 +1,12 @@
 # Exact production findings by rule, crate and file (ADR-0103 sections 6 and 8).
 # Lower counts as violations disappear, then remove empty groups. SIGO-1259 removes this file.
 
-[trailer.sigo-access]
-ticket = "SIGO-1246"
-"src/auth.rs" = 17
-"src/caller.rs" = 10
-"src/ports.rs" = 3
-
 [trailer.sigo-conversations]
 ticket = "SIGO-1246"
 "src/service.rs" = 19
 
 [trailer.sigo-daemon]
 ticket = "SIGO-1246"
-"src/access_ports.rs" = 3
 "src/environment_service.rs" = 16
 "src/explainer_native.rs" = 18
 "src/peer_environment_wiring.rs" = 3
@@ -21,20 +14,9 @@ ticket = "SIGO-1246"
 "src/streams.rs" = 2
 "src/workbench.rs" = 10
 
-[trailer.sigo-environment-client]
-ticket = "SIGO-1248"
-"src/carrier.rs" = 2
-
 [trailer.sigo-files]
 ticket = "SIGO-1246"
 "src/error.rs" = 2
-
-[trailer.sigo-inbox]
-ticket = "SIGO-1246"
-"src/approvals.rs" = 5
-"src/service/mod.rs" = 30
-"src/service/quick_reply.rs" = 26
-"src/service/stream.rs" = 8
 
 [trailer.sigo-peer-environment]
 ticket = "SIGO-1246"
@@ -54,10 +36,6 @@ ticket = "SIGO-1246"
 "src/layout/mod.rs" = 3
 "src/terminal_directory/mod.rs" = 3
 "src/worktree/mod.rs" = 2
-
-[trailer.sigo-workspace-replica]
-ticket = "SIGO-1246"
-"src/service.rs" = 12
 
 [unbounded.herdr-client]
 ticket = "SIGO-1246"
@@ -176,17 +154,6 @@ ticket = "SIGO-1246"
 "src/terminal_resolve.rs" = 11
 "src/watch.rs" = 18
 
-[wire.sigo-inbox]
-ticket = "SIGO-1246"
-"src/approvals.rs" = 8
-"src/display.rs" = 10
-"src/handler.rs" = 2
-"src/inbox.rs" = 26
-"src/replay.rs" = 12
-"src/service/mod.rs" = 22
-"src/service/quick_reply.rs" = 30
-"src/service/stream.rs" = 22
-
 [wire.sigo-peer-environment]
 ticket = "SIGO-1246"
 "src/actor.rs" = 5
@@ -214,7 +181,3 @@ ticket = "SIGO-1246"
 "src/terminal_directory/mod.rs" = 5
 "src/worktree/mod.rs" = 4
 
-[wire.sigo-workspace-replica]
-ticket = "SIGO-1246"
-"src/manager/handlers.rs" = 32
-"src/service.rs" = 22
