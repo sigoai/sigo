@@ -399,6 +399,7 @@ pub async fn workspace_request(
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn call_daemon_replica(
     client: &LocalDaemonClient,
     credential: ReplicaScopeCredential,
@@ -691,6 +692,7 @@ fn workspace_read_error(err: ServiceError) -> CliError {
     CliError::from_domain(service_failure(err), FailureContext::WorkspaceRead)
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 async fn read_workspace_http(
     state_dir: &Path,
     action: WorkspaceOperation,

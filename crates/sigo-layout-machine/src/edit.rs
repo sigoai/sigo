@@ -300,6 +300,7 @@ pub enum PureEditOutcome {
 /// Applies `intent` at `expected_version` against `(current_version, current_doc)` in place on an
 /// order-preserving JSON clone so unknown keys and unknown node types survive untouched.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub fn apply_layout_intent(
     current_version: u64,
     current_doc: Option<&Value>,

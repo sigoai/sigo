@@ -1713,6 +1713,7 @@ impl LayoutController {
             .filter(|id| view.peek.is_none() && view.visible_pane_ids.contains(id))
     }
 
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
     async fn apply_layout_intent(
         &self,
         intent: LayoutShellIntent,
@@ -3251,6 +3252,7 @@ impl LayoutController {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1256")]
     fn build_snapshot(&self, view: &LayoutSceneView, next_rev: u64) -> LayoutShellSnapshot {
         let spaces: Vec<SpaceSummaryVm> = view
             .model

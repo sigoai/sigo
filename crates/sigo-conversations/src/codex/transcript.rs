@@ -370,6 +370,7 @@ fn parse_unified_hunk_header(line: &str) -> Option<(u32, u32)> {
     Some((old_start, new_start))
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 fn parse_codex_item(
     item_type: &str,
     item: &Map<String, Value>,

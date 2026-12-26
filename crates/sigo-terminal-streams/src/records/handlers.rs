@@ -15,6 +15,7 @@ use crate::records::{ChannelOutboundTx, ChannelState, INTERACTIVE_YIELD_MS, send
 use crate::terminal_images::{LandingChunk, LandingKind};
 
 impl ChannelState {
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(crate) async fn handle_data_record(
         &mut self,
         record: UpstreamRecord,

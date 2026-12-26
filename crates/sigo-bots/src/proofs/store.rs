@@ -146,6 +146,7 @@ impl ProofStore {
         })
     }
 
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(crate) fn commit_delivery_proof(
         &self,
         input: CommitDeliveryProofInput,

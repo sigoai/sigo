@@ -1718,6 +1718,7 @@ impl WebSurfaceController {
         true
     }
 
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1255")]
     async fn dispatch_bridge_frame(
         &self,
         generation: u64,

@@ -496,6 +496,7 @@ async fn dispatch_rpc_line(
     .await
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1257")]
 async fn dispatch_method(
     id: Value,
     method: &str,

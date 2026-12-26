@@ -7,6 +7,7 @@ use super::{
 
 impl LayoutManager {
     /// Handles `LayoutService/WatchLayout` (server-streaming RPC).
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn watch_layout(
         &self,
         req: WatchLayoutRequest,

@@ -501,6 +501,7 @@ impl TerminalMachine {
     }
 
     /// Transitions the state machine for `event` and returns protocol actions to emit.
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub fn transition(&mut self, event: TerminalEvent) -> Vec<TerminalAction> {
         let mut actions = Vec::new();
         match event {

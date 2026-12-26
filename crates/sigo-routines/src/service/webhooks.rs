@@ -2,6 +2,7 @@ use super::*;
 use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn ingest_sealed_webhook(
         &self,
         req: IngestSealedWebhookRequest,

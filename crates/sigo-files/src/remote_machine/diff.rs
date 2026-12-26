@@ -74,6 +74,7 @@ pub(crate) struct RemoteFileDiffRequest<'a> {
 }
 
 /// Computes a structured unified diff relative to `HEAD` on a remote `hc machine` Git root.
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn compute_remote_file_diff(
     machine: &ConnectedRemoteMachine,
     req: RemoteFileDiffRequest<'_>,

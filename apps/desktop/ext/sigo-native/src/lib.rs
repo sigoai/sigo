@@ -198,6 +198,7 @@ struct CompositionRoot {
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
 static LIFECYCLE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1250")]
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
         runtime::install_panic_hook();

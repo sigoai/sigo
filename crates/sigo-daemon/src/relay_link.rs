@@ -703,6 +703,7 @@ async fn publish_channel_keys_loop(
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1249")]
 async fn connect_and_hold(
     router: &Arc<DaemonRouter>,
     client: &ServiceClient,

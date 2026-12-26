@@ -661,6 +661,7 @@ pub(super) fn validate_worktree_branch(branch: &str) -> Result<(), Trailer> {
     Ok(())
 }
 
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(super) fn parse_proto_intent(
     intent: Option<edit_layout_request::Intent>,
 ) -> Result<ParsedIntent, Trailer> {

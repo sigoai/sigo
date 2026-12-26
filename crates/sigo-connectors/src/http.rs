@@ -402,6 +402,7 @@ impl ConnectorHttpClient {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(crate) async fn execute_first_party_tool(
         &self,
         connector_id: &str,

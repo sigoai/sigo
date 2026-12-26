@@ -9,6 +9,7 @@ allow-panic-in-tests = true
 allow-dbg-in-tests = true
 # Keeps async state machines small for the resident Host daemon memory budget.
 future-size-threshold = 8192
+too-many-lines-threshold = 250
 # Typed paths, so aliased imports (`use tokio::spawn as go;`) are caught too. Production exceptions
 # use a local `#[expect(clippy::disallowed_methods, reason = "...")]`; the test pass in
 # tooling/check/rust-check.mjs allows this lint.

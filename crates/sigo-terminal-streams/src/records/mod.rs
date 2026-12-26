@@ -260,6 +260,7 @@ pub(crate) struct ChannelState {
 }
 
 impl TerminalStreams {
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn handle_records_stream_scoped_with_control(
         &self,
         stream: Arc<MuxStream>,

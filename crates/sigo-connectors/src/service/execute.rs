@@ -9,6 +9,7 @@ use super::{
 };
 
 impl ConnectorsServiceState {
+    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn execute_tool(
         &self,
         req: ExecuteConnectorToolRequest,

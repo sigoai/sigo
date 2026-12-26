@@ -276,6 +276,7 @@ fn classify_error_code(msg: &str) -> (&'static str, bool) {
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
+#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn invoke_coding_plan_cli(
     req: &ProviderInvokeRequest,
     adapter: &str,

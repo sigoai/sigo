@@ -87,6 +87,8 @@ rules! {
     FacadeEncapsulation => Check::Source(rules::facade::check),
     /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
     StringErrors => Check::Source(rules::string_errors::check),
+    /// File, function and composition-root line budgets (ADR-0103 section 8).
+    Structure => Check::Source(rules::structure::check),
     /// Production code has no crate-level or module-level panic lint exemption (ADR-0080,
     /// ADR-0097 section 5).
     PanicLintExemptions => Check::Source(rules::panic_lints::check),
