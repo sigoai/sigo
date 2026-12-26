@@ -1579,10 +1579,10 @@ mod tests {
                 "external import {} must not be embedded",
                 file.name()
             );
-            assert_ne!(
-                file.name(),
-                "sigo/runtime/v1/internal.proto",
-                "internal runtime proto must not be embedded"
+            assert!(
+                !file.name().starts_with("sigo/runtime/"),
+                "{} is internal and must not be embedded",
+                file.name()
             );
         }
         let reg = DescriptorRegistry::load();

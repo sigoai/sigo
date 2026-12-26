@@ -1,0 +1,93 @@
+import type { LocalTask } from "@sigo/bots/contract";
+import { localTaskDecisions } from "@sigo/bots/headless";
+import { act } from "react";
+import { createRoot } from "test-renderer";
+import { describe, expect, it, vi } from "vitest";
+
+import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
+import { localTasksOf } from "./testing.ts";
+
+vi.mock("react-native", () => ({ Text: "Text", View: "View" }));
+vi.mock("../ui/index.ts", async () => {
+  const { createElement } = await import("react");
+  return {
+    Button: (props: Record<string, unknown>) => createElement("Button", props),
+    Input: (props: Record<string, unknown>) => createElement("Input", props),
+  };
+});
+
+const review: LocalTask = {
+  id: "t1",
+  botId: "iris",
+  title: "Fix the login page",
+  description: "",
+  checklist: [],
+  requirementsVersion: 1,
+  state: "needs_you",
+  attempts: [{ id: "a1", state: "delivered", requirementsVersion: 1, createdAt: 1 }],
+  revisions: [{ number: 1, attemptId: "a1", review: "open", summary: "Fixed **it**" }],
+  openDecisions: [{ kind: "review", revision: 1 }],
+};
+const failure: LocalTask = {
+  ...review,
+  id: "t2",
+  attempts: [
+    {
+      id: "a2",
+      state: "lost",
+      endingNote: "Could not start codex",
+      requirementsVersion: 1,
+      createdAt: 1,
+    },
+  ],
+  revisions: [],
+  openDecisions: [{ kind: "failure", attemptId: "a2" }],
+};
+
+function renderCards(task: LocalTask) {
+  const [decision] = localTaskDecisions([task]);
+  if (!decision) throw new Error("The Task waits for nothing");
+  const tasks = localTasksOf([decision]);
+  const onNotice = vi.fn();
+  const root = createRoot();
+  act(() => root.render(<BotLocalTaskCards botName="Iris" tasks={tasks} onNotice={onNotice} />));
+  const find = (id: string) => {
+    const node = root.container.queryAll(({ props }) => props.testID === id)[0];
+    if (!node) throw new Error(`Missing testID=${id}`);
+    return node;
+  };
+  const texts = root.container
+    .queryAll(({ type }) => type === "Text")
+    .map(({ props }) => props.children);
+  return { decision, decide: vi.mocked(tasks.decide.mutate), onNotice, find, texts };
+}
+
+describe("BotLocalTaskCards", () => {
+  it("shows a result as plain text and accepts the shown revision", () => {
+    const { decision, decide, onNotice, find, texts } = renderCards(review);
+    expect(texts).toEqual([
+      "Result r1",
+      "Fix the login page",
+      "What the agent said",
+      "Fixed **it**",
+    ]);
+    act(() => find("bot-local-task-t1:r1-accept").props.onPress());
+    expect(decide.mock.calls[0]?.[0]).toEqual({ decision });
+
+    const [, options] = decide.mock.calls[0] ?? [];
+    options?.onError?.(new Error("changed"), { decision } as never, undefined, {} as never);
+    expect(onNotice).toHaveBeenLastCalledWith(
+      "Could not accept the result. Check it and try again.",
+    );
+  });
+
+  it("shows why work did not finish and sends the owner's answer", () => {
+    const { decision, decide, find, texts } = renderCards(failure);
+    expect(texts).toEqual(["Not finished", "Fix the login page", "Could not start codex"]);
+    const send = () => find("bot-local-task-t2:a2-send").props;
+    expect(send().disabled).toBe(true);
+    act(() => find("bot-local-task-t2:a2-answer").props.onChangeText(" Use Claude Code. "));
+    act(() => send().onPress());
+    expect(decide.mock.calls[0]?.[0]).toEqual({ decision, text: "Use Claude Code." });
+  });
+});

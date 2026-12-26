@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { headerSubviews, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
+import { localTasksOf } from "./testing.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
 vi.mock("react-native-reanimated", async () => {
@@ -289,6 +290,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sending: false,
       stopping: false,
       stopTurn: vi.fn(async () => undefined),
+      localTasks: localTasksOf([]),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
@@ -399,6 +401,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sending: false,
       stopping: false,
       stopTurn: vi.fn(async () => undefined),
+      localTasks: localTasksOf([]),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
@@ -495,6 +498,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sending: false,
       stopping: false,
       stopTurn: vi.fn(async () => undefined),
+      localTasks: localTasksOf([]),
       answeringCardId: null,
       previewBusy: false,
       sendMessage,

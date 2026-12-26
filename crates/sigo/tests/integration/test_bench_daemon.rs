@@ -4,12 +4,15 @@
 #![cfg(unix)]
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_bots::{AttemptId, AttemptInput, Attempts, BotCommand, BotsStore, EventId, WorkDirectory};
 use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::bots::v1::{
-    GetBotRequest, GetBotResponse, SendBotMessageRequest, SendBotMessageResponse,
-    bots_service::methods as bots_methods,
+    BotAvatar, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
+    ListLocalTasksRequest, ListLocalTasksResponse, SendBotMessageRequest, SendBotMessageResponse,
+    TaskAttemptState, bots_service::methods as bots_methods,
 };
 use sigo_protocol::chat::v1::chat_service::methods as chat_methods;
 use sigo_protocol::chat::v1::chat_service_watch_response::Update;
@@ -22,6 +25,9 @@ use sigo_protocol::terminals::v1::{
     GetInboxRequest, GetInboxResponse, TerminalRef, inbox_service::methods as inbox_methods,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, ServerResponseStream};
+use sigo_tasks::{LocalTasks, NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
+use sigo_types::id::{BotId, TaskId};
+use sigo_types::time::SystemClock;
 
 use crate::bot_durable_turns_sigkill::setup_bot_with_codex;
 use crate::test_bench::{Reply, Step, eventually, isolated};
@@ -197,4 +203,123 @@ fn the_runtime_finds_the_fake_brain() {
         local.close();
         daemon.stop();
     });
+}
+
+/// Gives the Bot a Local Task and dispatches it, while no Runtime runs.
+fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
+    let store = BotsStore::open_in_state_dir(state_dir).unwrap();
+    let tasks = LocalTasks::open(store.sqlite()).unwrap();
+    let attempts = Attempts::new(
+        store.sqlite().clone(),
+        Arc::new(tasks),
+        Arc::new(SystemClock),
+    );
+    let task: TaskId = "t1".parse().unwrap();
+    let new = NewLocalTask {
+        id: task.clone(),
+        title: TaskTitle::try_from("Fix the login page").unwrap(),
+        description: TaskDescription::try_from("Safari shows nothing.").unwrap(),
+        created_by: TaskAuthor::Bot(bot.clone()),
+    };
+    attempts
+        .take_on(bot, &task, move |conn, now| {
+            Ok(tasks.create(conn, &new, now)?)
+        })
+        .unwrap();
+    let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
+        attempt: AttemptId::new("a1"),
+        directory: WorkDirectory::NewWorktree {
+            repository: repository.to_owned(),
+        },
+    });
+    attempts
+        .apply(&task, EventId::new("dispatch"), dispatch)
+        .unwrap();
+    store.close();
+}
+
+async fn list_tasks(client: &RpcClient, bot: &BotId) -> ListLocalTasksResponse {
+    let request = ListLocalTasksRequest {
+        bot_id: bot.to_string(),
+    };
+    let listed = client.unary(
+        bots_methods::LIST_LOCAL_TASKS,
+        &request,
+        RpcCallOptions::default(),
+    );
+    listed.await.unwrap()
+}
+
+#[test]
+fn an_agent_reports_with_the_command_it_was_given() {
+    isolated(
+        an_agent_reports_with_the_command_it_was_given,
+        async |bench| {
+            let sigo = Path::new(SIGO);
+            let state_dir = bench.state_dir();
+            let daemon = bench.start_daemon(sigo);
+            let local = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5));
+            let local = local.await.unwrap();
+            let create = CreateBotRequest {
+                name: "Foreman".to_owned(),
+                preset: "blank".to_owned(),
+                avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+                agent_driver: "claude-code".to_owned(),
+                ..CreateBotRequest::default()
+            };
+            let created: CreateBotResponse = local
+                .rpc()
+                .unary(bots_methods::CREATE_BOT, &create, RpcCallOptions::default())
+                .await
+                .unwrap();
+            let bot: BotId = created.bot.unwrap().id.parse().unwrap();
+            local.close();
+            daemon.stop();
+
+            let summary = "Fixed Safari's empty page; ran \"npm test\" && it's green, $5 saved";
+            let agent = bench.next_agent([
+                Step::edit("fix.txt", "fixed\n"),
+                Step::report_done(summary),
+                Step::report_gave_up("Second thoughts"),
+                Step::Stop,
+            ]);
+            dispatch(&state_dir, &bot, &bench.repo("app"));
+            // The call only starts the Runtime. The stored effect then starts the agent.
+            let daemon = bench.start_daemon(sigo);
+            let local = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5));
+            let local = local.await.unwrap();
+            list_tasks(local.rpc(), &bot).await;
+
+            let first = agent.event("ran").await;
+            assert_eq!(first["code"], 0, "{first}");
+            assert_eq!(
+                first["output"],
+                "Sigo has your report. There is nothing more to do.\n"
+            );
+            let second = agent.nth_event("ran", 2).await;
+            assert_ne!(second["code"], 0);
+            let output = second["output"].as_str().unwrap();
+            assert!(output.contains("Sigo has your report already."), "{output}");
+            assert!(output.contains("Do not run the command again."), "{output}");
+
+            let listed = list_tasks(local.rpc(), &bot).await;
+            let attempt = &listed.tasks[0].attempts[0];
+            assert_eq!(attempt.state(), TaskAttemptState::Delivered);
+            local.close();
+            daemon.stop();
+
+            let store = BotsStore::open_in_state_dir(&state_dir).unwrap();
+            let kept: String = store
+                .sqlite()
+                .read(|conn| {
+                    Ok(
+                        conn.query_row("SELECT summary FROM bot_delivery_evidence", [], |row| {
+                            row.get(0)
+                        })?,
+                    )
+                })
+                .unwrap();
+            assert_eq!(kept, summary);
+        },
+    );
 }

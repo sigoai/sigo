@@ -4,14 +4,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotsService, CompactBotContextRequest,
+    AcceptDeliveryRequest, AcceptDeliveryResponse, AnswerDecisionCardRequest,
+    AnswerDecisionCardResponse, AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService,
+    CancelLocalTaskRequest, CancelLocalTaskResponse, CompactBotContextRequest,
     CompactBotContextResponse, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
     CreateBotRequest, CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse,
-    DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse,
-    GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse, GetProofDiffRequest,
-    GetProofDiffResponse, ListBotTasksRequest, ListBotTasksResponse, ListBotsRequest,
-    ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse, MarkBotReadRequest,
-    MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
+    DeleteBotRequest, DeleteBotResponse, EditLocalTaskRequest, EditLocalTaskResponse,
+    GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest, GetBotInboxResponse,
+    GetBotRequest, GetBotResponse, GetProofDiffRequest, GetProofDiffResponse, ListBotTasksRequest,
+    ListBotTasksResponse, ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest,
+    ListDeliveryProofsResponse, ListLocalTasksRequest, ListLocalTasksResponse, MarkBotReadRequest,
+    MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse, ReportAttemptRequest,
+    ReportAttemptResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
     SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
     StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
     StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
@@ -23,6 +27,7 @@ use sigo_types::error::codes;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
+use crate::local_tasks::LocalTaskWork;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
 use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
 
@@ -35,6 +40,17 @@ impl BotsRpc {
     pub fn new(state: Arc<BotsServiceState>) -> Self {
         Self { state }
     }
+}
+
+async fn with_local_tasks<T: Send + 'static>(
+    state: &Arc<BotsServiceState>,
+    call: impl FnOnce(&LocalTaskWork) -> Result<T, Trailer> + Send + 'static,
+) -> Result<T, Trailer> {
+    let state = Arc::clone(state);
+    let _lease = state.activity.acquire_lease();
+    tokio::task::spawn_blocking(move || call(state.local_tasks()?))
+        .await
+        .map_err(internal_err)?
 }
 
 async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trailer> {
@@ -129,7 +145,7 @@ where
     ) -> Result<DeleteBotResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        state.tasks.cleanup_bot(&request.bot_id).await;
+        state.stop_bot_terminals(&request.bot_id).await?;
         tokio::task::spawn_blocking(move || state.delete_bot(request))
             .await
             .map_err(internal_err)?
@@ -330,13 +346,16 @@ where
             .map_err(internal_err)?
     }
 
-    async fn create_bot_task(
+    fn create_bot_task(
         &self,
         _caller: A::WorkbenchCtx,
-        request: CreateBotTaskRequest,
-    ) -> Result<CreateBotTaskResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.tasks.create_task(request).await
+        _request: CreateBotTaskRequest,
+    ) -> impl Future<Output = Result<CreateBotTaskResponse, Trailer>> + Send {
+        std::future::ready(Err(Trailer::error(
+            StatusCode::FailedPrecondition,
+            codes::INVALID_REQUEST,
+            "This version of Sigo no longer starts work this way. Ask the Bot in its conversation.",
+        )))
     }
 
     async fn update_bot_task(
@@ -415,5 +434,69 @@ where
         tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(&request))
             .await
             .map_err(internal_err)?
+    }
+
+    async fn list_local_tasks(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ListLocalTasksRequest,
+    ) -> Result<ListLocalTasksResponse, Trailer> {
+        with_local_tasks(&self.state, move |tasks| tasks.list(request)).await
+    }
+
+    async fn edit_local_task(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: EditLocalTaskRequest,
+    ) -> Result<EditLocalTaskResponse, Trailer> {
+        let task = with_local_tasks(&self.state, move |tasks| tasks.edit(request)).await?;
+        Ok(EditLocalTaskResponse { task: Some(task) })
+    }
+
+    async fn accept_delivery(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: AcceptDeliveryRequest,
+    ) -> Result<AcceptDeliveryResponse, Trailer> {
+        let task = with_local_tasks(&self.state, move |tasks| tasks.accept(request)).await?;
+        Ok(AcceptDeliveryResponse { task: Some(task) })
+    }
+
+    async fn request_delivery_changes(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: RequestDeliveryChangesRequest,
+    ) -> Result<RequestDeliveryChangesResponse, Trailer> {
+        let task =
+            with_local_tasks(&self.state, move |tasks| tasks.request_changes(request)).await?;
+        Ok(RequestDeliveryChangesResponse { task: Some(task) })
+    }
+
+    async fn cancel_local_task(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CancelLocalTaskRequest,
+    ) -> Result<CancelLocalTaskResponse, Trailer> {
+        let task = with_local_tasks(&self.state, move |tasks| tasks.cancel(request)).await?;
+        Ok(CancelLocalTaskResponse { task: Some(task) })
+    }
+
+    async fn answer_task_failure(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: AnswerTaskFailureRequest,
+    ) -> Result<AnswerTaskFailureResponse, Trailer> {
+        let task =
+            with_local_tasks(&self.state, move |tasks| tasks.answer_failure(request)).await?;
+        Ok(AnswerTaskFailureResponse { task: Some(task) })
+    }
+
+    async fn report_attempt(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReportAttemptRequest,
+    ) -> Result<ReportAttemptResponse, Trailer> {
+        with_local_tasks(&self.state, move |tasks| tasks.report(&request)).await?;
+        Ok(ReportAttemptResponse {})
     }
 }

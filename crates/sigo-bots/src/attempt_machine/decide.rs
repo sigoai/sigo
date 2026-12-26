@@ -65,7 +65,11 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
         }
         BotCommand::Present { result } => {
             undecided_result(work, &result)?;
-            let number = RevisionNumber(work.revisions.len() + 1);
+            let latest = work
+                .revisions
+                .last()
+                .map_or(0, |revision| revision.number.0);
+            let number = RevisionNumber(latest + 1);
             close_reviews(work, ReviewStatus::Superseded { by: number });
             work.revisions.push(DeliveryRevision {
                 number,

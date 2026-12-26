@@ -171,13 +171,13 @@ fn restart(id: &str) -> Bot {
     }
 }
 
-fn accept(revision: usize) -> Owner {
+fn accept(revision: u32) -> Owner {
     Owner::Accept {
         revision: RevisionNumber(revision),
     }
 }
 
-fn request_changes(revision: usize, id: &str) -> Owner {
+fn request_changes(revision: u32, id: &str) -> Owner {
     Owner::RequestChanges {
         revision: RevisionNumber(revision),
         attempt: attempt(id),

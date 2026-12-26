@@ -484,6 +484,21 @@ describe("BotDecisionCard turn Error cards (decision 0122)", () => {
     expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
   });
 
+  test("a turn that no message started can be run again", () => {
+    const onAnswer = vi.fn();
+    const { retryItemId: _, ...payload } = modelFailure.payload;
+    render(
+      <BotDecisionCard
+        botName="Iris"
+        onAnswer={onAnswer}
+        card={{ ...modelFailure, kind: "error", payload: { ...payload, retryTurnId: "turn_1" } }}
+      />,
+    );
+    expect(screen.queryByText(/your last message/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "retry" });
+  });
+
   test("a Routine turn failure has no Retry: Open model settings and Dismiss only", () => {
     const onAnswer = vi.fn();
     render(

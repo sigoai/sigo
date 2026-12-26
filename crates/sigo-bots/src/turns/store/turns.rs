@@ -1,10 +1,11 @@
 use super::machine::load_bot_state_conn;
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
-    CompactionMirrorRecord, InsertUserTurnInput, InsertUserTurnOutcome, StoreError,
-    TurnMessageRecord, TurnRecord, TurnStore, Value, append_conversation_item_tx,
-    append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
-    query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
+    CompactionMirrorRecord, InsertQuietTurnInput, InsertUserTurnInput, InsertUserTurnOutcome,
+    QuietTurnOutcome, StoreError, TurnMessageRecord, TurnRecord, TurnStore, Value,
+    append_conversation_item_tx, append_turn_message_tx, compute_cli_cursor_prefix_hash,
+    map_item_row, map_turn_row, query_bot_by_id, query_compaction_mirror, query_turn_by_id,
+    query_turn_by_op, truncate_preview,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -226,27 +227,39 @@ impl TurnStore {
         })
     }
 
-    /// Inserts a retry turn (`operation_id = retry:<card_id>`) without duplicating the user bubble.
-    pub fn insert_retry_turn(
+    /// Inserts a turn that adds no message to the conversation: a retry, or a wake-up.
+    ///
+    /// The `operation_id` starts one turn at most, also after a restart.
+    pub fn insert_quiet_turn(
         &self,
-        bot_id: &str,
-        turn_id: &str,
-        operation_id: &str,
-        prompt_text: &str,
-        tainted: bool,
-        now_ms: i64,
-    ) -> Result<Option<TurnRecord>, StoreError> {
-        let bot_id = bot_id.to_owned();
-        let turn_id = turn_id.to_owned();
-        let operation_id = operation_id.to_owned();
-        let prompt_text = prompt_text.to_owned();
+        input: InsertQuietTurnInput,
+    ) -> Result<QuietTurnOutcome, StoreError> {
         self.sqlite.write(move |conn| {
             let tx = conn.transaction()?;
+            let InsertQuietTurnInput {
+                bot_id,
+                turn_id,
+                operation_id,
+                kind,
+                prompt_text,
+                tainted,
+                only_when_idle,
+                now_ms,
+            } = input;
             if query_bot_by_id(&tx, &bot_id)?.is_none() {
-                return Ok(None);
+                return Ok(QuietTurnOutcome::NoBot);
             }
             if query_turn_by_op(&tx, &operation_id)?.is_some() {
-                return Ok(None);
+                return Ok(QuietTurnOutcome::InsertedBefore);
+            }
+            let busy: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM bot_turns
+                     WHERE bot_id = ?1 AND status IN ('running', 'compacting'))",
+                [&bot_id],
+                |row| row.get(0),
+            )?;
+            if only_when_idle && busy {
+                return Ok(QuietTurnOutcome::Busy);
             }
             let effective_tainted = tainted || context_tainted_conn(&tx, &bot_id)?;
             tx.execute(
@@ -254,11 +267,12 @@ impl TurnStore {
                     id, bot_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
                     prompt_text, updated_at
-                 ) VALUES (?1, ?2, ?3, 'user', 'running', ?4, NULL, ?5, NULL, 0, NULL, NULL, ?6, ?5)",
+                 ) VALUES (?1, ?2, ?3, ?4, 'running', ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
                 params![
                     turn_id,
                     bot_id,
                     operation_id,
+                    kind,
                     i32::from(effective_tainted),
                     now_ms,
                     prompt_text,
@@ -275,9 +289,11 @@ impl TurnStore {
                 effective_tainted,
                 now_ms,
             )?;
-            let turn = query_turn_by_id(&tx, &turn_id)?;
+            let turn = query_turn_by_id(&tx, &turn_id)?.ok_or_else(|| {
+                StoreError::Io(std::io::Error::other("turn missing after insert"))
+            })?;
             tx.commit()?;
-            Ok(turn)
+            Ok(QuietTurnOutcome::Inserted(Box::new(turn)))
         })
     }
 

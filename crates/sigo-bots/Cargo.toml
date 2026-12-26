@@ -25,6 +25,7 @@ sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-skills.workspace = true
 sigo-store.workspace = true
+sigo-tasks.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [

@@ -45,4 +45,4 @@ pub use ports::{
     PortFuture, TerminalPort, resolve_claude_home, schema_plan,
 };
 pub use screen::{AgentPrompt, AgentScreen, asks_silently, read_agent_screen};
-pub use service::{caller_context, caller_conversation, conversation_id};
+pub use service::{StatusWatch, caller_context, caller_conversation, conversation_id};

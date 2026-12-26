@@ -84,6 +84,7 @@ export function TurnErrorBody({
         <p className="m-0 text-label text-fg-subtle">
           {botName} does not rerun it on its own, because it may have already run tools.
           {payload.retryItemId !== undefined && " Retry sends it again."}
+          {payload.retryTurnId !== undefined && " Retry runs it again."}
         </p>
       </>
     );

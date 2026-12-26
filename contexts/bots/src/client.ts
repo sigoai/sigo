@@ -2,13 +2,20 @@ export * from "./client/bots-rpc.ts";
 export {
   applyBotInboxChange,
   correctDelegatedAnswer,
-  createBotTask,
   listBotInbox,
   listBotTasks,
   updateBotPolicy,
   updateBotTask,
   type BotInboxChange,
 } from "./client/bot-tasks-rpc.ts";
+export {
+  acceptDelivery,
+  answerTaskFailure,
+  cancelLocalTask,
+  editLocalTask,
+  listLocalTasks,
+  requestDeliveryChanges,
+} from "./client/local-tasks-rpc.ts";
 export {
   getProofDiff,
   listDeliveryProofs,

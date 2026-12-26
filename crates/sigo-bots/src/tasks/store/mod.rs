@@ -2,7 +2,6 @@
 //! and Bot Inbox projection.
 
 mod helpers;
-mod runs;
 mod tasks;
 mod types;
 
@@ -21,8 +20,7 @@ pub(crate) use uuid::Uuid;
 
 pub(crate) use crate::presets::truncate_preview;
 pub(crate) use crate::store::{map_item_row, query_bot_by_id};
-pub(crate) use crate::turns::store::{DecisionCardView, format_worked_duration};
-pub(crate) use crate::turns::taint::compute_intent_hash;
+pub(crate) use crate::turns::store::DecisionCardView;
 
 /// Thread-safe Tasks/Runs SQLite WAL store sharing `bots.sqlite` with `BotStore`.
 #[derive(Clone)]

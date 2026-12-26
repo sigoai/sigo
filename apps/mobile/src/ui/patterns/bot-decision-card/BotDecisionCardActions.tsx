@@ -1,8 +1,9 @@
 // Bot DecisionCard footer: inline compose box and the per-kind action buttons (Decision 0053).
-import type {
-  ApprovalReview,
-  BotDecisionCardView,
-  ErrorDecisionPayload,
+import {
+  canRetryTurn,
+  type ApprovalReview,
+  type BotDecisionCardView,
+  type ErrorDecisionPayload,
 } from "@sigo/bots/contract";
 import { Pressable, Text, TextInput, View } from "react-native";
 
@@ -155,7 +156,7 @@ export function BotDecisionCardFooter({
 
         {turnError && (
           <>
-            {turnError.retryItemId !== undefined && (
+            {canRetryTurn(turnError) && (
               <Button
                 variant="primary"
                 full
@@ -177,7 +178,7 @@ export function BotDecisionCardFooter({
                 Open model settings
               </Button>
             )}
-            {(turnError.cause !== "model" || turnError.retryItemId === undefined) && (
+            {(turnError.cause !== "model" || !canRetryTurn(turnError)) && (
               <Button
                 variant="secondary"
                 full

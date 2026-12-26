@@ -7,6 +7,7 @@ import {
   useAccountBotQueries,
   useBotConversationSubscription,
   useBotMutations,
+  useLocalTaskDecisions,
   type BotActionTarget,
   type BotsProblem,
 } from "@sigo/bots/headless";
@@ -323,6 +324,8 @@ export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) 
   );
 }
 
+const newOperationId = () => `web_${crypto.randomUUID()}`;
+
 export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const desktopHost = useDesktopHost();
@@ -331,16 +334,14 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
     avoidWake,
     includeLiveReplyParts: false,
   });
-  const mutations = useBotMutations(
-    target,
-    botId,
-    subscription.conversation,
-    () => `web_${crypto.randomUUID()}`,
-  );
+  const mutations = useBotMutations(target, botId, subscription.conversation, newOperationId);
   const snapshot = subscription.read?.source === "snapshot" ? subscription.read : undefined;
+  const live = !avoidWake && subscription.read?.source === "live";
+  const localTasks = useLocalTaskDecisions(target, botId, live, newOperationId);
   return {
     ...subscription,
     ...mutations,
+    localTasks,
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,

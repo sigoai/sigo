@@ -3,8 +3,8 @@
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
+use crate::store::sync_bot_task_counts_tx;
 use crate::store::{map_item_row, query_bot_by_id};
-use crate::tasks::store::sync_bot_task_counts_tx;
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
 use crate::turns::taint::ToolEffect;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -233,7 +233,10 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
         if !matches!(cause, Some("model" | "interrupted")) {
             continue;
         }
-        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id) {
+        // Another message does not make up for a wake-up that failed: its Task still waits.
+        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id)
+            || card.payload.get("retryTurnId").is_some()
+        {
             continue;
         }
         let changed = conn.execute(

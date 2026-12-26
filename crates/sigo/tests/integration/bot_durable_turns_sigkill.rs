@@ -262,13 +262,17 @@ pub(crate) async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
         .await
         .unwrap();
     let bot_id = created.bot.expect("created bot").id;
+    use_codex_brain(client, &bot_id).await;
+    bot_id
+}
 
+pub(crate) async fn use_codex_brain(client: &LocalDaemonClient, bot_id: &str) {
     let _: UpdateSlotsResponse = client
         .rpc()
         .unary(
             model_access_service::methods::UPDATE_SLOTS,
             &UpdateSlotsRequest {
-                bot_id: bot_id.clone(),
+                bot_id: bot_id.to_owned(),
                 brain: Some(ModelSlotTarget {
                     mode: "subscription_cli".to_owned(),
                     provider: "codex-app-server".to_owned(),
@@ -283,7 +287,6 @@ pub(crate) async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
         )
         .await
         .unwrap();
-    bot_id
 }
 
 async fn poll_bot(

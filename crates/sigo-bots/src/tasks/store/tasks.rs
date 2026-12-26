@@ -1,11 +1,9 @@
 use super::{
     BotConversationItem, BotDelegatedAnswer, BotGuardrailRule, BotSummary, BotTask,
-    CancelTaskOutcome, CorrectDelegatedOutcome, CreateTaskInput, DecisionCardView,
-    InsertDelegatedInput, OpenTaskCardOutcome, OptionalExtension, StoreError, TaskPatch, TaskStore,
-    Value, append_item_tx, compute_intent_hash, create_or_dedupe_task_card_tx,
-    format_worked_duration, invalidate_task_pending_cards_tx, map_delegated_row, map_task_row,
+    CancelTaskOutcome, CorrectDelegatedOutcome, DecisionCardView, StoreError, TaskPatch, TaskStore,
+    Value, append_item_tx, invalidate_task_pending_cards_tx, map_delegated_row, map_task_row,
     params, patch_delegated_in_activity_items_tx, query_bot_by_id, query_delegated_by_id,
-    query_task_by_id, short_hex_12, sync_bot_task_counts_tx, truncate_preview, update_task_tx,
+    query_task_by_id, short_hex_12, truncate_preview, update_task_tx,
 };
 use sigo_types::patch::Patch;
 
@@ -48,60 +46,6 @@ impl TaskStore {
         let env_id = self.environment_id.clone();
         self.sqlite
             .read(move |conn| query_task_by_id(conn, &task_id, &env_id))
-    }
-
-    pub fn create_task(
-        &self,
-        input: CreateTaskInput,
-    ) -> Result<Option<(BotTask, BotSummary)>, StoreError> {
-        let env_id = self.environment_id.clone();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let next_num: Option<u32> = tx
-                .query_row(
-                    "SELECT next_task_number FROM bot_bots WHERE id = ?1",
-                    params![input.bot_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(raw_num) = next_num else {
-                return Ok(None);
-            };
-            let number = raw_num.max(1);
-            tx.execute(
-                "UPDATE bot_bots SET next_task_number = ?1, updated_at = ?2 WHERE id = ?3",
-                params![number + 1, input.now_ms, input.bot_id],
-            )?;
-            let task_id = format!("task_{}", short_hex_12());
-            let criteria_json = serde_json::to_string(&input.acceptance_criteria)
-                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-            tx.execute(
-                "INSERT INTO bot_tasks (
-                    id, bot_id, number, title, source, acceptance_criteria_json,
-                    status, waiting_reason, attempt_count, retry_count, max_retries,
-                    active_core_id, active_terminal_address, active_space_id,
-                    pr_url, pr_label, read, created_at, updated_at, completed_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, 0, 0, ?8, NULL, NULL, NULL, NULL, NULL, 0, ?9, ?9, NULL)",
-                params![
-                    task_id,
-                    input.bot_id,
-                    number,
-                    input.title,
-                    input.source,
-                    criteria_json,
-                    input.status,
-                    input.max_retries,
-                    input.now_ms,
-                ],
-            )?;
-            sync_bot_task_counts_tx(&tx, &input.bot_id)?;
-            let task = query_task_by_id(&tx, &task_id, &env_id)?
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("created task missing")))?;
-            let bot = query_bot_by_id(&tx, &input.bot_id)?
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
-            tx.commit()?;
-            Ok(Some((task, bot)))
-        })
     }
 
     pub fn update_task(
@@ -170,112 +114,6 @@ impl TaskStore {
         })
     }
 
-    /// Inserts a delegated answer record and appends its collapsed `activity_summary` item.
-    pub fn record_delegated_answer(
-        &self,
-        input: InsertDelegatedInput,
-        duration_ms: i64,
-    ) -> Result<Option<(BotDelegatedAnswer, BotConversationItem, BotSummary)>, StoreError> {
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
-                return Ok(None);
-            }
-            let del_id = format!("del_{}", short_hex_12());
-            tx.execute(
-                "INSERT INTO bot_delegated_answers (
-                    id, bot_id, task_id, task_number, run_id, question, answer, policy_reason,
-                    corrected, correction_text, corrected_at, created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, NULL, NULL, ?9)",
-                params![
-                    del_id,
-                    input.bot_id,
-                    input.task_id,
-                    input.task_number,
-                    input.run_id,
-                    input.question,
-                    input.answer,
-                    input.policy_reason,
-                    input.created_at,
-                ],
-            )?;
-            let delegated = query_delegated_by_id(&tx, &del_id)?
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("delegated missing")))?;
-
-            let turn_id = format!("run_{}", input.run_id.as_deref().unwrap_or(&input.task_id));
-            let entry = serde_json::json!({
-                "kind": "delegated_answer",
-                "id": format!("act_{}", short_hex_12()),
-                "delegatedAnswerId": delegated.id,
-                "taskId": delegated.task_id,
-                "taskNumber": delegated.task_number,
-                "question": delegated.question,
-                "answer": delegated.answer,
-                "policyReason": delegated.policy_reason,
-                "createdAt": input.created_at,
-            });
-            let duration = duration_ms.max(1000);
-            let item_payload = serde_json::json!({
-                "kind": "activity_summary",
-                "turnId": turn_id,
-                "label": format_worked_duration(duration),
-                "durationMs": duration,
-                "entries": [entry],
-            });
-            let (item, bot) = append_item_tx(
-                &tx,
-                &input.bot_id,
-                "activity_summary",
-                Some(&turn_id),
-                &item_payload,
-                input.created_at,
-                None,
-                false,
-            )?;
-            tx.commit()?;
-            Ok(Some((delegated, item, bot)))
-        })
-    }
-
-    /// Appends a standalone `activity_summary` item with a single activity entry (e.g. `task_event`).
-    pub fn append_activity_entry(
-        &self,
-        bot_id: &str,
-        turn_id: &str,
-        entry: Value,
-        duration_ms: i64,
-        now_ms: i64,
-    ) -> Result<Option<(BotConversationItem, BotSummary)>, StoreError> {
-        let bot_id = bot_id.to_owned();
-        let turn_id = turn_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            if query_bot_by_id(&tx, &bot_id)?.is_none() {
-                return Ok(None);
-            }
-            let duration = duration_ms.max(1000);
-            let item_payload = serde_json::json!({
-                "kind": "activity_summary",
-                "turnId": turn_id,
-                "label": format_worked_duration(duration),
-                "durationMs": duration,
-                "entries": [entry],
-            });
-            let pair = append_item_tx(
-                &tx,
-                &bot_id,
-                "activity_summary",
-                Some(&turn_id),
-                &item_payload,
-                now_ms,
-                None,
-                false,
-            )?;
-            tx.commit()?;
-            Ok(Some(pair))
-        })
-    }
-
     pub fn list_delegated_answers(
         &self,
         bot_id: &str,
@@ -293,15 +131,6 @@ impl TaskStore {
             rows.collect::<Result<Vec<_>, _>>()
                 .map_err(StoreError::from)
         })
-    }
-
-    pub fn get_delegated_answer(
-        &self,
-        delegated_answer_id: &str,
-    ) -> Result<Option<BotDelegatedAnswer>, StoreError> {
-        let id = delegated_answer_id.to_owned();
-        self.sqlite
-            .read(move |conn| query_delegated_by_id(conn, &id))
     }
 
     /// Marks a delegated answer corrected and patches its embedded `activity_summary` item.
@@ -407,109 +236,6 @@ impl TaskStore {
             let bot = query_bot_by_id(&tx, &bot_id)?;
             tx.commit()?;
             Ok(bot)
-        })
-    }
-
-    /// Opens (or dedupes) a task-linked DecisionCard (`question`, `guardrail`, `error`, `delivery`),
-    /// transitions its task to `needs_you`, appends a `decision_card` conversation item, and
-    /// recomputes Bot task counts atomically.
-    pub fn open_task_decision_card(
-        &self,
-        bot_id: &str,
-        kind: &str,
-        intent_key: &str,
-        payload: Value,
-        expires_at: Option<i64>,
-        now_ms: i64,
-    ) -> Result<Option<OpenTaskCardOutcome>, StoreError> {
-        let bot_id = bot_id.to_owned();
-        let kind = kind.to_owned();
-        let intent_hash = compute_intent_hash(&serde_json::json!({
-            "kind": kind,
-            "intentKey": intent_key,
-        }));
-        let env_id = self.environment_id.clone();
-
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            if query_bot_by_id(&tx, &bot_id)?.is_none() {
-                return Ok(None);
-            }
-            let (created, card) = create_or_dedupe_task_card_tx(
-                &tx,
-                &bot_id,
-                &kind,
-                &intent_hash,
-                &payload,
-                expires_at,
-                now_ms,
-            )?;
-
-            let mut item = None;
-            let mut updated_task = None;
-            if created {
-                let task_id = payload
-                    .get("taskId")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-                let task_number = payload
-                    .get("taskNumber")
-                    .and_then(Value::as_u64)
-                    .and_then(|n| u32::try_from(n).ok());
-                if let Some(ref tid) = task_id {
-                    updated_task = update_task_tx(
-                        &tx,
-                        tid,
-                        &TaskPatch {
-                            status: Some("needs_you".to_owned()),
-                            waiting_reason: Patch::Set(None),
-                            updated_at: now_ms,
-                            ..Default::default()
-                        },
-                        &env_id,
-                    )?;
-                }
-                let mut item_payload = serde_json::json!({
-                    "kind": "decision_card",
-                    "cardId": card.id,
-                });
-                if let Some(obj) = item_payload.as_object_mut() {
-                    if let Some(ref tid) = task_id {
-                        obj.insert("taskId".to_owned(), Value::String(tid.clone()));
-                    }
-                    if let Some(tnum) = task_number {
-                        obj.insert("taskNumber".to_owned(), Value::from(tnum));
-                    }
-                }
-                let title = payload
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Decision");
-                let preview = truncate_preview(&format!("{kind}: {title}"), 160);
-                let (appended, _) = append_item_tx(
-                    &tx,
-                    &bot_id,
-                    "decision_card",
-                    None,
-                    &item_payload,
-                    now_ms,
-                    Some(&preview),
-                    false,
-                )?;
-                item = Some(appended);
-                sync_bot_task_counts_tx(&tx, &bot_id)?;
-            }
-
-            let bot = query_bot_by_id(&tx, &bot_id)?
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
-            tx.commit()?;
-            Ok(Some(OpenTaskCardOutcome {
-                created,
-                card,
-                item,
-                task: updated_task,
-                bot,
-            }))
         })
     }
 

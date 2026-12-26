@@ -185,6 +185,7 @@ pub(crate) fn decide_model_completed(
                 return false;
             }
             card.payload.get("turnId").and_then(Value::as_str) != Some(turn_id)
+                && card.payload.get("retryTurnId").is_none()
         })
         .map(|card| {
             let mut expired = card.clone();

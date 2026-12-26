@@ -202,6 +202,15 @@ class Agent:
         self.draw_field()
         self.log("ran", command=command, code=ran.returncode, output=output)
 
+    def do_report(self, done, summary):
+        """Does what the requirements say: the command as it stands there, with other words in the last quotes."""
+        flag = " --done " if done else " --gave-up "
+        lines = [line for line in self.prompt.splitlines() if " attempt report " in line and flag in line]
+        if len(lines) != 1:
+            refuse(f"the requirements have {len(lines)} commands with{flag}")
+        words = summary.replace("'", "'\\''")
+        self.do_run(re.sub(r"'<[^']*>'$", lambda _: f"'{words}'", lines[0]))
+
     def do_quiet(self):
         self.log("quiet")
         while not os.path.exists(self.wake):
@@ -213,11 +222,11 @@ class Agent:
         self.log("exited", code=code)
         sys.exit(code)
 
-    def do_stop(self):
+    def do_stop(self, state="done"):
         """Ends the turn and stays open. The next message starts the next one."""
         self.log("stopped")
         self.draw_field()
-        self.reports("done")
+        self.reports(state)
         draft = ""
         while True:
             for kind, what in self.keyboard.read():
@@ -336,12 +345,23 @@ def brain():
     log("prompted", prompt=prompt)
     for step in script["steps"]:
         if step["do"] == "call":
-            log("called", tool=step["tool"], reply=call_tool(step["tool"], step["arguments"]))
+            arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
+            log("called", tool=step["tool"], arguments=arguments, reply=call_tool(step["tool"], arguments))
         else:
             item = {"type": "agent_message", "text": step["text"]}
             print(json.dumps({"type": "item.completed", "item": item}), flush=True)
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
     log("replied")
+
+
+def from_prompt(prompt, value):
+    """A model copies IDs from what it reads: `{"copy": <pattern>}` is what the last match caught."""
+    if not isinstance(value, dict) or set(value) != {"copy"}:
+        return value
+    found = re.findall(value["copy"], prompt)
+    if not found:
+        refuse(f"nothing in the prompt matches {value['copy']}: " + prompt[-2000:])
+    return found[-1]
 
 
 def call_tool(name, arguments):

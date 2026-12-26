@@ -359,6 +359,13 @@ impl TurnSupervisor {
         }
     }
 
+    /// Waits until the Bot runs no turn. The provider deadlines bound the wait.
+    pub(crate) async fn wait_for_active_run(&self, bot_id: &str) {
+        if let Some(done) = self.active_run(bot_id, None).await {
+            done.cancelled().await;
+        }
+    }
+
     pub(crate) async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
         let done = self.cancel_for_migration(bot_id).await;
         if let Some(done) = done {

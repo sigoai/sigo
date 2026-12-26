@@ -4,7 +4,6 @@ import {
   answerDecisionCard,
   correctDelegatedAnswer,
   createBot,
-  createBotTask,
   deleteBot,
   getBot,
   getBotDocument,
@@ -31,7 +30,6 @@ import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   correctDelegatedAnswerRequestSchema,
   createBotRequestSchema,
-  createBotTaskRequestSchema,
   deleteBotRequestSchema,
   getBotDocumentRequestSchema,
   getBotRequestSchema,
@@ -104,7 +102,6 @@ const BOT_ROUTES = {
   [BOT_API_PATHS.listTasks]: typedRoute(listBotTasksRequestSchema, (rpc, { botId }, signal) =>
     listBotTasks(rpc, botId, signal),
   ),
-  [BOT_API_PATHS.createTask]: typedRoute(createBotTaskRequestSchema, createBotTask),
   [BOT_API_PATHS.updateTask]: typedRoute(updateBotTaskRequestSchema, updateBotTask),
   [BOT_API_PATHS.correctDelegated]: typedRoute(
     correctDelegatedAnswerRequestSchema,

@@ -12,7 +12,7 @@ import {
   type BotTerminalRef,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
@@ -27,6 +27,8 @@ import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 interface BotChatTimelineProps {
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
+  /** What waits for the owner on the Local Tasks. */
+  readonly taskCards: ReactNode;
   readonly tasks: readonly BotTask[];
   readonly activeTurn: ActiveBotTurn | null;
   readonly conversation: BotConversationStore;
@@ -85,6 +87,7 @@ function terminalRefForCard(
 export function BotChatTimeline({
   timelineRef,
   items,
+  taskCards,
   tasks,
   activeTurn,
   conversation,
@@ -255,6 +258,8 @@ export function BotChatTimeline({
           </div>
         );
       })}
+
+      {taskCards}
 
       {isFirstMessage && (
         <BotFirstMessagePrompts

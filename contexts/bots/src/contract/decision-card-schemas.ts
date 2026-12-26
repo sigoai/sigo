@@ -24,6 +24,11 @@ import {
 } from "./decision-payloads.ts";
 import { botDecisionStatusSchema, type BotDecisionStatus } from "./decision-payloads.ts";
 
+/** Whether Retry can run the turn of this card again. */
+export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
+  return payload.retryItemId !== undefined || payload.retryTurnId !== undefined;
+}
+
 export function isTurnErrorCard(card: BotDecisionCardView): boolean {
   return (
     card.kind === "error" &&

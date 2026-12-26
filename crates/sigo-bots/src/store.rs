@@ -16,6 +16,37 @@ use sigo_store::{
 
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
+/// Counts what waits for the owner and what is being worked on, inside an existing transaction.
+pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE bot_bots SET
+            needs_you_count = (
+                SELECT COUNT(*) FROM bot_decision_cards
+                WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_delivery_revisions revision USING (task_id)
+                WHERE work.bot_id = ?1 AND revision.review = '\"open\"'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempts attempt USING (task_id)
+                WHERE work.bot_id = ?1 AND attempt.failure_question = 'open'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempt_requests request USING (task_id)
+                WHERE work.bot_id = ?1 AND request.status = 'open' AND request.asked_of != 'bot'
+            ),
+            in_progress_count = (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempts attempt USING (task_id)
+                WHERE work.bot_id = ?1 AND attempt.ended_at IS NULL
+            )
+         WHERE id = ?1",
+        params![bot_id],
+    )?;
+    Ok(())
+}
+
 /// Default database filename inside the Host daemon state directory.
 pub(crate) const BOTS_SQLITE_FILE: &str = "bots.sqlite";
 
@@ -324,6 +355,11 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         version: 5,
         name: "latch_bot_context_taint",
         sql: MIG_V5_SQL,
+    },
+    Migration {
+        version: 6,
+        name: "create_bot_attempts",
+        sql: crate::attempts::CREATE_ATTEMPTS,
     },
 ];
 
@@ -816,13 +852,10 @@ impl BotStore {
 
     pub fn delete_bot(&self, bot_id: &str) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let changed = conn.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
-            Ok(changed > 0)
-        })
+        self.sqlite.write(move |conn| delete_bot_in(conn, &bot_id))
     }
 
-    /// Checks whether durable active turns or supervised runs prevent idle exit.
+    /// Checks whether durable active turns prevent idle exit.
     /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
     pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
         self.sqlite.read(|conn| {
@@ -833,17 +866,7 @@ impl BotStore {
                     |r| r.get(0),
                 )
                 .optional()?;
-            if running_turn.is_some() {
-                return Ok(true);
-            }
-            let active_run: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            Ok(active_run.is_some())
+            Ok(running_turn.is_some())
         })
     }
 }
@@ -916,6 +939,11 @@ impl BotsStore {
     pub(crate) fn inner(&self) -> &BotStore {
         &self.inner
     }
+}
+
+/// Deletes a Bot and, through foreign keys, everything `bot_` that belongs to it.
+pub(crate) fn delete_bot_in(conn: &Connection, bot_id: &str) -> Result<bool, StoreError> {
+    Ok(conn.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])? > 0)
 }
 
 pub(crate) fn query_bot_by_id(
@@ -1054,6 +1082,13 @@ mod tests {
     use std::fs;
     use uuid::Uuid;
 
+    use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
+    use sigo_types::id::{BotId, TaskId};
+    use sigo_types::time::SystemClock;
+    use std::sync::Arc;
+
+    use crate::local_tasks::LocalTaskWork;
+
     use super::*;
 
     fn bot_table_columns(store: &BotStore) -> Vec<(String, Vec<String>)> {
@@ -1143,6 +1178,66 @@ mod tests {
         assert_eq!(applied, planned);
         assert_eq!(bot_kept, 1);
         assert_eq!(stale_reason_readable, 0);
+    }
+
+    #[test]
+    fn upgrade_adds_attempts_and_leaves_the_old_task_tables_alone() {
+        const BEFORE_ATTEMPTS: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(5).0,
+        };
+        const OLD_TABLES: &str = "SELECT group_concat(name || sql, char(10)) FROM
+            (SELECT name, sql FROM sqlite_master WHERE tbl_name LIKE 'bot_task%'
+                AND tbl_name NOT IN ('bot_task_work', 'bot_task_terminals')
+                AND sql IS NOT NULL ORDER BY name)";
+        let dir = std::env::temp_dir().join(format!("sigo-bots-attempts-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join(BOTS_SQLITE_FILE);
+        let old = SqliteStore::open(path, Some(&BEFORE_ATTEMPTS), StoreConfig::default()).unwrap();
+        let before: String = old
+            .read(|conn| Ok(conn.query_row(OLD_TABLES, [], |r| r.get(0))?))
+            .unwrap();
+        old.write(|conn| {
+            conn.execute(
+                "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by)
+                 VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        old.close();
+
+        let upgraded = BotStore::open_in_state_dir(&dir).unwrap();
+        let after: String = upgraded
+            .sqlite()
+            .read(|conn| Ok(conn.query_row(OLD_TABLES, [], |r| r.get(0))?))
+            .unwrap();
+        assert_eq!(after, before);
+        // The Bot from before the upgrade takes on a Local Task.
+        let work = LocalTaskWork::open(upgraded.sqlite(), Arc::new(SystemClock))
+            .unwrap()
+            .unwrap();
+        let (bot, task): (BotId, TaskId) = ("bot_old".parse().unwrap(), "t1".parse().unwrap());
+        let new = NewLocalTask {
+            id: task.clone(),
+            title: TaskTitle::try_from("Fix the login page").unwrap(),
+            description: TaskDescription::try_from("").unwrap(),
+            created_by: TaskAuthor::Person,
+        };
+        let tasks = work.tasks;
+        work.attempts
+            .take_on(&bot, &task, move |conn, now| {
+                Ok(tasks.create(conn, &new, now)?)
+            })
+            .unwrap();
+        assert_eq!(work.attempts.read(&task).unwrap().1, []);
+        upgraded.close();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

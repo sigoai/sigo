@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{FakeActivity, open_state_with_brain, start_rpc};
-use serde_json::{Value, json};
+use serde_json::json;
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, CreateBotRequest,
-    CreateBotTaskRequest, GetBotRequest, ListBotTasksRequest, SendBotMessageRequest,
+    BotAvatar, BotsServiceClient, CreateBotRequest, GetBotRequest, ListLocalTasksRequest,
+    LocalTaskState, SendBotMessageRequest,
 };
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Step, eventually, find_hc, isolated, processes};
@@ -47,63 +47,33 @@ fn an_agent_starts_asks_is_answered_and_stops() {
         let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
         let bot_id = create_bot(&bots).await;
 
-        let created = bots
-            .create_bot_task(
-                &CreateBotTaskRequest {
-                    bot_id: bot_id.clone(),
-                    title: "Resize the button".to_owned(),
-                    source: "conversation".to_owned(),
-                    acceptance_criteria: Vec::new(),
-                    has_start_session: true,
-                    start_session: true,
-                    command: String::new(),
-                    cwd: bench.repo("app").to_str().unwrap().to_owned(),
-                },
-                RpcCallOptions::default(),
-            )
+        bench.brain_replies(
+            &Reply::when("Resize the button")
+                .call(
+                    "bot_create_task",
+                    json!({ "title": "Resize the button", "repository": bench.repo("app") }),
+                )
+                .say("On it."),
+        );
+        let request = SendBotMessageRequest {
+            bot_id: bot_id.clone(),
+            text: "Resize the button".to_owned(),
+            operation_id: "op".to_owned(),
+            untrusted_source: String::new(),
+        };
+        bots.send_bot_message(&request, RpcCallOptions::default())
             .await
             .unwrap();
-        let task: Value = serde_json::from_str(&created.task_json).unwrap();
-        let address = task["activeTerminal"]["address"].as_str().unwrap();
-        // The terminal is on the core of the bench, whose only terminal it is.
-        assert_eq!(bench.terminal(address)["address"], address);
 
-        let request = ListBotTasksRequest {
-            bot_id: bot_id.clone(),
-        };
-        let list = async || {
-            let listed = bots.list_bot_tasks(&request, RpcCallOptions::default());
-            listed.await.unwrap()
-        };
-        let card = eventually("the question", async || {
-            let cards = list().await.decision_cards_json;
-            let mut cards = cards
-                .iter()
-                .map(|card| serde_json::from_str::<Value>(card).unwrap());
-            cards.find(|card| card["kind"] == "question" && card["status"] == "pending")
+        // Its terminal is the only one on the core of the bench.
+        let address = eventually("the question", async || {
+            let terminal = bench.terminals().into_iter().next()?;
+            (terminal["status"]["state"] == "blocked")
+                .then(|| terminal["address"].as_str().unwrap().to_owned())
         })
         .await;
-        assert_eq!(bench.terminal(address)["status"]["state"], "blocked");
-        // Read from the agent's own record, so the answer goes back as a key.
-        let options = card["payload"]["options"].as_array().unwrap();
-        assert_eq!(options[1]["label"], "Large");
-        assert_eq!(options[1]["keys"], json!(["2"]));
-
-        let answered = bots
-            .answer_decision_card(
-                &AnswerDecisionCardRequest {
-                    bot_id: bot_id.clone(),
-                    card_id: card["id"].as_str().unwrap().to_owned(),
-                    expected_version: 1,
-                    answer_json: json!({ "kind": "option", "optionKey": "2", "label": "Large" })
-                        .to_string(),
-                    device_label: "Mac".to_owned(),
-                },
-                RpcCallOptions::default(),
-            )
-            .await
-            .unwrap();
-        assert!(answered.ok, "{answered:?}");
+        let address = address.as_str();
+        bench.hc(&["keys", address, "2"]);
         assert_eq!(agent.event("answered").await["label"], "Large");
 
         agent.event("stopped").await;
@@ -112,8 +82,14 @@ fn an_agent_starts_asks_is_answered_and_stops() {
         })
         .await;
         assert_eq!(terminal["state"], "live");
-        let task: Value = serde_json::from_str(&list().await.tasks_json[0]).unwrap();
-        assert_ne!(task["status"], "done", "it stopped, and said nothing");
+        let request = ListLocalTasksRequest { bot_id };
+        let listed = bots.list_local_tasks(&request, RpcCallOptions::default());
+        let task = listed.await.unwrap().tasks.remove(0);
+        assert_eq!(
+            task.state(),
+            LocalTaskState::Working,
+            "it stopped, and said nothing"
+        );
         state.shutdown();
         state.close();
     });

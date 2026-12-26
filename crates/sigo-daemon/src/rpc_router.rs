@@ -19,6 +19,7 @@ use sigo_protocol::explainers::v1::{ExplainerPublicationServiceServer, Explainer
 use sigo_protocol::files::v1::{FilesServiceServer, SourceComparisonServiceServer};
 use sigo_protocol::layout::v1::LayoutServiceServer;
 use sigo_protocol::notifications::v1::NotificationsServiceServer;
+use sigo_protocol::runtime::v1::AttemptTerminalServiceServer;
 use sigo_protocol::terminals::v1::{
     AgentServiceServer, InboxServiceServer, TerminalDirectoryServiceServer, TerminalServiceServer,
     WorkbenchServiceServer, WorktreeServiceServer,
@@ -26,7 +27,7 @@ use sigo_protocol::terminals::v1::{
 use sigo_protocol::workspaces::v1::WorkspaceReplicaServiceServer;
 use sigo_protocol::{
     METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
-    METHOD_TERMINAL_RECORDS, is_runtime_method,
+    METHOD_TERMINAL_RECORDS, is_person_only_runtime_method, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{
@@ -36,6 +37,7 @@ use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
+use crate::attempt_terminals::AttemptTerminals;
 use crate::conversations_port::ConversationsPort;
 use crate::core_manage::CoreManagement;
 use crate::core_manage::CoreManagementDeps;
@@ -61,7 +63,9 @@ use crate::workbench::Workbench;
 use sigo_access::AccessManager;
 use sigo_files::FilesManager;
 use sigo_host_core::SupervisionRegistry;
-use sigo_inbox::{AgentProjectionManager, InboxService, OperationApprovals};
+use sigo_inbox::{
+    AgentContext, AgentProjectionManager, InboxService, OperationAdmissionError, OperationApprovals,
+};
 use sigo_notifications::{NotificationsManager, NotificationsRpcService};
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
 use sigo_workbench::{
@@ -137,6 +141,7 @@ impl DaemonWiring {
 pub(crate) struct DaemonRouter {
     host: Arc<HostRuntime>,
     services: RpcRouter<DaemonAuthorizer>,
+    operation_approvals: OperationApprovals,
     peer_environment_pool: PeerEnvironmentPool,
     admission: AdmissionGate,
 }
@@ -178,6 +183,7 @@ impl DaemonRouter {
         Arc::new(Self {
             host,
             services,
+            operation_approvals: wiring.operation_approvals.clone(),
             peer_environment_pool: pool,
             admission: AdmissionGate::new(),
         })
@@ -215,6 +221,7 @@ impl DaemonRouter {
         Arc::new(Self {
             host,
             services,
+            operation_approvals: wiring.operation_approvals.clone(),
             peer_environment_pool: pool,
             admission: AdmissionGate::new(),
         })
@@ -245,7 +252,7 @@ impl DaemonRouter {
             Arc::<ConversationsPort>::clone(&conversations),
             Arc::<ConversationsPort>::clone(&conversations),
             Arc::<ConversationsPort>::clone(&conversations),
-            conversations,
+            Arc::<ConversationsPort>::clone(&conversations),
             paths,
             tasks,
             shutdown,
@@ -298,6 +305,11 @@ impl DaemonRouter {
                 Arc::new(OperationApprovalGate::new(
                     wiring.operation_approvals.clone(),
                 )),
+            )))
+            .with_service(AttemptTerminalServiceServer::new(AttemptTerminals::new(
+                chats.clone(),
+                Arc::clone(&conversations),
+                wiring.runtime.clone(),
             )))
             .with_service(ChatServiceServer::new(chats.clone()))
             .with_service(ConversationsServiceServer::new(chats))
@@ -471,6 +483,35 @@ impl DaemonRouter {
         self.admission.close();
     }
 
+    /// Whether `caller` may have `method` forwarded to the Runtime, which knows the caller only by
+    /// its kind.
+    async fn check_runtime_call(
+        &self,
+        caller: &SessionCaller,
+        method: &str,
+    ) -> Result<(), Trailer> {
+        self.services.authorizer().check_workbench(caller)?;
+        // A trusted device is a person's. A local caller can be anything this user runs.
+        let SessionCaller::Local(peer) = caller else {
+            return Ok(());
+        };
+        if !is_person_only_runtime_method(method) {
+            return Ok(());
+        }
+        let peer = crate::inbox_wiring::inbox_peer(peer);
+        match self.operation_approvals.classify(peer).await {
+            AgentContext::Ordinary => Ok(()),
+            AgentContext::Agent(_) | AgentContext::Bot => Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                sigo_types::error::codes::PERMISSION_DENIED,
+                "Only a person can do this. Open the Task in Sigo and decide there.",
+            )),
+            AgentContext::Unknown => {
+                Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer())
+            }
+        }
+    }
+
     /// Serves one incoming client-opened RPC or raw stream on the global router.
     #[cfg(test)]
     pub(crate) async fn dispatch_stream(&self, stream: MuxStream, caller: &SessionCaller) {
@@ -513,7 +554,7 @@ impl DaemonRouter {
         if let Ok(hdr) = decode_open_header(&stream.options().metadata)
             && is_runtime_method(&hdr.method)
         {
-            if let Err(rejection) = self.services.authorizer().check_workbench(caller) {
+            if let Err(rejection) = self.check_runtime_call(caller, &hdr.method).await {
                 if !stream.is_cancelled() {
                     let _ = stream.send(encode_trailer_frame(&rejection)).await;
                     stream.close();

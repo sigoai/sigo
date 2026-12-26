@@ -40,7 +40,7 @@ function TurnErrorBody({
           </View>
         )}
         <Text className="text-label text-fg-subtle">
-          {`${botName} does not rerun it on its own, because it may have already run tools.${payload.retryItemId !== undefined ? " Retry sends it again." : ""}`}
+          {`${botName} does not rerun it on its own, because it may have already run tools.${payload.retryItemId !== undefined ? " Retry sends it again." : ""}${payload.retryTurnId !== undefined ? " Retry runs it again." : ""}`}
         </Text>
       </View>
     );

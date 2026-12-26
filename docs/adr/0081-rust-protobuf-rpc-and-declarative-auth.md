@@ -89,6 +89,7 @@ Declare caller authorization directly in `proto/sigo/rpc/v1/rpc.proto` using Pro
 - **Orthogonal Write and Approval Gates**:
   - Static remote write restriction uses `google.protobuf.MethodOptions.requires_remote_write = 50002` (bool), enforced upfront in generated dispatchers (`PermissionDenied / remote_write_disabled`); payload-conditional remote write checks (local vs Machine target) remain explicit in handlers.
   - `OperationApproval` (Agent context Inbox approval) remains explicit in domain/application handlers calling `OperationApprovals::admit(...)` because admission depends on payload conditions and human-readable Inbox card facts; `.proto` annotates guarded methods with `google.protobuf.MethodOptions.approval_guarded = 50003` for static security auditing.
+  - Decisions that belong to a person set `google.protobuf.MethodOptions.person_only = 50005` (bool). The Runtime sees only the daemon as its caller, so `DaemonRouter` classifies a local caller before it forwards the call: one inside an agent's or a Bot's terminal gets `PermissionDenied / permission_denied`, one it cannot place gets `FailedPrecondition / caller_identity_unavailable`, and a trusted device passes.
 - **Automatic Revocation Cancellation**: Relay device revocation (`revocation_rx`) wires into `sigo-rpc`'s per-call `CancellationToken`, automatically cancelling all active streaming RPCs and raw binary streams without per-handler `revocation_rx` boilerplate.
 
 ### 5. Canonical `domain_codes.json`, End-to-End Tracing, and Hard Deadlines

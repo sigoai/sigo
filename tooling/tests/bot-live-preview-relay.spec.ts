@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { seedEarlierTask } from "./bot-store-seed.ts";
 import { createDevice, environmentRequest } from "./environment-client.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
@@ -78,18 +79,10 @@ test.describe("Remote Trusted device Live Preview over Relay (SIGO-866)", () => 
         expect(createBotRes.status).toBe(200);
         const botId = (createBotRes.body as { bot: { id: string } }).bot.id;
 
-        const createTaskRes = await environmentRequest(
-          linked.target,
-          "/api/bots/tasks/create",
-          {
-            botId,
-            title: "Verify remote preview over Relay",
-            startSession: false,
-          },
-          session,
-        );
-        expect(createTaskRes.status).toBe(200);
-        const taskId = (createTaskRes.body as { task: { id: string } }).task.id;
+        const { id: taskId } = seedEarlierTask(join(root, "state"), {
+          botId,
+          title: "Verify remote preview over Relay",
+        });
 
         const submitRes = await environmentRequest(
           linked.target,

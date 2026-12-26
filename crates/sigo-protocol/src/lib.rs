@@ -162,6 +162,24 @@ pub fn is_runtime_method(method: &str) -> bool {
         .is_some_and(|(service, _)| RUNTIME_SERVICE_NAMES.contains(&service))
 }
 
+/// The methods of the services in [`RUNTIME_SERVICE_NAMES`] that only a person may call.
+const PERSON_ONLY_RUNTIME_METHODS: &[&[&str]] = &[
+    bots::v1::bots_service::PERSON_ONLY_METHODS,
+    bots::v1::bot_snapshots_service::PERSON_ONLY_METHODS,
+    connectors::v1::connectors_service::PERSON_ONLY_METHODS,
+    model_access::v1::model_access_service::PERSON_ONLY_METHODS,
+    routines::v1::routines_service::PERSON_ONLY_METHODS,
+    skills::v1::skills_service::PERSON_ONLY_METHODS,
+];
+
+/// Returns `true` when the Host daemon must refuse `method` to an agent or a Bot. The Runtime
+/// cannot tell: it sees only the daemon.
+pub fn is_person_only_runtime_method(method: &str) -> bool {
+    PERSON_ONLY_RUNTIME_METHODS
+        .iter()
+        .any(|methods| methods.contains(&method))
+}
+
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
     "/sigo.environment.v1.PeerEnvironmentService/AttachTerminal";

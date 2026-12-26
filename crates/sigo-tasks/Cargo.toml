@@ -1,0 +1,20 @@
+[package]
+name = "sigo-tasks"
+description = "Layer 3 Tasks domain on the computer: the Task type and the Local Tasks kept in bots.sqlite (ADR-0103)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+serde = { workspace = true, features = ["derive"] }
+sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true

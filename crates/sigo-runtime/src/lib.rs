@@ -3,6 +3,7 @@
 //! Thin process assembly shell: wires the `sigo-bots` aggregate and the four capability crates
 //! over a private inherited Unix socketpair.
 
+mod attempt_terminals;
 mod domain_ports;
 mod internal_runtime;
 mod namespace;
@@ -29,6 +30,7 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
         sigo_connectors::schema_plan(),
         sigo_routines::schema_plan(),
         sigo_skills::schema_plan(),
+        sigo_tasks::schema_plan(),
     ]
 }
 

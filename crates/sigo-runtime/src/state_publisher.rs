@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sigo_bots::{BotsServiceState, DecisionCardView, StreamEventEnvelope};
+use sigo_protocol::bots::v1::{LocalTask, LocalTaskState};
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotPushAlert, RuntimeBotPushOption, RuntimeConnectorDegradation,
     RuntimeDemand, RuntimeLiveActivity, RuntimeRoutine, RuntimeStateSnapshot,
@@ -80,6 +81,11 @@ impl RuntimeStatePublisher {
             .bots
             .as_ref()
             .map(|bots| bots.turns.watch_running());
+        let mut local_work = publisher
+            .inner
+            .bots
+            .as_ref()
+            .and_then(|bots| bots.watch_local_work());
         tracker.spawn(async move {
             publisher.publish_now();
             loop {
@@ -87,7 +93,9 @@ impl RuntimeStatePublisher {
                     biased;
                     () = token.cancelled() => break,
                     () = publisher.inner.notify.notified() => {}
-                    () = turn_running_changed(&mut bot_turn_running) => {}
+                    () = changed(&mut bot_turn_running) => {}
+                    // Written at once: a crash must not lose who has to be started again.
+                    () = changed(&mut local_work) => {}
                     evt = next_bot_event(&mut bot_events) => {
                         if matches!(evt, Err(broadcast::error::RecvError::Closed)) {
                             bot_events = publisher.subscribe_bot_events();
@@ -157,7 +165,7 @@ impl RuntimeStatePublisher {
             .unwrap_or_default();
         let muted: HashSet<String> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
         let tasks = bots_state
-            .and_then(|state| state.task_store().list_all_tasks().ok())
+            .and_then(|state| state.local_tasks().ok()?.open_tasks().ok())
             .unwrap_or_default();
         let cards = bots_state
             .and_then(|state| state.list_push_decision_cards().ok())
@@ -259,10 +267,10 @@ pub(crate) async fn next_bot_event(
     }
 }
 
-/// Returns when a Bot turn started or ended; never while the `bots` namespace has migration drift.
-async fn turn_running_changed(running: &mut Option<watch::Receiver<bool>>) {
-    if let Some(running) = running
-        && running.changed().await.is_ok()
+/// Returns at the next change; never without a source, as with migration drift.
+async fn changed<T>(source: &mut Option<watch::Receiver<T>>) {
+    if let Some(source) = source
+        && source.changed().await.is_ok()
     {
         return;
     }
@@ -448,7 +456,7 @@ fn build_routine_alerts(
 fn build_live_activity(
     bots: &HashMap<String, (String, String)>,
     muted: &HashSet<String>,
-    tasks: &[sigo_bots::BotTask],
+    tasks: &[LocalTask],
     cards: &[DecisionCardView],
 ) -> RuntimeLiveActivity {
     let mut running = 0u32;
@@ -456,22 +464,24 @@ fn build_live_activity(
     let mut latest_since: Option<u64> = None;
     let mut front_title: Option<String> = None;
     let mut front_message: Option<String> = None;
-    let mut needs_you_task_ids: HashSet<String> = HashSet::new();
 
     for task in tasks {
         let Some((bot_name, _)) = bots.get(&task.bot_id) else {
             continue;
         };
-        if task.status == "in_progress" || task.status == "waiting" {
+        if task.state() == LocalTaskState::Working {
             running = running.saturating_add(1);
-        } else if task.status == "needs_you" {
+        } else if task.state() == LocalTaskState::NeedsYou {
             waiting = waiting.saturating_add(1);
-            needs_you_task_ids.insert(task.id.clone());
-            let ts = u64::try_from(task.updated_at).unwrap_or(0);
+            let ended = task.attempts.iter().filter_map(|attempt| attempt.ended_at);
+            let ts = ended
+                .max()
+                .and_then(|at| u64::try_from(at).ok())
+                .unwrap_or(0);
             if latest_since.is_none_or(|prev| ts > prev) {
                 latest_since = Some(ts);
                 front_title = Some(bot_name.clone());
-                front_message = Some(format!("#{} {}", task.number, task.title));
+                front_message = Some(task.title.clone());
             }
         }
     }
@@ -486,11 +496,6 @@ fn build_live_activity(
         let Some((bot_name, _)) = bots.get(&card.bot_id) else {
             continue;
         };
-        if let Some(task_id) = card.task_id.as_deref()
-            && needs_you_task_ids.contains(task_id)
-        {
-            continue;
-        }
         waiting = waiting.saturating_add(1);
         let ts = u64::try_from(card.created_at).unwrap_or(0);
         if latest_since.is_none_or(|prev| ts > prev) {
@@ -507,5 +512,110 @@ fn build_live_activity(
         front_title,
         front_message,
         front_since: latest_since,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+
+    use sigo_bots::{
+        AttemptExecutor, AttemptId, AttemptInput, BotCommand, BotsStore, Config, EffectOutcome,
+        EventId, PendingEffect, WorkDirectory,
+    };
+    use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest};
+    use sigo_protocol::runtime_state::read_runtime_state;
+    use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
+    use sigo_types::id::{BotId, TaskId};
+
+    use super::*;
+    use crate::wake::RuntimeActivityTracker;
+
+    struct StartsNothing;
+
+    impl AttemptExecutor for StartsNothing {
+        fn carry_out<'a>(
+            &'a self,
+            _effect: &'a PendingEffect,
+        ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+            Box::pin(std::future::ready(EffectOutcome::NotYet))
+        }
+    }
+
+    fn demanded(state_dir: &std::path::Path) -> bool {
+        let snapshot = read_runtime_state(state_dir).unwrap();
+        snapshot.is_some_and(|it| it.demand.is_some_and(|demand| demand.wake_now))
+    }
+
+    #[tokio::test]
+    async fn a_dispatched_attempt_is_written_down_as_a_reason_to_start_again() {
+        let state_dir = std::env::temp_dir().join(format!("sigo-demand-{}", uuid::Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&state_dir).unwrap();
+        let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
+        let config = Config::new(
+            &state_dir,
+            "env-test",
+            None,
+            BotsStore::open_in_state_dir(&state_dir).unwrap(),
+            Arc::new(RuntimeActivityTracker::default()),
+            token.clone(),
+            token.clone(),
+            tracker.clone(),
+        )
+        .with_attempt_executor(Arc::new(StartsNothing));
+        let state = Arc::new(BotsServiceState::open(config).unwrap());
+        let created = state.create_bot(CreateBotRequest {
+            name: "Foreman".to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+            agent_driver: "claude-code".to_owned(),
+            ..CreateBotRequest::default()
+        });
+        let bot: BotId = created.unwrap().bot.unwrap().id.parse().unwrap();
+        let bots = Some(Arc::clone(&state));
+        let publisher =
+            RuntimeStatePublisher::new(state_dir.clone(), "env-test".to_owned(), bots, None);
+        let mut published = publisher.subscribe();
+        publisher.spawn_loop(&tracker, token.clone());
+        published.changed().await.unwrap();
+        // The opening message of the Bot can be on its way.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!demanded(&state_dir));
+
+        let task: TaskId = "t1".parse().unwrap();
+        let new = NewLocalTask {
+            id: task.clone(),
+            title: TaskTitle::try_from("Fix it").unwrap(),
+            description: TaskDescription::try_from("").unwrap(),
+            created_by: TaskAuthor::Bot(bot.clone()),
+        };
+        let work = state.local_tasks().unwrap();
+        let tasks = work.tasks;
+        work.attempts
+            .take_on(&bot, &task, move |conn, now| {
+                Ok(tasks.create(conn, &new, now)?)
+            })
+            .unwrap();
+        let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
+            attempt: AttemptId::new("a1"),
+            directory: WorkDirectory::Named("/repo".into()),
+        });
+        work.attempts
+            .apply(&task, EventId::new("e1"), dispatch)
+            .unwrap();
+        let written = tokio::time::timeout(Duration::from_secs(5), async {
+            while !demanded(&state_dir) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        written.await.expect("the demand is written");
+        let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert_eq!(snapshot.live_activity.unwrap().running, 1);
+
+        token.cancel();
+        tracker.close();
+        tracker.wait().await;
+        state.close();
+        let _ = std::fs::remove_dir_all(&state_dir);
     }
 }

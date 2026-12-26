@@ -26,6 +26,8 @@ use sigo_types::time::{Clock, SystemClock, UnixMs};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::attempts::AttemptExecutor;
+use crate::foreman::AttemptTerminalsPort;
 use crate::store::BotsStore;
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Bot work.
@@ -140,8 +142,14 @@ pub struct Config {
     /// Why Bots cannot move to or from this computer: the store of a capability that travels
     /// with a Bot is unavailable, and a bundle without it would lose that data.
     pub migration_blocked: Option<DomainError>,
+    /// The `sigo` that agents report with. `None` for the running program.
+    pub sigo_program: Option<PathBuf>,
+    /// Carries out the effects of Attempts. `None` for real terminals in the local `herdr-core`.
+    pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
+    /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
+    pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
     pub active_turns_token: CancellationToken,
-    pub run_supervisor_token: CancellationToken,
+    pub attempts_token: CancellationToken,
     pub tracker: TaskTracker,
 }
 
@@ -157,7 +165,7 @@ impl Config {
         store: BotsStore,
         activity: Arc<dyn ActivityPort>,
         active_turns_token: CancellationToken,
-        run_supervisor_token: CancellationToken,
+        attempts_token: CancellationToken,
         tracker: TaskTracker,
     ) -> Self {
         Self {
@@ -172,8 +180,11 @@ impl Config {
             connectors: None,
             routines: None,
             migration_blocked: None,
+            sigo_program: None,
+            attempt_executor: None,
+            attempt_terminals: None,
             active_turns_token,
-            run_supervisor_token,
+            attempts_token,
             tracker,
         }
     }
@@ -205,6 +216,24 @@ impl Config {
     #[must_use]
     pub fn with_migration_blocked(mut self, reason: Option<DomainError>) -> Self {
         self.migration_blocked = reason;
+        self
+    }
+
+    #[must_use]
+    pub fn with_sigo_program(mut self, program: PathBuf) -> Self {
+        self.sigo_program = Some(program);
+        self
+    }
+
+    #[must_use]
+    pub fn with_attempt_executor(mut self, executor: Arc<dyn AttemptExecutor>) -> Self {
+        self.attempt_executor = Some(executor);
+        self
+    }
+
+    #[must_use]
+    pub fn with_attempt_terminals(mut self, terminals: Arc<dyn AttemptTerminalsPort>) -> Self {
+        self.attempt_terminals = Some(terminals);
         self
     }
 

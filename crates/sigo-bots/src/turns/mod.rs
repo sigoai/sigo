@@ -58,9 +58,10 @@ use self::provider::{
     ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
 };
 use self::store::{
-    AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView, InsertUserTurnInput,
-    ParkTurnDecisionInput, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
-    ToolIdempotencyRecord, TurnRecord, TurnStore, compute_cli_cursor_prefix_hash,
+    AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView,
+    InsertQuietTurnInput, InsertUserTurnInput, ParkTurnDecisionInput, QuietTurnOutcome,
+    ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult, ToolIdempotencyRecord,
+    TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
 };
 use self::taint::{
     ToolEffect, canonical_json, compute_intent_hash, compute_tool_args_hash, wrap_untrusted_content,
@@ -75,9 +76,10 @@ use sigo_types::id::BotId;
 
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
+use crate::foreman::AttemptTerminalsPort;
+use crate::local_tasks::LocalTaskWork;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
-use crate::proofs::ProofOperationsPort;
-use crate::tasks::{TaskOperationsPort, list_bot_tasks_for_snapshot};
+use crate::tasks::list_bot_tasks_for_snapshot;
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]
@@ -133,6 +135,17 @@ struct FinishedCliSession<'a> {
     compaction_epoch: u32,
 }
 
+/// What came of waking a Bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WakeTurn {
+    Started,
+    /// The same wake-up started its turn earlier.
+    StartedBefore,
+    /// Another turn of the Bot runs.
+    Busy,
+    NoBot,
+}
+
 /// What the turn does after a tool call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolCallFlow {
@@ -163,8 +176,9 @@ pub(crate) struct TurnEnginePorts {
     pub skills: Option<Arc<dyn SkillsPort>>,
     pub connectors: Option<Arc<dyn ConnectorsPort>>,
     pub routines: Option<Arc<dyn RoutinesPort>>,
-    pub tasks: Arc<dyn TaskOperationsPort>,
-    pub proofs: Arc<dyn ProofOperationsPort>,
+    /// The Local Tasks, or the migration drift that keeps them closed.
+    pub local_tasks: Result<LocalTaskWork, DomainError>,
+    pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
 }
 
 /// Shared durable turn engine coordinated with `BotsServiceState` via constructor-wired Ports.

@@ -1,4 +1,4 @@
-//! `bots.sqlite` holds five namespaces with one owner each. Their migration ledgers are checked
+//! `bots.sqlite` holds six namespaces with one owner each. Their migration ledgers are checked
 //! one by one here, so drift in one of them fails only the services of that namespace.
 
 use std::path::Path;
@@ -78,6 +78,8 @@ pub(crate) struct BotsDatabase {
     pub(crate) connectors: Namespace<()>,
     pub(crate) routines: Namespace<()>,
     pub(crate) skills: Namespace<()>,
+    /// Opened again by `sigo-bots`, which answers calls about Local Tasks with the drift.
+    tasks: Namespace<()>,
 }
 
 impl BotsDatabase {
@@ -87,7 +89,7 @@ impl BotsDatabase {
             Some(store) => store.sqlite().clone(),
             None => SqliteStore::open(path, None, StoreConfig::default())?,
         };
-        let [model_access, connectors, routines, skills] = capability_plans().map(|plan| {
+        let [model_access, connectors, routines, skills, tasks] = capability_plans().map(|plan| {
             let db_path = path.to_path_buf();
             isolate_drift(sqlite.write(move |conn| {
                 rehearse_and_apply(&db_path, conn, &plan)?;
@@ -99,6 +101,7 @@ impl BotsDatabase {
             connectors: connectors?,
             routines: routines?,
             skills: skills?,
+            tasks: tasks?,
             bots,
             sqlite,
         })
@@ -111,6 +114,7 @@ impl BotsDatabase {
             self.connectors.drift(),
             self.routines.drift(),
             self.skills.drift(),
+            self.tasks.drift(),
         ]
         .into_iter()
         .flatten()
@@ -152,12 +156,13 @@ pub(crate) fn drifted_capabilities(state_dir: &Path) -> Vec<DegradedCapability> 
 }
 
 /// The namespaces next to `bots`, which opens through its own store.
-fn capability_plans() -> [SchemaPlan; 4] {
+fn capability_plans() -> [SchemaPlan; 5] {
     [
         sigo_model_access::schema_plan(),
         sigo_connectors::schema_plan(),
         sigo_routines::schema_plan(),
         sigo_skills::schema_plan(),
+        sigo_tasks::schema_plan(),
     ]
 }
 

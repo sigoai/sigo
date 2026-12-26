@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use sigo_platform::process::{Signal, signal_process, signal_process_group};
+use sigo_types::report_command::{ReportOutcome, parse_report_line};
 use uuid::Uuid;
 
 /// Set only in the second process.
@@ -280,7 +281,7 @@ pub(crate) fn processes() -> Vec<(u32, String)> {
         .collect()
 }
 
-fn write_program(path: &Path, text: &str) {
+pub(crate) fn write_program(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -296,6 +297,11 @@ pub(crate) enum Step {
     },
     /// Runs a shell command as the agent's Bash tool, such as the command that reports a result.
     Run(String),
+    /// Runs the report command from its first message, as `Run` does, with these words as the summary.
+    Report {
+        done: bool,
+        summary: String,
+    },
     /// Asks with `AskUserQuestion` and waits. Each option is a label and a description.
     Ask {
         question: String,
@@ -308,6 +314,8 @@ pub(crate) enum Step {
     },
     /// Ends the turn without a report. The next message that reaches the terminal starts the next step.
     Stop,
+    /// Like `Stop`, but the agent says `Idle` instead of `Done`.
+    Idle,
     /// Keeps `Working`, writes nothing and reads nothing until [`FakeAgent::wake`].
     Quiet,
     Exit(i32),
@@ -328,6 +336,20 @@ impl Step {
 
     pub(crate) fn run(command: &str) -> Self {
         Self::Run(command.to_owned())
+    }
+
+    pub(crate) fn report_done(summary: &str) -> Self {
+        Self::Report {
+            done: true,
+            summary: summary.to_owned(),
+        }
+    }
+
+    pub(crate) fn report_gave_up(summary: &str) -> Self {
+        Self::Report {
+            done: false,
+            summary: summary.to_owned(),
+        }
     }
 
     pub(crate) fn ask(question: &str, options: &[&str]) -> Self {
@@ -354,6 +376,9 @@ impl Step {
                 json!({ "do": "edit", "path": path, "content": content })
             }
             Self::Run(command) => json!({ "do": "run", "command": command }),
+            Self::Report { done, summary } => {
+                json!({ "do": "report", "done": done, "summary": summary })
+            }
             Self::Ask { question, options } => {
                 let options: Vec<Value> = options
                     .iter()
@@ -366,6 +391,7 @@ impl Step {
                 description,
             } => json!({ "do": "permission", "command": command, "description": description }),
             Self::Stop => json!({ "do": "stop" }),
+            Self::Idle => json!({ "do": "stop", "state": "idle" }),
             Self::Quiet => json!({ "do": "quiet" }),
             Self::Exit(code) => json!({ "do": "exit", "code": code }),
         }
@@ -389,6 +415,8 @@ impl Reply {
         }
     }
 
+    /// An argument `{"copy": pattern}` becomes what the group in the last match of the pattern in the prompt caught, as
+    /// a model copies an ID.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "callers write the arguments with json!"
@@ -464,6 +492,16 @@ impl TestBench {
         run(&self.root, &std::env::var("SIGO_TEST_HC").unwrap(), args)
     }
 
+    /// Every terminal of the bench, also finished ones.
+    pub(crate) fn terminals(&self) -> Vec<Value> {
+        let listed: Value = serde_json::from_str(&self.hc(&["--json", "ls", "--all"])).unwrap();
+        let listed = listed["terminals"].as_array().unwrap().iter();
+        // The list is short; the labels are in the whole record.
+        listed
+            .map(|terminal| self.terminal(terminal["address"].as_str().unwrap()))
+            .collect()
+    }
+
     /// One terminal as the core reports it.
     pub(crate) fn terminal(&self, address: &str) -> Value {
         serde_json::from_str(&self.hc(&["--json", "get", address])).unwrap()
@@ -499,8 +537,14 @@ impl TestBench {
 
     /// Starts `sigo daemon run` on the bench. It ends with the bench at the latest.
     pub(crate) fn start_daemon(&self, sigo: &Path) -> Daemon {
+        self.start_daemon_with(sigo, &[])
+    }
+
+    /// Like [`Self::start_daemon`], with these variables in its environment.
+    pub(crate) fn start_daemon_with(&self, sigo: &Path, env: &[(&str, &Path)]) -> Daemon {
         let mut child = Command::new(sigo)
             .args(["daemon", "run"])
+            .envs(env.iter().copied())
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -576,6 +620,17 @@ impl Script {
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// The token in the report command that the agent was given.
+    pub(crate) async fn report_token(&self) -> String {
+        let started = self.event("started").await;
+        let prompt = started["prompt"].as_str().unwrap();
+        let lines: Vec<_> = prompt.lines().filter_map(parse_report_line).collect();
+        let outcomes: Vec<_> = lines.iter().map(|line| line.outcome).collect();
+        assert_eq!(outcomes, [ReportOutcome::Done, ReportOutcome::GaveUp]);
+        assert_eq!(lines[0].command, lines[1].command);
+        lines[0].command.token.clone()
     }
 
     /// Ends [`Step::Quiet`].

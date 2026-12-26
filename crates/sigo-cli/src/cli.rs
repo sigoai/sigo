@@ -10,8 +10,9 @@ use crate::daemon::DaemonServiceAction;
 use crate::open_place::OpenFlags;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, computer, daemon, device, doctor, document, explainer, explainer_answer,
-    inbox, project, status, task, terminal, terminal_attach, update, version, workbench, workspace,
+    account, agent, api, attempt_report, computer, daemon, device, doctor, document, explainer,
+    explainer_answer, inbox, project, status, task, terminal, terminal_attach, update, version,
+    workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -85,6 +86,11 @@ enum Command {
     Agent {
         #[command(subcommand)]
         command: AgentCommand,
+    },
+    /// Report on work that Sigo gave to a coding agent.
+    Attempt {
+        #[command(subcommand)]
+        command: AttemptCommand,
     },
     /// Call a typed native procedure with JSON input on stdin.
     Api {
@@ -650,6 +656,13 @@ enum ProjectCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum AttemptCommand {
+    /// Tell Sigo that you finished the Task it gave you, or that you cannot finish it.
+    #[command(long_about = attempt_report::LONG_HELP)]
+    Report(attempt_report::ReportArgs),
+}
+
 #[derive(Serialize)]
 struct HelpRecord<'a> {
     #[serde(rename = "type")]
@@ -726,7 +739,14 @@ pub fn dispatch(
     let cmd = Cli::command().color(color);
     let matches = match cmd.try_get_matches_from(args) {
         Ok(matches) => matches,
-        Err(err) => return handle_clap_error(&err, output),
+        Err(err) => {
+            if err.use_stderr()
+                && let Some(error) = attempt_report::unreadable(args, &err)
+            {
+                return output.failure(&error);
+            }
+            return handle_clap_error(&err, output);
+        }
     };
 
     let parsed = match <Cli as clap::FromArgMatches>::from_arg_matches(&matches) {
@@ -1122,6 +1142,9 @@ pub fn dispatch(
                 no_wait,
             } => project::run_restore(&selector, workspace.as_deref(), no_wait, output),
         },
+        Command::Attempt {
+            command: AttemptCommand::Report(args),
+        } => attempt_report::run(args, output),
         Command::Agent { command } => match command {
             AgentCommand::List { computer } => agent::run_list(computer.as_deref(), output),
             AgentCommand::View {

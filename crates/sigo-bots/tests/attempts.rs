@@ -1,0 +1,668 @@
+//! The shell around the Attempt state machine: what commits together, what a crash leaves behind,
+//! and what the database refuses (ADR-0104).
+
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+use sigo_bots::{
+    AttemptEffect as Effect, AttemptEnd as End, AttemptExecutor, AttemptId, AttemptInput as Input,
+    AttemptRefused as Refused, AttemptStatus as Status, Attempts, AttemptsError, BotCommand as Bot,
+    BotsStore, EffectOutcome, EventId, EvidenceId, Feedback, LentTerminal, OwnerCommand as Owner,
+    OwnerDecision, PendingEffect, RequestClass, RequestId, RevisionNumber, SystemEvent as System,
+    TaskOutcome, TaskWork, WorkDirectory,
+};
+use sigo_store::{SqliteStore, StoreError};
+use sigo_tasks::{
+    LocalTasks, NewLocalTask, RequirementsVersion, TaskAuthor, TaskDescription, TaskTitle,
+};
+use sigo_types::error::DomainError;
+use sigo_types::id::{BotId, TaskId, TerminalRef};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{FakeClock, UnixMs};
+use uuid::Uuid;
+
+struct Bench {
+    dir: PathBuf,
+    store: BotsStore,
+    tasks: LocalTasks,
+    attempts: Attempts,
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        self.store.close();
+    }
+}
+
+impl Bench {
+    fn open(dir: &Path) -> Self {
+        let store = BotsStore::open_in_state_dir(dir).unwrap();
+        let tasks = LocalTasks::open(store.sqlite()).unwrap();
+        let clock = Arc::new(FakeClock::new(UnixMs(1_000)));
+        let attempts = Attempts::new(store.sqlite().clone(), Arc::new(tasks), clock);
+        Self {
+            dir: dir.to_owned(),
+            store,
+            tasks,
+            attempts,
+        }
+    }
+
+    /// A fresh database with a Bot that has taken on the Tasks `t1` and `t2`.
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("sigo-attempts-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let bench = Self::open(&dir);
+        bench.insert_bot("bot_a");
+        bench.take_on("t1");
+        bench.take_on("t2");
+        bench
+    }
+
+    /// What a crash leaves: the process is gone, the file stays.
+    fn restart(self) -> Self {
+        let dir = self.dir.clone();
+        drop(self);
+        Self::open(&dir)
+    }
+
+    fn sqlite(&self) -> &SqliteStore {
+        self.store.sqlite()
+    }
+
+    fn insert_bot(&self, id: &str) {
+        let id = id.to_owned();
+        self.sqlite()
+            .write(move |conn| {
+                conn.execute(
+                    "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                        avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                        updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                        soul_updated_by, memory_updated_at, memory_updated_by)
+                     VALUES (?1, 'env', ?1, 'custom', 1, 1, '', 'local', 'pi', 'active',
+                        1, 1, 1, '', 1, 'user', 1, 'user')",
+                    [id],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn take_on(&self, id: &str) {
+        let tasks = self.tasks;
+        let new = NewLocalTask {
+            id: task(id),
+            title: TaskTitle::try_from("Fix the login page").unwrap(),
+            description: TaskDescription::try_from("- [ ] Safari works").unwrap(),
+            created_by: TaskAuthor::Bot(bot()),
+        };
+        self.attempts
+            .take_on(&bot(), &task(id), move |conn, now| {
+                Ok(tasks.create(conn, &new, now)?)
+            })
+            .unwrap();
+    }
+
+    fn apply(&self, id: &str, event: &str, input: Input) -> Result<TaskWork, AttemptsError> {
+        self.attempts.apply(&task(id), EventId::new(event), input)
+    }
+
+    fn work(&self, id: &str) -> TaskWork {
+        self.attempts.read(&task(id)).unwrap().0
+    }
+
+    fn outcome(&self, id: &str) -> TaskOutcome {
+        let id = task(id);
+        self.sqlite()
+            .read(|conn| Ok(self.tasks.read(conn, &id).unwrap().outcome))
+            .unwrap()
+    }
+
+    /// A Task whose first Attempt delivered and whose result `r1` waits for the owner.
+    fn presented(&self) {
+        self.apply("t1", "e1", dispatch("a1")).unwrap();
+        self.apply("t1", "e2", started("a1")).unwrap();
+        self.apply("t1", "e3", reported("a1")).unwrap();
+        self.apply("t1", "e4", present("a1")).unwrap();
+    }
+
+    fn sql(&self, sql: impl Into<String>) -> Result<(), StoreError> {
+        let sql = sql.into();
+        self.sqlite()
+            .write(move |conn| Ok(conn.execute_batch(&sql)?))
+    }
+}
+
+fn bot() -> BotId {
+    "bot_a".parse().unwrap()
+}
+
+fn task(id: &str) -> TaskId {
+    id.parse().unwrap()
+}
+
+fn attempt(id: &str) -> AttemptId {
+    AttemptId::new(id)
+}
+
+fn worktree() -> WorkDirectory {
+    WorkDirectory::NewWorktree {
+        repository: "/repo".into(),
+    }
+}
+
+fn dispatch(id: &str) -> Input {
+    Input::Bot(Bot::Dispatch {
+        attempt: attempt(id),
+        directory: worktree(),
+    })
+}
+
+fn lend(id: &str) -> Input {
+    Input::Owner(Owner::Lend {
+        attempt: attempt(id),
+        terminal: LentTerminal(TerminalRef {
+            core_id: "core".parse().unwrap(),
+            terminal_id: "term".parse().unwrap(),
+        }),
+        lendable: Ok(()),
+    })
+}
+
+fn started(id: &str) -> Input {
+    Input::System(System::Started {
+        attempt: attempt(id),
+    })
+}
+
+fn reported(id: &str) -> Input {
+    Input::System(System::ReportedDone {
+        attempt: attempt(id),
+        evidence: EvidenceId::new("evidence"),
+    })
+}
+
+fn present(id: &str) -> Input {
+    Input::Bot(Bot::Present {
+        result: attempt(id),
+    })
+}
+
+fn accept(revision: u32) -> Input {
+    Input::Owner(Owner::Accept {
+        revision: RevisionNumber(revision),
+    })
+}
+
+fn request_changes(revision: u32, id: &str) -> Input {
+    Input::Owner(Owner::RequestChanges {
+        revision: RevisionNumber(revision),
+        attempt: attempt(id),
+        feedback: Feedback::try_from("Add a test.".to_owned()).unwrap(),
+    })
+}
+
+/// Notes every effect and answers each with what `outcome` says.
+struct FakeExecutor<F> {
+    seen: Mutex<Vec<PendingEffect>>,
+    outcome: F,
+}
+
+impl<F: Fn(&Effect) -> EffectOutcome + Send + Sync> FakeExecutor<F> {
+    fn new(outcome: F) -> Self {
+        Self {
+            seen: Mutex::default(),
+            outcome,
+        }
+    }
+
+    fn effects(&self) -> Vec<Effect> {
+        self.seen
+            .lock_unpoisoned()
+            .iter()
+            .map(|pending| pending.effect.clone())
+            .collect()
+    }
+
+    fn ids(&self) -> Vec<i64> {
+        self.seen.lock_unpoisoned().iter().map(|e| e.id).collect()
+    }
+}
+
+impl<F: Fn(&Effect) -> EffectOutcome + Send + Sync> AttemptExecutor for FakeExecutor<F> {
+    fn carry_out<'a>(
+        &'a self,
+        effect: &'a PendingEffect,
+    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+        Box::pin(async move {
+            self.seen.lock_unpoisoned().push(effect.clone());
+            tokio::task::yield_now().await;
+            (self.outcome)(&effect.effect)
+        })
+    }
+}
+
+/// Starts terminals and does everything else at once.
+fn working_executor() -> FakeExecutor<impl Fn(&Effect) -> EffectOutcome + Send + Sync> {
+    FakeExecutor::new(|effect| match effect {
+        Effect::StartTerminal { terminal, .. } => EffectOutcome::Saw(System::Started {
+            attempt: terminal.label().clone(),
+        }),
+        _ => EffectOutcome::Done,
+    })
+}
+
+#[test]
+fn everything_the_machine_decided_reads_back_after_a_restart() {
+    let bench = Bench::new();
+    let steps = [
+        dispatch("a1"),
+        started("a1"),
+        Input::System(System::Asked {
+            attempt: attempt("a1"),
+            request: RequestId::new("q1"),
+            class: RequestClass::Guardrail,
+            judge: sigo_bots::Judge::Bot,
+        }),
+        reported("a1"),
+        present("a1"),
+        request_changes(1, "a2"),
+        Input::System(System::TerminalLost {
+            attempt: attempt("a2"),
+        }),
+        Input::Bot(Bot::Restart {
+            attempt: attempt("a3"),
+            directory: worktree(),
+        }),
+        Input::System(System::StartFailed {
+            attempt: attempt("a3"),
+            reason: "No disk space.".to_owned(),
+        }),
+    ];
+    let mut last = TaskWork::default();
+    for (index, input) in steps.into_iter().enumerate() {
+        last = bench.apply("t1", &format!("e{index}"), input).unwrap();
+        assert_eq!(bench.work("t1"), last, "after step {index}");
+    }
+    assert_eq!(last.failure_questions.len(), 1);
+    assert_eq!(bench.restart().work("t1"), last);
+}
+
+#[test]
+fn a_repeated_input_changes_nothing_and_has_no_second_effect() {
+    let bench = Bench::new();
+    let first = bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    let again = bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    assert_eq!(again, first);
+
+    let bench = bench.restart();
+    assert_eq!(bench.apply("t1", "e1", dispatch("a1")).unwrap(), first);
+    let executor = working_executor();
+    futures_executor(bench.attempts.carry_out(&task("t1"), &executor)).unwrap();
+    assert_eq!(executor.effects().len(), 1);
+}
+
+fn futures_executor<T>(future: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+#[tokio::test]
+async fn an_effect_survives_a_crash_and_is_handed_out_again_under_the_same_id() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+
+    // Crash one: the transition is stored and nothing was carried out.
+    let bench = bench.restart();
+    assert_eq!(bench.attempts.tasks_with_effects().unwrap(), [task("t1")]);
+
+    // Crash two: the terminal was started, but the process died before that was stored.
+    let dies = FakeExecutor::new(|_: &Effect| panic!("the process dies"));
+    let attempts = bench.attempts.clone();
+    let dies = Arc::new(dies);
+    let died = {
+        let dies = Arc::clone(&dies);
+        tokio::task::LocalSet::new()
+            .run_until(async move {
+                tokio::task::spawn_local(async move {
+                    attempts.carry_out(&task("t1"), dies.as_ref()).await
+                })
+                .await
+            })
+            .await
+    };
+    assert!(died.unwrap_err().is_panic());
+
+    let bench = bench.restart();
+    let executor = working_executor();
+    let left = bench.attempts.carry_out(&task("t1"), &executor).await;
+    assert_eq!(left.unwrap(), 0);
+    assert_eq!(executor.ids(), dies.ids());
+    assert_eq!(bench.work("t1").attempts[0].status, Status::Running);
+    assert_eq!(bench.attempts.tasks_with_effects().unwrap(), Vec::new());
+}
+
+#[tokio::test]
+async fn an_effect_that_must_wait_stays_and_holds_up_nothing() {
+    let bench = Bench::new();
+    bench.presented();
+    let busy = FakeExecutor::new(|effect: &Effect| match effect {
+        Effect::AskOwner(_) => EffectOutcome::NotYet,
+        _ => EffectOutcome::Done,
+    });
+    let task = task("t1");
+    assert_eq!(bench.attempts.carry_out(&task, &busy).await.unwrap(), 1);
+    assert_eq!(
+        bench.attempts.tasks_with_effects().unwrap(),
+        vec![task.clone()]
+    );
+
+    let ready = working_executor();
+    assert_eq!(bench.attempts.carry_out(&task, &ready).await.unwrap(), 0);
+    assert_eq!(
+        ready.effects(),
+        [Effect::AskOwner(OwnerDecision::Review(RevisionNumber(1)))]
+    );
+}
+
+#[tokio::test]
+async fn two_callers_never_carry_out_one_effect_twice() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    let executor = working_executor();
+    let task = task("t1");
+    let (one, two) = tokio::join!(
+        bench.attempts.carry_out(&task, &executor),
+        bench.attempts.carry_out(&task, &executor)
+    );
+    assert_eq!((one.unwrap(), two.unwrap()), (0, 0));
+    assert_eq!(executor.effects().len(), 1);
+}
+
+#[tokio::test]
+async fn an_agent_is_not_started_for_an_attempt_that_ended_meanwhile() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    bench
+        .apply("t1", "e2", Input::Owner(Owner::CancelTask))
+        .unwrap();
+    let executor = working_executor();
+    bench
+        .attempts
+        .carry_out(&task("t1"), &executor)
+        .await
+        .unwrap();
+    assert!(
+        !executor
+            .effects()
+            .iter()
+            .any(|effect| matches!(effect, Effect::StartTerminal { .. })),
+        "{:?}",
+        executor.effects()
+    );
+}
+
+#[test]
+fn one_terminal_has_one_unfinished_attempt_across_tasks() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", lend("a1")).unwrap();
+    let before = bench.work("t2");
+    let busy = bench.apply("t2", "e1", lend("a2")).unwrap_err();
+    assert!(matches!(busy, AttemptsError::TerminalBusy), "{busy:?}");
+    assert_eq!(bench.work("t2"), before, "a refused loan left something");
+
+    bench
+        .apply("t1", "e2", Input::Owner(Owner::CancelTask))
+        .unwrap();
+    bench.apply("t2", "e2", lend("a2")).unwrap();
+}
+
+#[test]
+fn an_attempt_id_is_taken_on_every_task() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    let taken = bench.apply("t2", "e1", lend("a1")).unwrap_err();
+    assert!(
+        matches!(taken, AttemptsError::Refused(Refused::IdTaken { .. })),
+        "{taken:?}"
+    );
+}
+
+#[test]
+fn accepting_closes_the_task_in_the_same_commit() {
+    let bench = Bench::new();
+    bench.presented();
+    bench.apply("t1", "ok", accept(1)).unwrap();
+    assert_eq!(
+        bench.outcome("t1"),
+        TaskOutcome::Accepted(RevisionNumber(1))
+    );
+    assert_eq!(bench.outcome("t2"), TaskOutcome::Open);
+}
+
+#[test]
+fn an_older_revision_cannot_be_accepted() {
+    let bench = Bench::new();
+    bench.presented();
+    bench
+        .apply("t1", "changes", request_changes(1, "a2"))
+        .unwrap();
+    bench.apply("t1", "e5", reported("a2")).unwrap();
+    bench.apply("t1", "e6", present("a2")).unwrap();
+
+    let stale = bench.apply("t1", "stale", accept(1)).unwrap_err();
+    assert!(
+        matches!(stale, AttemptsError::Refused(Refused::DecisionClosed)),
+        "{stale:?}"
+    );
+    assert_eq!(bench.outcome("t1"), TaskOutcome::Open);
+    bench.apply("t1", "ok", accept(2)).unwrap();
+}
+
+/// The Task, the state, the input ID and the effects are four writes and one commit.
+#[test]
+fn a_failure_at_any_write_stores_nothing() {
+    for write in [
+        "UPDATE ON task_tasks",
+        "INSERT ON bot_delivery_revisions",
+        "INSERT ON bot_attempt_inputs",
+        "INSERT ON bot_attempt_effects",
+    ] {
+        let bench = Bench::new();
+        bench.apply("t1", "e1", dispatch("a1")).unwrap();
+        bench.apply("t1", "e2", started("a1")).unwrap();
+        bench.apply("t1", "e3", reported("a1")).unwrap();
+        let before = bench.work("t1");
+        bench
+            .sql(format!(
+                "CREATE TRIGGER fail BEFORE {write} BEGIN SELECT RAISE(ABORT, 'disk'); END"
+            ))
+            .unwrap();
+        bench.apply("t1", "e4", present("a1")).unwrap_err();
+        bench.sql("DROP TRIGGER fail").unwrap();
+        assert_eq!(bench.work("t1"), before, "{write}");
+        // The Task takes `r1` now, so it did not keep it from the failed try either.
+        bench.apply("t1", "e4", present("a1")).unwrap();
+    }
+}
+
+#[test]
+fn an_attempt_keeps_the_requirements_it_was_given() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    let (tasks, id) = (bench.tasks, task("t1"));
+    bench
+        .sqlite()
+        .write(move |conn| {
+            tasks
+                .edit(
+                    conn,
+                    &id,
+                    RequirementsVersion(1),
+                    &TaskTitle::try_from("Fix the sign-up page").unwrap(),
+                    &TaskDescription::try_from("").unwrap(),
+                    2_000,
+                )
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let given = bench
+        .attempts
+        .requirements_of(&task("t1"), &attempt("a1"))
+        .unwrap();
+    assert_eq!(given.title.as_str(), "Fix the login page");
+}
+
+#[test]
+fn unfinished_work_and_waiting_effects_keep_the_runtime_awake() {
+    struct TakesNothing;
+    impl AttemptExecutor for TakesNothing {
+        fn carry_out<'a>(
+            &'a self,
+            _effect: &'a PendingEffect,
+        ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+            unreachable!("it takes nothing")
+        }
+
+        fn takes(&self, _effect: &PendingEffect) -> bool {
+            false
+        }
+    }
+
+    let bench = Bench::new();
+    let executor = working_executor();
+    let unfinished =
+        |executor: &dyn AttemptExecutor| bench.attempts.has_unfinished_work(executor).unwrap();
+    assert!(!unfinished(&executor));
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    assert!(unfinished(&executor) && unfinished(&TakesNothing));
+
+    let bench = Bench::new();
+    bench.presented();
+    let unfinished =
+        |executor: &dyn AttemptExecutor| bench.attempts.has_unfinished_work(executor).unwrap();
+    assert!(unfinished(&executor));
+    // The Attempt has ended, and nobody here can carry out what is left.
+    assert!(!unfinished(&TakesNothing));
+}
+
+#[tokio::test]
+async fn an_effect_nobody_takes_stays_and_holds_nothing_back() {
+    struct TakesNoWake(FakeExecutor<fn(&Effect) -> EffectOutcome>);
+    impl AttemptExecutor for TakesNoWake {
+        fn carry_out<'a>(
+            &'a self,
+            effect: &'a PendingEffect,
+        ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+            self.0.carry_out(effect)
+        }
+
+        fn takes(&self, effect: &PendingEffect) -> bool {
+            !matches!(effect.effect, Effect::WakeBot(_))
+        }
+    }
+
+    let bench = Bench::new();
+    bench.presented();
+    let executor = TakesNoWake(FakeExecutor::new(|_| EffectOutcome::Done));
+    bench
+        .attempts
+        .carry_out(&task("t1"), &executor)
+        .await
+        .unwrap();
+    assert!(matches!(
+        executor.0.effects().as_slice(),
+        [Effect::AskOwner(_)]
+    ));
+    assert_eq!(bench.attempts.tasks_with_effects().unwrap(), [task("t1")]);
+}
+
+#[test]
+fn an_unreadable_row_is_an_error_and_never_a_default() {
+    let bench = Bench::new();
+    bench.presented();
+    for (damage, repair) in [
+        (
+            "UPDATE bot_attempts SET origin = '\"borrowed\"'",
+            "UPDATE bot_attempts SET origin = '\"dispatched\"'",
+        ),
+        (
+            "UPDATE bot_attempts SET ending = '{\"delivered\":7}'",
+            "UPDATE bot_attempts SET ending = '{\"delivered\":\"evidence\"}'",
+        ),
+        (
+            "UPDATE bot_delivery_revisions SET review = '\"pending\"'",
+            "UPDATE bot_delivery_revisions SET review = '\"open\"'",
+        ),
+    ] {
+        bench.sql(damage).unwrap();
+        let error = bench.attempts.read(&task("t1")).unwrap_err();
+        assert!(
+            matches!(error, AttemptsError::Unreadable { .. }),
+            "{damage}: {error:?}"
+        );
+        bench.apply("t1", "ok", accept(1)).unwrap_err();
+        assert_eq!(bench.outcome("t1"), TaskOutcome::Open, "{damage}");
+        bench.sql(repair).unwrap();
+    }
+    bench.apply("t1", "ok", accept(1)).unwrap();
+}
+
+/// The stored text is a contract (ADR-0090): changing it needs a migration.
+#[test]
+fn the_stored_form_is_pinned() {
+    let bench = Bench::new();
+    bench.presented();
+    bench
+        .apply("t1", "changes", request_changes(1, "a2"))
+        .unwrap();
+    bench.apply("t2", "e1", lend("b1")).unwrap();
+    let rows: Vec<String> = bench
+        .sqlite()
+        .read(|conn| {
+            let mut found = Vec::new();
+            for sql in [
+                "SELECT id || ' ' || terminal || ' ' || origin || ' ' || status || ' ' ||
+                    COALESCE(ending, '-') || ' ' || COALESCE(directory, '-') FROM bot_attempts ORDER BY id",
+                "SELECT terminal || ' ' || hold FROM bot_task_terminals ORDER BY terminal",
+                "SELECT number || ' ' || review FROM bot_delivery_revisions",
+                "SELECT effect FROM bot_attempt_effects ORDER BY id",
+            ] {
+                let mut statement = conn.prepare(sql)?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                found.extend(rows.collect::<Result<Vec<_>, _>>()?);
+            }
+            Ok(found)
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            r#"a1 {"bot":"a1"} "dispatched" ended {"delivered":"evidence"} {"new_worktree":{"repository":"/repo"}}"#,
+            r#"a2 {"bot":"a1"} {"changes_requested":1} running - -"#,
+            r#"b1 {"lent":{"coreId":"core","terminalId":"term"}} "lent" running - -"#,
+            r#"{"bot":"a1"} held"#,
+            r#"{"lent":{"coreId":"core","terminalId":"term"}} held"#,
+            r#"1 "changes_requested""#,
+            r#"{"wake_bot":{"attempt_ended":"a1"}}"#,
+            r#"{"ask_owner":{"review":1}}"#,
+            r#"{"send_feedback":{"attempt":"a2","feedback":"Add a test."}}"#,
+            r#"{"give_requirements":{"attempt":"b1"}}"#,
+        ]
+    );
+    assert_eq!(
+        bench.work("t1").attempts[0].status,
+        Status::Ended(End::Delivered(EvidenceId::new("evidence")))
+    );
+}
+
+#[test]
+fn a_store_error_reaches_the_client_as_one() {
+    let bench = Bench::new();
+    let missing = bench.attempts.read(&task("t9")).unwrap_err();
+    assert_eq!(DomainError::from(missing).code, "task_not_found");
+}

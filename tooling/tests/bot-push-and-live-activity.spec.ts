@@ -10,19 +10,14 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
-import {
-  createBot,
-  createBotTask,
-  getBot,
-  sendBotMessage,
-  updateBotTask,
-} from "../../contexts/bots/src/client.ts";
+import { createBot, getBot, sendBotMessage } from "../../contexts/bots/src/client.ts";
 import {
   createRoutine,
   runRoutineNow,
   setBotRoutineMute,
 } from "../../contexts/routines/src/client.ts";
 import { startLocalService } from "./account-fixture.ts";
+import { seedPresentedTask } from "./bot-store-seed.ts";
 import {
   createPatToken,
   startBlackBoxDaemonLinkedToRelay,
@@ -259,17 +254,11 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       });
       expect(runSecond.executed).toBe(true);
 
-      // 3. Mark a BotTask `needs_you` so Live Activity reflects waiting Bot work.
-      const task = await createBotTask(comp.rpc, {
+      // 3. A result waits for the owner, so Live Activity reflects waiting Bot work.
+      seedPresentedTask(comp.stateDir, {
         botId,
         title: "Review billing patch",
-        startSession: false,
-      });
-      await updateBotTask(comp.rpc, {
-        botId,
-        taskId: task.task.id,
-        action: "set_status",
-        status: "needs_you",
+        summary: "Fixed the rounding",
       });
 
       const routinePrefix = `routine:${routine.routine.id}:`;

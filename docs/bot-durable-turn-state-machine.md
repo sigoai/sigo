@@ -23,43 +23,43 @@ All tables live in the `bots` migration namespace inside `<state_dir>/bots.sqlit
 
 Authoritative lifecycle row for each Bot turn.
 
-| Column           | Type                         | Constraints / Semantics                                                                                      |
-| :--------------- | :--------------------------- | :----------------------------------------------------------------------------------------------------------- |
-| `id`             | `TEXT PRIMARY KEY`           | Unique turn ID (`turn_<12-hex>`).                                                                            |
-| `bot_id`         | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                                      |
-| `operation_id`   | `TEXT NOT NULL UNIQUE`       | Client idempotency key (`SendBotMessageRequest.operation_id` or `retry:<card_id>`).                          |
-| `kind`           | `TEXT NOT NULL`              | `'user'` or `'system'`.                                                                                      |
-| `status`         | `TEXT NOT NULL`              | One of `running`, `parked_decision`, `compacting`, `done`, `aborted`, `failed`, `interrupted`, `unanswered`. |
-| `tainted`        | `INTEGER NOT NULL DEFAULT 0` | Monotonic boolean latch (`0` or `1`). Once `1`, never transitions back to `0`.                               |
-| `taint_source`   | `TEXT`                       | Provenance label (e.g. `webhook:github`, `tool:external`) when tainted.                                      |
-| `started_at`     | `INTEGER NOT NULL`           | Epoch ms when the turn started.                                                                              |
-| `finished_at`    | `INTEGER`                    | Epoch ms when the turn reached a terminal state (`NULL` while non-terminal).                                 |
-| `steering_count` | `INTEGER NOT NULL DEFAULT 0` | Number of steered user messages absorbed into this turn.                                                     |
-| `parked_card_id` | `TEXT`                       | Pending `bot_decision_cards.id` when `status = 'parked_decision'`.                                           |
-| `parked_call_id` | `TEXT`                       | Pending `bot_tool_idempotency.pi_tool_call_id` when `status = 'parked_decision'`.                            |
-| `prompt_text`    | `TEXT`                       | Sanitized/wrapped model input prompt needed to resume after a parked decision or retry.                      |
-| `updated_at`     | `INTEGER NOT NULL`           | Epoch ms of last durable transition.                                                                         |
+| Column           | Type                         | Constraints / Semantics                                                                                                                   |
+| :--------------- | :--------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | `TEXT PRIMARY KEY`           | Unique turn ID (`turn_<12-hex>`).                                                                                                         |
+| `bot_id`         | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                                                                   |
+| `operation_id`   | `TEXT NOT NULL UNIQUE`       | Client idempotency key (`SendBotMessageRequest.operation_id` or `retry:<card_id>`), or the key of a turn without a message (Section 3.3). |
+| `kind`           | `TEXT NOT NULL`              | `'user'`, `'system'`, or `'wake'` (Section 3.3).                                                                                          |
+| `status`         | `TEXT NOT NULL`              | One of `running`, `parked_decision`, `compacting`, `done`, `aborted`, `failed`, `interrupted`, `unanswered`.                              |
+| `tainted`        | `INTEGER NOT NULL DEFAULT 0` | Monotonic boolean latch (`0` or `1`). Once `1`, never transitions back to `0`.                                                            |
+| `taint_source`   | `TEXT`                       | Provenance label (e.g. `webhook:github`, `tool:external`) when tainted.                                                                   |
+| `started_at`     | `INTEGER NOT NULL`           | Epoch ms when the turn started.                                                                                                           |
+| `finished_at`    | `INTEGER`                    | Epoch ms when the turn reached a terminal state (`NULL` while non-terminal).                                                              |
+| `steering_count` | `INTEGER NOT NULL DEFAULT 0` | Number of steered user messages absorbed into this turn.                                                                                  |
+| `parked_card_id` | `TEXT`                       | Pending `bot_decision_cards.id` when `status = 'parked_decision'`.                                                                        |
+| `parked_call_id` | `TEXT`                       | Pending `bot_tool_idempotency.pi_tool_call_id` when `status = 'parked_decision'`.                                                         |
+| `prompt_text`    | `TEXT`                       | Sanitized/wrapped model input prompt needed to resume after a parked decision or retry.                                                   |
+| `updated_at`     | `INTEGER NOT NULL`           | Epoch ms of last durable transition.                                                                                                      |
 
 ### 2.2 `bot_tool_idempotency`
 
 Write-ahead execution journal for every tool invocation within a Bot.
 
-| Column            | Type                         | Constraints / Semantics                                                                     |
-| :---------------- | :--------------------------- | :------------------------------------------------------------------------------------------ |
-| `bot_id`          | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                     |
-| `pi_tool_call_id` | `TEXT NOT NULL`              | Tool call ID (composite PK `(bot_id, pi_tool_call_id)`).                                    |
-| `turn_id`         | `TEXT NOT NULL`              | Owning `bot_turns.id`.                                                                      |
-| `tool_name`       | `TEXT NOT NULL`              | Built-in tool name from `BotToolPack`, or the connector's own tool name.                    |
-| `effect_class`    | `TEXT NOT NULL`              | `'read'`, `'own_write'`, or `'external_send'`; a connector tool takes it from its manifest. |
-| `args_json`       | `TEXT NOT NULL`              | Canonical JSON arguments passed to the tool.                                                |
-| `args_hash`       | `TEXT NOT NULL`              | Lowercase SHA-256 hex digest of canonical `(bot_id, tool_name, args_json)`.                 |
-| `status`          | `TEXT NOT NULL`              | `'parked'`, `'in_flight'`, `'committed'`, or `'uncertain'`.                                 |
-| `result_json`     | `TEXT`                       | Serialized `ToolExecutionResult { text, isError, details }` when `status = 'committed'`.    |
-| `task_id`         | `TEXT`                       | Optional associated task ID.                                                                |
-| `signal_key`      | `TEXT`                       | Unique decision signal key (`gate:<turn_id>:<tool_call_id>`) when parked.                   |
-| `card_id`         | `TEXT`                       | Linked `bot_decision_cards.id` when parked or approved/rejected.                            |
-| `tainted_at_call` | `INTEGER NOT NULL DEFAULT 0` | Snapshot of `turn.tainted` when the tool call was evaluated.                                |
-| `updated_at`      | `INTEGER NOT NULL`           | Epoch ms of last transition.                                                                |
+| Column            | Type                         | Constraints / Semantics                                                                                  |
+| :---------------- | :--------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `bot_id`          | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                                  |
+| `pi_tool_call_id` | `TEXT NOT NULL`              | Tool call ID (composite PK `(bot_id, pi_tool_call_id)`).                                                 |
+| `turn_id`         | `TEXT NOT NULL`              | Owning `bot_turns.id`.                                                                                   |
+| `tool_name`       | `TEXT NOT NULL`              | Built-in tool name from `BotToolPack`, or the connector's own tool name.                                 |
+| `effect_class`    | `TEXT NOT NULL`              | `'read'`, `'own_write'`, `'external_send'`, or `'foreman'`; a connector tool takes it from its manifest. |
+| `args_json`       | `TEXT NOT NULL`              | Canonical JSON arguments passed to the tool.                                                             |
+| `args_hash`       | `TEXT NOT NULL`              | Lowercase SHA-256 hex digest of canonical `(bot_id, tool_name, args_json)`.                              |
+| `status`          | `TEXT NOT NULL`              | `'parked'`, `'in_flight'`, `'committed'`, or `'uncertain'`.                                              |
+| `result_json`     | `TEXT`                       | Serialized `ToolExecutionResult { text, isError, details }` when `status = 'committed'`.                 |
+| `task_id`         | `TEXT`                       | Optional associated task ID.                                                                             |
+| `signal_key`      | `TEXT`                       | Unique decision signal key (`gate:<turn_id>:<tool_call_id>`) when parked.                                |
+| `card_id`         | `TEXT`                       | Linked `bot_decision_cards.id` when parked or approved/rejected.                                         |
+| `tainted_at_call` | `INTEGER NOT NULL DEFAULT 0` | Snapshot of `turn.tainted` when the tool call was evaluated.                                             |
+| `updated_at`      | `INTEGER NOT NULL`           | Epoch ms of last transition.                                                                             |
 
 ### 2.3 `bot_decision_cards`
 
@@ -145,6 +145,15 @@ Atomic compaction checkpoint per Bot. `bot_conversation_items` is **never** dele
 | `running` \| `compacting`      | `StartupRecovery`         | Runtime booted after `SIGKILL` / crash                                                       | Single TX per Bot: mark any `bot_tool_idempotency(status='in_flight')` -> `status='uncertain'`; update turn `status='interrupted', finished_at=now`; open `interrupted` `Error` Decision card listing any `uncertain` tool names                                                          | `interrupted`     | None        |
 | `parked_decision`              | `StartupRecovery`         | Runtime booted after `SIGKILL` / crash                                                       | Expire only cards with `expires_at <= now`. Otherwise **leave `parked_decision` turn and pending Decision card completely intact**                                                                                                                                                        | `parked_decision` | None        |
 
+### 3.3 Turns Without a Message
+
+Some turns start without a message from the owner and add no `user_message`. The conversation shows only what the Bot replies.
+
+- **Wake turn** (`kind = 'wake'`): something happened to a Local Task, for example an Attempt ended. Its `operation_id` comes from the ID of the stored Attempt effect, so one effect starts at most one turn, also after a crash. The turn starts tainted, because its prompt holds what agents said, fenced as untrusted text.
+- It starts only when the Bot has no active or parked turn. A busy Bot gets it when that turn ends. A paused Bot keeps its wake-ups until it is resumed, and they do not keep the Runtime awake.
+- When it fails or is interrupted, the `Error` card has `retryTurnId` in place of `retryItemId`, because there is no message to send again.
+- **Answer turn**: the owner answered a `Question` that the Bot asked about a Local Task. Its `operation_id` is `answer:<card_id>`.
+
 ---
 
 ## 4. Tool Call Idempotency and Write-Ahead Protocol
@@ -201,7 +210,7 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 3. **Capability gate enforcement under taint**:
    - Rule 1 (`external_send`): Any tool with `effect_class = 'external_send'` ALWAYS parks behind a non-delegable `guardrail` Decision card unless this exact `(bot_id, tool_call_id)` was explicitly approved by a settled `guardrail` card.
    - Rule 2 (`tainted_own_write`): When `effective_tainted == true`, any tool with `effect_class = 'own_write'` (such as `bot_update_memory`) ALWAYS parks behind a non-delegable `guardrail` Decision card (`rule_id = 'tainted_write'`). It can NEVER silently mutate `MEMORY.md`, `SOUL.md`, or durable Bot configuration.
-   - Rule 3 (`model_command`): `bot_create_task` with a `command` ALWAYS parks, tainted or not, and the card shows the whole command.
+   - Rule 3 (`foreman`): The commands of a Bot for its Local Tasks (create, dispatch, present, restart, stop) NEVER park, tainted or not. The limits are in the Attempt state machine, so a command from a tainted turn can do no more than one from a clean turn ([ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).
    - Approving a single parked `guardrail` card authorizes ONLY that specific `tool_call_id`; `bot_turns.tainted` remains `1` (`true`) for all subsequent steps in the turn and after any restart or compaction.
 
 ---

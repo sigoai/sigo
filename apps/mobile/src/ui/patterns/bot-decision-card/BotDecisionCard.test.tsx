@@ -320,7 +320,7 @@ describe("BotDecisionCard typed answers", () => {
 
 describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
   function turnErrorCard(
-    payload: Omit<ErrorDecisionPayload, "tried" | "turnId" | "retryItemId">,
+    payload: Omit<ErrorDecisionPayload, "tried" | "turnId">,
   ): BotDecisionCardView {
     return {
       id: "card-turn",
@@ -395,6 +395,23 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
     expect(text).toContain("Iris does not rerun it on its own");
     act(() => byTestId(root, "bot-decision-card-card-turn-dismiss").props.onPress());
     expect(onAnswer).toHaveBeenCalledWith({ decision: "dismiss" });
+    act(() => root.unmount());
+  });
+
+  it("can run a turn again that no message started", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    const card = turnErrorCard({
+      title: "Codex stopped before answering",
+      summary: "Codex exited with code 3.",
+      cause: "model",
+      retryItemId: undefined,
+      retryTurnId: "turn_1",
+    });
+    act(() => root.render(<BotDecisionCard botName="Iris" onAnswer={onAnswer} card={card} />));
+    expect(allText(root)).not.toContain("your last message");
+    act(() => byTestId(root, "bot-decision-card-card-turn-retry").props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "retry" });
     act(() => root.unmount());
   });
 
