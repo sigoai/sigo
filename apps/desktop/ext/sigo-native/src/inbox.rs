@@ -515,11 +515,17 @@ mod tests {
         let store = crate::state::ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         workbench.allow_local_connection(false);
-        let layout = LayoutController::new(workbench.clone());
         let account =
             crate::account::AccountController::from_env_with_override(runtime, store.clone(), None)
                 .expect("account");
         let computers = ComputersManager::new(runtime, account.clone(), workbench.clone());
+        let projection = WorkbenchProjection::new();
+        let layout = LayoutController::with_sources(
+            workbench.clone(),
+            computers.clone(),
+            &projection,
+            runtime.spawner(),
+        );
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),
@@ -527,7 +533,8 @@ mod tests {
             computers.clone(),
             crate::shortcuts::ShortcutsController::from_env(runtime),
         );
-        let projection = ShellProjectionController::new(
+        let projection = ShellProjectionController::with_projection(
+            projection,
             store,
             account,
             workbench.clone(),
@@ -599,12 +606,6 @@ mod tests {
                 .port()
                 .workbench
                 .bind_environment(local.client);
-            let computers = &inbox.actions.port().computers;
-            inbox
-                .actions
-                .port()
-                .layout
-                .attach_computers(computers.clone());
             inbox
                 .open_bot_async(
                     &EnvironmentId::from_static("env-remote"),
@@ -752,7 +753,6 @@ mod tests {
                 .workbench
                 .window_demand()
                 .set_open(true);
-            layout.attach_computers(inbox.actions.port().computers.clone());
             inbox.actions.port().computers.add_remote_for_test(
                 &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,

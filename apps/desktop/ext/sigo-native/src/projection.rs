@@ -598,7 +598,24 @@ impl ShellProjectionController {
         layout: LayoutController,
         computers: ComputersManager,
     ) -> Self {
-        let projection = WorkbenchProjection::new();
+        Self::with_projection(
+            WorkbenchProjection::new(),
+            store,
+            account,
+            workbench,
+            layout,
+            computers,
+        )
+    }
+
+    pub(crate) fn with_projection(
+        projection: WorkbenchProjection,
+        store: ShellStore,
+        account: AccountController,
+        workbench: WorkbenchManager,
+        layout: LayoutController,
+        computers: ComputersManager,
+    ) -> Self {
         Self {
             driver: ProjectionDriver::new(projection.clone()),
             projection,

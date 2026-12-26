@@ -88,9 +88,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
     if workbench.window_demand().is_open() {
         appkit::prepare_gpu(runtime.handle());
     }
-    let layout = LayoutController::new(workbench.clone());
     let chat = ChatController::new(workbench.clone());
-    layout.start_auto_attach(&runtime);
     workbench.start_window_work_watcher(&runtime);
     let account = AccountController::from_env_with_override(
         &runtime,
@@ -99,7 +97,14 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
     )?;
     let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
     computers.start_background(&runtime);
-    layout.attach_computers(computers.clone());
+    let projection = sigo_shell_client::WorkbenchProjection::new();
+    let layout = LayoutController::with_sources(
+        workbench.clone(),
+        computers.clone(),
+        &projection,
+        runtime.spawner(),
+    );
+    layout.start_auto_attach();
     let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone(), &runtime);
     let computer = ComputerController::from_env(
         &runtime,
@@ -169,7 +174,8 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         &layout,
         crate::presence::system_sources(power_events.subscribe()),
     );
-    let projection = ShellProjectionController::new(
+    let projection = ShellProjectionController::with_projection(
+        projection,
         store.clone(),
         account.clone(),
         workbench.clone(),
@@ -178,10 +184,6 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
     );
     web_surface.attach_projection(projection.clone());
     projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-    layout.attach_sidebar(
-        projection.workbench().subscribe_sidebar_spaces(),
-        projection.workbench().subscribe_sidebar_inbox(),
-    );
     projection.start(&runtime, explainer_ready.clone());
     let inbox = InboxController::new(
         workbench.clone(),
