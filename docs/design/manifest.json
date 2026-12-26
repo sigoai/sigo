@@ -5476,6 +5476,54 @@
       "status": "not-started"
     },
     {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "reconnect|reconnectWaiting|reconnectNotSignedIn|reconnected|turnOn|turnedOn|connect"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "reconnect|turnOn|connect"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "ios",
+        "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|signIn|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-home-settings.tsx#BotHomeSettings"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSConnectors",
+      "state": {
+        "platform": "android",
+        "state": "list|expired|turnedOn|offline|manage|review|signIn|code"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-home-settings.tsx#BotHomeSettings"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "DeskTaskDetail",
       "state": {
         "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
