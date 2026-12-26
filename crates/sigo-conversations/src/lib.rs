@@ -24,6 +24,7 @@ mod ports;
 mod proc_files;
 mod query;
 mod reader;
+mod record;
 mod screen;
 mod service;
 mod session;
@@ -44,5 +45,6 @@ pub use ports::{
     AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, NativeCallerPane,
     PortFuture, TerminalPort, resolve_claude_home, schema_plan,
 };
+pub use record::NoRecord;
 pub use screen::{AgentPrompt, AgentScreen, asks_silently, read_agent_screen};
 pub use service::{StatusWatch, caller_context, caller_conversation, conversation_id};

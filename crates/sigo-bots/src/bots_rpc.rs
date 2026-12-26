@@ -9,25 +9,30 @@ use sigo_protocol::bots::v1::{
     CancelLocalTaskRequest, CancelLocalTaskResponse, CompactBotContextRequest,
     CompactBotContextResponse, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
     CreateBotRequest, CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse,
-    DeleteBotRequest, DeleteBotResponse, EditLocalTaskRequest, EditLocalTaskResponse,
-    GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest, GetBotInboxResponse,
-    GetBotRequest, GetBotResponse, GetProofDiffRequest, GetProofDiffResponse, ListBotTasksRequest,
-    ListBotTasksResponse, ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest,
-    ListDeliveryProofsResponse, ListLocalTasksRequest, ListLocalTasksResponse, MarkBotReadRequest,
-    MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse, ReportAttemptRequest,
-    ReportAttemptResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
-    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
-    SubmitDeliveryProofResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
-    UpdateBotResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
+    DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
+    EditLocalTaskRequest, EditLocalTaskResponse, GetBotDocumentRequest, GetBotDocumentResponse,
+    GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse, GetProofDiffRequest,
+    GetProofDiffResponse, ListBotTasksRequest, ListBotTasksResponse, ListBotsRequest,
+    ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse, ListLocalTasksRequest,
+    ListLocalTasksResponse, MarkBotReadRequest, MarkBotReadResponse, NoPatchReason,
+    OpenFollowUpTaskRequest, OpenFollowUpTaskResponse, ReadDeliveryChangeRequest,
+    ReadDeliveryChangeResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
+    ReportAttemptRequest, ReportAttemptResponse, RequestDeliveryChangesRequest,
+    RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
+    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
+    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
+    StreamBotsResponse, SubmitDeliveryProofRequest, SubmitDeliveryProofResponse,
+    UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
+    UpdateBotTaskRequest, UpdateBotTaskResponse,
+    read_delivery_change_response::Result as ShownChange,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
-use crate::local_tasks::LocalTaskWork;
+use crate::evidence::{Changes, NoPatch};
+use crate::local_tasks::{LocalTaskWork, read_report};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
 use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
 
@@ -496,7 +501,73 @@ where
         _caller: A::WorkbenchCtx,
         request: ReportAttemptRequest,
     ) -> Result<ReportAttemptResponse, Trailer> {
-        with_local_tasks(&self.state, move |tasks| tasks.report(&request)).await?;
+        let (outcome, summary) = read_report(&request)?;
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .evidence_capture()?
+            .report(request.token, outcome, summary)
+            .await
+            .map_err(DomainError::from)?;
         Ok(ReportAttemptResponse {})
+    }
+
+    async fn open_follow_up_task(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: OpenFollowUpTaskRequest,
+    ) -> Result<OpenFollowUpTaskResponse, Trailer> {
+        let task =
+            with_local_tasks(&self.state, move |tasks| tasks.open_follow_up(request)).await?;
+        Ok(OpenFollowUpTaskResponse { task: Some(task) })
+    }
+
+    async fn discard_kept_worktree(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: DiscardKeptWorktreeRequest,
+    ) -> Result<DiscardKeptWorktreeResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        let tasks = self.state.local_tasks()?.clone();
+        let state_dir = &self.state.evidence_capture()?.state_dir;
+        let task = Box::pin(tasks.discard_kept(state_dir, request)).await?;
+        Ok(DiscardKeptWorktreeResponse { task: Some(task) })
+    }
+
+    async fn read_delivery_change(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReadDeliveryChangeRequest,
+    ) -> Result<ReadDeliveryChangeResponse, Trailer> {
+        let ReadDeliveryChangeRequest {
+            task_id,
+            attempt_id,
+            path,
+        } = request;
+        let changes = with_local_tasks(&self.state, move |tasks| {
+            tasks.changes_of(task_id, attempt_id)
+        })
+        .await?;
+        let Changes::Captured(changes) = changes else {
+            return Err(invalid_request(
+                "The changes of this result were not captured.",
+            ));
+        };
+        let result = match changes.patch(&path).await {
+            Ok(patch) => ShownChange::Patch(patch),
+            Err(NoPatch::NotChanged) => {
+                return Err(invalid_request("This file is not among the changes."));
+            }
+            Err(why) => ShownChange::NoPatch(
+                match why {
+                    NoPatch::NotText => NoPatchReason::NotText,
+                    NoPatch::TooLong => NoPatchReason::TooLong,
+                    NoPatch::NotChanged | NoPatch::Gone => NoPatchReason::Gone,
+                }
+                .into(),
+            ),
+        };
+        Ok(ReadDeliveryChangeResponse {
+            result: Some(result),
+        })
     }
 }

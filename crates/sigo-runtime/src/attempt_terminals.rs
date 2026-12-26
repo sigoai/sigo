@@ -7,8 +7,9 @@ use sigo_bots::{AttemptTerminalsPort, TerminalCallError, TerminalCallFuture};
 use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::chat::v1::{ChatQuestionAnswer, ChatRefusal, ChatStatus};
 use sigo_protocol::runtime::v1::{
-    AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
-    SendToAttemptRequest, WatchAttemptRequest,
+    AnswerAttemptRequest, AttemptRecord, AttemptTerminal, AttemptTerminalServiceClient,
+    LookAtAttemptRequest, ReadAttemptRecordRequest, SendToAttemptRequest, WatchAttemptRequest,
+    read_attempt_record_response::Result as RecordResult,
 };
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use tokio::sync::mpsc;
@@ -17,6 +18,8 @@ use tokio_util::task::TaskTracker;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const LOOK_TIMEOUT_MS: u64 = 5_000;
+/// A long conversation takes a while to read back.
+const RECORD_TIMEOUT_MS: u64 = 10_000;
 /// Longer than the daemon waits for core and for the agent to react.
 const TYPE_TIMEOUT_MS: u64 = 60_000;
 /// A watcher that reads slowly holds the daemon back, which then leaves out what it missed.
@@ -128,6 +131,32 @@ impl AttemptTerminalsPort for DaemonAttemptTerminals {
                 .await;
             daemon.close();
             Ok(looked.map_err(read_failure)?.status.unwrap_or_default())
+        })
+    }
+
+    fn record(
+        &self,
+        terminal: AttemptTerminal,
+        since: i64,
+    ) -> TerminalCallFuture<'_, AttemptRecord> {
+        Box::pin(async move {
+            let daemon = self.connect().await?;
+            let service = AttemptTerminalServiceClient::new(daemon.rpc().clone());
+            let request = ReadAttemptRecordRequest {
+                terminal: Some(terminal),
+                since,
+            };
+            let read = service
+                .read_attempt_record(&request, within(RECORD_TIMEOUT_MS))
+                .await;
+            daemon.close();
+            match read.map_err(read_failure)?.result {
+                Some(RecordResult::Record(record)) => Ok(record),
+                Some(RecordResult::Unreadable(why)) => Err(TerminalCallError::Unreadable(why)),
+                None => Err(TerminalCallError::Unavailable(
+                    "It sent no record".to_owned(),
+                )),
+            }
         })
     }
 

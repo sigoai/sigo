@@ -16,6 +16,8 @@ service AttemptTerminalService {
   rpc WatchAttempt(WatchAttemptRequest) returns (stream WatchAttemptResponse);
   // Looks at the terminal now.
   rpc LookAtAttempt(LookAtAttemptRequest) returns (LookAtAttemptResponse);
+  // Reads what the agent did since a moment from its own conversation. Runs none of the commands.
+  rpc ReadAttemptRecord(ReadAttemptRecordRequest) returns (ReadAttemptRecordResponse);
   // Never replaces what a person has typed: the refusal is `CHAT_REFUSAL_CODE_DRAFT` then.
   rpc SendToAttempt(SendToAttemptRequest) returns (SendToAttemptResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -49,6 +51,55 @@ message LookAtAttemptRequest {
 
 message LookAtAttemptResponse {
   sigo.chat.v1.ChatStatus status = 1;
+}
+
+message ReadAttemptRecordRequest {
+  AttemptTerminal terminal = 1;
+  // Unix milliseconds.
+  int64 since = 2;
+}
+
+message ReadAttemptRecordResponse {
+  oneof result {
+    AttemptRecord record = 1;
+    // One sentence: why the conversation cannot be read.
+    string unreadable = 2;
+  }
+}
+
+// All text in it was written by an agent or a tool.
+message AttemptRecord {
+  // The commands of the agent and its subagents, oldest first.
+  repeated AttemptCommand commands = 1;
+  // Older commands that are not listed.
+  uint32 commands_left_out = 2;
+  // What was typed to the agent, oldest first.
+  repeated string messages = 3;
+  // The end of what the agent said.
+  string last_words = 4;
+  // The conversation is too long to be read back to the asked moment.
+  bool cut_off = 5;
+}
+
+enum AttemptCommandOutcome {
+  ATTEMPT_COMMAND_OUTCOME_UNSPECIFIED = 0;
+  // It ended without an error. Whether it checked anything is another question.
+  ATTEMPT_COMMAND_OUTCOME_DONE = 1;
+  ATTEMPT_COMMAND_OUTCOME_FAILED = 2;
+  ATTEMPT_COMMAND_OUTCOME_INTERRUPTED = 3;
+  // It still runs, or went on in the background and its end is not known.
+  ATTEMPT_COMMAND_OUTCOME_UNFINISHED = 4;
+}
+
+message AttemptCommand {
+  string command = 1;
+  AttemptCommandOutcome outcome = 2;
+  // Unset when the agent did not write it down.
+  optional int32 exit_code = 3;
+  // The end of what is known of the output.
+  string output = 4;
+  bool output_cut = 5;
+  int64 started_at = 6;
 }
 
 message SendToAttemptRequest {

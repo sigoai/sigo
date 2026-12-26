@@ -12,6 +12,7 @@ use crate::attempt_machine::{
     TaskOutcome, TaskWork, WorkDirectory,
 };
 use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
+use crate::evidence::{Changes, Finding};
 use crate::local_tasks::{LocalTaskWork, of_task};
 use crate::turns::compaction::truncate_tool_output;
 use crate::turns::taint::wrap_untrusted_content;
@@ -66,7 +67,11 @@ pub(super) fn describe_tasks(
 }
 
 pub(super) fn fence(text: &str, source: &str) -> String {
-    let (text, _) = truncate_tool_output(text, MAX_BYTES, MAX_LINES);
+    fence_up_to(text, source, MAX_BYTES, MAX_LINES)
+}
+
+pub(super) fn fence_up_to(text: &str, source: &str, max_bytes: usize, max_lines: usize) -> String {
+    let (text, _) = truncate_tool_output(text, max_bytes, max_lines);
     wrap_untrusted_content(&text, Some(source)).wrapped
 }
 
@@ -129,20 +134,23 @@ fn write_attempt(
         }
         (AttemptTerminal::Bot(_), None) => "in the terminal of an earlier Attempt".to_owned(),
     };
+    let evidence = Attempts::evidence_in(conn, &attempt.id)?;
     let (state, says) = match &attempt.status {
         AttemptStatus::Queued => ("waits to start", None),
         AttemptStatus::Running => ("an agent works on it", None),
         AttemptStatus::Ended(end) => match end {
-            AttemptEnd::Delivered(evidence) => (
+            AttemptEnd::Delivered(_) => (
                 if work.was_presented(&attempt.id) {
                     "its agent reported it done, and you presented the result"
+                } else if work.was_sent_back(&attempt.id) {
+                    "its agent reported it done, and you sent it back"
                 } else {
                     "its agent reported it done"
                 },
-                Some(Attempts::summary_in(conn, evidence)?),
+                evidence.as_ref().map(|evidence| evidence.summary.clone()),
             ),
             AttemptEnd::GaveUp { summary } => ("its agent gave up", Some(summary.clone())),
-            AttemptEnd::Lost(LossReason::StartFailed(why)) => {
+            AttemptEnd::Lost(LossReason::NoDirectory(why) | LossReason::StartFailed(why)) => {
                 ("it did not start", Some(why.clone()))
             }
             AttemptEnd::Lost(LossReason::TerminalGone) => ("its terminal is gone", None),
@@ -153,7 +161,33 @@ fn write_attempt(
     if let Some(says) = says {
         let _ = writeln!(text, "What was said about it:\n{says}");
     }
+    if let Some(asked) = Attempts::feedback_in(conn, &attempt.id)? {
+        let _ = writeln!(text, "It was asked to change:\n{asked}");
+    }
+    if let Some(evidence) = evidence {
+        let _ = writeln!(text, "Changes: {}", totals(&evidence.changes));
+        for (place, check) in evidence.checks.iter().enumerate() {
+            let finding = match check.finding {
+                Finding::Met { .. } => "met",
+                Finding::NotMet { .. } => "not met",
+                Finding::NotVerified => "not verified",
+            };
+            let _ = writeln!(text, "Item {} is {finding}. {}", place + 1, check.note);
+        }
+    }
     Ok(())
+}
+
+/// The changes of a result in one line.
+pub(super) fn totals(changes: &Changes) -> String {
+    match changes {
+        Changes::Captured(changes) => format!(
+            "{} files, {} lines added, {} lines removed",
+            changes.total_files, changes.added, changes.removed
+        ),
+        Changes::NoRepository => "not captured, because there is no repository".to_owned(),
+        Changes::NotCaptured { why } => format!("not captured. {why}"),
+    }
 }
 
 fn shown(path: &Path) -> std::path::Display<'_> {
