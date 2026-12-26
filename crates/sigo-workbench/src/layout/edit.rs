@@ -6,20 +6,19 @@ use super::{
     LayoutEditOutcome, LayoutEditSettled, LayoutIntent, LayoutManager, LayoutRestored,
     LayoutTopicCursor, LayoutTopicReplay, MAX_TOPIC_REPLAY_KEYS, MachineState, MutexExt, Ordering,
     PLACE_ATTEMPTS, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
-    ParsedTerminalLaunch, Path, ReadLayoutRequest, ReadLayoutResponse, RestoreClosed,
-    RestoreOutcome, SCRATCH_LABEL, StartedTerminal, StatusCode, StdMutex, TERMINAL_NAME_LABEL,
-    TerminalListParams, TerminalState, TerminalStreams, Trailer, Uuid, Value, VersionedSnapshot,
-    WATCH_MACHINE_REFRESH, WATCH_RETRY_MAX, WATCH_RETRY_MIN, already_placed, broadcast,
-    closing_terminals, codes, conflict_response, created_terminal_position, edit_layout_document,
-    edit_layout_response, home_dir, invalid_req, is_existing_dir, layout_ids,
-    layout_shows_terminal, login_shell, map_layout_core_error, nothing_runs_in, parse_proto_intent,
-    read_layout_doc, read_remote_terminal_cwd, read_terminal_cwd, reclaim_terminal,
-    rejected_response, release_closed_terminals, remote_is_existing_dir, resolve_placement_target,
-    restore_closed, route_terminal_address, run_session_terminal, select_machine_by_id,
-    settled_response, space_places, strip_machine_address, terminal_created_response, validate_id,
-    watch, write_layout_doc,
+    ParsedTerminalLaunch, Path, RestoreClosed, RestoreOutcome, SCRATCH_LABEL, StartedTerminal,
+    StatusCode, StdMutex, TERMINAL_NAME_LABEL, TerminalListParams, TerminalState, TerminalStreams,
+    Trailer, Uuid, Value, VersionedSnapshot, WATCH_MACHINE_REFRESH, WATCH_RETRY_MAX,
+    WATCH_RETRY_MIN, already_placed, broadcast, closing_terminals, codes, conflict_response,
+    created_terminal_position, edit_layout_document, edit_layout_response, home_dir, invalid_req,
+    is_existing_dir, layout_ids, layout_shows_terminal, login_shell, map_layout_core_error,
+    nothing_runs_in, parse_proto_intent, read_layout_doc, read_remote_terminal_cwd,
+    read_terminal_cwd, reclaim_terminal, rejected_response, release_closed_terminals,
+    remote_is_existing_dir, resolve_placement_target, restore_closed, route_terminal_address,
+    run_session_terminal, select_machine_by_id, settled_response, strip_machine_address,
+    terminal_created_response, validate_id, watch, write_layout_doc,
 };
-use sigo_types::id::{CoreId, LayoutIntentId};
+use sigo_types::id::{CoreId, LayoutIntentId, PaneId, TabId, TerminalId};
 
 // Assigned at launch so terminal.list can identify a specific dispatch after reply loss.
 const CREATE_LAUNCH_LABEL: &str = "sigo.create-launch";
@@ -42,10 +41,10 @@ impl LayoutManager {
 
     pub(super) fn checkpoint_topic(
         &self,
-        key: &[String],
-        views: &BTreeMap<String, Value>,
+        key: &[CoreId],
+        views: &BTreeMap<CoreId, Value>,
         resume: Option<&LayoutTopicCursor>,
-    ) -> (LayoutTopicCursor, Option<BTreeMap<String, Value>>) {
+    ) -> (LayoutTopicCursor, Option<BTreeMap<CoreId, Value>>) {
         let mut guard = self.topic_replays.lock_unpoisoned();
         if !guard.contains_key(key)
             && guard.len() >= MAX_TOPIC_REPLAY_KEYS
@@ -203,74 +202,6 @@ impl LayoutManager {
         read_layout_doc(&session, on.as_deref()).await
     }
 
-    /// Handles `LayoutService/ReadLayout`.
-    pub async fn read_layout(&self, req: ReadLayoutRequest) -> Result<ReadLayoutResponse, Trailer> {
-        validate_id(&req.core_id, "core_id")?;
-        let core_id = req
-            .core_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid core_id."))?;
-        let create_proof = if let Some(id) = req.create_operation_id {
-            validate_id(&id, "create_operation_id")?;
-            let id: LayoutIntentId = id
-                .parse()
-                .map_err(|_| invalid_req("Invalid create_operation_id."))?;
-            let progress = self
-                .creates
-                .lock_unpoisoned()
-                .get(&(core_id.clone(), id.clone()))
-                .cloned();
-            match progress {
-                Some(CreateProgress::Launched(binding)) => Some((id, binding)),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        let Some((session, on)) = self.resolve_layout_target(&core_id).await else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
-                codes::CORE_UNAVAILABLE,
-                format!("Core `{}` is unavailable.", req.core_id),
-            ));
-        };
-
-        let snapshot = read_layout_doc(&session, on.as_deref())
-            .await
-            .map_err(|err| map_layout_core_error(&err))?;
-        let cwds = self.config.agent_projection.terminal_cwds(&core_id);
-        let places = space_places(snapshot.value.as_ref(), &cwds);
-        let (repositories_json, pending_repositories) = if on.is_some() {
-            (HashMap::new(), Vec::new())
-        } else {
-            crate::worktree::project_space_repositories(snapshot.value.as_ref(), &cwds).await
-        };
-
-        let verified_create_placement = if let Some((operation_id, binding)) = create_proof
-            && let Some(position) = snapshot.value.as_ref().and_then(|doc| {
-                created_terminal_position(doc, &operation_id, Some(&binding.address))
-            })
-            && binding.exists(&session, on.as_deref()).await
-        {
-            Some(sigo_protocol::layout::v1::VerifiedCreatePlacement {
-                operation_id,
-                pane_id: position.pane_id.into_inner(),
-                terminal_id: binding.address,
-            })
-        } else {
-            None
-        };
-
-        Ok(ReadLayoutResponse {
-            snapshot: Some(snapshot.to_proto()?),
-            places,
-            home: home_dir(),
-            pending_repositories,
-            repositories_json,
-            verified_create_placement,
-        })
-    }
-
     /// Handles `LayoutService/EditLayout`.
     pub async fn edit_layout(
         &self,
@@ -279,7 +210,7 @@ impl LayoutManager {
         state_dir: Option<&Path>,
     ) -> Result<EditLayoutResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
-        let core_id = req
+        let core_id: CoreId = req
             .core_id
             .parse()
             .map_err(|_| invalid_req("Invalid core_id."))?;
@@ -361,12 +292,12 @@ impl LayoutManager {
                 if before
                     .value
                     .as_ref()
-                    .is_none_or(|doc| closing_terminals(doc, &intent) != [terminal.as_str()])
+                    .is_none_or(|doc| closing_terminals(doc, &intent) != [terminal.clone()])
                 {
                     return settled_response(&before, true, None, None, None);
                 }
                 match session
-                    .terminal_get(route_terminal_address(on, &terminal))
+                    .terminal_get(route_terminal_address(on, terminal.as_str()))
                     .await
                 {
                     Ok(record)
@@ -428,8 +359,9 @@ impl LayoutManager {
             .unwrap_or_default()
         {
             // Background jobs on a remote machine cannot be seen from here, so it always asks.
-            let idle =
-                on.is_none() && !address.contains('/') && nothing_runs_in(session, &address).await;
+            let idle = on.is_none()
+                && !address.as_str().contains('/')
+                && nothing_runs_in(session, address.as_str()).await;
             if !idle {
                 return Ok(EditLayoutResponse {
                     result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
@@ -471,7 +403,7 @@ impl LayoutManager {
         let mut exited = HashSet::new();
         for address in &restore.terminals {
             let live = match session
-                .terminal_get(route_terminal_address(on, address))
+                .terminal_get(route_terminal_address(on, address.as_str()))
                 .await
             {
                 Ok(terminal) => terminal.state == TerminalState::Live,
@@ -559,7 +491,7 @@ impl LayoutManager {
             // Labels only help other clients place the terminal; the layout is already correct.
             let _ = tokio::time::timeout(
                 CLOSE_TIMEOUT,
-                session.terminal_label(route_terminal_address(on, address), labels),
+                session.terminal_label(route_terminal_address(on, address.as_str()), labels),
             )
             .await;
         }
@@ -641,9 +573,9 @@ impl LayoutManager {
                 result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
                     snapshot: Some(before.to_proto()?),
                     obsolete,
-                    created_tab_id,
-                    created_pane_id,
-                    focused_pane_id,
+                    created_tab_id: created_tab_id.map(TabId::into_inner),
+                    created_pane_id: created_pane_id.map(PaneId::into_inner),
+                    focused_pane_id: focused_pane_id.map(PaneId::into_inner),
                     release_failures: Vec::new(),
                     restored: None,
                     needs_confirmation: false,
@@ -684,7 +616,7 @@ impl LayoutManager {
         {
             let mut clear = BTreeMap::new();
             clear.insert(SCRATCH_LABEL.to_owned(), String::new());
-            let target_addr = route_terminal_address(on, terminal);
+            let target_addr = route_terminal_address(on, terminal.as_str());
             let _ =
                 tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(&target_addr, clear))
                     .await;
@@ -698,9 +630,9 @@ impl LayoutManager {
             result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
                 snapshot: Some(snapshot.to_proto()?),
                 obsolete,
-                created_tab_id,
-                created_pane_id,
-                focused_pane_id,
+                created_tab_id: created_tab_id.map(TabId::into_inner),
+                created_pane_id: created_pane_id.map(PaneId::into_inner),
+                focused_pane_id: focused_pane_id.map(PaneId::into_inner),
                 release_failures,
                 restored: None,
                 needs_confirmation: false,
@@ -839,7 +771,9 @@ impl LayoutManager {
                 {
                     return Some((
                         CreateBinding {
-                            address: strip_machine_address(on.as_deref(), &term.address),
+                            address: strip_machine_address(on.as_deref(), &term.address)
+                                .parse()
+                                .ok()?,
                             created_ms: term.created_ms,
                         },
                         term.cwd,
@@ -872,7 +806,7 @@ impl LayoutManager {
                 };
                 self.notify(core_id, snapshot.clone());
                 if let Some(position) = snapshot.value.as_ref().and_then(|doc| {
-                    created_terminal_position(doc, intent_id, Some(&binding.address))
+                    created_terminal_position(doc, intent_id, Some(binding.address.as_str()))
                 }) && binding.exists(&session, on.as_deref()).await
                 {
                     return Some(terminal_created_response(&snapshot, position, intent_id));
@@ -941,7 +875,7 @@ impl LayoutManager {
 
         let (mut cwd, fallback_cwd) = if let Some(machine_name) = on {
             if inherit {
-                let source_cwd = match target.source_terminal.as_deref() {
+                let source_cwd = match target.source_terminal.as_ref().map(TerminalId::as_str) {
                     Some(addr) => read_remote_terminal_cwd(session, machine_name, addr).await,
                     None => None,
                 };
@@ -976,7 +910,7 @@ impl LayoutManager {
             let home = home_dir().unwrap_or_else(|| "/".to_owned());
             let has_worktree = req.worktree.is_some() || req.new_worktree.is_some();
             if inherit {
-                let source_cwd = match target.source_terminal.as_deref() {
+                let source_cwd = match target.source_terminal.as_ref().map(TerminalId::as_str) {
                     Some(addr) => read_terminal_cwd(session, addr).await,
                     None => None,
                 };
@@ -1035,41 +969,7 @@ impl LayoutManager {
             }
         }
 
-        let ids = layout_ids(&req.id);
-        let target_space_id = match &req.placement {
-            CreateTerminalPlacement::Space { .. } => ids.space_id.clone(),
-            CreateTerminalPlacement::Tab { space_id }
-            | CreateTerminalPlacement::TabCurrentDirectory { space_id, .. }
-            | CreateTerminalPlacement::Split { space_id, .. }
-            | CreateTerminalPlacement::SplitCurrentDirectory { space_id, .. } => space_id.clone(),
-        };
-        let target_tab_id = match &req.placement {
-            CreateTerminalPlacement::Space { .. }
-            | CreateTerminalPlacement::Tab { .. }
-            | CreateTerminalPlacement::TabCurrentDirectory { .. } => ids.tab_id.clone(),
-            CreateTerminalPlacement::Split { tab_id, .. }
-            | CreateTerminalPlacement::SplitCurrentDirectory { tab_id, .. } => tab_id.clone(),
-        };
-
-        let mut labels = BTreeMap::new();
-        labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id.to_string());
-        labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id.to_string());
-        labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
-        if matches!(req.run, ParsedTerminalLaunch::Shell) {
-            labels.insert(
-                crate::shell_completion::LAUNCH_KIND_LABEL.to_owned(),
-                crate::shell_completion::INTERACTIVE_SHELL.to_owned(),
-            );
-            labels.insert(
-                crate::shell_completion::LAUNCH_PANE_LABEL.to_owned(),
-                ids.pane_id.to_string(),
-            );
-        }
-        if let Some(ref name) = req.name
-            && !name.is_empty()
-        {
-            labels.insert(TERMINAL_NAME_LABEL.to_owned(), name.clone());
-        }
+        let mut labels = placement_labels(&req)?;
 
         let mut agent_extra_args: Vec<String> = Vec::new();
         if on.is_none()
@@ -1115,7 +1015,7 @@ impl LayoutManager {
         {
             Ok(launch) => (
                 CreateBinding {
-                    address: strip_machine_address(on, &launch.address),
+                    address: parse_launch_address(on, &launch.address)?,
                     created_ms: launch.created_ms,
                 },
                 launch.cwd,
@@ -1153,7 +1053,7 @@ impl LayoutManager {
             .insert((core_id.to_owned(), req.id.clone()), progress.clone());
         let address = binding.address.clone();
         let actual_cwd = if launch_cwd.trim().is_empty() {
-            let routed_address = route_terminal_address(on, &address);
+            let routed_address = route_terminal_address(on, address.as_str());
             match session.terminal_get(&routed_address).await {
                 Ok(term) if !term.cwd.trim().is_empty() => Some(term.cwd),
                 _ => cwd,
@@ -1184,7 +1084,7 @@ impl LayoutManager {
             initial
         };
         if recovered && let Some(doc) = current.value.as_ref() {
-            if layout_shows_terminal(doc, &address) {
+            if layout_shows_terminal(doc, address.as_str()) {
                 return self
                     .reconcile_create_placement(core_id, &req.id, &binding)
                     .await;
@@ -1230,7 +1130,8 @@ impl LayoutManager {
                 return settled_response(&current, obsolete, None, None, None);
             };
 
-            let Some(position) = created_terminal_position(&after_doc, &req.id, Some(&address))
+            let Some(position) =
+                created_terminal_position(&after_doc, &req.id, Some(address.as_str()))
             else {
                 reclaim().await;
                 return Ok(rejected_response("placement_unavailable"));
@@ -1254,12 +1155,12 @@ impl LayoutManager {
                     };
                     if let Some(ref latest_doc) = latest.value {
                         if let Some(position) =
-                            created_terminal_position(latest_doc, &req.id, Some(&address))
+                            created_terminal_position(latest_doc, &req.id, Some(address.as_str()))
                         {
                             self.notify(core_id, latest.clone());
                             return terminal_created_response(&latest, position, &req.id);
                         }
-                        if layout_shows_terminal(latest_doc, &address) {
+                        if layout_shows_terminal(latest_doc, address.as_str()) {
                             return self
                                 .reconcile_create_placement(core_id, &req.id, &binding)
                                 .await;
@@ -1292,7 +1193,7 @@ impl LayoutManager {
     }
 
     async fn reclaim_unplaced_create(&self, core_id: &CoreId, binding: &CreateBinding) {
-        let address = &binding.address;
+        let address = binding.address.as_str();
         // Only callers with a definite placement failure enter here. Re-resolve the permanent
         // core before releasing the PTY and give a concurrently placed terminal priority.
         if let Some((session, on)) = self.resolve_layout_target(core_id).await
@@ -1309,13 +1210,59 @@ impl LayoutManager {
 }
 
 impl CreateBinding {
-    async fn exists(&self, session: &CoreSession, on: Option<&str>) -> bool {
-        let routed = route_terminal_address(on, &self.address);
+    pub(super) async fn exists(&self, session: &CoreSession, on: Option<&str>) -> bool {
+        let routed = route_terminal_address(on, self.address.as_str());
         session
             .terminal_get(&routed)
             .await
             .is_ok_and(|term| term.address == routed && term.created_ms == self.created_ms)
     }
+}
+
+fn placement_labels(req: &ParsedCreateTerminal) -> Result<BTreeMap<String, String>, Trailer> {
+    let ids = layout_ids(&req.id).ok_or_else(|| invalid_req("Invalid intent.id."))?;
+    let target_space_id = match &req.placement {
+        CreateTerminalPlacement::Space { .. } => ids.space_id.clone(),
+        CreateTerminalPlacement::Tab { space_id }
+        | CreateTerminalPlacement::TabCurrentDirectory { space_id, .. }
+        | CreateTerminalPlacement::Split { space_id, .. }
+        | CreateTerminalPlacement::SplitCurrentDirectory { space_id, .. } => space_id.clone(),
+    };
+    let target_tab_id = match &req.placement {
+        CreateTerminalPlacement::Space { .. }
+        | CreateTerminalPlacement::Tab { .. }
+        | CreateTerminalPlacement::TabCurrentDirectory { .. } => ids.tab_id.clone(),
+        CreateTerminalPlacement::Split { tab_id, .. }
+        | CreateTerminalPlacement::SplitCurrentDirectory { tab_id, .. } => tab_id.clone(),
+    };
+
+    let mut labels = BTreeMap::new();
+    labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id.to_string());
+    labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id.to_string());
+    labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
+    if matches!(req.run, ParsedTerminalLaunch::Shell) {
+        labels.insert(
+            crate::shell_completion::LAUNCH_KIND_LABEL.to_owned(),
+            crate::shell_completion::INTERACTIVE_SHELL.to_owned(),
+        );
+        labels.insert(
+            crate::shell_completion::LAUNCH_PANE_LABEL.to_owned(),
+            ids.pane_id.to_string(),
+        );
+    }
+    if let Some(ref name) = req.name
+        && !name.is_empty()
+    {
+        labels.insert(TERMINAL_NAME_LABEL.to_owned(), name.clone());
+    }
+
+    Ok(labels)
+}
+
+fn parse_launch_address(on: Option<&str>, address: &str) -> Result<TerminalId, Trailer> {
+    strip_machine_address(on, address)
+        .parse()
+        .map_err(|_| launch_outcome_unknown())
 }
 
 fn create_write_uncertain(err: &CoreError) -> bool {

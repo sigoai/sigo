@@ -13,7 +13,7 @@ use super::{
     resolve_or_create_branch_checkout, space_places, validate_id, validate_path,
     verify_git_checkout,
 };
-use sigo_types::id::CoreId;
+use sigo_types::id::{CoreId, SpaceId};
 
 impl WorktreeManager {
     pub fn new(config: Config, streams: TerminalStreams, layout: LayoutManager) -> Self {
@@ -49,6 +49,10 @@ impl WorktreeManager {
             .parse()
             .map_err(|_| invalid_req("Invalid core_id."))?;
         validate_id(&req.space_id, "space_id")?;
+        let space_id: SpaceId = req
+            .space_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid space_id."))?;
         if let Some(ref src) = req.source {
             validate_path(&src.common_dir, "source.common_dir")?;
             validate_path(&src.checkout, "source.checkout")?;
@@ -76,7 +80,7 @@ impl WorktreeManager {
         })?;
         let cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let places = space_places(snapshot.value.as_ref(), &cwds);
-        let Some(source_cwd) = places.get(&req.space_id) else {
+        let Some(source_cwd) = places.get(space_id.as_str()) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
@@ -157,7 +161,7 @@ impl WorktreeManager {
                         .filter(|s| !s.is_empty())
                         .map_or_else(|| path_basename(&entry.path), ToOwned::to_owned);
                     WorktreeSpaceRef {
-                        id: id.clone(),
+                        id: id.to_string(),
                         name: display,
                     }
                 });
@@ -195,6 +199,10 @@ impl WorktreeManager {
             .parse()
             .map_err(|_| invalid_req("Invalid core_id."))?;
         validate_id(&req.space_id, "space_id")?;
+        let space_id: SpaceId = req
+            .space_id
+            .parse()
+            .map_err(|_| invalid_req("Invalid space_id."))?;
         let Some(source_proto) = req.source else {
             return Err(invalid_req("Missing source."));
         };
@@ -207,25 +215,7 @@ impl WorktreeManager {
         let Some(choice) = req.choice else {
             return Err(invalid_req("Missing choice."));
         };
-        match &choice {
-            enter_worktree_request::Choice::Open(open) => {
-                validate_path(&open.path, "choice.open.path")?;
-            }
-            enter_worktree_request::Choice::Branch(br) => {
-                if br.branch.is_empty() || br.branch.len() > MAX_BRANCH_LEN {
-                    return Err(invalid_req("Invalid branch."));
-                }
-                let Some(ref expected) = br.expected else {
-                    return Err(invalid_req("Missing choice.branch.expected."));
-                };
-                validate_path(&expected.path, "choice.branch.expected.path")?;
-                let plan_kind = WorktreeBranchPlanKind::try_from(expected.kind)
-                    .unwrap_or(WorktreeBranchPlanKind::Unspecified);
-                if plan_kind == WorktreeBranchPlanKind::Unspecified {
-                    return Err(invalid_req("Invalid choice.branch.expected.kind."));
-                }
-            }
-        }
+        validate_choice(&choice)?;
 
         let Some((_, session)) = self.streams.find_core_session(&core_id).await else {
             return Err(Trailer::error(
@@ -247,7 +237,7 @@ impl WorktreeManager {
         })?;
         let initial_cwds = self.collect_terminal_cwds(&core_id, &session).await;
         let initial_places = space_places(initial_snapshot.value.as_ref(), &initial_cwds);
-        let Some(source_cwd) = initial_places.get(&req.space_id) else {
+        let Some(source_cwd) = initial_places.get(space_id.as_str()) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
                 codes::WORKTREE_OPEN_FAILED,
@@ -313,11 +303,8 @@ impl WorktreeManager {
             }
         };
 
-        let id =
-            deterministic_worktree_intent_id(core_id.as_str(), &source.common_dir, &target_path)
-                .parse()
-                .map_err(|_| invalid_req("Invalid worktree intent."))?;
-        let ids = layout_ids(&id);
+        let id = deterministic_worktree_intent_id(&core_id, &source.common_dir, &target_path)?;
+        let ids = layout_ids(&id).ok_or_else(|| invalid_req("Invalid worktree intent."))?;
         let launch_key = (core_id.clone(), id.clone());
 
         for _attempt in 0..5 {
@@ -358,9 +345,9 @@ impl WorktreeManager {
             };
 
             let matched_space_id = if verified_path == source.checkout
-                && layout_has_space(snapshot.value.as_ref(), &req.space_id)
+                && layout_has_space(snapshot.value.as_ref(), &space_id)
             {
-                Some(req.space_id.clone())
+                Some(space_id.clone())
             } else {
                 existing.get(&verified_path).map(|(sid, _)| sid.clone())
             };
@@ -381,8 +368,8 @@ impl WorktreeManager {
             let recovered = recover_worktree_terminal(
                 &session,
                 snapshot.value.as_ref(),
-                ids.space_id.as_str(),
-                ids.tab_id.as_str(),
+                &ids.space_id,
+                &ids.tab_id,
                 &verified_path,
             )
             .await?;
@@ -411,7 +398,10 @@ impl WorktreeManager {
                     ..Default::default()
                 };
                 match session.terminal_run(params).await {
-                    Ok(res) => (res.address, false),
+                    Ok(res) => (
+                        super::enter_support::parse_worktree_address(&res.address)?,
+                        false,
+                    ),
                     Err(err) if err.is_write_outcome_unknown() => {
                         self.uncertain_launches
                             .lock()
@@ -484,11 +474,7 @@ impl WorktreeManager {
                     };
                     self.layout.notify(&core_id, committed.clone());
                     self.uncertain_launches.lock().await.remove(&launch_key);
-                    return build_enter_response(
-                        ids.space_id.into_inner(),
-                        verified_path,
-                        &committed,
-                    );
+                    return build_enter_response(ids.space_id, verified_path, &committed);
                 }
                 // A conflict retries the loop with a fresh snapshot.
                 Err(err) if err.is_conflict() => {
@@ -522,4 +508,28 @@ impl WorktreeManager {
             "Layout kept changing while opening worktree.",
         ))
     }
+}
+
+fn validate_choice(choice: &enter_worktree_request::Choice) -> Result<(), Trailer> {
+    match choice {
+        enter_worktree_request::Choice::Open(open) => {
+            validate_path(&open.path, "choice.open.path")?;
+        }
+        enter_worktree_request::Choice::Branch(br) => {
+            if br.branch.is_empty() || br.branch.len() > MAX_BRANCH_LEN {
+                return Err(invalid_req("Invalid branch."));
+            }
+            let Some(ref expected) = br.expected else {
+                return Err(invalid_req("Missing choice.branch.expected."));
+            };
+            validate_path(&expected.path, "choice.branch.expected.path")?;
+            let plan_kind = WorktreeBranchPlanKind::try_from(expected.kind)
+                .unwrap_or(WorktreeBranchPlanKind::Unspecified);
+            if plan_kind == WorktreeBranchPlanKind::Unspecified {
+                return Err(invalid_req("Invalid choice.branch.expected.kind."));
+            }
+        }
+    }
+
+    Ok(())
 }

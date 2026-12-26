@@ -1,5 +1,4 @@
 use super::*;
-use sigo_types::id::CoreId;
 
 // --- Local core chunked file transfer (for StageScreenshot) ---
 
@@ -46,11 +45,14 @@ pub(super) struct PutAbortParams<'a> {
 
 pub(super) async fn verify_live_instance(
     session: &CoreSession,
-    address: &str,
+    address: &TerminalId,
     expected_pid: u32,
     expected_created_ms: u64,
 ) -> Result<(), ()> {
-    let term = session.terminal_get(address).await.map_err(|_| ())?;
+    let term = session
+        .terminal_get(address.as_str())
+        .await
+        .map_err(|_| ())?;
     if term.state == TerminalState::Live
         && term.pid == Some(expected_pid)
         && term.created_ms == expected_created_ms
@@ -64,7 +66,7 @@ pub(super) async fn verify_live_instance(
 pub(super) async fn upload_local_core_file(
     socket_path: &Path,
     expected_core_id: &CoreId,
-    address: &str,
+    address: &TerminalId,
     name: &str,
     bytes: &[u8],
     expected_pid: u32,
@@ -90,7 +92,7 @@ pub(super) async fn upload_local_core_file(
         .call_typed(
             "terminal.put_begin",
             &PutBeginParams {
-                terminal: address,
+                terminal: address.as_str(),
                 name,
                 bytes: bytes.len(),
                 transfer: &transfer,

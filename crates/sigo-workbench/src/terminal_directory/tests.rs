@@ -144,7 +144,8 @@ fn a_failed_reconnect_says_what_to_do() {
         }))
         .unwrap()
     };
-    let said = |state: &str, why: &str| connect_failure(&machine(state, why), "box-id");
+    let said =
+        |state: &str, why: &str| connect_failure(&machine(state, why), &"box-id".parse().unwrap());
 
     assert_eq!(said("connected", ""), None);
     assert_eq!(
@@ -164,7 +165,7 @@ fn a_failed_reconnect_says_what_to_do() {
         Some("Check that it is on and in reach.")
     );
     assert!(
-        connect_failure(&machine("connected", ""), "old-id")
+        connect_failure(&machine("connected", ""), &"old-id".parse().unwrap())
             .is_some_and(|message| message.contains("Another machine"))
     );
 }

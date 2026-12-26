@@ -21,7 +21,9 @@ impl TerminalDirectoryManager {
             .parse()
             .map_err(|_| invalid_request_trailer("Invalid machine reference."))?;
         check_machine_request(
-            &req.environment_id,
+            &req.environment_id
+                .parse()
+                .map_err(|_| invalid_request_trailer("Invalid machine reference."))?,
             &machine_id,
             environment_id,
             may_control,
@@ -54,7 +56,9 @@ impl TerminalDirectoryManager {
             .parse()
             .map_err(|_| invalid_request_trailer("Invalid machine reference."))?;
         check_machine_request(
-            &req.environment_id,
+            &req.environment_id
+                .parse()
+                .map_err(|_| invalid_request_trailer("Invalid machine reference."))?,
             &machine_id,
             environment_id,
             may_control,
@@ -122,12 +126,12 @@ impl TerminalDirectoryManager {
 }
 
 fn check_machine_request(
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     machine_id: &CoreId,
     local_environment_id: &EnvironmentId,
     may_control: bool,
 ) -> Result<(), Trailer> {
-    if !is_valid_ref_part(environment_id) || !is_valid_ref_part(machine_id.as_str()) {
+    if !is_valid_ref_part(environment_id.as_str()) || !is_valid_ref_part(machine_id.as_str()) {
         return Err(invalid_request_trailer("Invalid machine reference."));
     }
     if !may_control {
@@ -137,7 +141,7 @@ fn check_machine_request(
             "Control permission is required to change a machine.",
         ));
     }
-    if environment_id != local_environment_id.as_str() {
+    if environment_id != local_environment_id {
         return Err(machine_gone());
     }
     Ok(())

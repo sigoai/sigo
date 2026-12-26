@@ -5,6 +5,7 @@ use super::{
     WorktreeIntent, WorktreeIntentKind, checkout_worktree, codes, compute_branch_intent,
     git_location, layout_shows_terminal, read_git_catalog,
 };
+use sigo_types::id::{CoreId, LayoutIntentId, SpaceId, TabId, TerminalId};
 
 pub(super) async fn resolve_or_create_branch_checkout(
     catalog: &GitCatalog,
@@ -128,16 +129,20 @@ pub(super) async fn find_spaces_for_checkouts(
     places: &HashMap<String, String>,
     common_dir: &str,
     paths: &HashSet<String>,
-) -> HashMap<String, (String, Option<String>)> {
+) -> HashMap<String, (SpaceId, Option<String>)> {
     let mut found = HashMap::new();
     let Some(spaces) = doc.and_then(|d| d.get("spaces")).and_then(Value::as_array) else {
         return found;
     };
     for space in spaces {
-        let Some(space_id) = space.get("id").and_then(Value::as_str) else {
+        let Some(space_id) = space
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<SpaceId>().ok())
+        else {
             continue;
         };
-        let Some(cwd) = places.get(space_id) else {
+        let Some(cwd) = places.get(space_id.as_str()) else {
             continue;
         };
         if let Ok(Some(loc)) = git_location(cwd).await
@@ -149,29 +154,29 @@ pub(super) async fn find_spaces_for_checkouts(
                 .get("name")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned);
-            found.insert(loc.checkout, (space_id.to_owned(), name));
+            found.insert(loc.checkout, (space_id, name));
         }
     }
     found
 }
 
-pub(super) fn layout_has_space(doc: Option<&Value>, space_id: &str) -> bool {
+pub(super) fn layout_has_space(doc: Option<&Value>, space_id: &SpaceId) -> bool {
     doc.and_then(|d| d.get("spaces"))
         .and_then(Value::as_array)
         .is_some_and(|spaces| {
             spaces
                 .iter()
-                .any(|sp| sp.get("id").and_then(Value::as_str) == Some(space_id))
+                .any(|sp| sp.get("id").and_then(Value::as_str) == Some(space_id.as_str()))
         })
 }
 
 pub(super) async fn recover_worktree_terminal(
     session: &CoreSession,
     doc: Option<&Value>,
-    space_id: &str,
-    tab_id: &str,
+    space_id: &SpaceId,
+    tab_id: &TabId,
     cwd: &str,
-) -> Result<Option<String>, Trailer> {
+) -> Result<Option<TerminalId>, Trailer> {
     let list = session
         .terminal_list(TerminalListParams {
             all: Some(true),
@@ -189,8 +194,8 @@ pub(super) async fn recover_worktree_terminal(
         .terminals
         .iter()
         .filter(|t| {
-            t.labels.get(HERDR_SPACE_LABEL).map(String::as_str) == Some(space_id)
-                && t.labels.get(HERDR_TAB_LABEL).map(String::as_str) == Some(tab_id)
+            t.labels.get(HERDR_SPACE_LABEL).map(String::as_str) == Some(space_id.as_str())
+                && t.labels.get(HERDR_TAB_LABEL).map(String::as_str) == Some(tab_id.as_str())
         })
         .collect();
     if matches.is_empty() {
@@ -211,15 +216,25 @@ pub(super) async fn recover_worktree_terminal(
             "Uncertain worktree terminal recovery state.",
         ));
     }
-    Ok(Some(matched.address.clone()))
+    parse_worktree_address(&matched.address).map(Some)
+}
+
+pub(super) fn parse_worktree_address(address: &str) -> Result<TerminalId, Trailer> {
+    address.parse().map_err(|_| {
+        Trailer::error(
+            StatusCode::DeadlineExceeded,
+            codes::OUTCOME_UNKNOWN,
+            "Invalid worktree terminal address.",
+        )
+    })
 }
 
 pub(super) fn deterministic_worktree_intent_id(
-    core_id: &str,
+    core_id: &CoreId,
     common_dir: &str,
     path: &str,
-) -> String {
-    let payload = serde_json::to_string(&[core_id, common_dir, path]).unwrap_or_default();
+) -> Result<LayoutIntentId, Trailer> {
+    let payload = serde_json::to_string(&[core_id.as_str(), common_dir, path]).unwrap_or_default();
     let digest = Sha256::digest(payload.as_bytes());
     let mut hex = String::with_capacity(64);
     for b in digest {
@@ -234,10 +249,12 @@ pub(super) fn deterministic_worktree_intent_id(
         &hex[17..20],
         &hex[20..32]
     )
+    .parse()
+    .map_err(|_| super::invalid_req("Invalid worktree intent."))
 }
 
 pub(super) fn build_enter_response(
-    space_id: String,
+    space_id: SpaceId,
     checkout: String,
     snapshot: &VersionedSnapshot,
 ) -> Result<EnterWorktreeResponse, Trailer> {
@@ -252,7 +269,7 @@ pub(super) fn build_enter_response(
         None => None,
     };
     Ok(EnterWorktreeResponse {
-        space_id,
+        space_id: space_id.into_inner(),
         checkout,
         snapshot_version: snapshot.version,
         snapshot_value_json,

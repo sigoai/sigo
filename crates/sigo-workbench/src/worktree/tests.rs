@@ -218,7 +218,9 @@ async fn scratch_root_resolves_git_toplevel_and_plain_dir() {
 
 #[test]
 fn deterministic_worktree_intent_id_matches_ts_uuid_v8_shape() {
-    let id = deterministic_worktree_intent_id("core-1", "/repo/.git", "/repo");
+    let id = deterministic_worktree_intent_id(&"core-1".parse().unwrap(), "/repo/.git", "/repo")
+        .unwrap()
+        .into_inner();
     assert_eq!(id.len(), 36);
     assert!(Uuid::parse_str(&id).is_ok());
     assert_eq!(&id[14..15], "8");

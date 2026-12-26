@@ -13,7 +13,7 @@ use super::{
     layout_ids, layout_shows_terminal, terminal_launch, terminal_placement,
     validate_layout_document,
 };
-use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, TabId};
+use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, TabId, TerminalId};
 
 pub(super) async fn read_layout_doc(
     session: &CoreSession,
@@ -80,9 +80,9 @@ pub(super) fn settled_response(
         result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
             snapshot: Some(snapshot.to_proto()?),
             obsolete,
-            created_tab_id: created_tab_id.map(|id| id.into_inner()),
-            created_pane_id: created_pane_id.map(|id| id.into_inner()),
-            focused_pane_id: focused_pane_id.map(|id| id.into_inner()),
+            created_tab_id: created_tab_id.map(TabId::into_inner),
+            created_pane_id: created_pane_id.map(PaneId::into_inner),
+            focused_pane_id: focused_pane_id.map(PaneId::into_inner),
             release_failures: Vec::new(),
             restored: None,
             needs_confirmation: false,
@@ -95,7 +95,10 @@ pub(super) fn terminal_created_response(
     position: TerminalPosition,
     intent_id: &LayoutIntentId,
 ) -> Result<EditLayoutResponse, Trailer> {
-    let tab_created = position.tab_id == layout_ids(intent_id).tab_id;
+    let tab_created = position.tab_id
+        == layout_ids(intent_id)
+            .ok_or_else(|| invalid_req("Invalid intent.id."))?
+            .tab_id;
     Ok(EditLayoutResponse {
         result: Some(edit_layout_response::Result::TerminalCreated(
             LayoutTerminalCreated {
@@ -268,7 +271,7 @@ pub(super) async fn read_terminal_cwd(session: &CoreSession, address: &str) -> O
 pub(super) async fn release_closed_terminals(
     session: &CoreSession,
     on: Option<&str>,
-    terminals: &[String],
+    terminals: &[TerminalId],
     mode: CloseMode,
     committed: &VersionedSnapshot,
 ) -> Vec<LayoutReleaseFailure> {
@@ -282,7 +285,7 @@ pub(super) async fn release_closed_terminals(
     for address in terminals {
         if latest.is_none() && mode == CloseMode::End {
             failures.push(LayoutReleaseFailure {
-                terminal_id: address.clone(),
+                terminal_id: address.to_string(),
                 operation: operation.to_owned(),
                 reason: "unconfirmed".to_owned(),
             });
@@ -292,10 +295,10 @@ pub(super) async fn release_closed_terminals(
             .as_ref()
             .and_then(|s| s.value.as_ref())
             .or(committed.value.as_ref());
-        if active_doc.is_some_and(|doc| layout_shows_terminal(doc, address)) {
+        if active_doc.is_some_and(|doc| layout_shows_terminal(doc, address.as_str())) {
             if mode == CloseMode::End {
                 failures.push(LayoutReleaseFailure {
-                    terminal_id: address.clone(),
+                    terminal_id: address.to_string(),
                     operation: operation.to_owned(),
                     reason: "still_in_layout".to_owned(),
                 });
@@ -303,7 +306,7 @@ pub(super) async fn release_closed_terminals(
             continue;
         }
 
-        let target_addr = route_terminal_address(on, address);
+        let target_addr = route_terminal_address(on, address.as_str());
         let res = match mode {
             CloseMode::End => {
                 tokio::time::timeout(CLOSE_TIMEOUT, kill_and_rm_terminal(session, &target_addr))
@@ -321,7 +324,7 @@ pub(super) async fn release_closed_terminals(
         };
         if !matches!(res, Ok(Ok(()))) {
             failures.push(LayoutReleaseFailure {
-                terminal_id: address.clone(),
+                terminal_id: address.to_string(),
                 operation: operation.to_owned(),
                 reason: "unconfirmed".to_owned(),
             });
@@ -431,9 +434,9 @@ pub(super) struct ParsedRestoreClosed {
     pub(super) pane_id: Option<PaneId>,
     pub(super) space_index: usize,
     pub(super) tab_index: usize,
-    pub(super) shared_terminals: Vec<String>,
+    pub(super) shared_terminals: Vec<TerminalId>,
     /// Terminals to check for liveness: the closed pane's, or every one in the closed Tab.
-    pub(super) terminals: Vec<String>,
+    pub(super) terminals: Vec<TerminalId>,
 }
 
 pub(super) enum ParsedIntent {
@@ -445,7 +448,7 @@ pub(super) enum ParsedIntent {
         space_id: SpaceId,
         tab_id: TabId,
         pane_id: PaneId,
-        terminal: String,
+        terminal: TerminalId,
         created_ms: u64,
         finished_ms: u64,
     },
@@ -480,11 +483,11 @@ fn parse_restore_closed(rc: RestoreClosedIntent) -> Result<ParsedRestoreClosed, 
         Some([tab]) => tab.get("root").unwrap_or(&Value::Null),
         _ => return Err(invalid()),
     };
+    let pane_id = rc.pane_id.as_deref().map(parse_id).transpose()?;
     let mut terminals = Vec::new();
-    match rc.pane_id.as_deref() {
+    match pane_id.as_ref() {
         Some(pane_id) => {
-            let pane = find_block_by_id(root, &pane_id.parse().map_err(|_| invalid())?)
-                .ok_or_else(invalid)?;
+            let pane = find_block_by_id(root, pane_id).ok_or_else(invalid)?;
             collect_node_terminals(pane, &mut terminals);
         }
         None => collect_node_terminals(root, &mut terminals),
@@ -494,10 +497,14 @@ fn parse_restore_closed(rc: RestoreClosedIntent) -> Result<ParsedRestoreClosed, 
     Ok(ParsedRestoreClosed {
         id: parse_id(&rc.id)?,
         closed_space,
-        pane_id: rc.pane_id.as_deref().map(parse_id).transpose()?,
+        pane_id,
         space_index: rc.space_index as usize,
         tab_index: rc.tab_index as usize,
-        shared_terminals: rc.shared_terminals,
+        shared_terminals: rc
+            .shared_terminals
+            .into_iter()
+            .map(|s| parse_id(&s))
+            .collect::<Result<_, _>>()?,
         terminals,
     })
 }
@@ -645,31 +652,8 @@ pub(super) fn parse_move_zone(raw: i32) -> Result<MovePaneZone, Trailer> {
     }
 }
 
-pub(super) fn validate_worktree_name(name: &str) -> Result<(), Trailer> {
-    if name.is_empty()
-        || name.len() > 32
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-    {
-        return Err(invalid_req("Invalid worktree name."));
-    }
-    Ok(())
-}
+mod create;
 
-pub(super) fn validate_worktree_branch(branch: &str) -> Result<(), Trailer> {
-    if branch.is_empty()
-        || branch.len() > 255
-        || branch.starts_with('-')
-        || branch.contains("@{")
-        || branch.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return Err(invalid_req("Invalid worktree branch."));
-    }
-    Ok(())
-}
-
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(super) fn parse_proto_intent(
     intent: Option<edit_layout_request::Intent>,
 ) -> Result<ParsedIntent, Trailer> {
@@ -682,121 +666,7 @@ pub(super) fn parse_proto_intent(
     };
 
     match intent {
-        edit_layout_request::Intent::CreateTerminal(c) => {
-            validate_uuid(&c.id, "intent.id")?;
-            let placement = match c.placement.and_then(|p| p.kind) {
-                Some(terminal_placement::Kind::Space(sp)) => {
-                    let name = validate_optional_name(sp.name, "placement.name")?;
-                    let folder = match sp.folder {
-                        Some(f) => {
-                            let t = f.trim().to_owned();
-                            if t.is_empty() || t.len() > MAX_PATH_LEN {
-                                return Err(invalid_req("Invalid placement.folder."));
-                            }
-                            Some(t)
-                        }
-                        None => None,
-                    };
-                    CreateTerminalPlacement::Space { name, folder }
-                }
-                Some(terminal_placement::Kind::Tab(tb)) => {
-                    validate_id(&tb.space_id, "placement.space_id")?;
-                    CreateTerminalPlacement::Tab {
-                        space_id: parse_id(&tb.space_id)?,
-                    }
-                }
-                Some(terminal_placement::Kind::TabCurrentDirectory(tb)) => {
-                    validate_id(&tb.space_id, "placement.space_id")?;
-                    if let Some(ref t) = tb.terminal {
-                        validate_id(t, "placement.terminal")?;
-                    }
-                    CreateTerminalPlacement::TabCurrentDirectory {
-                        space_id: parse_id(&tb.space_id)?,
-                        terminal: tb.terminal,
-                    }
-                }
-                Some(terminal_placement::Kind::Split(sp)) => {
-                    validate_id(&sp.space_id, "placement.space_id")?;
-                    validate_id(&sp.tab_id, "placement.tab_id")?;
-                    validate_id(&sp.pane_id, "placement.pane_id")?;
-                    CreateTerminalPlacement::Split {
-                        space_id: parse_id(&sp.space_id)?,
-                        tab_id: parse_id(&sp.tab_id)?,
-                        pane_id: parse_id(&sp.pane_id)?,
-                        direction: parse_split_direction(sp.direction)?,
-                    }
-                }
-                Some(terminal_placement::Kind::SplitCurrentDirectory(sp)) => {
-                    validate_id(&sp.space_id, "placement.space_id")?;
-                    validate_id(&sp.tab_id, "placement.tab_id")?;
-                    validate_id(&sp.pane_id, "placement.pane_id")?;
-                    if let Some(ref t) = sp.terminal {
-                        validate_id(t, "placement.terminal")?;
-                    }
-                    CreateTerminalPlacement::SplitCurrentDirectory {
-                        space_id: parse_id(&sp.space_id)?,
-                        tab_id: parse_id(&sp.tab_id)?,
-                        pane_id: parse_id(&sp.pane_id)?,
-                        direction: parse_split_direction(sp.direction)?,
-                        terminal: sp.terminal,
-                    }
-                }
-                None => return Err(invalid_req("Missing create_terminal.placement.")),
-            };
-
-            let run = match c.run.and_then(|r| r.kind) {
-                Some(terminal_launch::Kind::Shell(_)) => ParsedTerminalLaunch::Shell,
-                Some(terminal_launch::Kind::Command(cmd)) => {
-                    let trimmed = cmd.command.trim().to_owned();
-                    if trimmed.is_empty() || trimmed.chars().count() > MAX_COMMAND_LEN {
-                        return Err(invalid_req("Invalid command launch."));
-                    }
-                    ParsedTerminalLaunch::Command(trimmed)
-                }
-                Some(terminal_launch::Kind::AgentPreset(ap)) => {
-                    let preset = match ProtoAgentPreset::try_from(ap.preset) {
-                        Ok(ProtoAgentPreset::Claude) => ParsedAgentPreset::Claude,
-                        Ok(ProtoAgentPreset::Codex) => ParsedAgentPreset::Codex,
-                        Ok(ProtoAgentPreset::Opencode) => ParsedAgentPreset::OpenCode,
-                        Ok(ProtoAgentPreset::Antigravity) => ParsedAgentPreset::Antigravity,
-                        _ => return Err(invalid_req("Invalid agent preset.")),
-                    };
-                    let prompt = ap.prompt.trim();
-                    if prompt.chars().count() > MAX_PROMPT_LEN || prompt.contains('\0') {
-                        return Err(invalid_req("Invalid agent message."));
-                    }
-                    ParsedTerminalLaunch::AgentPreset(preset, prompt.to_owned())
-                }
-                None => return Err(invalid_req("Missing create_terminal.run.")),
-            };
-
-            if let Some(ref wt) = c.worktree
-                && (wt.is_empty() || wt.len() > MAX_PATH_LEN)
-            {
-                return Err(invalid_req("Invalid worktree path."));
-            }
-            let new_worktree = match c.new_worktree {
-                Some(nw) => {
-                    validate_worktree_name(&nw.name)?;
-                    validate_worktree_branch(&nw.branch)?;
-                    Some(ParsedNewWorktree {
-                        name: nw.name,
-                        branch: nw.branch,
-                    })
-                }
-                None => None,
-            };
-            let name = validate_optional_name(c.name, "intent.name")?;
-
-            Ok(ParsedIntent::CreateTerminal(ParsedCreateTerminal {
-                id: parse_id(&c.id)?,
-                placement,
-                run,
-                worktree: c.worktree,
-                new_worktree,
-                name,
-            }))
-        }
+        edit_layout_request::Intent::CreateTerminal(c) => create::parse_create_terminal(c),
         edit_layout_request::Intent::SplitPane(sp) => {
             validate_uuid(&sp.id, "intent.id")?;
             validate_id(&sp.space_id, "space_id")?;
@@ -810,7 +680,7 @@ pub(super) fn parse_proto_intent(
                     space_id: parse_id(&sp.space_id)?,
                     tab_id: parse_id(&sp.tab_id)?,
                     pane_id: parse_id(&sp.pane_id)?,
-                    terminal: sp.terminal,
+                    terminal: parse_id(&sp.terminal)?,
                     direction,
                     title: None,
                 },
@@ -874,7 +744,7 @@ pub(super) fn parse_proto_intent(
                 space_id: parse_id(&collapse.space_id)?,
                 tab_id: parse_id(&collapse.tab_id)?,
                 pane_id: parse_id(&collapse.pane_id)?,
-                terminal: collapse.terminal,
+                terminal: parse_id(&collapse.terminal)?,
                 created_ms: collapse.created_ms,
                 finished_ms: collapse.finished_ms,
             })

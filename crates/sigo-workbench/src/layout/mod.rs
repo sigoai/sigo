@@ -8,7 +8,7 @@
 //! Layout watch shares `AgentProjectionManager`'s single per-core `events.subscribe` stream via
 //! `DocInvalidatedEvent` broadcasts (zero dedicated document connections per core).
 
-use sigo_types::id::{CoreId, LayoutIntentId};
+use sigo_types::id::{CoreId, LayoutIntentId, TerminalId};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -108,7 +108,7 @@ impl VersionedSnapshot {
 
 struct LayoutTopicCheckpoint {
     seq: u64,
-    views: BTreeMap<String, Value>,
+    views: BTreeMap<CoreId, Value>,
 }
 
 struct LayoutTopicReplay {
@@ -126,7 +126,7 @@ impl LayoutTopicReplay {
         }
     }
 
-    fn find(&self, cursor: &LayoutTopicCursor) -> Option<BTreeMap<String, Value>> {
+    fn find(&self, cursor: &LayoutTopicCursor) -> Option<BTreeMap<CoreId, Value>> {
         if cursor.generation != self.generation || cursor.seq == 0 {
             return None;
         }
@@ -136,7 +136,7 @@ impl LayoutTopicReplay {
             .map(|entry| entry.views.clone())
     }
 
-    fn checkpoint(&mut self, views: &BTreeMap<String, Value>) -> LayoutTopicCursor {
+    fn checkpoint(&mut self, views: &BTreeMap<CoreId, Value>) -> LayoutTopicCursor {
         if let Some(last) = self.history.back()
             && last.seq == self.seq
             && last.views == *views
@@ -321,7 +321,7 @@ enum CreateProgress {
 
 #[derive(Clone)]
 struct CreateBinding {
-    address: String,
+    address: TerminalId,
     created_ms: u64,
 }
 
@@ -367,6 +367,7 @@ impl Drop for FeedSubscription {
 }
 
 mod edit;
+mod read_rpc;
 mod service;
 mod watch_rpc;
 
