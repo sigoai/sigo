@@ -2,7 +2,6 @@
 
 mod access_ports;
 mod account_link;
-mod clock;
 mod cloud_host;
 mod computer;
 mod conversations_port;
@@ -12,9 +11,6 @@ mod core_probe;
 mod daemon;
 mod drain;
 mod environment_service;
-mod explainer_follow_ups;
-mod explainer_native;
-mod explainer_outbox;
 mod files_wiring;
 mod foreground;
 mod handoff;
@@ -32,8 +28,6 @@ mod rpc_server;
 mod runtime_supervisor;
 mod session_prompts;
 mod snapshot_key_rotation;
-mod source_comparison_rpc;
-mod source_registry;
 mod streams;
 mod supervision;
 mod supervision_rpc;
@@ -478,8 +472,7 @@ mod tests {
             allow_remote_writes: false,
             remote_updater: None,
             claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
+            explainer_outbox: None,
         });
 
         let foreign_peer = PeerCredentials {

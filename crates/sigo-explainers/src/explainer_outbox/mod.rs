@@ -4,17 +4,20 @@ use sigo_types::id::{ExplainerConsentId, ExplainerPublishId};
 mod rpc;
 pub(crate) mod store;
 
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_access::SessionCaller;
+use sigo_environment_store::EnvironmentStore;
 use sigo_explainer_capture::{CaptureError, capture_public};
 use sigo_service_client::explainers::ExplainerPublication;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
+use sigo_types::id::{AccountId, CoreId, ExplainerId, TerminalId};
+use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
-use sigo_workbench::EnvironmentExplainerReady;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use tokio::sync::{Mutex, Notify, watch};
@@ -22,8 +25,7 @@ use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use self::store::{Entry, Outbox, Pending, Publication, Scope, Stage, SubmitOutcome};
-use crate::daemon::ReplicaCredentialReader;
-use crate::relay_link::read_environment_snapshot;
+use sigo_access::{RelayDeviceContext, SessionAttachment};
 
 pub(crate) use self::rpc::ExplainerPublicationRpc;
 
@@ -47,16 +49,36 @@ enum PublicationStatus {
     Published(ExplainerPublication),
 }
 
-/// Tells the Environment streams that are open now about a publication that reached Sigo.
+pub struct PublicationCredential {
+    pub account_id: AccountId,
+    pub bearer: SecretString,
+}
+
+pub type CredentialReader = Arc<
+    dyn Fn(&str) -> sigo_types::BoxFuture<'static, Option<PublicationCredential>> + Send + Sync,
+>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnvironmentExplainerReady {
+    pub explainer_id: ExplainerId,
+    pub version: u32,
+    pub title: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
+    pub published_at_ms: i64,
+    pub has_thumbnail: Option<bool>,
+}
+
+/// Tells currently open Environment streams about a publication that reached Sigo.
 pub(crate) type AnnounceReady = Arc<dyn Fn(EnvironmentExplainerReady) + Send + Sync>;
 
 #[derive(Clone)]
-pub(crate) struct ExplainerOutbox(Arc<Inner>);
+pub struct ExplainerOutbox(Arc<Inner>);
 
 struct Inner {
-    state_dir: PathBuf,
+    environment: EnvironmentStore,
     store: Outbox,
-    credential: Option<ReplicaCredentialReader>,
+    credential: Option<CredentialReader>,
     announce: AnnounceReady,
     wake: Notify,
     link_changes: watch::Receiver<u64>,
@@ -67,16 +89,16 @@ struct Inner {
 }
 
 impl ExplainerOutbox {
-    pub(crate) async fn start(
-        state_dir: &Path,
-        credential: Option<ReplicaCredentialReader>,
+    pub async fn start(
+        environment: EnvironmentStore,
+        credential: Option<CredentialReader>,
         shutdown: watch::Receiver<bool>,
         link_changes: watch::Receiver<u64>,
         announce: AnnounceReady,
     ) -> Result<Self, StoreError> {
         let outbox = Self(Arc::new(Inner {
-            state_dir: state_dir.to_owned(),
-            store: Outbox::open(state_dir).await?,
+            store: Outbox::open(environment.state_dir()).await?,
+            environment,
             credential,
             announce,
             wake: Notify::new(),
@@ -91,14 +113,19 @@ impl ExplainerOutbox {
     }
 
     /// Stops the outbox loop and explicitly closes its SQLite writer thread.
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         self.0.tasks.close();
         let _ = tokio::time::timeout(Duration::from_secs(2), self.0.tasks.wait()).await;
         self.0.store.close().await;
     }
 
-    pub(crate) async fn scope(&self) -> Option<Scope> {
-        linked_scope(&self.0.state_dir).await
+    /// Bind a Relay session to the publication scope that was active when it connected.
+    pub async fn attach_session(&self, device: &RelayDeviceContext) {
+        device.set_session_attachment(self.scope().await.map(SessionAttachment::new));
+    }
+
+    async fn scope(&self) -> Option<Scope> {
+        linked_scope(&self.0.environment).await
     }
 
     async fn pending(&self, scope: &Scope) -> Result<Option<Pending>, StoreError> {
@@ -305,7 +332,7 @@ impl ExplainerOutbox {
         {
             Ok(receipt) => {
                 if crate::explainer_follow_ups::record_publication(
-                    &self.0.state_dir,
+                    &self.0.environment,
                     &scope.service,
                     &scope.account,
                     &input,
@@ -356,8 +383,9 @@ impl ExplainerOutbox {
     }
 }
 
-async fn linked_scope(state_dir: &Path) -> Option<Scope> {
-    read_environment_snapshot(state_dir)
+async fn linked_scope(environment: &EnvironmentStore) -> Option<Scope> {
+    environment
+        .read_link_snapshot()
         .await
         .ok()
         .flatten()
@@ -371,12 +399,12 @@ async fn linked_scope(state_dir: &Path) -> Option<Scope> {
 
 /// Whether `caller` may see what the linked Account publishes. A Relay session that began under
 /// another Account may not, even while it stays open.
-pub(crate) async fn sees_publications(state_dir: &Path, caller: &SessionCaller) -> bool {
+pub async fn sees_publications(environment: &EnvironmentStore, caller: &SessionCaller) -> bool {
     let Some(relay) = caller.relay_context() else {
         return true;
     };
     let scope = relay.session_attachment::<Scope>();
-    scope.is_some() && scope == linked_scope(state_dir).await
+    scope.is_some() && scope == linked_scope(environment).await
 }
 
 /// The ready event of a delivered publication, or `None` when no terminal published it.
@@ -433,12 +461,18 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn unlinked_outbox_parks_with_zero_periodic_wakeups() {
         let dir = temp_dir("sigo-outbox-park");
-        sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
+        sigo_store::ensure_private_dir(&dir).unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
         let (_link_tx, link_rx) = watch::channel(0u64);
-        let outbox = ExplainerOutbox::start(&dir, None, stop_rx, link_rx, Arc::new(|_| {}))
-            .await
-            .unwrap();
+        let outbox = ExplainerOutbox::start(
+            EnvironmentStore::new(&dir),
+            None,
+            stop_rx,
+            link_rx,
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
         // Let the runner perform its single startup pass and park.
         tokio::time::sleep(Duration::from_millis(1)).await;
         let startup_wakeups = outbox.0.wakeups.load(AtomicOrdering::Relaxed);
@@ -504,17 +538,16 @@ mod tests {
         async fn new(statuses: &'static [&'static str]) -> Self {
             let origin = service(statuses).await;
             let dir = temp_dir("sigo-outbox-ready");
-            sigo_host_state::ensure_private_socket_dir(&dir).unwrap();
-            let environment = sigo_environment_store::EnvironmentStore::new(&dir);
+            sigo_store::ensure_private_dir(&dir).unwrap();
+            let environment = EnvironmentStore::new(&dir);
             environment.load_or_create_environment_id().await.unwrap();
             environment
                 .save_account_link_at(&origin, &"account-1".parse().unwrap(), 1, None, None)
                 .await
                 .unwrap();
-            let credential: ReplicaCredentialReader = Arc::new(|_| {
+            let credential: CredentialReader = Arc::new(|_| {
                 Box::pin(async {
-                    Some(sigo_workspace_replica::StoredReplicaCredential {
-                        receipt_id: "receipt".parse().unwrap(),
+                    Some(PublicationCredential {
                         bearer: "token".to_owned().into(),
                         account_id: "account-1".parse().unwrap(),
                     })
@@ -525,7 +558,7 @@ mod tests {
             let (stop, stop_rx) = watch::channel(false);
             let (link, link_rx) = watch::channel(0u64);
             let outbox = ExplainerOutbox::start(
-                &dir,
+                environment,
                 Some(credential),
                 stop_rx,
                 link_rx,

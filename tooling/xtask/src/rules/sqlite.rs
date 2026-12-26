@@ -27,7 +27,8 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
             }
             let allowed = match dep.name.as_str() {
                 "sigo-environment-store" => {
-                    environment_host(krate) || matches!(krate, "sigo" | "sigo-terminal-streams")
+                    environment_host(krate)
+                        || matches!(krate, "sigo" | "sigo-terminal-streams" | "sigo-explainers")
                 }
                 "rusqlite" => matches!(
                     krate,
@@ -43,7 +44,7 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
                         | "sigo-model-access"
                         | "sigo-skills"
                         | "sigo-routines"
-                        | "sigo-daemon"
+                        | "sigo-explainers"
                         | "sigo-cli"
                         | "sigo-updater"
                 ),
@@ -181,8 +182,8 @@ fn owner(krate: &str, file: &str, function: &str) -> Option<&'static str> {
             "src/namespace.rs",
             "open" | "drifted_capabilities" | "inspect_connectors" | "inspect_connectors_async",
         ) => "bots.sqlite",
-        ("sigo-daemon", "src/explainer_follow_ups/ledger.rs", "open") => "ledger.sqlite",
-        ("sigo-daemon", "src/explainer_outbox/store.rs", "open") => "explainer-outbox.sqlite",
+        ("sigo-explainers", "src/explainer_follow_ups/ledger.rs", "open") => "ledger.sqlite",
+        ("sigo-explainers", "src/explainer_outbox/store.rs", "open") => "explainer-outbox.sqlite",
         ("sigo-cli", "src/credential_store.rs", "with_lock") => "cli-credentials.lock",
         ("sigo-updater", "src/updater.rs", "acquire") => "update.lock",
         _ => return None,

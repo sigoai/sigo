@@ -12,7 +12,7 @@ use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
 use crate::peer::PeerCredentials;
 use crate::relay_channel_keys::load_or_rotate_channel_keys;
-use crate::relay_responder::{accept_relay_channel_with_token, identify_channel_device};
+use crate::relay_responder::accept_relay_channel_with_token;
 use crate::rpc_server::serve_authenticated_mux_session_with_token;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
@@ -272,11 +272,11 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
 
     let access = &router.host().access;
     let device_a = AwsLcDeviceSigner::generate().unwrap();
-    let device_a_id = identify_channel_device(&device_a.public_key()).unwrap();
+    let device_a_id = sigo_access::identify_channel_device(&device_a.public_key()).unwrap();
     crate::test_support::trust_device(&state_dir, access, &device_a_id).await;
 
     let device_b = AwsLcDeviceSigner::generate().unwrap();
-    let device_b_id = identify_channel_device(&device_b.public_key()).unwrap();
+    let device_b_id = sigo_access::identify_channel_device(&device_b.public_key()).unwrap();
     crate::test_support::trust_device(&state_dir, access, &device_b_id).await;
 
     let relay_subsystem_token = daemon.daemon_token().child_token();

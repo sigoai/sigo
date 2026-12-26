@@ -3363,7 +3363,6 @@ dependencies = [
  "base64 0.22.1",
  "herdr-client",
  "prost",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2",
@@ -3372,9 +3371,8 @@ dependencies = [
  "sigo-conversations",
  "sigo-daemon-client",
  "sigo-environment-store",
- "sigo-explainer-capture",
+ "sigo-explainers",
  "sigo-files",
- "sigo-git",
  "sigo-host-state",
  "sigo-inbox",
  "sigo-logging",
@@ -3485,6 +3483,40 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots",
+]
+
+[[package]]
+name = "sigo-explainers"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "herdr-client",
+ "prost",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-access",
+ "sigo-channel",
+ "sigo-conversations",
+ "sigo-environment-store",
+ "sigo-explainer-capture",
+ "sigo-files",
+ "sigo-git",
+ "sigo-inbox",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-terminal-streams",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

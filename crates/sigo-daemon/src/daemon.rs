@@ -3,7 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
@@ -109,7 +109,7 @@ pub(crate) fn owned_stores() -> [OwnedStore; 6] {
         store(
             "explainer_outbox",
             Database::ExplainerOutbox,
-            crate::explainer_outbox::store::SCHEMA_PLAN,
+            sigo_explainers::OUTBOX_SCHEMA_PLAN,
         ),
         store(
             sigo_inbox::INBOX_MARKS_MODULE,
@@ -301,7 +301,7 @@ impl RunningDaemon {
         self.runtime.shutdown().await;
         self.notifications.shutdown().await;
         self.inbox.marks().close();
-        if let Some(outbox) = self.router.host().explainer_outbox() {
+        if let Some(outbox) = &self.router.host().explainer_outbox {
             outbox.shutdown().await;
         }
 
@@ -441,7 +441,7 @@ impl RunningDaemon {
         self.workspace_replica.shutdown().await;
         self.notifications.shutdown().await;
         self.inbox.marks().close();
-        if let Some(outbox) = self.router.host().explainer_outbox() {
+        if let Some(outbox) = &self.router.host().explainer_outbox {
             outbox.shutdown().await;
         }
         if self.cloud_host.is_enabled() {
@@ -675,7 +675,6 @@ pub async fn start_daemon_speaking(
     // 3. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, environment_id, tracker.clone());
-    let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
     let rpc_state = Arc::new(DaemonWiring {
         state_dir: options.state_dir.clone(),
         app_version: options.app_version.clone(),
@@ -704,7 +703,6 @@ pub async fn start_daemon_speaking(
         allow_remote_writes,
         claude_home: resolve_claude_home(),
         explainer_outbox,
-        follow_ups_wake,
     });
     let daemon_token = CancellationToken::new();
     let router = DaemonRouter::with_tasks(&rpc_state, tracker.clone(), daemon_token.child_token());
@@ -778,7 +776,7 @@ pub async fn start_daemon_speaking(
         rpc_state.claude_home.clone(),
         shutdown_rx.clone(),
     );
-    crate::explainer_follow_ups::spawn(&tracker, rpc_state.explainer_deps(), shutdown_rx);
+    router.explainers.spawn_follow_ups(&tracker, shutdown_rx);
     spawn_relay_supervisor_tracked(
         Arc::clone(&router),
         RelayTimingConfig::default(),
@@ -858,21 +856,39 @@ async fn start_outbox(
     streams: &TerminalStreamManager,
     relay_state: &RelayState,
     shutdown_rx: &watch::Receiver<bool>,
-) -> Arc<OnceLock<crate::explainer_outbox::ExplainerOutbox>> {
-    let explainer_outbox = Arc::new(OnceLock::new());
+) -> Option<sigo_explainers::ExplainerOutbox> {
     let projection = streams.environment_projection().clone();
-    if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
-        state_dir,
-        credential.map(|provider| provider.0),
+    let credential = credential.map(|reader| -> sigo_explainers::CredentialReader {
+        Arc::new(move |service| {
+            let read = (reader.0)(service);
+            Box::pin(async move {
+                read.await
+                    .map(|credential| sigo_explainers::PublicationCredential {
+                        account_id: credential.account_id,
+                        bearer: credential.bearer,
+                    })
+            })
+        })
+    });
+    sigo_explainers::ExplainerOutbox::start(
+        sigo_environment_store::EnvironmentStore::new(state_dir),
+        credential,
         shutdown_rx.clone(),
         relay_state.link_generation(),
-        Arc::new(move |ready| projection.announce_explainer_ready(ready)),
+        Arc::new(move |ready| {
+            projection.announce_explainer_ready(sigo_workbench::EnvironmentExplainerReady {
+                explainer_id: ready.explainer_id,
+                version: ready.version,
+                title: ready.title,
+                core_id: ready.core_id,
+                terminal_id: ready.terminal_id,
+                published_at_ms: ready.published_at_ms,
+                has_thumbnail: ready.has_thumbnail,
+            });
+        }),
     )
     .await
-    {
-        let _ = explainer_outbox.set(outbox);
-    }
-    explainer_outbox
+    .ok()
 }
 
 /// Validates existing non-core SQLite stores under per-module supervision.
