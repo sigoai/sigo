@@ -18,7 +18,7 @@ use nsh_platform_macos::objc2::{MainThreadMarker, msg_send};
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::live_preview::{PreviewView, PreviewViewEvent};
-use crate::live_preview::{PreviewEntry, PreviewHost, PreviewPage};
+use sigo_live_preview_client::{PreviewEntry, PreviewHost, PreviewPage};
 
 const PAGE: &str = "<body style='margin:0'><a id=out href='https://other.example.test/x' \
     style='display:block;width:400px;height:300px'>out</a>";

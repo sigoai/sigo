@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest as _, Sha256};
 use url::Url;
 
-use crate::state::validate_link_url;
+use sigo_shell_client::state::validate_link_url;
 
 /// Bundled custom scheme for Sigo's embedded Web surface (`ADR-0087 §5`, `SIGO-1061`).
 pub(crate) const BUNDLED_SCHEME: &str = "sigo-app";

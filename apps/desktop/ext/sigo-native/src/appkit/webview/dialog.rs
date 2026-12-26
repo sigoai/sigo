@@ -3,6 +3,7 @@
 //! The window has one `WKWebView`, in the work area, which is out of focus behind a dialog. While
 //! this component is mounted it borrows that view, see-through, so the page draws only its dialog.
 
+use nsh_platform_macos::objc2::DefinedClass;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -16,7 +17,7 @@ use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 use nsh_platform_macos::objc2_foundation::NSString;
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 
-use super::{ACTIVE_WEBVIEW, SharedWebViewState, SigoWebHostView, update_place};
+use super::{ACTIVE_WEBVIEW, Registration, SharedWebViewState, SigoWebHostView, update_place};
 
 const NAME: &str = "sigo.webview.dialog";
 
@@ -29,15 +30,15 @@ struct SigoWebDialogComponent {
 }
 
 impl SigoWebDialogComponent {
-    fn new() -> Self {
-        let container = SigoWebHostView::new(crate::appkit::require_main_thread());
+    fn new(ports: &Registration) -> Self {
+        let container = SigoWebHostView::new(crate::appkit::require_main_thread(), ports.clone());
         container.setWantsLayer(true);
         let state = active_state();
         if let Some(state) = &state {
             state.borrow_mut().dialog = Some(container.clone());
             move_web(state);
-            if let Ok((spawner, surface)) = crate::web_surface_handles() {
-                spawner.spawn_tracked(async move { surface.focus_reported_page().await });
+            if let Some(surface) = ports.web() {
+                surface.focus(false);
             }
         }
         Self { container, state }
@@ -87,11 +88,11 @@ impl NativeComponent for SigoWebDialogComponent {
     }
 }
 
-pub(super) fn register(components: &Components) {
+pub(super) fn register(components: &Components, ports: Registration) {
     components.register(
         NAME,
-        Rc::new(|_cx: ComponentContext| -> Box<dyn NativeComponent> {
-            Box::new(SigoWebDialogComponent::new())
+        Rc::new(move |_cx: ComponentContext| -> Box<dyn NativeComponent> {
+            Box::new(SigoWebDialogComponent::new(&ports))
         }),
     );
 }
@@ -232,7 +233,13 @@ pub(crate) fn picture_page() {
 
 fn show_picture(shared: &SharedState, image: &AnyObject) {
     // The dialog may be gone already, and then nothing would take the picture away.
-    if !crate::web_surface_handles().is_ok_and(|(_, surface)| surface.snapshot().dialog) {
+    if !shared
+        .borrow()
+        .container
+        .ivars()
+        .web()
+        .is_some_and(|surface| surface.dialog_visible())
+    {
         return;
     }
     let Some(image_view) = AnyClass::get(c"NSImageView") else {

@@ -24,8 +24,9 @@ use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 use crate::appkit::webkit::ensure_webkit_loaded;
 use crate::appkit::webview::delegate::followed_by_user;
 use crate::appkit::webview::policy::PERMISSION_DENY;
-use crate::live_preview::{
-    self, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation, PreviewPage,
+use sigo_live_preview_client::{
+    self as live_preview, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation,
+    PreviewPage,
 };
 
 const POLICY_CANCEL: isize = 0;

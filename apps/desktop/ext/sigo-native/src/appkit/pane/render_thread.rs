@@ -9,6 +9,11 @@
 //! - Idle panes park indefinitely (0 FPS).
 //! - Dropping [`PaneRenderHandle`] signals shutdown and joins the render thread cleanly.
 
+mod capture;
+mod drawable;
+mod geometry;
+mod pacing;
+
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
@@ -19,23 +24,22 @@ use nsh_core::JsonValue;
 use sigo_terminal_client::{DefaultColors, TerminalPane, WakeSink};
 use sigo_terminal_renderer::color::{Rgb, Theme};
 use sigo_terminal_renderer::gpu::GpuRenderer;
-use sigo_terminal_renderer::gpu_kitty::ImageStamp;
 use sigo_terminal_renderer::grid::Grid;
-use sigo_terminal_renderer::overlay::{LinkSpan, Overlay, Scrollbar, Span};
-use sigo_terminal_renderer::packed;
+use sigo_terminal_renderer::overlay::Overlay;
 use sigo_terminal_renderer::preedit::{PreeditComposition, apply_preedit};
-use sigo_terminal_renderer::scene::{CursorLook, CursorStyle, Inputs, Metrics, Scene};
+use sigo_terminal_renderer::scene::{CursorLook, CursorStyle, Inputs, Scene};
 use sigo_terminal_renderer::shared_atlas::{GlyphAtlasKey, SharedGlyphEntry, measure_cell_metrics};
 use sigo_terminal_renderer::wgpu;
 
 use crate::appkit::glyph_cache::{AsyncGlyphCache, GlyphFontMetrics};
 use crate::appkit::pane::pointer::CellMetricsCss;
 use crate::appkit::pane::submitter::{
-    FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
+    FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob,
 };
 use crate::appkit::pane::viewport::PaneViewport;
-use crate::numeric::{f32_from_u32, f32_from_u64, saturating_u32};
-use crate::workbench::{CursorLine, PaneRenderMetrics};
+use crate::appkit::ports::{FrameMetrics, Registration};
+use crate::numeric::{f32_from_u32, saturating_u32};
+use sigo_shell_client::explainer_ready::CursorLine;
 
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
 const FRAME_LATENCY: u32 = 2;
@@ -112,6 +116,7 @@ const OPENING_FRAMES: u8 = 2;
 
 /// State shared between the main-thread `SigoPaneSurfaceView`/`SigoPaneImeView` and the pane's render thread.
 pub(crate) struct PaneRenderShared {
+    pub(super) ports: Registration,
     wake: Mutex<bool>,
     cv: Condvar,
     quit: AtomicBool,
@@ -143,8 +148,14 @@ pub(crate) struct PaneRenderShared {
 }
 
 impl PaneRenderShared {
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
+        Self::with_ports(Registration::default())
+    }
+
+    pub(super) fn with_ports(ports: Registration) -> Self {
         Self {
+            ports,
             wake: Mutex::new(false),
             cv: Condvar::new(),
             quit: AtomicBool::new(false),
@@ -462,7 +473,7 @@ impl PaneRenderHandle {
     pub(crate) fn spawn(
         pane: Arc<TerminalPane>,
         shared: Arc<PaneRenderShared>,
-        metrics: Arc<PaneRenderMetrics>,
+        metrics: Arc<dyn FrameMetrics>,
         layer: LayerHandle,
         rt_handle: tokio::runtime::Handle,
     ) -> Result<Self, PaneRenderError> {
@@ -500,7 +511,7 @@ impl Drop for PaneRenderHandle {
     }
 }
 
-struct AliveGuard(Arc<PaneRenderMetrics>);
+struct AliveGuard(Arc<dyn FrameMetrics>);
 
 impl Drop for AliveGuard {
     fn drop(&mut self) {
@@ -515,89 +526,17 @@ fn present_mode() -> wgpu::PresentMode {
     }
 }
 
-fn effective_period_us(focused: bool, display_period_us: u32) -> u32 {
-    if focused {
-        display_period_us.max(1_000)
-    } else {
-        display_period_us.max(UNFOCUSED_PERIOD_US).max(1_000)
-    }
-}
-
-fn aligned_pacing_deadline(
-    now: Instant,
-    last_present: Instant,
-    period: Duration,
-    epoch: Instant,
-    focused: bool,
-    has_pending_key: bool,
-) -> Option<Instant> {
-    if focused && has_pending_key {
-        return None;
-    }
-    let min_next = last_present + period;
-    if !focused {
-        if min_next <= now {
-            return None;
-        }
-        let period_ns = period.as_nanos().max(1);
-        let soft_next = last_present
-            + Duration::from_nanos(u64::try_from((period_ns * 3) / 4).unwrap_or(u64::MAX));
-        let base = if now >= soft_next { now } else { soft_next };
-        let since_epoch = base.saturating_duration_since(epoch).as_nanos();
-        let slot = since_epoch.div_ceil(period_ns);
-        let aligned =
-            epoch + Duration::from_nanos(u64::try_from(slot * period_ns).unwrap_or(u64::MAX));
-        return (aligned > now).then_some(aligned);
-    }
-    (min_next > now).then_some(min_next)
-}
-
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1257")]
-fn render_loop(
-    pane: &Arc<TerminalPane>,
+fn initial_rasterizer(
+    pane: &TerminalPane,
     shared: &Arc<PaneRenderShared>,
-    metrics_sink: &Arc<PaneRenderMetrics>,
-    layer: &LayerHandle,
-    rt_handle: &tokio::runtime::Handle,
-) {
-    metrics_sink.record_thread_spawn();
-    let _alive = AliveGuard(Arc::clone(metrics_sink));
-
-    let mut last_qos_focused = pane.is_focused();
-    set_current_thread_qos(last_qos_focused);
-
-    let gpu = match GpuContext::global(rt_handle) {
-        Ok(ctx) => ctx,
-        Err(err) => {
-            tracing::error!(pane_id = %pane.pane_id(), error = %err, "failed to initialize Metal GPU context");
-            return;
-        }
-    };
-
-    // SAFETY: `layer.0` is the pane's `CAMetalLayer`, owned by `SigoPaneSurfaceView`, which stays
-    // alive until `PaneRenderHandle::drop` joins this thread.
-    let surface = match unsafe {
-        gpu.instance()
-            .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer.0))
-    } {
-        Ok(s) => s,
-        Err(err) => {
-            tracing::error!(pane_id = %pane.pane_id(), error = %err, "failed to create CAMetalLayer wgpu surface");
-            return;
-        }
-    };
-
-    let mode = present_mode();
-    let epoch = *PACE_EPOCH;
-    let mut last_rendered_theme = shared.theme();
-    let mut overlay = Overlay::default();
+) -> crate::appkit::glyph_cache::PaneGlyphRasterizer {
     let initial_dpr = f32::from_bits(shared.scale_bits.load(Ordering::Acquire)).max(1.0);
     let initial_font = pane.font();
     let initial_metrics =
         measure_cell_metrics(&initial_font.family, initial_font.size_px, initial_dpr);
     let (init_cell_w, init_cell_h) = initial_metrics.slot();
     let wake_shared = Arc::clone(shared);
-    let mut rasterizer = AsyncGlyphCache::global().pane_rasterizer(
+    AsyncGlyphCache::global().pane_rasterizer(
         GlyphFontMetrics {
             size_px: initial_font.size_px * initial_metrics.dpr,
             baseline_px: initial_metrics.baseline * initial_metrics.dpr,
@@ -607,182 +546,91 @@ fn render_loop(
         Arc::clone(&shared.glyphs_ready),
         Arc::clone(&shared.glyphs_pending),
         Arc::new(move || wake_shared.signal()),
-    );
+    )
+}
+
+fn open_surface(
+    pane: &TerminalPane,
+    gpu: &GpuContext,
+    layer: &LayerHandle,
+) -> Option<wgpu::Surface<'static>> {
+    // SAFETY: `layer.0` is the pane's `CAMetalLayer`, owned by `SigoPaneSurfaceView`, which stays
+    // alive until `PaneRenderHandle::drop` joins this thread.
+    match unsafe {
+        gpu.instance()
+            .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer.0))
+    } {
+        Ok(s) => Some(s),
+        Err(err) => {
+            tracing::error!(pane_id = %pane.pane_id(), error = %err, "failed to create CAMetalLayer wgpu surface");
+            None
+        }
+    }
+}
+
+fn render_loop(
+    pane: &Arc<TerminalPane>,
+    shared: &Arc<PaneRenderShared>,
+    metrics_sink: &Arc<dyn FrameMetrics>,
+    layer: &LayerHandle,
+    rt_handle: &tokio::runtime::Handle,
+) {
+    metrics_sink.record_thread_spawn();
+    let _alive = AliveGuard(Arc::clone(metrics_sink));
+
+    let mut pacing = pacing::Pacing::new(pane, shared);
+
+    let gpu = match GpuContext::global(rt_handle) {
+        Ok(ctx) => ctx,
+        Err(err) => {
+            tracing::error!(pane_id = %pane.pane_id(), error = %err, "failed to initialize Metal GPU context");
+            return;
+        }
+    };
+
+    let Some(surface) = open_surface(pane, gpu, layer) else {
+        return;
+    };
+    let mut overlay = Overlay::default();
+    let mut rasterizer = initial_rasterizer(pane, shared);
     let mut grid = Grid::new(80, 24);
     let mut scene = Scene::default();
     let mut gpu_pane: Option<(GlyphAtlasKey, GpuRenderer, Arc<Mutex<SharedGlyphEntry>>)> = None;
     let ack = Arc::new(FrameAck::default());
     let mut submitted_frames = 0_u64;
     let mut kitty_frame = 0_u32;
-    let mut configured = (0_u32, 0_u32);
+    let mut drawable = drawable::Drawable::new(gpu, &surface, rt_handle);
     let mut last_target = None;
-    let mut last_metrics: Option<Metrics> = None;
-    let mut last_present: Option<Instant> = None;
-    let mut last_rendered_gen = 0_u64;
-    let mut last_preedit_gen = u64::MAX;
+    let mut last_metrics = None;
     let mut last_preedit_cursor = (u16::MAX, u16::MAX, 0_u16, 0_u16);
-    let mut was_hidden = true;
     let mut sync_hold_since: Option<Instant> = None;
 
-    loop {
-        // Park cleanly when idle or hidden so idle panes run at 0 FPS and hidden panes do 0 renders.
-        {
-            let mut wake = shared
-                .wake
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            while !shared.quit.load(Ordering::Acquire) {
-                let visible = shared.effective_visible(pane);
-                let glyphs_batch_ready = shared.glyphs_ready.load(Ordering::Acquire)
-                    && shared.glyphs_pending.load(Ordering::Acquire) == 0;
-                let dirty = pane.dirty_generation() != last_rendered_gen
-                    || shared.preedit_generation() != last_preedit_gen
-                    || shared.theme() != last_rendered_theme
-                    || glyphs_batch_ready
-                    || shared.viewport_frame_pending()
-                    || was_hidden;
-                if *wake && visible && dirty {
-                    break;
-                }
-                if !visible {
-                    was_hidden = true;
-                }
-                *wake = false;
-                wake = shared
-                    .cv
-                    .wait(wake)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-            }
-            *wake = false;
-        }
-        if shared.quit.load(Ordering::Acquire) {
-            break;
-        }
-        if !shared.effective_visible(pane) {
-            was_hidden = true;
+    while let Some(frame_request) = pacing.next(shared, pane) {
+        let focused = frame_request.focused;
+        let period = frame_request.period;
+        let Some(geometry) = geometry::measure(
+            shared,
+            pane,
+            metrics_sink.as_ref(),
+            &mut last_metrics,
+            &mut last_target,
+        ) else {
             continue;
-        }
-
-        let mut focused = pane.is_focused();
-        if focused != last_qos_focused {
-            last_qos_focused = focused;
-            set_current_thread_qos(focused);
-        }
-
-        let display_us = shared.period_us.load(Ordering::Acquire);
-        let period = Duration::from_micros(u64::from(effective_period_us(focused, display_us)));
-        let batch_ready = shared.glyphs_ready.load(Ordering::Acquire)
-            && shared.glyphs_pending.load(Ordering::Acquire) == 0;
-        let has_key = pane.has_pending_key_echo()
-            || shared.preedit_generation() != last_preedit_gen
-            || batch_ready;
-        if !was_hidden && !shared.viewport_frame_pending() && !has_key && shared.vsync_active() {
-            // Scrolling: draw on the next display refresh after this frame became due, focused or
-            // not, so every scrolled frame lands on the same display phase.
-            let due_tick = shared.vsync_seq();
-            let timed_out = shared.wait_until(Instant::now() + period * 2, || {
-                shared.vsync_seq() != due_tick
-                    || !shared.vsync_active()
-                    || shared.viewport_frame_pending()
-                    || shared.quit.load(Ordering::Acquire)
-                    || !shared.effective_visible(pane)
-                    || pane.has_pending_key_echo()
-            });
-            shared.clear_wake();
-            if timed_out {
-                // The link stopped ticking without pausing (window covered, screen asleep).
-                shared.set_vsync_active(false);
-            }
-            if shared.quit.load(Ordering::Acquire) {
-                break;
-            }
-            if !shared.effective_visible(pane) {
-                was_hidden = true;
-                continue;
-            }
-        } else if !was_hidden
-            && !shared.viewport_frame_pending()
-            && let Some(last) = last_present
-            && let Some(deadline) =
-                aligned_pacing_deadline(Instant::now(), last, period, epoch, focused, has_key)
-        {
-            let _ = shared.wait_until(deadline, || {
-                let ready_now = shared.glyphs_ready.load(Ordering::Acquire)
-                    && shared.glyphs_pending.load(Ordering::Acquire) == 0;
-                shared.viewport_frame_pending()
-                    || shared.vsync_active()
-                    || shared.quit.load(Ordering::Acquire)
-                    || !shared.effective_visible(pane)
-                    || (!focused && pane.is_focused())
-                    || (focused
-                        && (pane.has_pending_key_echo()
-                            || shared.preedit_generation() != last_preedit_gen
-                            || ready_now))
-            });
-            shared.clear_wake();
-            if shared.quit.load(Ordering::Acquire) {
-                break;
-            }
-            if !shared.effective_visible(pane) {
-                was_hidden = true;
-                continue;
-            }
-            focused = pane.is_focused();
-            if focused != last_qos_focused {
-                last_qos_focused = focused;
-                set_current_thread_qos(focused);
-            }
-        }
-
-        let viewport_generation = shared.viewport_generation.load(Ordering::Acquire);
-        let viewport_changed =
-            viewport_generation != shared.rendered_viewport_generation.load(Ordering::Acquire);
-        let width = shared.width.load(Ordering::Acquire);
-        let height = shared.height.load(Ordering::Acquire);
-        if width == 0 || height == 0 {
-            continue;
-        }
-        let dpr = f32::from_bits(shared.scale_bits.load(Ordering::Acquire)).max(1.0);
-        let live_font = pane.font();
-        let cell_metrics = measure_cell_metrics(&live_font.family, live_font.size_px, dpr);
-        shared.set_cell_metrics(cell_metrics.cell_width, cell_metrics.cell_height);
-        let metrics_changed = last_metrics != Some(cell_metrics);
-        last_metrics = Some(cell_metrics);
-
-        let (cell_w_px, cell_h_px) = cell_metrics.slot();
-        rasterizer.update_metrics(GlyphFontMetrics {
-            size_px: live_font.size_px * cell_metrics.dpr,
-            baseline_px: cell_metrics.baseline * cell_metrics.dpr,
-            cell_w_px,
-            row_h_px: cell_h_px,
-        });
-        let (cell_width, cell_height) = cell_metrics.device_cell();
-        let padding = shared.padding();
-        let device = |points: u16| saturating_u32(f64::from((f32::from(points) * dpr).round()));
-        let (inset_x, inset_top) = (device(padding.x), device(padding.top));
-        let viewport = PaneViewport {
-            width,
-            height,
-            insets: (
-                inset_x.saturating_mul(2),
-                inset_top.saturating_add(device(padding.bottom)),
-            ),
-            cell: (cell_width, cell_height),
-            cell_px: (cell_w_px, cell_h_px),
-            dpr,
         };
-        metrics_sink.record_viewport(viewport);
-        let grid_target = viewport.grid();
-        let divider_locked =
-            crate::workbench_handles().is_ok_and(|(_, wb)| wb.is_viewer_fit_locked());
-        let target = (grid_target, cell_w_px, cell_h_px);
-        // A divider preview owns the viewport until it commits.
-        if !divider_locked && last_target != Some(target) {
-            // The first grid mounts the pane; while it observes, a grid only sizes its next take.
-            pane.resize(grid_target.cols, grid_target.rows, cell_w_px, cell_h_px);
-            last_target = Some(target);
-        }
-
+        let geometry::FrameGeometry {
+            viewport,
+            padding,
+            cell_metrics,
+            metrics_changed,
+            viewport_changed,
+            viewport_generation,
+            atlas_key,
+            glyph_metrics,
+            inset_top,
+        } = geometry;
+        rasterizer.update_metrics(glyph_metrics);
+        let (width, height) = (viewport.width, viewport.height);
+        let inset_x = viewport.insets.0 / 2;
         // Wait for our previous submitted frame before mutating shared uniform/instance buffers.
         ack.wait_for(submitted_frames);
 
@@ -797,147 +645,25 @@ fn render_loop(
         }
 
         let theme = shared.theme();
-        let theme_changed = theme != last_rendered_theme;
-        let force_full = was_hidden || metrics_changed;
+        let theme_changed = theme != pacing.last_rendered_theme;
+        let force_full = pacing.was_hidden || metrics_changed;
         let captured_gen = pane.dirty_generation();
-        let mut sync_active = false;
-        let mut alternate_screen = false;
-        let mut captured_cursor = (0_u16, 0_u16, grid.cols(), grid.rows());
-        let mut captured_kitty_placements: Vec<u32> = Vec::new();
-        let mut captured_kitty_uploads = Vec::new();
-        let mut captured_kitty_cleared = false;
-        let mut captured_kitty_offset = 0_i32;
-        let mut captured_sub_row_px = 0.0_f32;
-        let mut captured_password_input = false;
-        let prev_overlay = overlay.clone();
-        let capture_ok = pane.with_render_frame(force_full, |state, extras| {
-            sync_active = state.modes.synchronized_output();
-            alternate_screen = state.screen.is_alternate();
-            captured_cursor = (state.cursor.x, state.cursor.y, state.cols, state.rows);
-            captured_password_input = extras.password_input;
-            let visibility = state.cursor.visibility;
-            let cursor_flags =
-                u32::from(visibility.in_viewport()) | (u32::from(visibility.is_visible()) << 1);
-            let raw_cursor_style = match state.cursor.style {
-                sigo_terminal_client::CursorStyle::Bar => 0,
-                sigo_terminal_client::CursorStyle::Block => 1,
-                sigo_terminal_client::CursorStyle::Underline => 2,
-                sigo_terminal_client::CursorStyle::BlockHollow => 3,
-            };
-            let screen = packed::Screen {
-                cols: state.cols,
-                rows: state.rows,
-                cursor_x: state.cursor.x,
-                cursor_y: state.cursor.y,
-                cursor_flags,
-                cursor_style: raw_cursor_style,
-                modes: state.modes.bits(),
-            };
-            let grid_resized = state.cols.max(1) != grid.cols() || state.rows.max(1) != grid.rows();
-            packed::set_screen(&mut grid, &screen);
-            if force_full || state.full || grid_resized {
-                for row in 0..state.rows {
-                    if let Some(cells) = state.row_cells(row) {
-                        let extras_row = state.row_extras(row).unwrap_or(&[]);
-                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras_row);
-                    }
-                }
-            } else {
-                for &row in &state.dirty_rows {
-                    if let Some(cells) = state.row_cells(row) {
-                        let extras_row = state.row_extras(row).unwrap_or(&[]);
-                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras_row);
-                    }
-                }
-            }
-
-            // Populate interactive overlay (selection, hovered link, search matches, scrollbar,
-            // and native fractional sub-row scrollback).
-            overlay.selection = extras.selection.map(|s| Span {
-                start_row: s.start_row,
-                start_col: s.start_col,
-                end_row: s.end_row,
-                end_col: s.end_col,
-                rectangle: s.rectangle,
-            });
-            overlay.link = extras.hovered_link.as_ref().map(|link| LinkSpan {
-                row: link.row,
-                start_col: link.start_col,
-                end_col: link.end_col,
-            });
-            overlay.set_match_spans(
-                extras
-                    .search_matches
-                    .iter()
-                    .map(|m| Span {
-                        start_row: m.start_row,
-                        start_col: m.start_col,
-                        end_row: m.end_row,
-                        end_col: m.end_col,
-                        rectangle: false,
-                    })
-                    .collect(),
-                extras.active_search_match,
-            );
-            let (origin_x, origin_y) = (f32::from(padding.x), f32::from(padding.top));
-            let viewport_w_css = f32_from_u32(width) / dpr;
-            let viewport_h_css = f32_from_u32(height) / dpr;
-            let total = extras.scrollback.total_rows;
-            let len = extras.scrollback.visible_rows;
-            overlay.scrollbar = if total > len && len > 0 {
-                let max_offset = total - len;
-                let track_top = 4.0_f32;
-                let track_height = (viewport_h_css - 8.0).max(16.0);
-                let ratio = (f32_from_u64(len) / f32_from_u64(total)).clamp(0.05, 1.0);
-                let thumb_height = (track_height * ratio).max(24.0).min(track_height);
-                let progress = (f32_from_u64(extras.scrollback.viewport_offset)
-                    / f32_from_u64(max_offset))
-                .clamp(0.0, 1.0);
-                let thumb_top = track_top + progress * (track_height - thumb_height);
-                Some(Scrollbar {
-                    left: (viewport_w_css - 10.0).max(0.0) - origin_x,
-                    track_top: track_top - origin_y,
-                    track_height,
-                    thumb_top: thumb_top - origin_y,
-                    thumb_height,
-                    opacity: if extras.scrollback.at_bottom {
-                        0.35
-                    } else {
-                        1.0
-                    },
-                    scrolled: !extras.scrollback.at_bottom,
-                })
-            } else {
-                None
-            };
-            let decoded_above = extras.above_row.as_ref().and_then(|above| {
-                packed::decode_packed_cells(&mut grid, above.cols, &above.cells, &above.extras).ok()
-            });
-            overlay.set_native_above_row(
-                state.cols,
-                decoded_above,
-                extras.scrollback.sub_row * cell_metrics.cell_height,
-                cell_metrics.cell_height,
-            );
-            captured_sub_row_px = overlay.scroll();
-            if !overlay.same_cells(&prev_overlay) {
-                grid.invalidate();
-            }
-
-            captured_kitty_placements = state.raw_placements.to_vec();
-            captured_kitty_uploads.clone_from(&extras.kitty_uploads);
-            captured_kitty_cleared = extras.kitty_cleared;
-            captured_kitty_offset = extras.kitty_scroll_offset;
-        });
-        if capture_ok.is_err() {
+        let Some(frame) = capture::capture(
+            pane,
+            &mut grid,
+            &mut overlay,
+            force_full,
+            viewport,
+            padding,
+            cell_metrics.cell_height,
+        ) else {
             continue;
-        }
-        if focused && let Ok((_, wb)) = crate::workbench_handles() {
-            let _ = wb
-                .interactions()
-                .sync_pane_security(true, captured_password_input);
+        };
+        if focused && let Some(port) = shared.ports.pane() {
+            port.sync_security(true, frame.captured_password_input);
         }
 
+        let captured_cursor = frame.captured_cursor;
         shared.set_cursor_metrics(CursorMetricsSnapshot {
             cursor_col: captured_cursor.0,
             cursor_row: captured_cursor.1,
@@ -955,7 +681,7 @@ fn render_loop(
         });
 
         let preedit_gen = shared.preedit_generation();
-        if preedit_gen != last_preedit_gen
+        if preedit_gen != pacing.last_preedit_gen
             || (captured_cursor != last_preedit_cursor && !overlay.preedit().is_empty())
         {
             let preedit = shared.preedit();
@@ -965,7 +691,7 @@ fn render_loop(
                 preedit.as_ref(),
                 (captured_cursor.0, captured_cursor.1),
             );
-            last_preedit_gen = preedit_gen;
+            pacing.last_preedit_gen = preedit_gen;
             last_preedit_cursor = captured_cursor;
         }
 
@@ -980,7 +706,7 @@ fn render_loop(
 
         // DEC mode 2026 synchronized-output gating (Gate 8): hold partial synchronized updates
         // briefly until the application finishes its atomic frame.
-        if sync_active {
+        if frame.sync_active {
             let started = *sync_hold_since.get_or_insert_with(Instant::now);
             if started.elapsed() < SYNC_OUTPUT_MAX_HOLD {
                 continue;
@@ -989,7 +715,6 @@ fn render_loop(
             sync_hold_since = None;
         }
 
-        let atlas_key = GlyphAtlasKey::new(&live_font.family, live_font.size_px, cell_metrics);
         let mut atlas_switched = false;
         if gpu_pane.as_ref().is_none_or(|(k, _, _)| k != &atlas_key) {
             let (renderer, entry) = gpu.pool().create_pane(atlas_key.clone());
@@ -1002,74 +727,17 @@ fn render_loop(
             continue;
         };
 
-        // Update Kitty graphics textures & placements (`NT-07`).
         kitty_frame = kitty_frame.wrapping_add(1);
-        if captured_kitty_cleared {
-            renderer.clear_kitty();
-        }
-        for upload in &captured_kitty_uploads {
-            renderer.set_kitty_image(
-                upload.image_id,
-                ImageStamp {
-                    generation: upload.generation,
-                    frame: kitty_frame,
-                },
-                upload.data.width,
-                upload.data.height,
-                &upload.data.rgba,
-            );
-        }
-        renderer.set_kitty_placements(&captured_kitty_placements, kitty_frame);
-        renderer.set_kitty_offset(captured_kitty_offset);
-        renderer.upload_kitty(&cell_metrics, metrics_changed || atlas_switched);
-        renderer.set_scroll(captured_sub_row_px);
-
-        if (width, height) != configured {
-            let validation = gpu
-                .pool()
-                .shared()
-                .device()
-                .push_error_scope(wgpu::ErrorFilter::Validation);
-            gpu.configure_surface(
-                &surface,
-                &wgpu::SurfaceConfiguration {
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    format: SURFACE_FORMAT,
-                    color_space: wgpu::SurfaceColorSpace::Srgb,
-                    width,
-                    height,
-                    present_mode: mode,
-                    desired_maximum_frame_latency: FRAME_LATENCY,
-                    alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-                    view_formats: vec![],
-                },
-            );
-            if let Some(error) = rt_handle.block_on(validation.pop()) {
-                tracing::warn!(pane_id = %pane.pane_id(), %error, "Metal surface configuration failed");
-                configured = (0, 0);
-                std::thread::sleep(period);
-                shared.signal();
-                continue;
-            }
-            configured = (width, height);
-        }
-
-        let t0 = Instant::now();
-        let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                configured = (0, 0);
-                shared.signal();
-                continue;
-            }
-            _ => {
-                std::thread::sleep(period);
-                shared.signal();
-                continue;
-            }
+        frame.upload(
+            renderer,
+            kitty_frame,
+            &cell_metrics,
+            metrics_changed || atlas_switched,
+        );
+        let alternate_screen = frame.alternate_screen;
+        let Some((t0, frame)) = drawable.acquire(pane, shared, width, height, period) else {
+            continue;
         };
-
         let tw = frame.texture.width();
         let th = frame.texture.height();
         let view = frame
@@ -1121,45 +789,14 @@ fn render_loop(
             &cell_metrics,
         );
 
-        let mut encoder =
-            gpu.pool()
-                .shared()
-                .device()
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("sigo-pane-render"),
-                });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("sigo-pane-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(theme.background.0) / 255.0,
-                            g: f64::from(theme.background.1) / 255.0,
-                            b: f64::from(theme.background.2) / 255.0,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            renderer.record_pane(&mut pass, clip);
-        }
-
+        let cmd = encode_frame(gpu, renderer, &view, clip, &theme);
         if !shared.effective_visible(pane) {
-            was_hidden = true;
+            pacing.was_hidden = true;
             shared.signal();
             continue;
         }
         let job = SubmitJob {
-            cmd: encoder.finish(),
+            cmd,
             frame,
             ack: Arc::clone(&ack),
             immediate: focused || viewport_changed,
@@ -1174,18 +811,57 @@ fn render_loop(
         }
         shared.record_opening_frame();
         shared.presented_seq.fetch_add(1, Ordering::Release);
-        last_present = Some(Instant::now());
-        last_rendered_gen = captured_gen;
-        last_rendered_theme = theme;
-        was_hidden = false;
+        pacing.presented(captured_gen, theme);
         if (tw, th) != (width, height) {
-            configured = (0, 0);
+            drawable.configured = (0, 0);
         }
     }
 
     // Drain any in-flight submitted frame before dropping `wgpu::Surface` so the process-wide
     // queue submitter never presents a `SurfaceTexture` whose `CAMetalLayer` was deallocated.
     ack.wait_for(submitted_frames);
+}
+
+fn encode_frame(
+    gpu: &GpuContext,
+    renderer: &GpuRenderer,
+    view: &wgpu::TextureView,
+    clip: [u32; 4],
+    theme: &Theme,
+) -> wgpu::CommandBuffer {
+    let mut encoder =
+        gpu.pool()
+            .shared()
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("sigo-pane-render"),
+            });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sigo-pane-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: f64::from(theme.background.0) / 255.0,
+                        g: f64::from(theme.background.1) / 255.0,
+                        b: f64::from(theme.background.2) / 255.0,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        renderer.record_pane(&mut pass, clip);
+    }
+
+    encoder.finish()
 }
 
 #[cfg(test)]

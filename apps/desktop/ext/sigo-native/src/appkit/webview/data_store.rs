@@ -27,10 +27,9 @@ const MAX_REMOVE_ATTEMPTS: u8 = 4;
 /// Must be called on the macOS AppKit main thread with a valid `WKWebViewConfiguration` object.
 pub(crate) unsafe fn configure_website_data_store(
     config: &AnyObject,
-    account_id: Option<&AccountId>,
+    store_uuid: Option<String>,
 ) -> Option<String> {
     let store_cls = AnyClass::get(c"WKWebsiteDataStore")?;
-    let store_uuid = account_id.and_then(|id| crate::launch::current().web_data.store_uuid(id));
 
     // The caller guarantees the main thread and a valid `WKWebViewConfiguration`.
     let store: Option<Retained<AnyObject>> = if let Some(uuid) = &store_uuid {
@@ -66,21 +65,18 @@ pub(crate) unsafe fn configure_website_data_store(
 /// Removes the persistent per-account `WKWebsiteDataStore` on sign-out after the `WKWebView` has
 /// been destroyed, retrying with short Tokio delays if WebKit's NetworkProcess is still closing.
 pub(crate) fn remove_data_store_with_retry(
-    spawner: &crate::runtime::RuntimeSpawner,
+    session: &Arc<dyn super::WebSession>,
     account_id: AccountId,
     uuid: String,
     attempt: u8,
     on_complete: Arc<dyn Fn(AccountId, String, bool, Option<String>) + Send + Sync>,
 ) {
     let delay_ms: u64 = if attempt == 0 { 80 } else { 200 };
-    let spawner_next = spawner.clone();
-    let shutdown = spawner.shutdown_token();
-    spawner.spawn_tracked(async move {
-        tokio::select! {
-            () = shutdown.cancelled() => return,
-            () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
-        }
-        DispatchQueue::main().exec_async(move || {
+    let session_next = Arc::clone(session);
+    session.after(
+        Duration::from_millis(delay_ms),
+        Box::new(move || {
+            DispatchQueue::main().exec_async(move || {
             let Some(store_cls) = AnyClass::get(c"WKWebsiteDataStore") else {
                 on_complete(
                     account_id,
@@ -133,7 +129,7 @@ pub(crate) fn remove_data_store_with_retry(
                 let acct_cb = account_id.clone();
                 let uuid_cb = uuid.clone();
                 let done_cb = Arc::clone(&on_complete);
-                let spawner_retry = spawner_next.clone();
+                let session_retry = Arc::clone(&session_next);
                 let block = RcBlock::new(move |error: *mut AnyObject| {
                     if error.is_null() {
                         tracing::info!(
@@ -157,7 +153,7 @@ pub(crate) fn remove_data_store_with_retry(
                         );
                         if attempt < MAX_REMOVE_ATTEMPTS {
                             remove_data_store_with_retry(
-                                &spawner_retry,
+                                &session_retry,
                                 acct_cb.clone(),
                                 uuid_cb.clone(),
                                 attempt + 1,
@@ -180,5 +176,6 @@ pub(crate) fn remove_data_store_with_retry(
                 }
             }
         });
-    });
+        }),
+    );
 }

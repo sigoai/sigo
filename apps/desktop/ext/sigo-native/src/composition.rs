@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 mod actions;
 mod navigation;
+#[cfg(target_os = "macos")]
+mod platform;
 pub(crate) use navigation::dispatch_desktop_layout_intent;
 
 use crate::live_preview::controller::LivePreviewController;
@@ -17,8 +19,6 @@ use crate::{
 use nsh_core::prelude::{next_url_scheme_open, spawn};
 use sigo_desktop_updater::Attendance;
 
-#[cfg(target_os = "macos")]
-use crate::RuntimeSpawner;
 #[cfg(feature = "automation")]
 use crate::automation;
 #[cfg(target_os = "macos")]
@@ -238,6 +238,8 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         snapshots,
     };
     let root = Arc::new(root);
+    #[cfg(target_os = "macos")]
+    platform::install(&root);
     #[cfg(feature = "automation")]
     let socket = root.start_automation(agent.is_some());
     if let Some(config) = agent {
@@ -367,28 +369,4 @@ impl CompositionRoot {
             }
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchManager), ShellError>
-{
-    let active = root()?;
-    Ok((active.runtime.handle(), active.workbench.clone()))
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), ShellError> {
-    let active = root()?;
-    Ok((active.runtime.spawner(), active.layout.clone()))
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn shortcuts_handle() -> Result<ShortcutsController, ShellError> {
-    Ok(root()?.shortcuts.clone())
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn web_surface_handles() -> Result<(RuntimeSpawner, WebSurfaceController), ShellError> {
-    let active = root()?;
-    Ok((active.runtime.spawner(), active.web_surface.clone()))
 }

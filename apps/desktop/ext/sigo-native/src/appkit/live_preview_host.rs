@@ -17,7 +17,7 @@ use nsh_platform_macos::objc2_foundation::NSRect;
 use nsh_platform_macos::{ComponentContext, Components, FocusDirection, NativeComponent};
 
 use super::live_preview::{PreviewView, PreviewViewEvent};
-use crate::live_preview::controller::{ViewCommand, ViewEvent, ViewEvents};
+use sigo_live_preview_client::{ViewCommand, ViewEvent, ViewEvents};
 use sigo_types::id::PreviewWindowId;
 
 const NAME: &str = "sigo.livePreview";

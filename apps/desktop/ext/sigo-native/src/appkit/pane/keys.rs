@@ -8,10 +8,9 @@ use sigo_terminal_client::{
     CtrlVDecision, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, TerminalPane, keys,
 };
 
-use crate::appkit::pane::ime::{SigoPaneImeView, accepts_terminal_input};
+use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::pointer::mods_from_flags;
-use crate::shortcuts::normalize_keystroke;
-use crate::terminal_keys::{TerminalKeyCommand, TerminalKeyRoute};
+use sigo_command_client::{TerminalKeyCommand, TerminalKeyRoute, normalize_keystroke};
 
 const KEY_ENTER: u16 = 36;
 const KEY_ESCAPE: u16 = 53;
@@ -46,21 +45,24 @@ impl SigoPaneImeView {
         let mods = mods_from_flags(event.modifierFlags());
         let key_code = event.keyCode();
         // While Scratch claims this terminal's input, no key may reach or change this pane.
-        let claimed = crate::scratch::capture_should_claim(Some(pane.pane_id()));
+        let claimed = self
+            .ports()
+            .scratch()
+            .is_some_and(|port| port.claims(Some(pane.pane_id())));
 
         // Exact Shift+Escape leaves terminal input to review output (`DP-101`).
         if key_code == KEY_ESCAPE && mods == KeyMods::SHIFT {
             if !claimed {
-                set_keyboard_access(&pane, KeyboardAccessMode::Output);
+                self.set_keyboard_access(&pane, KeyboardAccessMode::Output);
             }
             return true;
         }
 
         let route = keystroke(event)
             .and_then(|stroke| {
-                crate::shortcuts_handle().ok().map(|shortcuts| {
-                    shortcuts.terminal_key_route(&stroke, pane.search_snapshot().open)
-                })
+                self.ports()
+                    .pane()
+                    .map(|port| port.route_key(&stroke, pane.search_snapshot().open))
             })
             .unwrap_or(TerminalKeyRoute::Unbound);
         match route {
@@ -76,9 +78,9 @@ impl SigoPaneImeView {
             }
             TerminalKeyRoute::Workbench { action, repeat } => {
                 if (!event.isARepeat() || repeat)
-                    && let Ok(shortcuts) = crate::shortcuts_handle()
+                    && let Some(port) = self.ports().pane()
                 {
-                    shortcuts.request_terminal_command(action);
+                    port.command(action);
                 }
                 return true;
             }
@@ -93,7 +95,7 @@ impl SigoPaneImeView {
         // An open search takes one Escape even when the terminal has the keyboard, so that closing
         // it cannot interrupt an agent (decision 0083).
         if key_code == KEY_ESCAPE && mods == KeyMods::NONE && pane.dismiss_search() {
-            sync_workbench();
+            self.sync_workbench();
             return true;
         }
 
@@ -103,13 +105,13 @@ impl SigoPaneImeView {
                 return false;
             }
             if key_code == KEY_ENTER && mods == KeyMods::NONE {
-                set_keyboard_access(&pane, KeyboardAccessMode::Input);
+                self.set_keyboard_access(&pane, KeyboardAccessMode::Input);
             }
             return true;
         }
 
         if route == TerminalKeyRoute::Program && mods.contains(KeyMods::SUPER) {
-            send_command_key(&pane, event);
+            self.send_command_key(&pane, event);
             return true;
         }
 
@@ -127,9 +129,9 @@ impl SigoPaneImeView {
 
     pub(super) fn copy_selection(&self) -> bool {
         self.terminal_pane().is_some_and(|pane| {
-            crate::workbench_handles().is_ok_and(|(_, workbench)| {
-                workbench.interactions().copy_selection(&pane).is_some()
-            })
+            self.ports()
+                .pane()
+                .is_some_and(|port| port.copy(&pane, false))
         })
     }
 
@@ -140,13 +142,15 @@ impl SigoPaneImeView {
         let Some(pane) = self.terminal_pane() else {
             return;
         };
-        if crate::scratch::capture_paste(Some(pane.pane_id())) {
+        if self
+            .ports()
+            .scratch()
+            .is_some_and(|port| port.paste(Some(pane.pane_id())))
+        {
             return;
         }
-        if let Ok((_, workbench)) = crate::workbench_handles()
-            && let Err(error) = workbench.paste_into_pane(&pane)
-        {
-            tracing::warn!(%error, "terminal paste failed");
+        if let Some(port) = self.ports().pane() {
+            port.paste(&pane);
         }
     }
 
@@ -158,8 +162,11 @@ impl SigoPaneImeView {
             pane.has_selection()
         } else if action == Some(sel!(paste:)) {
             !self.is_composing()
-                && (crate::scratch::capture_should_claim(Some(pane.pane_id()))
-                    || accepts_terminal_input(&pane))
+                && (self
+                    .ports()
+                    .scratch()
+                    .is_some_and(|port| port.claims(Some(pane.pane_id())))
+                    || self.accepts_terminal_input(&pane))
         } else {
             true
         }
@@ -171,7 +178,10 @@ impl SigoPaneImeView {
             TerminalKeyCommand::Paste => self.paste_clipboard(),
             TerminalKeyCommand::Edit(edit) => {
                 if let Ok(text) = std::str::from_utf8(edit.readline_bytes()) {
-                    let _ = crate::scratch::capture_text(Some(pane.pane_id()), text);
+                    let _ = self
+                        .ports()
+                        .scratch()
+                        .is_some_and(|port| port.text(Some(pane.pane_id()), text));
                 }
             }
             TerminalKeyCommand::Copy
@@ -193,13 +203,13 @@ impl SigoPaneImeView {
             // Without a selection the program may want the chord (Kitty keyboard, `DP-092`).
             TerminalKeyCommand::Copy => {
                 if !self.copy_selection() {
-                    send_command_key(pane, event);
+                    self.send_command_key(pane, event);
                 }
             }
             TerminalKeyCommand::Paste => self.paste_clipboard(),
             TerminalKeyCommand::Search => {
                 let _ = pane.open_search();
-                sync_workbench();
+                self.sync_workbench();
             }
             TerminalKeyCommand::StepSearch(direction) => {
                 let _ = if direction < 0 {
@@ -207,48 +217,47 @@ impl SigoPaneImeView {
                 } else {
                     pane.search_next()
                 };
-                sync_workbench();
+                self.sync_workbench();
             }
             TerminalKeyCommand::Redraw => {
                 let _ = pane.trigger_redraw();
             }
             TerminalKeyCommand::StepFont(direction) => {
-                if let Ok((_, workbench)) = crate::workbench_handles() {
-                    let _ = workbench.step_terminal_font_size(direction);
+                if let Some(port) = self.ports().pane() {
+                    port.step_font(direction);
                 }
             }
             TerminalKeyCommand::Scroll(target) => {
                 target.apply(pane);
-                sync_workbench();
+                self.sync_workbench();
             }
             TerminalKeyCommand::Edit(edit) => {
-                if types_into(pane) {
+                if self.types_into(pane) {
                     let _ = pane.send_edit_key(edit, &key_input(event));
                 }
             }
         }
     }
-}
-
-/// Encodes a Command chord; the legacy protocol has no bytes for one, so nothing is sent.
-fn send_command_key(pane: &TerminalPane, event: &NSEvent) {
-    if types_into(pane) {
-        let _ = pane.send_key_with_pane_option(&key_input(event));
+    /// Encodes a Command chord only if the current pane owns program input.
+    fn send_command_key(&self, pane: &TerminalPane, event: &NSEvent) {
+        if self.types_into(pane) {
+            let _ = pane.send_key_with_pane_option(&key_input(event));
+        }
     }
-}
 
-fn types_into(pane: &TerminalPane) -> bool {
-    pane.keyboard_access() == KeyboardAccessMode::Input && accepts_terminal_input(pane)
-}
+    fn types_into(&self, pane: &TerminalPane) -> bool {
+        pane.keyboard_access() == KeyboardAccessMode::Input && self.accepts_terminal_input(pane)
+    }
 
-fn set_keyboard_access(pane: &TerminalPane, mode: KeyboardAccessMode) {
-    pane.set_keyboard_access(mode);
-    sync_workbench();
-}
+    fn set_keyboard_access(&self, pane: &TerminalPane, mode: KeyboardAccessMode) {
+        pane.set_keyboard_access(mode);
+        self.sync_workbench();
+    }
 
-fn sync_workbench() {
-    if let Ok((_, workbench)) = crate::workbench_handles() {
-        let _ = workbench.sync_snapshot();
+    fn sync_workbench(&self) {
+        if let Some(port) = self.ports().pane() {
+            port.sync_snapshot();
+        }
     }
 }
 

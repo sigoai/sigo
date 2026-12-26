@@ -1,0 +1,63 @@
+//! WebKit host configuration and delayed sign-out cleanup supplied by the Desktop.
+
+use super::WebSurfaceController;
+use crate::appkit::ports::{WebConfiguration, WebSession};
+use sigo_types::id::AccountId;
+use sigo_web_surface_client::WebHostFailure;
+use std::time::Duration;
+
+impl WebSession for WebSurfaceController {
+    fn configuration(&self) -> Result<WebConfiguration, WebHostFailure> {
+        let launch = crate::launch::current();
+        let origin = launch.web_origin.clone().ok_or(
+            if cfg!(any(debug_assertions, feature = "automation")) {
+                WebHostFailure::OriginMissing
+            } else {
+                WebHostFailure::BundleMissing
+            },
+        )?;
+        let snapshot = self.snapshot();
+        Ok(WebConfiguration {
+            origin,
+            service: snapshot.service_origin,
+            zoom: self.page_zoom(),
+            store_uuid: snapshot
+                .account_id
+                .as_ref()
+                .and_then(|id| launch.web_data.store_uuid(id)),
+        })
+    }
+
+    fn current(&self, generation: u64) -> bool {
+        self.is_current_host(generation)
+    }
+
+    fn mounted(&self, mounted: bool) {
+        self.set_native_mounted(mounted);
+    }
+
+    fn unmounted(&self) {
+        self.on_host_unmounted();
+    }
+
+    fn failed(&self, generation: u64, reason: WebHostFailure) {
+        self.on_load_failed(generation, reason);
+    }
+
+    fn store_wiped(&self, account: AccountId, uuid: String) {
+        self.record_store_wiped(account, uuid);
+    }
+
+    fn after(&self, delay: Duration, task: Box<dyn FnOnce() + Send>) {
+        let Some(spawner) = self.spawner.get() else {
+            return;
+        };
+        let shutdown = spawner.shutdown_token();
+        spawner.spawn_tracked(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = tokio::time::sleep(delay) => task(),
+            }
+        });
+    }
+}

@@ -4,7 +4,3 @@
 [unbounded.sigo-channel]
 ticket = "SIGO-1246"
 "src/session.rs" = 1
-
-[unbounded.sigo-native]
-ticket = "SIGO-1257"
-"src/appkit/pane/submitter.rs" = 1

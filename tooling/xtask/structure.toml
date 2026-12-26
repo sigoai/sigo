@@ -1,7 +1,6 @@
 # ADR-0103 section 8. Record exact production line counts. Shrink entries or remove them
 # when the code meets its limit. SIGO-1259 removes the ratchet after the last cleanup.
 [files]
-"apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs" = { lines = 1045, ticket = "SIGO-1257" }
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
 "crates/herdr-client/src/session.rs" = { lines = 1881, ticket = "SIGO-1258" }
 "crates/sigo-channel/src/session.rs" = { lines = 1237, ticket = "SIGO-1258" }
@@ -24,7 +23,6 @@
 sigo-native = { lines = 27756, ticket = "SIGO-1257" }
 
 [functions]
-"apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }
 "crates/sigo-bots/src/proofs/git_diff.rs#capture_worktree_diff" = { lines = 253, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/snapshots/migration_helpers.rs#import_bot_core_tx" = { lines = 345, ticket = "SIGO-1258" }
 "crates/sigo-bots/src/turns/adapters/mod.rs#invoke_coding_plan_cli" = { lines = 542, ticket = "SIGO-1258" }

@@ -166,10 +166,6 @@ pub use bindings::{
 };
 pub(crate) use composition::dispatch_desktop_layout_intent;
 #[cfg(target_os = "macos")]
-pub(crate) use composition::{
-    layout_handles, shortcuts_handle, web_surface_handles, workbench_handles,
-};
-#[cfg(target_os = "macos")]
 use nsh_core::prelude::native_components;
 use nsh_core::prelude::{Registry, native_module};
 pub use sigo_environment_client::{PowerEventStream, PowerEvents, PowerMonitor};
