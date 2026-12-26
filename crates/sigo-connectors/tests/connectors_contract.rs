@@ -744,10 +744,10 @@ async fn an_mcp_drift_is_approved_only_with_the_hash_of_what_was_reviewed() {
         .unwrap();
     let schema_hash = &listed.tools[0].schema_hash;
     assert_eq!(
-        stored,
-        format!(
+        serde_json::from_str::<Value>(&stored).unwrap(),
+        serde_json::from_str::<Value>(&format!(
             r#"[{{"name":"delete_page","description":"Delete a page","inputSchema":{{"properties":{{}},"type":"object"}},"schemaHash":"{schema_hash}","effect":"external_send","enabled":false,"drifted":true,"driftKind":"changed","driftSummary":"Disabled automatically: effect changed.","liveDescription":"Delete a page","liveInputSchema":{{"properties":{{}},"type":"object"}},"liveSchemaHash":"{schema_hash}","liveEffect":"read"}}]"#
-        )
+        )).unwrap()
     );
 
     let refused = approve_drift(&fixture.rpc, &id, None).await.unwrap_err();

@@ -544,8 +544,142 @@ fn parse_nul_path_list(stdout: &[u8]) -> Vec<String> {
         .collect()
 }
 
+struct RawEntry {
+    name: String,
+    rel_path: String,
+    kind: EntryKind,
+}
+
+struct DirectoryTree {
+    subtree: TreeNode,
+    ignored_direct: HashSet<String>,
+    raw: Vec<RawEntry>,
+    truncated: bool,
+}
+
+fn aggregate_directory(
+    checked: &str,
+    staged: &HashMap<String, EntryKind>,
+    deleted_set: &HashSet<String>,
+    untracked: &[String],
+    ignored_entries: &[String],
+) -> Result<DirectoryTree, FilesError> {
+    let prefix = if checked.is_empty() {
+        String::new()
+    } else {
+        format!("{checked}/")
+    };
+    let mut subtree = TreeNode::default();
+    let mut ignored_direct = HashSet::new();
+    let mut exact_non_dir_match = false;
+
+    let mut add_relative = |full_path: &str, kind: EntryKind, mark_ignored: bool| {
+        if !checked.is_empty() && full_path == checked {
+            exact_non_dir_match = true;
+            return;
+        }
+        let remainder = if prefix.is_empty() {
+            full_path
+        } else if let Some(rest) = full_path.strip_prefix(&prefix) {
+            rest
+        } else {
+            return;
+        };
+        if remainder.is_empty() {
+            return;
+        }
+        let segments: Vec<&str> = remainder.split('/').filter(|s| !s.is_empty()).collect();
+        let Some(&first) = segments.first() else {
+            return;
+        };
+        if first == ".git" {
+            return;
+        }
+        insert_path_into_subtree(&mut subtree, &segments, kind);
+        if mark_ignored {
+            let direct_rel = if checked.is_empty() {
+                first.to_owned()
+            } else {
+                format!("{checked}/{first}")
+            };
+            ignored_direct.insert(direct_rel);
+        }
+    };
+
+    for (tracked_path, kind) in staged {
+        if deleted_set.contains(tracked_path) {
+            continue;
+        }
+        add_relative(tracked_path, *kind, false);
+    }
+    for raw_path in untracked {
+        if let Ok(norm) = validate_relative_path(raw_path)
+            && !norm.is_empty()
+        {
+            add_relative(norm, EntryKind::File, false);
+        }
+    }
+    for raw_ignored in ignored_entries {
+        let is_dir_entry = raw_ignored.ends_with('/');
+        let trimmed = raw_ignored.strip_suffix('/').unwrap_or(raw_ignored);
+        if let Ok(norm) = validate_relative_path(trimmed)
+            && !norm.is_empty()
+        {
+            add_relative(
+                norm,
+                if is_dir_entry {
+                    EntryKind::Dir
+                } else {
+                    EntryKind::File
+                },
+                true,
+            );
+        }
+    }
+
+    if !checked.is_empty() && subtree.children.is_empty() {
+        if exact_non_dir_match {
+            return Err(FilesError::not_directory("Target path is not a directory."));
+        }
+        return Err(FilesError::not_found("Path not found."));
+    }
+
+    let mut raw: Vec<RawEntry> = subtree
+        .children
+        .iter()
+        .map(|(name, meta)| RawEntry {
+            name: name.clone(),
+            rel_path: if checked.is_empty() {
+                name.clone()
+            } else {
+                format!("{checked}/{name}")
+            },
+            kind: meta.kind,
+        })
+        .collect();
+    raw.sort_by(|a, b| {
+        let a_dir = u8::from(a.kind != EntryKind::Dir);
+        let b_dir = u8::from(b.kind != EntryKind::Dir);
+        a_dir
+            .cmp(&b_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let truncated = raw.len() > FILES_DIR_LIST_MAX_ENTRIES;
+    if truncated {
+        raw.truncate(FILES_DIR_LIST_MAX_ENTRIES);
+    }
+
+    Ok(DirectoryTree {
+        subtree,
+        ignored_direct,
+        raw,
+        truncated,
+    })
+}
+
 /// Lists a directory inside a remote `hc machine` Git repository via hardened `git ls-files`.
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn list_remote_dir(
     machine: &ConnectedRemoteMachine,
     root: &ResolvedLocalRoot,
@@ -553,12 +687,6 @@ pub(crate) async fn list_remote_dir(
     timeout_secs: u32,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalDirListResult, FilesError> {
-    struct RawEntry {
-        name: String,
-        rel_path: String,
-        kind: EntryKind,
-    }
-
     check_cancelled(cancel)?;
     let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
     let root_str = root.root_path.to_string_lossy().into_owned();
@@ -656,113 +784,12 @@ pub(crate) async fn list_remote_dir(
         }
     }
 
-    let prefix = if checked.is_empty() {
-        String::new()
-    } else {
-        format!("{checked}/")
-    };
-    let mut subtree = TreeNode::default();
-    let mut ignored_direct = HashSet::new();
-    let mut exact_non_dir_match = false;
-
-    let mut add_relative = |full_path: &str, kind: EntryKind, mark_ignored: bool| {
-        if !checked.is_empty() && full_path == checked {
-            exact_non_dir_match = true;
-            return;
-        }
-        let remainder = if prefix.is_empty() {
-            full_path
-        } else if let Some(rest) = full_path.strip_prefix(&prefix) {
-            rest
-        } else {
-            return;
-        };
-        if remainder.is_empty() {
-            return;
-        }
-        let segments: Vec<&str> = remainder.split('/').filter(|s| !s.is_empty()).collect();
-        let Some(&first) = segments.first() else {
-            return;
-        };
-        if first == ".git" {
-            return;
-        }
-        insert_path_into_subtree(&mut subtree, &segments, kind);
-        if mark_ignored {
-            let direct_rel = if checked.is_empty() {
-                first.to_owned()
-            } else {
-                format!("{checked}/{first}")
-            };
-            ignored_direct.insert(direct_rel);
-        }
-    };
-
-    for (tracked_path, kind) in &staged {
-        if deleted_set.contains(tracked_path) {
-            continue;
-        }
-        add_relative(tracked_path, *kind, false);
-    }
-    for raw_path in &untracked {
-        if let Ok(norm) = validate_relative_path(raw_path)
-            && !norm.is_empty()
-        {
-            add_relative(norm, EntryKind::File, false);
-        }
-    }
-    for raw_ignored in &ignored_entries {
-        let is_dir_entry = raw_ignored.ends_with('/');
-        let trimmed = raw_ignored.strip_suffix('/').unwrap_or(raw_ignored);
-        if let Ok(norm) = validate_relative_path(trimmed)
-            && !norm.is_empty()
-        {
-            add_relative(
-                norm,
-                if is_dir_entry {
-                    EntryKind::Dir
-                } else {
-                    EntryKind::File
-                },
-                true,
-            );
-        }
-    }
-
-    if !checked.is_empty() && subtree.children.is_empty() {
-        if exact_non_dir_match {
-            return Err(FilesError::not_directory("Target path is not a directory."));
-        }
-        return Err(FilesError::not_found("Path not found."));
-    }
-
-    let mut raw: Vec<RawEntry> = subtree
-        .children
-        .iter()
-        .map(|(name, meta)| RawEntry {
-            name: name.clone(),
-            rel_path: if checked.is_empty() {
-                name.clone()
-            } else {
-                format!("{checked}/{name}")
-            },
-            kind: meta.kind,
-        })
-        .collect();
-    raw.sort_by(|a, b| {
-        let a_dir = u8::from(a.kind != EntryKind::Dir);
-        let b_dir = u8::from(b.kind != EntryKind::Dir);
-        a_dir
-            .cmp(&b_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
-    });
-
-    let truncated = raw.len() > FILES_DIR_LIST_MAX_ENTRIES;
-    if truncated {
-        raw.truncate(FILES_DIR_LIST_MAX_ENTRIES);
-    }
-
+    let DirectoryTree {
+        subtree,
+        ignored_direct,
+        raw,
+        truncated,
+    } = aggregate_directory(checked, &staged, &deleted_set, &untracked, &ignored_entries)?;
     let checked_ignored: HashSet<String> = if raw.is_empty() {
         HashSet::new()
     } else {

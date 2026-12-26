@@ -1,6 +1,7 @@
 //! Codex: where its conversations, settings and limits are (ADR-0102).
 
 mod commands;
+mod history;
 pub(crate) mod transcript;
 
 use std::fs;
@@ -11,10 +12,8 @@ use std::time::SystemTime;
 use crate::chat::ChatChoice;
 use serde_json::Value;
 
-use self::transcript::{
-    CodexLineParser, codex_base_history, codex_permission_entry, codex_session_meta,
-    read_first_line,
-};
+use self::history::{codex_base_history, read_first_line};
+use self::transcript::{CodexLineParser, codex_permission_entry, codex_session_meta};
 use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
     PermissionReport, Setting, Settings, TerminalFacts, VersionRange,

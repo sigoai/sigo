@@ -417,7 +417,6 @@ impl TurnEngine {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(super) async fn execute_turn_async(
         &self,
         initial_turn: TurnRecord,
@@ -435,20 +434,7 @@ impl TurnEngine {
             .supervisor
             .register(&bot_id, &turn_id, started_at, turn_token.is_cancelled())
             .await;
-        let rev = self.next_revision();
-        self.emit_event(
-            "part_started",
-            rev,
-            Some(&bot_id),
-            &serde_json::json!({
-                "kind": "part_started",
-                "revision": rev,
-                "botId": bot_id,
-                "turnId": turn_id,
-                "startedAt": started_at,
-                "part": { "kind": "status", "id": "status", "status": "thinking" },
-            }),
-        );
+        self.emit_turn_started(&initial_turn);
 
         let mut step_index = 0usize;
         let mut final_reply = String::new();
@@ -485,8 +471,8 @@ impl TurnEngine {
                 }
             };
 
-            let (mut system_prompt, mut messages, mut epoch) =
-                match self.build_turn_prompt(&bot_id, &turn_id).await {
+            let (system_prompt, messages, epoch) =
+                match self.prepare_turn_prompt(&bot_id, &turn_id).await {
                     Ok(triple) => triple,
                     Err(err) => {
                         self.finish_failed(
@@ -500,23 +486,6 @@ impl TurnEngine {
                         return;
                     }
                 };
-
-            // Automatic context compaction if transcript exceeds budget; rebuild prompt and
-            // compaction epoch immediately so stale CLI session cursors are invalidated.
-            let est_tokens = estimate_tokens(&system_prompt)
-                + messages
-                    .iter()
-                    .map(|m| estimate_tokens(&m.text))
-                    .sum::<usize>();
-            if est_tokens > compaction_trigger_tokens()
-                && self
-                    .run_compaction_checkpoint(&bot_id, Some(&turn_id), None)
-                    .await
-                    .is_ok()
-                && let Ok(rebuilt) = self.build_turn_prompt(&bot_id, &turn_id).await
-            {
-                (system_prompt, messages, epoch) = rebuilt;
-            }
 
             let (tools, mcp_routing) = match self.build_mcp_toolset_for_bot(&bot_id).await {
                 Ok(toolset) => toolset,
@@ -546,109 +515,25 @@ impl TurnEngine {
                     None
                 };
 
-            // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.
-            let (mut mode_delta, mut resume_session_id, mut send_messages) = match &target {
-                ResolvedBrainTarget::SubscriptionCli {
-                    adapter, model_id, ..
-                } => match self
-                    .core
-                    .turn_store
-                    .resolve_cli_cursor(
-                        &bot_id,
-                        adapter,
-                        model_id,
-                        epoch,
-                        &system_prompt,
-                        &messages,
-                    )
-                    .await
-                {
-                    Ok(CliCursorResolution::Resume {
-                        cli_session_id,
-                        delta_start_index,
-                    }) if let Some(delta) = messages.get(delta_start_index..) => {
-                        (true, Some(cli_session_id), delta.to_vec())
-                    }
-                    _ => (false, None, messages.clone()),
-                },
-                ResolvedBrainTarget::HttpApi { .. } => (false, None, messages.clone()),
-            };
-
-            let mut step_outcome;
-            let mut retried_after_resume_error = false;
-            loop {
-                // Slow consumers apply backpressure to provider reads. Never discard text
-                // deltas or tool events, and drain the receiver before finishing the step.
-                let (ev_tx, mut ev_rx) = mpsc::channel::<ProviderStreamEvent>(64);
-                let engine_for_stream = self.clone();
-                let bot_for_stream = bot_id.clone();
-                let turn_for_stream = turn_id.clone();
-                let stream_task = self
-                    .supervisor
-                    .spawn_task(Box::pin(async move {
-                        while let Some(evt) = ev_rx.recv().await {
-                            engine_for_stream
-                                .apply_provider_stream_event(&bot_for_stream, &turn_for_stream, evt)
-                                .await;
-                        }
-                    }))
-                    .await;
-
-                let invoke_req = ProviderInvokeRequest {
-                    bot_id: bot_id.clone(),
-                    target: target.clone(),
-                    system_prompt: system_prompt.clone(),
-                    messages: send_messages.clone(),
-                    tools: tools.clone(),
-                    cli_session_id: resume_session_id.clone(),
-                    mode_delta,
-                    mcp_executor: mcp_executor.clone(),
-                };
-
-                step_outcome = {
-                    let mut invoke =
-                        Box::pin(invoke_brain_provider(invoke_req, ev_tx, cancel_rx.clone()));
-                    let mut forwarded = turn_token.is_cancelled();
-                    if forwarded {
-                        cancel_tx.send_replace(true);
-                    }
-                    loop {
-                        tokio::select! {
-                            outcome = &mut invoke => break outcome,
-                            () = turn_token.cancelled(), if !forwarded => {
-                                forwarded = true;
-                                cancel_tx.send_replace(true);
-                            }
-                        }
-                    }
-                };
-                if let Some(handle) = stream_task {
-                    let _ = handle.await;
-                }
-
-                // If a resumed delta session failed because the provider's CLI session is missing
-                // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode.
-                if mode_delta
-                    && !retried_after_resume_error
-                    && let ProviderStepOutcome::Failed(ref failure) = step_outcome
-                    && !failure.is_quota_exhausted
-                    && failure.failure_code != "auth_failed"
-                    && is_session_resume_failure(failure)
-                    && let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target
-                {
-                    let _ = self
-                        .core
-                        .turn_store
-                        .delete_cli_cursor(&bot_id, adapter)
-                        .await;
-                    mode_delta = false;
-                    resume_session_id = None;
-                    send_messages = messages.clone();
-                    retried_after_resume_error = true;
-                    continue;
-                }
-                break;
-            }
+            let step_outcome = self
+                .invoke_step(
+                    ProviderInvokeRequest {
+                        bot_id: bot_id.clone(),
+                        target: target.clone(),
+                        system_prompt: system_prompt.clone(),
+                        messages: messages.clone(),
+                        tools,
+                        cli_session_id: None,
+                        mode_delta: false,
+                        mcp_executor,
+                    },
+                    epoch,
+                    &turn_id,
+                    &turn_token,
+                    &cancel_tx,
+                    &cancel_rx,
+                )
+                .await;
 
             // A bridge call parked the turn and the CLI has now wound down. However it ended, the
             // answer to the card decides what happens next; only the user's Stop overrides that.
@@ -800,6 +685,158 @@ impl TurnEngine {
                     }
                 }
             }
+        }
+    }
+
+    fn emit_turn_started(&self, turn: &TurnRecord) {
+        let bot_id = &turn.bot_id;
+        let turn_id = &turn.id;
+        let started_at = turn.started_at;
+        let rev = self.next_revision();
+        self.emit_event(
+            "part_started",
+            rev,
+            Some(bot_id),
+            &serde_json::json!({
+                "kind": "part_started",
+                "revision": rev,
+                "botId": bot_id,
+                "turnId": turn_id,
+                "startedAt": started_at,
+                "part": { "kind": "status", "id": "status", "status": "thinking" },
+            }),
+        );
+    }
+
+    async fn prepare_turn_prompt(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
+        let (mut system_prompt, mut messages, mut epoch) =
+            self.build_turn_prompt(bot_id, turn_id).await?;
+        // Automatic context compaction if transcript exceeds budget; rebuild prompt and
+        // compaction epoch immediately so stale CLI session cursors are invalidated.
+        let est_tokens = estimate_tokens(&system_prompt)
+            + messages
+                .iter()
+                .map(|m| estimate_tokens(&m.text))
+                .sum::<usize>();
+        if est_tokens > compaction_trigger_tokens()
+            && self
+                .run_compaction_checkpoint(bot_id, Some(turn_id), None)
+                .await
+                .is_ok()
+            && let Ok(rebuilt) = self.build_turn_prompt(bot_id, turn_id).await
+        {
+            (system_prompt, messages, epoch) = rebuilt;
+        }
+
+        Ok((system_prompt, messages, epoch))
+    }
+
+    async fn invoke_step(
+        &self,
+        mut request: ProviderInvokeRequest,
+        epoch: u32,
+        turn_id: &TurnId,
+        turn_token: &tokio_util::sync::CancellationToken,
+        cancel_tx: &tokio::sync::watch::Sender<bool>,
+        cancel_rx: &tokio::sync::watch::Receiver<bool>,
+    ) -> ProviderStepOutcome {
+        let bot_id = &request.bot_id;
+        let target = &request.target;
+        let system_prompt = &request.system_prompt;
+        let messages = request.messages.clone();
+        // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.
+        let (mode_delta, resume_session_id, send_messages) = match target {
+            ResolvedBrainTarget::SubscriptionCli {
+                adapter, model_id, ..
+            } => match self
+                .core
+                .turn_store
+                .resolve_cli_cursor(bot_id, adapter, model_id, epoch, system_prompt, &messages)
+                .await
+            {
+                Ok(CliCursorResolution::Resume {
+                    cli_session_id,
+                    delta_start_index,
+                }) if let Some(delta) = messages.get(delta_start_index..) => {
+                    (true, Some(cli_session_id), delta.to_vec())
+                }
+                _ => (false, None, messages.clone()),
+            },
+            ResolvedBrainTarget::HttpApi { .. } => (false, None, messages.clone()),
+        };
+
+        request.mode_delta = mode_delta;
+        request.cli_session_id = resume_session_id;
+        request.messages = send_messages;
+        let mut retried_after_resume_error = false;
+        loop {
+            // Slow consumers apply backpressure to provider reads. Never discard text
+            // deltas or tool events, and drain the receiver before finishing the step.
+            let (ev_tx, mut ev_rx) = mpsc::channel::<ProviderStreamEvent>(64);
+            let engine_for_stream = self.clone();
+            let bot_for_stream = bot_id.clone();
+            let turn_for_stream = turn_id.clone();
+            let stream_task = self
+                .supervisor
+                .spawn_task(Box::pin(async move {
+                    while let Some(evt) = ev_rx.recv().await {
+                        engine_for_stream
+                            .apply_provider_stream_event(&bot_for_stream, &turn_for_stream, evt)
+                            .await;
+                    }
+                }))
+                .await;
+
+            let step_outcome = {
+                let mut invoke = Box::pin(invoke_brain_provider(
+                    request.clone(),
+                    ev_tx,
+                    cancel_rx.clone(),
+                ));
+                let mut forwarded = turn_token.is_cancelled();
+                if forwarded {
+                    cancel_tx.send_replace(true);
+                }
+                loop {
+                    tokio::select! {
+                        outcome = &mut invoke => break outcome,
+                        () = turn_token.cancelled(), if !forwarded => {
+                            forwarded = true;
+                            cancel_tx.send_replace(true);
+                        }
+                    }
+                }
+            };
+            if let Some(handle) = stream_task {
+                let _ = handle.await;
+            }
+
+            // If a resumed delta session failed because the provider's CLI session is missing
+            // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode.
+            if request.mode_delta
+                && !retried_after_resume_error
+                && let ProviderStepOutcome::Failed(ref failure) = step_outcome
+                && !failure.is_quota_exhausted
+                && failure.failure_code != "auth_failed"
+                && is_session_resume_failure(failure)
+                && let ResolvedBrainTarget::SubscriptionCli { adapter, .. } = target
+            {
+                let _ = self
+                    .core
+                    .turn_store
+                    .delete_cli_cursor(bot_id, adapter)
+                    .await;
+                request.mode_delta = false;
+                request.cli_session_id = None;
+                request.messages.clone_from(&messages);
+                retried_after_resume_error = true;
+                continue;
+            }
+            return step_outcome;
         }
     }
 

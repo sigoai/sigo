@@ -3358,6 +3358,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "herdr-client",
+ "proptest",
  "prost",
  "serde-saphyr",
  "serde_json",

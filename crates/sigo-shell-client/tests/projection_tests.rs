@@ -409,6 +409,51 @@ fn listed_spaces(projection: &WorkbenchProjection) -> Vec<String> {
 }
 
 #[test]
+fn switching_spaces_and_opening_a_peek_only_publish_changed_slices() {
+    use sigo_layout_client::{AgentState, PeekControlMode, PeekFitMode, PeekSession};
+
+    let projection = WorkbenchProjection::new();
+    let env = "env".parse().unwrap();
+    let mut scene = empty_layout_scene("core", vec![space("one"), space("two")]);
+    projection.set_active_scene(&env, scene.clone());
+    let window = projection.window_chrome_notifications();
+    let sidebar = projection.sidebar_spaces_notifications();
+    let tabs = projection.tab_bar_notifications();
+    let palette = projection.palette_index_notifications();
+    scene.active_space_id = Some("two".parse().unwrap());
+    projection.set_active_scene(&env, scene.clone());
+    assert_eq!(projection.window_chrome().active_space_name, "two");
+    assert_eq!(projection.window_chrome_notifications(), window + 1);
+    assert_eq!(projection.sidebar_spaces_notifications(), sidebar + 1);
+    assert_eq!(projection.tab_bar_notifications(), tabs + 1);
+    assert_eq!(projection.palette_index_notifications(), palette);
+
+    scene.peek = Some(PeekSession {
+        terminal_id: "terminal".parse().unwrap(),
+        title: "Peek".into(),
+        parent_terminal_id: None,
+        parent_title: None,
+        status: AgentState::Idle,
+        control_mode: PeekControlMode::Observing,
+        fit_mode: PeekFitMode::Fitted,
+        loading: false,
+        exited: false,
+        exit_code: None,
+        initial_cols: 80,
+        initial_rows: 24,
+        back_stack: Vec::new(),
+        helper_terminals: Vec::new(),
+        menu_open: false,
+    });
+    projection.set_active_scene(&env, scene.clone());
+    projection.set_active_scene(&env, scene);
+    assert_eq!(projection.window_chrome_notifications(), window + 1);
+    assert_eq!(projection.sidebar_spaces_notifications(), sidebar + 1);
+    assert_eq!(projection.tab_bar_notifications(), tabs + 1);
+    assert_eq!(projection.palette_index_notifications(), palette);
+}
+
+#[test]
 fn a_target_layout_never_replaces_the_spaces_of_another_target() {
     let projection = WorkbenchProjection::new();
     for (id, is_self) in [("env-mac", true), ("env-vps", false)] {

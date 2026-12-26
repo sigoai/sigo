@@ -96,7 +96,132 @@ enum QuickReply<'a> {
     Keys(&'a [String]),
 }
 
+impl<'a> QuickReply<'a> {
+    fn validate(input: &'a ReplyInput) -> Result<Self, DomainError> {
+        let reply = match input {
+            ReplyInput::Key(value) => {
+                if !is_valid_quick_reply_key(value) {
+                    return Err(DomainError::new(
+                        ErrorKind::InvalidArgument,
+                        codes::INVALID_REQUEST,
+                        "Key is not in quick reply allowlist.",
+                    ));
+                }
+                QuickReply::Key(value)
+            }
+            ReplyInput::Text(value) => {
+                if !is_valid_quick_reply_text(value) {
+                    return Err(DomainError::new(
+                        ErrorKind::InvalidArgument,
+                        codes::INVALID_REQUEST,
+                        "Text failed quick reply validation.",
+                    ));
+                }
+                QuickReply::Text(value)
+            }
+            ReplyInput::Keys(value) => {
+                if !is_valid_quick_reply_keys(value) {
+                    return Err(DomainError::new(
+                        ErrorKind::InvalidArgument,
+                        codes::INVALID_REQUEST,
+                        "Key sequence failed quick reply validation.",
+                    ));
+                }
+                QuickReply::Keys(value)
+            }
+        };
+
+        Ok(reply)
+    }
+}
+
 impl InboxService {
+    async fn check_reply_screen(
+        &self,
+        projected: &ProjectedInbox,
+        request: &InboxRequest,
+        session: &herdr_client::session::CoreSession,
+        reply: QuickReply<'_>,
+    ) -> Result<Option<Reply>, DomainError> {
+        // The screen of an agent Sigo knows is read right before the keys go out (ADR-0102), so that they never land on
+        // an update prompt, a sign-in, or a request that is no longer there.
+        let screen_app = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|entry| entry.reference == request.reference)
+            .and_then(|entry| entry.agent.as_deref())
+            .filter(|app| self.screen.read(app, "").is_some())
+            .map(ToOwned::to_owned);
+        // Such an agent's request is answered once; plain terminals may keep getting Quick replies to the same one.
+        if screen_app.is_some()
+            && let Some(existing_handler) = self.answered_request_handler(
+                &request.reference.core_id,
+                &request.reference.address,
+                request.turn,
+                request.blocked_at,
+            )
+        {
+            return Ok(Some(Reply {
+                status: ReplyStatus::Handled,
+                agent: agent_summary_of(projected, &request.reference),
+                handler: Some(existing_handler),
+            }));
+        }
+        if let Some(app) = screen_app {
+            let screen_text = match tokio::time::timeout(
+                QUICK_REPLY_TIMEOUT,
+                session.terminal_read(TerminalReadParams {
+                    caller: None,
+                    lines: Some(0),
+                    terminal: request.reference.address.to_string(),
+                }),
+            )
+            .await
+            {
+                Ok(Ok(read)) => read.text,
+                _ => {
+                    return Err(DomainError::new(
+                        ErrorKind::Unavailable,
+                        codes::CORE_UNAVAILABLE,
+                        "Failed to read terminal screen from herdr-core.",
+                    ));
+                }
+            };
+            let reject_status = match (self.screen.read(&app, &screen_text), &reply) {
+                // Text into an open message field is a message; a key would only stand there.
+                (Some(InboxScreen::Open), QuickReply::Text(_)) => None,
+                (Some(InboxScreen::Open), _) => Some(ReplyStatus::Handled),
+                (Some(InboxScreen::Asks(prompt)), QuickReply::Key(key))
+                    if prompt_takes(&prompt, key) =>
+                {
+                    None
+                }
+                (Some(InboxScreen::Asks(prompt)), QuickReply::Keys(keys))
+                    if keys.iter().all(|key| prompt_takes(&prompt, key)) =>
+                {
+                    None
+                }
+                // Text and Enter would choose the row the cursor is on.
+                _ => Some(ReplyStatus::Unverifiable),
+            };
+            if let Some(status) = reject_status {
+                self.note_screen_read();
+                return Ok(Some(Reply {
+                    status,
+                    agent: agent_summary_of(projected, &request.reference),
+                    handler: self.handler_since(
+                        &request.reference.core_id,
+                        &request.reference.address,
+                        request.blocked_at,
+                    ),
+                }));
+            }
+        }
+
+        Ok(None)
+    }
+
     /// Handles `InboxService/PreviewInbox` (ADR-0007 quick reply verification + trailing lines).
     pub(super) async fn preview_inbox(
         &self,
@@ -209,7 +334,6 @@ impl InboxService {
     }
 
     /// Handles `InboxService/ReplyInbox` (ADR-0007 verified quick reply delivery).
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(super) async fn reply_inbox(
         &self,
         request: InboxRequest,
@@ -218,39 +342,7 @@ impl InboxService {
         ctx: &RpcContext,
     ) -> Result<Reply, DomainError> {
         let holder = self.access.holder(session_id).await;
-        let reply = match &input {
-            ReplyInput::Key(value) => {
-                if !is_valid_quick_reply_key(value) {
-                    return Err(DomainError::new(
-                        ErrorKind::InvalidArgument,
-                        codes::INVALID_REQUEST,
-                        "Key is not in quick reply allowlist.",
-                    ));
-                }
-                QuickReply::Key(value)
-            }
-            ReplyInput::Text(value) => {
-                if !is_valid_quick_reply_text(value) {
-                    return Err(DomainError::new(
-                        ErrorKind::InvalidArgument,
-                        codes::INVALID_REQUEST,
-                        "Text failed quick reply validation.",
-                    ));
-                }
-                QuickReply::Text(value)
-            }
-            ReplyInput::Keys(value) => {
-                if !is_valid_quick_reply_keys(value) {
-                    return Err(DomainError::new(
-                        ErrorKind::InvalidArgument,
-                        codes::INVALID_REQUEST,
-                        "Key sequence failed quick reply validation.",
-                    ));
-                }
-                QuickReply::Keys(value)
-            }
-        };
-
+        let reply = QuickReply::validate(&input)?;
         if request.reference.environment_id != self.agents.local_environment_id().await {
             return Ok(Reply {
                 status: ReplyStatus::TerminalUnavailable,
@@ -330,82 +422,12 @@ impl InboxService {
             ));
         };
 
-        // The screen of an agent Sigo knows is read right before the keys go out (ADR-0102), so that they never land on
-        // an update prompt, a sign-in, or a request that is no longer there.
-        let screen_app = projected
-            .inbox
-            .entries
-            .iter()
-            .find(|entry| entry.reference == request.reference)
-            .and_then(|entry| entry.agent.as_deref())
-            .filter(|app| self.screen.read(app, "").is_some())
-            .map(ToOwned::to_owned);
-        // Such an agent's request is answered once; plain terminals may keep getting Quick replies to the same one.
-        if screen_app.is_some()
-            && let Some(existing_handler) = self.answered_request_handler(
-                &request.reference.core_id,
-                &request.reference.address,
-                request.turn,
-                request.blocked_at,
-            )
+        if let Some(rejected) = self
+            .check_reply_screen(&projected, &request, session, reply)
+            .await?
         {
-            return Ok(Reply {
-                status: ReplyStatus::Handled,
-                agent: agent_summary_of(&projected, &request.reference),
-                handler: Some(existing_handler),
-            });
+            return Ok(rejected);
         }
-        if let Some(app) = screen_app {
-            let screen_text = match tokio::time::timeout(
-                QUICK_REPLY_TIMEOUT,
-                session.terminal_read(TerminalReadParams {
-                    caller: None,
-                    lines: Some(0),
-                    terminal: request.reference.address.to_string(),
-                }),
-            )
-            .await
-            {
-                Ok(Ok(read)) => read.text,
-                _ => {
-                    return Err(DomainError::new(
-                        ErrorKind::Unavailable,
-                        codes::CORE_UNAVAILABLE,
-                        "Failed to read terminal screen from herdr-core.",
-                    ));
-                }
-            };
-            let reject_status = match (self.screen.read(&app, &screen_text), &reply) {
-                // Text into an open message field is a message; a key would only stand there.
-                (Some(InboxScreen::Open), QuickReply::Text(_)) => None,
-                (Some(InboxScreen::Open), _) => Some(ReplyStatus::Handled),
-                (Some(InboxScreen::Asks(prompt)), QuickReply::Key(key))
-                    if prompt_takes(&prompt, key) =>
-                {
-                    None
-                }
-                (Some(InboxScreen::Asks(prompt)), QuickReply::Keys(keys))
-                    if keys.iter().all(|key| prompt_takes(&prompt, key)) =>
-                {
-                    None
-                }
-                // Text and Enter would choose the row the cursor is on.
-                _ => Some(ReplyStatus::Unverifiable),
-            };
-            if let Some(status) = reject_status {
-                self.note_screen_read();
-                return Ok(Reply {
-                    status,
-                    agent: agent_summary_of(&projected, &request.reference),
-                    handler: self.handler_since(
-                        &request.reference.core_id,
-                        &request.reference.address,
-                        request.blocked_at,
-                    ),
-                });
-            }
-        }
-
         let recorded_input = match reply {
             QuickReply::Keys(_) => None,
             QuickReply::Key(_) | QuickReply::Text(_) => Some(input.clone()),

@@ -15,7 +15,28 @@ use crate::records::{ChannelOutboundTx, ChannelState, INTERACTIVE_YIELD_MS, send
 use crate::terminal_images::{LandingChunk, LandingKind};
 
 impl ChannelState {
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
+    fn reject_unmounted_input(&mut self, mount_id: u32, seq: u32, out_tx: &ChannelOutboundTx) {
+        send_record(
+            &DownstreamRecord::InputReceipt {
+                mount_id,
+                seq,
+                result: InputReceiptResult::Rejected {
+                    reason: InputRejection::Unmounted,
+                },
+            },
+            &mut self.encode_scratch,
+            out_tx,
+        );
+        send_record(
+            &DownstreamRecord::Unmounted {
+                mount_id,
+                reason: UnmountReason::Unmounted,
+            },
+            &mut self.encode_scratch,
+            out_tx,
+        );
+    }
+
     pub(crate) async fn handle_data_record(
         &mut self,
         record: UpstreamRecord,
@@ -33,25 +54,7 @@ impl ChannelState {
             } => {
                 let hop_start = Instant::now();
                 let Some(m) = self.mounts.get(&mount_id) else {
-                    send_record(
-                        &DownstreamRecord::InputReceipt {
-                            mount_id,
-                            seq,
-                            result: InputReceiptResult::Rejected {
-                                reason: InputRejection::Unmounted,
-                            },
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
-                    send_record(
-                        &DownstreamRecord::Unmounted {
-                            mount_id,
-                            reason: UnmountReason::Unmounted,
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
+                    self.reject_unmounted_input(mount_id, seq, out_tx);
                     return;
                 };
                 self.focused_mount_id
@@ -86,25 +89,7 @@ impl ChannelState {
                 data,
             } => {
                 let Some(m) = self.mounts.get(&mount_id) else {
-                    send_record(
-                        &DownstreamRecord::InputReceipt {
-                            mount_id,
-                            seq,
-                            result: InputReceiptResult::Rejected {
-                                reason: InputRejection::Unmounted,
-                            },
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
-                    send_record(
-                        &DownstreamRecord::Unmounted {
-                            mount_id,
-                            reason: UnmountReason::Unmounted,
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
+                    self.reject_unmounted_input(mount_id, seq, out_tx);
                     return;
                 };
                 let receipt = match m.control.input(m.viewer, epoch, &data, true).await {
@@ -159,25 +144,7 @@ impl ChannelState {
                 data,
             } => {
                 let Some(m) = self.mounts.get(&mount_id) else {
-                    send_record(
-                        &DownstreamRecord::InputReceipt {
-                            mount_id,
-                            seq,
-                            result: InputReceiptResult::Rejected {
-                                reason: InputRejection::Unmounted,
-                            },
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
-                    send_record(
-                        &DownstreamRecord::Unmounted {
-                            mount_id,
-                            reason: UnmountReason::Unmounted,
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
+                    self.reject_unmounted_input(mount_id, seq, out_tx);
                     return;
                 };
                 self.focused_mount_id
@@ -247,41 +214,8 @@ impl ChannelState {
                 name,
                 data,
             } => {
-                let Some(m) = self.mounts.get(&mount_id) else {
-                    send_record(
-                        &DownstreamRecord::FileUploaded {
-                            mount_id,
-                            paste_id,
-                            status: FileUploadStatus::Rejected,
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
-                    send_record(
-                        &DownstreamRecord::Unmounted {
-                            mount_id,
-                            reason: UnmountReason::Unmounted,
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
-                    return;
-                };
-                if m.control.holds(m.viewer, epoch).await.is_err() {
-                    m.images.lock_unpoisoned().drop_transfer(paste_id);
-                    send_record(
-                        &DownstreamRecord::FileUploaded {
-                            mount_id,
-                            paste_id,
-                            status: FileUploadStatus::Rejected,
-                        },
-                        &mut self.encode_scratch,
-                        out_tx,
-                    );
-                    return;
-                }
-                let route = m.stream.landing_route();
-                m.images.lock_unpoisoned().receive(
+                self.handle_upload(
+                    mount_id,
                     LandingChunk {
                         paste_id,
                         epoch,
@@ -290,10 +224,56 @@ impl ChannelState {
                         kind: LandingKind::FileUpload { name },
                         data,
                     },
-                    route,
-                );
+                    out_tx,
+                )
+                .await;
             }
             _ => {}
         }
+    }
+
+    async fn handle_upload(
+        &mut self,
+        mount_id: u32,
+        chunk: LandingChunk,
+        out_tx: &ChannelOutboundTx,
+    ) {
+        let paste_id = chunk.paste_id;
+        let epoch = chunk.epoch;
+        let Some(m) = self.mounts.get(&mount_id) else {
+            send_record(
+                &DownstreamRecord::FileUploaded {
+                    mount_id,
+                    paste_id,
+                    status: FileUploadStatus::Rejected,
+                },
+                &mut self.encode_scratch,
+                out_tx,
+            );
+            send_record(
+                &DownstreamRecord::Unmounted {
+                    mount_id,
+                    reason: UnmountReason::Unmounted,
+                },
+                &mut self.encode_scratch,
+                out_tx,
+            );
+            return;
+        };
+        if m.control.holds(m.viewer, epoch).await.is_err() {
+            m.images.lock_unpoisoned().drop_transfer(paste_id);
+            send_record(
+                &DownstreamRecord::FileUploaded {
+                    mount_id,
+                    paste_id,
+                    status: FileUploadStatus::Rejected,
+                },
+                &mut self.encode_scratch,
+                out_tx,
+            );
+            return;
+        }
+        let route = m.stream.landing_route();
+        m.images.lock_unpoisoned().receive(chunk, route);
     }
 }

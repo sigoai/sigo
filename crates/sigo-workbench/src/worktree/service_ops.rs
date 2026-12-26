@@ -153,7 +153,6 @@ impl WorktreeManager {
         })
     }
 
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub(super) async fn enter_worktree(
         &self,
         core_id: CoreId,
@@ -204,49 +203,7 @@ impl WorktreeManager {
             ));
         }
 
-        let catalog = read_git_catalog(&source).await.map_err(|()| {
-            DomainError::new(
-                ErrorKind::Unavailable,
-                codes::WORKTREE_OPEN_FAILED,
-                "Could not read repository worktree catalog.",
-            )
-        })?;
-
-        let target_path = match choice {
-            Choice::Open(path) => {
-                if catalog.checkouts.iter().any(|c| c.path == path) {
-                    path
-                } else {
-                    return Err(DomainError::new(
-                        ErrorKind::FailedPrecondition,
-                        codes::INVALID_WORKTREE,
-                        "This checkout is no longer available.",
-                    ));
-                }
-            }
-            Choice::Branch {
-                branch,
-                kind: expected_kind,
-                path,
-            } => {
-                if expected_kind != WorktreeBranchPlanKind::Open && !may_control {
-                    return Err(DomainError::new(
-                        ErrorKind::PermissionDenied,
-                        codes::CONTROL_DENIED,
-                        "Control permission is required to create a worktree.",
-                    ));
-                }
-                resolve_or_create_branch_checkout(
-                    &catalog,
-                    &branch,
-                    expected_kind,
-                    &path,
-                    may_control,
-                )
-                .await?
-            }
-        };
-
+        let target_path = resolve_target_path(&source, choice, may_control).await?;
         let id = deterministic_worktree_intent_id(&core_id, &source.common_dir, &target_path)?;
         let ids = layout_ids(&id).ok_or_else(|| invalid_req("Invalid worktree intent."))?;
         let launch_key = (core_id.clone(), id.clone());
@@ -459,4 +416,49 @@ impl WorktreeManager {
             "Layout kept changing while opening worktree.",
         ))
     }
+}
+
+async fn resolve_target_path(
+    source: &WorktreeLocation,
+    choice: Choice,
+    may_control: bool,
+) -> Result<String, DomainError> {
+    let catalog = read_git_catalog(source).await.map_err(|()| {
+        DomainError::new(
+            ErrorKind::Unavailable,
+            codes::WORKTREE_OPEN_FAILED,
+            "Could not read repository worktree catalog.",
+        )
+    })?;
+
+    let target_path = match choice {
+        Choice::Open(path) => {
+            if catalog.checkouts.iter().any(|c| c.path == path) {
+                path
+            } else {
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
+                    codes::INVALID_WORKTREE,
+                    "This checkout is no longer available.",
+                ));
+            }
+        }
+        Choice::Branch {
+            branch,
+            kind: expected_kind,
+            path,
+        } => {
+            if expected_kind != WorktreeBranchPlanKind::Open && !may_control {
+                return Err(DomainError::new(
+                    ErrorKind::PermissionDenied,
+                    codes::CONTROL_DENIED,
+                    "Control permission is required to create a worktree.",
+                ));
+            }
+            resolve_or_create_branch_checkout(&catalog, &branch, expected_kind, &path, may_control)
+                .await?
+        }
+    };
+
+    Ok(target_path)
 }
