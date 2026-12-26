@@ -149,9 +149,9 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
                 true,
             ),
         };
-        let card_item = if card_created {
+        let card_item = if card_created && let Some(card) = error_card.as_ref() {
             let seq = next_item_seq(&state);
-            let card_id = &error_card.as_ref().expect("new error card").id;
+            let card_id = &card.id;
             let item_payload = serde_json::json!({
                 "kind": "decision_card",
                 "cardId": card_id,

@@ -60,7 +60,7 @@ pub(crate) fn append_conversation_item_tx(
         |r| r.get(0),
     )?;
     let item_id = ConversationItemId::try_from(format!("item_{}", short_hex_12()))
-        .expect("generated conversation item ID");
+        .map_err(std::io::Error::other)?;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
 
@@ -154,7 +154,7 @@ pub(crate) fn append_turn_message_tx(
         |r| r.get(0),
     )?;
     let id = TurnMessageId::try_from(format!("tmsg_{}", short_hex_12()))
-        .expect("generated turn message ID");
+        .map_err(std::io::Error::other)?;
     conn.execute(
         "INSERT INTO bot_turn_messages (
             id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
@@ -207,8 +207,8 @@ pub(crate) fn create_or_dedupe_card_tx(
         }
     }
 
-    let id =
-        DecisionCardId::try_from(format!("card_{}", short_hex_12())).expect("generated card ID");
+    let id = DecisionCardId::try_from(format!("card_{}", short_hex_12()))
+        .map_err(std::io::Error::other)?;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
