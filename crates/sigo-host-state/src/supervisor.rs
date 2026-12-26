@@ -3,7 +3,6 @@
 use sigo_types::sync::RwLockExt;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 /// Stable domain codes shared by the Host daemon and its supervised modules.
@@ -137,12 +136,12 @@ impl SupervisionRegistry {
 /// Resolves a reported code for diagnostics, including unknown future codes.
 pub fn degraded_code_str(code: i32) -> &'static str {
     match code {
-        1 => "core_unavailable",
-        2 => "relay_disconnected",
-        3 => "credential_unavailable",
-        4 => "store_degraded",
-        5 => "watcher_degraded",
-        6 => "runtime_unavailable",
+        value if value == DegradedCode::CoreUnavailable as i32 => "core_unavailable",
+        value if value == DegradedCode::RelayDisconnected as i32 => "relay_disconnected",
+        value if value == DegradedCode::CredentialUnavailable as i32 => "credential_unavailable",
+        value if value == DegradedCode::StoreDegraded as i32 => "store_degraded",
+        value if value == DegradedCode::WatcherDegraded as i32 => "watcher_degraded",
+        value if value == DegradedCode::RuntimeUnavailable as i32 => "runtime_unavailable",
         _ => "degraded",
     }
 }

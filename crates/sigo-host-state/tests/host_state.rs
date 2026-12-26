@@ -34,6 +34,13 @@ fn paths_health_and_supervision_work_through_public_facade() {
 
     // Startup health tracks failure streak, keeps 0600 permissions, and resets on serving.
     assert_eq!(read_startup_health(&dir).unwrap(), None);
+    let health_path = dir.join(STARTUP_HEALTH_FILE);
+    fs::write(
+        &health_path,
+        r#"{"outcome":"serving","schemaVersion":2,"version":"1.2.3","since":0}"#,
+    )
+    .unwrap();
+    assert_eq!(read_startup_health(&dir).unwrap(), None);
     let fail1 =
         record_startup_failure(&dir, "1.2.3", Some("store_corrupt"), "bad db", 1_000).unwrap();
     assert!(matches!(
@@ -45,6 +52,10 @@ fn paths_health_and_supervision_work_through_public_facade() {
             ..
         }
     ));
+    assert_eq!(
+        fs::read_to_string(&health_path).unwrap(),
+        r#"{"outcome":"failed","schemaVersion":1,"version":"1.2.3","code":"store_corrupt","message":"bad db","consecutiveFailures":1,"firstFailureAt":1000,"lastFailureAt":1000}"#
+    );
     let fail2 =
         record_startup_failure(&dir, "1.2.3", Some("store_corrupt"), "bad db", 5_000).unwrap();
     assert!(matches!(
@@ -99,6 +110,7 @@ fn paths_health_and_supervision_work_through_public_facade() {
     let snap = supervision.snapshot();
     assert_eq!(snap.len(), 2);
     assert_eq!(degraded_code_str(snap[0].code as i32), "store_degraded");
+    assert_eq!(degraded_code_str(99), "degraded");
     supervision.recover("store");
     assert!(!supervision.is_degraded("store"));
 

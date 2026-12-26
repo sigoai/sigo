@@ -29,7 +29,7 @@ pub enum StartupHealth {
 }
 
 impl StartupHealth {
-    /// Reads the existing JSON format, ignoring malformed or unsupported records.
+    /// Decodes the existing JSON format. The Host validates the schema and field limits.
     pub fn from_json(raw: &str) -> Option<Self> {
         serde_json::from_str(raw).ok()
     }

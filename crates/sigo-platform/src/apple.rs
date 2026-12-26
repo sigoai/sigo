@@ -2,6 +2,7 @@
 
 use std::ffi::{CStr, c_void};
 use std::fmt;
+#[cfg(any(feature = "fs-watch", feature = "keychain", feature = "service"))]
 use std::ptr;
 use std::sync::OnceLock;
 
