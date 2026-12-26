@@ -1,5 +1,6 @@
 //! Consumer-owned port traits and standard adapters for `sigo-account-client` (ADR-0087 §9).
 
+use sigo_types::id::{AccountId, PersonalAccessTokenId, SignInRequestId};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -46,7 +47,7 @@ fn default_credential_source() -> CredentialSource {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingDesktopConfirmation {
-    pub request_id: String,
+    pub request_id: SignInRequestId,
     pub verifier: SecretString,
     pub expires_at: i64,
 }
@@ -54,7 +55,7 @@ pub struct PendingDesktopConfirmation {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PendingDesktopConfirmationWire<'a> {
-    request_id: &'a str,
+    request_id: &'a SignInRequestId,
     verifier: &'a str,
     expires_at: i64,
 }
@@ -297,7 +298,7 @@ pub trait ConfirmationPort: Send + Sync {
 #[serde(rename_all = "camelCase")]
 pub struct SignOutEvent {
     pub service_origin: String,
-    pub account_id: Option<String>,
+    pub account_id: Option<AccountId>,
     pub reason: String,
 }
 
@@ -355,7 +356,7 @@ pub trait ServiceAccountPort: Send + Sync {
     fn revoke_personal_access_token<'a>(
         &'a self,
         bearer: &'a str,
-        id: &'a str,
+        id: &'a PersonalAccessTokenId,
     ) -> BoxFuture<'a, Result<(), ServiceError>>;
 
     /// Ends every session of the account except the one of `bearer`.
@@ -470,7 +471,7 @@ impl ServiceAccountPort for HttpServiceAccountPort {
     fn revoke_personal_access_token<'a>(
         &'a self,
         bearer: &'a str,
-        id: &'a str,
+        id: &'a PersonalAccessTokenId,
     ) -> BoxFuture<'a, Result<(), ServiceError>> {
         Box::pin(async move { self.client.revoke_personal_access_token(bearer, id).await })
     }
