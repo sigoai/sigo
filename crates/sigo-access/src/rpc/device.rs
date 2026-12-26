@@ -385,6 +385,9 @@ impl DeviceAccess {
         let device_id = require_device_id(&request.device_id)?;
         // A device may name itself: signing out ends its own trust (ADR-0098).
         if caller.device().device_id == device_id {
+            caller
+                .device()
+                .preserve_sign_out_reply(caller.call().reply_receipt());
             self.access.sign_out_device(&device_id)
         } else {
             self.access.revoke_device(&device_id)
@@ -394,7 +397,10 @@ impl DeviceAccess {
     }
 
     fn logout_now(&self, caller: &RelayDeviceCtx) -> Result<LogoutResponse, Trailer> {
-        if !caller.device().logout(&self.access) {
+        if !caller
+            .device()
+            .logout(&self.access, Some(caller.call().reply_receipt()))
+        {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,
                 codes::SESSION_REQUIRED,

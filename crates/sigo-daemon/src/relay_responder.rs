@@ -383,9 +383,6 @@ pub(crate) async fn accept_relay_channel_with_token(
     .await;
 }
 
-/// Time for the last reply and its trailer to leave before the session closes.
-const REPLY_FLUSH: Duration = Duration::from_millis(50);
-
 /// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation,
 /// `session_token -> rpc_call_token` cancellation, and live `AccessRevocationWatch` linkage.
 async fn serve_relay_mux_session(
@@ -473,21 +470,33 @@ async fn serve_relay_mux_session(
     }
 
     if logged_out {
-        // Allow the Logout unary response frame and trailer to flush before closing;
-        // `RelayDeviceContext::logged_out` already rejects all subsequent RPCs synchronously.
-        tokio::time::sleep(REPLY_FLUSH).await;
+        // Admission has already closed. Wait only for the terminating call, not for unrelated
+        // long-lived subscriptions. A disconnect or daemon shutdown must still stop the wait.
+        if let Some(reply) = relay_ctx.closing_reply() {
+            tokio::select! {
+                biased;
+                () = session_token.cancelled() => {}
+                _ = session.closed() => {}
+                () = reply.wait() => {}
+            }
+        }
         session_token.cancel();
         session.close("device logged out");
         session_tracker.close();
         session_tracker.wait().await;
     } else if close_reason == Some("device revoked") {
-        // Give active RPC/raw-stream handlers a brief window to emit `device_revoked` /
-        // `AccessRevoked` before closing the outer mux session, then drain the tracker fully.
+        // Revoke immediately. A self-sign-out owns one terminal reply; other device revocations
+        // only need the existing bounded grace period to send AccessRevoked to active readers.
         session_token.cancel();
         session_tracker.close();
-        let _ = tokio::time::timeout(Duration::from_millis(250), session_tracker.wait()).await;
-        // A device that ends its own trust (sign-out) must still receive the reply.
-        tokio::time::sleep(REPLY_FLUSH).await;
+        if let Some(reply) = relay_ctx.closing_reply() {
+            tokio::select! {
+                _ = session.closed() => {}
+                () = reply.wait() => {}
+            }
+        } else {
+            let _ = tokio::time::timeout(Duration::from_millis(250), session_tracker.wait()).await;
+        }
         session.close("device revoked");
         session_tracker.wait().await;
     } else {

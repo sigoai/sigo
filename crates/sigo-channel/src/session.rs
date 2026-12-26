@@ -1200,6 +1200,17 @@ pub struct MuxStream {
     close_sent_rx: watch::Receiver<bool>,
 }
 
+/// Observes one stream's outbound CLOSE without keeping the stream itself alive.
+/// A reset or carrier failure also releases the waiter.
+#[derive(Clone)]
+pub struct CloseReceipt(watch::Receiver<bool>);
+
+impl CloseReceipt {
+    pub async fn wait(mut self) {
+        let _ = self.0.wait_for(|&sent| sent).await;
+    }
+}
+
 impl MuxStream {
     pub fn id(&self) -> u32 {
         self.id
@@ -1390,11 +1401,12 @@ impl MuxStream {
     /// session shutdown or a subsequent `RESET`.
     pub async fn close_and_flush(&self) {
         self.close();
-        let mut rx = self.close_sent_rx.clone();
-        if *rx.borrow() {
-            return;
-        }
-        let _ = rx.wait_for(|&sent| sent).await;
+        self.close_receipt().wait().await;
+    }
+
+    /// Subscribes before a handler returns so its caller can wait for the exact reply.
+    pub fn close_receipt(&self) -> CloseReceipt {
+        CloseReceipt(self.close_sent_rx.clone())
     }
 
     /// Aborts both sending and receiving halves and transmits `RESET` if `OPEN` was already sent.
