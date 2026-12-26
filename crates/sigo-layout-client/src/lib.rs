@@ -6,8 +6,10 @@
 //! private `proto_edge` module and never appear in the public API.
 
 mod client;
+mod file_actions;
 mod files_root;
 mod naming;
+mod pane_resize;
 mod port;
 mod proto_edge;
 mod sessions;
@@ -17,6 +19,9 @@ mod watch_hub;
 mod worktree_picker;
 
 pub use client::{LayoutClient, LayoutSceneView};
+pub use file_actions::{
+    FileActionError, FileActionPort, FileDestination, FileOnComputer, insert_file,
+};
 pub use files_root::{
     FilesRootTarget, FilesRootTargetKind, TerminalCwdIndex, canonical_local_root_hint,
     fallback_retained, resolve_target_from_scene, target_root_hint, workspace_space_target,
