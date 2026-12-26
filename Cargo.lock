@@ -3643,7 +3643,6 @@ dependencies = [
  "serde_json",
  "sigo-channel",
  "sigo-host-core",
- "sigo-platform",
  "sigo-protocol",
  "sigo-records",
  "sigo-relay-initiator",
