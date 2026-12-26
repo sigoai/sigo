@@ -22,7 +22,7 @@ use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
 use crate::error::BotsOpenError;
 use crate::evidence::EvidenceCapture;
-use crate::foreman::{AnswerSender, BotWaker, Messenger, RequestIntake, TerminalWatcher};
+use crate::foreman::{AnswerSender, BotWaker, Lender, Messenger, RequestIntake, TerminalWatcher};
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
@@ -105,7 +105,7 @@ impl BotsServiceState {
                 let executor = if let Some(executor) = config.attempt_executor {
                     executor
                 } else {
-                    let messenger = Messenger {
+                    let lender = Lender {
                         attempts: work.attempts.clone(),
                         bots: core.bot_store.clone(),
                         terminals: config.attempt_terminals.clone(),
@@ -114,7 +114,16 @@ impl BotsServiceState {
                         next: Arc::new(BotWaker {
                             work: work.clone(),
                             turns: turns.clone(),
+                            terminals: config.attempt_terminals.clone(),
                         }),
+                    };
+                    let messenger = Messenger {
+                        attempts: work.attempts.clone(),
+                        bots: core.bot_store.clone(),
+                        terminals: config.attempt_terminals.clone(),
+                        state_dir: config.state_dir.clone(),
+                        sigo_program: sigo_program.clone(),
+                        next: Arc::new(lender),
                     };
                     let answers = AnswerSender {
                         work: work.clone(),
@@ -143,6 +152,7 @@ impl BotsServiceState {
                         attempts: work.attempts.clone(),
                         terminals: Arc::clone(terminals),
                         quiet_after: config.quiet_after,
+                        state_dir: config.state_dir.clone(),
                         requests: RequestIntake {
                             attempts: work.attempts.clone(),
                             bots: core.bot_store.clone(),

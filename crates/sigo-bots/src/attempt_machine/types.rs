@@ -335,6 +335,8 @@ pub enum CannotLend {
     NotOnThisComputer,
     #[error("This terminal is already lent to a Bot.")]
     AlreadyLent,
+    #[error("No agent runs in this terminal any more.")]
+    NoAgent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,6 +356,8 @@ pub enum OwnerCommand {
         attempt: AttemptId,
         terminal: LentTerminal,
         lendable: Result<(), CannotLend>,
+        /// The Bot has to write the Task first, from what the agent was asked to do so far.
+        needs_draft: bool,
     },
     AnswerQuestion {
         request: RequestId,
@@ -484,6 +488,8 @@ pub enum AttemptInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BotWake {
+    /// A person lent the terminal of this Attempt, and nobody has written down its Task.
+    Lent(AttemptId),
     Asked(RequestId),
     WentQuiet(AttemptId),
     RanLong(AttemptId),

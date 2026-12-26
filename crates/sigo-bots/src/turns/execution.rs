@@ -50,8 +50,10 @@ impl TurnEngine {
                 tainted_output: out.tainted_output,
             };
         }
-        if matches!(tool_name, "bot_read_tasks" | "bot_read_result")
-            || tool_effect_for_name(tool_name) == Some(ToolEffect::Foreman)
+        if matches!(
+            tool_name,
+            "bot_read_tasks" | "bot_read_result" | "bot_read_terminals"
+        ) || tool_effect_for_name(tool_name) == Some(ToolEffect::Foreman)
         {
             return self
                 .execute_foreman_tool(bot_id, call_id, tool_name, args)
@@ -111,6 +113,20 @@ impl TurnEngine {
         if tool_name == "bot_read_result" {
             return match foreman::read_result(&work, &bot, args).await {
                 Ok(text) => finished(text, false, None, true),
+                Err(refused) => failed(refused.to_string()),
+            };
+        }
+        if matches!(tool_name, "bot_read_terminals" | "bot_propose_terminals") {
+            let Some(terminals) = &self.ports.attempt_terminals else {
+                return failed("Sigo cannot look at the terminals now.".to_owned());
+            };
+            let answered = if tool_name == "bot_read_terminals" {
+                foreman::read_terminals(&work, &**terminals).await
+            } else {
+                foreman::propose_terminals(&work, &**terminals, &bot, call_id, args).await
+            };
+            return match answered {
+                Ok((text, untrusted)) => finished(text, false, None, untrusted),
                 Err(refused) => failed(refused.to_string()),
             };
         }

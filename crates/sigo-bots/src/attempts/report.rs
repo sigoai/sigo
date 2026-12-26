@@ -59,8 +59,7 @@ pub(crate) struct Reporting {
     pub attempt: AttemptId,
     pub bot: BotId,
     pub created_at_ms: i64,
-    /// The Attempt that its Bot terminal was started for. `None` for a Lent terminal.
-    pub label: Option<AttemptId>,
+    pub terminal: AttemptTerminal,
     pub directory: Option<PathBuf>,
     pub baseline: Option<Baseline>,
 }
@@ -77,22 +76,23 @@ impl Attempts {
                 .find(|(state, _)| state.id == attempt)
                 .ok_or(AttemptsError::ReportTooLate)?;
             check_unfinished(&state.status)?;
-            let label = match &state.terminal {
-                AttemptTerminal::Bot(terminal) => Some(terminal.label().clone()),
-                AttemptTerminal::Lent(_) => None,
+            let (directory, first) = match &state.terminal {
+                AttemptTerminal::Bot(terminal) => {
+                    let label = terminal.label().clone();
+                    (Self::launch_directory(conn, &label)?, Some(label))
+                }
+                AttemptTerminal::Lent(_) => Self::lent_place(conn, &task, &work, &attempt)?.unzip(),
             };
-            let (directory, baseline) = match &label {
-                Some(label) => (
-                    Self::launch_directory(conn, label)?,
-                    Self::baseline_in(conn, label)?,
-                ),
-                None => (None, None),
+            let baseline = match first {
+                Some(first) => Self::baseline_in(conn, &first)?,
+                None => None,
             };
+            let terminal = state.terminal.clone();
             Ok(Reporting {
                 attempt,
                 bot: Self::bot_of(conn, &task)?,
                 created_at_ms: record.created_at_ms,
-                label,
+                terminal,
                 directory,
                 baseline,
             })

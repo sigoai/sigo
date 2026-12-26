@@ -4,13 +4,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_protocol::runtime::v1::AttemptTerminal;
 use sigo_types::report_command::ReportOutcome;
 use uuid::Uuid;
 
 use super::{Changes, Commands, Evidence};
 use crate::attempts::{Attempts, AttemptsError, Reporting};
-use crate::foreman::AttemptTerminalsPort;
+use crate::foreman::{AttemptTerminalsPort, reach};
 use crate::store::BotStore;
 
 /// Together less than the report command waits (`sigo attempt report`): a slow repository costs the
@@ -75,14 +74,10 @@ impl EvidenceCapture {
 
     async fn commands(&self, reporting: &Reporting, bot_name: String) -> Commands {
         let not_read = |why: String| Commands::NotRead { why };
-        let (Some(terminals), Some(label)) = (&self.terminals, &reporting.label) else {
+        let Some(terminals) = &self.terminals else {
             return not_read("Sigo cannot read this agent's conversation.".to_owned());
         };
-        let terminal = AttemptTerminal {
-            bot_id: reporting.bot.to_string(),
-            bot_name,
-            attempt_id: label.as_str().to_owned(),
-        };
+        let terminal = reach(&reporting.bot, &bot_name, &reporting.terminal);
         let read = terminals.record(terminal, reporting.created_at_ms);
         match tokio::time::timeout(CAPTURE_TIMEOUT, read).await {
             Ok(Ok(record)) => Commands::from_record(record),

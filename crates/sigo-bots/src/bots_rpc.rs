@@ -7,23 +7,25 @@ use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AcceptDeliveryResponse, AnswerAgentRequestRequest,
     AnswerAgentRequestResponse, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
     AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService, CancelLocalTaskRequest,
-    CancelLocalTaskResponse, CompactBotContextRequest, CompactBotContextResponse,
-    CorrectAgentAnswerRequest, CorrectAgentAnswerResponse, CorrectDelegatedAnswerRequest,
-    CorrectDelegatedAnswerResponse, CreateBotRequest, CreateBotResponse, CreateBotTaskRequest,
-    CreateBotTaskResponse, DecideAgentGuardrailRequest, DecideAgentGuardrailResponse,
-    DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
+    CancelLocalTaskResponse, CheckLendableRequest, CheckLendableResponse, CompactBotContextRequest,
+    CompactBotContextResponse, CorrectAgentAnswerRequest, CorrectAgentAnswerResponse,
+    CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse, CreateBotRequest,
+    CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse, DecideAgentGuardrailRequest,
+    DecideAgentGuardrailResponse, DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest,
+    DiscardKeptWorktreeResponse, DismissLendProposalRequest, DismissLendProposalResponse,
     EditLocalTaskRequest, EditLocalTaskResponse, GetBotDocumentRequest, GetBotDocumentResponse,
     GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse, GetProofDiffRequest,
-    GetProofDiffResponse, ListBotTasksRequest, ListBotTasksResponse, ListBotsRequest,
-    ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse, ListLocalTasksRequest,
-    ListLocalTasksResponse, MarkBotReadRequest, MarkBotReadResponse, NoPatchReason,
-    OpenFollowUpTaskRequest, OpenFollowUpTaskResponse, ReadDeliveryChangeRequest,
-    ReadDeliveryChangeResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
-    ReportAttemptRequest, ReportAttemptResponse, RequestDeliveryChangesRequest,
-    RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
-    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
-    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
-    StreamBotsResponse, SubmitDeliveryProofRequest, SubmitDeliveryProofResponse,
+    GetProofDiffResponse, LendTerminalRequest, LendTerminalResponse, ListBotTasksRequest,
+    ListBotTasksResponse, ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest,
+    ListDeliveryProofsResponse, ListLocalTasksRequest, ListLocalTasksResponse, MarkBotReadRequest,
+    MarkBotReadResponse, NoPatchReason, OpenFollowUpTaskRequest, OpenFollowUpTaskResponse,
+    ReadDeliveryChangeRequest, ReadDeliveryChangeResponse, ReplyDecisionCardRequest,
+    ReplyDecisionCardResponse, ReportAttemptRequest, ReportAttemptResponse,
+    RequestDeliveryChangesRequest, RequestDeliveryChangesResponse, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
+    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
+    SubmitDeliveryProofResponse, TakeBackTerminalRequest, TakeBackTerminalResponse,
     UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
     UpdateBotTaskRequest, UpdateBotTaskResponse,
     read_delivery_change_response::Result as ShownChange,
@@ -527,6 +529,43 @@ where
         let task =
             with_local_tasks(&self.state, move |tasks| tasks.answer_failure(request)).await?;
         Ok(AnswerTaskFailureResponse { task: Some(task) })
+    }
+
+    async fn check_lendable(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CheckLendableRequest,
+    ) -> Result<CheckLendableResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.check_lendable(request).await
+    }
+
+    async fn lend_terminal(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: LendTerminalRequest,
+    ) -> Result<LendTerminalResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        let task = Box::pin(self.state.lend(request)).await?;
+        Ok(LendTerminalResponse { task: Some(task) })
+    }
+
+    async fn take_back_terminal(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: TakeBackTerminalRequest,
+    ) -> Result<TakeBackTerminalResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.take_back(request).await
+    }
+
+    async fn dismiss_lend_proposal(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: DismissLendProposalRequest,
+    ) -> Result<DismissLendProposalResponse, Trailer> {
+        with_local_tasks(&self.state, move |tasks| tasks.dismiss_proposal(&request)).await?;
+        Ok(DismissLendProposalResponse {})
     }
 
     async fn report_attempt(

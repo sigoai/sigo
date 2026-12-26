@@ -371,6 +371,12 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         name: "record_attempt_requests",
         sql: crate::attempts::RECORD_REQUESTS,
     },
+    // 9 is SIGO-1327's.
+    Migration {
+        version: 10,
+        name: "lend_terminals",
+        sql: crate::attempts::LEND_TERMINALS,
+    },
 ];
 
 /// Taint used to end with its turn, and a failed remote call left none. Marks every turn that called

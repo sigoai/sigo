@@ -12,8 +12,8 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::requests::{Records, may_have_arrived};
-use super::terminals::{AttemptTerminalsPort, TerminalCallError};
-use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal as WorksIn};
+use super::terminals::{AttemptTerminalsPort, TerminalCallError, reach};
+use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
     AttemptExecutor, Attempts, AttemptsError, EffectOutcome, FEEDBACK_OPENING, NUDGE_OPENING,
     PendingEffect, correction_text, feedback_text, nudge_text,
@@ -21,7 +21,7 @@ use crate::attempts::{
 use crate::store::BotStore;
 
 /// Carries out [`AttemptEffect::SendFeedback`], [`AttemptEffect::SendCorrection`] and
-/// [`AttemptEffect::Nudge`] in Bot terminals, and hands every other effect to `next`.
+/// [`AttemptEffect::Nudge`], and hands every other effect to `next`.
 pub(crate) struct Messenger {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
@@ -34,15 +34,15 @@ pub(crate) struct Messenger {
 
 /// Why the agent does not have the message yet.
 #[derive(Debug, Error)]
-enum NotSent {
+pub(super) enum NotSent {
     #[error(transparent)]
     Terminal(#[from] TerminalCallError),
     #[error(transparent)]
     Store(#[from] AttemptsError),
     #[error("{} is not valid UTF-8", .0.display())]
     NotUtf8(PathBuf),
-    #[error("the owner lent this terminal")]
-    Lent,
+    #[error("the owner took this terminal back")]
+    TakenBack,
 }
 
 /// Where the agent is, and what it has to be told.
@@ -163,9 +163,9 @@ impl Messenger {
             let (state, record) = known
                 .find(|(state, _)| state.id == attempt)
                 .ok_or(AttemptsError::NotFound)?;
-            let WorksIn::Bot(terminal) = &state.terminal else {
-                return Err(NotSent::Lent);
-            };
+            if !work.holds(&state.terminal) {
+                return Err(NotSent::TakenBack);
+            }
             let mut since_ms = record.created_at_ms;
             let words = match what {
                 AttemptEffect::SendCorrection { request, text, .. } => {
@@ -205,11 +205,7 @@ impl Messenger {
                 .map_err(AttemptsError::from)?
                 .map_or_else(String::new, |bot| bot.name);
             Ok(Letter {
-                terminal: AttemptTerminal {
-                    bot_id: bot.to_string(),
-                    bot_name: name,
-                    attempt_id: terminal.label().as_str().to_owned(),
-                },
+                terminal: reach(&bot, &name, &state.terminal),
                 since_ms,
                 words,
             })
@@ -243,7 +239,7 @@ async fn correct(
     }
 }
 
-fn utf8(path: &Path) -> Result<String, NotSent> {
+pub(super) fn utf8(path: &Path) -> Result<String, NotSent> {
     path.to_str()
         .map(ToOwned::to_owned)
         .ok_or_else(|| NotSent::NotUtf8(path.to_owned()))

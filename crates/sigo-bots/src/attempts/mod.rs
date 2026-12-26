@@ -9,6 +9,7 @@ mod chat_hook;
 mod cleanup;
 mod evidence_rows;
 mod launcher;
+mod loans;
 mod port;
 mod report;
 mod requests;
@@ -34,11 +35,14 @@ use tokio::sync::watch;
 pub(crate) use self::cleanup::{Discarded, discard, others_work_in, was_made_by_sigo};
 pub(crate) use self::evidence_rows::{CAPTURE_EVIDENCE, KeptWorktree};
 pub(crate) use self::launcher::AttemptLauncher;
+pub use self::loans::HeldLoan;
+pub(crate) use self::loans::{AgentIs, Giving, LEND_TERMINALS, Loan, NewLoan};
 pub use self::port::TaskPort;
 pub(crate) use self::report::{Reporting, redact_report_tokens};
 pub(crate) use self::requests::RunningAttempt;
 pub(crate) use self::requirements::{
-    FEEDBACK_OPENING, NUDGE_OPENING, correction_text, feedback_text, nudge_text,
+    FEEDBACK_OPENING, NUDGE_OPENING, correction_text, feedback_text, lent_opening, lent_text,
+    nudge_text,
 };
 use self::rows::Rows;
 pub(crate) use self::rows::{CREATE_ATTEMPTS, RECORD_REQUESTS};
@@ -362,6 +366,15 @@ impl Attempts {
         self.snapshot(|conn| self.read_in(conn, task))
     }
 
+    /// What `task` asks for now.
+    pub(crate) fn requirements_in(
+        &self,
+        conn: &Connection,
+        task: &TaskId,
+    ) -> Result<TaskRequirements, AttemptsError> {
+        Ok(self.tasks.requirements(conn, task)?)
+    }
+
     /// What the agent working `attempt` was asked to do, also after the Task was edited.
     pub fn requirements_of(
         &self,
@@ -509,21 +522,29 @@ impl Attempts {
         task: &TaskId,
         executor: &dyn AttemptExecutor,
     ) -> Result<usize, AttemptsError> {
-        let lane = Arc::clone(
-            self.lanes
-                .lock_unpoisoned()
-                .entry(task.clone())
-                .or_default(),
-        );
+        let lane = self.lane(task);
         let left = {
             let _turn = lane.lock().await;
             self.carry_out_in_order(task, executor).await
         };
         drop(lane);
+        self.forget_idle_lanes();
+        left
+    }
+
+    fn lane(&self, task: &TaskId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            self.lanes
+                .lock_unpoisoned()
+                .entry(task.clone())
+                .or_default(),
+        )
+    }
+
+    fn forget_idle_lanes(&self) {
         self.lanes
             .lock_unpoisoned()
             .retain(|_, lane| Arc::strong_count(lane) > 1);
-        left
     }
 
     async fn carry_out_in_order(
@@ -647,7 +668,8 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
         | AttemptEffect::SendFeedback { attempt, .. }
         | AttemptEffect::Nudge { attempt }
         | AttemptEffect::AllowReport { attempt, .. }
-        | AttemptEffect::SendCorrection { attempt, .. } => (attempt, true),
+        | AttemptEffect::SendCorrection { attempt, .. }
+        | AttemptEffect::WakeBot(BotWake::Lent(attempt)) => (attempt, true),
         AttemptEffect::SendReply {
             attempt, request, ..
         }

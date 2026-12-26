@@ -104,6 +104,7 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             attempt,
             terminal,
             lendable,
+            needs_draft,
         } => {
             lendable?;
             let terminal = AttemptTerminal::Lent(terminal);
@@ -119,7 +120,12 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
                     status: AttemptStatus::Running,
                 },
             )?;
-            Ok(vec![AttemptEffect::GiveRequirements { attempt }])
+            let mut effects = Vec::new();
+            if needs_draft {
+                effects.push(AttemptEffect::WakeBot(BotWake::Lent(attempt.clone())));
+            }
+            effects.push(AttemptEffect::GiveRequirements { attempt });
+            Ok(effects)
         }
         OwnerCommand::AnswerQuestion { request, reply } => {
             let request = open_request(work, &request, AskedOf::OwnerQuestion)?;

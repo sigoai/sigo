@@ -1,0 +1,481 @@
+//! The loans of terminals (ADR-0104): which terminal a person lent for which Task, and whether its
+//! agent has the Task.
+//!
+//! That a terminal is lent is part of the Attempt state machine. The rows here add what only the
+//! store knows, and one index over all Tasks that keeps a terminal with one Bot at a time.
+
+use std::path::PathBuf;
+
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+use sigo_tasks::RequirementsVersion;
+use sigo_types::id::{BotId, TaskId};
+
+use super::rows::{Rows, json, word};
+use super::{Attempts, AttemptsError};
+use crate::attempt_machine::{
+    AskedOf, Attempt, AttemptEffect, AttemptId, AttemptOrigin, AttemptRefused, AttemptTerminal,
+    CannotLend, LentTerminal, RequestStatus, TaskWork,
+};
+use crate::evidence::Baseline;
+
+/// Migration 10 of the `bots` namespace.
+///
+/// `terminal` holds JSON of the machine's type, and `offer` JSON of `lending::Offer`.
+pub(crate) const LEND_TERMINALS: &str = "
+CREATE TABLE bot_terminal_loans (
+    task_id TEXT NOT NULL REFERENCES bot_task_work(task_id) ON DELETE CASCADE,
+    terminal TEXT NOT NULL,
+    title TEXT NOT NULL,
+    directory TEXT NOT NULL,
+    lent_on TEXT NOT NULL,
+    lent_at INTEGER NOT NULL,
+    drafted INTEGER NOT NULL CHECK (drafted IN (0, 1)),
+    agent TEXT NOT NULL CHECK (agent IN ('busy', 'has_unsent_text', 'waits')),
+    given_version INTEGER,
+    given_at INTEGER,
+    ended_at INTEGER,
+    PRIMARY KEY (task_id, terminal)
+);
+
+CREATE UNIQUE INDEX bot_terminal_loans_held_idx
+    ON bot_terminal_loans (terminal) WHERE ended_at IS NULL;
+
+CREATE TABLE bot_lend_proposals (
+    id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL REFERENCES bot_bots(id) ON DELETE CASCADE,
+    offer TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('open', 'lent', 'dismissed', 'replaced')),
+    task_id TEXT,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX bot_lend_proposals_bot_idx ON bot_lend_proposals (bot_id, created_at);
+";
+
+/// Whether the agent in a Lent terminal can be told something now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AgentIs {
+    /// It works or asks, or nobody has looked yet.
+    Busy,
+    /// It waits for a message, and its message field holds text that Sigo must not replace.
+    HasUnsentText,
+    /// It waits for a message.
+    Waits,
+}
+
+/// Whether the agent has the Task as it reads now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Giving {
+    /// Nobody has written the Task yet.
+    Drafting,
+    WaitsForAgent,
+    WaitsForField,
+    Given,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Loan {
+    pub task: TaskId,
+    pub bot: BotId,
+    pub terminal: LentTerminal,
+    /// The title of the terminal when it was lent.
+    pub title: String,
+    /// Where the agent worked then.
+    pub directory: PathBuf,
+    /// The device it was lent on. Empty when it did not say.
+    pub lent_on: String,
+    pub lent_at_ms: i64,
+    pub drafted: bool,
+    pub agent: AgentIs,
+    pub given: Option<(RequirementsVersion, i64)>,
+    pub ended_at_ms: Option<i64>,
+}
+
+impl Loan {
+    pub(crate) fn giving(&self, current: RequirementsVersion) -> Giving {
+        if !self.drafted {
+            return Giving::Drafting;
+        }
+        if self.given.is_some_and(|(version, _)| version == current) {
+            return Giving::Given;
+        }
+        match self.agent {
+            AgentIs::HasUnsentText => Giving::WaitsForField,
+            AgentIs::Busy | AgentIs::Waits => Giving::WaitsForAgent,
+        }
+    }
+}
+
+pub(crate) struct NewLoan {
+    pub task: TaskId,
+    pub terminal: LentTerminal,
+    pub title: String,
+    pub directory: PathBuf,
+    pub lent_on: String,
+    pub drafted: bool,
+}
+
+/// A loan as `Agents` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldLoan {
+    pub(crate) loan: Loan,
+    /// An unfinished Attempt works there, so the Bot reads what the agent asks.
+    pub(crate) bot_answers: bool,
+    /// What the agent asks now waits for the person.
+    pub(crate) asks_person: bool,
+}
+
+const LOANS: &str = "SELECT loan.task_id, work.bot_id, loan.terminal, loan.title, loan.directory,
+        loan.lent_on, loan.lent_at, loan.drafted, loan.agent, loan.given_version, loan.given_at,
+        loan.ended_at
+     FROM bot_terminal_loans loan JOIN bot_task_work work USING (task_id)";
+
+struct LoanRow {
+    task: String,
+    bot: String,
+    terminal: String,
+    title: String,
+    directory: String,
+    lent_on: String,
+    lent_at: i64,
+    drafted: bool,
+    agent: String,
+    given_version: Option<u32>,
+    given_at: Option<i64>,
+    ended_at: Option<i64>,
+}
+
+impl LoanRow {
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            task: row.get(0)?,
+            bot: row.get(1)?,
+            terminal: row.get(2)?,
+            title: row.get(3)?,
+            directory: row.get(4)?,
+            lent_on: row.get(5)?,
+            lent_at: row.get(6)?,
+            drafted: row.get(7)?,
+            agent: row.get(8)?,
+            given_version: row.get(9)?,
+            given_at: row.get(10)?,
+            ended_at: row.get(11)?,
+        })
+    }
+
+    fn parse(self) -> Result<Loan, AttemptsError> {
+        let task =
+            TaskId::try_from(self.task).map_err(|error| AttemptsError::Task(error.into()))?;
+        let unreadable = |detail: String| AttemptsError::Unreadable {
+            task: task.clone(),
+            detail,
+        };
+        let terminal: AttemptTerminal = serde_json::from_str(&self.terminal)
+            .map_err(|error| unreadable(format!("terminal: {error}")))?;
+        let AttemptTerminal::Lent(terminal) = terminal else {
+            return Err(unreadable("a loan of a Bot terminal".to_owned()));
+        };
+        Ok(Loan {
+            bot: BotId::try_from(self.bot).map_err(|error| unreadable(error.to_string()))?,
+            terminal,
+            title: self.title,
+            directory: self.directory.into(),
+            lent_on: self.lent_on,
+            lent_at_ms: self.lent_at,
+            drafted: self.drafted,
+            agent: serde_json::from_value(self.agent.into())
+                .map_err(|error| unreadable(format!("agent: {error}")))?,
+            given: self
+                .given_version
+                .map(|version| (RequirementsVersion(version), self.given_at.unwrap_or(0))),
+            ended_at_ms: self.ended_at,
+            task,
+        })
+    }
+}
+
+fn stored(terminal: &LentTerminal) -> Result<String, AttemptsError> {
+    json(&AttemptTerminal::Lent(terminal.clone()))
+}
+
+impl Attempts {
+    /// Stores the loan that the same transaction begins in the state machine. A terminal that is
+    /// lent anywhere is refused.
+    pub(crate) fn begin_loan(
+        conn: &Connection,
+        loan: &NewLoan,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        conn.execute(
+            "INSERT INTO bot_terminal_loans (task_id, terminal, title, directory, lent_on, lent_at,
+                drafted, agent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'busy')
+             ON CONFLICT (task_id, terminal) DO UPDATE SET title = excluded.title,
+                directory = excluded.directory, lent_on = excluded.lent_on,
+                lent_at = excluded.lent_at, drafted = excluded.drafted, agent = 'busy',
+                given_version = NULL, given_at = NULL, ended_at = NULL
+             WHERE ended_at IS NOT NULL",
+            params![
+                loan.task.as_str(),
+                stored(&loan.terminal)?,
+                loan.title,
+                loan.directory.to_string_lossy(),
+                loan.lent_on,
+                now_ms,
+                loan.drafted
+            ],
+        )
+        .map_err(|error| match &error {
+            rusqlite::Error::SqliteFailure(failure, _)
+                if failure.code == ErrorCode::ConstraintViolation
+                    && failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+            {
+                AttemptRefused::from(CannotLend::AlreadyLent).into()
+            }
+            _ => error.into(),
+        })?;
+        Ok(())
+    }
+
+    /// The loan of `terminal` that has not ended.
+    pub(crate) fn loan_of(
+        conn: &Connection,
+        terminal: &LentTerminal,
+    ) -> Result<Option<Loan>, AttemptsError> {
+        conn.query_row(
+            &format!("{LOANS} WHERE loan.terminal = ?1 AND loan.ended_at IS NULL"),
+            [stored(terminal)?],
+            LoanRow::read,
+        )
+        .optional()?
+        .map(LoanRow::parse)
+        .transpose()
+    }
+
+    /// The last loan for `task`, also after it ended.
+    pub(crate) fn loan_for(
+        conn: &Connection,
+        task: &TaskId,
+    ) -> Result<Option<Loan>, AttemptsError> {
+        conn.query_row(
+            &format!("{LOANS} WHERE loan.task_id = ?1 ORDER BY loan.lent_at DESC LIMIT 1"),
+            [task.as_str()],
+            LoanRow::read,
+        )
+        .optional()?
+        .map(LoanRow::parse)
+        .transpose()
+    }
+
+    /// Every loan that has not ended, oldest first.
+    pub(crate) fn held_loans(&self, conn: &Connection) -> Result<Vec<HeldLoan>, AttemptsError> {
+        let rows: Vec<LoanRow> = conn
+            .prepare_cached(&format!(
+                "{LOANS} WHERE loan.ended_at IS NULL ORDER BY loan.lent_at"
+            ))?
+            .query_map([], LoanRow::read)?
+            .collect::<Result<_, _>>()?;
+        rows.into_iter()
+            .map(|row| {
+                let loan = row.parse()?;
+                let (work, _) = self.read_in(conn, &loan.task)?;
+                let terminal = AttemptTerminal::Lent(loan.terminal.clone());
+                let attempt = work
+                    .unfinished_attempt()
+                    .filter(|attempt| attempt.terminal == terminal);
+                Ok(HeldLoan {
+                    bot_answers: attempt.is_some(),
+                    asks_person: attempt.is_some_and(|attempt| asks_person(&work, attempt)),
+                    loan,
+                })
+            })
+            .collect()
+    }
+
+    /// The Bot that a terminal was lent to last.
+    pub(crate) fn last_lent_to(conn: &Connection) -> Result<Option<String>, AttemptsError> {
+        Ok(conn
+            .query_row(
+                "SELECT work.bot_id FROM bot_terminal_loans JOIN bot_task_work work USING (task_id)
+                 ORDER BY lent_at DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// The Task that a person's click `operation` was applied to already.
+    pub(crate) fn task_of_operation(
+        conn: &Connection,
+        operation: &str,
+    ) -> Result<Option<TaskId>, AttemptsError> {
+        let task: Option<String> = conn
+            .query_row(
+                "SELECT task_id FROM bot_attempt_inputs WHERE id = ?1",
+                [operation],
+                |row| row.get(0),
+            )
+            .optional()?;
+        task.map(TaskId::try_from)
+            .transpose()
+            .map_err(|error| AttemptsError::Task(error.into()))
+    }
+
+    /// The words of `task` changed: they count as its draft, and an agent that works on it in a Lent
+    /// terminal gets them when it next waits for a message.
+    pub(crate) fn words_changed(
+        conn: &Connection,
+        task: &TaskId,
+        now_ms: i64,
+    ) -> Result<(), AttemptsError> {
+        let terminal: Option<String> = conn
+            .query_row(
+                "UPDATE bot_terminal_loans SET drafted = 1
+                 WHERE task_id = ?1 AND ended_at IS NULL RETURNING terminal",
+                [task.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(terminal) = terminal else {
+            return Ok(());
+        };
+        let attempt: Option<String> = conn
+            .query_row(
+                "SELECT id FROM bot_attempts
+                 WHERE task_id = ?1 AND terminal = ?2 AND ended_at IS NULL",
+                [task.as_str(), terminal.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(attempt) = attempt else {
+            return Ok(());
+        };
+        let give = AttemptEffect::GiveRequirements {
+            attempt: AttemptId::new(attempt),
+        };
+        let rows = Rows { conn, task };
+        if rows.effects()?.iter().all(|(_, pending)| *pending != give) {
+            rows.add_effects(&[give], now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// Notes what the agent in the Lent terminal of `task` does. Pending words are tried again when
+    /// that changed, so nothing has to ask in between.
+    pub(crate) fn note_agent(&self, task: &TaskId, agent: AgentIs) -> Result<(), AttemptsError> {
+        let known = self.snapshot(|conn| Self::loan_for(conn, task))?;
+        if known.is_none_or(|loan| loan.ended_at_ms.is_some() || loan.agent == agent) {
+            return Ok(());
+        }
+        let task = task.clone();
+        self.transaction(move |_, tx, _| {
+            tx.execute(
+                "UPDATE bot_terminal_loans SET agent = ?2 WHERE task_id = ?1 AND ended_at IS NULL",
+                params![task.as_str(), word(&agent)?],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The agent of `attempt` has `version` of the Task, and its result is held against that one.
+    /// Says whether the Task still reads so.
+    pub(crate) fn note_given(
+        &self,
+        task: &TaskId,
+        attempt: &AttemptId,
+        version: RequirementsVersion,
+    ) -> Result<bool, AttemptsError> {
+        let (task, attempt) = (task.clone(), attempt.clone());
+        self.store(move |this, tx, now_ms| {
+            tx.execute(
+                "UPDATE bot_terminal_loans SET given_version = ?2, given_at = ?3
+                 WHERE task_id = ?1 AND ended_at IS NULL",
+                params![task.as_str(), version.0, now_ms],
+            )?;
+            tx.execute(
+                "UPDATE bot_attempts SET requirements_version = ?2 WHERE id = ?1",
+                params![attempt.as_str(), version.0],
+            )?;
+            Ok(this.tasks.requirements(tx, &task)?.version == version)
+        })
+    }
+
+    /// Waits until nothing is being typed for `task` any more.
+    pub(crate) async fn at_rest(&self, task: &TaskId) {
+        let lane = self.lane(task);
+        drop(lane.lock().await);
+        drop(lane);
+        self.forget_idle_lanes();
+    }
+
+    /// Where the agent of `attempt` works in a Lent terminal, and the Attempt that began the loan,
+    /// whose baseline counts for all of them.
+    pub(crate) fn lent_place(
+        conn: &Connection,
+        task: &TaskId,
+        work: &TaskWork,
+        attempt: &AttemptId,
+    ) -> Result<Option<(PathBuf, AttemptId)>, AttemptsError> {
+        let Some(first) = began_loan(work, attempt) else {
+            return Ok(None);
+        };
+        let AttemptTerminal::Lent(terminal) = &first.terminal else {
+            return Ok(None);
+        };
+        let loan = Self::loan_for(conn, task)?.filter(|loan| loan.terminal == *terminal);
+        Ok(loan
+            .filter(|loan| !loan.directory.as_os_str().is_empty())
+            .map(|loan| (loan.directory, first.id.clone())))
+    }
+
+    /// The directory whose state still has to be captured for the start of `attempt`.
+    pub(crate) fn missing_lent_baseline(
+        &self,
+        task: &TaskId,
+        attempt: &AttemptId,
+    ) -> Result<Option<(PathBuf, AttemptId)>, AttemptsError> {
+        self.snapshot(|conn| {
+            let (work, _) = self.read_in(conn, task)?;
+            let place = Self::lent_place(conn, task, &work, attempt)?;
+            // Later Attempts of the loan go on from the first, whose moment has passed.
+            Ok(match place {
+                Some((directory, first))
+                    if first == *attempt && Self::baseline_in(conn, &first)?.is_none() =>
+                {
+                    Some((directory, first))
+                }
+                _ => None,
+            })
+        })
+    }
+
+    pub(crate) fn store_lent_baseline(
+        &self,
+        attempt: &AttemptId,
+        baseline: Baseline,
+    ) -> Result<(), AttemptsError> {
+        let attempt = attempt.clone();
+        self.store(move |_, tx, _| Self::set_baseline(tx, &attempt, &baseline))
+    }
+}
+
+fn asks_person(work: &TaskWork, attempt: &Attempt) -> bool {
+    work.requests.iter().any(|request| {
+        request.attempt == attempt.id
+            && request.asked_of != AskedOf::Bot
+            && request.status == RequestStatus::Open
+    })
+}
+
+/// The Attempt that began the loan `attempt` works in.
+fn began_loan<'a>(work: &'a TaskWork, attempt: &AttemptId) -> Option<&'a Attempt> {
+    let place = work.attempts.iter().position(|it| it.id == *attempt)?;
+    let terminal = &work.attempts.get(place)?.terminal;
+    work.attempts
+        .iter()
+        .take(place + 1)
+        .rev()
+        .find(|it| it.origin == AttemptOrigin::Lent && it.terminal == *terminal)
+}

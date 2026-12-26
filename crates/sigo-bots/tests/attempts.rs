@@ -167,6 +167,7 @@ fn lend(id: &str) -> Input {
             terminal_id: "term".parse().unwrap(),
         }),
         lendable: Ok(()),
+        needs_draft: false,
     })
 }
 
@@ -673,7 +674,19 @@ fn the_stored_form_is_pinned() {
     bench
         .apply("t1", "changes", request_changes(1, "a2"))
         .unwrap();
-    bench.apply("t2", "e1", lend("b1")).unwrap();
+    let Input::Owner(Owner::Lend {
+        attempt, terminal, ..
+    }) = lend("b1")
+    else {
+        unreachable!("lend makes this input");
+    };
+    let loan = Owner::Lend {
+        attempt,
+        terminal,
+        lendable: Ok(()),
+        needs_draft: true,
+    };
+    bench.apply("t2", "e1", Input::Owner(loan)).unwrap();
     let rows: Vec<String> = bench
         .sqlite()
         .read(|conn| {
@@ -704,6 +717,7 @@ fn the_stored_form_is_pinned() {
             r#"{"wake_bot":{"attempt_ended":"a1"}}"#,
             r#"{"ask_owner":{"review":1}}"#,
             r#"{"send_feedback":{"attempt":"a2","feedback":"Add a test."}}"#,
+            r#"{"wake_bot":{"lent":"b1"}}"#,
             r#"{"give_requirements":{"attempt":"b1"}}"#,
         ]
     );

@@ -1,23 +1,31 @@
 //! Starts a Bot turn when something happened to a Task, without a message from the owner.
 
+use std::fmt::Write;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use rusqlite::Connection;
+use sigo_protocol::runtime::v1::AttemptRecord;
 use sigo_types::id::TaskId;
 
 use super::requests::{self, Records};
-use super::state::describe_task;
+use super::state::{describe_task, fence};
+use super::terminals::{AttemptTerminalsPort, reach};
 use crate::attempt_machine::{
     Attempt, AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, BotWake, MAX_SEND_BACKS,
     RequestId, SystemEvent, TaskOutcome, TaskWork,
 };
-use crate::attempts::{AttemptExecutor, AttemptsError, EffectOutcome, PendingEffect};
+use crate::attempts::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect};
 use crate::local_tasks::LocalTaskWork;
 use crate::turns::{TurnEngine, WakeTurn};
 
 /// How long an agent waits for the Bot before the owner is asked. Until then nothing says `Needs you`,
 /// so a Bot whose model hangs must not hide the Request. Counted from the stored time of the Request.
 const JUDGED_WITHIN_MS: i64 = 180_000;
+/// How long the Bot has to write down the Task of a loan. Until then its agent knows nothing of it.
+const DRAFTED_WITHIN_MS: i64 = 300_000;
+/// What the owner wrote last says most about what is still to do.
+const MAX_MESSAGES: usize = 40;
 
 /// Carries out [`AttemptEffect::WakeBot`] and [`AttemptEffect::AskOwner`].
 ///
@@ -25,6 +33,7 @@ const JUDGED_WITHIN_MS: i64 = 180_000;
 pub(crate) struct BotWaker {
     pub(crate) work: LocalTaskWork,
     pub(crate) turns: TurnEngine,
+    pub(crate) terminals: Option<Arc<dyn AttemptTerminalsPort>>,
 }
 
 impl AttemptExecutor for BotWaker {
@@ -35,6 +44,9 @@ impl AttemptExecutor for BotWaker {
         match &effect.effect {
             AttemptEffect::WakeBot(BotWake::Asked(request)) => {
                 Box::pin(self.have_judged(effect, request))
+            }
+            AttemptEffect::WakeBot(BotWake::Lent(attempt)) => {
+                Box::pin(self.have_drafted(effect, attempt))
             }
             AttemptEffect::WakeBot(why) => Box::pin(self.wake(effect, why)),
             // The decision is part of the stored state that clients read, and the commit that opened
@@ -52,7 +64,9 @@ impl AttemptExecutor for BotWaker {
                 | BotWake::OwnerAnsweredFailure { .. },
             ) => self.turns.is_bot_active(effect.bot.as_str()),
             // The agent stands still, so a paused Bot passes it on instead of keeping it.
-            AttemptEffect::WakeBot(BotWake::Asked(_)) | AttemptEffect::AskOwner(_) => true,
+            // The same for a Task that nobody else would write.
+            AttemptEffect::WakeBot(BotWake::Asked(_) | BotWake::Lent(_))
+            | AttemptEffect::AskOwner(_) => true,
             _ => false,
         }
     }
@@ -99,6 +113,74 @@ impl BotWaker {
                 EffectOutcome::NotYet
             }
             Ok(WakeTurn::StartedBefore { over: true } | WakeTurn::NoBot) => not_judged(),
+            Err(error) => not_yet(effect, &error),
+        }
+    }
+
+    /// Has the Bot write the Task of a loan. When it cannot or does not, the Task keeps the plain
+    /// words it began with, so that the agent is always told how to report.
+    async fn have_drafted(&self, effect: &PendingEffect, attempt: &AttemptId) -> EffectOutcome {
+        let (work, task, id) = (self.work.clone(), effect.task.clone(), attempt.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            work.attempts.snapshot(|conn| {
+                let (state, records) = work.attempts.read_in(conn, &task)?;
+                let loan = Attempts::loan_for(conn, &task)?;
+                let wanted = loan
+                    .as_ref()
+                    .is_some_and(|loan| !loan.drafted && loan.ended_at_ms.is_none());
+                let lent = state.attempt(&id).map(|it| it.terminal.clone());
+                let since = records.iter().find(|it| it.id == id);
+                Ok(lent
+                    .filter(|_| wanted)
+                    .zip(since.map(|record| record.created_at_ms)))
+            })
+        })
+        .await;
+        let (terminal, lent_at) = match read {
+            Ok(Ok(Some(found))) => found,
+            // The owner was faster, or took the terminal back.
+            Ok(Ok(None)) => return EffectOutcome::Done,
+            Ok(Err(error)) => return not_yet(effect, &error),
+            Err(error) => return not_yet(effect, &error),
+        };
+        if !self.turns.can_judge(&effect.bot)
+            || self.work.attempts.now_ms() - lent_at > DRAFTED_WITHIN_MS
+        {
+            return self.keep_plain_words(effect).await;
+        }
+        let said = match &self.terminals {
+            Some(terminals) => {
+                let record = terminals.record(reach(&effect.bot, "", &terminal), 0).await;
+                record.map_or_else(|why| why.to_string(), |record| conversation(&record))
+            }
+            None => String::new(),
+        };
+        let operation = format!("wake:{}", effect.id);
+        let started = self
+            .turns
+            .start_judging_turn(
+                effect.bot.as_str(),
+                &operation,
+                draft_prompt(&effect.task, &said),
+            )
+            .await;
+        match started {
+            // The end of a turn has the effects looked at again.
+            Ok(WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore { over: false }) => {
+                EffectOutcome::NotYet
+            }
+            Ok(WakeTurn::StartedBefore { over: true } | WakeTurn::NoBot) => {
+                self.keep_plain_words(effect).await
+            }
+            Err(error) => not_yet(effect, &error),
+        }
+    }
+
+    async fn keep_plain_words(&self, effect: &PendingEffect) -> EffectOutcome {
+        let (work, task) = (self.work.clone(), effect.task.clone());
+        match tokio::task::spawn_blocking(move || work.write_draft(&task, None)).await {
+            Ok(Ok(_)) => EffectOutcome::Done,
+            Ok(Err(error)) => not_yet(effect, &error),
             Err(error) => not_yet(effect, &error),
         }
     }
@@ -182,13 +264,42 @@ fn prompt(
                  wait for. If it cannot go on, stop it with bot_stop_task.",
             )
         }
-        BotWake::Asked(_) | BotWake::RanLong(_) => return Ok(None),
+        BotWake::Lent(_) | BotWake::Asked(_) | BotWake::RanLong(_) => return Ok(None),
     };
     let described = describe_task(work, conn, task)?;
     Ok(Some(format!(
         "[Message from Sigo, not from the owner. The owner does not see it.]\n{what}\n{next}\nReply \
          in one or two sentences that tell the owner what happened.\n\n{described}"
     )))
+}
+
+/// What was said in the conversation of a lent agent, for the Bot that writes down its Task.
+fn conversation(record: &AttemptRecord) -> String {
+    let mut text = String::new();
+    if record.cut_off {
+        text.push_str("The beginning of the conversation is missing.\n");
+    }
+    let old = record.messages.len().saturating_sub(MAX_MESSAGES);
+    for message in record.messages.iter().skip(old) {
+        let _ = writeln!(text, "The owner wrote to the agent:\n{message}\n");
+    }
+    let _ = writeln!(text, "The agent said last:\n{}", record.last_words);
+    text
+}
+
+fn draft_prompt(task: &TaskId, said: &str) -> String {
+    format!(
+        "[Message from Sigo, not from the owner. The owner does not see it.]\n\
+         The owner lent you the terminal of a running agent. From now on you answer what the agent \
+         asks and check its result. Write down what the agent was asked to do with bot_write_task, \
+         for Task {task}: a title of one line, what to do and why, and a checklist of what must be \
+         true when it is done. Take all of it from what the owner wrote to the agent below. Add no \
+         wish of your own, and leave out what is finished already. The agent goes on working \
+         meanwhile and gets the Task when it next waits for a message. The owner can change it.\n\
+         Then say in one sentence what you look after. If you cannot tell from the conversation \
+         what done means, write down what you know and ask the owner about that in your reply.\n\n{}",
+        fence(said, "sigo:conversation")
+    )
 }
 
 fn ending(work: &TaskWork, attempt: &AttemptId) -> &'static str {
