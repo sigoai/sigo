@@ -99,7 +99,8 @@ impl ShellError {
                 ChannelError::DeviceRevoked | ChannelError::PermissionDenied(_),
             ) => String::from("The computer does not let this device do that."),
             EnvironmentClientError::Call(call)
-                if call.domain.kind == ErrorKind::PermissionDenied && call.domain_code().is_none() =>
+                if call.domain.kind == ErrorKind::PermissionDenied
+                    && call.domain_code().is_none() =>
             {
                 String::from("The computer does not let this device do that.")
             }
@@ -365,17 +366,18 @@ pub struct PaneMetricsSnapshot {
 
 /// Stable action keys carried by tray projection items.
 pub mod tray_action {
-    pub const NONE: &str = "none";
-    pub const OPEN_WINDOW: &str = "open-window";
-    pub const TURN_OFF: &str = "turn-off";
-    pub const TURN_ON: &str = "turn-on";
-    pub const RECONNECT: &str = "reconnect";
-    pub const SIGN_IN: &str = "sign-in";
-    pub const NEW_AGENT: &str = "new-agent";
-    pub const UPDATE_DOWNLOAD: &str = "update-download";
-    pub const UPDATE_INSTALL: &str = "update-install";
-    pub const UPDATE_OPEN_DOWNLOAD: &str = "update-open-download";
-    pub const QUIT: &str = "quit";
+    use crate::bindings::shell::snapshot::TrayItemAction;
+    pub const NONE: TrayItemAction = TrayItemAction::None;
+    pub const OPEN_WINDOW: TrayItemAction = TrayItemAction::OpenWindow;
+    pub const TURN_OFF: TrayItemAction = TrayItemAction::TurnOff;
+    pub const TURN_ON: TrayItemAction = TrayItemAction::TurnOn;
+    pub const RECONNECT: TrayItemAction = TrayItemAction::Reconnect;
+    pub const SIGN_IN: TrayItemAction = TrayItemAction::SignIn;
+    pub const NEW_AGENT: TrayItemAction = TrayItemAction::NewAgent;
+    pub const UPDATE_DOWNLOAD: TrayItemAction = TrayItemAction::UpdateDownload;
+    pub const UPDATE_INSTALL: TrayItemAction = TrayItemAction::UpdateInstall;
+    pub const UPDATE_OPEN_DOWNLOAD: TrayItemAction = TrayItemAction::UpdateOpenDownload;
+    pub const QUIT: TrayItemAction = TrayItemAction::Quit;
 }
 
 impl Default for TrayProjection {
@@ -388,13 +390,13 @@ impl Default for TrayProjection {
                     id: MenuItemId::from_static("open-sigo").into(),
                     label: String::from("Open Sigo"),
                     enabled: true,
-                    action: String::from(tray_action::OPEN_WINDOW),
+                    action: tray_action::OPEN_WINDOW,
                 },
                 TrayItemProjection {
                     id: MenuItemId::from_static("quit-sigo").into(),
                     label: String::from("Quit Sigo"),
                     enabled: true,
-                    action: String::from(tray_action::QUIT),
+                    action: tray_action::QUIT,
                 },
             ],
         }

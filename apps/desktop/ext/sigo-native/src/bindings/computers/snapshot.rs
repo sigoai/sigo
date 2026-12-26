@@ -1,5 +1,5 @@
 use crate::binding_id::{JsId, OptionalJsId};
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
 
@@ -44,7 +44,7 @@ pub struct ComputerEntrySnapshot {
     pub development: bool,
     /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
     /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
-    pub status: String,
+    pub status: ComputerStatus,
     /// Whether Service reports the computer connected to the Relay.
     pub service_online: bool,
     pub last_seen_at_ms: Option<i64>,
@@ -118,4 +118,22 @@ pub struct TakePlaceResult {
     pub outcome: String,
     pub other_name: String,
     pub other_generation: String,
+}
+
+/// How this app and a Computer are connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum ComputerStatus {
+    Online,
+    Offline,
+    Connecting,
+    #[prop(rename = "pending_approval")]
+    PendingApproval,
+    Refused,
+    /// The Computer is too old for this app.
+    #[prop(rename = "update_computer")]
+    UpdateComputer,
+    /// This app is too old for the Computer.
+    #[prop(rename = "update_app")]
+    UpdateApp,
 }

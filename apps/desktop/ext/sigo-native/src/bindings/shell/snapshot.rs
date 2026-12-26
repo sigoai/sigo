@@ -1,6 +1,6 @@
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::menu_probe::MenuItemId;
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{EnvironmentId, PaneId, TerminalId};
 
@@ -130,7 +130,7 @@ pub struct TrayItemProjection {
     /// Whether the item is enabled.
     pub enabled: bool,
     /// Canonical action key dispatched for a click on this displayed item.
-    pub action: String,
+    pub action: TrayItemAction,
 }
 
 /// Typed latest-value tray projection; excludes revisions, labels cache and click diagnostics.
@@ -143,4 +143,28 @@ pub struct TrayProjection {
     pub dimmed: bool,
     /// Ordered displayed menu items.
     pub items: Vec<TrayItemProjection>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrayItemAction {
+    None,
+    #[prop(rename = "open-window")]
+    OpenWindow,
+    #[prop(rename = "turn-off")]
+    TurnOff,
+    #[prop(rename = "turn-on")]
+    TurnOn,
+    Reconnect,
+    #[prop(rename = "sign-in")]
+    SignIn,
+    #[prop(rename = "new-agent")]
+    NewAgent,
+    #[prop(rename = "update-download")]
+    UpdateDownload,
+    #[prop(rename = "update-install")]
+    UpdateInstall,
+    #[prop(rename = "update-open-download")]
+    UpdateOpenDownload,
+    Quit,
 }

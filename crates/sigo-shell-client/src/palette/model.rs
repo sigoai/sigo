@@ -24,6 +24,12 @@ pub enum PaletteScope {
 #[serde(transparent)]
 pub struct PaletteTargetId(PaletteItemId);
 
+impl From<PaletteItemId> for PaletteTargetId {
+    fn from(id: PaletteItemId) -> Self {
+        Self(id)
+    }
+}
+
 impl PaletteTargetId {
     pub(super) fn of(id: &impl AsRef<str>) -> Option<Self> {
         id.as_ref().parse().ok().map(Self)
@@ -189,6 +195,13 @@ pub struct PaletteResultRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PaletteGroupId(pub(super) String);
+
+impl PaletteGroupId {
+    #[must_use]
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
 
 /// One labeled group of palette rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

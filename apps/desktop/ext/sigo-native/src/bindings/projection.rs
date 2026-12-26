@@ -1,4 +1,6 @@
+mod palette;
 pub(crate) mod snapshot;
+use palette::{PaletteQuery, PaletteResult};
 
 use super::signals::slice_signal;
 use crate::binding_id::JsId;
@@ -77,9 +79,12 @@ impl SigoProjection {
     }
 
     /// Executes a cross-type Command palette query against the Rust `sigo-shell-client` index.
-    #[expect(clippy::needless_pass_by_value, reason = "NSH by value")]
-    pub fn query_palette(request_json: String) -> Result<String, ShellError> {
-        root()?.projection.query_palette_json(&request_json)
+    pub fn query_palette(request: PaletteQuery) -> Result<PaletteResult, ShellError> {
+        root()?
+            .projection
+            .workbench()
+            .query_palette(&request.into())
+            .try_into()
     }
 
     /// Returns a read-only equality-checked accessor for the on-demand `Files` right rail slice.

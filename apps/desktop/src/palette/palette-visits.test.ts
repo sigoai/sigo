@@ -1,6 +1,5 @@
 import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot, WebSurfaceSnapshot } from "sigo-native";
-import { z } from "zod";
 
 import {
   makeFixtureLayoutSnapshot,
@@ -14,7 +13,7 @@ import {
 } from "../shortcuts/index.ts";
 import { itemRefForPaletteRow, itemRefForRoute, rowIdsForItemKeys } from "./palette-item-ref.ts";
 import {
-  buildPaletteQueryRequestJson,
+  buildPaletteQueryRequest,
   itemRefKey,
   loadPaletteFavorites,
   loadPaletteMemory,
@@ -99,9 +98,7 @@ function walk(places: readonly Parameters<typeof front>[0][], stored = "") {
 }
 
 function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForItemKeys>[1] = []) {
-  const request = z.object({ recentIds: z.array(z.string()) }).parse(
-    JSON.parse(
-      buildPaletteQueryRequestJson({
+  const request = buildPaletteQueryRequest({
         query: "",
         stack: [],
         actionsOpen: false,
@@ -118,9 +115,7 @@ function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForIt
         webResults,
         currentIds: [],
         signedIn: true,
-      }),
-    ),
-  );
+  });
   return request.recentIds;
 }
 

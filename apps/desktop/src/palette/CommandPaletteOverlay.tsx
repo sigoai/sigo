@@ -1,3 +1,4 @@
+import { paletteQueryResultSchema } from "./palette-types.ts";
 import { type Accessor, cleanup, computed, effect, type KeyEvent, keymap, signal, View } from "nsh";
 import {
   type PaletteIndexSliceVm,
@@ -14,14 +15,13 @@ import { dispatchPaletteKeyDown, executePaletteRowActivation } from "./palette-a
 import { type PaletteCommandSources, paletteCommandContext } from "./palette-command-context.ts";
 import { buildFallbackPaletteProjection } from "./palette-fallback.ts";
 import {
-  buildPaletteQueryRequestJson,
+  buildPaletteQueryRequest,
   decodeInitialScope,
   encodeScopeStack,
   flatRowsFromProjection,
   flattenPaletteGroups,
   loadPaletteFavorites,
   loadPaletteMemory,
-  parsePaletteQueryResult,
   popScope,
   QUICK_SWITCH_IDLE,
   stepQuickSwitch,
@@ -113,7 +113,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     const indexVersion = props.paletteIndex?.().spaces.length ?? 0;
     const webVersion = props.paletteIndex?.().webResults.length ?? 0;
     void (indexVersion + webVersion);
-    const requestJson = buildPaletteQueryRequestJson({
+    const request = buildPaletteQueryRequest({
       query: query(),
       stack: activeStack(),
       actionsOpen: actionsOpen(),
@@ -128,9 +128,9 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       signedIn: signedIn(),
     });
     try {
-      const raw = SigoProjection.queryPalette(requestJson);
-      const parsed = parsePaletteQueryResult(raw);
-      if (parsed) rustProjection.set(parsed);
+      const result = SigoProjection.queryPalette(request);
+      const parsed = paletteQueryResultSchema.safeParse(result);
+      if (parsed.success) rustProjection.set(parsed.data);
     } catch {
       // Fallback projection handles standalone fixtures without a live projection runtime.
     }
