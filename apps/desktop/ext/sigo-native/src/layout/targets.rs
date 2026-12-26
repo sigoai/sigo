@@ -16,7 +16,6 @@ use tokio::sync::OwnedMutexGuard;
 use tokio::time::timeout;
 
 use super::{LayoutController, LayoutShellSnapshot, LayoutTarget};
-use crate::computers::ComputersManager;
 use crate::state::ShellError;
 use crate::workbench::{
     ActiveCatalog, ConnectedCoreHandle, ReachableComputer, computer_label, computer_offline,
@@ -33,11 +32,6 @@ pub(super) struct LayoutEdit {
 }
 
 impl LayoutController {
-    /// Lets intents reach the other Computers of the account.
-    pub(crate) fn attach_computers(&self, computers: ComputersManager) {
-        let _ = self.inner.computers.set(computers);
-    }
-
     /// The layout stream of `env`, or `None` while the window is closed.
     pub(crate) fn watch_hub(&self, env: &EnvironmentClient) -> Option<LayoutWatchHub> {
         self.inner.sessions.watch_hub(env)
@@ -72,7 +66,7 @@ impl LayoutController {
                 name: String::new(),
             });
         }
-        match self.inner.computers.get() {
+        match self.inner.computers.as_ref() {
             Some(computers) => computers.reachable_computer(environment_id).await,
             None => Err(ShellError::Notice(computer_offline(""))),
         }

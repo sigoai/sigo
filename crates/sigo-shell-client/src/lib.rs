@@ -15,7 +15,7 @@ mod features;
 pub mod files;
 mod handoff;
 mod inbox;
-mod layout;
+pub mod layout;
 pub mod operation_approvals;
 mod palette;
 mod ports;
