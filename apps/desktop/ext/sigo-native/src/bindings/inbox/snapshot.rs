@@ -117,3 +117,37 @@ impl From<sigo_shell_client::HandoffSnapshot> for HandoffStateVm {
         }
     }
 }
+
+impl From<sigo_shell_client::inbox_actions::DeviceApproval> for InboxDeviceApproval {
+    fn from(approval: sigo_shell_client::inbox_actions::DeviceApproval) -> Self {
+        Self {
+            environment_id: approval.environment_id.into(),
+            device_id: approval.device_id.into(),
+            name: approval.name,
+            code: approval.code,
+            expires_at_ms: approval.expires_at_ms,
+        }
+    }
+}
+
+impl From<sigo_shell_client::inbox_actions::Jump> for InboxJumpResultVm {
+    fn from(jump: sigo_shell_client::inbox_actions::Jump) -> Self {
+        use sigo_shell_client::{InboxTarget, inbox_actions::Jump};
+        match jump {
+            Jump::Bot(task) => Self {
+                target: Some(InboxTarget::BotTask(task).into()),
+                ..Self::default()
+            },
+            Jump::Pane(terminal, pane) => Self {
+                target: Some(InboxTarget::Terminal(terminal).into()),
+                pane_id: pane.into(),
+                is_peek: false,
+            },
+            Jump::Peek(terminal) => Self {
+                target: Some(InboxTarget::Terminal(terminal).into()),
+                pane_id: PaneId::from_static(crate::layout::PEEK_PANE_ID).into(),
+                is_peek: true,
+            },
+        }
+    }
+}

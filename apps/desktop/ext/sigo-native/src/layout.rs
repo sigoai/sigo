@@ -34,7 +34,7 @@ use sigo_shell_client::{LayoutActionError, LayoutEffect, PaneAttention, terminal
 pub use sigo_shell_client::{LayoutShellIntent, LayoutTarget};
 
 /// Reserved mounted pane ID for the active Terminal Peek overlay.
-pub const PEEK_PANE_ID: &str = "__sigo_peek__";
+pub use sigo_shell_client::inbox_actions::PEEK_PANE_ID;
 
 #[cfg(target_os = "macos")]
 mod pending_input;
