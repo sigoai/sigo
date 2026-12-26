@@ -86,7 +86,7 @@ impl EnvironmentConnectionPort for FakeConn {
                 app_version,
                 features,
                 daemon: Some(sigo_environment_client::DaemonDescriptorInfo {
-                    environment_id: String::from("env-fake"),
+                    environment_id: sigo_types::id::EnvironmentId::from_static("env-fake"),
                     app_version: String::from("0.1.0"),
                     pid,
                     started_at_ms: 1_000,
@@ -105,7 +105,7 @@ impl EnvironmentConnectionPort for FakeConn {
         Box::pin(async move {
             Ok(DaemonStatus {
                 daemon: Some(sigo_environment_client::DaemonDescriptorInfo {
-                    environment_id: String::from("env-fake"),
+                    environment_id: sigo_types::id::EnvironmentId::from_static("env-fake"),
                     app_version: String::from("0.1.0"),
                     pid,
                     started_at_ms: 1_000,
@@ -140,7 +140,7 @@ impl EnvironmentConnectionPort for FakeConn {
     ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
         Box::pin(async {
             Ok(EnvironmentCatalog {
-                environment_id: String::from("env-fake"),
+                environment_id: sigo_types::id::EnvironmentId::from_static("env-fake"),
                 name: String::from("This computer"),
                 targets: vec![],
             })
@@ -149,7 +149,7 @@ impl EnvironmentConnectionPort for FakeConn {
 
     fn read_layout<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a sigo_types::id::CoreId,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         Box::pin(async {
@@ -162,7 +162,7 @@ impl EnvironmentConnectionPort for FakeConn {
 
     fn create_terminal<'a>(
         &'a self,
-        _core_id: &'a str,
+        _core_id: &'a sigo_types::id::CoreId,
         _version: u64,
         _spec: sigo_environment_client::CreateTerminalSpec,
         _timeout: Duration,

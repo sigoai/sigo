@@ -4,6 +4,7 @@
 mod channel;
 mod channel_log;
 
+use sigo_types::id::{BotId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -390,7 +391,7 @@ impl EnvironmentClient {
     /// Executes `LayoutService/ReadLayout` (retries once after silent reconnect on drop).
     pub async fn read_layout(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Result<LayoutSnapshot, EnvironmentClientError> {
         let core_id = core_id.to_owned();
         self.call_replayable(move |conn, options| {
@@ -404,7 +405,7 @@ impl EnvironmentClient {
     /// disconnect (ADR-0016 / coding standards).
     pub async fn create_terminal(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         version: u64,
         spec: CreateTerminalSpec,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
@@ -418,9 +419,9 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/RerunTerminal`. Never auto-replayed.
     pub async fn rerun_terminal(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Result<String, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.rerun_terminal(
@@ -437,9 +438,9 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/EndTerminal`. Never auto-replayed.
     pub async fn end_terminal(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Result<(), EnvironmentClientError> {
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         self.call_once(|conn| async move {
@@ -450,7 +451,7 @@ impl EnvironmentClient {
     }
 
     /// Executes `BotsService/DeleteBot`, which first ends what the Bot runs. Never auto-replayed.
-    pub async fn delete_bot(&self, bot_id: &str) -> Result<(), EnvironmentClientError> {
+    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<(), EnvironmentClientError> {
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         let request = encode_delete_bot_request(bot_id);
         deleted_bot(
@@ -465,8 +466,8 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/ReconnectMachine`. Never auto-replayed.
     pub async fn reconnect_machine(
         &self,
-        environment_id: &str,
-        machine_id: &str,
+        environment_id: &EnvironmentId,
+        machine_id: &CoreId,
     ) -> Result<(), EnvironmentClientError> {
         let timeout = self
             .inner
@@ -483,8 +484,8 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/RemoveMachine`. Never auto-replayed.
     pub async fn remove_machine(
         &self,
-        environment_id: &str,
-        machine_id: &str,
+        environment_id: &EnvironmentId,
+        machine_id: &CoreId,
     ) -> Result<(), EnvironmentClientError> {
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         self.call_once(|conn| async move {
@@ -497,9 +498,9 @@ impl EnvironmentClient {
     /// Executes `LayoutService/EditLayout` (`RenameIntent` for a Space). Never auto-replayed.
     pub async fn rename_space(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         version: u64,
-        space_id: &str,
+        space_id: &SpaceId,
         name: &str,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
         self.call_once(|conn| async move {
@@ -549,7 +550,7 @@ impl EnvironmentClient {
     /// Approves a pending device request on this Environment.
     pub async fn approve_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
         expected_code: Option<&str>,
         expected_expires_at_ms: Option<i64>,
     ) -> Result<bool, EnvironmentClientError> {
@@ -566,7 +567,7 @@ impl EnvironmentClient {
     }
 
     /// Denies a pending device request on this Environment.
-    pub async fn deny_device(&self, device_id: &str) -> Result<bool, EnvironmentClientError> {
+    pub async fn deny_device(&self, device_id: &DeviceId) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.deny_device(device_id, self.inner.options.rpc_timeout)
                 .await
@@ -597,7 +598,7 @@ impl EnvironmentClient {
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService`).
     pub async fn confirm_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
     ) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.confirm_owner_device(device_id, self.inner.options.rpc_timeout)
@@ -609,7 +610,7 @@ impl EnvironmentClient {
     /// Revokes a trusted device on the local Environment (`OwnerAccessService`).
     pub async fn revoke_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
     ) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.revoke_owner_device(device_id, self.inner.options.rpc_timeout)
@@ -621,7 +622,7 @@ impl EnvironmentClient {
     /// Restores a revoked device on the local Environment (`OwnerAccessService`).
     pub async fn restore_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
     ) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.restore_owner_device(device_id, self.inner.options.rpc_timeout)
@@ -1122,8 +1123,8 @@ impl EnvironmentClient {
                     version_mismatch,
                     daemon_pid: 0,
                     environment_id: match &self.inner.target {
-                        TransportTarget::Relay(r) => r.environment_id.clone(),
-                        TransportTarget::Local { .. } => String::new(),
+                        TransportTarget::Relay(r) => Some(r.environment_id.clone()),
+                        TransportTarget::Local { .. } => None,
                     },
                     protocol_version: 0,
                     planned_restart,
@@ -1179,6 +1180,7 @@ fn duration_until(target: UnixMs, now: UnixMs) -> Duration {
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::id::{ApprovalRequestId, LayoutIntentId, PaneId, TabId};
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
     use sigo_environment_machine::{BackoffConfig, CoreDisconnectCause, CoreHealthConfig};
@@ -1252,7 +1254,7 @@ mod tests {
                     app_version,
                     features,
                     daemon: Some(DaemonDescriptorInfo {
-                        environment_id: String::from("env-fake"),
+                        environment_id: EnvironmentId::from_static("env-fake"),
                         app_version: String::from("0.1.0"),
                         pid: self.pid,
                         started_at_ms: 1_000,
@@ -1271,7 +1273,7 @@ mod tests {
                 self.check_alive()?;
                 Ok(DaemonStatus {
                     daemon: Some(DaemonDescriptorInfo {
-                        environment_id: String::from("env-fake"),
+                        environment_id: EnvironmentId::from_static("env-fake"),
                         app_version: String::from("0.1.0"),
                         pid: self.pid,
                         started_at_ms: 1_000,
@@ -1295,7 +1297,7 @@ mod tests {
                 self.check_alive()?;
                 Ok(DaemonDiagnostics {
                     daemon: Some(DaemonDescriptorInfo {
-                        environment_id: String::from("env-fake"),
+                        environment_id: EnvironmentId::from_static("env-fake"),
                         app_version: String::from("0.1.0"),
                         pid: self.pid,
                         started_at_ms: 1_000,
@@ -1314,16 +1316,16 @@ mod tests {
             Box::pin(async move {
                 self.check_alive()?;
                 Ok(EnvironmentCatalog {
-                    environment_id: String::from("env-fake"),
+                    environment_id: EnvironmentId::from_static("env-fake"),
                     name: String::from("This computer"),
                     targets: vec![CatalogTargetInfo {
-                        id: String::from("core-1"),
+                        id: CoreId::from_static("core-1"),
                         name: String::from("default"),
                         socket_path: String::from("/tmp/hc.sock"),
                         status: String::from("ready"),
                         spaces: vec![],
                         terminals: vec![CatalogTerminalInfo {
-                            terminal_id: String::from("t1"),
+                            terminal_id: TerminalId::from_static("t1"),
                             name: String::from("shell"),
                             title: String::from("zsh"),
                             state: String::from("idle"),
@@ -1335,7 +1337,7 @@ mod tests {
 
         fn read_layout<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
             _timeout: Duration,
         ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
             Box::pin(async move {
@@ -1349,7 +1351,7 @@ mod tests {
 
         fn create_terminal<'a>(
             &'a self,
-            _core_id: &'a str,
+            _core_id: &'a CoreId,
             version: u64,
             _spec: CreateTerminalSpec,
             _timeout: Duration,
@@ -1358,9 +1360,9 @@ mod tests {
                 self.check_alive()?;
                 Ok(LayoutEditOutcome::Settled {
                     version: version + 1,
-                    created_tab_id: Some(String::from("tab-1")),
-                    created_pane_id: Some(String::from("pane-1")),
-                    focused_pane_id: Some(String::from("pane-1")),
+                    created_tab_id: Some(TabId::from_static("tab-1")),
+                    created_pane_id: Some(PaneId::from_static("pane-1")),
+                    focused_pane_id: Some(PaneId::from_static("pane-1")),
                 })
             })
         }
@@ -1508,7 +1510,7 @@ mod tests {
 
         let catalog = client.get_catalog().await.unwrap();
         assert_eq!(catalog.targets.len(), 1);
-        assert_eq!(catalog.targets[0].terminals[0].terminal_id, "t1");
+        assert_eq!(catalog.targets[0].terminals[0].terminal_id.as_str(), "t1");
 
         // Simulate daemon restart: active transport drops, next status() reconnects silently.
         connector.simulate_daemon_restart();
@@ -1626,10 +1628,10 @@ mod tests {
             connector.fail_next_call(write_err);
             let write = client
                 .create_terminal(
-                    "core-1",
+                    &CoreId::from_static("core-1"),
                     1,
                     CreateTerminalSpec {
-                        intent_id: String::from("intent-1"),
+                        intent_id: LayoutIntentId::from_static("intent-1"),
                         space_name: None,
                         folder: None,
                         tab_space_id: None,
@@ -1830,7 +1832,7 @@ mod tests {
                         app_version,
                         features,
                         daemon: Some(DaemonDescriptorInfo {
-                            environment_id: String::from("env-ext"),
+                            environment_id: EnvironmentId::from_static("env-ext"),
                             app_version: String::from("0.1.0"),
                             pid: 2026,
                             started_at_ms: 1_000,
@@ -1877,7 +1879,7 @@ mod tests {
             ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
                 Box::pin(async {
                     Ok(EnvironmentCatalog {
-                        environment_id: String::from("env-ext"),
+                        environment_id: EnvironmentId::from_static("env-ext"),
                         name: String::from("Fake"),
                         targets: vec![],
                     })
@@ -1886,7 +1888,7 @@ mod tests {
 
             fn read_layout<'a>(
                 &'a self,
-                _core_id: &'a str,
+                _core_id: &'a CoreId,
                 _timeout: Duration,
             ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
                 Box::pin(async {
@@ -1899,7 +1901,7 @@ mod tests {
 
             fn create_terminal<'a>(
                 &'a self,
-                _core_id: &'a str,
+                _core_id: &'a CoreId,
                 _version: u64,
                 _spec: CreateTerminalSpec,
                 _timeout: Duration,
@@ -1925,7 +1927,7 @@ mod tests {
 
             fn decide_operation_approval<'a>(
                 &'a self,
-                request_id: &'a str,
+                request_id: &'a ApprovalRequestId,
                 decision: OperationApprovalDecisionKind,
                 _timeout: Duration,
             ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
@@ -1943,9 +1945,9 @@ mod tests {
                         id: request_id,
                         origin: String::from("explainer"),
                         agent: String::from("claude"),
-                        environment_id: String::from("env-ext"),
-                        core_id: String::from("core-1"),
-                        terminal_id: String::from("t1"),
+                        environment_id: Some(EnvironmentId::from_static("env-ext")),
+                        core_id: Some(CoreId::from_static("core-1")),
+                        terminal_id: Some(TerminalId::from_static("t1")),
                         action: String::from("share"),
                         target: String::from("exp-1"),
                         created_at: 100,
@@ -1969,15 +1971,15 @@ mod tests {
                 }
                 events.push_back(InboxDisplayStreamEvent::Snapshot {
                     cursor: Some(InboxCursorInfo {
-                        id: String::from("disp-1"),
+                        id: sigo_types::id::InboxCursorId::from_static("disp-1"),
                         seq: 9,
                     }),
                     snapshot: Box::new(InboxDisplaySnapshotInfo {
                         saved_at: 12_345,
                         entries: vec![InboxDisplayEntryInfo {
-                            environment_id: String::from("env-ext"),
-                            core_id: String::from("core-1"),
-                            terminal_id: String::from("t1"),
+                            environment_id: EnvironmentId::from_static("env-ext"),
+                            core_id: CoreId::from_static("core-1"),
+                            terminal_id: TerminalId::from_static("t1"),
                             created_at: Some(10),
                             group: String::from("Needs you"),
                             state: String::from("Needs you"),
@@ -2002,8 +2004,8 @@ mod tests {
 
             fn enter_worktree<'a>(
                 &'a self,
-                _core_id: &'a str,
-                _space_id: &'a str,
+                _core_id: &'a CoreId,
+                _space_id: &'a SpaceId,
                 _source: &'a WorktreeSourceInfo,
                 choice: &'a EnterWorktreeChoice,
                 _timeout: Duration,
@@ -2018,7 +2020,7 @@ mod tests {
                 };
                 Box::pin(async move {
                     Ok(EnterWorktreeInfo {
-                        space_id: String::from("sp-new"),
+                        space_id: SpaceId::from_static("sp-new"),
                         checkout,
                         snapshot_version: 5,
                         snapshot_value_json: Some(String::from("{}")),
@@ -2028,7 +2030,7 @@ mod tests {
 
             fn get_agent_availability<'a>(
                 &'a self,
-                _core_id: &'a str,
+                _core_id: &'a CoreId,
                 _timeout: Duration,
             ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
                 Box::pin(async {
@@ -2082,17 +2084,20 @@ mod tests {
 
         // 1. DecideOperationApproval
         let decided = client
-            .decide_operation_approval("op-42", OperationApprovalDecisionKind::Approve)
+            .decide_operation_approval(
+                &ApprovalRequestId::from_static("op-42"),
+                OperationApprovalDecisionKind::Approve,
+            )
             .await
             .unwrap();
-        assert_eq!(decided.id, "op-42");
+        assert_eq!(decided.id.as_str(), "op-42");
         assert_eq!(decided.state, OperationApprovalStateKind::Approved);
         assert_eq!(decided.decided_by.as_deref(), Some("desktop"));
 
         // 2. StreamInboxDisplay
         let mut display_stream = client
             .stream_inbox_display(Some(InboxCursorInfo {
-                id: String::from("disp-0"),
+                id: sigo_types::id::InboxCursorId::from_static("disp-0"),
                 seq: 1,
             }))
             .await
@@ -2129,8 +2134,8 @@ mod tests {
         };
         let entered = client
             .enter_worktree(
-                "core-1",
-                "sp-1",
+                &CoreId::from_static("core-1"),
+                &SpaceId::from_static("sp-1"),
                 &source,
                 &EnterWorktreeChoice::Branch {
                     branch: String::from("feat/sigo-1102"),
@@ -2139,14 +2144,17 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(entered.space_id, "sp-new");
+        assert_eq!(entered.space_id.as_str(), "sp-new");
         assert_eq!(entered.checkout, "/repo/.worktrees/feat-1102");
         let recorded = recorded_branch.lock().unwrap().clone().unwrap();
         assert_eq!(recorded.0, "feat/sigo-1102");
         assert_eq!(recorded.1, expected_plan);
 
         // 4. GetAgentAvailability
-        let avail = client.get_agent_availability("core-1").await.unwrap();
+        let avail = client
+            .get_agent_availability(&CoreId::from_static("core-1"))
+            .await
+            .unwrap();
         assert_eq!(avail.claude, AgentPresetAvailabilityInfo::Available);
         assert_eq!(avail.codex, AgentPresetAvailabilityInfo::Available);
         assert_eq!(avail.opencode, AgentPresetAvailabilityInfo::Missing);

@@ -8,6 +8,7 @@ use sigo_protocol::bots::v1::{
     EndLivePreviewRequest, OpenLivePreviewRequest, OpenLivePreviewResponse,
     RenewLivePreviewRequest, RenewLivePreviewResponse,
 };
+use sigo_types::id::{BotId, CoreId, PreviewSessionId, ProofId, TerminalId};
 use sigo_types::secret::SecretString;
 
 use crate::EnvironmentClient;
@@ -20,8 +21,8 @@ const END_PATH: &str = "/sigo.bots.v1.LivePreviewService/EndLivePreview";
 /// The terminal that delivered a proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LivePreviewTerminal {
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
 }
 
 /// The computer's answer to a request for a preview.
@@ -54,13 +55,13 @@ impl EnvironmentClient {
     /// Asks for a one-time link to the preview of a proof, and wakes it when `wake` is set.
     pub async fn open_live_preview(
         &self,
-        bot_id: &str,
-        proof_id: &str,
+        bot_id: &BotId,
+        proof_id: &ProofId,
         wake: bool,
     ) -> Result<LivePreviewOffer, EnvironmentClientError> {
         let request = OpenLivePreviewRequest {
-            bot_id: bot_id.to_owned(),
-            proof_id: proof_id.to_owned(),
+            bot_id: bot_id.to_string(),
+            proof_id: proof_id.to_string(),
             wake,
         }
         .encode_to_vec();
@@ -71,10 +72,10 @@ impl EnvironmentClient {
     /// Gives the session another full lifetime.
     pub async fn renew_live_preview(
         &self,
-        session_id: &str,
+        session_id: &PreviewSessionId,
     ) -> Result<LivePreviewRenewal, EnvironmentClientError> {
         let request = RenewLivePreviewRequest {
-            session_id: session_id.to_owned(),
+            session_id: session_id.to_string(),
         }
         .encode_to_vec();
         match self.unary_rpc_bytes(RENEW_PATH, request, true).await {
@@ -85,9 +86,12 @@ impl EnvironmentClient {
     }
 
     /// Ends the session. On a computer that cannot do it, the session runs out by itself.
-    pub async fn end_live_preview(&self, session_id: &str) -> Result<(), EnvironmentClientError> {
+    pub async fn end_live_preview(
+        &self,
+        session_id: &PreviewSessionId,
+    ) -> Result<(), EnvironmentClientError> {
         let request = EndLivePreviewRequest {
-            session_id: session_id.to_owned(),
+            session_id: session_id.to_string(),
         }
         .encode_to_vec();
         match self.unary_rpc_bytes(END_PATH, request, true).await {
@@ -111,10 +115,13 @@ fn decode_offer(bytes: &[u8]) -> Result<LivePreviewOffer, EnvironmentClientError
         });
     }
     let terminal = (!answer.terminal_core_id.is_empty() && !answer.terminal_address.is_empty())
-        .then_some(LivePreviewTerminal {
-            core_id: answer.terminal_core_id,
-            terminal_id: answer.terminal_address,
-        });
+        .then(|| {
+            Ok::<_, EnvironmentClientError>(LivePreviewTerminal {
+                core_id: answer.terminal_core_id.parse()?,
+                terminal_id: answer.terminal_address.parse()?,
+            })
+        })
+        .transpose()?;
     Ok(LivePreviewOffer::Ready {
         redeem_path: SecretString::new(answer.redeem_path),
         origin: answer.preview_origin,
@@ -179,8 +186,8 @@ mod tests {
         assert_eq!(
             ready("core", "t1"),
             Some(LivePreviewTerminal {
-                core_id: "core".into(),
-                terminal_id: "t1".into()
+                core_id: CoreId::from_static("core"),
+                terminal_id: TerminalId::from_static("t1")
             })
         );
     }

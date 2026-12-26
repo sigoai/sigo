@@ -3,6 +3,7 @@
 //! Proves zero illegal states across arbitrary timings of disconnects, planned restarts,
 //! system sleep/wake, slow directory timeouts, and login-item toggles.
 
+use sigo_types::id::EnvironmentId;
 use std::time::Duration;
 
 use proptest::prelude::*;
@@ -31,7 +32,7 @@ fn arb_connection_event() -> impl Strategy<Value = ConnectionEvent> {
         Just(ConnectionEvent::TransportOpened),
         (1_u64..10_000, 1_u32..3).prop_map(|(pid, ver)| ConnectionEvent::HelloAccepted {
             daemon_pid: pid,
-            environment_id: String::from("env-sim"),
+            environment_id: Some(EnvironmentId::from_static("env-sim")),
             protocol_version: ver,
         }),
         arb_disconnect_reason().prop_map(|reason| ConnectionEvent::ConnectFailed { reason }),
@@ -251,7 +252,7 @@ fn deterministic_full_lifecycle_simulation() {
     let _ = env.transition(
         ConnectionEvent::HelloAccepted {
             daemon_pid: 101,
-            environment_id: String::from("env-local"),
+            environment_id: Some(EnvironmentId::from_static("env-local")),
             protocol_version: 1,
         },
         now,
@@ -308,7 +309,7 @@ fn deterministic_full_lifecycle_simulation() {
     let _ = env.transition(
         ConnectionEvent::HelloAccepted {
             daemon_pid: 202,
-            environment_id: String::from("env-local"),
+            environment_id: Some(EnvironmentId::from_static("env-local")),
             protocol_version: 1,
         },
         now,

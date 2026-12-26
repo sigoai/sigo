@@ -27,6 +27,12 @@ pub enum EnvironmentClientError {
     Closed,
 }
 
+impl From<sigo_types::id::IdError> for EnvironmentClientError {
+    fn from(error: sigo_types::id::IdError) -> Self {
+        Self::Call(CallError::invalid_response(error.to_string()))
+    }
+}
+
 impl EnvironmentClientError {
     /// The call error, when one call failed and nothing else.
     #[must_use]

@@ -1,6 +1,7 @@
 //! Local Unix socket transport adapter reusing `sigo_host_core::LocalDaemonClient`,
 //! `sigo_channel::MuxSession::open_local_unix`, and `sigo_rpc::RpcClient` (ADR-0087 section 3).
 
+use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -168,7 +169,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 )
                 .await
                 .map_err(map_hello_error)?;
-            Ok(map_hello(resp))
+            map_hello(resp)
         })
     }
 
@@ -187,7 +188,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 )
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_status(resp))
+            map_status(resp)
         })
     }
 
@@ -206,7 +207,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 )
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_diagnostics(resp))
+            map_diagnostics(resp)
         })
     }
 
@@ -239,17 +240,17 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .get_inbox(&GetInboxRequest {}, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_inbox(resp))
+            map_inbox(resp)
         })
     }
 
     fn read_layout<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
-        let core_id = core_id.to_owned();
+        let core_id = core_id.to_string();
         Box::pin(async move {
             let rpc = rpc?;
             let resp = LayoutServiceClient::new(rpc)
@@ -268,7 +269,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn create_terminal<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         version: u64,
         spec: CreateTerminalSpec,
         timeout: Duration,
@@ -287,9 +288,9 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn rename_space<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         version: u64,
-        space_id: &'a str,
+        space_id: &'a SpaceId,
         name: &'a str,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
@@ -324,7 +325,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .link_account(&req, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_link_account(resp))
+            map_link_account(resp)
         })
     }
 
@@ -339,20 +340,20 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .list_owner_devices(&ListOwnerDevicesRequest {}, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_owner_devices(resp))
+            map_owner_devices(resp)
         })
     }
 
     fn approve_device<'a>(
         &'a self,
-        device_id: &'a str,
+        device_id: &'a DeviceId,
         expected_code: Option<&'a str>,
         expected_expires_at_ms: Option<i64>,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = ApproveOwnerDeviceRequest {
-            device_id: device_id.to_owned(),
+            device_id: device_id.to_string(),
             expected_code: expected_code.unwrap_or_default().to_owned(),
             has_expected_approval: expected_code.is_some(),
             expected_expires_at_ms: expected_expires_at_ms.unwrap_or(0),
@@ -369,12 +370,12 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn deny_device<'a>(
         &'a self,
-        device_id: &'a str,
+        device_id: &'a DeviceId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = DenyOwnerDeviceRequest {
-            device_id: device_id.to_owned(),
+            device_id: device_id.to_string(),
         };
         Box::pin(async move {
             let rpc = rpc?;
@@ -388,12 +389,12 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn confirm_owner_device<'a>(
         &'a self,
-        device_id: &'a str,
+        device_id: &'a DeviceId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = ConfirmOwnerDeviceRequest {
-            device_id: device_id.to_owned(),
+            device_id: device_id.to_string(),
         };
         Box::pin(async move {
             let rpc = rpc?;
@@ -407,12 +408,12 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn revoke_owner_device<'a>(
         &'a self,
-        device_id: &'a str,
+        device_id: &'a DeviceId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = RevokeOwnerDeviceRequest {
-            device_id: device_id.to_owned(),
+            device_id: device_id.to_string(),
         };
         Box::pin(async move {
             let rpc = rpc?;
@@ -426,12 +427,12 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn restore_owner_device<'a>(
         &'a self,
-        device_id: &'a str,
+        device_id: &'a DeviceId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = RestoreOwnerDeviceRequest {
-            device_id: device_id.to_owned(),
+            device_id: device_id.to_string(),
         };
         Box::pin(async move {
             let rpc = rpc?;
@@ -581,7 +582,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .get_local_environment(&GetLocalEnvironmentRequest {}, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_local_environment(resp))
+            map_local_environment(resp)
         })
     }
 
@@ -596,7 +597,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .get_account_link_status(&GetAccountLinkStatusRequest {}, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_account_link_status(resp))
+            map_account_link_status(resp)
         })
     }
 
@@ -611,7 +612,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .get_core_state(&GetCoreStateRequest {}, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_core_state(resp))
+            map_core_state(resp)
         })
     }
 
@@ -731,7 +732,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .get_inbox(&GetInboxRequest {}, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_get_inbox_response(resp))
+            map_get_inbox_response(resp)
         })
     }
 
@@ -777,7 +778,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn decide_operation_approval<'a>(
         &'a self,
-        request_id: &'a str,
+        request_id: &'a ApprovalRequestId,
         decision: OperationApprovalDecisionKind,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
@@ -850,8 +851,8 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn get_worktree_catalog<'a>(
         &'a self,
-        core_id: &'a str,
-        space_id: &'a str,
+        core_id: &'a CoreId,
+        space_id: &'a SpaceId,
         source: Option<&'a WorktreeSourceInfo>,
         branch: Option<&'a str>,
         timeout: Duration,
@@ -864,14 +865,14 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .get_worktree_catalog(&req, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_get_worktree_catalog_response(resp))
+            map_get_worktree_catalog_response(resp)
         })
     }
 
     fn enter_worktree<'a>(
         &'a self,
-        core_id: &'a str,
-        space_id: &'a str,
+        core_id: &'a CoreId,
+        space_id: &'a SpaceId,
         source: &'a WorktreeSourceInfo,
         choice: &'a EnterWorktreeChoice,
         timeout: Duration,
@@ -884,13 +885,13 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .enter_worktree(&req, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_enter_worktree_response(resp))
+            map_enter_worktree_response(resp)
         })
     }
 
     fn get_agent_availability<'a>(
         &'a self,
-        core_id: &'a str,
+        core_id: &'a CoreId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
@@ -918,15 +919,15 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .summon_scratch(&req, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(map_summon_scratch_response(resp))
+            map_summon_scratch_response(resp)
         })
     }
 
     fn remove_scratch<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
+        environment_id: &'a EnvironmentId,
+        core_id: &'a CoreId,
+        terminal_id: &'a TerminalId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
@@ -943,9 +944,9 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn end_terminal<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
+        environment_id: &'a EnvironmentId,
+        core_id: &'a CoreId,
+        terminal_id: &'a TerminalId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
@@ -961,14 +962,14 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn reconnect_machine<'a>(
         &'a self,
-        environment_id: &'a str,
-        machine_id: &'a str,
+        environment_id: &'a EnvironmentId,
+        machine_id: &'a CoreId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = ReconnectMachineRequest {
-            environment_id: environment_id.to_owned(),
-            machine_id: machine_id.to_owned(),
+            environment_id: environment_id.to_string(),
+            machine_id: machine_id.to_string(),
         };
         Box::pin(async move {
             TerminalDirectoryServiceClient::new(rpc?)
@@ -981,14 +982,14 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn remove_machine<'a>(
         &'a self,
-        environment_id: &'a str,
-        machine_id: &'a str,
+        environment_id: &'a EnvironmentId,
+        machine_id: &'a CoreId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = RemoveMachineRequest {
-            environment_id: environment_id.to_owned(),
-            machine_id: machine_id.to_owned(),
+            environment_id: environment_id.to_string(),
+            machine_id: machine_id.to_string(),
         };
         Box::pin(async move {
             TerminalDirectoryServiceClient::new(rpc?)
@@ -1001,8 +1002,8 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn remove_worktree<'a>(
         &'a self,
-        core_id: &'a str,
-        space_id: &'a str,
+        core_id: &'a CoreId,
+        space_id: &'a SpaceId,
         step: &'a WorktreeRemovalStep,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
@@ -1019,9 +1020,9 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
 
     fn rerun_terminal<'a>(
         &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
+        environment_id: &'a EnvironmentId,
+        core_id: &'a CoreId,
+        terminal_id: &'a TerminalId,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
@@ -1170,7 +1171,7 @@ impl<S: EnvResponseSource + 'static> EnvironmentStreamPort for LocalEnvironmentS
                     result = active.recv_next() => {
                         match result {
                             Ok(Some(resp)) => {
-                                if let Some(event) = map_stream_event(resp) {
+                                if let Some(event) = map_stream_event(resp)? {
                                     return Ok(Some(event));
                                 }
                             }
@@ -1216,7 +1217,7 @@ impl InboxDisplayStreamPort for LocalInboxDisplayStream {
             loop {
                 match stream.recv().await {
                     Ok(Some(resp)) => {
-                        if let Some(event) = map_stream_inbox_display_response(resp) {
+                        if let Some(event) = map_stream_inbox_display_response(resp)? {
                             return Ok(Some(event));
                         }
                     }
@@ -1249,7 +1250,7 @@ impl InboxStreamPort for LocalInboxStream {
             loop {
                 match stream.recv().await {
                     Ok(Some(resp)) => {
-                        if let Some(event) = map_stream_inbox_response(resp) {
+                        if let Some(event) = map_stream_inbox_response(resp)? {
                             return Ok(Some(event));
                         }
                     }
