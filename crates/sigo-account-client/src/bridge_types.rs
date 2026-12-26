@@ -180,9 +180,9 @@ pub enum BridgeIncoming {
     },
     OpenTerminalPane {
         request_id: Option<OperationId>,
-        environment_id: EnvironmentId,
+        environment_id: Option<EnvironmentId>,
         terminal_id: TerminalId,
-        core_id: CoreId,
+        core_id: Option<CoreId>,
         peek: bool,
     },
     ReportWebRoute {
