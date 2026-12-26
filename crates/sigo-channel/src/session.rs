@@ -278,7 +278,7 @@ struct SessionState {
     authenticated: bool,
     last_inbound: Instant,
     max_incoming_fn: Option<MaxIncomingMessageFn>,
-    incoming_stream_tx: mpsc::UnboundedSender<MuxStream>,
+    incoming_stream_tx: mpsc::Sender<MuxStream>,
 }
 
 impl SessionState {
@@ -422,7 +422,7 @@ struct SessionInner {
     closed_tx: watch::Sender<Option<MuxError>>,
     reply: Vec<u8>,
     peer_device: Option<PeerDevice>,
-    incoming_stream_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<MuxStream>>,
+    incoming_stream_rx: tokio::sync::Mutex<mpsc::Receiver<MuxStream>>,
     tasks: TaskTracker,
 }
 
@@ -595,9 +595,9 @@ impl MuxSession {
         let pending_auth = security == SecurityMode::Noise && role == SessionRole::Responder;
         let initially_auth = !send_ack && !pending_auth;
 
-        // Unbounded: the session dispatches OPEN synchronously under its state lock and owns
-        // both ends. MAX_STREAMS limits live streams, but RESET can leave handles queued.
-        let (incoming_stream_tx, incoming_stream_rx) = mpsc::unbounded_channel();
+        // RESET may leave a cancelled handle waiting for acceptance. Bound those handles
+        // independently of the live stream count. OPEN never waits under the session lock.
+        let (incoming_stream_tx, incoming_stream_rx) = mpsc::channel(MAX_STREAMS);
         let (auth_tx, _) = watch::channel(if initially_auth { Some(Ok(())) } else { None });
         let (closed_tx, _) = watch::channel(None);
 
@@ -963,7 +963,13 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: &[u8]) -> Result<(), MuxE
                 finished_rx,
                 close_sent_rx,
             };
-            let _ = state.incoming_stream_tx.send(handle);
+            if state.incoming_stream_tx.try_send(handle).is_err() {
+                // Reject only the new stream. The receiver may still drain already admitted
+                // streams, including their final messages, in order.
+                state.abort_stream(id, MuxError::StreamReset);
+                state.enqueue_control(encode_mux_frame(FRAME_RESET, id, &[]))?;
+                inner.write_notify.notify_one();
+            }
             return Ok(());
         }
 
