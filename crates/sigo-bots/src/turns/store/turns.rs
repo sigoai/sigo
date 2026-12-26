@@ -1,9 +1,9 @@
 use super::machine::load_bot_state_conn;
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
-    CompactionMirrorRecord, InsertQuietTurnInput, InsertUserTurnInput, InsertUserTurnOutcome,
-    QuietTurnOutcome, StoreError, TurnMessageRecord, TurnRecord, TurnStore, Value,
-    append_conversation_item_tx, append_turn_message_tx, compute_cli_cursor_prefix_hash,
+    CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput, InsertUserTurnInput,
+    InsertUserTurnOutcome, QuietTurnOutcome, StoreError, TurnMessageRecord, TurnRecord, TurnStore,
+    Value, append_conversation_item_tx, append_turn_message_tx, compute_cli_cursor_prefix_hash,
     map_item_row, map_turn_row, query_bot_by_id, query_compaction_mirror, query_turn_by_id,
     query_turn_by_op, truncate_preview,
 };
@@ -250,8 +250,13 @@ impl TurnStore {
                 return Ok(QuietTurnOutcome::NoBot);
             }
             if let Some(turn) = query_turn_by_op(&tx, &operation_id)? {
-                let over = !matches!(turn.status.as_str(), "running" | "compacting");
-                return Ok(QuietTurnOutcome::InsertedBefore { over });
+                return Ok(QuietTurnOutcome::InsertedBefore(
+                    match turn.status.as_str() {
+                        "running" | "compacting" => EarlierTurn::Runs,
+                        "interrupted" => EarlierTurn::Interrupted,
+                        _ => EarlierTurn::Over,
+                    },
+                ));
             }
             let busy: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM bot_turns

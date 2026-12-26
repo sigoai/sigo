@@ -359,37 +359,77 @@ fn a_wake_up_starts_one_turn_also_after_a_crash() {
     );
 }
 
+/// What the store holds when Sigo dies in the middle of the turn of a wake-up.
+fn cut_off(db: &Path) {
+    let db = rusqlite::Connection::open(db).unwrap();
+    let cut = db
+        .execute(
+            "UPDATE bot_turns SET status = 'running', finished_at = NULL
+             WHERE kind = 'wake' AND status = 'running'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(cut, 1);
+}
+
 #[test]
-fn an_interrupted_wake_up_can_be_run_again() {
-    isolated(an_interrupted_wake_up_can_be_run_again, async |bench| {
-        let office = Office::new(&bench).await;
+fn a_wake_up_that_a_restart_cut_off_runs_again() {
+    isolated(a_wake_up_that_a_restart_cut_off_runs_again, async |bench| {
+        let mut office = Office::new(&bench).await;
         let agent = bench.next_agent([Step::Stop]);
         bench.brain_replies(&creates(&bench.repo("app")));
-        bench.brain_replies(&Reply::when("its agent reported it done").say("Hm."));
         office.says("Fix the login page").await;
-        office.report(&agent, DONE, "Fixed it").await;
-        office.until_said("Hm.").await;
-        let office = office
-            .restart(&bench, |db| {
-                let db = rusqlite::Connection::open(db).unwrap();
-                db.execute(
-                    "UPDATE bot_turns SET status = 'running', finished_at = NULL
-                     WHERE kind = 'wake'",
-                    [],
-                )
-                .unwrap();
-            })
-            .await;
-
-        let card = office.card("error").await;
-        assert_eq!(card["payload"]["title"], "Work on a Task was interrupted");
-        assert!(card["payload"].get("retryItemId").is_none());
-        bench.brain_replies(&presents());
-        office.answer(&card, json!({ "decision": "retry" })).await;
+        for turn in 0..2 {
+            let cut = bench.brain_replies(&Reply::when("its agent reported it done").hang());
+            if turn == 0 {
+                office.report(&agent, DONE, "Fixed it").await;
+            }
+            cut.event("prompted").await;
+            office = office.restart(&bench, cut_off).await;
+        }
+        let done = bench.brain_replies(&presents());
+        let prompt = done.event("prompted").await["prompt"].clone();
+        assert!(prompt.as_str().unwrap().contains("cut off your last turn"));
         office.until_said("Have a look.").await;
+        let read = office.read().await;
+        assert!(read.decision_cards_json.is_empty(), "{read:?}");
         assert_eq!(office.tasks().await[0].revisions.len(), 1);
+        eventually("nothing left to do", async || {
+            (!office.state.has_pending_durable_work().unwrap()).then_some(())
+        })
+        .await;
         office.stop();
     });
+}
+
+/// A turn that ends Sigo each time must not do so for ever.
+#[test]
+fn a_wake_up_that_is_cut_off_again_and_again_is_left_to_the_owner() {
+    isolated(
+        a_wake_up_that_is_cut_off_again_and_again_is_left_to_the_owner,
+        async |bench| {
+            let mut office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            office.says("Fix the login page").await;
+            for turn in 0..3 {
+                let cut = bench.brain_replies(&Reply::when("its agent reported it done").hang());
+                if turn == 0 {
+                    office.report(&agent, DONE, "Fixed it").await;
+                }
+                cut.event("prompted").await;
+                office = office.restart(&bench, cut_off).await;
+            }
+            let card = office.card("error").await;
+            assert_eq!(card["payload"]["title"], "Work on a Task was interrupted");
+            assert!(card["payload"].get("retryItemId").is_none());
+            bench.brain_replies(&presents());
+            office.answer(&card, json!({ "decision": "retry" })).await;
+            office.until_said("Have a look.").await;
+            assert_eq!(office.tasks().await[0].revisions.len(), 1);
+            office.stop();
+        },
+    );
 }
 
 #[test]

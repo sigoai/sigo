@@ -226,7 +226,7 @@ impl TurnEngine {
                 self.spawn_turn(*turn, None).await;
                 WakeTurn::Started
             }
-            QuietTurnOutcome::InsertedBefore { over } => WakeTurn::StartedBefore { over },
+            QuietTurnOutcome::InsertedBefore(turn) => WakeTurn::StartedBefore(turn),
             QuietTurnOutcome::Busy => WakeTurn::Busy,
             QuietTurnOutcome::NoBot => WakeTurn::NoBot,
         })
@@ -832,6 +832,15 @@ impl TurnEngine {
                         &messages,
                     );
                 }
+                self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                return;
+            }
+
+            // Sigo ends. The turn of a wake-up stays as after a crash, and the next start runs it again.
+            if turn_token.is_cancelled()
+                && initial_turn.kind == WAKE_TURN_KIND
+                && !matches!(step_outcome, ProviderStepOutcome::Completed { .. })
+            {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
                 return;
             }

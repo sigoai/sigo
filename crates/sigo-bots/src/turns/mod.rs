@@ -57,12 +57,14 @@ use self::provider::{
     BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
     ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
 };
+pub(crate) use self::store::EarlierTurn;
 use self::store::{
     AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView,
     InsertQuietTurnInput, InsertUserTurnInput, JUDGE_TURN_KIND, ParkTurnDecisionInput,
     QuietTurnOutcome, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
     ToolIdempotencyRecord, TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
 };
+pub(crate) use self::store::{WAKE_TURNS, wake_operation};
 use self::taint::{
     ToolEffect, canonical_json, compute_intent_hash, compute_tool_args_hash, wrap_untrusted_content,
 };
@@ -140,10 +142,7 @@ struct FinishedCliSession<'a> {
 pub(crate) enum WakeTurn {
     Started,
     /// The same wake-up started its turn earlier.
-    StartedBefore {
-        /// The turn is over, or it waits for a person.
-        over: bool,
-    },
+    StartedBefore(EarlierTurn),
     /// Another turn of the Bot runs.
     Busy,
     NoBot,

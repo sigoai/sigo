@@ -30,6 +30,29 @@ pub struct TurnRecord {
 
 /// The kind of a turn that no message of the owner started. Its prompt is not in the conversation.
 pub(crate) const WAKE_TURN_KIND: &str = "wake";
+
+/// How many turns one wake-up gets when restarts cut them off. A turn that ends Sigo each time must
+/// not do so for ever.
+pub(crate) const WAKE_TURNS: u32 = 3;
+
+/// The operation ID of the turn number `turn`, counted from 1, for the wake-up in `effect`.
+pub(crate) fn wake_operation(effect: i64, turn: u32) -> String {
+    match turn {
+        1 => format!("wake:{effect}"),
+        turn => format!("wake:{effect}:{turn}"),
+    }
+}
+
+/// Whether Sigo starts the turn of this operation again by itself when a restart cut it off.
+pub(crate) fn runs_again(operation_id: &str) -> bool {
+    operation_id.strip_prefix("wake:").is_some_and(|wake| {
+        let turn = wake
+            .split_once(':')
+            .map_or(Some(1), |(_, turn)| turn.parse().ok());
+        turn.is_some_and(|turn: u32| turn < WAKE_TURNS)
+    })
+}
+
 /// The kind of a turn that judges a Request of an agent. When it fails the Request goes to the
 /// owner, so it opens no card of its own: they would be asked twice.
 pub(crate) const JUDGE_TURN_KIND: &str = "judge";
@@ -48,14 +71,21 @@ pub struct InsertQuietTurnInput {
     pub now_ms: i64,
 }
 
+/// What became of the turn that an operation started earlier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EarlierTurn {
+    Runs,
+    /// A restart cut it off.
+    Interrupted,
+    /// It ended in another way, or it waits for a person.
+    Over,
+}
+
 #[derive(Debug, Clone)]
 pub enum QuietTurnOutcome {
     Inserted(Box<TurnRecord>),
     /// The operation started its turn earlier.
-    InsertedBefore {
-        /// It does not run any more.
-        over: bool,
-    },
+    InsertedBefore(EarlierTurn),
     Busy,
     NoBot,
 }
