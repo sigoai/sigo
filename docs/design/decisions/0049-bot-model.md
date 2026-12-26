@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0049 Bot model: one kind of Bot, a single session, and two layers of tasks and Runs
 
+> **Amended 2026-12-26 by [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md).** `Run` is replaced by **Attempt**, Terminal, Conversation and Worktree. The Bot checks a result and sends it back at most twice before a person sees it. Autonomy has two levels.
+
 ## Background
 
 The PRD in SIGO-309 proposes Sigo Bots: a resident agent that receives external events, dispatches agents to do work, and hands back verifiable results. There are two kinds of reference products:

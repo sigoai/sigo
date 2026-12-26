@@ -4,6 +4,8 @@ status: accepted
 
 # Stateful Subscription CLI Provider Adapter and Quota-Aware Coalescing
 
+> **Amended 2026-12-26 by [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md).** `BotTask` and `Run` are replaced by Task and **Attempt**. An agent at its limit keeps its Attempt, shown as `Waiting for agent limit`. The brain and hand split stays.
+
 Sigo Bots treat model access as orthogonal to the runtime environment: users can power a Bot with API keys/hosted models or with personal subscription CLIs (`Claude Agent SDK`, `codex app-server`, `Antigravity ACP`). On the Bot brain path, `@earendil-works/pi-ai` expects a stateless `Provider.stream(model, TranscriptContext, options)` contract where `pi-durable` owns tool definitions, transcripts, and compaction, whereas subscription CLIs are stateful local agent processes with built-in shell/file-editing tools and strict rolling quota windows (such as 5-hour or weekly caps).
 
 ## Decision

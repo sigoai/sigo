@@ -7,6 +7,8 @@ date: 2026-12-15
 
 # 0141 Every agent request a card can name is answered from Chat and Bot chat
 
+> **Amended 2026-12-26 by [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md).** A delegated answer is the Bot's judgement among the options shown, never the first option by default and never an option that allows something from now on.
+
 > 2026-12-15, owner: a Claude Code question with two parts showed only "The options are in the terminal". Asked which requests of which agents the card handles, then: "From a user's point of view they should all be supported, in Chat and in Bot chat."
 
 ## Background

@@ -4,6 +4,8 @@ status: accepted
 
 # Personal Accounts, with Workspaces as the Only Shared Container
 
+> **Amended 2026-12-26 by [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md).** A Task is kept on one Workspace or on one computer (a **Local Task**), so a Bot works without an account or a Workspace. A Workspace Task is unchanged.
+
 > **Membership revised 2026-12-10 by [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md).** Roles add `Guest`; invitations are addressed to emails; Invite links and Access requests exist; Members may invite when the Workspace allows it.
 
 > [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) revises the Workspace Owner and billing rules and replaces the SIGO-391 rescoping plan.

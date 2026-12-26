@@ -4,6 +4,8 @@ status: accepted
 
 # Bot Agent Layering, Hub-Free Capability Contexts, and Pi Engine Quarantine
 
+> **Amended 2026-12-26 by [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md) and [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md).** The `BotTask` aggregate and `Run` are gone. A Bot holds no Task; the Bots context owns **Attempts** and refers to terminals by ID, and herdr-core stays the sole authority for terminal lifecycle.
+
 _Amended by [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md): the Bot capability servers are Rust crates. Their TypeScript server code and the `decision-protocol`, `bot-tooling` and `pi-brain-adapter` packages are deleted; the five TypeScript contexts keep only their contract, client, headless and testing entries._
 
 Sigo's 24/7 Bot spans conversation orchestration, multi-run task verification, reusable `SKILL.md` playbooks, scheduled/conditional/webhook routines, external service connectors (GitHub, Linear, Sentry, Slack, custom MCP), and multi-mode model access. Packing these concerns into a single `@sigo/bots` context would couple Bot-scoped aggregates (`Bot`, `BotTask`, `Routine`) with Environment-scoped aggregates (`Connection`, `ModelCredential`, `QuotaWindowState`), create a monolithic migration sequence, and force core orchestration to edit closed unions whenever a capability adds tools or cards. Conversely, letting `@earendil-works/pi-durable` (`1.x`, forward-only schema migrations, internal `Tx` restricted to Pi tables) act as the primary store for conversations or domain entities would leak experimental SDK types into the domain and risk losing business state on engine upgrades or replacement.
