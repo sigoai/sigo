@@ -22,7 +22,7 @@ pub use sigo_environment_client::{ConnectedCoreHandle, ReachableComputer};
 pub use sigo_shell_client::workbench::{ActiveCatalog, computer_label, computer_offline};
 use sigo_shell_client::workbench::{MountPane, Workbench, WorkbenchError};
 use sigo_terminal_client::{LinkTarget, TerminalPane};
-use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
+use sigo_types::id::{CoreId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -665,21 +665,6 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    pub(crate) async fn mount_layout_pane(
-        &self,
-        environment_id: &EnvironmentId,
-        core_id: &CoreId,
-        pane_id: PaneId,
-        terminal_id: TerminalId,
-        visible: bool,
-    ) -> Result<(), ShellError> {
-        Ok(self
-            .inner
-            .client
-            .mount_layout_pane(environment_id, core_id, pane_id, terminal_id, visible)
-            .await?)
-    }
-
     /// Returns the latest shell store snapshot without mutating state.
     pub fn store_snapshot(&self) -> Result<ShellSnapshot, ShellError> {
         self.inner.store.snapshot()
@@ -707,13 +692,6 @@ impl WorkbenchManager {
     /// Focuses `pane_id` across all mounted panes if present.
     pub fn focus_pane_if_present(&self, pane_id: &PaneId) {
         let _ = self.inner.client.focus_pane(pane_id);
-    }
-
-    /// Updates visibility of `pane_id` if currently mounted.
-    pub fn set_pane_visibility_if_present(&self, pane_id: &PaneId, visible: bool) {
-        if let Some(pane) = self.terminal_pane(pane_id) {
-            pane.set_visible(visible);
-        }
     }
 
     /// Covers or uncovers the screen of a pane that the layout shows, for example with Chat.
