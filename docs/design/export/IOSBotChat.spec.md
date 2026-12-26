@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:cd349419c5a9be07`
+- Source hash: `sha256:b2f0804b605723c2`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -180,7 +180,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “{{b.text}}”
     - button aria-label=“Add a picture” type=“button”
       - svg
-    - span role=“textbox” aria-label=“Message Iris” “{{draft}}”
+    - span role=“textbox” aria-label=“Message {{who.name}}” “{{draft}}”
     - button aria-label=“Send” type=“button”
       - svg
   - header aria-label=“Navigation bar”
@@ -249,7 +249,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Chat with {{who.name}}”
 - “Loading”
 - “Add a picture”
-- “Message Iris”
+- “Message {{who.name}}”
 - “Send”
 - “Navigation bar”
 - “Back”
@@ -283,6 +283,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Does the refund flow match the page “Refund rules” in Notion?”
 - “Closing 7 issues in Linear”
 - “Reading Refund rules in Notion”
+- “Any new errors since the release?”
+- “Two, both from the same timeout in the payment window. I wrote them down in PAY-39.”
 - “Iris has nothing to think with yet”
 - “Use a plan you already pay for, or paste a key.”
 - “Choose a model”
@@ -339,7 +341,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Connecting to Cloud computer…”
 - “Leave out the test changes”
 - “Kept until you are back”
-- “Message Iris”
+- “Message”
 - “M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010”
 - “M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z”
 - “Connectors”

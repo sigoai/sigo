@@ -1,10 +1,11 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# Phone · Connectors (IOSConnectors)
+# iOS · Connectors (IOSConnectors)
 
 - Source: [IOSConnectors.dc.html](../IOSConnectors.dc.html)
-- Source hash: `sha256:36cc7b7432982435`
-- Page title: Phone · Connectors
+- Source hash: `sha256:1ce24b711c6b6581`
+- Page title: iOS · Connectors
+- Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
 
@@ -145,9 +146,12 @@ Only semantic elements, control flow (if / each) and component references are ke
         - component **ConnectorMark**
         - button type=“button”
           - “{{r.name}}”
-          - “{{r.line}}”
-          - if `{{r.problem}}` “{{r.problem}}”
           - if `{{r.right}}` “{{r.right}}”
+          - “{{r.account}}”
+          - if `{{r.level}}`
+            - “·”
+            - “{{r.level}}”
+          - if `{{r.problem}}` “{{r.problem}}”
           - if `{{r.opens}}`
             - svg
         - if `{{r.action}}`
@@ -216,6 +220,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close”
 - “Try again”
 - “Loading”
+- “·”
 - “{{r.action}} {{r.name}}, {{r.line}}”
 - “Code {{code}}”
 - “Paste your token”
@@ -252,7 +257,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Turning on…”
 - “Not turned on.”
 - “did not reply.”
-- “支付与结算团队”
 - “Customer data warehouse of the billing team”
 - “Computer offline”
 - “On”
@@ -266,7 +270,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “did not answer.”
 - “is not affected.”
 - “Its tools changed. Sentry on-call can’t use it until you review them.”
-- “Finish signing in in your browser. Sigo goes on by itself.”
+- “Finish the sign-in in your browser. Sigo goes on by itself.”
 - “The sign-in was cancelled. Nothing was changed.”
 - “Linear did not finish the sign-in. Nothing was changed.”
 - “GitHub asks for this code. Paste it there to sign in.”
@@ -309,5 +313,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “WDJB-MJHT”
 - “Token”
 - “Not saved.”
+- “Only Iris stops using it.”
 - “Only for Iris. You can turn it on again without signing in.”
 - “Sentry on-call asks you each time before it uses these.”

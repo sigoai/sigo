@@ -187,7 +187,7 @@ class Component extends DCLogic {
     // What is said under the title: the state in one sentence, and what follows from it
     const leads = {
       changed: '', nothingOn: 'Iris uses none of them yet. Turn on what it needs.', empty: 'Iris has no connectors yet. With one it can read and change things in services like GitHub and Linear.', failed: computer + ' did not answer. ' + bot + ' is not affected.', offline: '', noConnection: '',
-      review: 'Its tools changed. Sentry on-call can’t use it until you review them.', waiting: 'Finish signing in in your browser. Sigo goes on by itself.', cancelled: 'The sign-in was cancelled. Nothing was changed.', signInFailed: 'Linear did not finish the sign-in. Nothing was changed.',
+      review: 'Its tools changed. Sentry on-call can’t use it until you review them.', waiting: 'Finish the sign-in in your browser. Sigo goes on by itself.', cancelled: 'The sign-in was cancelled. Nothing was changed.', signInFailed: 'Linear did not finish the sign-in. Nothing was changed.',
       code: 'GitHub asks for this code. Paste it there to sign in.', codeExpired: 'This code no longer works. Get a new one for GitHub.', token: 'GitHub no longer accepts the token that was pasted before.'
     };
     const titles = { failed: 'Connectors could not be loaded', review: 'Acme wiki', waiting: 'Reconnect Linear', cancelled: 'Linear is not connected', signInFailed: 'Linear is not connected', code: 'Reconnect GitHub', codeExpired: 'Reconnect GitHub', token: 'Reconnect GitHub' };
@@ -212,7 +212,7 @@ class Component extends DCLogic {
       ].map((c, i, all) => ({ ...c, style: 'display: flex; flex-direction: column; padding: 14px 18px;' + (i < all.length - 1 ? hair : '') })),
       code: state === 'code' || state === 'codeExpired' ? 'WDJB-MJHT' : '', codeStyle: "margin: 20px -4px 0; padding: 26px 12px; border-radius: " + radius + "px; background: var(--fill-faint); font-family: 'JetBrains Mono', monospace; font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: .04em; text-align: center;" + (state === 'codeExpired' ? ' color: var(--fg-disabled); text-decoration: line-through;' : ''),
       field: state === 'token' ? 'Token' : '', help, trouble: state === 'notSaved' ? 'Not saved.' : '', buttons,
-      after: manage ? 'Only for Iris. You can turn it on again without signing in.' : state === 'review' ? 'Sentry on-call asks you each time before it uses these.' : '',
+      after: state === 'manageExpired' ? 'Only Iris stops using it.' : manage ? 'Only for Iris. You can turn it on again without signing in.' : state === 'review' ? 'Sentry on-call asks you each time before it uses these.' : '',
       browser: state === 'signIn',
       s: {
         small, list: 'overflow: hidden; margin-left: -4px; margin-right: -4px; border-radius: ' + radius + 'px; background: var(--fill-faint);',
