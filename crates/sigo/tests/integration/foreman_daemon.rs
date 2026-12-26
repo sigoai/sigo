@@ -16,6 +16,9 @@ use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
     ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatStatus,
 };
+use sigo_protocol::model_access::v1::{
+    DetectCliAgentsRequest, DetectCliAgentsResponse, model_access_service::methods as model_methods,
+};
 use sigo_protocol::runtime::v1::{
     AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
     SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse,
@@ -541,6 +544,16 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
         async |bench| {
             let daemon = bench.start_daemon(Path::new(SIGO));
             let local = connect(&bench.state_dir()).await;
+            // Without this nobody has looked for the brain yet, and the Bot could write no Task.
+            let _: DetectCliAgentsResponse = local
+                .rpc()
+                .unary(
+                    model_methods::DETECT_CLI_AGENTS,
+                    &DetectCliAgentsRequest {},
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
             let bot = create_bot(&local).await;
             let lend = bench.root().join("lend.json");
             let lend_by_agent = format!(
@@ -600,6 +613,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 .unwrap();
             assert_eq!(checked.reason, None, "{checked:?}");
             assert_eq!(checked.agent_name, "Claude Code");
+            assert!(checked.bots[0].model_ready, "{checked:?}");
 
             bench.brain_replies(
                 &Reply::when("The owner lent you the terminal")
