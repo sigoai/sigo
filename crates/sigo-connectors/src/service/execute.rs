@@ -60,9 +60,7 @@ impl ConnectorsServiceState {
 
         let secret = match self.load_secret(&connection.id).await? {
             Ok(secret) => secret,
-            Err(message) => {
-                return Ok(exec_fail("denied", "connection_reauth_required", message));
-            }
+            Err(refusal) => return Ok(*refusal),
         };
         let target = match self.remote_target(&connection) {
             Ok(target) => target,
@@ -164,7 +162,7 @@ impl ConnectorsServiceState {
     async fn load_secret(
         &self,
         connection_id: &str,
-    ) -> Result<Result<Option<StoredConnectionSecret>, String>, Trailer> {
+    ) -> Result<Result<Option<StoredConnectionSecret>, Refusal>, Trailer> {
         let store = self.store.clone();
         let id = connection_id.to_owned();
         match tokio::task::spawn_blocking(move || store.get_decrypted_secret(&id))
@@ -175,7 +173,11 @@ impl ConnectorsServiceState {
             Err(ConnectorStoreError::CorruptedCredential) => {
                 self.mark_reauth_required(connection_id, UNREADABLE_CREDENTIAL)
                     .await;
-                Ok(Err(UNREADABLE_CREDENTIAL.to_owned()))
+                Ok(Err(Box::new(exec_fail(
+                    "denied",
+                    "connection_reauth_required",
+                    UNREADABLE_CREDENTIAL,
+                ))))
             }
             Err(err) => Err(internal_err(err)),
         }

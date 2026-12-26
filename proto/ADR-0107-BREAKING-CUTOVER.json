@@ -1,6 +1,6 @@
 {
   "adr": "0107",
-  "reason": "sigo.connectors.v2 replaces v1 (SIGO-1354), and sigo.routines.v1 loses the connector source of a condition (SIGO-1355).",
   "ticket": "SIGO-1351",
-  "removeIn": "the first change to proto/ after SIGO-1351 is on main"
+  "reason": "sigo.connectors.v2 replaces v1, which answers that the client needs an update. A Routine condition reads a repository only: connection_id, tool_name and args_json leave ConditionSource. That source never ran, and the Host daemon refuses it from an older app.",
+  "removeIn": "the first change after it is on main"
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -18,6 +18,7 @@ import {
   saveMcpServerResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
 import { DegradedCapabilityCode } from "../../packages/daemon-protocol/src/index.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import {
   connectorServerEnv,
   startFakeConnectorService,
@@ -25,11 +26,7 @@ import {
 } from "./fake-connector-service.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { detectBinaryRuntime } from "./host-daemon-memory-benchmark-helpers.ts";
-import {
-  localOwnerFetch,
-  startLocalEnvironment,
-  type LocalEnvironment,
-} from "./local-environment.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 import { connectProtoLocalDaemon, isProtoTestBackend } from "./proto-backend/index.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -283,24 +280,19 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
     }
   });
 
-  test("Browser lane: manages GitHub token, per-Bot grants, and remote MCP drift in Bot settings over proto Web bundle", async ({
+  test("Browser lane: manages GitHub token, per-Bot grants, and remote MCP drift in Bot settings", async ({
+    browser,
     page,
   }) => {
-    const executable = await requireRustProtoDaemon();
+    await requireRustProtoDaemon();
     test.skip(
       !process.env.SIGO_TEST_HC,
       "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary.",
     );
-    const webAssets = process.env.SIGO_WEB_ASSETS;
-    test.skip(
-      !webAssets || !existsSync(join(webAssets, "index.html")),
-      "Requires SIGO_WEB_ASSETS pointing to a built Web bundle.",
-    );
-
     const root = mkdtempSync("/tmp/sigo-rust-connectors-browser-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
       const github = await startGitHub(404);
@@ -309,10 +301,10 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: socket,
-        daemonExecutable: executable,
         env: connectorServerEnv({ github }),
       });
 
@@ -327,7 +319,7 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
 
       await page.setViewportSize({ width: 1280, height: 1440 });
       await localEnv.signIn(page);
-      await page.goto(`${localEnv.href}/bots/${botId}`, { waitUntil: "domcontentloaded" });
+      await page.goto(localEnv.botHref(botId), { waitUntil: "domcontentloaded" });
 
       // Open Settings -> Connectors.
       await page.locator('[data-slot="bot-home-toggle"]').click();
@@ -361,8 +353,8 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       const database = new DatabaseSync(join(root, "state", "bots.sqlite"));
       database.exec("UPDATE conn_connections SET status = 'reauth_required'");
       database.close();
+      // The panel stays open over a reload.
       await page.reload({ waitUntil: "domcontentloaded" });
-      await page.locator('[data-slot="bot-home-toggle"]').click();
       await homePanel.getByRole("tab", { name: "Settings" }).click();
       await expect(settingsGithubRow).toContainText("Sign-in expired", { timeout: 15_000 });
       await settingsGithubRow.getByRole("button", { name: "Reconnect" }).click();

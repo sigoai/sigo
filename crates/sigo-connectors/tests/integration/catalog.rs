@@ -190,7 +190,7 @@ async fn a_refused_token_connects_nothing() {
         .await
         .unwrap_err();
     assert_eq!(refused.domain_code, codes::AUTH_FAILED);
-    assert!(fixture.list().await.connections.is_empty());
+    assert_eq!(fixture.list().await.connections, []);
 }
 
 #[tokio::test]

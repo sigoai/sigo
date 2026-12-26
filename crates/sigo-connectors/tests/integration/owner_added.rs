@@ -66,8 +66,8 @@ async fn a_reviewed_server_runs_its_tools_until_one_changes() {
     )
     .await
     .unwrap();
-    assert!(fixture.list().await.connections.is_empty());
-    assert!(fixture.grants(&id).await.is_empty());
+    assert_eq!(fixture.list().await.connections, []);
+    assert_eq!(fixture.grants(&id).await, []);
 }
 
 #[tokio::test]
@@ -87,7 +87,7 @@ async fn a_server_that_changes_during_the_review_is_not_saved() {
     .await
     .unwrap_err();
     assert_eq!(refused.domain_code, codes::MANIFEST_CHANGED_DURING_REVIEW);
-    assert!(fixture.list().await.connections.is_empty());
+    assert_eq!(fixture.list().await.connections, []);
 }
 
 async fn save_mcp(rpc: &ConnectorsRpc, server_url: &str) -> String {

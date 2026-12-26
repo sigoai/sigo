@@ -187,6 +187,23 @@ CREATE INDEX IF NOT EXISTS routine_execution_ledger_routine_idx
     ON routine_execution_ledger (routine_id, created_at DESC);
 ";
 
+/// A condition reads a repository only (ADR-0107). `trigger_json` keeps the removed source, because
+/// the previous release has to read the row after a rolled-back update.
+const ROUTINES_MIG_V3_SQL: &str = "
+ALTER TABLE routine_routines ADD COLUMN disabled_reason TEXT;
+
+UPDATE routine_routines
+SET enabled = 0,
+    next_run_at = NULL,
+    disabled_reason = 'A condition can only watch a repository, not a service. Edit this routine and choose Schedule or Webhook, then turn it on.',
+    version = version + 1
+WHERE trigger_kind = 'condition'
+  AND json_extract(trigger_json, '$.source.sourceKind') = 'connector';
+";
+
+/// Stored with, and shown for, a Routine whose condition has nothing it can watch.
+pub(crate) const CONDITION_SOURCE_REMOVED_REASON: &str = "A condition can only watch a repository, not a service. Edit this routine and choose Schedule or Webhook, then turn it on.";
+
 const ROUTINES_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -197,6 +214,11 @@ const ROUTINES_MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "create_routine_execution_ledger",
         sql: ROUTINES_MIG_V2_SQL,
+    },
+    Migration {
+        version: 3,
+        name: "turn_off_connector_conditions",
+        sql: ROUTINES_MIG_V3_SQL,
     },
 ];
 
@@ -320,7 +342,7 @@ impl RoutineStore {
                 let mut stmt = conn.prepare(
                     "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                             trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
-                            last_fired_at, next_run_at, version, created_at, updated_at
+                            last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
                      FROM routine_routines
                      WHERE bot_id = ?1
                      ORDER BY created_at ASC",
@@ -333,7 +355,7 @@ impl RoutineStore {
                 let mut stmt = conn.prepare(
                     "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                             trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
-                            last_fired_at, next_run_at, version, created_at, updated_at
+                            last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
                      FROM routine_routines
                      ORDER BY created_at ASC",
                 )?;
@@ -368,7 +390,8 @@ impl RoutineStore {
             let mut stmt = conn.prepare(
                 "SELECT r.id, r.environment_id, r.bot_id, r.name, r.instructions, r.trigger_kind,
                         r.trigger_json, r.model_slot, r.enabled, r.cooldown_ms, r.last_notified_at,
-                        r.last_fired_at, r.next_run_at, r.version, r.created_at, r.updated_at
+                        r.last_fired_at, r.next_run_at, r.version, r.created_at, r.updated_at,
+                        r.disabled_reason
                  FROM routine_routines r
                  WHERE r.enabled = 1
                    AND r.trigger_kind = ?1
@@ -523,14 +546,16 @@ impl RoutineStore {
 
             let next_name = input.name.unwrap_or(current.name);
             let next_instructions = input.instructions.unwrap_or(current.instructions);
-            let (next_kind, next_trigger_json) = if let Some(pair) = encoded_trigger { pair } else {
-                let cur_trig = current.trigger.as_ref().ok_or_else(|| {
-                    StoreError::Io(std::io::Error::other("stored routine missing trigger"))
-                })?;
-                (
-                    trigger_kind_str(cur_trig).to_owned(),
-                    encode_trigger_json(cur_trig)?,
-                )
+            let (next_kind, next_trigger_json) = match encoded_trigger {
+                Some((kind, json)) => (kind, Some(json)),
+                None => (
+                    current
+                        .trigger
+                        .as_ref()
+                        .map_or("schedule", trigger_kind_str)
+                        .to_owned(),
+                    None,
+                ),
             };
             let next_model_slot = input.model_slot.unwrap_or(current.model_slot);
             let next_enabled = input.enabled.unwrap_or(current.enabled);
@@ -545,7 +570,8 @@ impl RoutineStore {
                  SET name = ?1,
                      instructions = ?2,
                      trigger_kind = ?3,
-                     trigger_json = ?4,
+                     trigger_json = coalesce(?4, trigger_json),
+                     disabled_reason = CASE WHEN ?4 IS NULL THEN disabled_reason END,
                      model_slot = ?5,
                      enabled = ?6,
                      cooldown_ms = ?7,
@@ -598,6 +624,25 @@ impl RoutineStore {
             })?;
             tx.commit()?;
             Ok(Ok(updated))
+        })
+    }
+
+    /// Turns off a due Routine whose condition has nothing it can watch.
+    pub(crate) fn turn_off_without_source(
+        &self,
+        routine_id: &str,
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        let routine_id = routine_id.to_owned();
+        self.sqlite.write(move |conn| {
+            conn.execute(
+                "UPDATE routine_routines
+                 SET enabled = 0, next_run_at = NULL, disabled_reason = ?1,
+                     version = version + 1, updated_at = ?2
+                 WHERE id = ?3",
+                params![CONDITION_SOURCE_REMOVED_REASON, now_ms, routine_id],
+            )?;
+            Ok(())
         })
     }
 

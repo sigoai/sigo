@@ -129,7 +129,7 @@ async fn services_wait_for_a_sign_in_with_their_grants_and_slack_is_gone() {
         assert_eq!(fixture.grants(&connection.id).await, grants());
         assert_eq!(connection.external_account_label, "@alice");
     }
-    assert!(fixture.grants("conn_slk").await.is_empty());
+    assert_eq!(fixture.grants("conn_slk").await, []);
     let added = &connections[2];
     assert_eq!(
         added.server_url.as_deref(),

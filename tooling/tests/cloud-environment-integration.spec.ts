@@ -335,8 +335,8 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       const externalWebhookToken = createdRoutine.oneTimeWebhookUrl!.split("/wh/")[1]!;
       const tokenHash = await sha256Hex(externalWebhookToken);
 
-      expect(createdRoutine.routine.trigger.kind).toBe("webhook");
-      if (createdRoutine.routine.trigger.kind !== "webhook") {
+      expect(createdRoutine.routine.trigger?.kind).toBe("webhook");
+      if (createdRoutine.routine.trigger?.kind !== "webhook") {
         throw new Error("Expected webhook trigger.");
       }
       const initialRouteId = createdRoutine.routine.trigger.routeId;

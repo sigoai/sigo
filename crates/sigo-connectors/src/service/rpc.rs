@@ -1,5 +1,7 @@
 //! Generated `sigo.connectors.v2.ConnectorsService` implementation.
 
+use std::future::ready;
+
 use super::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
@@ -39,23 +41,20 @@ where
             .map_err(internal_err)?
     }
 
-    async fn start_connector_o_auth(
+    fn start_connector_o_auth(
         &self,
         _caller: A::WorkbenchCtx,
         request: StartConnectorOAuthRequest,
-    ) -> Result<StartConnectorOAuthResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        state.start_oauth(&request)
+    ) -> impl Future<Output = Result<StartConnectorOAuthResponse, Trailer>> + Send {
+        ready(self.state.start_oauth(&request))
     }
 
-    async fn complete_connector_o_auth(
+    fn complete_connector_o_auth(
         &self,
         _caller: A::WorkbenchCtx,
         request: CompleteConnectorOAuthRequest,
-    ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.complete_oauth(&request)
+    ) -> impl Future<Output = Result<CompleteConnectorOAuthResponse, Trailer>> + Send {
+        ready(self.state.complete_oauth(&request))
     }
 
     async fn connect_connector_token(

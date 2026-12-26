@@ -592,20 +592,6 @@ fn parse_tool_trigger_input(
                 .to_owned();
             let source = ConditionSource {
                 source_kind,
-                connection_id: src_val
-                    .get("connectionId")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                tool_name: src_val
-                    .get("toolName")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                args_json: src_val
-                    .get("args")
-                    .map(ToString::to_string)
-                    .unwrap_or_default(),
                 repo_path: src_val
                     .get("repoPath")
                     .and_then(serde_json::Value::as_str)

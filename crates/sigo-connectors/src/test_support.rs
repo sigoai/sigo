@@ -13,11 +13,18 @@ use tokio::task::JoinHandle;
 
 use crate::catalog::{self, CatalogEntry};
 
+/// What a request gets back: a JSON-RPC result, or the message of a JSON-RPC error.
+#[derive(Debug, Clone)]
+enum Reply<T> {
+    Result(T),
+    Error(String),
+}
+
 /// One tool of a [`FakeService`] and what calling it answers.
 #[derive(Debug, Clone)]
 pub struct FakeTool {
     definition: Value,
-    reply: Result<String, String>,
+    reply: Reply<String>,
 }
 
 impl FakeTool {
@@ -39,7 +46,7 @@ impl FakeTool {
                 "inputSchema": { "type": "object", "properties": {} },
                 "annotations": { "readOnlyHint": read_only }
             }),
-            reply: Ok(reply.into()),
+            reply: Reply::Result(reply.into()),
         }
     }
 
@@ -57,7 +64,7 @@ impl FakeTool {
 
     /// Makes every call of the tool fail with a JSON-RPC error.
     pub fn failing(mut self, message: impl Into<String>) -> Self {
-        self.reply = Err(message.into());
+        self.reply = Reply::Error(message.into());
         self
     }
 }
@@ -217,8 +224,8 @@ fn answer(state: &Mutex<State>, token: Option<String>, request: &Value) -> (&'st
     }
     let params = &request["params"];
     let outcome = match request["method"].as_str() {
-        Some("initialize") => Ok(json!({ "serverInfo": { "name": "Fake MCP" } })),
-        Some("tools/list") => Ok(list_page(&state, params)),
+        Some("initialize") => Reply::Result(json!({ "serverInfo": { "name": "Fake MCP" } })),
+        Some("tools/list") => Reply::Result(list_page(&state, params)),
         Some("tools/call") => {
             let tool = params["name"].as_str().unwrap_or_default().to_owned();
             let reply = state
@@ -226,7 +233,7 @@ fn answer(state: &Mutex<State>, token: Option<String>, request: &Value) -> (&'st
                 .iter()
                 .find(|candidate| candidate.definition["name"] == tool.as_str())
                 .map_or_else(
-                    || Err("unknown tool".to_owned()),
+                    || Reply::Error("unknown tool".to_owned()),
                     |found| found.reply.clone(),
                 );
             state.calls.push(FakeCall {
@@ -234,14 +241,19 @@ fn answer(state: &Mutex<State>, token: Option<String>, request: &Value) -> (&'st
                 tool,
                 args: params["arguments"].clone(),
             });
-            reply.map(|text| json!({ "content": [{ "type": "text", "text": text }] }))
+            match reply {
+                Reply::Result(text) => {
+                    Reply::Result(json!({ "content": [{ "type": "text", "text": text }] }))
+                }
+                Reply::Error(message) => Reply::Error(message),
+            }
         }
-        _ => Err("unknown method".to_owned()),
+        _ => Reply::Error("unknown method".to_owned()),
     };
     let mut reply = json!({ "jsonrpc": "2.0", "id": request["id"] });
     match outcome {
-        Ok(result) => reply["result"] = result,
-        Err(message) => reply["error"] = json!({ "code": -32603, "message": message }),
+        Reply::Result(result) => reply["result"] = result,
+        Reply::Error(message) => reply["error"] = json!({ "code": -32603, "message": message }),
     }
     ("200 OK", reply.to_string())
 }

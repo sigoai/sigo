@@ -154,17 +154,6 @@ pub(super) fn routine_trigger_to_json(trigger: &RoutineTrigger) -> Value {
         }
         Some(TriggerOneof::Condition(c)) => {
             let source = match c.source.as_ref() {
-                Some(src) if src.source_kind == "connector" => {
-                    let args =
-                        serde_json::from_str::<Value>(&src.args_json).unwrap_or_else(|_| json!({}));
-                    json!({
-                        "sourceKind": "connector",
-                        "connectionId": src.connection_id,
-                        "toolName": src.tool_name,
-                        "args": args,
-                        "metric": src.metric,
-                    })
-                }
                 Some(src) => json!({
                     "sourceKind": "repository",
                     "repoPath": src.repo_path,

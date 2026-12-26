@@ -161,7 +161,9 @@ impl ConnectorsServiceState {
         token: &str,
         listing: &McpListing,
     ) -> Option<ExternalAccount> {
-        let account = entry.account?;
+        let account = entry
+            .account
+            .filter(|account| listing.tools.iter().any(|tool| tool.name == account.tool))?;
         let result = self
             .http
             .call_tool(
