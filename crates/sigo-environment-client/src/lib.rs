@@ -18,6 +18,8 @@ mod metrics;
 mod model_access;
 mod proto_edge;
 mod reconnect;
+#[cfg(feature = "test-support")]
+mod test_support;
 mod transport;
 mod types;
 mod worktree;
@@ -83,6 +85,10 @@ pub use sigo_environment_machine::{
 };
 pub use sigo_host_state::SocketEndpoint;
 pub use sigo_types::error::ErrorKind;
+#[cfg(feature = "test-support")]
+pub use test_support::{
+    ConnectedFakeHost, FakeHost, HandoffReport, handoff_reply, local_environment_reply,
+};
 pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };

@@ -1,6 +1,8 @@
 //! Typed Environment RPCs shared by Unix and Relay connections.
 
 mod streams;
+#[cfg(test)]
+mod tests;
 
 use std::time::Duration;
 
@@ -46,13 +48,38 @@ use crate::worktree::{
 };
 use prost::Message;
 use sigo_protocol::{
-    access::v1::*,
-    environment::v1::*,
+    access::v1::{
+        ApproveDeviceRequest, ApproveDeviceResponse, ApproveOwnerDeviceRequest,
+        ApproveOwnerDeviceResponse, ConfirmOwnerDeviceRequest, ConfirmOwnerDeviceResponse,
+        DenyDeviceRequest, DenyDeviceResponse, DenyOwnerDeviceRequest, DenyOwnerDeviceResponse,
+        ListDevicesRequest, ListDevicesResponse, ListOwnerDevicesRequest, ListOwnerDevicesResponse,
+        RestoreOwnerDeviceRequest, RestoreOwnerDeviceResponse, RevokeDeviceRequest,
+        RevokeDeviceResponse, RevokeOwnerDeviceRequest, RevokeOwnerDeviceResponse,
+        SetOwnerPolicyRequest, SetOwnerPolicyResponse, device_access_service, owner_access_service,
+    },
+    environment::v1::{
+        DiagnosticsRequest, GetAccountLinkStatusRequest, GetAccountLinkStatusResponse,
+        GetCoreLogRequest, GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse,
+        GetHostDaemonStatusRequest, GetHostDaemonStatusResponse, GetLocalEnvironmentRequest,
+        GetLocalEnvironmentResponse, HelloRequest, LinkAccountRequest, LinkAccountResponse,
+        PingRequest, PingResponse, PrepareRestartRequest, PrepareRestartResponse,
+        ReportCorePowerRequest, ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
+        StatusRequest, StreamEnvironmentRequest, WatchActivityRequest, core_management_service,
+        environment_service, environment_stream_service,
+    },
     layout::v1::{EditLayoutResponse, ReadLayoutRequest, ReadLayoutResponse, layout_service},
     notifications::v1::{
         ReportHandoffFocusResponse, ReportHandoffPresenceResponse, notifications_service,
     },
-    terminals::v1::*,
+    terminals::v1::{
+        DecideOperationApprovalResponse, EndTerminalResponse, EnterWorktreeResponse,
+        GetAgentAvailabilityResponse, GetCatalogRequest, GetCatalogResponse, GetInboxRequest,
+        GetInboxResponse, GetWorktreeCatalogResponse, MarkInboxResponse, ReconnectMachineRequest,
+        ReconnectMachineResponse, RemoveMachineRequest, RemoveMachineResponse,
+        RemoveScratchResponse, RemoveWorktreeResponse, RerunTerminalResponse, StreamInboxRequest,
+        SummonScratchResponse, inbox_service, terminal_directory_service, workbench_service,
+        worktree_service,
+    },
 };
 use sigo_types::error::{ErrorKind, codes};
 use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
@@ -174,14 +201,16 @@ impl EnvironmentConnection {
         &self,
         timeout: Duration,
     ) -> Result<EnvironmentInbox, EnvironmentClientError> {
-        let resp: GetInboxResponse = self
-            .unary(
-                inbox_service::methods::GET_INBOX,
-                &GetInboxRequest {},
-                timeout,
-            )
-            .await?;
-        map_inbox(resp)
+        map_inbox(self.inbox(timeout).await?)
+    }
+
+    async fn inbox(&self, timeout: Duration) -> Result<GetInboxResponse, EnvironmentClientError> {
+        self.unary(
+            inbox_service::methods::GET_INBOX,
+            &GetInboxRequest {},
+            timeout,
+        )
+        .await
     }
 
     pub(crate) async fn read_layout(
@@ -439,6 +468,10 @@ impl EnvironmentConnection {
     }
 
     pub(crate) async fn ping(&self, timeout: Duration) -> Result<(), EnvironmentClientError> {
+        // Relay keeps its own channel alive and does not probe the local daemon on wake.
+        if !self.local {
+            return Ok(());
+        }
         let _: PingResponse = self
             .unary(environment_service::methods::PING, &PingRequest {}, timeout)
             .await?;
@@ -640,14 +673,10 @@ impl EnvironmentConnection {
         &self,
         timeout: Duration,
     ) -> Result<InboxSnapshotInfo, EnvironmentClientError> {
-        let resp: GetInboxResponse = self
-            .unary(
-                inbox_service::methods::GET_INBOX,
-                &GetInboxRequest {},
-                timeout,
-            )
-            .await?;
-        map_get_inbox_response(resp)
+        if !self.local {
+            return Ok(InboxSnapshotInfo::default());
+        }
+        map_get_inbox_response(self.inbox(timeout).await?)
     }
 
     pub(crate) async fn stream_inbox(

@@ -1927,10 +1927,10 @@ impl TerminalPane {
             return false;
         }
         for action in actions {
-            if let Some(record) = self.upstream_record(core, action) {
-                if tx.send(record).is_err() {
-                    return false;
-                }
+            if let Some(record) = self.upstream_record(core, action)
+                && tx.send(record).is_err()
+            {
+                return false;
             }
         }
         true

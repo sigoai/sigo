@@ -478,16 +478,12 @@ fn current_unix_ms() -> u64 {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use prost::Message;
-    use sigo_protocol::environment::v1::{
-        CoreDiagnostics, CoreHealthState, DaemonDescriptor, DiagnosticsResponse, HelloRequest,
-        HelloResponse, environment_service,
-    };
     use std::time::Duration;
 
     use sigo_environment_client::{
-        CallError, ChannelError, CorePowerEvent, EnvironmentClientError, EnvironmentClientOptions,
-        EnvironmentConnectionPort, EnvironmentConnector, TransportTarget,
+        ChannelError, CorePowerEvent, EnvironmentClientError, EnvironmentClientOptions,
+        EnvironmentConnectionPort, EnvironmentConnector, HandoffReport as Report, TransportTarget,
+        handoff_reply,
     };
     use sigo_types::time::SystemClock;
     use tokio::sync::mpsc;
@@ -498,35 +494,11 @@ pub(crate) mod tests {
     use crate::state::ShellStore;
     use sigo_types::BoxFuture;
 
-    /// One handoff RPC as the Host daemon received it.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    enum Report {
-        Focus(Option<String>),
-        Presence(bool),
-    }
-
     /// Host daemon that records handoff reports, and that a test can restart.
     #[derive(Clone)]
     struct FakeDaemon {
         reports: mpsc::UnboundedSender<Report>,
         restart: watch::Sender<u64>,
-    }
-
-    impl FakeDaemon {
-        fn descriptor() -> DaemonDescriptor {
-            DaemonDescriptor {
-                environment_id: "env-fake".into(),
-                app_version: String::from("0.1.0"),
-                pid: 100,
-                started_at_ms: 1_000,
-                host: String::from("cli"),
-                ..Default::default()
-            }
-        }
-    }
-
-    fn unsupported<T>() -> Result<T, EnvironmentClientError> {
-        Err(CallError::unsupported("not used by handoff").into())
     }
 
     impl EnvironmentConnector for FakeDaemon {
@@ -548,45 +520,11 @@ pub(crate) mod tests {
             _timeout: Duration,
         ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
             Box::pin(async move {
-                use sigo_protocol::notifications::v1::{
-                    ReportHandoffFocusRequest, ReportHandoffFocusResponse,
-                    ReportHandoffPresenceRequest, ReportHandoffPresenceResponse,
-                    notifications_service,
-                };
-                match method {
-                    environment_service::methods::HELLO => {
-                        let req = HelloRequest::decode(request.as_slice()).unwrap();
-                        Ok(HelloResponse {
-                            protocol_version: 1,
-                            app_version: req.app_version,
-                            features: req.features,
-                            daemon: Some(Self::descriptor()),
-                            degraded: vec![],
-                        }
-                        .encode_to_vec())
-                    }
-                    environment_service::methods::DIAGNOSTICS => Ok(DiagnosticsResponse {
-                        core: Some(CoreDiagnostics {
-                            state: CoreHealthState::Reachable as i32,
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    }
-                    .encode_to_vec()),
-                    notifications_service::methods::REPORT_HANDOFF_FOCUS => {
-                        let req = ReportHandoffFocusRequest::decode(request.as_slice()).unwrap();
-                        let _ = self
-                            .reports
-                            .send(Report::Focus(req.terminal.map(|target| target.terminal_id)));
-                        Ok(ReportHandoffFocusResponse { reported: true }.encode_to_vec())
-                    }
-                    notifications_service::methods::REPORT_HANDOFF_PRESENCE => {
-                        let req = ReportHandoffPresenceRequest::decode(request.as_slice()).unwrap();
-                        let _ = self.reports.send(Report::Presence(req.away));
-                        Ok(ReportHandoffPresenceResponse { reported: true }.encode_to_vec())
-                    }
-                    _ => unsupported(),
+                let (reply, report) = handoff_reply(method, &request)?;
+                if let Some(report) = report {
+                    let _ = self.reports.send(report);
                 }
+                Ok(reply)
             })
         }
 

@@ -4,15 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use prost::Message;
 use sigo_account_client::HttpServiceAccountPort;
 use sigo_environment_client::{
     CallError, ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
-    EnvironmentConnectionPort, EnvironmentConnector, ErrorKind, LocalEnvironmentInfo,
-    TransportTarget,
-};
-use sigo_protocol::environment::v1::{
-    DaemonDescriptor, HelloRequest, HelloResponse, environment_service,
+    EnvironmentConnectionPort, EnvironmentConnector, ErrorKind, TransportTarget,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
@@ -100,25 +95,10 @@ impl EnvironmentConnectionPort for FakeHost {
         request: Vec<u8>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
-        if method == environment_service::methods::HELLO {
-            return Box::pin(async move {
-                let req = HelloRequest::decode(request.as_slice()).unwrap();
-                Ok(HelloResponse {
-                    protocol_version: 1,
-                    app_version: req.app_version,
-                    features: req.features,
-                    daemon: Some(DaemonDescriptor {
-                        environment_id: ENV.to_owned(),
-                        app_version: "0.1.0".into(),
-                        pid: 1,
-                        started_at_ms: 1,
-                        host: "cli".into(),
-                        ..Default::default()
-                    }),
-                    degraded: vec![],
-                }
-                .encode_to_vec())
-            });
+        if let Some(reply) =
+            sigo_environment_client::local_environment_reply(method, &request, ENV, "Studio")
+        {
+            return Box::pin(async move { reply });
         }
         let _ = self.calls.send(Call {
             method: method.rsplit('/').next().unwrap_or_default().to_owned(),
@@ -130,18 +110,6 @@ impl EnvironmentConnectionPort for FakeHost {
                 "outside_root",
                 "refused",
             )))
-        })
-    }
-
-    fn get_local_environment(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<LocalEnvironmentInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Ok(LocalEnvironmentInfo {
-                id: EnvironmentId::from_static(ENV),
-                name: String::from("Studio"),
-            })
         })
     }
 

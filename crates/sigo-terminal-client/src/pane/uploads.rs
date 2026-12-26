@@ -1,6 +1,9 @@
 //! Uploads wait for control and enter the records lane as one ordered batch.
 
-use super::*;
+use super::{
+    ControlState, Duration, FileUploadStatus, Ordering, PaneCore, PasteResult, TerminalAction,
+    TerminalClientError, TerminalEvent, TerminalPane, UploadReceipt, WaitingUpload, oneshot,
+};
 use crate::file_drop::{DEFAULT_FILE_UPLOAD_CHUNK_BYTES, build_file_upload_records};
 use crate::paste::ImageUpload;
 use sigo_records::records::{MAX_TERMINAL_IMAGE_BYTES, TerminalImageType};

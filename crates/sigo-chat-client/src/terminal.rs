@@ -50,6 +50,7 @@ pub trait ChatPort: Send + Sync {
         timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>>;
 
+    /// Production and in-memory Chat transports provide different raw response readers.
     /// Opens the stream on the connection as it is; it does not connect.
     fn watch(
         &self,

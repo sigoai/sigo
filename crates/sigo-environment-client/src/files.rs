@@ -463,12 +463,14 @@ pub struct FilesSearchBatchInfo {
     pub index_truncated: bool,
 }
 
+/// The shell can supply a scripted event stream when exercising Files recovery.
 /// Server-streaming port for `FilesService/Watch`.
 pub trait FilesWatchStreamPort: Send {
     fn recv(&mut self) -> BoxFuture<'_, Result<Option<FilesWatchEvent>, EnvironmentClientError>>;
     fn cancel(&self);
 }
 
+/// The shell can supply a scripted event stream when exercising Files recovery.
 /// Server-streaming port for `FilesService/WatchChanges`.
 pub trait FilesWatchChangesStreamPort: Send {
     fn recv(
@@ -477,6 +479,7 @@ pub trait FilesWatchChangesStreamPort: Send {
     fn cancel(&self);
 }
 
+/// The shell can supply a scripted event stream when exercising Files recovery.
 /// Server-streaming port for `FilesService/Search`.
 pub trait FilesSearchStreamPort: Send {
     fn recv(
