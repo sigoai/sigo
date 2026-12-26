@@ -217,7 +217,23 @@ pub fn format_environment_auth_header(
     body: &[u8],
     timestamp_ms: i64,
 ) -> ServiceResult<String> {
-    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(body));
+    format_environment_auth_digest(
+        signer,
+        method,
+        path,
+        Sha256::digest(body).into(),
+        timestamp_ms,
+    )
+}
+
+pub(crate) fn format_environment_auth_digest(
+    signer: &EnvironmentSigner,
+    method: &str,
+    path: &str,
+    digest: [u8; 32],
+    timestamp_ms: i64,
+) -> ServiceResult<String> {
+    let digest = URL_SAFE_NO_PAD.encode(digest);
     let msg = environment_request_message(method, path, timestamp_ms, &digest);
     let sig = signer.sign_b64u(msg.as_bytes())?;
     Ok(format!("{ENVIRONMENT_REQUEST_SCHEME} {timestamp_ms}.{sig}"))

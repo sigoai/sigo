@@ -32,6 +32,13 @@ use crate::store::BotsStore;
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Bot work.
 pub type ActivityLease = Box<dyn Send + Sync + 'static>;
 
+/// Reads the Host's current saved core socket for each discovery attempt.
+pub trait SavedCoreSelectionPort: Send + Sync {
+    fn saved_core_socket(
+        &self,
+    ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>>;
+}
+
 /// Narrow port for Runtime activity leases.
 pub trait ActivityPort: Send + Sync + 'static {
     fn acquire_lease(&self) -> ActivityLease;
