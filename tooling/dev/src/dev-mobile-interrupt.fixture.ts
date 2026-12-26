@@ -68,11 +68,9 @@ try {
       });
       writeFileSync(childPidPath, `${child.pid ?? ""}\n`);
       await new Promise<never>((_resolve, reject) => {
-        const onAbort = () => {
-          child.kill("SIGTERM");
-          reject(new Error("build interrupted"));
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
+        // Settle on the child's exit, as the real build runner does, so cleanup starts after it.
+        child.once("exit", () => reject(new Error("build interrupted")));
+        signal.addEventListener("abort", () => child.kill("SIGTERM"), { once: true });
         process.stdout.write("READY\n");
       });
       return "unreachable";
