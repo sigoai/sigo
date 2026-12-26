@@ -1278,7 +1278,7 @@ impl ShortcutsController {
             }
             "toggle-sidebar" => {
                 if let Some(sidebar_chrome) = self.sidebar_chrome.get() {
-                    sidebar_chrome.toggle_sidebar();
+                    sidebar_chrome.toggle_sidebar().await;
                 }
                 Ok(true)
             }

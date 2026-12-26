@@ -15,13 +15,16 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-layout-client = { workspace = true }
+sigo-platform = { workspace = true, features = ["private-file", "worker"] }
 sigo-service-client = { workspace = true }
 sigo-types = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
+tracing = { workspace = true }
 tokio-util = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+uuid = { workspace = true, features = ["v4"] }
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
