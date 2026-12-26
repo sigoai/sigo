@@ -20,6 +20,8 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use crate::isolated_hc::{TempDirGuard, find_hc_binary, start_isolated_hc};
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TestServiceFixture {
@@ -338,8 +340,9 @@ async fn blackbox_two_computers_never_share_a_name_and_a_rename_survives_linking
 }
 
 #[tokio::test]
-#[ignore = "requires built apps/server and apps/relay Worker bundles"]
+#[ignore = "requires built apps/server and apps/relay Worker bundles and hc"]
 async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() {
+    let hc = find_hc_binary().expect("set SIGO_TEST_HC to the hc binary");
     let worker = RunningWorker::start().await;
     let service = worker.fixture.service_origin.as_str();
     let session = worker.fixture.session_token.as_str();
@@ -347,6 +350,8 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
 
     let source_dir = temp_dir("sigo-bb-src");
     let target_dir = temp_dir("sigo-bb-dst");
+    let _source_guard = TempDirGuard(source_dir.clone());
+    let _target_guard = TempDirGuard(target_dir.clone());
 
     // 1. Link `source_dir` via `--device-code` (RFC 8628)!
     let (code, body) = run_device_code_command(
@@ -387,8 +392,12 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
         .unwrap()
         .to_owned();
 
-    // 3. Start `source_dir` daemon with `SIGO_ALLOW_REMOTE_WRITES=1`.
+    // 3. The source daemon needs live local panes to verify the caller of remote writes.
+    let core_dir = temp_dir("sigo-bb-hc");
+    let _core_dir_guard = TempDirGuard(core_dir.clone());
+    let (_core, socket) = start_isolated_hc(&hc, &core_dir);
     let mut daemon = Command::new(sigo_bin())
+        .kill_on_drop(true)
         .args(["daemon", "run"])
         .env_remove("SIGO_TOKEN")
         .env("SIGO_STATE_DIR", &source_dir)
@@ -396,7 +405,8 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
         .env("SIGO_PORT", "0")
         .env("SIGO_ALLOW_REMOTE_WRITES", "1")
         .env("SIGO_LOG", "debug")
-        .env("HC_SOCKET", source_dir.join("missing.sock"))
+        .env("HC_SOCKET", &socket)
+        .env("SIGO_CORE_SOCKETS", "[]")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -510,8 +520,6 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
     let _ = daemon.kill().await;
     let _ = daemon.wait().await;
     worker.stop().await;
-    let _ = fs::remove_dir_all(&source_dir);
-    let _ = fs::remove_dir_all(&target_dir);
 }
 
 #[tokio::test]
