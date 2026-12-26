@@ -11,6 +11,7 @@ workspace = true
 
 [features]
 automation = []
+test-support = []
 
 [dependencies]
 reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }

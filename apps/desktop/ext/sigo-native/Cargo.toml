@@ -103,6 +103,7 @@ objc2-quartz-core = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+sigo-desktop-updater = { workspace = true, features = ["test-support"] }
 sigo-environment-client = { workspace = true, features = ["test-support"] }
 quircs = { workspace = true }
 sigo-native = { workspace = true, features = ["test-support"] }

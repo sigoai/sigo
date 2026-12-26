@@ -387,7 +387,7 @@ impl UpdaterStore {
     }
 
     /// A store that never checks nor installs, for tests of other modules.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn disabled(port: impl UpdatePort) -> Self {
         Self::new(
             UpdaterConfig {
