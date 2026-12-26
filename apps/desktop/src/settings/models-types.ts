@@ -1,4 +1,4 @@
-import { isJsonRecord } from "../platform/json-record.ts";
+import type { ModelAccessOverviewVm, ModelSlotTargetVm } from "sigo-native";
 
 export interface ModelCredentialSummaryData {
   readonly id: string;
@@ -277,100 +277,43 @@ export function mapRpcErrorToCode(message: string): AddProviderErrorCode {
   return "invalidKey";
 }
 
-function asString(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
+function slotTarget(target: ModelSlotTargetVm | null | undefined): ModelSlotTargetData | null {
+  return target
+    ? { ...target, credentialId: target.credentialId ?? "", modelId: target.modelId ?? "" }
+    : null;
 }
 
-function parseSlotTarget(value: unknown): ModelSlotTargetData | null {
-  if (!isJsonRecord(value)) return null;
+export function modelOverview(overview: ModelAccessOverviewVm): ModelAccessOverviewData {
   return {
-    mode: asString(value["mode"]),
-    provider: asString(value["provider"]),
-    modelId: asString(value["modelId"]),
-    credentialId: asString(value["credentialId"]),
-    cliKind: asString(value["cliKind"]),
-    effort: asString(value["effort"]),
+    environmentId: overview.environmentId ?? "",
+    credentials: overview.credentials.map((credential) => ({
+      ...credential,
+      checkedAt: credential.checkedAt ?? null,
+    })),
+    detectedClis: overview.detectedClis,
+    codingPlans: overview.codingPlans.map(({ codingPlan, displayName, readiness }) => ({
+      codingPlan,
+      displayName,
+      state: readiness?.state ?? "not_found",
+      credentialId: readiness?.credentialId ?? "",
+      checkedAt: readiness?.checkedAt ?? null,
+    })),
+    botModels: overview.botModels.map((config) => ({
+      ...config,
+      brain: slotTarget(config.brain),
+      routineCheap: slotTarget(config.routineCheap),
+    })),
+    quotaWindows: overview.quotaWindows.map((window) => ({
+      ...window,
+      resetsAt: window.resetsAt ?? null,
+    })),
   };
 }
 
-export function parseCredentialBalanceJson(raw: string): ModelCredentialBalanceData | null {
-  const parsed: unknown = JSON.parse(raw);
-  if (!isJsonRecord(parsed)) return null;
-  const status = asString(parsed["status"]);
-  if (!status) return null;
-  return {
-    credentialId: asString(parsed["credentialId"]),
-    provider: asString(parsed["provider"]),
-    status,
-    formatted: asString(parsed["formatted"]),
-  };
-}
-
-export function parseOverviewJson(raw: string): ModelAccessOverviewData {
-  const parsed: unknown = JSON.parse(raw);
-  const root = isJsonRecord(parsed) ? parsed : {};
-  const credentials = Array.isArray(root["credentials"])
-    ? root["credentials"].filter(isJsonRecord).map((c) => ({
-        id: asString(c["id"]),
-        environmentId: asString(c["environmentId"]),
-        provider: asString(c["provider"]),
-        mode: asString(c["mode"], "api_key"),
-        baseUrl: asString(c["baseUrl"]),
-        keyLast4: asString(c["keyLast4"]),
-        status: asString(c["status"], "working"),
-        checkedAt: typeof c["checkedAt"] === "number" ? c["checkedAt"] : null,
-        region: asString(c["region"]),
-        protocol: asString(c["protocol"]),
-        createdAt: Number(c["createdAt"] ?? 0),
-        updatedAt: Number(c["updatedAt"] ?? 0),
-      }))
-    : [];
-  const detectedClis = Array.isArray(root["detectedClis"])
-    ? root["detectedClis"].filter(isJsonRecord).map((c) => ({
-        id: asString(c["id"]),
-        binary: asString(c["binary"]),
-        displayName: asString(c["displayName"]),
-        detected: Boolean(c["detected"]),
-        status: asString(c["status"]),
-        executablePath: asString(c["executablePath"]),
-        version: asString(c["version"]),
-      }))
-    : [];
-  const codingPlans = Array.isArray(root["codingPlans"])
-    ? root["codingPlans"].filter(isJsonRecord).map((cp) => {
-        const readiness = isJsonRecord(cp["readiness"]) ? cp["readiness"] : {};
-        return {
-          codingPlan: asString(cp["codingPlan"]),
-          displayName: asString(cp["displayName"]),
-          state: asString(readiness["state"], "not_found"),
-          credentialId: asString(readiness["credentialId"]),
-          checkedAt: typeof readiness["checkedAt"] === "number" ? readiness["checkedAt"] : null,
-        };
-      })
-    : [];
-  const botModels = Array.isArray(root["botModels"])
-    ? root["botModels"].filter(isJsonRecord).map((bm) => ({
-        botId: asString(bm["botId"]),
-        brain: parseSlotTarget(bm["brain"]),
-        routineCheap: parseSlotTarget(bm["routineCheap"]),
-        updatedAt: Number(bm["updatedAt"] ?? 0),
-      }))
-    : [];
-  const quotaWindows = Array.isArray(root["quotaWindows"])
-    ? root["quotaWindows"].filter(isJsonRecord).map((q) => ({
-        subscriptionKey: asString(q["subscriptionKey"]),
-        environmentId: asString(q["environmentId"]),
-        status: asString(q["status"], "ok"),
-        resetsAt: typeof q["resetsAt"] === "number" ? q["resetsAt"] : null,
-        queuedCount: Number(q["queuedCount"] ?? 0),
-      }))
-    : [];
-  return {
-    environmentId: asString(root["environmentId"]),
-    credentials,
-    detectedClis,
-    codingPlans,
-    botModels,
-    quotaWindows,
-  };
+export function replacementTarget(target: ModelSlotTargetData): ModelSlotTargetVm {
+  const { mode } = target;
+  if (mode !== "subscription_cli" && mode !== "byok_api" && mode !== "custom_https") {
+    throw new Error("Choose a supported replacement model.");
+  }
+  return { ...target, mode };
 }

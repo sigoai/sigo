@@ -18,16 +18,6 @@ use sigo_types::secret::SecretString;
 use crate::computers::ComputersManager;
 use crate::state::ShellError;
 
-fn parse_optional_slot_target(raw: &str) -> Result<Option<ModelSlotTargetInfo>, ShellError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed == "null" {
-        return Ok(None);
-    }
-    serde_json::from_str::<ModelSlotTargetInfo>(trimmed)
-        .map(Some)
-        .map_err(|err| ShellError::InvalidIntent(format!("invalid model slot target JSON: {err}")))
-}
-
 fn optional_secret(raw: &str) -> Option<SecretString> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -64,14 +54,14 @@ pub(crate) async fn update_slots(
     computers: &ComputersManager,
     environment_id: Option<&EnvironmentId>,
     bot_id: &BotId,
-    brain_json: &str,
-    routine_cheap_json: &str,
+    brain: Option<ModelSlotTargetInfo>,
+    routine_cheap: Option<ModelSlotTargetInfo>,
 ) -> Result<UpdateModelSlotsInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     let spec = UpdateModelSlotsSpec {
         bot_id: bot_id.clone(),
-        brain: parse_optional_slot_target(brain_json)?,
-        routine_cheap: parse_optional_slot_target(routine_cheap_json)?,
+        brain,
+        routine_cheap,
     };
     client
         .update_model_slots(&spec)
@@ -162,10 +152,9 @@ pub(crate) async fn disconnect_credential(
     computers: &ComputersManager,
     environment_id: Option<&EnvironmentId>,
     credential_id: &CredentialId,
-    replacement_json: &str,
+    replacement: Option<ModelSlotTargetInfo>,
 ) -> Result<DisconnectModelCredentialInfo, ShellError> {
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
-    let replacement = parse_optional_slot_target(replacement_json)?;
     client
         .disconnect_model_credential(credential_id, replacement.as_ref())
         .await
@@ -230,6 +219,20 @@ pub(crate) async fn start_coding_plan_sign_in(
 mod tests {
     use super::*;
     use crate::account::AccountSnapshot;
+
+    #[test]
+    fn model_slot_round_trip_preserves_typed_identifiers_and_mode() {
+        let target = ModelSlotTargetInfo {
+            mode: "byok_api".into(),
+            provider: "openrouter".into(),
+            model_id: Some("model-1".parse().unwrap()),
+            credential_id: Some("credential-1".parse().unwrap()),
+            cli_kind: String::new(),
+            effort: "high".into(),
+        };
+        let snapshot = crate::bindings::models::snapshot::ModelSlotTargetVm::from(target.clone());
+        assert_eq!(ModelSlotTargetInfo::from(snapshot), target);
+    }
 
     #[test]
     fn secret_material_is_redacted_in_debug_and_absent_from_snapshots() {

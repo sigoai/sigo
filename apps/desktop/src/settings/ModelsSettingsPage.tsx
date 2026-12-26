@@ -6,7 +6,6 @@ import {
   SigoModels,
 } from "sigo-native";
 
-import { parseJsonRecord } from "../platform/json-record.ts";
 import {
   ProviderMark,
   SettingsButton,
@@ -25,8 +24,7 @@ import {
   type ModelCredentialBalanceData,
   type ModelCredentialSummaryData,
   type ModelsComputerOverviewEntry,
-  parseCredentialBalanceJson,
-  parseOverviewJson,
+  modelOverview,
 } from "./models-types.ts";
 import { ModelsComputerSection } from "./ModelsComputerSection.tsx";
 import { createLoadCounter } from "./plan-usage-helpers.ts";
@@ -114,16 +112,13 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
         try {
           const overview = props.onLoadOverview
             ? await props.onLoadOverview(target.environmentId)
-            : parseOverviewJson(await SigoModels.getOverview(target.environmentId, ""));
+            : modelOverview(await SigoModels.getOverview(target.environmentId, ""));
           anySuccess = true;
           const balances: Record<string, ModelCredentialBalanceData> = {};
           for (const cred of overview.credentials) {
             try {
-              const rawBal = await SigoModels.getCredentialBalance(target.environmentId, cred.id);
-              const parsedBal = parseCredentialBalanceJson(rawBal);
-              if (parsedBal?.status === "available") {
-                balances[cred.id] = parsedBal;
-              }
+              const balance = await SigoModels.getCredentialBalance(target.environmentId, cred.id);
+              if (balance.status === "available") balances[cred.id] = balance;
             } catch {
               // Balance lookup is optional per provider.
             }
@@ -170,11 +165,10 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
 
   async function handleStartCodingPlanSignIn(environmentId: string, codingPlan: string) {
     try {
-      const raw = await SigoModels.startCodingPlanSignIn(environmentId, codingPlan);
-      const command = parseJsonRecord(raw)["command"];
+      const { command } = await SigoModels.startCodingPlanSignIn(environmentId, codingPlan);
       toast({
         title:
-          typeof command === "string" && command.length > 0
+          command.length > 0
             ? `Finish signing in in the terminal that runs ${command}`
             : "Finish signing in in the new terminal",
       });
