@@ -207,20 +207,6 @@ describe("proto-connectors client", () => {
       close();
     }
   });
-});
-
-it("a drift kind that this client does not know leaves the manifest readable", () => {
-  const tool = {
-    name: "search_docs",
-    description: "",
-    inputSchema: {},
-    schemaHash: "a".repeat(64),
-    effect: "read",
-    enabled: false,
-    drifted: true,
-  };
-  expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "added" }).driftKind).toBe("added");
-  expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "moved" }).driftKind).toBeUndefined();
 
   it("adds a server by its address, at once or through its sign-in page", async () => {
     const { rpc, server, close } = await connectRpc();
@@ -279,4 +265,18 @@ it("a drift kind that this client does not know leaves the manifest readable", (
     ]);
     close();
   });
+});
+
+it("a drift kind that this client does not know leaves the manifest readable", () => {
+  const tool = {
+    name: "search_docs",
+    description: "",
+    inputSchema: {},
+    schemaHash: "a".repeat(64),
+    effect: "read",
+    enabled: false,
+    drifted: true,
+  };
+  expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "added" }).driftKind).toBe("added");
+  expect(mcpFrozenToolSchema.parse({ ...tool, driftKind: "moved" }).driftKind).toBeUndefined();
 });

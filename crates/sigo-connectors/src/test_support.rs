@@ -90,6 +90,8 @@ struct State {
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
     sign_in: Option<AuthorizationServer>,
+    /// Answers every request with this status, content type and body instead.
+    only: Option<(&'static str, &'static str, &'static str)>,
 }
 
 /// A remote MCP service on a loopback port. It stops when dropped.
@@ -193,6 +195,16 @@ impl FakeService {
         self.with_sign_in(AuthorizationServer::forget_clients);
     }
 
+    /// Is no MCP server: answers every request with this status line, content type and body.
+    pub fn answer_only(
+        &self,
+        status: &'static str,
+        content_type: &'static str,
+        body: &'static str,
+    ) {
+        self.state.lock_unpoisoned().only = Some((status, content_type, body));
+    }
+
     pub fn set_tools(&self, tools: Vec<FakeTool>) {
         self.state.lock_unpoisoned().tools = tools;
     }
@@ -238,6 +250,7 @@ impl HttpRequest {
 struct HttpReply {
     status: &'static str,
     challenge: Option<String>,
+    content_type: &'static str,
     body: String,
 }
 
@@ -246,6 +259,7 @@ impl HttpReply {
         Self {
             status: "200 OK",
             challenge: None,
+            content_type: "application/json",
             body: body.to_string(),
         }
     }
@@ -265,6 +279,7 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let HttpReply {
         status,
         challenge,
+        content_type,
         body,
     } = answer(&state, &request);
     let challenge = challenge.map_or_else(String::new, |challenge| {
@@ -273,7 +288,7 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let _ = stream
         .write_all(
             format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{challenge}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
             .as_bytes(),
@@ -319,6 +334,14 @@ async fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
 fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     let mut state = state.lock_unpoisoned();
     let state = &mut *state;
+    if let Some((status, content_type, body)) = state.only {
+        return HttpReply {
+            status,
+            challenge: None,
+            content_type,
+            body: body.to_owned(),
+        };
+    }
     if request.path != "/mcp"
         && let Some(sign_in) = &mut state.sign_in
     {

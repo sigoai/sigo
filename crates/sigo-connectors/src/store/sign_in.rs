@@ -20,10 +20,25 @@ pub(crate) struct SignInRequest {
     pub reconnect: Option<String>,
 }
 
+/// A server that is added by its address once the owner signed in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct ServerToAdd {
+    pub server_url: String,
+    pub bot_id: Option<String>,
+}
+
+/// What a sign-in is for.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SignInTarget {
+    Catalog(SignInRequest),
+    Server(ServerToAdd),
+}
+
 /// A sign-in that waits for the browser to come back.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct PendingSignIn {
-    pub request: SignInRequest,
+    pub target: SignInTarget,
     pub authorization: Authorization,
     pub expires_at: i64,
 }

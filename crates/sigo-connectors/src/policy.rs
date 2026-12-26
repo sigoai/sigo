@@ -60,6 +60,12 @@ pub(crate) fn refuse_connection(
             format!("The sign-in to {service} expired. Reconnect it in Connectors."),
         ));
     }
+    if connection.status == "unreviewed" {
+        return Some((
+            "connection_not_active",
+            format!("The owner has not reviewed the tools of {service} yet, in Connectors."),
+        ));
+    }
     if !matches!(connection.status.as_str(), "active" | "changed") {
         return Some((
             "connection_not_active",
