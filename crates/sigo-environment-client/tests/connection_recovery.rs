@@ -659,7 +659,7 @@ async fn a_failed_chat_call_keeps_its_type_and_leaves_the_channel_open() {
             .unary_rpc_bytes_once(CHAT_SEND, vec![], Duration::from_secs(20))
             .await
             .unwrap_err();
-        assert_eq!(sent.as_call().unwrap().kind, kind);
+        assert_eq!(sent.as_call().unwrap().domain.kind, kind);
         // This connection does not offer streams at all.
         let watched = client
             .open_server_stream_bytes("/sigo.chat.v1.ChatService/Watch", vec![])

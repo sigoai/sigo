@@ -16,19 +16,15 @@ use sigo_host_state::{DegradedCode, scan_local_core_sockets};
 #[cfg(test)]
 use sigo_logging::MAX_LOG_ENTRIES;
 use sigo_logging::{CoreLog, CoreLogRecord};
-use sigo_protocol::environment::v1::{
-    CoreCandidate, CoreDiagnostics, CoreHealthState, CorePowerEventKind, CorePowerState,
-    CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind, GetCoreLogResponse,
-    GetCoreStateResponse, ReportCorePowerResponse, SelectCoreResponse,
-};
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::id::CoreId;
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-use crate::core_probe::CoreConfig;
+use crate::core_probe::{CoreConfig, CoreDiagnostics, CoreHealth, CoreSourceKind};
 use crate::streams::TerminalStreamManager;
 
 mod rpc;
@@ -75,21 +71,13 @@ pub(crate) async fn save_core_selection(
 
 /// Resolved core socket source with its precedence kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedCoreSource {
+struct ResolvedCoreSource {
     pub kind: CoreSourceKind,
     pub sockets: Vec<PathBuf>,
 }
 
 impl ResolvedCoreSource {
-    pub fn kind_str(&self) -> &'static str {
-        match self.kind {
-            CoreSourceKind::Explicit => "explicit",
-            CoreSourceKind::Selected => "selected",
-            CoreSourceKind::Scanned | CoreSourceKind::Unspecified => "scanned",
-        }
-    }
-
-    pub fn socket_strings(&self) -> Vec<String> {
+    fn socket_strings(&self) -> Vec<String> {
         self.sockets
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
@@ -97,8 +85,43 @@ impl ResolvedCoreSource {
     }
 }
 
+struct CoreState {
+    source: ResolvedCoreSource,
+    core_ids: Vec<CoreId>,
+    candidates: Vec<CoreCandidate>,
+}
+
+struct CoreCandidate {
+    socket: PathBuf,
+    connection: Option<ConnectedCore>,
+}
+
+struct ConnectedCore {
+    core_id: CoreId,
+    terminals: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SelectOutcome {
+    Selected,
+    Explicit,
+    NotFound,
+}
+
+enum PowerEvent {
+    Suspend,
+    Resume,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PowerState {
+    Suspended,
+    Probing,
+    Idle,
+}
+
 #[derive(Debug, Error)]
-pub enum SelectCoreError {
+pub(crate) enum SelectCoreError {
     #[error("{0}")]
     InvalidRequest(&'static str),
 
@@ -143,7 +166,7 @@ impl CoreManager {
         core_config: &CoreConfig,
         supervision: SupervisionRegistry,
     ) -> Self {
-        let explicit_sockets = if core_config.source == CoreSourceKind::Explicit {
+        let explicit_sockets = if core_config.source_kind() == CoreSourceKind::Explicit {
             Some(core_config.sockets.clone())
         } else {
             None
@@ -199,7 +222,7 @@ impl CoreManager {
     /// 1. Explicit (`HC_SOCKET` or startup args)
     /// 2. Persisted user selection (`core_selection` in `environment.sqlite`)
     /// 3. Local scan (`scan_local_core_sockets`)
-    pub fn resolve_source(&self) -> ResolvedCoreSource {
+    fn resolve_source(&self) -> ResolvedCoreSource {
         if let Some(ref explicit) = self.inner.explicit_sockets {
             return ResolvedCoreSource {
                 kind: CoreSourceKind::Explicit,
@@ -276,7 +299,7 @@ impl CoreManager {
     }
 
     /// Probes the current source and all locally discovered candidates concurrently.
-    pub async fn get_core_state(&self) -> GetCoreStateResponse {
+    async fn get_core_state(&self) -> CoreState {
         let source = self.resolve_source();
         let scanned_sockets = if source.kind == CoreSourceKind::Scanned {
             source.sockets.clone()
@@ -284,10 +307,12 @@ impl CoreManager {
             scan_local_core_sockets()
         };
 
-        let (current, candidates) =
-            tokio::join!(probe_report(&source), probe_candidates(&scanned_sockets));
+        let (core_ids, candidates) = tokio::join!(
+            probe_core_ids(&source.sockets),
+            probe_candidates(&scanned_sockets)
+        );
 
-        if current.state == "reachable" {
+        if !core_ids.is_empty() {
             self.inner.supervision.recover("core");
             self.inner.log.record_connected(&source.sockets);
         } else if !self.is_suspended() {
@@ -303,21 +328,20 @@ impl CoreManager {
             );
         }
 
-        GetCoreStateResponse {
-            current: Some(current),
+        CoreState {
+            source,
+            core_ids,
             candidates,
         }
     }
 
     /// Saves a new core selection and bumps the selection generation so live sessions switch.
-    pub async fn select_core(&self, socket: &str) -> Result<SelectCoreResponse, SelectCoreError> {
+    async fn select_core(&self, socket: &str) -> Result<SelectOutcome, SelectCoreError> {
         let validated =
             validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
         let source = self.resolve_source();
         if source.kind == CoreSourceKind::Explicit {
-            return Ok(SelectCoreResponse {
-                outcome: CoreSelectOutcome::Explicit as i32,
-            });
+            return Ok(SelectOutcome::Explicit);
         }
 
         let scanned = if source.kind == CoreSourceKind::Scanned {
@@ -329,9 +353,7 @@ impl CoreManager {
             .iter()
             .any(|candidate| candidate.to_string_lossy() == validated)
         {
-            return Ok(SelectCoreResponse {
-                outcome: CoreSelectOutcome::NotFound as i32,
-            });
+            return Ok(SelectOutcome::NotFound);
         }
 
         save_core_selection(&self.inner.state_dir, &validated).await?;
@@ -339,113 +361,66 @@ impl CoreManager {
         self.inner.log.record_selected(&validated);
         let next = self.inner.selection_gen.fetch_add(1, Ordering::AcqRel) + 1;
         self.inner.selection_tx.send_replace(next);
-        Ok(SelectCoreResponse {
-            outcome: CoreSelectOutcome::Selected as i32,
-        })
-    }
-
-    /// Returns the chronological core connection log ring buffer.
-    pub fn get_core_log(&self) -> GetCoreLogResponse {
-        GetCoreLogResponse {
-            entries: self
-                .inner
-                .log
-                .entries()
-                .into_iter()
-                .map(crate::core_log_rpc::wire_entry)
-                .collect(),
-        }
+        Ok(SelectOutcome::Selected)
     }
 
     /// Handles system suspend/resume power events from Desktop (`ReportCorePower`).
-    pub async fn report_power(
-        &self,
-        event: CorePowerEventKind,
-        _at_ms: i64,
-    ) -> ReportCorePowerResponse {
+    async fn report_power(&self, event: PowerEvent) -> PowerState {
         let source = self.resolve_source();
-        let active_sockets = source.socket_strings();
+        let suspended = matches!(event, PowerEvent::Suspend);
+        self.inner.suspended.store(suspended, Ordering::Release);
+        let revision = self.inner.power_tx.borrow().revision.saturating_add(1);
+        self.inner.power_tx.send_replace(PowerSignal {
+            suspended,
+            revision,
+        });
+        let (code, outcome, state) = match event {
+            PowerEvent::Suspend => ("power_suspend", "suspended", PowerState::Suspended),
+            PowerEvent::Resume => ("power_resume", "probing", PowerState::Probing),
+        };
+        if source.sockets.is_empty() {
+            return if suspended {
+                PowerState::Suspended
+            } else {
+                PowerState::Idle
+            };
+        }
+        self.inner.log.record(&CoreLogRecord {
+            kind: "degraded",
+            scope: "local_core",
+            stage: "heartbeat",
+            code: code.to_owned(),
+            outcome,
+            sockets: source.socket_strings(),
+            duration_ms: None,
+            attempt: None,
+            generation: None,
+        });
+        if !suspended {
+            self.probe_on_wake(&source).await;
+        }
+        state
+    }
 
-        match event {
-            CorePowerEventKind::Suspend => {
-                self.inner.suspended.store(true, Ordering::Release);
-                let rev = self.inner.power_tx.borrow().revision.saturating_add(1);
-                self.inner.power_tx.send_replace(PowerSignal {
-                    suspended: true,
-                    revision: rev,
-                });
-                if !active_sockets.is_empty() {
-                    self.inner.log.record(&CoreLogRecord {
-                        kind: "degraded",
-                        scope: "local_core",
-                        stage: "heartbeat",
-                        code: "power_suspend".to_owned(),
-                        outcome: "suspended",
-                        sockets: active_sockets,
-                        duration_ms: None,
-                        attempt: None,
-                        generation: None,
-                    });
-                }
-                ReportCorePowerResponse {
-                    ok: true,
-                    state: CorePowerState::Suspended as i32,
-                }
-            }
-            CorePowerEventKind::Resume => {
-                self.inner.suspended.store(false, Ordering::Release);
-                let rev = self.inner.power_tx.borrow().revision.saturating_add(1);
-                self.inner.power_tx.send_replace(PowerSignal {
-                    suspended: false,
-                    revision: rev,
-                });
-                if active_sockets.is_empty() {
-                    return ReportCorePowerResponse {
-                        ok: true,
-                        state: CorePowerState::Idle as i32,
-                    };
-                }
-                self.inner.log.record(&CoreLogRecord {
-                    kind: "degraded",
-                    scope: "local_core",
-                    stage: "heartbeat",
-                    code: "power_resume".to_owned(),
-                    outcome: "probing",
-                    sockets: active_sockets,
-                    duration_ms: None,
-                    attempt: None,
-                    generation: None,
-                });
-
-                // Immediately probe active core sockets on wake.
-                let started = Instant::now();
-                let report = probe_report(&source).await;
-                let elapsed = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-                if report.state == "reachable" {
-                    self.inner.supervision.recover("core");
-                    self.inner.log.record_connected(&source.sockets);
-                } else {
-                    self.inner.log.record_unreachable(
-                        &source.sockets,
-                        "heartbeat",
-                        "probe_failed",
-                        Some(elapsed),
-                    );
-                }
-                ReportCorePowerResponse {
-                    ok: true,
-                    state: CorePowerState::Probing as i32,
-                }
-            }
-            CorePowerEventKind::Unspecified => ReportCorePowerResponse {
-                ok: true,
-                state: CorePowerState::Idle as i32,
-            },
+    async fn probe_on_wake(&self, source: &ResolvedCoreSource) {
+        let started = Instant::now();
+        let core_ids = probe_core_ids(&source.sockets).await;
+        if core_ids.is_empty() {
+            let elapsed = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+            self.inner.log.record_unreachable(
+                &source.sockets,
+                "heartbeat",
+                "probe_failed",
+                Some(elapsed),
+            );
+        } else {
+            self.inner.supervision.recover("core");
+            self.inner.log.record_connected(&source.sockets);
         }
     }
 
     /// Probes the currently resolved source for `EnvironmentService/Diagnostics`.
-    pub async fn probe_diagnostics(&self) -> CoreDiagnostics {
+    pub(crate) async fn probe_diagnostics(&self) -> CoreDiagnostics {
         let source = self.resolve_source();
         if source.sockets.is_empty() {
             self.inner.supervision.degrade(
@@ -455,23 +430,16 @@ impl CoreManager {
                 "hc server start",
             );
             return CoreDiagnostics {
-                state: CoreHealthState::NotFound as i32,
-                source: source.kind as i32,
+                state: CoreHealth::NotFound,
+                source: source.kind,
             };
         }
-        let report = probe_report(&source).await;
-        if report.state == "reachable" {
-            self.inner.supervision.recover("core");
-            self.inner.log.record_connected(&source.sockets);
-            CoreDiagnostics {
-                state: CoreHealthState::Reachable as i32,
-                source: source.kind as i32,
-            }
-        } else {
+        let core_ids = probe_core_ids(&source.sockets).await;
+        let state = if core_ids.is_empty() {
             let recovery = match source.kind {
                 CoreSourceKind::Explicit => "sigo daemon run",
                 CoreSourceKind::Selected => "sigo open",
-                _ => "hc server start",
+                CoreSourceKind::Scanned => "hc server start",
             };
             self.inner.supervision.degrade(
                 "core",
@@ -487,16 +455,20 @@ impl CoreManager {
                     None,
                 );
             }
-            CoreDiagnostics {
-                state: CoreHealthState::Unreachable as i32,
-                source: source.kind as i32,
-            }
+            CoreHealth::Unreachable
+        } else {
+            self.inner.supervision.recover("core");
+            self.inner.log.record_connected(&source.sockets);
+            CoreHealth::Reachable
+        };
+        CoreDiagnostics {
+            state,
+            source: source.kind,
         }
     }
 }
 
 async fn probe_single_candidate(socket: &Path) -> CoreCandidate {
-    let socket_str = socket.to_string_lossy().into_owned();
     let opts = CoreSessionOptions {
         framed: true,
         idle_heartbeat: None,
@@ -505,13 +477,11 @@ async fn probe_single_candidate(socket: &Path) -> CoreCandidate {
     };
     let Ok(session) = CoreSession::connect(socket, opts).await else {
         return CoreCandidate {
-            socket: socket_str,
-            state: "unreachable".to_owned(),
-            core_id: None,
-            terminals: None,
+            socket: socket.to_path_buf(),
+            connection: None,
         };
     };
-    let core_id = session.core_id().to_string();
+    let core_id = session.core_id().clone();
     let terminals = match tokio::time::timeout(
         CORE_CONNECT_TIMEOUT,
         session.terminal_list(TerminalListParams {
@@ -526,10 +496,8 @@ async fn probe_single_candidate(socket: &Path) -> CoreCandidate {
     };
     session.close("core candidate probe");
     CoreCandidate {
-        socket: socket_str,
-        state: "reachable".to_owned(),
-        core_id: Some(core_id),
-        terminals: Some(terminals),
+        socket: socket.to_path_buf(),
+        connection: Some(ConnectedCore { core_id, terminals }),
     }
 }
 
@@ -548,38 +516,12 @@ async fn probe_candidates(sockets: &[PathBuf]) -> Vec<CoreCandidate> {
     results
 }
 
-async fn probe_report(source: &ResolvedCoreSource) -> CoreReport {
-    let proto_source = CoreSource {
-        kind: source.kind_str().to_owned(),
-        sockets: source.socket_strings(),
-    };
-    if source.sockets.is_empty() {
-        return CoreReport {
-            source: Some(proto_source),
-            state: "unreachable".to_owned(),
-            core_ids: Vec::new(),
-        };
-    }
-
-    let candidates = probe_candidates(&source.sockets).await;
-    let core_ids: Vec<String> = candidates
+async fn probe_core_ids(sockets: &[PathBuf]) -> Vec<CoreId> {
+    probe_candidates(sockets)
+        .await
         .into_iter()
-        .filter(|c| c.state == "reachable")
-        .filter_map(|c| c.core_id)
-        .collect();
-    if core_ids.is_empty() {
-        CoreReport {
-            source: Some(proto_source),
-            state: "unreachable".to_owned(),
-            core_ids: Vec::new(),
-        }
-    } else {
-        CoreReport {
-            source: Some(proto_source),
-            state: "reachable".to_owned(),
-            core_ids,
-        }
-    }
+        .filter_map(|candidate| candidate.connection.map(|connected| connected.core_id))
+        .collect()
 }
 
 /// Constructor-injected dependencies of the `CoreManagementService` implementation.
@@ -610,6 +552,7 @@ mod tests {
 
     use super::*;
     use sigo_host_state::ensure_private_socket_dir;
+    use sigo_protocol::environment::v1::CoreSourceKind as WireSourceKind;
 
     fn temp_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -698,7 +641,7 @@ mod tests {
         let scanned_mgr = CoreManager::new(
             dir.clone(),
             &CoreConfig {
-                source: CoreSourceKind::Scanned,
+                source: WireSourceKind::Scanned,
                 sockets: vec![],
             },
             SupervisionRegistry::new(),
@@ -714,7 +657,7 @@ mod tests {
         let explicit_mgr = CoreManager::new(
             dir.clone(),
             &CoreConfig {
-                source: CoreSourceKind::Explicit,
+                source: WireSourceKind::Explicit,
                 sockets: vec![PathBuf::from("/tmp/pinned.sock")],
             },
             SupervisionRegistry::new(),
@@ -737,7 +680,7 @@ mod tests {
         let explicit_mgr = CoreManager::new(
             dir.clone(),
             &CoreConfig {
-                source: CoreSourceKind::Explicit,
+                source: WireSourceKind::Explicit,
                 sockets: vec![sock_path.clone()],
             },
             SupervisionRegistry::new(),
@@ -748,26 +691,22 @@ mod tests {
             .select_core(&sock_path.to_string_lossy())
             .await
             .unwrap();
-        assert_eq!(sel.outcome, CoreSelectOutcome::Explicit as i32);
+        assert_eq!(sel, SelectOutcome::Explicit);
 
         // Relative path returns InvalidRequest.
         let err = explicit_mgr.select_core("relative.sock").await.unwrap_err();
         assert!(matches!(err, SelectCoreError::InvalidRequest(_)));
 
         // Suspend pauses without counting failure; resume probes immediately.
-        let suspended = explicit_mgr
-            .report_power(CorePowerEventKind::Suspend, 1000)
-            .await;
-        assert_eq!(suspended.state, CorePowerState::Suspended as i32);
+        let suspended = explicit_mgr.report_power(PowerEvent::Suspend).await;
+        assert_eq!(suspended, PowerState::Suspended);
         assert!(explicit_mgr.is_suspended());
 
-        let resumed = explicit_mgr
-            .report_power(CorePowerEventKind::Resume, 2000)
-            .await;
-        assert_eq!(resumed.state, CorePowerState::Probing as i32);
+        let resumed = explicit_mgr.report_power(PowerEvent::Resume).await;
+        assert_eq!(resumed, PowerState::Probing);
         assert!(!explicit_mgr.is_suspended());
 
-        let entries = explicit_mgr.get_core_log().entries;
+        let entries = explicit_mgr.log().entries();
         assert!(
             entries
                 .iter()
@@ -788,12 +727,12 @@ mod tests {
         let mgr = CoreManager::new(
             dir.clone(),
             &CoreConfig {
-                source: CoreSourceKind::Explicit,
+                source: WireSourceKind::Explicit,
                 sockets: vec![],
             },
             SupervisionRegistry::new(),
         );
-        mgr.report_power(CorePowerEventKind::Suspend, 1).await;
+        mgr.report_power(PowerEvent::Suspend).await;
         let signal = *mgr.subscribe_power().borrow();
         assert!(signal.suspended);
         assert_eq!(signal.revision, 1);
@@ -805,8 +744,9 @@ mod tests {
         use prost::Message;
         use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
         use sigo_protocol::environment::v1::{
-            CoreManagementServiceClient, GetAccountLinkStatusRequest, GetCoreLogRequest,
-            GetCoreStateRequest, GetHostDaemonStatusRequest, GetLocalEnvironmentRequest,
+            CoreManagementServiceClient, CorePowerEventKind, CorePowerState, CoreSelectOutcome,
+            GetAccountLinkStatusRequest, GetCoreLogRequest, GetCoreStateRequest,
+            GetHostDaemonStatusRequest, GetLocalEnvironmentRequest,
             GetReportedEnvironmentOriginRequest, LinkAccountRequest, ReportCorePowerRequest,
             SelectCoreRequest, core_management_service::methods as core_methods,
         };
@@ -816,7 +756,7 @@ mod tests {
 
         let dir = temp_dir("sigo-core-rpc-acl");
         let core_config = CoreConfig {
-            source: CoreSourceKind::Explicit,
+            source: WireSourceKind::Explicit,
             sockets: vec![dir.join("missing.sock")],
         };
         let supervision = SupervisionRegistry::new();
@@ -1062,6 +1002,54 @@ mod tests {
                 .unwrap();
             assert_eq!(status_resp.pid, 4242);
             assert_eq!(status_resp.host, "cli");
+
+            let report = core_client
+                .get_core_state(&GetCoreStateRequest {}, RpcCallOptions::default())
+                .await
+                .unwrap()
+                .current
+                .unwrap();
+            assert_eq!(report.state, "unreachable");
+            assert!(report.core_ids.is_empty());
+            let source = report.source.unwrap();
+            assert_eq!(source.kind, "explicit");
+            assert_eq!(
+                source.sockets,
+                vec![dir.join("missing.sock").to_string_lossy()]
+            );
+
+            let selection = core_client
+                .select_core(
+                    &SelectCoreRequest {
+                        socket: "/tmp/test.sock".into(),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(selection.outcome, CoreSelectOutcome::Explicit as i32);
+
+            let power = core_client
+                .report_core_power(
+                    &ReportCorePowerRequest {
+                        event: CorePowerEventKind::Suspend as i32,
+                        at_ms: 1000,
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            assert!(power.ok);
+            assert_eq!(power.state, CorePowerState::Suspended as i32);
+            let log = core_client
+                .get_core_log(&GetCoreLogRequest {}, RpcCallOptions::default())
+                .await
+                .unwrap();
+            assert!(
+                log.entries
+                    .iter()
+                    .any(|entry| entry.code.as_deref() == Some("power_suspend"))
+            );
 
             for (service, account) in [("invalid", "acct-1"), ("https://api.sigo.test", "")] {
                 let error = core_client

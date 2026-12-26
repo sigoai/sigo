@@ -90,7 +90,7 @@ fn project_change(
 ) -> Result<Option<ReplicaChange>, ReplicaValidationError> {
     let (collection, entity_id) = (change.collection.clone(), change.entity_id.clone());
     read_change(change).inspect_err(|error| {
-        log_invalid_row(workspace_id, &collection, Some(entity_id.as_str()), error)
+        log_invalid_row(workspace_id, &collection, Some(entity_id.as_str()), error);
     })
 }
 

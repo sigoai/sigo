@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_platform::keychain::{KeychainBackend, KeychainError};
+use sigo_platform::keychain::KeychainBackend;
 use sigo_service_client::account::{AccountSession, AddDeviceLogin, DeleteUserOutcome};
 use sigo_service_client::cloud::CloudUsageSummary;
 use sigo_service_client::environments::{
@@ -149,17 +149,13 @@ impl<K: KeychainBackend> PlatformKeychainPort<K> {
             service_name: service_name.into(),
         }
     }
-
-    fn map_err(err: &KeychainError) -> AccountError {
-        AccountError::Keychain(err.to_string())
-    }
 }
 
 impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
     fn load_desktop_sign_in(&self) -> Result<Option<SecretString>, AccountError> {
         self.backend
             .get(&self.service_name, DESKTOP_SIGN_IN_KEY)
-            .map_err(|err| Self::map_err(&err))
+            .map_err(AccountError::KeychainFailure)
     }
 
     fn save_desktop_sign_in(&self, record: &SecretString) -> Result<(), AccountError> {
@@ -169,13 +165,13 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
                 DESKTOP_SIGN_IN_KEY,
                 record.expose_secret(),
             )
-            .map_err(|err| Self::map_err(&err))
+            .map_err(AccountError::KeychainFailure)
     }
 
     fn clear_desktop_sign_in(&self) -> Result<(), AccountError> {
         self.backend
             .delete(&self.service_name, DESKTOP_SIGN_IN_KEY)
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         Ok(())
     }
 
@@ -188,14 +184,14 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
         let current = self
             .backend
             .get(&self.service_name, &key)
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         let legacy = current.is_none();
         let raw = match current {
             Some(raw) => Some(raw),
             None => self
                 .backend
                 .get(&self.service_name, &legacy_key)
-                .map_err(|err| Self::map_err(&err))?,
+                .map_err(AccountError::KeychainFailure)?,
         };
         let Some(raw) = raw else {
             return Ok(None);
@@ -227,7 +223,7 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
             .map_err(|err| AccountError::Keychain(format!("failed to serialize session: {err}")))?;
         self.backend
             .set(&self.service_name, &key, &encoded)
-            .map_err(|err| Self::map_err(&err))
+            .map_err(AccountError::KeychainFailure)
     }
 
     fn clear_session(&self, service_origin: &str) -> Result<bool, AccountError> {
@@ -238,11 +234,11 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
                 &self.service_name,
                 &desktop_keychain_account_key(service_origin),
             )
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         let current = self
             .backend
             .delete(&self.service_name, &desktop_session_v2_key(service_origin))
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         Ok(legacy || current)
     }
 }

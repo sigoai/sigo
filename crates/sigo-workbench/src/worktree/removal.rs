@@ -4,10 +4,9 @@
 use sigo_git::run_worktree_git;
 
 use super::{
-    GIT_ADD_TIMEOUT, GitOutput, Path, RemoveWorktreeRequest, RemoveWorktreeResponse, StatusCode,
-    Trailer, Value, WorktreeManager, WorktreeRemovalRefusal, canonicalize_path, codes,
-    collect_space_terminals, git_location, git_worktree_list, invalid_req, read_git,
-    read_git_catalog, read_layout_doc, space_places, validate_id, validate_path,
+    DomainError, ErrorKind, GIT_ADD_TIMEOUT, GitOutput, Path, Removal, RemovalResult, Value,
+    WorktreeManager, WorktreeRemovalRefusal, canonicalize_path, codes, collect_space_terminals,
+    git_location, git_worktree_list, read_git, read_git_catalog, read_layout_doc, space_places,
 };
 
 /// What removing the checkout of one Space means, before anything changes.
@@ -29,20 +28,20 @@ impl WorktreeRemoval {
         }
     }
 
-    fn into_response(self, removed: bool) -> RemoveWorktreeResponse {
-        RemoveWorktreeResponse {
+    fn into_response(self, removed: bool) -> RemovalResult {
+        RemovalResult {
             removed,
             path: self.path,
             branch: self.branch,
             changed_files: self.changed_files,
-            refusal: self.refusal as i32,
+            refusal: self.refusal,
         }
     }
 }
 
-fn unreadable() -> Trailer {
-    Trailer::error(
-        StatusCode::Unavailable,
+fn unreadable() -> DomainError {
+    DomainError::new(
+        ErrorKind::Unavailable,
         codes::WORKTREE_CATALOG_UNAVAILABLE,
         "Git could not read this folder.",
     )
@@ -53,7 +52,7 @@ fn unreadable() -> Trailer {
 pub(super) async fn plan_worktree_removal(
     place: &str,
     other_places: &[&str],
-) -> Result<WorktreeRemoval, Trailer> {
+) -> Result<WorktreeRemoval, DomainError> {
     if !Path::new(place).is_dir() {
         return Ok(WorktreeRemoval::refused(WorktreeRemovalRefusal::NoFolder));
     }
@@ -90,7 +89,7 @@ pub(super) async fn plan_worktree_removal(
     })
 }
 
-async fn changed_files(checkout: &str) -> Result<u32, Trailer> {
+async fn changed_files(checkout: &str) -> Result<u32, DomainError> {
     let out = read_git(
         &[
             "status",
@@ -114,7 +113,7 @@ async fn changed_files(checkout: &str) -> Result<u32, Trailer> {
 pub(super) async fn delete_worktree(
     removal: &WorktreeRemoval,
     discard_changes: bool,
-) -> Result<(), Trailer> {
+) -> Result<(), DomainError> {
     let args = if discard_changes {
         ["remove", "--force", "--", &removal.path].to_vec()
     } else {
@@ -128,8 +127,8 @@ pub(super) async fn delete_worktree(
     )
     .await;
     let Ok(out) = GitOutput::of(outcome) else {
-        return Err(Trailer::error(
-            StatusCode::Unavailable,
+        return Err(DomainError::new(
+            ErrorKind::Unavailable,
             codes::OUTCOME_UNKNOWN,
             "Git did not finish in time. Look at the folder before you try again.",
         ));
@@ -147,8 +146,8 @@ pub(super) async fn delete_worktree(
     }) {
         return Ok(());
     }
-    Err(Trailer::error(
-        StatusCode::FailedPrecondition,
+    Err(DomainError::new(
+        ErrorKind::FailedPrecondition,
         codes::FAILED,
         format!("Git did not remove it: {}", out.said()),
     ))
@@ -156,27 +155,16 @@ pub(super) async fn delete_worktree(
 
 impl WorktreeManager {
     /// Handles `WorktreeService/RemoveWorktree`.
-    pub async fn remove_worktree(
+    pub(super) async fn remove_worktree(
         &self,
-        req: RemoveWorktreeRequest,
+        req: Removal,
         may_control: bool,
-    ) -> Result<RemoveWorktreeResponse, Trailer> {
-        validate_id(&req.core_id, "core_id")?;
-        let core_id = req
-            .core_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid core_id."))?;
-        validate_id(&req.space_id, "space_id")?;
-        let space_id: sigo_types::id::SpaceId = req
-            .space_id
-            .parse()
-            .map_err(|_| invalid_req("Invalid space_id."))?;
-        if let Some(path) = &req.expected_path {
-            validate_path(path, "expected_path")?;
-        }
+    ) -> Result<RemovalResult, DomainError> {
+        let core_id = req.core_id;
+        let space_id = req.space_id;
         if !req.check_only && !may_control {
-            return Err(Trailer::error(
-                StatusCode::PermissionDenied,
+            return Err(DomainError::new(
+                ErrorKind::PermissionDenied,
                 codes::CONTROL_DENIED,
                 "Control permission is required to remove a worktree.",
             ));
@@ -192,10 +180,10 @@ impl WorktreeManager {
                     );
                 }
             }
-            return Err(Trailer::error(
-                StatusCode::NotFound,
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
                 codes::CORE_UNAVAILABLE,
-                format!("Core `{}` is unavailable.", req.core_id),
+                format!("Core `{core_id}` is unavailable."),
             ));
         };
 
@@ -204,8 +192,8 @@ impl WorktreeManager {
         let _guard = lock.lock().await;
 
         let snapshot = read_layout_doc(&session).await.map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Could not read layout document.",
             )
@@ -218,8 +206,8 @@ impl WorktreeManager {
             .flatten()
             .find(|space| space.get("id").and_then(Value::as_str) == Some(space_id.as_str()));
         let Some(space) = space else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
                 codes::NOT_FOUND,
                 "This Space is no longer open.",
             ));
@@ -253,8 +241,8 @@ impl WorktreeManager {
             .as_ref()
             .is_some_and(|expected| *expected != removal.path)
         {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::WORKTREE_SOURCE_CHANGED,
                 "This Space works in another folder now. Look again before you remove it.",
             ));

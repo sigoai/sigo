@@ -3,21 +3,18 @@
 use std::sync::Arc;
 
 use sigo_channel::session::MuxStream;
-use sigo_protocol::environment::v1::{
-    ExecRemoteTerminalProgramResponse, ReplyRemoteAgentResponse, SendRemoteTerminalInputResponse,
-    StopRemoteAgentResponse, UpdatePeerEnvironmentResponse, WaitTargetAgentResponse,
-};
-use sigo_protocol::terminals::v1::{
-    EnvironmentCatalog, ExecProgramRequest, ExecProgramResponse, ListAgentsResponse,
-    ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, SendInputRequest,
-    SendInputResponse, StopAgentRequest, StopAgentResponse, WaitAgentRequest,
-};
-use sigo_rpc::{ResponseSink, RpcContext, Trailer};
+use sigo_rpc::RpcContext;
 use sigo_types::BoxFuture;
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::id::{AccountId, ApprovalRequestId, DeviceId, EnvironmentId};
 use sigo_types::peer::PeerCredentials;
 use sigo_types::secret::SecretBytes;
 use sigo_types::time::UnixMs;
+
+use crate::model::{
+    AgentEvent, AgentList, AgentReply, AgentStopped, EnvironmentCatalog, ExecProgram, InputSent,
+    ProgramOutput, ReadScreen, RemoteResult, ReplyAgent, SendInput, StopAgent, WaitAgent,
+};
 
 /// Account-linked Environment identity snapshot read without creating database files.
 #[derive(Debug, Clone)]
@@ -65,31 +62,22 @@ pub enum ApprovalAdmissionError {
     ApprovalUnavailable,
 }
 
-impl ApprovalAdmissionError {
-    /// Converts this admission rejection into its structured Protobuf RPC `Trailer`.
-    pub fn into_trailer(self) -> Trailer {
-        use sigo_rpc::{StatusCode, Trailer};
-        use sigo_types::error::codes;
-        use std::collections::HashMap;
-
+impl IntoDomainError for ApprovalAdmissionError {
+    fn into_domain_error(self) -> DomainError {
         match self {
-            Self::ApprovalRequired { request_id } => {
-                let mut details = HashMap::new();
-                details.insert("request_id".to_owned(), request_id.into_inner());
-                Trailer::error(
-                    StatusCode::FailedPrecondition,
-                    codes::APPROVAL_REQUIRED,
-                    "The operation requires approval in Inbox.",
-                )
-                .with_details(details)
-            }
-            Self::CallerIdentityUnavailable => Trailer::error(
-                StatusCode::FailedPrecondition,
+            Self::ApprovalRequired { request_id } => DomainError::new(
+                ErrorKind::FailedPrecondition,
+                codes::APPROVAL_REQUIRED,
+                "The operation requires approval in Inbox.",
+            )
+            .with_detail("request_id", request_id.into_inner()),
+            Self::CallerIdentityUnavailable => DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::CALLER_IDENTITY_UNAVAILABLE,
                 "The Computer service could not verify the calling process.",
             ),
-            Self::ApprovalUnavailable => Trailer::error(
-                StatusCode::FailedPrecondition,
+            Self::ApprovalUnavailable => DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::APPROVAL_UNAVAILABLE,
                 "The Computer service could not create an approval Request.",
             ),
@@ -100,11 +88,11 @@ impl ApprovalAdmissionError {
 /// Type-erased result of an immediately executed approval-guarded operation.
 #[derive(Debug, Clone)]
 pub enum ApprovalResponse {
-    ReplyRemoteAgent(Box<ReplyRemoteAgentResponse>),
-    StopRemoteAgent(Box<StopRemoteAgentResponse>),
-    SendRemoteTerminalInput(Box<SendRemoteTerminalInputResponse>),
-    ExecRemoteTerminalProgram(Box<ExecRemoteTerminalProgramResponse>),
-    UpdatePeerEnvironment(Box<UpdatePeerEnvironmentResponse>),
+    ReplyRemoteAgent(Box<RemoteResult<AgentReply>>),
+    StopRemoteAgent(Box<RemoteResult<AgentStopped>>),
+    SendRemoteTerminalInput(Box<RemoteResult<InputSent>>),
+    ExecRemoteTerminalProgram(Box<RemoteResult<ProgramOutput>>),
+    UpdatePeerEnvironment(Box<RemoteResult<()>>),
     AttachTake(bool),
 }
 
@@ -121,28 +109,38 @@ pub trait ApprovalGatePort: Send + Sync + 'static {
     ) -> BoxFuture<'static, Result<ApprovalResponse, ApprovalAdmissionError>>;
 }
 
+/// Writes one agent event with the original stream's backpressure.
+#[derive(Clone)]
+pub struct AgentEventSink {
+    pub(crate) send:
+        Arc<dyn Fn(AgentEvent) -> BoxFuture<'static, Result<(), DomainError>> + Send + Sync>,
+}
+
+impl AgentEventSink {
+    pub async fn send(&self, event: AgentEvent) -> Result<(), DomainError> {
+        (self.send)(event).await
+    }
+}
+
 /// Narrow port bridging target-side local workbench, agents, terminals, and records streams.
 pub trait LocalStreamBridgePort: Send + Sync + 'static {
     fn get_catalog(&self) -> BoxFuture<'static, EnvironmentCatalog>;
-    fn read_screen(
-        &self,
-        request: ReadScreenRequest,
-    ) -> BoxFuture<'static, Result<ReadScreenResponse, Trailer>>;
-    fn list_agents(&self) -> BoxFuture<'static, ListAgentsResponse>;
+    fn read_screen(&self, request: ReadScreen) -> BoxFuture<'static, Result<String, DomainError>>;
+    fn list_agents(&self) -> BoxFuture<'static, AgentList>;
     fn wait_agent(
         &self,
-        request: WaitAgentRequest,
-        responses: ResponseSink<WaitTargetAgentResponse>,
+        request: WaitAgent,
+        responses: AgentEventSink,
         ctx: RpcContext,
-    ) -> BoxFuture<'static, Result<(), Trailer>>;
+    ) -> BoxFuture<'static, Result<(), DomainError>>;
     fn reply_agent(
         &self,
         device_id: DeviceId,
-        request: ReplyAgentRequest,
-    ) -> BoxFuture<'static, ReplyAgentResponse>;
-    fn stop_agent(&self, request: StopAgentRequest) -> BoxFuture<'static, StopAgentResponse>;
-    fn send_input(&self, request: SendInputRequest) -> BoxFuture<'static, SendInputResponse>;
-    fn exec_program(&self, request: ExecProgramRequest) -> BoxFuture<'static, ExecProgramResponse>;
+        request: ReplyAgent,
+    ) -> BoxFuture<'static, AgentReply>;
+    fn stop_agent(&self, request: StopAgent) -> BoxFuture<'static, AgentStopped>;
+    fn send_input(&self, request: SendInput) -> BoxFuture<'static, InputSent>;
+    fn exec_program(&self, request: ExecProgram) -> BoxFuture<'static, ProgramOutput>;
     fn target_terminal_records(
         &self,
         stream: Arc<MuxStream>,

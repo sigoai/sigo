@@ -17,13 +17,15 @@ mod image_format;
 mod manager;
 mod records;
 mod resume_ring;
-mod service;
+mod rpc;
 mod stream;
 mod terminal_images;
 mod tracer;
 mod util;
 
-pub use commands::TERMINAL_EXEC_OUTPUT_BYTES;
+pub use commands::{
+    CommandError, CommandTarget, ExecProgram, ProgramOutput, SendInput, TERMINAL_EXEC_OUTPUT_BYTES,
+};
 pub use config::{
     Config, CoreHostPort, PowerSignal, TerminalApprovalPort, TerminalOwnerCall,
     resolve_local_environment_id,
@@ -43,7 +45,7 @@ pub use records::RecordsCaller;
 pub use resume_ring::{
     MAX_RING_READ_CHUNK, RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, SizeEvent,
 };
-pub use service::TerminalRpcService;
+pub use rpc::TerminalRpcService;
 pub use tracer::LatencyTracer;
 
 /// `sigo-terminal-streams` owns no SQLite database; it reads the host-owned `environment.sqlite`

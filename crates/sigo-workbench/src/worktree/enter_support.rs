@@ -1,9 +1,9 @@
 use super::{
-    BranchIntent, CheckoutError, CoreSession, CoreTerminal, Digest, EnterWorktreeResponse,
-    GitCatalog, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, Sha256, StatusCode,
-    TerminalListParams, TerminalState, Trailer, Value, VersionedSnapshot, WorktreeBranchPlanKind,
-    WorktreeIntent, WorktreeIntentKind, checkout_worktree, codes, compute_branch_intent,
-    git_location, layout_shows_terminal, read_git_catalog,
+    BranchIntent, CheckoutError, CoreSession, CoreTerminal, Digest, DomainError, EnteredWorktree,
+    ErrorKind, GitCatalog, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet, Sha256,
+    TerminalListParams, TerminalState, Value, VersionedSnapshot, WorktreeBranchPlanKind,
+    checkout_worktree, codes, compute_branch_intent, git_location, layout_shows_terminal,
+    read_git_catalog,
 };
 use sigo_types::id::{CoreId, LayoutIntentId, SpaceId, TabId, TerminalId};
 
@@ -13,10 +13,10 @@ pub(super) async fn resolve_or_create_branch_checkout(
     expected_kind: WorktreeBranchPlanKind,
     expected_path: &str,
     may_control: bool,
-) -> Result<String, Trailer> {
+) -> Result<String, DomainError> {
     let intent = compute_branch_intent(catalog, branch).await.map_err(|()| {
-        Trailer::error(
-            StatusCode::Unavailable,
+        DomainError::new(
+            ErrorKind::Unavailable,
             codes::WORKTREE_OPEN_FAILED,
             "Could not evaluate branch intent.",
         )
@@ -24,15 +24,15 @@ pub(super) async fn resolve_or_create_branch_checkout(
 
     let (target_path, create_branch) = match intent {
         BranchIntent::Invalid => {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::INVALID_BRANCH,
                 "Invalid Git branch name.",
             ));
         }
         BranchIntent::Conflict(_) => {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::WORKTREE_EXISTS,
                 "The target directory already exists.",
             ));
@@ -41,8 +41,8 @@ pub(super) async fn resolve_or_create_branch_checkout(
             return if path == expected_path {
                 Ok(path)
             } else {
-                Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
+                Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
                     codes::WORKTREE_STATE_CHANGED,
                     "This branch changed.",
                 ))
@@ -50,8 +50,8 @@ pub(super) async fn resolve_or_create_branch_checkout(
         }
         BranchIntent::ExistingBranch(path) => {
             if expected_kind != WorktreeBranchPlanKind::ExistingBranch || path != expected_path {
-                return Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
                     codes::WORKTREE_STATE_CHANGED,
                     "This branch changed.",
                 ));
@@ -60,8 +60,8 @@ pub(super) async fn resolve_or_create_branch_checkout(
         }
         BranchIntent::NewBranch(path) => {
             if expected_kind != WorktreeBranchPlanKind::NewBranch || path != expected_path {
-                return Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
                     codes::WORKTREE_STATE_CHANGED,
                     "This branch changed.",
                 ));
@@ -71,8 +71,8 @@ pub(super) async fn resolve_or_create_branch_checkout(
     };
 
     if !may_control {
-        return Err(Trailer::error(
-            StatusCode::PermissionDenied,
+        return Err(DomainError::new(
+            ErrorKind::PermissionDenied,
             codes::CONTROL_DENIED,
             "Control permission is required to create a worktree.",
         ));
@@ -88,33 +88,33 @@ pub(super) async fn resolve_or_create_branch_checkout(
 
     // Re-read after git returns (even if timed out or another client raced to add the same branch).
     let after = read_git_catalog(&catalog.source).await.map_err(|()| {
-        Trailer::error(
-            StatusCode::Unavailable,
+        DomainError::new(
+            ErrorKind::Unavailable,
             codes::WORKTREE_OPEN_FAILED,
             "Could not re-read worktree catalog.",
         )
     })?;
     let next = compute_branch_intent(&after, branch).await.map_err(|()| {
-        Trailer::error(
-            StatusCode::Unavailable,
+        DomainError::new(
+            ErrorKind::Unavailable,
             codes::WORKTREE_OPEN_FAILED,
             "Could not verify created worktree.",
         )
     })?;
     match next {
         BranchIntent::Open(path) if path == target_path => Ok(path),
-        BranchIntent::Open(_) => Err(Trailer::error(
-            StatusCode::FailedPrecondition,
+        BranchIntent::Open(_) => Err(DomainError::new(
+            ErrorKind::FailedPrecondition,
             codes::WORKTREE_STATE_CHANGED,
             "This branch changed.",
         )),
-        BranchIntent::Conflict(_) => Err(Trailer::error(
-            StatusCode::FailedPrecondition,
+        BranchIntent::Conflict(_) => Err(DomainError::new(
+            ErrorKind::FailedPrecondition,
             codes::WORKTREE_EXISTS,
             "The target directory already exists.",
         )),
-        _ => Err(Trailer::error(
-            StatusCode::FailedPrecondition,
+        _ => Err(DomainError::new(
+            ErrorKind::FailedPrecondition,
             codes::WORKTREE_FAILED,
             match checked_out {
                 Err(refused @ CheckoutError::Refused(_)) => refused.to_string(),
@@ -176,7 +176,7 @@ pub(super) async fn recover_worktree_terminal(
     space_id: &SpaceId,
     tab_id: &TabId,
     cwd: &str,
-) -> Result<Option<TerminalId>, Trailer> {
+) -> Result<Option<TerminalId>, DomainError> {
     let list = session
         .terminal_list(TerminalListParams {
             all: Some(true),
@@ -184,8 +184,8 @@ pub(super) async fn recover_worktree_terminal(
         })
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::DeadlineExceeded,
+            DomainError::new(
+                ErrorKind::DeadlineExceeded,
                 codes::OUTCOME_UNKNOWN,
                 "Could not verify worktree terminal directory.",
             )
@@ -202,16 +202,16 @@ pub(super) async fn recover_worktree_terminal(
         return Ok(None);
     }
     let &[matched] = matches.as_slice() else {
-        return Err(Trailer::error(
-            StatusCode::DeadlineExceeded,
+        return Err(DomainError::new(
+            ErrorKind::DeadlineExceeded,
             codes::OUTCOME_UNKNOWN,
             "Ambiguous worktree terminal recovery state.",
         ));
     };
     let shown = doc.is_some_and(|d| layout_shows_terminal(d, &matched.address));
     if matched.state != TerminalState::Live || matched.cwd != cwd || shown {
-        return Err(Trailer::error(
-            StatusCode::DeadlineExceeded,
+        return Err(DomainError::new(
+            ErrorKind::DeadlineExceeded,
             codes::OUTCOME_UNKNOWN,
             "Uncertain worktree terminal recovery state.",
         ));
@@ -219,10 +219,10 @@ pub(super) async fn recover_worktree_terminal(
     parse_worktree_address(&matched.address).map(Some)
 }
 
-pub(super) fn parse_worktree_address(address: &str) -> Result<TerminalId, Trailer> {
+pub(super) fn parse_worktree_address(address: &str) -> Result<TerminalId, DomainError> {
     address.parse().map_err(|_| {
-        Trailer::error(
-            StatusCode::DeadlineExceeded,
+        DomainError::new(
+            ErrorKind::DeadlineExceeded,
             codes::OUTCOME_UNKNOWN,
             "Invalid worktree terminal address.",
         )
@@ -233,7 +233,7 @@ pub(super) fn deterministic_worktree_intent_id(
     core_id: &CoreId,
     common_dir: &str,
     path: &str,
-) -> Result<LayoutIntentId, Trailer> {
+) -> Result<LayoutIntentId, DomainError> {
     let payload = serde_json::to_string(&[core_id.as_str(), common_dir, path]).unwrap_or_default();
     let digest = Sha256::digest(payload.as_bytes());
     let mut hex = String::with_capacity(64);
@@ -257,46 +257,10 @@ pub(super) fn build_enter_response(
     space_id: SpaceId,
     checkout: String,
     snapshot: &VersionedSnapshot,
-) -> Result<EnterWorktreeResponse, Trailer> {
-    let snapshot_value_json = match &snapshot.value {
-        Some(v) => Some(serde_json::to_string(v).map_err(|_| {
-            Trailer::error(
-                StatusCode::Internal,
-                codes::WORKTREE_OPEN_FAILED,
-                "Failed to serialize layout snapshot.",
-            )
-        })?),
-        None => None,
-    };
-    Ok(EnterWorktreeResponse {
-        space_id: space_id.into_inner(),
+) -> EnteredWorktree {
+    EnteredWorktree {
+        space_id,
         checkout,
-        snapshot_version: snapshot.version,
-        snapshot_value_json,
-    })
-}
-
-pub(super) fn branch_intent_to_proto(intent: &BranchIntent) -> WorktreeIntent {
-    match intent {
-        BranchIntent::Invalid => WorktreeIntent {
-            kind: WorktreeIntentKind::Invalid as i32,
-            path: None,
-        },
-        BranchIntent::Conflict(path) => WorktreeIntent {
-            kind: WorktreeIntentKind::Conflict as i32,
-            path: Some(path.clone()),
-        },
-        BranchIntent::Open(path) => WorktreeIntent {
-            kind: WorktreeIntentKind::Open as i32,
-            path: Some(path.clone()),
-        },
-        BranchIntent::ExistingBranch(path) => WorktreeIntent {
-            kind: WorktreeIntentKind::ExistingBranch as i32,
-            path: Some(path.clone()),
-        },
-        BranchIntent::NewBranch(path) => WorktreeIntent {
-            kind: WorktreeIntentKind::NewBranch as i32,
-            path: Some(path.clone()),
-        },
+        snapshot: snapshot.clone(),
     }
 }

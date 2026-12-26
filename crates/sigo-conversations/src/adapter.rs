@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+use crate::chat::ChatChoice;
 use herdr_client::types::{AgentStatusState, BlockedKind, Terminal, TerminalState};
-use sigo_protocol::chat::v1::ChatChoice;
 
 use crate::commands::Listed;
 use crate::keys::KeyFacts;
@@ -63,7 +63,7 @@ pub(crate) enum Found {
 }
 
 pub(crate) struct Conversation {
-    pub id: String,
+    pub id: CliSessionId,
     /// When the agent's process started, in Unix milliseconds; 0 when that is not known.
     pub started_at: i64,
     pub source: Source,
@@ -251,7 +251,7 @@ impl TerminalFacts {
         &self,
         paths: &AdapterPaths,
         stops: &CancellationToken,
-    ) -> Option<String> {
+    ) -> Option<CliSessionId> {
         if self.remote_machine {
             return None;
         }

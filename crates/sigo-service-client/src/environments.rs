@@ -221,7 +221,7 @@ impl ServiceClient {
         response
             .json::<AccountEnvironments>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     /// Links an Environment to the signed-in Account (`POST /v1/account/environments`).
@@ -249,7 +249,7 @@ impl ServiceClient {
             let body: EnvironmentLinkedBody = response
                 .json()
                 .await
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+                .map_err(ServiceError::invalid_http_response)?;
             return Ok(EnvironmentLinkOutcome::Linked {
                 environment_id: body.environment_id,
             });
@@ -427,7 +427,7 @@ impl ServiceClient {
         origin: &ReportedEnvironmentOrigin,
     ) -> ServiceResult<()> {
         let body = serde_json::to_vec(&EnvironmentOriginReport { account_id, origin })
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::InvalidJson)?;
         let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/origin");
         let response = self
             .signed_environment_request(signer, reqwest::Method::PUT, &path, body)
@@ -467,7 +467,7 @@ impl ServiceClient {
                 .json::<EnvironmentNameBody>()
                 .await
                 .map(|body| body.name)
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string())),
+                .map_err(ServiceError::invalid_http_response),
             401 => Err(ServiceError::Unauthorized),
             404 => Err(ServiceError::NotFound),
             429 => Err(ServiceError::RateLimited),
@@ -505,7 +505,7 @@ impl ServiceClient {
         let body: EnvironmentLinkStatusBody = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(EnvironmentLinkStatus {
             linked: body.linked,
             active: body.active,
@@ -537,7 +537,7 @@ impl ServiceClient {
                 let body: BootstrapGrantResponse = response
                     .json()
                     .await
-                    .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+                    .map_err(ServiceError::invalid_http_response)?;
                 if !(1..=4096).contains(&body.grant.expose_secret().len()) {
                     return Err(ServiceError::InvalidResponse(
                         "invalid bootstrap grant length".to_owned(),

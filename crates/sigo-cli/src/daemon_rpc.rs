@@ -548,11 +548,11 @@ impl CliDaemonClient {
                     .with_compressible(false)
                     .with_metadata(encode_open_header(&header)),
             )
-            .map_err(|err| LocalClientError::Rpc(err.to_string()))?;
+            .map_err(LocalClientError::Transport)?;
 
         if let Err(err) = stream.send(init.encode_to_vec()).await {
             stream.reset();
-            return Err(LocalClientError::Rpc(err.to_string()));
+            return Err(LocalClientError::Transport(err));
         }
 
         let reply_bytes = match tokio::time::timeout(timeout, stream.recv()).await {
@@ -565,7 +565,7 @@ impl CliDaemonClient {
             }
             Ok(Err(err)) => {
                 stream.reset();
-                return Err(LocalClientError::Rpc(err.to_string()));
+                return Err(LocalClientError::Transport(err));
             }
             Err(_) => {
                 stream.reset();

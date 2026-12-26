@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use prost::Message;
 use sigo_protocol::files::v1::{
-    FilesDiffHunk, FilesFileReadPurpose, ReadDiffHunksFrame, ReadDiffMetaFrame, ReadDiffRequest,
-    ReadDiffResponse, ReadFileChunkFrame, ReadFileMetaFrame, ReadFileRequest, ReadFileResponse,
-    SearchRequest, SearchResponse, WatchChangesEventFrame, WatchChangesReadyFrame,
-    WatchChangesRequest, WatchChangesResponse, WatchEventFrame, WatchReadyFrame, WatchRequest,
-    WatchResponse, read_diff_response, read_file_response, watch_changes_response, watch_response,
+    FilesDiffHunk, ReadDiffHunksFrame, ReadDiffMetaFrame, ReadDiffRequest, ReadDiffResponse,
+    ReadFileChunkFrame, ReadFileMetaFrame, ReadFileRequest, ReadFileResponse, SearchRequest,
+    SearchResponse, WatchChangesEventFrame, WatchChangesReadyFrame, WatchChangesRequest,
+    WatchChangesResponse, WatchEventFrame, WatchReadyFrame, WatchRequest, WatchResponse,
+    read_diff_response, read_file_response, watch_changes_response, watch_response,
 };
 use sigo_rpc::{ResponseSink, RpcContext, Trailer};
 use tokio::sync::watch;
@@ -46,10 +46,7 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
     } else {
         None
     };
-    let purpose = match FilesFileReadPurpose::try_from(req.purpose) {
-        Ok(FilesFileReadPurpose::Prefetch) => FilesFileReadPurpose::Prefetch,
-        _ => FilesFileReadPurpose::Open,
-    };
+    let purpose = req.purpose().into();
 
     let (op_tx, mut op_rx, _op_guard) =
         manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
@@ -78,7 +75,7 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
     let is_empty = matches!(prepared.body, LocalFileBody::Empty);
     let meta_frame = ReadFileResponse {
         frame: Some(read_file_response::Frame::Meta(ReadFileMetaFrame {
-            meta: Some(prepared.meta),
+            meta: Some(prepared.meta.into()),
             done: is_empty,
             partial: prepared.partial,
         })),
@@ -294,7 +291,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
                     has_branch: false,
                     branch_present: false,
                     overflow: false,
-                    agent_writes: initial_writes,
+                    agent_writes: initial_writes.into_iter().map(Into::into).collect(),
                     has_agent_writes: true,
                 })),
             };
@@ -348,7 +345,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
                         root: req.root.clone(),
                         seq,
                         dirs,
-                        files,
+                        files: files.into_iter().map(Into::into).collect(),
                         git_meta_changed,
                         changes_changed,
                         branch,
@@ -385,7 +382,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
                         has_branch: false,
                         branch_present: false,
                         overflow: false,
-                        agent_writes: filtered,
+                        agent_writes: filtered.into_iter().map(Into::into).collect(),
                         has_agent_writes: true,
                     })),
                 })
@@ -462,7 +459,7 @@ pub(super) async fn handle_watch_changes_stream<C: WorkbenchCall>(
                 WatchChangesEventFrame {
                     root: req.root.clone(),
                     seq,
-                    snapshot: Some(snapshot),
+                    snapshot: Some(snapshot.into()),
                 },
             )),
         };
@@ -515,7 +512,7 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
     let done_with_meta = result.hunks.is_empty();
     let meta_frame = ReadDiffResponse {
         frame: Some(read_diff_response::Frame::Meta(ReadDiffMetaFrame {
-            meta: Some(result.meta),
+            meta: Some(result.meta.into()),
             done: done_with_meta,
         })),
     };
@@ -532,6 +529,7 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
     let mut current_batch: Vec<FilesDiffHunk> = Vec::new();
     let mut current_bytes = 0usize;
     for hunk in result.hunks {
+        let hunk = FilesDiffHunk::from(hunk);
         let hunk_size = hunk.encoded_len();
         if !current_batch.is_empty()
             && current_bytes.saturating_add(hunk_size) > DIFF_CHUNK_TARGET_BYTES
@@ -603,7 +601,7 @@ pub(super) async fn handle_search_stream<C: WorkbenchCall>(
     };
 
     for chunk in chunks {
-        if send_guarded(&resp, &chunk, ctx, &mut op_rx, Some(deadline_at)).await? {
+        if send_guarded(&resp, &chunk.into(), ctx, &mut op_rx, Some(deadline_at)).await? {
             return Ok(());
         }
     }

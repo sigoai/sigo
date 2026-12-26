@@ -17,14 +17,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::model::{
+    ChangeEntry, ChangeStatus, ChangesSnapshot, ChangesSummary, ChangesUnavailableReason, RootKind,
+    WatchEventKind, WatchFileChange,
+};
 use herdr_client::types::MachineState;
 use sha2::{Digest, Sha256};
-use sigo_protocol::files::v1::{
-    FilesChangeEntry, FilesChangeStatus, FilesChangesSnapshot, FilesChangesSummary,
-    FilesChangesUnavailableReason, FilesRootKind, FilesWatchEventKind, FilesWatchFileChange,
-};
 use sigo_types::sync::MutexExt;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{oneshot, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::ManagedFilesRoot;
@@ -37,7 +37,7 @@ use crate::remote_machine::{
 };
 use crate::watch::{
     FILES_WATCH_MAX_DIRS_PER_EVENT, FILES_WATCH_MAX_FILES_PER_EVENT, WatchNotification,
-    parent_relative_dir,
+    WatchReceiver, WatchSender, parent_relative_dir, watch_channel,
 };
 
 /// Fixed 2 s polling interval for remote `hc machine` roots while watched and visible (ADR-0038).
@@ -76,32 +76,48 @@ impl SharedSessionState {
     }
 }
 
-type Subscribers<T> = HashMap<u64, (FilesSession, mpsc::UnboundedSender<T>)>;
+// Synchronous subscription and Drop update the live set under one lock. Only the
+// reconciliation wakeup coalesces, so a burst of add/remove calls cannot lose a release.
+struct RemoteRoot {
+    watches: HashMap<u64, (FilesSession, WatchSender)>,
+    changes: HashMap<u64, FilesSession>,
+    latest: watch::Sender<Option<ChangesSnapshot>>,
+    wake: watch::Sender<()>,
+}
 
-enum PollerCmd {
-    AddWatch {
-        sub_id: u64,
-        session_id: FilesSession,
-        tx: mpsc::UnboundedSender<WatchNotification>,
-    },
-    RemoveWatch {
-        sub_id: u64,
-    },
-    AddChanges {
-        sub_id: u64,
-        session_id: FilesSession,
-        tx: mpsc::UnboundedSender<FilesChangesSnapshot>,
-    },
-    RemoveChanges {
-        sub_id: u64,
-    },
-    Reconcile,
+impl RemoteRoot {
+    fn sessions(&self) -> HashSet<FilesSession> {
+        self.watches
+            .values()
+            .map(|(session, _)| session)
+            .chain(self.changes.values())
+            .cloned()
+            .collect()
+    }
+}
+
+type Roots = Arc<Mutex<HashMap<String, RemoteRoot>>>;
+
+struct Subscription {
+    key: String,
+    id: u64,
+    roots: Roots,
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        let mut roots = self.roots.lock_unpoisoned();
+        if let Some(root) = roots.get_mut(&self.key) {
+            root.watches.remove(&self.id);
+            root.changes.remove(&self.id);
+            root.wake.send_replace(());
+        }
+    }
 }
 
 pub struct RemoteWatchSubscription {
-    sub_id: u64,
-    cmd_tx: mpsc::UnboundedSender<PollerCmd>,
-    rx: mpsc::UnboundedReceiver<WatchNotification>,
+    _subscription: Subscription,
+    rx: WatchReceiver,
 }
 
 impl RemoteWatchSubscription {
@@ -110,38 +126,22 @@ impl RemoteWatchSubscription {
     }
 }
 
-impl Drop for RemoteWatchSubscription {
-    fn drop(&mut self) {
-        let _ = self.cmd_tx.send(PollerCmd::RemoveWatch {
-            sub_id: self.sub_id,
-        });
-    }
-}
-
 pub struct RemoteChangesSubscription {
-    sub_id: u64,
-    cmd_tx: mpsc::UnboundedSender<PollerCmd>,
-    rx: mpsc::UnboundedReceiver<FilesChangesSnapshot>,
+    _subscription: Subscription,
+    rx: watch::Receiver<Option<ChangesSnapshot>>,
 }
 
 impl RemoteChangesSubscription {
-    pub async fn recv(&mut self) -> Option<FilesChangesSnapshot> {
-        self.rx.recv().await
-    }
-}
-
-impl Drop for RemoteChangesSubscription {
-    fn drop(&mut self) {
-        let _ = self.cmd_tx.send(PollerCmd::RemoveChanges {
-            sub_id: self.sub_id,
-        });
+    pub async fn recv(&mut self) -> Option<ChangesSnapshot> {
+        self.rx.changed().await.ok()?;
+        self.rx.borrow_and_update().clone()
     }
 }
 
 #[derive(Clone)]
 pub struct RemoteFilesPoller {
     sessions: Arc<Mutex<SharedSessionState>>,
-    roots: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<PollerCmd>>>>,
+    roots: Roots,
     terminal_root: Arc<dyn TerminalRootPort>,
     tasks: TaskTracker,
     poll_interval: Duration,
@@ -207,39 +207,52 @@ impl RemoteFilesPoller {
     }
 
     fn reconcile_all(&self) {
-        let txs: Vec<mpsc::UnboundedSender<PollerCmd>> =
-            self.roots.lock_unpoisoned().values().cloned().collect();
-        for tx in txs {
-            let _ = tx.send(PollerCmd::Reconcile);
+        for root in self.roots.lock_unpoisoned().values() {
+            root.wake.send_replace(());
         }
     }
 
-    fn ensure_root_cmd_tx(&self, managed: &ManagedFilesRoot) -> mpsc::UnboundedSender<PollerCmd> {
+    fn subscribe<T>(
+        &self,
+        managed: &ManagedFilesRoot,
+        register: impl FnOnce(&mut RemoteRoot, u64) -> T,
+    ) -> (Subscription, T) {
         let key = format!(
             "remote:{}:{}",
             managed.machine_id.as_ref().map_or("", CoreId::as_str),
             managed.resolved.root_path.display()
         );
-        let mut map = self.roots.lock_unpoisoned();
-        if let Some(existing) = map.get(&key)
-            && !existing.is_closed()
-        {
-            return existing.clone();
-        }
-        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-        map.insert(key.clone(), cmd_tx.clone());
-        self.tasks.spawn(run_remote_root_coordinator(
-            key,
-            managed.clone(),
-            Arc::clone(&self.terminal_root),
-            Arc::clone(&self.sessions),
-            Arc::clone(&self.roots),
-            self.tasks.clone(),
-            self.poll_interval,
-            cmd_tx.clone(),
-            cmd_rx,
-        ));
-        cmd_tx
+        let mut roots = self.roots.lock_unpoisoned();
+        let root = roots.entry(key.clone()).or_insert_with(|| {
+            let (wake, rx) = watch::channel(());
+            self.tasks.spawn(run_remote_root_coordinator(
+                key.clone(),
+                managed.clone(),
+                Arc::clone(&self.terminal_root),
+                Arc::clone(&self.sessions),
+                Arc::clone(&self.roots),
+                self.tasks.clone(),
+                self.poll_interval,
+                rx,
+            ));
+            RemoteRoot {
+                watches: HashMap::new(),
+                changes: HashMap::new(),
+                latest: watch::channel(None).0,
+                wake,
+            }
+        });
+        let id = NEXT_SUB_ID.fetch_add(1, Ordering::Relaxed);
+        let receiver = register(root, id);
+        root.wake.send_replace(());
+        (
+            Subscription {
+                key,
+                id,
+                roots: Arc::clone(&self.roots),
+            },
+            receiver,
+        )
     }
 
     pub fn watch(
@@ -247,15 +260,15 @@ impl RemoteFilesPoller {
         session_id: FilesSession,
         managed: &ManagedFilesRoot,
     ) -> RemoteWatchSubscription {
-        let sub_id = NEXT_SUB_ID.fetch_add(1, Ordering::Relaxed);
-        let cmd_tx = self.ensure_root_cmd_tx(managed);
-        let (tx, rx) = mpsc::unbounded_channel();
-        let _ = cmd_tx.send(PollerCmd::AddWatch {
-            sub_id,
-            session_id,
-            tx,
+        let (subscription, rx) = self.subscribe(managed, |root, id| {
+            let (tx, rx) = watch_channel();
+            root.watches.insert(id, (session_id, tx));
+            rx
         });
-        RemoteWatchSubscription { sub_id, cmd_tx, rx }
+        RemoteWatchSubscription {
+            _subscription: subscription,
+            rx,
+        }
     }
 
     pub fn observe_changes(
@@ -263,21 +276,25 @@ impl RemoteFilesPoller {
         session_id: FilesSession,
         managed: &ManagedFilesRoot,
     ) -> RemoteChangesSubscription {
-        let sub_id = NEXT_SUB_ID.fetch_add(1, Ordering::Relaxed);
-        let cmd_tx = self.ensure_root_cmd_tx(managed);
-        let (tx, rx) = mpsc::unbounded_channel();
-        let _ = cmd_tx.send(PollerCmd::AddChanges {
-            sub_id,
-            session_id,
-            tx,
+        let (subscription, rx) = self.subscribe(managed, |root, id| {
+            root.changes.insert(id, session_id);
+            // The latest complete snapshot replaces any older unread result.
+            let mut rx = root.latest.subscribe();
+            if rx.borrow().is_some() {
+                rx.mark_changed();
+            }
+            rx
         });
-        RemoteChangesSubscription { sub_id, cmd_tx, rx }
+        RemoteChangesSubscription {
+            _subscription: subscription,
+            rx,
+        }
     }
 }
 
 struct CycleOutcome {
-    snapshot: Option<FilesChangesSnapshot>,
-    next_entries_by_path: Option<HashMap<String, FilesChangeEntry>>,
+    snapshot: Option<ChangesSnapshot>,
+    next_entries_by_path: Option<HashMap<String, ChangeEntry>>,
     next_branch: Patch<Option<String>>,
     open_fingerprints: HashMap<String, String>,
     notification: Option<WatchNotification>,
@@ -294,32 +311,30 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 fn build_unavailable_snapshot(
     root_handle: &RootHandle,
-    previous: Option<&FilesChangesSnapshot>,
-    reason: FilesChangesUnavailableReason,
-) -> FilesChangesSnapshot {
+    previous: Option<&ChangesSnapshot>,
+    reason: ChangesUnavailableReason,
+) -> ChangesSnapshot {
     if let Some(prev) = previous {
-        return FilesChangesSnapshot {
-            root: root_handle.as_str().to_owned(),
+        return ChangesSnapshot {
+            root: root_handle.clone(),
             is_git_repo: prev.is_git_repo,
             entries: prev.entries.clone(),
             summary: prev.summary,
             truncated: prev.truncated,
-            unavailable: true,
-            unavailable_reason: reason as i32,
+            unavailable_reason: Some(reason),
         };
     }
-    FilesChangesSnapshot {
-        root: root_handle.as_str().to_owned(),
+    ChangesSnapshot {
+        root: root_handle.clone(),
         is_git_repo: true,
         entries: Vec::new(),
-        summary: Some(FilesChangesSummary {
+        summary: ChangesSummary {
             file_count: 0,
             added: 0,
             removed: 0,
-        }),
+        },
         truncated: false,
-        unavailable: true,
-        unavailable_reason: reason as i32,
+        unavailable_reason: Some(reason),
     }
 }
 
@@ -371,7 +386,9 @@ async fn fingerprint_remote_file(
             text_res.lines,
             sha256_hex(text_res.text.as_bytes())
         )),
-        Err(CoreFileReadFailure::Error(err)) if err.code == sigo_types::error::codes::NOT_FOUND => {
+        Err(CoreFileReadFailure::Error(err))
+            if err.code() == sigo_types::error::codes::NOT_FOUND =>
+        {
             Some("missing".to_owned())
         }
         Err(CoreFileReadFailure::NotText) => {
@@ -414,8 +431,8 @@ async fn execute_poll_cycle(
     managed: ManagedFilesRoot,
     terminal_root: Arc<dyn TerminalRootPort>,
     open_paths: Vec<String>,
-    prev_snapshot: Option<FilesChangesSnapshot>,
-    prev_entries_by_path: HashMap<String, FilesChangeEntry>,
+    prev_snapshot: Option<ChangesSnapshot>,
+    prev_entries_by_path: HashMap<String, ChangeEntry>,
     prev_branch: Option<String>,
     mut prev_fingerprints: HashMap<String, String>,
     has_baseline: bool,
@@ -442,7 +459,7 @@ async fn execute_poll_cycle(
         let degraded = build_unavailable_snapshot(
             &root_handle,
             prev_snapshot.as_ref(),
-            FilesChangesUnavailableReason::Failed,
+            ChangesUnavailableReason::Failed,
         );
         return Some(CycleOutcome {
             snapshot: Some(degraded),
@@ -453,15 +470,15 @@ async fn execute_poll_cycle(
         });
     };
 
-    let mut file_changes: BTreeMap<String, FilesWatchEventKind> = BTreeMap::new();
+    let mut file_changes: BTreeMap<String, WatchEventKind> = BTreeMap::new();
     let mut git_meta_changed = false;
     let mut changes_changed = false;
     let mut branch_update: Option<Option<String>> = None;
     let mut next_branch: Patch<Option<String>> = Patch::Keep;
-    let mut out_snapshot: Option<FilesChangesSnapshot> = None;
-    let mut next_entries_by_path: Option<HashMap<String, FilesChangeEntry>> = None;
+    let mut out_snapshot: Option<ChangesSnapshot> = None;
+    let mut next_entries_by_path: Option<HashMap<String, ChangeEntry>> = None;
 
-    if managed.resolved.kind == FilesRootKind::Git && managed.scoped_file_path.is_none() {
+    if managed.resolved.kind == RootKind::Git && managed.scoped_file_path.is_none() {
         let mut c1 = cancel.clone();
         let mut c2 = cancel.clone();
         let (changes_res, branch_res) = tokio::join!(
@@ -502,7 +519,7 @@ async fn execute_poll_cycle(
                 if prev_snapshot.as_ref() != Some(&snapshot) && has_baseline {
                     changes_changed = true;
                 }
-                let mut next_map: HashMap<String, FilesChangeEntry> =
+                let mut next_map: HashMap<String, ChangeEntry> =
                     HashMap::with_capacity(snapshot.entries.len());
                 for item in &snapshot.entries {
                     next_map.insert(item.path.clone(), item.clone());
@@ -511,22 +528,20 @@ async fn execute_poll_cycle(
                     for (path, next_item) in &next_map {
                         match prev_entries_by_path.get(path) {
                             None => {
-                                let kind = if next_item.status == FilesChangeStatus::Deleted as i32
-                                {
-                                    FilesWatchEventKind::Delete
-                                } else if next_item.status == FilesChangeStatus::Added as i32 {
-                                    FilesWatchEventKind::Create
+                                let kind = if next_item.status == ChangeStatus::Deleted {
+                                    WatchEventKind::Delete
+                                } else if next_item.status == ChangeStatus::Added {
+                                    WatchEventKind::Create
                                 } else {
-                                    FilesWatchEventKind::Update
+                                    WatchEventKind::Update
                                 };
                                 file_changes.insert(path.clone(), kind);
                             }
                             Some(prev_item) if prev_item != next_item => {
-                                let kind = if next_item.status == FilesChangeStatus::Deleted as i32
-                                {
-                                    FilesWatchEventKind::Delete
+                                let kind = if next_item.status == ChangeStatus::Deleted {
+                                    WatchEventKind::Delete
                                 } else {
-                                    FilesWatchEventKind::Update
+                                    WatchEventKind::Update
                                 };
                                 file_changes.insert(path.clone(), kind);
                             }
@@ -535,7 +550,7 @@ async fn execute_poll_cycle(
                     }
                     for path in prev_entries_by_path.keys() {
                         if !next_map.contains_key(path) {
-                            file_changes.insert(path.clone(), FilesWatchEventKind::Update);
+                            file_changes.insert(path.clone(), WatchEventKind::Update);
                         }
                     }
                 }
@@ -579,9 +594,9 @@ async fn execute_poll_cycle(
             file_changes.insert(
                 rel_path,
                 if fp == "missing" {
-                    FilesWatchEventKind::Delete
+                    WatchEventKind::Delete
                 } else {
-                    FilesWatchEventKind::Update
+                    WatchEventKind::Update
                 },
             );
             changes_changed = true;
@@ -590,13 +605,10 @@ async fn execute_poll_cycle(
 
     let notification = if !file_changes.is_empty() || git_meta_changed || changes_changed {
         let total_files = file_changes.len();
-        let files: Vec<FilesWatchFileChange> = file_changes
+        let files: Vec<WatchFileChange> = file_changes
             .into_iter()
             .take(FILES_WATCH_MAX_FILES_PER_EVENT)
-            .map(|(path, kind)| FilesWatchFileChange {
-                path,
-                kind: kind as i32,
-            })
+            .map(|(path, kind)| WatchFileChange { path, kind })
             .collect();
         let mut dir_set: BTreeSet<String> = BTreeSet::new();
         for f in &files {
@@ -642,256 +654,114 @@ async fn run_remote_root_coordinator(
     managed: ManagedFilesRoot,
     terminal_root: Arc<dyn TerminalRootPort>,
     sessions: Arc<Mutex<SharedSessionState>>,
-    roots: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<PollerCmd>>>>,
+    roots: Roots,
     tasks: TaskTracker,
     poll_interval: Duration,
-    self_tx: mpsc::UnboundedSender<PollerCmd>,
-    mut cmd_rx: mpsc::UnboundedReceiver<PollerCmd>,
+    mut wake: watch::Receiver<()>,
 ) {
-    let mut watch_subs: Subscribers<WatchNotification> = HashMap::new();
-    let mut changes_subs: Subscribers<FilesChangesSnapshot> = HashMap::new();
-
-    let mut last_snapshot: Option<FilesChangesSnapshot> = None;
-    let mut last_entries_by_path: HashMap<String, FilesChangeEntry> = HashMap::new();
+    let mut last_snapshot: Option<ChangesSnapshot> = None;
+    let mut last_entries_by_path: HashMap<String, ChangeEntry> = HashMap::new();
     let mut last_branch: Option<String> = managed.resolved.branch.clone();
     let mut open_fingerprints: HashMap<String, String> = HashMap::new();
     let mut has_baseline = false;
     let mut seq = 0u64;
-
-    let mut in_flight_cancel: Option<watch::Sender<bool>> = None;
-    let (cycle_tx, mut cycle_rx) = mpsc::unbounded_channel::<(u64, Option<CycleOutcome>)>();
-    let mut active_cycle_id: Option<u64> = None;
-    let mut cycle_counter = 0u64;
-    let mut next_tick: Option<tokio::time::Instant> = None;
-
-    let has_visible = |watch_subs: &Subscribers<WatchNotification>,
-                       changes_subs: &Subscribers<FilesChangesSnapshot>|
-     -> bool {
-        let s = sessions.lock_unpoisoned();
-        watch_subs.values().any(|(sid, _)| s.is_visible(sid))
-            || changes_subs.values().any(|(sid, _)| s.is_visible(sid))
-    };
-
-    let start_cycle = |watch_subs: &Subscribers<WatchNotification>,
-                       changes_subs: &Subscribers<FilesChangesSnapshot>,
-                       last_snapshot: &Option<FilesChangesSnapshot>,
-                       last_entries_by_path: &HashMap<String, FilesChangeEntry>,
-                       last_branch: &Option<String>,
-                       open_fingerprints: &HashMap<String, String>,
-                       has_baseline: bool,
-                       seq: u64,
-                       cycle_counter: &mut u64,
-                       active_cycle_id: &mut Option<u64>,
-                       in_flight_cancel: &mut Option<watch::Sender<bool>>,
-                       next_tick: &mut Option<tokio::time::Instant>| {
-        *next_tick = None;
-        let mut watching_sessions = HashSet::new();
-        for (sid, _) in watch_subs.values() {
-            watching_sessions.insert(sid.clone());
-        }
-        for (sid, _) in changes_subs.values() {
-            watching_sessions.insert(sid.clone());
-        }
-        let open_paths = sessions
-            .lock_unpoisoned()
-            .collect_visible_open_files(&managed.handle, &watching_sessions);
-
-        *cycle_counter = cycle_counter.saturating_add(1);
-        let cid = *cycle_counter;
-        *active_cycle_id = Some(cid);
-        let (tx, rx) = watch::channel(false);
-        *in_flight_cancel = Some(tx);
-
-        let managed_c = managed.clone();
-        let terminal_root_c = Arc::clone(&terminal_root);
-        let snap_c = last_snapshot.clone();
-        let entries_c = last_entries_by_path.clone();
-        let branch_c = last_branch.clone();
-        let fps_c = open_fingerprints.clone();
-        let cycle_tx_c = cycle_tx.clone();
-        let tasks_c = tasks.clone();
-        tasks_c.spawn(async move {
-            let outcome = execute_poll_cycle(
-                managed_c,
-                terminal_root_c,
-                open_paths,
-                snap_c,
-                entries_c,
-                branch_c,
-                fps_c,
-                has_baseline,
-                seq.saturating_add(1),
-                rx,
-            )
-            .await;
-            let _ = cycle_tx_c.send((cid, outcome));
-        });
-    };
+    let mut next_tick = None;
+    let mut in_flight: Option<oneshot::Receiver<Option<CycleOutcome>>> = None;
 
     loop {
+        let watching = {
+            let mut roots = roots.lock_unpoisoned();
+            let Some(root) = roots.get(&key) else { return };
+            let watching = root.sessions();
+            if watching.is_empty() {
+                roots.remove(&key);
+                return;
+            }
+            watching
+        };
+        let open_paths = {
+            let sessions = sessions.lock_unpoisoned();
+            watching
+                .iter()
+                .any(|sid| sessions.is_visible(sid))
+                .then(|| sessions.collect_visible_open_files(&managed.handle, &watching))
+        };
+        if let Some(open_paths) = open_paths {
+            if in_flight.is_none() && next_tick.is_none() {
+                // Only the current cycle owns a reply slot. Dropping its receiver on
+                // hide or release cancels the worker and discards any stale completion.
+                let (mut tx, rx) = oneshot::channel();
+                let (cancel, cancel_rx) = watch::channel(false);
+                let cycle = execute_poll_cycle(
+                    managed.clone(),
+                    Arc::clone(&terminal_root),
+                    open_paths,
+                    last_snapshot.clone(),
+                    last_entries_by_path.clone(),
+                    last_branch.clone(),
+                    open_fingerprints.clone(),
+                    has_baseline,
+                    seq.saturating_add(1),
+                    cancel_rx,
+                );
+                tasks.spawn(async move {
+                    tokio::select! {
+                        biased;
+                        () = tx.closed() => { cancel.send_replace(true); }
+                        result = cycle => { let _ = tx.send(result); }
+                    }
+                });
+                in_flight = Some(rx);
+            }
+        } else {
+            in_flight = None;
+            next_tick = None;
+        }
+
         tokio::select! {
             biased;
-            maybe_cmd = cmd_rx.recv() => {
-                let Some(cmd) = maybe_cmd else {
-                    break;
-                };
-                match cmd {
-                    PollerCmd::AddWatch { sub_id, session_id, tx } => {
-                        watch_subs.insert(sub_id, (session_id, tx));
-                    }
-                    PollerCmd::RemoveWatch { sub_id } => {
-                        watch_subs.remove(&sub_id);
-                    }
-                    PollerCmd::AddChanges { sub_id, session_id, tx } => {
-                        if let Some(ref snap) = last_snapshot {
-                            let _ = tx.send(snap.clone());
-                        }
-                        changes_subs.insert(sub_id, (session_id, tx));
-                    }
-                    PollerCmd::RemoveChanges { sub_id } => {
-                        changes_subs.remove(&sub_id);
-                    }
-                    PollerCmd::Reconcile => {}
-                }
-
-                // Prune closed channels.
-                watch_subs.retain(|_, (_, tx)| !tx.is_closed());
-                changes_subs.retain(|_, (_, tx)| !tx.is_closed());
-
-                if watch_subs.is_empty() && changes_subs.is_empty() {
-                    if let Some(cancel) = in_flight_cancel.take() {
-                        let _ = cancel.send(true);
-                    }
-                    active_cycle_id = None;
-                    next_tick = None;
-                    let should_exit = {
-                        let mut map = roots.lock_unpoisoned();
-                        if cmd_rx.is_empty() {
-                            if map.get(&key).is_some_and(|tx| tx.same_channel(&self_tx)) {
-                                map.remove(&key);
-                            }
-                            cmd_rx.close();
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if should_exit {
-                        break;
-                    }
-                    continue;
-                }
-
-                if !has_visible(&watch_subs, &changes_subs) {
-                    // Pause immediately: zero timers and abort any in-flight poll.
-                    if let Some(cancel) = in_flight_cancel.take() {
-                        let _ = cancel.send(true);
-                    }
-                    active_cycle_id = None;
-                    next_tick = None;
-                } else if active_cycle_id.is_none() && next_tick.is_none() {
-                    start_cycle(
-                        &watch_subs,
-                        &changes_subs,
-                        &last_snapshot,
-                        &last_entries_by_path,
-                        &last_branch,
-                        &open_fingerprints,
-                        has_baseline,
-                        seq,
-                        &mut cycle_counter,
-                        &mut active_cycle_id,
-                        &mut in_flight_cancel,
-                        &mut next_tick,
-                    );
-                }
+            result = wake.changed() => {
+                if result.is_err() { return; }
             }
-            maybe_done = cycle_rx.recv(), if active_cycle_id.is_some() => {
-                let Some((cid, outcome)) = maybe_done else {
-                    break;
-                };
-                if active_cycle_id != Some(cid) {
-                    continue;
+            result = async {
+                match in_flight.as_mut() {
+                    Some(rx) => rx.await,
+                    None => std::future::pending().await,
                 }
-                active_cycle_id = None;
-                in_flight_cancel = None;
-
-                if let Some(out) = outcome {
-                    if let Patch::Set(br) = out.next_branch {
-                        last_branch = br;
-                    }
-                    if let Some(map) = out.next_entries_by_path {
-                        last_entries_by_path = map;
-                    }
-                    open_fingerprints = out.open_fingerprints;
-                    if let Some(snap) = out.snapshot
-                        && last_snapshot.as_ref() != Some(&snap)
-                    {
-                        last_snapshot = Some(snap.clone());
-                        changes_subs.retain(|_, (_, tx)| tx.send(snap.clone()).is_ok());
-                    }
-                    has_baseline = true;
-                    if let Some(notice) = out.notification {
-                        seq = notice.seq;
-                        watch_subs.retain(|_, (_, tx)| tx.send(notice.clone()).is_ok());
-                    }
+            } => {
+                in_flight = None;
+                next_tick = Some(crate::numeric::instant_in(poll_interval));
+                let Ok(Some(out)) = result else { continue };
+                if let Patch::Set(branch) = out.next_branch {
+                    last_branch = branch;
                 }
-
-                if watch_subs.is_empty() && changes_subs.is_empty() {
-                    let should_exit = {
-                        let mut map = roots.lock_unpoisoned();
-                        if cmd_rx.is_empty() {
-                            if map.get(&key).is_some_and(|tx| tx.same_channel(&self_tx)) {
-                                map.remove(&key);
-                            }
-                            cmd_rx.close();
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if should_exit {
-                        break;
-                    }
-                    continue;
+                if let Some(entries) = out.next_entries_by_path {
+                    last_entries_by_path = entries;
                 }
-                if has_visible(&watch_subs, &changes_subs) {
-                    next_tick = Some(crate::numeric::instant_in(poll_interval));
-                } else {
-                    next_tick = None;
+                open_fingerprints = out.open_fingerprints;
+                has_baseline = true;
+                let roots = roots.lock_unpoisoned();
+                let Some(root) = roots.get(&key) else { return };
+                if let Some(snapshot) = out.snapshot
+                    && last_snapshot.as_ref() != Some(&snapshot)
+                {
+                    last_snapshot = Some(snapshot.clone());
+                    root.latest.send_replace(Some(snapshot));
+                }
+                if let Some(notice) = out.notification {
+                    seq = notice.seq;
+                    for (_, tx) in root.watches.values() {
+                        tx.send(notice.clone());
+                    }
                 }
             }
             () = async {
-                if let Some(deadline) = next_tick {
-                    tokio::time::sleep_until(deadline).await;
-                } else {
-                    std::future::pending::<()>().await;
+                match next_tick {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
                 }
-            }, if next_tick.is_some() => {
-                next_tick = None;
-                if has_visible(&watch_subs, &changes_subs) && active_cycle_id.is_none() {
-                    start_cycle(
-                        &watch_subs,
-                        &changes_subs,
-                        &last_snapshot,
-                        &last_entries_by_path,
-                        &last_branch,
-                        &open_fingerprints,
-                        has_baseline,
-                        seq,
-                        &mut cycle_counter,
-                        &mut active_cycle_id,
-                        &mut in_flight_cancel,
-                        &mut next_tick,
-                    );
-                }
-            }
+            } => { next_tick = None; }
         }
-    }
-
-    let mut map = roots.lock_unpoisoned();
-    if map.get(&key).is_some_and(|tx| tx.same_channel(&self_tx)) {
-        map.remove(&key);
     }
 }
 
@@ -906,6 +776,52 @@ mod tests {
         fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
         }
+    }
+
+    #[tokio::test]
+    async fn rapid_subscribe_and_drop_preserves_live_remote_subscribers() {
+        let poller = RemoteFilesPoller::new(
+            Duration::from_secs(60),
+            Arc::new(NoCore),
+            TaskTracker::new(),
+        );
+        let session = FilesSession::from(sigo_types::id::WorkbenchSession::Local);
+        let managed = ManagedFilesRoot {
+            handle: "r1".parse().unwrap(),
+            revision: 1,
+            resolved: crate::ResolvedLocalRoot {
+                root_path: PathBuf::from("/remote"),
+                name: "remote".into(),
+                kind: RootKind::Git,
+                branch: None,
+            },
+            is_remote_machine: true,
+            machine_id: Some(CoreId::from_static("remote")),
+            remote_platform: None,
+            scoped_file_path: None,
+        };
+        let mut live = poller.observe_changes(session.clone(), &managed);
+        for _ in 0..512 {
+            drop(poller.watch(session.clone(), &managed));
+            drop(poller.observe_changes(session.clone(), &managed));
+        }
+        let snapshot = tokio::time::timeout(Duration::from_secs(2), live.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            snapshot.unavailable_reason,
+            Some(ChangesUnavailableReason::Failed)
+        );
+        assert_eq!(poller.active_root_count(), 1);
+        drop(live);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while poller.active_root_count() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[test]

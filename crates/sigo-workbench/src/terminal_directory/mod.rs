@@ -23,27 +23,20 @@ use herdr_client::types::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_protocol::terminals::v1::{
-    DirectoryFreshness, EndTerminalRequest, EndTerminalResponse, EnvironmentDirectory,
-    ListDirectoryRequest, ListDirectoryResponse, LocalCoreConnectionState, LocalCoreStatus,
-    PreviewTopicCursor, ProjectedCoreDirectory, ProjectedMachineTarget, ProjectedTerminal,
-    ProjectedTerminalProgram, ProjectedTerminalScratch, ReadFinishedScreenRequest,
-    ReadFinishedScreenResponse, ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse,
-    ReconnectMachineRequest, ReconnectMachineResponse, RemoveMachineRequest, RemoveMachineResponse,
-    RerunTerminalRequest, RerunTerminalResponse, StageScreenshotRequest, StageScreenshotResponse,
-    StreamTerminalPreviewsRequest, StreamTerminalPreviewsResponse, TerminalDirectoryService,
-    TerminalPreviewCaughtUp, TerminalPreviewDelta, TerminalRef, stream_terminal_previews_response,
-};
-use sigo_rpc::{ResponseSink, RpcAuthorizer, RpcContext, StatusCode, Trailer, WorkbenchCall};
 use sigo_terminal_streams::TerminalStreams;
 use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 
 use crate::config::Config;
-use crate::environment_projection::EnvironmentProjectionHub;
+use crate::environment_projection::{
+    DirectoryFreshness, EnvironmentDirectory, EnvironmentProjectionHub, LocalCoreConnectionState,
+    LocalCoreStatus, ProjectedCoreDirectory, ProjectedMachineTarget, ProjectedTerminal,
+    ProjectedTerminalProgram, ProjectedTerminalScratch, TerminalLifecycle,
+};
 use crate::layout::{LayoutManager, VersionedSnapshot, kill_and_rm_terminal};
 
 const HERDR_SEEN_LABEL: &str = "herdr.seen";
@@ -82,20 +75,18 @@ pub enum TerminalImageType {
     Webp,
 }
 
-#[derive(Clone, Debug)]
-struct RerunError {
-    status: StatusCode,
-    domain_code: &'static str,
-    message: String,
+type RerunSlot = watch::Receiver<Option<Result<TerminalId, DomainError>>>;
+
+#[derive(Clone)]
+struct PreviewTopicCursor {
+    generation: String,
+    seq: u64,
 }
 
-impl RerunError {
-    fn into_trailer(self) -> Trailer {
-        Trailer::error(self.status, self.domain_code, self.message)
-    }
+struct PreviewDelta {
+    upserts: HashMap<String, String>,
+    removes: Vec<String>,
 }
-
-type RerunSlot = watch::Receiver<Option<Result<TerminalId, RerunError>>>;
 
 struct PreviewCheckpoint {
     seq: u64,
@@ -214,7 +205,7 @@ mod layout_swap;
 mod machines;
 mod manager;
 mod projection;
-mod service;
+mod rpc;
 mod upload;
 mod validation;
 
@@ -222,10 +213,10 @@ mod validation;
 mod tests;
 
 pub use projection::{resolve_program, shown_title, trim_preview_screen};
-pub use service::TerminalDirectoryRpcService;
+pub use rpc::TerminalDirectoryRpcService;
 
 pub(crate) use projection::project_terminal;
-use service::ResolvedCoreTarget;
+
 pub use validation::{image_type_for_name, is_valid_upload_name, valid_terminal_image};
 
 use layout_swap::{
@@ -234,6 +225,6 @@ use layout_swap::{
 use projection::{diff_preview_maps, project_machine};
 use upload::upload_local_core_file;
 use validation::{
-    core_unavailable_trailer, invalid_request_trailer, is_valid_ref_part, session_required_trailer,
-    terminal_unavailable_trailer, validate_preview_request, validate_terminal_ref,
+    core_unavailable_error, invalid_request_error, is_valid_ref_part, session_required_error,
+    terminal_unavailable_error,
 };

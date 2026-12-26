@@ -2,11 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::manager::handlers::{Credential, WorkspaceQuery};
 use futures_util::SinkExt;
 use serde_json::{Value, json};
-use sigo_protocol::workspaces::v1::{
-    CatalogRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
-};
 use sigo_service_client::workspaces::{
     WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
     Workspace, WorkspaceRole,
@@ -426,28 +424,27 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
             .with_credential_port(Arc::<LinkedAccount>::clone(&port))
             .with_account_link_port(port),
     );
-    let credential = Some(ReplicaScopeCredential {
+    let credential = Credential {
         service: origin.clone(),
-        token: String::new(),
-    });
-    let mutate = |wait| MutateRequest {
+        token: String::new().into(),
+    };
+    let query = || WorkspaceQuery {
         credential: credential.clone(),
         workspace_id: WORKSPACE_ID.parse().unwrap(),
+    };
+    let mutate = || ReplicaMutation {
         mutation_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
         mutation_type: "tasks.create".to_owned(),
-        payload_json: json!({ "id": "task-9", "title": "Refused" }).to_string(),
-        wait,
+        payload: json!({ "id": "task-9", "title": "Refused" }),
     };
-    manager
-        .handle_catalog(CatalogRequest {
-            credential: credential.clone(),
-        })
-        .await
-        .unwrap();
+    manager.handle_catalog(credential.clone()).await.unwrap();
     assert_eq!(manager.contract_mismatch(&origin), None);
 
     // The first write discovers the mismatch. It is withdrawn, because it was reported as failed.
-    let error = manager.handle_mutate(mutate(true)).await.unwrap_err();
+    let error = manager
+        .handle_mutate(query(), Ok(mutate()), true)
+        .await
+        .unwrap_err();
     assert_eq!(error.code, "sync_contract_mismatch");
     assert_eq!(error.required_version, Some(9));
     let expected = SyncContractMismatch {
@@ -456,7 +453,10 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     assert_eq!(manager.contract_mismatch(&origin), Some(expected));
 
     let attempts = refused.load(Ordering::SeqCst);
-    let error = manager.handle_mutate(mutate(false)).await.unwrap_err();
+    let error = manager
+        .handle_mutate(query(), Ok(mutate()), false)
+        .await
+        .unwrap_err();
     assert_eq!(error.code, "sync_contract_mismatch");
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(
@@ -466,11 +466,11 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     );
 
     let error = manager
-        .handle_list_tasks(ListTasksRequest {
-            credential,
-            workspace_id: WORKSPACE_ID.parse().unwrap(),
-            filters: None,
-        })
+        .handle_list_tasks(
+            query(),
+            crate::mutations::TaskFilters::default(),
+            String::new(),
+        )
         .await
         .unwrap_err();
     assert_eq!(error.code, "sync_contract_mismatch");

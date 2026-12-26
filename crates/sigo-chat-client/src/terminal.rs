@@ -781,7 +781,7 @@ fn put<T: PartialEq>(slice: &watch::Sender<T>, next: T) {
 }
 
 fn decode<A: Message + Default>(bytes: &[u8]) -> Result<A, EnvironmentClientError> {
-    A::decode(bytes).map_err(|error| CallError::invalid_response(error.to_string()).into())
+    A::decode(bytes).map_err(|error| CallError::invalid_decode(error).into())
 }
 
 fn now_ms() -> i64 {

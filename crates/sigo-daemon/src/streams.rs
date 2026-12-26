@@ -11,19 +11,18 @@ use std::sync::Arc;
 use sigo_channel::session::MuxStream;
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
-use sigo_protocol::terminals::v1::{
-    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
-};
 use sigo_rpc::RpcContext;
 #[cfg(unix)]
 use sigo_terminal_streams::HandoffCore;
 #[cfg(unix)]
 use sigo_terminal_streams::HandoffStream;
 use sigo_terminal_streams::RecordsCaller;
+use sigo_terminal_streams::{CommandError, ExecProgram, ProgramOutput, SendInput};
 use sigo_terminal_streams::{
     Config, CoreHostPort, CoreStreamEvent, LatencyTracer, PowerSignal, TerminalStreams,
 };
 use sigo_types::BoxFuture;
+use sigo_types::error::DomainError;
 use tokio::sync::watch;
 
 use crate::account_link::AccountLinker;
@@ -222,11 +221,11 @@ impl TerminalStreamManager {
         self.inner.is_machine_target(core_id, address).await
     }
 
-    pub async fn send_input(&self, request: SendInputRequest) -> SendInputResponse {
+    pub async fn send_input(&self, request: SendInput) -> Result<(), CommandError> {
         self.inner.send_input(request).await
     }
 
-    pub async fn exec_program(&self, request: ExecProgramRequest) -> ExecProgramResponse {
+    pub async fn exec_program(&self, request: ExecProgram) -> Result<ProgramOutput, CommandError> {
         self.inner.exec_program(request).await
     }
 
@@ -273,13 +272,14 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
         &self,
         peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: SendInputRequest,
-    ) -> BoxFuture<'static, Result<SendInputResponse, sigo_rpc::Trailer>> {
+        request: SendInput,
+    ) -> BoxFuture<'static, Result<Result<(), CommandError>, DomainError>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let target_label = request.reference.as_ref().map_or_else(
-                || "Terminal".to_owned(),
-                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            let target = &request.target;
+            let target_label = format!(
+                "{}/{}/{}",
+                target.environment_id, target.core_id, target.terminal_id
             );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal send".to_owned(),
@@ -295,19 +295,17 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                     facts,
                     move || async move { immediate_streams.send_input(immediate_req).await },
                     move || async move {
-                        let res: SendInputResponse =
-                            deferred_streams.send_input(deferred_req).await;
-                        if res.accepted {
-                            sigo_inbox::ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == sigo_types::error::codes::OUTCOME_UNKNOWN {
-                            sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            sigo_inbox::ApprovalExecutionOutcome::Unavailable
+                        match deferred_streams.send_input(deferred_req).await {
+                            Ok(()) => sigo_inbox::ApprovalExecutionOutcome::Succeeded,
+                            Err(CommandError::OutcomeUnknown) => {
+                                sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
+                            }
+                            Err(_) => sigo_inbox::ApprovalExecutionOutcome::Unavailable,
                         }
                     },
                 )
                 .await
-                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
+                .map_err(Into::into)
         })
     }
 
@@ -315,13 +313,14 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
         &self,
         peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: ExecProgramRequest,
-    ) -> BoxFuture<'static, Result<ExecProgramResponse, sigo_rpc::Trailer>> {
+        request: ExecProgram,
+    ) -> BoxFuture<'static, Result<Result<ProgramOutput, CommandError>, DomainError>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let target_label = request.reference.as_ref().map_or_else(
-                || "Terminal".to_owned(),
-                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            let target = &request.target;
+            let target_label = format!(
+                "{}/{}/{}",
+                target.environment_id, target.core_id, target.terminal_id
             );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal exec".to_owned(),
@@ -337,19 +336,17 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                     facts,
                     move || async move { immediate_streams.exec_program(immediate_req).await },
                     move || async move {
-                        let res: ExecProgramResponse =
-                            deferred_streams.exec_program(deferred_req).await;
-                        if res.error_code.is_empty() {
-                            sigo_inbox::ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == sigo_types::error::codes::OUTCOME_UNKNOWN {
-                            sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            sigo_inbox::ApprovalExecutionOutcome::Unavailable
+                        match deferred_streams.exec_program(deferred_req).await {
+                            Ok(_) => sigo_inbox::ApprovalExecutionOutcome::Succeeded,
+                            Err(CommandError::OutcomeUnknown) => {
+                                sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
+                            }
+                            Err(_) => sigo_inbox::ApprovalExecutionOutcome::Unavailable,
                         }
                     },
                 )
                 .await
-                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
+                .map_err(Into::into)
         })
     }
 }

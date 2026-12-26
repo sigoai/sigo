@@ -31,6 +31,7 @@ pub use self::agent_rpc::{
     QUICK_REPLY_MAX_KEYS, QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key,
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
+pub use self::agent_rpc::{AgentEvent, AgentReplyResult, AgentStopResult};
 
 const CACHE_COALESCE_DELAY: Duration = Duration::from_millis(50);
 
@@ -455,9 +456,9 @@ mod lazy_feed_tests {
             &self,
             _environment_id: EnvironmentId,
             _shutdown: watch::Receiver<bool>,
-        ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+        ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>> {
             self.subscriptions.fetch_add(1, Ordering::SeqCst);
-            let (_tx, rx) = mpsc::unbounded_channel();
+            let (_tx, rx) = mpsc::channel(64);
             Box::pin(async move { rx })
         }
         fn is_machine_target<'a>(

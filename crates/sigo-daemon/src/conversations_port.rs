@@ -12,7 +12,7 @@ use herdr_client::types::{
 };
 use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
 use sigo_conversations::ChatTerminal;
-use sigo_protocol::conversations::v1::{CallerConversation, GetCallerContextResponse};
+use sigo_conversations::{CallerContext, CallerConversation};
 use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use tokio::sync::mpsc;
@@ -75,7 +75,7 @@ impl ConversationsPort {
     pub(crate) async fn caller_context(
         &self,
         peer: &PeerCredentials,
-    ) -> (GetCallerContextResponse, Option<u64>) {
+    ) -> (CallerContext, Option<u64>) {
         let input = self.native_caller_input_for_peer(peer).await;
         sigo_conversations::caller_context(self, &self.paths(), input).await
     }
@@ -284,10 +284,7 @@ impl TerminalPort for ConversationsPort {
         })
     }
 
-    fn changes<'a>(
-        &'a self,
-        terminal: &'a ChatTerminal,
-    ) -> BoxFuture<'a, mpsc::UnboundedReceiver<()>> {
+    fn changes<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, mpsc::Receiver<()>> {
         Box::pin(async move {
             self.streams
                 .environment_projection()

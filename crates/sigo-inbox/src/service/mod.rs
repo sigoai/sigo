@@ -4,6 +4,7 @@
 
 mod quick_reply;
 mod rpc;
+#[path = "rpc/stream.rs"]
 mod stream;
 
 use sigo_types::id::{CoreId, TerminalId};
@@ -16,12 +17,7 @@ use herdr_client::labels::{
     should_write_seen,
 };
 use herdr_client::types::{TerminalReadParams, TerminalState};
-use sigo_protocol::terminals::v1::{
-    GetInboxResponse, InboxHandlerInfo, InboxMarkAction as ProtoInboxMarkAction, MarkInboxRequest,
-    MarkInboxResponse,
-};
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, watch};
 
@@ -33,10 +29,14 @@ use crate::inbox::{AgentState, InboxGroup, TerminalInbox, inbox_group_of};
 use crate::marks::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
 use crate::ports::{AgentScreenPort, InboxAccessPort, InboxNotificationsPort, InboxScreen};
 use crate::projection::AgentProjectionManager;
-use crate::proto::{handler_to_proto, identity_from_proto, inbox_to_proto};
 use crate::replay::{InboxDisplayReplay, InboxReplay};
 
 pub use self::rpc::InboxRpcService;
+
+enum MarkAction {
+    Persist(PersistedMarkAction),
+    SetPinned(bool),
+}
 
 const CORE_LABEL_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_HANDLER_RECORDS: usize = 512;
@@ -242,103 +242,58 @@ impl InboxService {
     }
 
     /// Handles `InboxService/GetInbox`.
-    pub async fn get_inbox(&self) -> Result<GetInboxResponse, Trailer> {
+    async fn get_inbox(&self) -> Result<TerminalInbox, DomainError> {
         let Some(mut inbox) = self.ensure_decorated().await else {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
         self.enrich_screen_permissions(&mut inbox).await;
-        Ok(GetInboxResponse {
-            inbox: Some(inbox_to_proto(&inbox)),
-        })
+        Ok(inbox)
     }
 
-    /// Handles `InboxService/MarkInbox`.
-    pub async fn mark_inbox(&self, req: MarkInboxRequest) -> Result<MarkInboxResponse, Trailer> {
-        let action =
-            ProtoInboxMarkAction::try_from(req.action).unwrap_or(ProtoInboxMarkAction::Unspecified);
-        let Some(entry_proto) = req.entry else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Missing Inbox entry identity.",
-            ));
-        };
-        let Some(identity) = identity_from_proto(entry_proto) else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid Inbox entry identity.",
-            ));
-        };
+    async fn mark_inbox(
+        &self,
+        identity: InboxEntryIdentity,
+        action: MarkAction,
+    ) -> Result<(), DomainError> {
         let local_env_id = self.agents.local_environment_id().await;
         if identity.reference.environment_id != local_env_id {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
+            return Err(DomainError::new(
+                ErrorKind::InvalidArgument,
                 codes::INVALID_REQUEST,
                 "Entry does not belong to this Environment.",
             ));
         }
 
         match action {
-            ProtoInboxMarkAction::Unspecified => {
-                return Err(Trailer::error(
-                    StatusCode::InvalidArgument,
-                    codes::INVALID_REQUEST,
-                    "Unknown Inbox mark action.",
-                ));
-            }
-            ProtoInboxMarkAction::Read
+            MarkAction::Persist(PersistedMarkAction::Read)
                 if matches!(identity.state, Some(AgentState::Done | AgentState::Idle)) =>
             {
                 self.mark_agent_seen(&identity).await?;
             }
-            ProtoInboxMarkAction::Unread
+            MarkAction::Persist(PersistedMarkAction::Unread)
                 if matches!(identity.state, Some(AgentState::Done | AgentState::Idle)) =>
             {
                 self.mark_agent_unread(&identity).await?;
                 let _ = self.marks.mark(PersistedMarkAction::Unread, &identity);
             }
-            ProtoInboxMarkAction::Pin => {
-                self.write_pin_label(&identity, true).await?;
-            }
-            ProtoInboxMarkAction::Unpin => {
-                self.write_pin_label(&identity, false).await?;
-            }
-            ProtoInboxMarkAction::Read => {
-                self.persist_mark(PersistedMarkAction::Read, &identity)?;
-            }
-            ProtoInboxMarkAction::Unread => {
-                self.persist_mark(PersistedMarkAction::Unread, &identity)?;
-            }
-            ProtoInboxMarkAction::Snooze => {
-                self.persist_mark(PersistedMarkAction::Snooze, &identity)?;
-            }
-            ProtoInboxMarkAction::Unsnooze => {
-                self.persist_mark(PersistedMarkAction::Unsnooze, &identity)?;
-            }
-            ProtoInboxMarkAction::Mute => {
-                self.persist_mark(PersistedMarkAction::Mute, &identity)?;
-            }
-            ProtoInboxMarkAction::Unmute => {
-                self.persist_mark(PersistedMarkAction::Unmute, &identity)?;
-            }
+            MarkAction::SetPinned(pinned) => self.write_pin_label(&identity, pinned).await?,
+            MarkAction::Persist(action) => self.persist_mark(action, &identity)?,
         }
-
-        Ok(MarkInboxResponse { marked: true })
+        Ok(())
     }
 
     fn persist_mark(
         &self,
         action: PersistedMarkAction,
         identity: &InboxEntryIdentity,
-    ) -> Result<(), Trailer> {
+    ) -> Result<(), DomainError> {
         self.marks.mark(action, identity).map_err(|err| {
-            Trailer::error(
-                StatusCode::Internal,
+            DomainError::new(
+                ErrorKind::Internal,
                 "",
                 format!("Failed to persist mark: {err}"),
             )
@@ -370,15 +325,15 @@ impl InboxService {
     async fn find_core_session(
         &self,
         core_id: &CoreId,
-    ) -> Result<herdr_client::session::CoreSession, Trailer> {
+    ) -> Result<herdr_client::session::CoreSession, DomainError> {
         self.agents
             .core()
             .find_core_session(core_id)
             .await
             .map(|entry| entry.session)
             .ok_or_else(|| {
-                Trailer::error(
-                    StatusCode::Unavailable,
+                DomainError::new(
+                    ErrorKind::Unavailable,
                     codes::CORE_UNAVAILABLE,
                     "Target herdr-core instance is unavailable.",
                 )
@@ -387,7 +342,7 @@ impl InboxService {
 
     /// Sequentially verifies and writes `herdr.seen=<turn>` for a completed turn, matching
     /// `contexts/terminals/src/infrastructure/core-inbox.ts:markAgentSeen`.
-    async fn mark_agent_seen(&self, identity: &InboxEntryIdentity) -> Result<(), Trailer> {
+    async fn mark_agent_seen(&self, identity: &InboxEntryIdentity) -> Result<(), DomainError> {
         let lock = self.terminal_lock(&identity.reference.core_id, &identity.reference.address);
         let _guard = lock.lock().await;
 
@@ -398,26 +353,22 @@ impl InboxService {
         )
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Timed out reading terminal from herdr-core.",
             )
-        })?
-        .map_err(|err| {
-            if matches!(err, herdr_client::error::CoreError::Rpc(ref r) if r.is_not_found()) {
-                return Trailer::ok();
-            }
-            Trailer::error(
-                StatusCode::Unavailable,
-                codes::CORE_UNAVAILABLE,
-                format!("Failed to read terminal from herdr-core: {err}"),
-            )
-        });
+        })?;
         let terminal = match terminal {
             Ok(t) => t,
-            Err(trailer) if trailer.status_code() == StatusCode::Ok => return Ok(()),
-            Err(trailer) => return Err(trailer),
+            Err(herdr_client::error::CoreError::Rpc(ref r)) if r.is_not_found() => return Ok(()),
+            Err(err) => {
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
+                    codes::CORE_UNAVAILABLE,
+                    format!("Failed to read terminal from herdr-core: {err}"),
+                ));
+            }
         };
 
         if terminal.state != TerminalState::Live
@@ -446,15 +397,15 @@ impl InboxService {
         )
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Timed out writing herdr.seen label.",
             )
         })?
         .map_err(|err| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 format!("Failed to write herdr.seen label: {err}"),
             )
@@ -462,7 +413,7 @@ impl InboxService {
         Ok(())
     }
 
-    async fn mark_agent_unread(&self, identity: &InboxEntryIdentity) -> Result<(), Trailer> {
+    async fn mark_agent_unread(&self, identity: &InboxEntryIdentity) -> Result<(), DomainError> {
         let Some(patch) = mark_unread_patch(identity.turn) else {
             return Ok(());
         };
@@ -475,26 +426,22 @@ impl InboxService {
         )
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Timed out reading terminal from herdr-core.",
             )
-        })?
-        .map_err(|err| {
-            if matches!(err, herdr_client::error::CoreError::Rpc(ref r) if r.is_not_found()) {
-                return Trailer::ok();
-            }
-            Trailer::error(
-                StatusCode::Unavailable,
-                codes::CORE_UNAVAILABLE,
-                format!("Failed to read terminal from herdr-core: {err}"),
-            )
-        });
+        })?;
         let terminal = match terminal {
             Ok(t) => t,
-            Err(trailer) if trailer.status_code() == StatusCode::Ok => return Ok(()),
-            Err(trailer) => return Err(trailer),
+            Err(herdr_client::error::CoreError::Rpc(ref r)) if r.is_not_found() => return Ok(()),
+            Err(err) => {
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
+                    codes::CORE_UNAVAILABLE,
+                    format!("Failed to read terminal from herdr-core: {err}"),
+                ));
+            }
         };
         if terminal.state != TerminalState::Live
             || (terminal.created_ms > 0).then_some(terminal.created_ms) != identity.created_at
@@ -519,15 +466,15 @@ impl InboxService {
         )
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Timed out writing herdr.seen label.",
             )
         })?
         .map_err(|err| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 format!("Failed to write herdr.seen label: {err}"),
             )
@@ -539,7 +486,7 @@ impl InboxService {
         &self,
         identity: &InboxEntryIdentity,
         pinned: bool,
-    ) -> Result<(), Trailer> {
+    ) -> Result<(), DomainError> {
         let lock = self.terminal_lock(&identity.reference.core_id, &identity.reference.address);
         let _guard = lock.lock().await;
         let session = self.find_core_session(&identity.reference.core_id).await?;
@@ -549,26 +496,22 @@ impl InboxService {
         )
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Timed out reading terminal from herdr-core.",
             )
-        })?
-        .map_err(|err| {
-            if matches!(err, herdr_client::error::CoreError::Rpc(ref r) if r.is_not_found()) {
-                return Trailer::ok();
-            }
-            Trailer::error(
-                StatusCode::Unavailable,
-                codes::CORE_UNAVAILABLE,
-                format!("Failed to read terminal from herdr-core: {err}"),
-            )
-        });
+        })?;
         let terminal = match terminal {
             Ok(t) => t,
-            Err(trailer) if trailer.status_code() == StatusCode::Ok => return Ok(()),
-            Err(trailer) => return Err(trailer),
+            Err(herdr_client::error::CoreError::Rpc(ref r)) if r.is_not_found() => return Ok(()),
+            Err(err) => {
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
+                    codes::CORE_UNAVAILABLE,
+                    format!("Failed to read terminal from herdr-core: {err}"),
+                ));
+            }
         };
         if terminal.state != TerminalState::Live
             || (identity.created_at.is_some()
@@ -588,15 +531,15 @@ impl InboxService {
         )
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Timed out writing herdr.pinned label.",
             )
         })?
         .map_err(|err| {
-            Trailer::error(
-                StatusCode::Unavailable,
+            DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 format!("Failed to write herdr.pinned label: {err}"),
             )
@@ -608,13 +551,13 @@ impl InboxService {
         core_id: &CoreId,
         address: &TerminalId,
         blocked_at: u64,
-    ) -> Option<InboxHandlerInfo> {
+    ) -> Option<InboxHandlerRecord> {
         let key = format!("{core_id}\0{address}");
         self.handlers
             .lock_unpoisoned()
             .get(&key)
             .filter(|rec| rec.at >= blocked_at)
-            .map(handler_to_proto)
+            .cloned()
     }
 
     fn record_handler(
@@ -662,7 +605,7 @@ impl InboxService {
         address: &TerminalId,
         (turn, blocked_at): (u64, u64),
         holder: HandlerHolder,
-        input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
+        input: Option<crate::handler::ReplyInput>,
     ) {
         let key = format!("{core_id}\0{address}");
         let mut guard = self.answered_requests.lock_unpoisoned();
@@ -695,13 +638,13 @@ impl InboxService {
         address: &TerminalId,
         turn: u64,
         blocked_at: u64,
-    ) -> Option<InboxHandlerInfo> {
+    ) -> Option<InboxHandlerRecord> {
         let key = format!("{core_id}\0{address}");
         self.answered_requests
             .lock_unpoisoned()
             .get(&key)
             .filter(|answered| (answered.turn, answered.blocked_at) == (turn, blocked_at))
-            .map(|answered| handler_to_proto(&answered.handler))
+            .map(|answered| answered.handler.clone())
     }
 
     /// This device answers the terminal's request in Chat: Quick replies wait until the guard is dropped, and the
@@ -911,7 +854,7 @@ mod tests {
         assert_eq!(d.title.chars().count(), MAX_DISPLAY_LABEL_CHARS);
         assert_eq!(d.agent.chars().count(), MAX_DISPLAY_LABEL_CHARS);
         assert_eq!(d.cwd, "my-project");
-        assert!(!d.mark.as_ref().unwrap().pinned);
+        assert!(!d.mark.pinned);
 
         // Verify eviction prioritizes oldest Idle entries before Active/Attention entries.
         let mut many = Vec::new();
@@ -933,14 +876,8 @@ mod tests {
         });
         assert_eq!(bounded.entries.len(), MAX_DISPLAY_ENTRIES);
         // Oldest 5 idle entries (`t0`..`t4`) evicted; `t5`..`t54` remain in original order.
-        assert_eq!(
-            bounded.entries[0].reference.as_ref().unwrap().terminal_id,
-            "t5"
-        );
-        assert_eq!(
-            bounded.entries[49].reference.as_ref().unwrap().terminal_id,
-            "t54"
-        );
+        assert_eq!(bounded.entries[0].reference.address.as_str(), "t5");
+        assert_eq!(bounded.entries[49].reference.address.as_str(), "t54");
     }
 
     #[test]
@@ -957,8 +894,10 @@ mod tests {
             handoff: None,
             approvals: Vec::new(),
         });
-        let json = serde_json::to_string(&crate::display::DisplaySnapshot::new(&snapshot.entries))
-            .unwrap();
+        let json = serde_json::to_string(&crate::proto::display::DisplaySnapshot::new(
+            &crate::proto::display::display_to_proto(&snapshot).entries,
+        ))
+        .unwrap();
         assert_eq!(
             json,
             r#"{"savedAt":0,"entries":[{"reference":{"environmentId":"env-1","coreId":"core-1","terminalId":"t1"},"createdAt":0,"group":"attention","state":"blocked","title":"界","agent":"claude","kind":null,"cwd":null,"progress":0,"since":null,"turn":1,"parent":null,"mark":{"read":false,"snoozedUntil":null,"remindedAt":0,"muted":false}}]}"#

@@ -40,7 +40,7 @@ pub use cache::{
 pub use collation::icu_root_cmp;
 pub use config::{Config, INBOX_DB_FILE, InboxEvent, schema_plan};
 pub use error::InboxError;
-pub use handler::{HandlerHolder, InboxHandlerRecord};
+pub use handler::{HandlerHolder, InboxHandlerRecord, ReplyInput};
 pub use handoff::{DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget};
 pub use inbox::{
     AgentState, BOT_OWNED_TERMINAL_LABEL, CoreMachineInfo, CoreTerminals, HERDR_PINNED_LABEL,
@@ -60,10 +60,11 @@ pub use ports::{
     HandoffTitlePort, InboxAccessPort, InboxNotificationsPort, InboxScreen, TerminalCorePort,
 };
 pub use projection::{
-    ANSWER_KEY_PAUSE_MS, AgentProjectionManager, AgentRpcService, DocInvalidatedEvent,
-    DocInvalidationReason, MAX_AGENT_WAIT_MS, MAX_QUICK_REPLY_TEXT, ProjectionOrigin,
-    QUICK_REPLY_KEYS, QUICK_REPLY_MAX_KEYS, QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key,
-    is_valid_quick_reply_keys, is_valid_quick_reply_text,
+    ANSWER_KEY_PAUSE_MS, AgentEvent, AgentProjectionManager, AgentReplyResult, AgentRpcService,
+    AgentStopResult, DocInvalidatedEvent, DocInvalidationReason, MAX_AGENT_WAIT_MS,
+    MAX_QUICK_REPLY_TEXT, ProjectionOrigin, QUICK_REPLY_KEYS, QUICK_REPLY_MAX_KEYS,
+    QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key, is_valid_quick_reply_keys,
+    is_valid_quick_reply_text,
 };
 pub use proto::{entry_from_proto, entry_to_proto};
 pub use service::{InboxRpcService, InboxService};

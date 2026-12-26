@@ -1,12 +1,32 @@
 //! Bounded display-only Inbox snapshot projection (`StreamInboxDisplay`).
 
-pub(crate) use crate::proto::display::DisplaySnapshot;
-use sigo_protocol::terminals::v1::{
-    InboxDisplayEntry, InboxDisplaySnapshot, InboxMark as ProtoInboxMark,
+use crate::inbox::{
+    AgentState, InboxEntry, InboxGroup, InboxMark, TerminalInbox, TerminalReference,
 };
 
-use crate::inbox::{AgentState, InboxEntry, InboxGroup, TerminalInbox};
-use crate::proto::ref_to_proto;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InboxDisplaySnapshot {
+    pub saved_at: u64,
+    pub entries: Vec<InboxDisplayEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InboxDisplayEntry {
+    pub reference: TerminalReference,
+    pub created_at: Option<u64>,
+    pub group: InboxGroup,
+    pub state: Option<AgentState>,
+    pub title: String,
+    pub agent: String,
+    pub kind: String,
+    pub cwd: String,
+    pub progress: Option<u32>,
+    pub since: Option<u64>,
+    pub turn: u64,
+    pub parent: Option<TerminalReference>,
+    pub detached: bool,
+    pub mark: InboxMark,
+}
 
 pub(crate) const MAX_DISPLAY_ENTRIES: usize = 50;
 pub(crate) const MAX_DISPLAY_BYTES: usize = 32 * 1024 - 256;
@@ -28,11 +48,10 @@ fn folder_basename(cwd: Option<&str>) -> String {
 
 pub(crate) fn sanitize_display_entry(entry: &InboxEntry) -> InboxDisplayEntry {
     InboxDisplayEntry {
-        reference: Some(ref_to_proto(&entry.reference)),
-        has_created_at: entry.created_at.is_some(),
-        created_at: entry.created_at.unwrap_or(0),
-        group: entry.group.to_proto(),
-        state: entry.state.map_or(0, AgentState::to_proto),
+        reference: entry.reference.clone(),
+        created_at: entry.created_at,
+        group: entry.group,
+        state: entry.state,
         title: truncate_code_points(&entry.title, MAX_DISPLAY_LABEL_CHARS),
         agent: entry
             .agent
@@ -45,33 +64,20 @@ pub(crate) fn sanitize_display_entry(entry: &InboxEntry) -> InboxDisplayEntry {
             .map(|s| truncate_code_points(s, MAX_DISPLAY_LABEL_CHARS))
             .unwrap_or_default(),
         cwd: folder_basename(entry.cwd.as_deref()),
-        has_progress: entry.progress.is_some(),
-        progress: entry.progress.unwrap_or(0),
-        has_since: entry.since.is_some(),
-        since: entry.since.unwrap_or(0),
+        progress: entry.progress,
+        since: entry.since,
         turn: entry.turn,
-        parent: entry.parent.as_ref().map(ref_to_proto),
+        parent: entry.parent.clone(),
         detached: entry.detached,
-        mark: Some(ProtoInboxMark {
-            read: entry.mark.read,
-            has_snoozed_until: entry.mark.snoozed_until.is_some(),
-            snoozed_until: entry.mark.snoozed_until.unwrap_or(0),
-            has_reminded_at: entry.mark.reminded_at.is_some(),
-            reminded_at: entry.mark.reminded_at.unwrap_or(0),
-            muted: entry.mark.muted,
+        mark: InboxMark {
             pinned: false,
-        }),
+            ..entry.mark.clone()
+        },
     }
 }
 
 fn display_entry_timestamp(entry: &InboxDisplayEntry) -> u64 {
-    if entry.has_since {
-        entry.since
-    } else if entry.has_created_at {
-        entry.created_at
-    } else {
-        0
-    }
+    entry.since.or(entry.created_at).unwrap_or(0)
 }
 
 fn select_display_eviction_index(entries: &[InboxDisplayEntry]) -> usize {
@@ -79,10 +85,9 @@ fn select_display_eviction_index(entries: &[InboxDisplayEntry]) -> usize {
     let mut idle_time = u64::MAX;
     let mut oldest_index = 0usize;
     let mut oldest_time = u64::MAX;
-    let idle_proto = InboxGroup::Idle.to_proto();
     for (idx, entry) in entries.iter().enumerate() {
         let ts = display_entry_timestamp(entry);
-        if entry.group == idle_proto && ts < idle_time {
+        if entry.group == InboxGroup::Idle && ts < idle_time {
             idle_time = ts;
             idle_index = Some(idx);
         }
@@ -95,7 +100,9 @@ fn select_display_eviction_index(entries: &[InboxDisplayEntry]) -> usize {
 }
 
 fn display_snapshot_json_bytes(entries: &[InboxDisplayEntry]) -> usize {
-    serde_json::to_vec(&DisplaySnapshot::new(entries)).map_or(usize::MAX, |bytes| bytes.len())
+    let entries = crate::proto::display::display_entries(entries);
+    serde_json::to_vec(&crate::proto::display::DisplaySnapshot::new(&entries))
+        .map_or(usize::MAX, |bytes| bytes.len())
 }
 
 /// Projects a bounded display-only `InboxDisplaySnapshot` matching `contexts/terminals/src/offline-inbox.ts:offlineInboxValue`.

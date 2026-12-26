@@ -15,6 +15,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::display::build_display_snapshot;
 use crate::inbox::TerminalInbox;
+use crate::proto::display::display_to_proto;
 use crate::proto::{inbox_entry_to_proto, inbox_to_proto, ref_to_proto};
 use crate::replay::{InboxDiff, diff_inbox};
 
@@ -31,7 +32,7 @@ impl InboxService {
         reconnect: bool,
     ) -> Vec<StreamInboxResponse> {
         let cursor = if enable_resume {
-            Some(self.replay.lock_unpoisoned().checkpoint(next))
+            Some(self.replay.lock_unpoisoned().checkpoint(next).into())
         } else {
             None
         };
@@ -93,7 +94,7 @@ impl InboxService {
         let checkpoint = req
             .resume_cursor
             .as_ref()
-            .and_then(|c| self.replay.lock_unpoisoned().find(c));
+            .and_then(|c| self.replay.lock_unpoisoned().find(&c.into()));
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
@@ -201,7 +202,7 @@ impl InboxService {
         let saved = req
             .resume_cursor
             .as_ref()
-            .and_then(|c| self.display_replay.lock_unpoisoned().find(c));
+            .and_then(|c| self.display_replay.lock_unpoisoned().find(&c.into()));
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
@@ -225,16 +226,16 @@ impl InboxService {
         let initial_cursor = self.display_replay.lock_unpoisoned().checkpoint(&previous);
         let initial_frame = if saved.as_ref() == Some(&previous) {
             StreamInboxDisplayResponse {
-                cursor: Some(initial_cursor),
+                cursor: Some(initial_cursor.into()),
                 event: Some(stream_inbox_display_response::Event::Resumed(
                     InboxResumed {},
                 )),
             }
         } else {
             StreamInboxDisplayResponse {
-                cursor: Some(initial_cursor),
+                cursor: Some(initial_cursor.into()),
                 event: Some(stream_inbox_display_response::Event::Snapshot(
-                    previous.clone(),
+                    display_to_proto(&previous),
                 )),
             }
         };
@@ -278,8 +279,10 @@ impl InboxService {
             saw_outage = false;
             let cursor = self.display_replay.lock_unpoisoned().checkpoint(&next);
             let frame = StreamInboxDisplayResponse {
-                cursor: Some(cursor),
-                event: Some(stream_inbox_display_response::Event::Snapshot(next.clone())),
+                cursor: Some(cursor.into()),
+                event: Some(stream_inbox_display_response::Event::Snapshot(
+                    display_to_proto(&next),
+                )),
             };
             if sink.send(&frame).await.is_err() {
                 return Ok(());
@@ -339,7 +342,7 @@ impl InboxService {
         let sink = ResponseSink::<StreamInboxResponse>::from_push(push.clone());
         let checkpoint = resume_cursor
             .as_ref()
-            .and_then(|c| self.replay.lock_unpoisoned().find(c));
+            .and_then(|c| self.replay.lock_unpoisoned().find(&c.into()));
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
         let mut screen_rx = self.subscribe_screen_read();

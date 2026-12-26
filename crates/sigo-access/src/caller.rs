@@ -4,8 +4,7 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use sigo_channel::limits::POINT_SIZE;
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::id::DeviceId;
 use sigo_types::peer::PeerCredentials;
 use sigo_types::secret::SecretString;
@@ -129,12 +128,12 @@ impl RelayDeviceContext {
     }
 
     /// Rejects the call unless [`Self::is_active_trusted`] holds.
-    pub fn require_trusted(&self, access: &AccessManager) -> Result<(), Trailer> {
+    pub fn require_trusted(&self, access: &AccessManager) -> Result<(), DomainError> {
         if self.is_active_trusted(access) {
             return Ok(());
         }
-        Err(Trailer::error(
-            StatusCode::Unauthenticated,
+        Err(DomainError::new(
+            ErrorKind::Unauthenticated,
             codes::SESSION_REQUIRED,
             "Trusted device session required.",
         ))
@@ -341,26 +340,26 @@ impl SessionCaller {
         }
     }
 
-    pub fn require_owner_access(&self) -> Result<(), Trailer> {
+    pub fn require_owner_access(&self) -> Result<(), DomainError> {
         self.require_owner_peer().map(|_| ())
     }
 
-    pub fn require_owner_peer(&self) -> Result<&PeerCredentials, Trailer> {
+    pub fn require_owner_peer(&self) -> Result<&PeerCredentials, DomainError> {
         match self {
             Self::Local(peer) if peer.is_local_owner => Ok(peer),
-            Self::Local(_) | Self::Relay(_) => Err(Trailer::error(
-                StatusCode::PermissionDenied,
+            Self::Local(_) | Self::Relay(_) => Err(DomainError::new(
+                ErrorKind::PermissionDenied,
                 codes::OWNER_ONLY,
                 "Only the local owner may call this procedure.",
             )),
         }
     }
 
-    pub fn require_relay_device(&self) -> Result<&Arc<RelayDeviceContext>, Trailer> {
+    pub fn require_relay_device(&self) -> Result<&Arc<RelayDeviceContext>, DomainError> {
         match self {
             Self::Relay(ctx) => Ok(ctx),
-            Self::Local(_) => Err(Trailer::error(
-                StatusCode::PermissionDenied,
+            Self::Local(_) => Err(DomainError::new(
+                ErrorKind::PermissionDenied,
                 codes::DEVICE_ONLY,
                 "Only a remote device over a Secure channel may call this procedure.",
             )),
@@ -370,13 +369,13 @@ impl SessionCaller {
     pub fn require_trusted_relay_device(
         &self,
         access: &AccessManager,
-    ) -> Result<&Arc<RelayDeviceContext>, Trailer> {
+    ) -> Result<&Arc<RelayDeviceContext>, DomainError> {
         let ctx = self.require_relay_device()?;
         ctx.require_trusted(access)?;
         Ok(ctx)
     }
 
-    pub fn require_workbench_access(&self, access: &AccessManager) -> Result<(), Trailer> {
+    pub fn require_workbench_access(&self, access: &AccessManager) -> Result<(), DomainError> {
         match self {
             Self::Local(_) => self.require_owner_access(),
             Self::Relay(ctx) => ctx.require_trusted(access),

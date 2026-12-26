@@ -156,6 +156,7 @@ pub fn parse_event_notification(
             let terminals: Vec<Terminal> =
                 serde_json::from_value(terminals_val.clone()).map_err(|err| {
                     CoreProtocolError::new(format!("Invalid missed terminals: {err}"))
+                        .with_source(err)
                 })?;
             Ok(CoreEventNotification::Missed { seq, terminals })
         }

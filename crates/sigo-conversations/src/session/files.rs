@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sigo_types::id::CliSessionId;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -18,12 +19,12 @@ use crate::reader::{Before, Reader};
 
 /// Work that takes too long to wait for. It runs beside the reader and comes back as [`Late`].
 pub(crate) enum Work {
-    Seed(String, Before),
+    Seed(CliSessionId, Before),
     Limits(&'static Adapter, TerminalFacts, PathBuf),
 }
 
 pub(crate) enum Late {
-    Seed(String, Seed),
+    Seed(CliSessionId, Seed),
     Limits(Option<Reading>),
 }
 
@@ -50,7 +51,7 @@ pub(super) struct Files {
     limits_for: Option<u64>,
     limits_at: Option<Instant>,
     /// The conversation whose earlier part was given out to be read.
-    seeded: String,
+    seeded: Option<CliSessionId>,
 }
 
 /// What one look found.
@@ -59,7 +60,7 @@ pub(super) struct Seen {
     pub(super) phase: Phase,
     pub(super) report: Option<PermissionEntry>,
     pub(super) folded: Arc<Folded>,
-    pub(super) conversation: String,
+    pub(super) conversation: Option<CliSessionId>,
     pub(super) epoch: u64,
     pub(super) older: bool,
     pub(super) settings: Vec<Setting>,
@@ -87,7 +88,7 @@ impl Files {
             folded_for: None,
             limits_for: None,
             limits_at: None,
-            seeded: String::new(),
+            seeded: None,
         }
     }
 
@@ -140,7 +141,7 @@ impl Files {
             }
             limits_due = self.limits_for != version;
         }
-        let conversation = self.reader.conversation().to_owned();
+        let conversation = self.reader.conversation();
         let before = (self.seeded != conversation)
             .then(|| self.reader.before())
             .flatten();

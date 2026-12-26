@@ -1,8 +1,9 @@
+use sigo_types::id::{ChatRowId, ChatSendId, CliSessionId};
 use std::collections::{HashMap, VecDeque};
 
 /// A message on its way to its row.
 pub(super) struct Sent {
-    pub(super) id: String,
+    pub(super) id: ChatSendId,
     pub(super) text: String,
     pub(super) at: i64,
 }
@@ -11,11 +12,11 @@ pub(super) struct Sent {
 /// to see whether its message arrived.
 #[derive(Default)]
 pub(crate) struct Sends {
-    pub(super) conversation: String,
+    pub(super) conversation: Option<CliSessionId>,
     /// Not on a row yet.
     pub(super) waiting: VecDeque<Sent>,
     /// The `send_id` of rows, by their id.
-    pub(super) rows: HashMap<String, String>,
+    pub(super) rows: HashMap<ChatRowId, ChatSendId>,
 }
 
 impl Sends {

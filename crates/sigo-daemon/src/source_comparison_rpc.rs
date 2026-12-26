@@ -587,6 +587,7 @@ fn files_error(err: SourceError) -> FilesError {
         ),
         SourceError::Unavailable => FilesError::unavailable(err.to_string()),
     }
+    .with_source(err)
 }
 
 async fn checkouts(

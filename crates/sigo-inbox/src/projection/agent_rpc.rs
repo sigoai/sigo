@@ -3,6 +3,8 @@
 use sigo_types::id::{CoreId, TerminalId};
 use std::time::Duration;
 
+use crate::handler::ReplyInput;
+use crate::marks::InboxEntryIdentity;
 use herdr_client::session::CoreRpcCallOptions;
 use herdr_client::types::{
     InterruptOutcome, InterruptResult, KeysResult, METHOD_TERMINAL_INTERRUPT, METHOD_TERMINAL_KEYS,
@@ -14,7 +16,7 @@ use sigo_protocol::terminals::v1::{
     StopAgentResponse, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, TerminalOwnerCall, Trailer};
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::sync::MutexExt;
 
 use crate::approvals::{
@@ -64,6 +66,23 @@ const INTERRUPT_WATCH_SECONDS: f64 = 5.0;
 
 /// Bounded takeover/reply handler history size.
 const MAX_HANDLER_RECORDS: usize = 512;
+
+pub enum AgentEvent {
+    Agent(InboxEntry),
+    Done(InboxEntry),
+    Error(String),
+}
+
+pub struct AgentReplyResult {
+    pub status: String,
+    pub error_code: String,
+    pub agent: Option<InboxEntry>,
+}
+
+pub struct AgentStopResult {
+    pub stopped: bool,
+    pub error_code: String,
+}
 
 /// A reply whose input already passed validation.
 #[derive(Clone, Copy)]
@@ -148,54 +167,109 @@ impl AgentProjectionManager {
         }
     }
 
-    /// Handles `AgentService/ListAgents` RPC (owner scope).
-    pub async fn list_agents(&self) -> ListAgentsResponse {
-        let Some(projected) = self.ensure_projected().await else {
-            return ListAgentsResponse {
-                entries: Vec::new(),
-                error_code: "core_unavailable".to_owned(),
-            };
-        };
-        let entries = projected
+    pub async fn list_agents_native(&self) -> Result<Vec<InboxEntry>, DomainError> {
+        let projected = self.ensure_projected().await.ok_or_else(|| {
+            DomainError::new(
+                ErrorKind::Unavailable,
+                codes::CORE_UNAVAILABLE,
+                "No reachable herdr-core instance.",
+            )
+        })?;
+        Ok(projected
             .inbox
             .entries
             .iter()
             .filter(|entry| entry.state.is_some())
-            .map(entry_to_proto)
-            .collect();
-        ListAgentsResponse {
-            entries,
-            error_code: String::new(),
+            .cloned()
+            .collect())
+    }
+
+    pub async fn list_agents(&self) -> ListAgentsResponse {
+        match self.list_agents_native().await {
+            Ok(entries) => ListAgentsResponse {
+                entries: entries.iter().map(entry_to_proto).collect(),
+                error_code: String::new(),
+            },
+            Err(error) => ListAgentsResponse {
+                entries: Vec::new(),
+                error_code: error.code.into_owned(),
+            },
         }
     }
 
-    /// Handles `AgentService/WaitAgent` server-streaming RPC (owner scope).
-    pub async fn wait_agent(
+    async fn wait_agent(
         &self,
         req: WaitAgentRequest,
         sink: ResponseSink<WaitAgentResponse>,
         ctx: &RpcContext,
     ) -> Result<(), Trailer> {
-        self.wait_agent_mapped(req, sink, ctx, |resp| resp).await
+        let reference = req.reference.ok_or_else(|| {
+            Trailer::error(
+                StatusCode::InvalidArgument,
+                "",
+                "Missing agent terminal reference.",
+            )
+        })?;
+        let target = crate::proto::ref_from_proto(reference).ok_or_else(|| {
+            Trailer::error(
+                StatusCode::InvalidArgument,
+                "",
+                "Invalid agent terminal reference.",
+            )
+        })?;
+        self.wait_agent_native(
+            target,
+            req.has_created_at.then_some(req.created_at),
+            req.timeout_ms,
+            ctx,
+            |event| {
+                let sink = sink.clone();
+                async move {
+                    let (kind, entry, error_code) = match event {
+                        AgentEvent::Agent(entry) => (
+                            WaitAgentEventKind::Agent,
+                            Some(entry_to_proto(&entry)),
+                            String::new(),
+                        ),
+                        AgentEvent::Done(entry) => (
+                            WaitAgentEventKind::Done,
+                            Some(entry_to_proto(&entry)),
+                            String::new(),
+                        ),
+                        AgentEvent::Error(code) => (WaitAgentEventKind::Error, None, code),
+                    };
+                    sink.send(&WaitAgentResponse {
+                        kind: kind as i32,
+                        entry,
+                        error_code,
+                    })
+                    .await
+                    .map_err(|_| DomainError::new(ErrorKind::Cancelled, "", "Agent stream ended."))
+                }
+            },
+        )
+        .await
+        .map_err(Into::into)
     }
 
     /// Streams `WaitAgent` state transitions until `Done`, error, timeout, or cancellation
     /// (including automatic Relay device revocation via `ctx.cancelled()`).
-    pub async fn wait_agent_mapped<M, F>(
+    pub async fn wait_agent_native<F, Fut>(
         &self,
-        req: WaitAgentRequest,
-        writer: ResponseSink<M>,
+        target: TerminalReference,
+        expected_created_at: Option<u64>,
+        timeout_ms: u64,
         ctx: &RpcContext,
-        map_response: F,
-    ) -> Result<(), Trailer>
+        emit: F,
+    ) -> Result<(), DomainError>
     where
-        M: prost::Message,
-        F: Fn(WaitAgentResponse) -> M,
+        F: Fn(AgentEvent) -> Fut,
+        Fut: Future<Output = Result<(), DomainError>>,
     {
         if ctx.is_cancelled() {
             return if ctx.is_revoked() {
-                Err(Trailer::error(
-                    StatusCode::Unauthenticated,
+                Err(DomainError::new(
+                    ErrorKind::Unauthenticated,
                     codes::DEVICE_REVOKED,
                     "Device access was revoked.",
                 ))
@@ -204,41 +278,19 @@ impl AgentProjectionManager {
             };
         }
         self.ensure_started();
-        let Some(pref) = req.reference else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                "",
-                "Missing agent terminal reference.",
-            ));
-        };
-        let timeout_ms = req.timeout_ms;
         if timeout_ms == 0 || timeout_ms > MAX_AGENT_WAIT_MS {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
+            return Err(DomainError::new(
+                ErrorKind::InvalidArgument,
                 "",
                 "timeout_ms must be between 1 and 3600000.",
             ));
         }
 
-        let Some(target) =
-            TerminalReference::try_new(pref.environment_id, pref.core_id, pref.terminal_id)
-        else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                "",
-                "Invalid agent terminal reference.",
-            ));
-        };
-        let expected_created_at = req.has_created_at.then_some(req.created_at);
         let local_env_id = self.local_environment_id().await;
 
         if target.environment_id != local_env_id {
-            let msg = map_response(WaitAgentResponse {
-                kind: WaitAgentEventKind::Error as i32,
-                entry: None,
-                error_code: "agent_gone".to_owned(),
-            });
-            let _ = writer.send(&msg).await;
+            let msg = AgentEvent::Error("agent_gone".to_owned());
+            let _ = emit(msg).await;
             return Ok(());
         }
 
@@ -255,8 +307,8 @@ impl AgentProjectionManager {
         loop {
             if ctx.is_cancelled() {
                 return if ctx.is_revoked() {
-                    Err(Trailer::error(
-                        StatusCode::Unauthenticated,
+                    Err(DomainError::new(
+                        ErrorKind::Unauthenticated,
                         codes::DEVICE_REVOKED,
                         "Device access was revoked.",
                     ))
@@ -266,18 +318,10 @@ impl AgentProjectionManager {
             }
 
             let event = match self.current() {
-                None => Some(WaitAgentResponse {
-                    kind: WaitAgentEventKind::Error as i32,
-                    entry: None,
-                    error_code: "core_unavailable".to_owned(),
-                }),
+                None => Some(AgentEvent::Error("core_unavailable".to_owned())),
                 Some(projected) => {
                     if projected.resolve_reference(&target) == InboxResolution::CoreUnavailable {
-                        Some(WaitAgentResponse {
-                            kind: WaitAgentEventKind::Error as i32,
-                            entry: None,
-                            error_code: "core_unavailable".to_owned(),
-                        })
+                        Some(AgentEvent::Error("core_unavailable".to_owned()))
                     } else {
                         match projected
                             .inbox
@@ -285,24 +329,12 @@ impl AgentProjectionManager {
                             .iter()
                             .find(|entry| entry.reference == target)
                         {
-                            None => Some(WaitAgentResponse {
-                                kind: WaitAgentEventKind::Error as i32,
-                                entry: None,
-                                error_code: "agent_gone".to_owned(),
-                            }),
+                            None => Some(AgentEvent::Error("agent_gone".to_owned())),
                             Some(entry) if entry.created_at != expected_created_at => {
-                                Some(WaitAgentResponse {
-                                    kind: WaitAgentEventKind::Error as i32,
-                                    entry: None,
-                                    error_code: "agent_gone".to_owned(),
-                                })
+                                Some(AgentEvent::Error("agent_gone".to_owned()))
                             }
                             Some(entry) if entry.state == Some(AgentState::Done) => {
-                                Some(WaitAgentResponse {
-                                    kind: WaitAgentEventKind::Done as i32,
-                                    entry: Some(entry_to_proto(entry)),
-                                    error_code: String::new(),
-                                })
+                                Some(AgentEvent::Done(entry.clone()))
                             }
                             Some(entry) => {
                                 let signature = (entry.state, entry.turn, entry.since);
@@ -310,11 +342,7 @@ impl AgentProjectionManager {
                                     None
                                 } else {
                                     previous = Some(signature);
-                                    Some(WaitAgentResponse {
-                                        kind: WaitAgentEventKind::Agent as i32,
-                                        entry: Some(entry_to_proto(entry)),
-                                        error_code: String::new(),
-                                    })
+                                    Some(AgentEvent::Agent(entry.clone()))
                                 }
                             }
                         }
@@ -323,19 +351,18 @@ impl AgentProjectionManager {
             };
 
             if let Some(resp) = event {
-                let is_terminal = resp.kind != WaitAgentEventKind::Agent as i32;
+                let is_terminal = !matches!(resp, AgentEvent::Agent(_));
                 if !is_terminal {
                     emitted_count += 1;
                     if emitted_count > MAX_WAIT_BACKLOG {
-                        return Err(Trailer::error(
-                            StatusCode::Internal,
+                        return Err(DomainError::new(
+                            ErrorKind::Internal,
                             "",
                             "Agent stream backlog exceeded its limit.",
                         ));
                     }
                 }
-                let mapped = map_response(resp);
-                if writer.send(&mapped).await.is_err() {
+                if emit(resp).await.is_err() {
                     return Ok(());
                 }
                 if is_terminal {
@@ -350,18 +377,14 @@ impl AgentProjectionManager {
                     }
                 }
                 () = tokio::time::sleep_until(deadline) => {
-                    let msg = map_response(WaitAgentResponse {
-                        kind: WaitAgentEventKind::Error as i32,
-                        entry: None,
-                        error_code: "wait_timeout".to_owned(),
-                    });
-                    let _ = writer.send(&msg).await;
+                    let msg = AgentEvent::Error("wait_timeout".to_owned());
+                    let _ = emit(msg).await;
                     return Ok(());
                 }
                 () = ctx.cancelled() => {
                     return if ctx.is_revoked() {
-                        Err(Trailer::error(
-                            StatusCode::Unauthenticated,
+                        Err(DomainError::new(
+                            ErrorKind::Unauthenticated,
                             codes::DEVICE_REVOKED,
                             "Device access was revoked.",
                         ))
@@ -374,10 +397,14 @@ impl AgentProjectionManager {
     }
 
     /// Handles `AgentService/ReplyAgent` RPC (owner scope).
-    pub async fn reply_agent(&self, req: ReplyAgentRequest) -> ReplyAgentResponse {
-        match tokio::time::timeout(WRITE_TIMEOUT, self.reply_agent_inner(req)).await {
+    pub async fn reply_agent_native(
+        &self,
+        request: InboxRequest,
+        input: ReplyInput,
+    ) -> AgentReplyResult {
+        match tokio::time::timeout(WRITE_TIMEOUT, self.reply_agent_inner(request, input)).await {
             Ok(resp) => resp,
-            Err(_) => ReplyAgentResponse {
+            Err(_) => AgentReplyResult {
                 status: String::new(),
                 error_code: "outcome_unknown".to_owned(),
                 agent: None,
@@ -385,46 +412,35 @@ impl AgentProjectionManager {
         }
     }
 
-    async fn reply_agent_inner(&self, req: ReplyAgentRequest) -> ReplyAgentResponse {
-        let Some(proto_request) = req.request else {
-            return ReplyAgentResponse {
-                status: String::new(),
-                error_code: "invalid_input".to_owned(),
-                agent: None,
-            };
-        };
-        let Some(pref) = proto_request.reference else {
-            return ReplyAgentResponse {
-                status: String::new(),
-                error_code: "invalid_input".to_owned(),
-                agent: None,
-            };
-        };
-        let input_kind =
-            ReplyInputKind::try_from(req.input_kind).unwrap_or(ReplyInputKind::Unspecified);
-        let reply = match input_kind {
-            ReplyInputKind::Key => {
-                if !is_valid_quick_reply_key(&req.input_value) {
-                    return ReplyAgentResponse {
+    async fn reply_agent_inner(
+        &self,
+        inbox_request: InboxRequest,
+        input: ReplyInput,
+    ) -> AgentReplyResult {
+        let reference = &inbox_request.reference;
+        let reply = match &input {
+            ReplyInput::Key(value) => {
+                if !is_valid_quick_reply_key(value) {
+                    return AgentReplyResult {
                         status: String::new(),
                         error_code: "invalid_input".to_owned(),
                         agent: None,
                     };
                 }
-                AgentReply::Key(&req.input_value)
+                AgentReply::Key(value)
             }
-            ReplyInputKind::Text => {
-                if !is_valid_quick_reply_text(&req.input_value) {
-                    return ReplyAgentResponse {
+            ReplyInput::Text(value) => {
+                if !is_valid_quick_reply_text(value) {
+                    return AgentReplyResult {
                         status: String::new(),
                         error_code: "invalid_input".to_owned(),
                         agent: None,
                     };
                 }
-                AgentReply::Text(&req.input_value)
+                AgentReply::Text(value)
             }
-            ReplyInputKind::Unspecified => {
-                return ReplyAgentResponse {
+            ReplyInput::Keys(_) => {
+                return AgentReplyResult {
                     status: String::new(),
                     error_code: "invalid_input".to_owned(),
                     agent: None,
@@ -432,29 +448,14 @@ impl AgentProjectionManager {
             }
         };
 
-        let Some(reference) =
-            TerminalReference::try_new(pref.environment_id, pref.core_id, pref.terminal_id)
-        else {
-            return ReplyAgentResponse {
-                status: String::new(),
-                error_code: "invalid_input".to_owned(),
-                agent: None,
-            };
-        };
         if reference.environment_id != self.local_environment_id().await {
-            return ReplyAgentResponse {
+            return AgentReplyResult {
                 status: String::new(),
                 error_code: "agent_gone".to_owned(),
                 agent: None,
             };
         }
 
-        let inbox_request = InboxRequest {
-            reference: reference.clone(),
-            created_at: proto_request.created_at,
-            turn: proto_request.turn,
-            blocked_at: proto_request.blocked_at,
-        };
         let dedup_key = format!(
             "{}\0{}\0{}\0{}\0{}",
             reference.core_id,
@@ -472,11 +473,8 @@ impl AgentProjectionManager {
         {
             let mut in_flight = self.inner.in_flight_replies.lock().await;
             if already_handled || !in_flight.insert(dedup_key.clone()) {
-                let agent = self
-                    .current()
-                    .and_then(|p| find_entry(&p, &reference))
-                    .map(|e| entry_to_proto(&e));
-                return ReplyAgentResponse {
+                let agent = self.current().and_then(|p| find_entry(&p, reference));
+                return AgentReplyResult {
                     status: "handled".to_owned(),
                     error_code: String::new(),
                     agent,
@@ -494,9 +492,9 @@ impl AgentProjectionManager {
         &self,
         request: &InboxRequest,
         reply: AgentReply<'_>,
-    ) -> ReplyAgentResponse {
+    ) -> AgentReplyResult {
         let Some((projected, sessions)) = self.read_inbox_fresh().await else {
-            return ReplyAgentResponse {
+            return AgentReplyResult {
                 status: String::new(),
                 error_code: "core_unavailable".to_owned(),
                 agent: None,
@@ -505,7 +503,7 @@ impl AgentProjectionManager {
 
         match projected.resolve_request(request) {
             InboxResolution::CoreUnavailable => {
-                return ReplyAgentResponse {
+                return AgentReplyResult {
                     status: String::new(),
                     error_code: "core_unavailable".to_owned(),
                     agent: None,
@@ -531,7 +529,7 @@ impl AgentProjectionManager {
         }
 
         let Some(session) = sessions.get(request.reference.core_id.as_str()) else {
-            return ReplyAgentResponse {
+            return AgentReplyResult {
                 status: String::new(),
                 error_code: "core_unavailable".to_owned(),
                 agent: None,
@@ -582,7 +580,7 @@ impl AgentProjectionManager {
         if let Err(err) = send_res {
             tracing::warn!(error = %err, "agent reply send to core failed");
             if err.is_write_outcome_unknown() {
-                return ReplyAgentResponse {
+                return AgentReplyResult {
                     status: String::new(),
                     error_code: "outcome_unknown".to_owned(),
                     agent: None,
@@ -596,7 +594,7 @@ impl AgentProjectionManager {
             if let Some((after, _)) = self.read_inbox_fresh().await {
                 return match after.resolve_request(request) {
                     InboxResolution::CoreUnavailable | InboxResolution::Current(_) => {
-                        ReplyAgentResponse {
+                        AgentReplyResult {
                             status: String::new(),
                             error_code: "core_unavailable".to_owned(),
                             agent: None,
@@ -616,7 +614,7 @@ impl AgentProjectionManager {
                     }
                 };
             }
-            return ReplyAgentResponse {
+            return AgentReplyResult {
                 status: String::new(),
                 error_code: "core_unavailable".to_owned(),
                 agent: None,
@@ -626,10 +624,9 @@ impl AgentProjectionManager {
         let after_agent = self
             .read_inbox_fresh()
             .await
-            .and_then(|(after, _)| find_entry(&after, &request.reference))
-            .map(|e| entry_to_proto(&e));
+            .and_then(|(after, _)| find_entry(&after, &request.reference));
 
-        ReplyAgentResponse {
+        AgentReplyResult {
             status: "sent".to_owned(),
             error_code: String::new(),
             agent: after_agent,
@@ -637,63 +634,50 @@ impl AgentProjectionManager {
     }
 
     /// Handles `AgentService/StopAgent` RPC (owner scope).
-    pub async fn stop_agent(&self, req: StopAgentRequest) -> StopAgentResponse {
+    pub async fn stop_agent_native(&self, req: InboxEntryIdentity) -> AgentStopResult {
         match tokio::time::timeout(WRITE_TIMEOUT, self.stop_agent_inner(req)).await {
             Ok(resp) => resp,
-            Err(_) => StopAgentResponse {
+            Err(_) => AgentStopResult {
                 stopped: false,
                 error_code: "outcome_unknown".to_owned(),
             },
         }
     }
 
-    async fn stop_agent_inner(&self, req: StopAgentRequest) -> StopAgentResponse {
-        let Some(pref) = req.reference else {
-            return StopAgentResponse {
-                stopped: false,
-                error_code: "agent_gone".to_owned(),
-            };
-        };
-        let Some(reference) =
-            TerminalReference::try_new(pref.environment_id, pref.core_id, pref.terminal_id)
-        else {
-            return StopAgentResponse {
-                stopped: false,
-                error_code: "agent_gone".to_owned(),
-            };
-        };
+    async fn stop_agent_inner(&self, req: InboxEntryIdentity) -> AgentStopResult {
+        let reference = req.reference;
         if reference.environment_id != self.local_environment_id().await {
-            return StopAgentResponse {
+            return AgentStopResult {
                 stopped: false,
                 error_code: "agent_gone".to_owned(),
             };
         }
 
         let Some((projected, sessions)) = self.read_inbox_fresh().await else {
-            return StopAgentResponse {
+            return AgentStopResult {
                 stopped: false,
                 error_code: "core_unavailable".to_owned(),
             };
         };
         if projected.resolve_reference(&reference) == InboxResolution::CoreUnavailable {
-            return StopAgentResponse {
+            return AgentStopResult {
                 stopped: false,
                 error_code: "core_unavailable".to_owned(),
             };
         }
 
-        let expected_created_at = req.has_created_at.then_some(req.created_at);
-        let expected_since = req.has_since.then_some(req.since);
-        let expected_state = AgentState::from_proto(req.state);
+        let expected_created_at = req.created_at;
+        let expected_since = req.since;
+        let expected_state = req.state;
 
         let Some(entry) = find_entry(&projected, &reference) else {
-            return StopAgentResponse {
+            return AgentStopResult {
                 stopped: false,
                 error_code: "agent_gone".to_owned(),
             };
         };
         if entry.created_at != expected_created_at {
-            return StopAgentResponse {
+            return AgentStopResult {
                 stopped: false,
                 error_code: "agent_gone".to_owned(),
             };
@@ -703,14 +687,14 @@ impl AgentProjectionManager {
             || entry.since != expected_since
             || !matches!(entry.state, Some(AgentState::Working | AgentState::Blocked))
         {
-            return StopAgentResponse {
+            return AgentStopResult {
                 stopped: false,
                 error_code: "agent_changed".to_owned(),
             };
         }
 
         let Some(session) = sessions.get(reference.core_id.as_str()) else {
-            return StopAgentResponse {
+            return AgentStopResult {
                 stopped: false,
                 error_code: "core_unavailable".to_owned(),
             };
@@ -737,22 +721,22 @@ impl AgentProjectionManager {
                     self.inner.config.now_ms(),
                 );
                 if result.outcome == InterruptOutcome::Stopped {
-                    StopAgentResponse {
+                    AgentStopResult {
                         stopped: true,
                         error_code: String::new(),
                     }
                 } else {
-                    StopAgentResponse {
+                    AgentStopResult {
                         stopped: false,
                         error_code: "not_stopped".to_owned(),
                     }
                 }
             }
-            Err(err) if err.is_write_outcome_unknown() => StopAgentResponse {
+            Err(err) if err.is_write_outcome_unknown() => AgentStopResult {
                 stopped: false,
                 error_code: "outcome_unknown".to_owned(),
             },
-            Err(_) => StopAgentResponse {
+            Err(_) => AgentStopResult {
                 stopped: false,
                 error_code: "core_unavailable".to_owned(),
             },
@@ -773,11 +757,57 @@ fn stale_reply_response(
     status: &str,
     projected: &ProjectedInbox,
     reference: &TerminalReference,
-) -> ReplyAgentResponse {
-    ReplyAgentResponse {
+) -> AgentReplyResult {
+    AgentReplyResult {
         status: status.to_owned(),
         error_code: String::new(),
-        agent: find_entry(projected, reference).map(|e| entry_to_proto(&e)),
+        agent: find_entry(projected, reference),
+    }
+}
+
+impl AgentProjectionManager {
+    pub async fn reply_agent(&self, req: ReplyAgentRequest) -> ReplyAgentResponse {
+        let request = req.request.and_then(crate::proto::request_from_proto);
+        let input = match ReplyInputKind::try_from(req.input_kind) {
+            Ok(ReplyInputKind::Key) => Some(ReplyInput::Key(req.input_value)),
+            Ok(ReplyInputKind::Text) => Some(ReplyInput::Text(req.input_value)),
+            Ok(ReplyInputKind::Unspecified) | Err(_) => None,
+        };
+        let (Some(request), Some(input)) = (request, input) else {
+            return ReplyAgentResponse {
+                status: String::new(),
+                error_code: "invalid_input".to_owned(),
+                agent: None,
+            };
+        };
+        let result = self.reply_agent_native(request, input).await;
+        ReplyAgentResponse {
+            status: result.status,
+            error_code: result.error_code,
+            agent: result.agent.as_ref().map(entry_to_proto),
+        }
+    }
+
+    pub async fn stop_agent(&self, req: StopAgentRequest) -> StopAgentResponse {
+        let Some(reference) = req.reference.and_then(crate::proto::ref_from_proto) else {
+            return StopAgentResponse {
+                stopped: false,
+                error_code: "agent_gone".to_owned(),
+            };
+        };
+        let result = self
+            .stop_agent_native(InboxEntryIdentity {
+                reference,
+                created_at: req.has_created_at.then_some(req.created_at),
+                turn: req.turn,
+                state: AgentState::from_proto(req.state),
+                since: req.has_since.then_some(req.since),
+            })
+            .await;
+        StopAgentResponse {
+            stopped: result.stopped,
+            error_code: result.error_code,
+        }
     }
 }
 

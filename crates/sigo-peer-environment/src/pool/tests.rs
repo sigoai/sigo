@@ -9,9 +9,7 @@ use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS;
-use sigo_protocol::environment::v1::{
-    GetRemoteStatusResponse, ListTargetAgentsRequest, PeerEnvironmentTargetServiceClient,
-};
+use sigo_protocol::environment::v1::{ListTargetAgentsRequest, PeerEnvironmentTargetServiceClient};
 use sigo_rpc::{
     RpcCallOptions, RpcError, StatusCode, Trailer, decode_open_header, encode_trailer_frame,
 };
@@ -123,7 +121,7 @@ async fn attach(answer: Option<Trailer>) -> Attached {
         ready: ReadyRemotePeer {
             scope,
             peer,
-            status: GetRemoteStatusResponse::default(),
+            status: crate::model::RemoteStatus::default(),
             source_id: "env-local".parse().unwrap(),
             source_generation: "source-generation".to_owned(),
             target_generation: "target-generation".to_owned(),

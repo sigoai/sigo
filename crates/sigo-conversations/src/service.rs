@@ -1,59 +1,35 @@
-//! `ChatService`, and what is left of `ConversationsService` (ADR-0102).
+//! Native caller attribution and Chat actions.
 
-use crate::ChatTerminal;
-use sigo_protocol::chat::v1::{
-    ChatDetail, ChatRefusal, ChatRefusalCode, ChatService, ChatServiceAnswerRequest,
-    ChatServiceAnswerResponse, ChatServicePressRequest, ChatServicePressResponse,
-    ChatServicePutImageRequest, ChatServicePutImageResponse, ChatServiceReadChoicesRequest,
-    ChatServiceReadChoicesResponse, ChatServiceReadCommandsRequest,
-    ChatServiceReadCommandsResponse, ChatServiceReadDetailRequest, ChatServiceReadDetailResponse,
-    ChatServiceReadOlderRequest, ChatServiceReadOlderResponse, ChatServiceSendRequest,
-    ChatServiceSendResponse, ChatServiceSetRequest, ChatServiceSetResponse, ChatServiceStopRequest,
-    ChatServiceStopResponse, ChatServiceWatchRequest, ChatServiceWatchResponse,
+use sigo_types::id::{
+    AccountId, ChatPanelId, ChatRequestId, ChatSendId, CliSessionId, EnvironmentId, IdError,
+    WorkbenchSession,
 };
-use sigo_protocol::conversations::v1::{
-    CallerConversation, ConversationsService, GetCallerContextRequest, GetCallerContextResponse,
-};
-use sigo_protocol::terminals::v1::TerminalRef as WireTerminal;
-use sigo_rpc::{
-    ResponseSink, RpcAuthorizer, StatusCode, TerminalOwnerCall, Trailer, WorkbenchCall,
-    run_to_completion,
-};
-use sigo_types::error::codes;
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
-use crate::chats::Chats;
+use crate::chat::{ChatChoice, ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, Input};
 use crate::images::valid_terminal_image;
 use crate::ports::{NativeCallerInput, NativeCallerPane, TerminalPort};
-use crate::updates::Follower;
-use crate::words::now_ms;
+use crate::{ChatTerminal, Chats};
 
-/// Older rows come in pages of at most this many.
-const MOST_ROWS: u32 = 500;
-
-fn terminal(terminal: Option<WireTerminal>) -> Result<ChatTerminal, Trailer> {
-    terminal
-        .and_then(|terminal| ChatTerminal::try_from(terminal).ok())
-        .ok_or_else(|| {
-            Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_ARGUMENT,
-                "A terminal is required.",
-            )
-        })
+/// Identity available to a native caller on this computer.
+#[derive(Debug, Clone, Default)]
+pub struct CallerContext {
+    pub environment_id: Option<EnvironmentId>,
+    pub account_id: Option<AccountId>,
+    pub service_origin: Option<String>,
+    pub terminal: Option<ChatTerminal>,
+    pub conversation: Option<CallerConversation>,
 }
 
-fn gone(what: &str) -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::NOT_FOUND,
-        format!("{what} is gone."),
-    )
+#[derive(Debug, Clone)]
+pub struct CallerConversation {
+    pub agent: String,
+    pub id: CliSessionId,
 }
 
 fn gone_request() -> ChatRefusal {
     ChatRefusal {
-        code: ChatRefusalCode::Stale as i32,
+        code: ChatRefusalCode::Stale,
         text: "This action is no longer available. Refresh the conversation.".to_owned(),
         draft: String::new(),
     }
@@ -61,17 +37,14 @@ fn gone_request() -> ChatRefusal {
 
 fn forbidden() -> ChatRefusal {
     ChatRefusal {
-        code: ChatRefusalCode::Forbidden as i32,
+        code: ChatRefusalCode::Forbidden,
         text: "This device can view this terminal but not type into it.".to_owned(),
         draft: String::new(),
     }
 }
 
 impl Chats {
-    async fn may_type(
-        &self,
-        session_id: &sigo_types::id::WorkbenchSession,
-    ) -> Result<(), ChatRefusal> {
+    async fn may_type(&self, session_id: &WorkbenchSession) -> Result<(), ChatRefusal> {
         if self.access.may_type(session_id).await {
             Ok(())
         } else {
@@ -79,35 +52,106 @@ impl Chats {
         }
     }
 
-    async fn send_message(
+    pub(crate) async fn read_choices(
         &self,
-        session_id: &sigo_types::id::WorkbenchSession,
+        session_id: &WorkbenchSession,
         terminal: &ChatTerminal,
-        request: &ChatServiceSendRequest,
+        setting: &str,
+    ) -> Result<(Vec<ChatChoice>, &'static str), ChatRefusal> {
+        // Some agents only show them after a command was typed.
+        let lease = self.lease(terminal);
+        self.may_type(session_id).await?;
+        lease
+            .with(async |session| session.read_choices(setting).await)
+            .await
+    }
+
+    pub(crate) async fn put_image(
+        &self,
+        session_id: &WorkbenchSession,
+        terminal: &ChatTerminal,
+        media_type: &str,
+        data: &[u8],
+    ) -> Result<String, ChatRefusal> {
+        self.may_type(session_id).await?;
+        if !valid_terminal_image(data, media_type) {
+            return Err(ChatRefusal {
+                code: ChatRefusalCode::NotSent,
+                text: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.".to_owned(),
+                draft: String::new(),
+            });
+        }
+        self.host
+            .port
+            .save_image(terminal, media_type, data)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub(crate) async fn press(
+        &self,
+        session_id: &WorkbenchSession,
+        terminal: &ChatTerminal,
+        panel_id: Result<ChatPanelId, IdError>,
+        input: Input,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
-        let send_id = request.send_id.parse().map_err(|_| gone_request())?;
+        let panel_id = panel_id.map_err(|_| gone_request())?;
         self.lease(terminal)
-            .with(async |session| {
-                session
-                    .send(
-                        &send_id,
-                        &request.text,
-                        &request.images,
-                        request.replace_draft,
-                    )
-                    .await
-            })
+            .with(async |session| session.press(&panel_id, input).await)
             .await?;
         self.inbox.typed(terminal, session_id).await;
         Ok(())
     }
 
-    async fn answer_request(
+    pub(crate) async fn stop(
         &self,
-        session_id: &sigo_types::id::WorkbenchSession,
+        session_id: &WorkbenchSession,
         terminal: &ChatTerminal,
-        request: &ChatServiceAnswerRequest,
+    ) -> Result<(), ChatRefusal> {
+        self.may_type(session_id).await?;
+        self.lease(terminal)
+            .with(async |session| session.stop().await)
+            .await
+    }
+
+    pub(crate) async fn set(
+        &self,
+        session_id: &WorkbenchSession,
+        terminal: &ChatTerminal,
+        setting: &str,
+        choice: &str,
+    ) -> Result<(), ChatRefusal> {
+        self.may_type(session_id).await?;
+        self.lease(terminal)
+            .with(async |session| session.set(setting, choice).await)
+            .await
+    }
+
+    pub(crate) async fn send_message(
+        &self,
+        session_id: &WorkbenchSession,
+        terminal: &ChatTerminal,
+        send_id: Result<ChatSendId, IdError>,
+        text: &str,
+        images: &[String],
+        replace_draft: bool,
+    ) -> Result<(), ChatRefusal> {
+        self.may_type(session_id).await?;
+        let send_id = send_id.map_err(|_| gone_request())?;
+        self.lease(terminal)
+            .with(async |session| session.send(&send_id, text, images, replace_draft).await)
+            .await?;
+        self.inbox.typed(terminal, session_id).await;
+        Ok(())
+    }
+
+    pub(crate) async fn answer_request(
+        &self,
+        session_id: &WorkbenchSession,
+        terminal: &ChatTerminal,
+        request_id: Result<ChatRequestId, IdError>,
+        answers: Result<Vec<ChatQuestionAnswer>, IdError>,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
         let device = self.access.device_name(session_id).await;
@@ -118,8 +162,8 @@ impl Chats {
             .with(async |session| {
                 session
                     .answer(
-                        &request.request_id.parse().map_err(|_| gone_request())?,
-                        &request.answers,
+                        &request_id.map_err(|_| gone_request())?,
+                        answers.as_deref(),
                         &device,
                     )
                     .await
@@ -138,15 +182,15 @@ pub async fn caller_context(
     port: &dyn TerminalPort,
     paths: &AdapterPaths,
     input: NativeCallerInput,
-) -> (GetCallerContextResponse, Option<u64>) {
+) -> (CallerContext, Option<u64>) {
     let Some(environment_id) = input.environment_id else {
-        return (GetCallerContextResponse::default(), None);
+        return (CallerContext::default(), None);
     };
-    let mut response = GetCallerContextResponse {
-        environment_id: environment_id.to_string(),
+    let mut response = CallerContext {
+        environment_id: Some(environment_id.clone()),
         terminal: None,
         conversation: None,
-        account_id: input.account_id.map(sigo_types::id::AccountId::into_inner),
+        account_id: input.account_id,
         service_origin: input.service_origin,
     };
     let Some(pane) = input.pane else {
@@ -158,7 +202,7 @@ pub async fn caller_context(
         terminal_id: pane.terminal_id.clone(),
     };
     response.conversation = caller_conversation(port, paths, &pane, &terminal).await;
-    response.terminal = Some(terminal.into());
+    response.terminal = Some(terminal);
     (response, pane.created_at)
 }
 
@@ -182,305 +226,10 @@ pub async fn caller_conversation(
 }
 
 /// The conversation id of a local agent terminal.
-pub async fn conversation_id(facts: TerminalFacts, paths: AdapterPaths) -> Option<String> {
+pub async fn conversation_id(facts: TerminalFacts, paths: AdapterPaths) -> Option<CliSessionId> {
     crate::worker::run(&tokio_util::sync::CancellationToken::new(), move |stops| {
         facts.conversation_id(&paths, stops)
     })
     .await
     .flatten()
-}
-
-/// What types into the terminal runs to its end, also when the device that asked goes away: half of the keys would
-/// leave the agent in the middle of a menu.
-impl<A> ChatService<A> for Chats
-where
-    A: RpcAuthorizer,
-    A::WorkbenchCtx: WorkbenchCall,
-{
-    async fn watch(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServiceWatchRequest,
-        responses: ResponseSink<ChatServiceWatchResponse>,
-    ) -> Result<(), Trailer> {
-        let mut view = self.view(&terminal(request.terminal)?, request.rows);
-        let session_id = caller.session_id();
-        let mut client = Follower::new(request.rows.min(MOST_ROWS));
-        loop {
-            let now = view.shown.borrow_and_update().clone();
-            // shortcut: a device whose access changes is told with the next change; watch the grants once they can be
-            // changed while a device is connected.
-            if let Some(now) = now
-                && let Some(update) = client.next(&now, self.access.may_type(&session_id).await)
-            {
-                responses
-                    .send(&ChatServiceWatchResponse {
-                        now: now_ms(),
-                        update: Some(update),
-                    })
-                    .await?;
-            }
-            tokio::select! {
-                () = caller.rpc_context().cancelled() => return Ok(()),
-                changed = view.shown.changed() => if changed.is_err() {
-                    return Ok(());
-                },
-            }
-        }
-    }
-
-    async fn read_older(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: ChatServiceReadOlderRequest,
-    ) -> Result<ChatServiceReadOlderResponse, Trailer> {
-        let lease = self.lease(&terminal(request.terminal)?);
-        let count = usize::try_from(request.rows.clamp(1, MOST_ROWS)).unwrap_or(1);
-        let (rows, older) = lease
-            .with(async |session| {
-                session
-                    .read_older(&request.conversation, &request.before, count)
-                    .await
-            })
-            .await
-            .ok_or_else(|| gone("This row"))?;
-        Ok(ChatServiceReadOlderResponse { rows, older })
-    }
-
-    async fn read_detail(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: ChatServiceReadDetailRequest,
-    ) -> Result<ChatServiceReadDetailResponse, Trailer> {
-        let lease = self.lease(&terminal(request.terminal)?);
-        let detail: Option<ChatDetail> = lease
-            .with(async |session| {
-                session
-                    .read_detail(&request.conversation, &request.id)
-                    .await
-            })
-            .await;
-        Ok(ChatServiceReadDetailResponse {
-            detail: Some(detail.ok_or_else(|| gone("This row"))?),
-        })
-    }
-
-    async fn read_commands(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: ChatServiceReadCommandsRequest,
-    ) -> Result<ChatServiceReadCommandsResponse, Trailer> {
-        let terminal = terminal(request.terminal)?;
-        Ok(self.host.read_commands(&terminal).await)
-    }
-
-    async fn read_choices(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServiceReadChoicesRequest,
-    ) -> Result<ChatServiceReadChoicesResponse, Trailer> {
-        let (chats, session_id) = (self.clone(), caller.session_id());
-        run_to_completion(async move {
-            let lease = chats.lease(&terminal(request.terminal)?);
-            // Some agents only show them after a command was typed.
-            let read = match chats.may_type(&session_id).await {
-                Ok(()) => {
-                    lease
-                        .with(async |session| session.read_choices(&request.setting).await)
-                        .await
-                }
-                Err(refusal) => Err(refusal),
-            };
-            Ok(match read {
-                Ok((choices, more)) => ChatServiceReadChoicesResponse {
-                    choices,
-                    more_command: more.to_owned(),
-                    refusal: None,
-                },
-                Err(refusal) => ChatServiceReadChoicesResponse {
-                    refusal: Some(refusal),
-                    ..Default::default()
-                },
-            })
-        })
-        .await
-    }
-
-    async fn send(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServiceSendRequest,
-    ) -> Result<ChatServiceSendResponse, Trailer> {
-        let (chats, session_id) = (self.clone(), caller.session_id());
-        run_to_completion(async move {
-            let terminal = terminal(request.terminal.clone())?;
-            let sent = chats.send_message(&session_id, &terminal, &request).await;
-            Ok(ChatServiceSendResponse {
-                refusal: sent.err(),
-            })
-        })
-        .await
-    }
-
-    async fn put_image(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServicePutImageRequest,
-    ) -> Result<ChatServicePutImageResponse, Trailer> {
-        let terminal = terminal(request.terminal)?;
-        let saved = if let Err(refusal) = self.may_type(&caller.session_id()).await {
-            Err(refusal)
-        } else if valid_terminal_image(&request.data, &request.media_type) {
-            self.host
-                .port
-                .save_image(&terminal, &request.media_type, &request.data)
-                .await
-                .map_err(ChatRefusal::from)
-        } else {
-            Err(ChatRefusal {
-                code: ChatRefusalCode::NotSent as i32,
-                text: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.".to_owned(),
-                draft: String::new(),
-            })
-        };
-        Ok(match saved {
-            Ok(path) => ChatServicePutImageResponse {
-                path,
-                refusal: None,
-            },
-            Err(refusal) => ChatServicePutImageResponse {
-                path: String::new(),
-                refusal: Some(refusal),
-            },
-        })
-    }
-
-    async fn answer(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServiceAnswerRequest,
-    ) -> Result<ChatServiceAnswerResponse, Trailer> {
-        let (chats, session_id) = (self.clone(), caller.session_id());
-        run_to_completion(async move {
-            let terminal = terminal(request.terminal.clone())?;
-            let answered = chats.answer_request(&session_id, &terminal, &request).await;
-            Ok(ChatServiceAnswerResponse {
-                refusal: answered.err(),
-            })
-        })
-        .await
-    }
-
-    async fn press(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServicePressRequest,
-    ) -> Result<ChatServicePressResponse, Trailer> {
-        let terminal = terminal(request.terminal)?;
-        let Some(input) = request.input else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_ARGUMENT,
-                "A key or text is required.",
-            ));
-        };
-        let (chats, session_id) = (self.clone(), caller.session_id());
-        run_to_completion(async move {
-            let pressed = match chats.may_type(&session_id).await {
-                Ok(()) => {
-                    chats
-                        .lease(&terminal)
-                        .with(async |session| {
-                            session
-                                .press(
-                                    &request.panel_id.parse().map_err(|_| gone_request())?,
-                                    input,
-                                )
-                                .await
-                        })
-                        .await
-                }
-                Err(refusal) => Err(refusal),
-            };
-            if pressed.is_ok() {
-                chats.inbox.typed(&terminal, &session_id).await;
-            }
-            Ok(ChatServicePressResponse {
-                refusal: pressed.err(),
-            })
-        })
-        .await
-    }
-
-    async fn stop(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServiceStopRequest,
-    ) -> Result<ChatServiceStopResponse, Trailer> {
-        let terminal = terminal(request.terminal)?;
-        let (chats, session_id) = (self.clone(), caller.session_id());
-        run_to_completion(async move {
-            let stopped = match chats.may_type(&session_id).await {
-                Ok(()) => {
-                    chats
-                        .lease(&terminal)
-                        .with(async |session| session.stop().await)
-                        .await
-                }
-                Err(refusal) => Err(refusal),
-            };
-            Ok(ChatServiceStopResponse {
-                refusal: stopped.err(),
-            })
-        })
-        .await
-    }
-
-    async fn set(
-        &self,
-        caller: A::WorkbenchCtx,
-        request: ChatServiceSetRequest,
-    ) -> Result<ChatServiceSetResponse, Trailer> {
-        let terminal = terminal(request.terminal)?;
-        let (chats, session_id) = (self.clone(), caller.session_id());
-        run_to_completion(async move {
-            let set = match chats.may_type(&session_id).await {
-                Ok(()) => {
-                    chats
-                        .lease(&terminal)
-                        .with(async |session| session.set(&request.setting, &request.choice).await)
-                        .await
-                }
-                Err(refusal) => Err(refusal),
-            };
-            Ok(ChatServiceSetResponse { refusal: set.err() })
-        })
-        .await
-    }
-}
-
-impl<A> ConversationsService<A> for Chats
-where
-    A: RpcAuthorizer,
-    A::LocalOwnerCtx: TerminalOwnerCall,
-{
-    async fn get_caller_context(
-        &self,
-        caller: A::LocalOwnerCtx,
-        _request: GetCallerContextRequest,
-    ) -> Result<GetCallerContextResponse, Trailer> {
-        let input = self
-            .context
-            .native_caller_input(caller.terminal_peer())
-            .await;
-        if !input.is_native_unix {
-            return Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                codes::PERMISSION_DENIED,
-                "Caller context requires a native Unix socket.",
-            ));
-        }
-        let (context, _) = caller_context(self.host.port.as_ref(), &self.host.paths, input).await;
-        Ok(context)
-    }
 }

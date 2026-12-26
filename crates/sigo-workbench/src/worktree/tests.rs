@@ -173,13 +173,10 @@ fn parses_agent_availability_probe_output() {
         "sigo-host-runtime:opencode\trelative/path\tready\t0.1.0\n",
     );
     let parsed = parse_agent_availability_output(sample);
-    assert_eq!(parsed.claude, AgentPresetAvailability::Available as i32);
-    assert_eq!(parsed.codex, AgentPresetAvailability::Missing as i32);
-    assert_eq!(
-        parsed.antigravity,
-        AgentPresetAvailability::Available as i32
-    );
-    assert_eq!(parsed.opencode, AgentPresetAvailability::Missing as i32);
+    assert_eq!(parsed.claude, AgentPresetAvailability::Available);
+    assert_eq!(parsed.codex, AgentPresetAvailability::Missing);
+    assert_eq!(parsed.antigravity, AgentPresetAvailability::Available);
+    assert_eq!(parsed.opencode, AgentPresetAvailability::Missing);
 }
 
 #[tokio::test]
@@ -437,7 +434,7 @@ async fn a_branch_with_missing_files_is_refused_with_the_next_step() {
     .await
     .unwrap_err();
     assert!(!marker.exists(), "the transport command ran");
-    assert_eq!(refused.domain_code, codes::WORKTREE_FAILED);
+    assert_eq!(refused.code, codes::WORKTREE_FAILED);
     assert!(
         refused.message.contains("git checkout"),
         "{}",

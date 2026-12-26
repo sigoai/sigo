@@ -3,6 +3,7 @@
 
 mod adapter;
 mod agy;
+mod chat;
 mod chats;
 mod claude;
 mod codex;
@@ -22,8 +23,10 @@ mod paint;
 mod phase;
 mod ports;
 mod proc_files;
+mod proto;
 mod query;
 mod reader;
+mod rpc;
 mod screen;
 mod service;
 mod session;
@@ -46,4 +49,6 @@ pub use ports::{
     NativeCallerPane, TerminalPort, resolve_claude_home, schema_plan,
 };
 pub use screen::{AgentPrompt, AgentScreen, asks_silently, read_agent_screen};
-pub use service::{caller_context, caller_conversation, conversation_id};
+pub use service::{
+    CallerContext, CallerConversation, caller_context, caller_conversation, conversation_id,
+};

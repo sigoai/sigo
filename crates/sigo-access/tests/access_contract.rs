@@ -26,7 +26,7 @@ use sigo_protocol::access::v1::{
     RevokeDeviceRequest, RevokeDeviceResponse, SetOwnerPolicyRequest, SetOwnerPolicyResponse,
     device_access_service, owner_access_service,
 };
-use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode, Trailer};
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode};
 use sigo_service_client::signing::DeviceKeyJwk;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
@@ -491,9 +491,9 @@ impl ApprovalGatePort for AllowImmediateGate {
         &self,
         _peer: PeerCredentials,
         _facts: ApprovalFacts,
-        immediate: BoxFuture<'static, Result<bool, Trailer>>,
+        immediate: BoxFuture<'static, Result<bool, sigo_types::error::DomainError>>,
         _deferred: ApprovalDeferred,
-    ) -> BoxFuture<'static, Result<bool, Trailer>> {
+    ) -> BoxFuture<'static, Result<bool, sigo_types::error::DomainError>> {
         immediate
     }
 }

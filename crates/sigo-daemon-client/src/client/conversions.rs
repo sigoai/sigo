@@ -24,7 +24,7 @@ impl LocalAccountLink {
             account_id: value
                 .account_id
                 .parse()
-                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
+                .map_err(LocalClientError::InvalidId)?,
         })
     }
 }
@@ -66,7 +66,7 @@ impl PendingDeviceApproval {
             device_id: value
                 .device_id
                 .parse()
-                .map_err(|err: sigo_types::id::IdError| LocalClientError::Rpc(err.to_string()))?,
+                .map_err(LocalClientError::InvalidId)?,
             name: value.name,
             code: value.code,
             expires_at_ms: value.expires_at_ms,

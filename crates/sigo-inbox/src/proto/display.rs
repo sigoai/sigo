@@ -1,7 +1,11 @@
 //! Serialize the wire display snapshot in the offline Inbox cache format.
 
+use super::ref_to_proto;
+use crate::display::InboxDisplaySnapshot as Display;
 use serde::Serialize;
-use sigo_protocol::terminals::v1::{InboxDisplayEntry, TerminalRef};
+use sigo_protocol::terminals::v1::{
+    InboxDisplayEntry, InboxDisplaySnapshot, InboxMark, TerminalRef,
+};
 
 use crate::inbox::{AgentState, InboxGroup};
 
@@ -108,4 +112,46 @@ impl<'a> DisplaySnapshot<'a> {
             entries: entries.iter().map(Into::into).collect(),
         }
     }
+}
+
+pub(crate) fn display_to_proto(snapshot: &Display) -> InboxDisplaySnapshot {
+    InboxDisplaySnapshot {
+        saved_at: snapshot.saved_at,
+        entries: display_entries(&snapshot.entries),
+    }
+}
+
+pub(crate) fn display_entries(
+    entries: &[crate::display::InboxDisplayEntry],
+) -> Vec<InboxDisplayEntry> {
+    entries
+        .iter()
+        .map(|entry| InboxDisplayEntry {
+            reference: Some(ref_to_proto(&entry.reference)),
+            has_created_at: entry.created_at.is_some(),
+            created_at: entry.created_at.unwrap_or_default(),
+            group: entry.group.to_proto(),
+            state: entry.state.map_or(0, AgentState::to_proto),
+            title: entry.title.clone(),
+            agent: entry.agent.clone(),
+            kind: entry.kind.clone(),
+            cwd: entry.cwd.clone(),
+            has_progress: entry.progress.is_some(),
+            progress: entry.progress.unwrap_or_default(),
+            has_since: entry.since.is_some(),
+            since: entry.since.unwrap_or_default(),
+            turn: entry.turn,
+            parent: entry.parent.as_ref().map(ref_to_proto),
+            detached: entry.detached,
+            mark: Some(InboxMark {
+                read: entry.mark.read,
+                has_snoozed_until: entry.mark.snoozed_until.is_some(),
+                snoozed_until: entry.mark.snoozed_until.unwrap_or_default(),
+                has_reminded_at: entry.mark.reminded_at.is_some(),
+                reminded_at: entry.mark.reminded_at.unwrap_or_default(),
+                muted: entry.mark.muted,
+                pinned: entry.mark.pinned,
+            }),
+        })
+        .collect()
 }

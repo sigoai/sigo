@@ -24,20 +24,29 @@ const FINDS_WITHIN: Duration = Duration::from_secs(5);
 const ENDS_WITHIN: Duration = Duration::from_secs(4);
 const MOST_BYTES: u64 = 16 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub(crate) enum QueryFailed {
+    #[error("Could not start the agent.")]
     DidNotStart,
+    #[error("Could not start the agent.")]
+    Spawn(#[source] std::io::Error),
     /// It ended without an answer.
+    #[error("The agent did not answer.")]
     NoAnswer,
+    #[error("The agent did not answer.")]
+    Read(#[source] std::io::Error),
+    #[error("The agent did not answer in time.")]
     TookTooLong,
 }
 
 impl QueryFailed {
     /// One sentence for the person. It never has anything of what the program wrote.
-    pub(crate) fn words(self, agent: &str) -> String {
+    pub(crate) fn words(&self, agent: &str) -> String {
         match self {
-            Self::DidNotStart => format!("Sigo could not start {agent} to ask for them."),
-            Self::NoAnswer => format!("{agent} did not list them."),
+            Self::DidNotStart | Self::Spawn(_) => {
+                format!("Sigo could not start {agent} to ask for them.")
+            }
+            Self::NoAnswer | Self::Read(_) => format!("{agent} did not list them."),
             Self::TookTooLong => format!("{agent} did not answer in time."),
         }
     }
@@ -72,7 +81,7 @@ impl Queries {
                 .process_group(0)
                 .kill_on_drop(true)
                 .spawn()
-                .map_err(|_| QueryFailed::DidNotStart)?;
+                .map_err(QueryFailed::Spawn)?;
             let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
             let answered = match (stdin, stdout) {
                 (Some(stdin), Some(stdout)) => tokio::select! {
@@ -104,7 +113,12 @@ async fn converse<T>(
     let listen = async {
         let mut reader = BufReader::new(stdout.take(MOST_BYTES));
         let mut line = Vec::new();
-        while matches!(reader.read_until(b'\n', &mut line).await, Ok(read) if read > 0) {
+        while reader
+            .read_until(b'\n', &mut line)
+            .await
+            .map_err(QueryFailed::Read)?
+            > 0
+        {
             if let Some(answer) = answer(&String::from_utf8_lossy(&line)) {
                 return Ok(answer);
             }
@@ -284,7 +298,7 @@ mod tests {
             })
         })
         .await;
-        assert_eq!(got.as_deref(), Ok("yes please"));
+        assert_eq!(got.unwrap(), "yes please");
     }
 
     #[tokio::test]
@@ -294,18 +308,25 @@ mod tests {
             queries.ask(command, "", seconds(20), |line| Some(line.len()))
         })
         .await;
-        assert_eq!(got, Ok(3_000_001));
+        assert_eq!(got.unwrap(), 3_000_001);
     }
 
     #[tokio::test]
     async fn says_why_there_is_no_answer() {
-        for (command, why) in [
-            (Command::new("/nowhere/agent"), QueryFailed::DidNotStart),
-            (shell("echo no; exit 3"), QueryFailed::NoAnswer),
-        ] {
-            let got = queries(|queries| queries.ask(command, "", seconds(5), |_| None::<()>)).await;
-            assert_eq!(got, Err(why));
-        }
+        let ask =
+            |command| queries(move |queries| queries.ask(command, "", seconds(5), |_| None::<()>));
+        let failed = ask(Command::new("/nowhere/agent")).await.unwrap_err();
+        let source = std::error::Error::source(&failed).unwrap();
+        assert_eq!(
+            source.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            failed.words("Codex"),
+            "Sigo could not start Codex to ask for them."
+        );
+        let failed = ask(shell("echo no; exit 3")).await.unwrap_err();
+        assert!(matches!(failed, QueryFailed::NoAnswer));
     }
 
     #[tokio::test]
@@ -328,12 +349,12 @@ mod tests {
                 (pids, got)
             })
             .await;
-            let want = if answers {
-                Ok(())
+            if answers {
+                got.unwrap();
             } else {
-                Err(QueryFailed::TookTooLong)
-            };
-            assert_eq!((got, pids.len()), (want, 2), "{script}");
+                assert!(matches!(got, Err(QueryFailed::TookTooLong)), "{script}");
+            }
+            assert_eq!(pids.len(), 2, "{script}");
             // The system takes a moment to clear away a child whose parent ended first.
             let until = Instant::now() + seconds(5);
             while pids.iter().any(|pid| is_process_alive(*pid)) {

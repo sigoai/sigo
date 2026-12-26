@@ -1,4 +1,28 @@
 use super::*;
+pub(super) struct ResolvedCoreTarget {
+    pub(super) _socket_path: PathBuf,
+    pub(super) session: CoreSession,
+    pub(super) machine_name: Option<String>,
+}
+
+impl ResolvedCoreTarget {
+    pub(super) fn route_address(&self, address: &str) -> String {
+        match &self.machine_name {
+            Some(machine) => format!("{machine}/{address}"),
+            None => address.to_owned(),
+        }
+    }
+
+    pub(super) fn strip_address(&self, address: &str) -> String {
+        if let Some(machine) = &self.machine_name
+            && let Some(rest) = address.strip_prefix(&format!("{machine}/"))
+            && !rest.is_empty()
+        {
+            return rest.to_owned();
+        }
+        address.to_owned()
+    }
+}
 
 impl TerminalDirectoryManager {
     pub fn new(
@@ -21,7 +45,7 @@ impl TerminalDirectoryManager {
         &self.config
     }
 
-    fn checkpoint_previews(
+    pub(super) fn checkpoint_previews(
         &self,
         key: &str,
         previews: &HashMap<String, String>,
@@ -43,7 +67,7 @@ impl TerminalDirectoryManager {
     }
 
     /// Lists all local cores, Remote machines, and their live/finished terminals.
-    pub async fn list_directory(&self, refresh: bool) -> Result<ListDirectoryResponse, Trailer> {
+    pub async fn list_directory(&self, refresh: bool) -> Result<EnvironmentDirectory, DomainError> {
         let env_info = self.config.environment_scope.local_environment().await;
         if !refresh
             && let Some(cached) = self
@@ -56,8 +80,8 @@ impl TerminalDirectoryManager {
 
         let cores = self.streams.live_core_sessions().await;
         if cores.is_empty() {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
@@ -118,11 +142,11 @@ impl TerminalDirectoryManager {
             }
 
             projected_cores.push(ProjectedCoreDirectory {
-                core_id: core_id.into_inner(),
+                core_id,
                 name: core_name,
                 machine: None,
-                freshness: DirectoryFreshness::Fresh as i32,
-                terminals: local_terms.iter().map(project_terminal).collect(),
+                freshness: DirectoryFreshness::Fresh,
+                terminals: local_terms.iter().filter_map(project_terminal).collect(),
             });
 
             let mut seen_machine_ids: HashSet<CoreId> = HashSet::new();
@@ -140,32 +164,32 @@ impl TerminalDirectoryManager {
                     crate::layout::select_machine_by_id(&machines_list, &id).unwrap_or(machine);
                 let raw = machine_terms.remove(&chosen.name).unwrap_or_default();
                 let freshness = if chosen.state == MachineState::Connected {
-                    DirectoryFreshness::Fresh as i32
+                    DirectoryFreshness::Fresh
                 } else {
-                    DirectoryFreshness::Stale as i32
+                    DirectoryFreshness::Stale
                 };
                 projected_cores.push(ProjectedCoreDirectory {
-                    core_id: chosen.id.clone(),
+                    core_id: id.clone(),
                     name: chosen.name.clone(),
-                    machine: Some(project_machine(chosen)),
+                    machine: Some(project_machine(chosen, id)),
                     freshness,
-                    terminals: raw.iter().map(project_terminal).collect(),
+                    terminals: raw.iter().filter_map(project_terminal).collect(),
                 });
             }
         }
 
         if projected_cores.is_empty() {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         }
 
         let core_status = LocalCoreStatus {
-            state: LocalCoreConnectionState::Connected as i32,
+            state: LocalCoreConnectionState::Connected,
             generation,
-            freshness: DirectoryFreshness::Fresh as i32,
+            freshness: DirectoryFreshness::Fresh,
             last_synced_at_ms: Some(synced_at_ms),
             last_error_stage: None,
             last_error_code: None,
@@ -175,34 +199,31 @@ impl TerminalDirectoryManager {
             last_recovered_at_ms: None,
         };
 
-        Ok(ListDirectoryResponse {
-            directory: Some(EnvironmentDirectory {
-                environment_id: env_info.id.into_inner(),
-                name: env_info.name,
-                freshness: DirectoryFreshness::Fresh as i32,
-                core_status: Some(core_status),
-                cores: projected_cores,
-            }),
+        Ok(EnvironmentDirectory {
+            environment_id: env_info.id,
+            name: env_info.name,
+            freshness: DirectoryFreshness::Fresh,
+            core_status: Some(core_status),
+            cores: projected_cores,
         })
     }
 
     /// Reruns an exited terminal, replacing it in the shared layout and coalescing concurrent calls.
-    pub async fn rerun_terminal(
+    pub(super) async fn rerun_terminal(
         &self,
-        req: RerunTerminalRequest,
+        reference: DirectoryTarget,
         environment_id: &EnvironmentId,
         may_control: bool,
-    ) -> Result<RerunTerminalResponse, Trailer> {
-        let reference = validate_terminal_ref(req.reference.as_ref())?;
+    ) -> Result<TerminalId, DomainError> {
         if !may_control {
-            return Err(Trailer::error(
-                StatusCode::PermissionDenied,
+            return Err(DomainError::new(
+                ErrorKind::PermissionDenied,
                 codes::CONTROL_DENIED,
                 "Control permission is required to rerun a terminal.",
             ));
         }
         if reference.environment != *environment_id {
-            return Err(terminal_unavailable_trailer());
+            return Err(terminal_unavailable_error());
         }
 
         let key = reference.clone();
@@ -231,63 +252,57 @@ impl TerminalDirectoryManager {
 
         loop {
             if let Some(result) = rx.borrow().clone() {
-                return match result {
-                    Ok(terminal_id) => Ok(RerunTerminalResponse {
-                        terminal_id: terminal_id.into_inner(),
-                    }),
-                    Err(err) => Err(err.into_trailer()),
-                };
+                return result;
             }
             if rx.changed().await.is_err() {
-                return Err(core_unavailable_trailer());
+                return Err(core_unavailable_error());
             }
         }
     }
 
     /// Ends a program and forgets its terminal. One that is gone already counts as ended.
-    pub async fn end_terminal(
+    pub(super) async fn end_terminal(
         &self,
-        req: EndTerminalRequest,
+        reference: DirectoryTarget,
         environment_id: &EnvironmentId,
         may_control: bool,
-    ) -> Result<EndTerminalResponse, Trailer> {
-        let reference = validate_terminal_ref(req.reference.as_ref())?;
+    ) -> Result<(), DomainError> {
         if !may_control {
-            return Err(Trailer::error(
-                StatusCode::PermissionDenied,
+            return Err(DomainError::new(
+                ErrorKind::PermissionDenied,
                 codes::CONTROL_DENIED,
                 "Control permission is required to end a terminal.",
             ));
         }
         if reference.environment != *environment_id {
-            return Err(terminal_unavailable_trailer());
+            return Err(terminal_unavailable_error());
         }
         let Some(target) = self.resolve_core_target(&reference.core_id).await else {
-            return Err(terminal_unavailable_trailer());
+            return Err(terminal_unavailable_error());
         };
         let routed = target.route_address(reference.terminal_id.as_str());
         match kill_and_rm_terminal(&target.session, &routed).await {
-            Ok(()) => Ok(EndTerminalResponse {}),
-            Err(err) if err.is_write_outcome_unknown() => Err(Trailer::error(
-                StatusCode::DeadlineExceeded,
+            Ok(()) => Ok(()),
+            Err(err) if err.is_write_outcome_unknown() => Err(DomainError::new(
+                ErrorKind::DeadlineExceeded,
                 codes::OUTCOME_UNKNOWN,
                 "It is not known whether the terminal ended.",
             )),
-            Err(err) => Err(Trailer::error(
-                StatusCode::Unavailable,
+            Err(err) => Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 err.to_string(),
             )),
         }
     }
 
-    async fn execute_rerun(&self, reference: &DirectoryTarget) -> Result<TerminalId, RerunError> {
+    async fn execute_rerun(&self, reference: &DirectoryTarget) -> Result<TerminalId, DomainError> {
         let Some(target) = self.resolve_core_target(&reference.core_id).await else {
-            return Err(RerunError {
-                status: StatusCode::NotFound,
-                domain_code: codes::TERMINAL_UNAVAILABLE,
-                message: "The selected Terminal is unavailable.".to_owned(),
-            });
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
+                codes::TERMINAL_UNAVAILABLE,
+                "The selected Terminal is unavailable.",
+            ));
         };
 
         let routed_old = target.route_address(reference.terminal_id.as_str());
@@ -297,34 +312,34 @@ impl TerminalDirectoryManager {
             {
                 Ok(Ok(term)) => term,
                 Ok(Err(CoreError::Rpc(rpc))) if rpc.kind == CoreErrorKind::NotFound => {
-                    return Err(RerunError {
-                        status: StatusCode::NotFound,
-                        domain_code: codes::TERMINAL_UNAVAILABLE,
-                        message: "The selected Terminal is unavailable.".to_owned(),
-                    });
+                    return Err(DomainError::new(
+                        ErrorKind::NotFound,
+                        codes::TERMINAL_UNAVAILABLE,
+                        "The selected Terminal is unavailable.",
+                    ));
                 }
                 Ok(Err(err)) => {
-                    return Err(RerunError {
-                        status: StatusCode::Unavailable,
-                        domain_code: codes::CORE_UNAVAILABLE,
-                        message: err.to_string(),
-                    });
+                    return Err(DomainError::new(
+                        ErrorKind::Unavailable,
+                        codes::CORE_UNAVAILABLE,
+                        err.to_string(),
+                    ));
                 }
                 Err(_) => {
-                    return Err(RerunError {
-                        status: StatusCode::Unavailable,
-                        domain_code: codes::CORE_UNAVAILABLE,
-                        message: "Timed out reading terminal state.".to_owned(),
-                    });
+                    return Err(DomainError::new(
+                        ErrorKind::Unavailable,
+                        codes::CORE_UNAVAILABLE,
+                        "Timed out reading terminal state.",
+                    ));
                 }
             };
 
         if facts.state != TerminalState::Finished || facts.argv.is_empty() {
-            return Err(RerunError {
-                status: StatusCode::NotFound,
-                domain_code: codes::TERMINAL_UNAVAILABLE,
-                message: "Only finished terminals with a reusable command can be rerun.".to_owned(),
-            });
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
+                codes::TERMINAL_UNAVAILABLE,
+                "Only finished terminals with a reusable command can be rerun.",
+            ));
         }
 
         // Verify the old terminal is still placed in the shared layout before spawning a replacement.
@@ -336,18 +351,18 @@ impl TerminalDirectoryManager {
         {
             Ok(Ok(doc)) => doc,
             Ok(Err(err)) => {
-                return Err(RerunError {
-                    status: StatusCode::Unavailable,
-                    domain_code: codes::CORE_UNAVAILABLE,
-                    message: err.to_string(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
+                    codes::CORE_UNAVAILABLE,
+                    err.to_string(),
+                ));
             }
             Err(_) => {
-                return Err(RerunError {
-                    status: StatusCode::Unavailable,
-                    domain_code: codes::CORE_UNAVAILABLE,
-                    message: "Timed out reading layout document.".to_owned(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
+                    codes::CORE_UNAVAILABLE,
+                    "Timed out reading layout document.",
+                ));
             }
         };
         let in_layout = initial_doc
@@ -355,11 +370,11 @@ impl TerminalDirectoryManager {
             .as_ref()
             .is_some_and(|doc| layout_shows_terminal(doc, reference.terminal_id.as_str()));
         if !in_layout {
-            return Err(RerunError {
-                status: StatusCode::NotFound,
-                domain_code: codes::TERMINAL_UNAVAILABLE,
-                message: "The finished terminal is no longer in the layout.".to_owned(),
-            });
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
+                codes::TERMINAL_UNAVAILABLE,
+                "The finished terminal is no longer in the layout.",
+            ));
         }
 
         let mut labels: BTreeMap<String, String> = facts.labels.into_iter().collect();
@@ -383,37 +398,35 @@ impl TerminalDirectoryManager {
         {
             Ok(Ok(res)) => res.address,
             Ok(Err(err)) if err.is_write_outcome_unknown() => {
-                return Err(RerunError {
-                    status: StatusCode::DeadlineExceeded,
-                    domain_code: codes::OUTCOME_UNKNOWN,
-                    message: "Terminal rerun outcome is unknown.".to_owned(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::DeadlineExceeded,
+                    codes::OUTCOME_UNKNOWN,
+                    "Terminal rerun outcome is unknown.",
+                ));
             }
             Ok(Err(err)) => {
-                return Err(RerunError {
-                    status: StatusCode::Unavailable,
-                    domain_code: codes::CORE_UNAVAILABLE,
-                    message: err.to_string(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
+                    codes::CORE_UNAVAILABLE,
+                    err.to_string(),
+                ));
             }
             Err(_) => {
-                return Err(RerunError {
-                    status: StatusCode::DeadlineExceeded,
-                    domain_code: codes::OUTCOME_UNKNOWN,
-                    message: "Terminal rerun outcome is unknown.".to_owned(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::DeadlineExceeded,
+                    codes::OUTCOME_UNKNOWN,
+                    "Terminal rerun outcome is unknown.",
+                ));
             }
         };
 
-        let new_address: TerminalId =
-            target
-                .strip_address(&spawned_raw)
-                .parse()
-                .map_err(|_| RerunError {
-                    status: StatusCode::DeadlineExceeded,
-                    domain_code: codes::OUTCOME_UNKNOWN,
-                    message: "Invalid rerun terminal address.".to_owned(),
-                })?;
+        let new_address: TerminalId = target.strip_address(&spawned_raw).parse().map_err(|_| {
+            DomainError::new(
+                ErrorKind::DeadlineExceeded,
+                codes::OUTCOME_UNKNOWN,
+                "Invalid rerun terminal address.",
+            )
+        })?;
         let routed_new = target.route_address(new_address.as_str());
 
         let replaced = match tokio::time::timeout(
@@ -433,37 +446,36 @@ impl TerminalDirectoryManager {
             }
             Ok(Ok(None)) => false,
             Ok(Err(err)) if err.is_write_outcome_unknown() => {
-                return Err(RerunError {
-                    status: StatusCode::DeadlineExceeded,
-                    domain_code: codes::OUTCOME_UNKNOWN,
-                    message: "Layout replacement outcome is unknown.".to_owned(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::DeadlineExceeded,
+                    codes::OUTCOME_UNKNOWN,
+                    "Layout replacement outcome is unknown.",
+                ));
             }
             Ok(Err(err)) => {
                 best_effort_remove_terminal(&target.session, &routed_new).await;
-                return Err(RerunError {
-                    status: StatusCode::Unavailable,
-                    domain_code: codes::CORE_UNAVAILABLE,
-                    message: err.to_string(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
+                    codes::CORE_UNAVAILABLE,
+                    err.to_string(),
+                ));
             }
             Err(_) => {
-                return Err(RerunError {
-                    status: StatusCode::DeadlineExceeded,
-                    domain_code: codes::OUTCOME_UNKNOWN,
-                    message: "Layout replacement outcome is unknown.".to_owned(),
-                });
+                return Err(DomainError::new(
+                    ErrorKind::DeadlineExceeded,
+                    codes::OUTCOME_UNKNOWN,
+                    "Layout replacement outcome is unknown.",
+                ));
             }
         };
 
         if !replaced {
             best_effort_remove_terminal(&target.session, &routed_new).await;
-            return Err(RerunError {
-                status: StatusCode::NotFound,
-                domain_code: codes::TERMINAL_UNAVAILABLE,
-                message: "The finished terminal was removed from the layout before swap."
-                    .to_owned(),
-            });
+            return Err(DomainError::new(
+                ErrorKind::NotFound,
+                codes::TERMINAL_UNAVAILABLE,
+                "The finished terminal was removed from the layout before swap.".to_owned(),
+            ));
         }
 
         // Remove the old exited record so repeated reruns do not accumulate stale entries.
@@ -472,31 +484,29 @@ impl TerminalDirectoryManager {
     }
 
     /// Reads the retained plain-text final screen of a finished terminal (never attached or viewed).
-    pub async fn read_finished_screen(
+    pub(super) async fn read_finished_screen(
         &self,
-        req: ReadFinishedScreenRequest,
+        reference: DirectoryTarget,
         environment_id: &EnvironmentId,
-        ctx: &RpcContext,
-    ) -> Result<ReadFinishedScreenResponse, Trailer> {
-        let reference = validate_terminal_ref(req.reference.as_ref())?;
+    ) -> Result<String, DomainError> {
         if reference.environment != *environment_id {
-            return Err(terminal_unavailable_trailer());
+            return Err(terminal_unavailable_error());
         }
 
         let fut = async {
             let Some(target) = self.resolve_core_target(&reference.core_id).await else {
-                return Err(terminal_unavailable_trailer());
+                return Err(terminal_unavailable_error());
             };
             let routed = target.route_address(reference.terminal_id.as_str());
             let facts = match target.session.terminal_get(&routed).await {
                 Ok(term) => term,
                 Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
-                    return Err(terminal_unavailable_trailer());
+                    return Err(terminal_unavailable_error());
                 }
-                Err(_) => return Err(core_unavailable_trailer()),
+                Err(_) => return Err(core_unavailable_error()),
             };
             if facts.state != TerminalState::Finished {
-                return Err(terminal_unavailable_trailer());
+                return Err(terminal_unavailable_error());
             }
             let screen = target
                 .session
@@ -507,300 +517,79 @@ impl TerminalDirectoryManager {
                 })
                 .await;
             match screen {
-                Ok(res) => Ok(ReadFinishedScreenResponse { text: res.text }),
+                Ok(res) => Ok(res.text),
                 Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
-                    Err(terminal_unavailable_trailer())
+                    Err(terminal_unavailable_error())
                 }
-                Err(_) => Err(core_unavailable_trailer()),
+                Err(_) => Err(core_unavailable_error()),
             }
         };
 
-        if ctx.is_cancelled() {
-            return Err(if ctx.is_revoked() {
-                session_required_trailer()
-            } else {
-                Trailer::error(StatusCode::Cancelled, "", "Request cancelled.")
-            });
-        }
-        let out = tokio::select! {
-            res = fut => res,
-            () = ctx.cancelled() => {
-                return Err(if ctx.is_revoked() {
-                    session_required_trailer()
-                } else {
-                    Trailer::error(StatusCode::Cancelled, "", "Request cancelled.")
-                });
-            }
-        };
-        if ctx.is_revoked() {
-            Err(session_required_trailer())
-        } else {
-            out
-        }
-    }
-
-    /// Reads a batch of trimmed read-only screen previews without taking control.
-    pub async fn read_terminal_previews(
-        &self,
-        req: ReadTerminalPreviewsRequest,
-        environment_id: &EnvironmentId,
-    ) -> Result<ReadTerminalPreviewsResponse, Trailer> {
-        let (targets, max_lines) = validate_preview_request(&req.references, req.lines)?;
-        let previews = self
-            .fetch_preview_map(&targets, environment_id, max_lines)
-            .await;
-        Ok(ReadTerminalPreviewsResponse { previews })
-    }
-
-    /// Streams an initial preview snapshot followed by debounced deltas on terminal output.
-    pub async fn stream_terminal_previews(
-        &self,
-        parsed: StreamTerminalPreviewsRequest,
-        sink: ResponseSink<StreamTerminalPreviewsResponse>,
-        ctx: &RpcContext,
-        environment_id: EnvironmentId,
-    ) -> Result<(), Trailer> {
-        let (targets, max_lines) = validate_preview_request(&parsed.references, parsed.lines)?;
-
-        let mut current = self
-            .fetch_preview_map(&targets, &environment_id, max_lines)
-            .await;
-        if ctx.is_cancelled() {
-            return if ctx.is_revoked() {
-                Err(session_required_trailer())
-            } else {
-                Ok(())
-            };
-        }
-
-        let topic_mode = parsed.resume_cursor.is_some();
-        let replay_key = preview_replay_key(&targets, &environment_id, max_lines);
-        let (initial_cursor, resumed_previews) =
-            self.checkpoint_previews(&replay_key, &current, parsed.resume_cursor.as_ref());
-
-        let mut revision: u64 = initial_cursor.seq.max(1);
-        if topic_mode {
-            if let Some(before) = resumed_previews {
-                if let Some(delta) = diff_preview_maps(&before, &current) {
-                    let delta_msg = StreamTerminalPreviewsResponse {
-                        revision,
-                        cursor: Some(initial_cursor.clone()),
-                        event: Some(stream_terminal_previews_response::Event::Delta(delta)),
-                    };
-                    if sink.send(&delta_msg).await.is_err() {
-                        return Ok(());
-                    }
-                }
-            } else {
-                let initial = StreamTerminalPreviewsResponse {
-                    revision,
-                    cursor: Some(initial_cursor.clone()),
-                    event: Some(stream_terminal_previews_response::Event::Snapshot(
-                        ReadTerminalPreviewsResponse {
-                            previews: current.clone(),
-                        },
-                    )),
-                };
-                if sink.send(&initial).await.is_err() {
-                    return Ok(());
-                }
-            }
-            let caught_up = StreamTerminalPreviewsResponse {
-                revision,
-                cursor: Some(initial_cursor.clone()),
-                event: Some(stream_terminal_previews_response::Event::CaughtUp(
-                    TerminalPreviewCaughtUp {
-                        cursor: Some(initial_cursor),
-                    },
-                )),
-            };
-            if sink.send(&caught_up).await.is_err() {
-                return Ok(());
-            }
-        } else {
-            let initial = StreamTerminalPreviewsResponse {
-                revision,
-                cursor: Some(initial_cursor),
-                event: Some(stream_terminal_previews_response::Event::Snapshot(
-                    ReadTerminalPreviewsResponse {
-                        previews: current.clone(),
-                    },
-                )),
-            };
-            if sink.send(&initial).await.is_err() {
-                return Ok(());
-            }
-        }
-
-        // Spawn passive observe-only invalidation watchers for each targeted terminal in this environment.
-        // They never request a viewer lease or send input, and drop immediately when the stream ends.
-        let invalidation = Arc::new(Notify::new());
-        let (stop_tx, stop_rx) = watch::channel(false);
-        let mut watcher_tasks = tokio::task::JoinSet::new();
-        for target_ref in targets.iter().filter(|r| r.environment == environment_id) {
-            let mgr = self.clone();
-            let ref_clone = target_ref.clone();
-            let notify = Arc::clone(&invalidation);
-            let mut stop = stop_rx.clone();
-            watcher_tasks.spawn(async move {
-                let Some(core_target) = mgr.resolve_core_target(&ref_clone.core_id).await else {
-                    return;
-                };
-                if !core_target.session.is_framed() {
-                    return;
-                }
-                let routed = core_target.route_address(ref_clone.terminal_id.as_str());
-                let params = TerminalAttachParams {
-                    caller: None,
-                    cols: 80,
-                    display: None,
-                    history: Some(0),
-                    observe: Some(true),
-                    resize_notifications: Some(false),
-                    resumed: None,
-                    rows: 24,
-                    terminal: routed,
-                    size_control: None,
-                };
-                let Ok(mut channel) = core_target
-                    .session
-                    .attach_terminal(params, Some(Duration::from_secs(5)))
-                    .await
-                else {
-                    return;
-                };
-                loop {
-                    tokio::select! {
-                        _ = stop.wait_for(|&v| v) => break,
-                        frame = channel.next_frame() => {
-                            notify.notify_one();
-                            if frame.is_none() {
-                                break;
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
-        let stream_result = loop {
-            if ctx.is_cancelled() {
-                break if ctx.is_revoked() {
-                    Err(session_required_trailer())
-                } else {
-                    Ok(())
-                };
-            }
-
-            tokio::select! {
-                () = ctx.cancelled() => {
-                    break if ctx.is_revoked() {
-                        Err(session_required_trailer())
-                    } else {
-                        Ok(())
-                    };
-                }
-                () = invalidation.notified() => {
-                    // Coalesce bursty PTY output before re-reading plain screen text.
-                    tokio::select! {
-                        () = ctx.cancelled() => {
-                            break if ctx.is_revoked() {
-                                Err(session_required_trailer())
-                            } else {
-                                Ok(())
-                            };
-                        }
-                        () = tokio::time::sleep(PREVIEW_REFRESH_DELAY) => {}
-                    }
-                    if ctx.is_revoked() {
-                        break Err(session_required_trailer());
-                    }
-                    let next = self
-                        .fetch_preview_map(&targets, &environment_id, max_lines)
-                        .await;
-                    if let Some(delta) = diff_preview_maps(&current, &next) {
-                        current = next;
-                        let (next_cursor, _) = self.checkpoint_previews(&replay_key, &current, None);
-                        revision = next_cursor.seq.max(revision.saturating_add(1));
-                        let msg = StreamTerminalPreviewsResponse {
-                            revision,
-                            cursor: Some(next_cursor),
-                            event: Some(stream_terminal_previews_response::Event::Delta(delta)),
-                        };
-                        if sink.send(&msg).await.is_err() {
-                            break Ok(());
-                        }
-                    }
-                }
-            }
-        };
-
-        let _ = stop_tx.send_replace(true);
-        watcher_tasks.abort_all();
-        stream_result
+        fut.await
     }
 
     /// Owner-only Desktop screenshot staging into a local core terminal's files directory.
-    pub async fn stage_screenshot(
+    pub(super) async fn stage_screenshot(
         &self,
-        req: StageScreenshotRequest,
+        target: DirectoryTarget,
+        name: String,
+        data: Vec<u8>,
         environment_id: &EnvironmentId,
-    ) -> Result<StageScreenshotResponse, Trailer> {
-        let target = validate_terminal_ref(req.target.as_ref())?;
+    ) -> Result<String, DomainError> {
         if target.environment != *environment_id || target.terminal_id.as_str().contains('/') {
-            return Err(invalid_request_trailer("Invalid screenshot target."));
+            return Err(invalid_request_error("Invalid screenshot target."));
         }
-        if !is_valid_upload_name(&req.name) {
-            return Err(invalid_request_trailer("Invalid screenshot file name."));
+        if !is_valid_upload_name(&name) {
+            return Err(invalid_request_error("Invalid screenshot file name."));
         }
-        let Some(image_type) = image_type_for_name(&req.name) else {
-            return Err(invalid_request_trailer("Unsupported screenshot file type."));
+        let Some(image_type) = image_type_for_name(&name) else {
+            return Err(invalid_request_error("Unsupported screenshot file type."));
         };
-        if req.data.is_empty()
-            || req.data.len() > MAX_TERMINAL_IMAGE_BYTES
-            || !valid_terminal_image(&req.data, image_type)
+        if data.is_empty()
+            || data.len() > MAX_TERMINAL_IMAGE_BYTES
+            || !valid_terminal_image(&data, image_type)
         {
-            return Err(invalid_request_trailer(
+            return Err(invalid_request_error(
                 "Invalid or oversized screenshot image.",
             ));
         }
 
         let Some((socket_path, session)) = self.streams.find_core_session(&target.core_id).await
         else {
-            return Err(terminal_unavailable_trailer());
+            return Err(terminal_unavailable_error());
         };
 
         let facts = match session.terminal_get(target.terminal_id.as_str()).await {
             Ok(term) => term,
             Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
-                return Err(terminal_unavailable_trailer());
+                return Err(terminal_unavailable_error());
             }
-            Err(_) => return Err(terminal_unavailable_trailer()),
+            Err(_) => return Err(terminal_unavailable_error()),
         };
 
         let (Some(pid), created_ms) = (facts.pid, facts.created_ms) else {
-            return Err(terminal_unavailable_trailer());
+            return Err(terminal_unavailable_error());
         };
         if facts.state != TerminalState::Live || pid == 0 {
-            return Err(terminal_unavailable_trailer());
+            return Err(terminal_unavailable_error());
         }
 
         let path = upload_local_core_file(
             &socket_path,
             &target.core_id,
             &target.terminal_id,
-            &req.name,
-            &req.data,
+            &name,
+            &data,
             pid,
             created_ms,
         )
         .await
-        .map_err(|()| terminal_unavailable_trailer())?;
+        .map_err(|()| terminal_unavailable_error())?;
 
-        Ok(StageScreenshotResponse { path })
+        Ok(path)
     }
 
-    async fn fetch_preview_map(
+    pub(super) async fn fetch_preview_map(
         &self,
         targets: &[DirectoryTarget],
         environment_id: &EnvironmentId,
@@ -832,7 +621,7 @@ impl TerminalDirectoryManager {
         previews
     }
 
-    async fn resolve_core_target(&self, core_id: &CoreId) -> Option<ResolvedCoreTarget> {
+    pub(super) async fn resolve_core_target(&self, core_id: &CoreId) -> Option<ResolvedCoreTarget> {
         let cores = self.streams.live_core_sessions().await;
         if let Some((_, socket_path, session)) = cores.iter().find(|(id, _, _)| id == core_id) {
             return Some(ResolvedCoreTarget {

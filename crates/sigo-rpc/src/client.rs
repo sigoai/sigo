@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prost::Message;
+use sigo_channel::limits::MAX_STREAMS;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
 use tokio::sync::mpsc;
@@ -40,11 +41,7 @@ impl Default for RpcCallOptions {
 }
 
 pub(crate) fn decode_response<M: Message + Default>(bytes: &[u8]) -> Result<M, RpcError> {
-    M::decode(bytes).map_err(|err| invalid_response(&err))
-}
-
-fn invalid_response(err: &prost::DecodeError) -> RpcError {
-    RpcError::Protocol(format!("failed to decode response protobuf: {err}"))
+    M::decode(bytes).map_err(RpcError::Decode)
 }
 
 /// Client-side handle for an active RPC call or server-initiated push stream. Dropping it before the
@@ -190,7 +187,7 @@ impl Drop for RpcCallStream {
 #[derive(Clone)]
 pub struct RpcClient {
     session: MuxSession,
-    server_streams_rx: Option<Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<RpcCallStream>>>>,
+    server_streams_rx: Option<Arc<tokio::sync::Mutex<mpsc::Receiver<RpcCallStream>>>>,
     _tasks: TaskTracker,
 }
 
@@ -198,7 +195,7 @@ impl RpcClient {
     /// Creates an `RpcClient` attached to `session`. Automatically routes incoming server-initiated
     /// even-ID streams (`2, 4, ...`) to `accept_server_stream()`.
     pub fn new(session: MuxSession) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(MAX_STREAMS);
         let accept_session = session.clone();
         let tasks = TaskTracker::new();
         tasks.spawn(async move {
@@ -217,8 +214,11 @@ impl RpcClient {
                     saw_trailer: false,
                     deadline: None,
                 };
-                if tx.send(call).is_err() {
-                    break;
+                // A peer can reset streams faster than the consumer accepts them. Keep
+                // dispatching on overflow. Dropping the rejected call sends RESET.
+                match tx.try_send(call) {
+                    Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => {}
+                    Err(mpsc::error::TrySendError::Closed(_)) => break,
                 }
             }
         });

@@ -82,7 +82,7 @@ impl ServiceClient {
             200 => response
                 .json::<DocumentEditSnapshot>()
                 .await
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string())),
+                .map_err(ServiceError::invalid_http_response),
             401 => Err(ServiceError::Unauthorized),
             403 => Err(ServiceError::Forbidden { code: None }),
             404 => Err(ServiceError::NotFound),
@@ -117,7 +117,7 @@ impl ServiceClient {
             200 | 409 => response
                 .json::<SaveDocumentEditResult>()
                 .await
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string())),
+                .map_err(ServiceError::invalid_http_response),
             400 | 403 | 404 | 413 => {
                 let text = response.text().await.unwrap_or_default();
                 if let Ok(parsed) = serde_json::from_str::<SaveDocumentEditResult>(&text) {

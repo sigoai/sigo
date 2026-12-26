@@ -4,21 +4,16 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sigo_conversations::ChatTerminal;
-use sigo_protocol::conversations::v1::{
-    NativeExplainerAction, NativeExplainerService, NativeExplainerServiceExecuteRequest,
-    NativeExplainerServiceExecuteResponse,
-};
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind, codes};
 use uuid::Uuid;
 
 use crate::explainer_follow_ups::ExplainerDeps;
 use crate::inbox_wiring::account_link_scope;
-use crate::peer::{PeerCredentials, PeerOrigin};
+use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
+mod rpc;
 use sigo_inbox::{AgentContext, CallerPane};
 use sigo_inbox::{
     ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
@@ -37,35 +32,22 @@ impl NativeExplainer {
     }
 }
 
-impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
-    async fn execute(
-        &self,
-        caller: LocalOwnerCtx,
-        request: NativeExplainerServiceExecuteRequest,
-    ) -> Result<NativeExplainerServiceExecuteResponse, Trailer> {
-        let peer = caller.peer();
-        if peer.origin != PeerOrigin::UnixSocket {
-            return Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                codes::PERMISSION_DENIED,
-                "Explainer commands require a native Unix socket.",
-            ));
-        }
-        let action = NativeExplainerAction::try_from(request.action)
-            .map_err(|_| invalid("Invalid Explainer action."))?;
-        let service = NativeExplainerClient::new(&self.state.state_dir, &request).await?;
-        let context = crate::inbox_wiring::classify_caller(
-            peer,
-            &self.state.streams,
-            &service.environment_id,
-        )
-        .await;
-        check_caller_context(&context)?;
-        let result = execute(&self.state, service, request, action, context, peer).await?;
-        Ok(NativeExplainerServiceExecuteResponse {
-            result_json: result.to_string().into_bytes(),
-        })
-    }
+#[derive(PartialEq, Eq)]
+enum Action {
+    List,
+    View,
+    Share,
+    Delete,
+    Public,
+}
+
+struct Request {
+    id: Option<String>,
+    version: Option<u32>,
+    workspace_id: Option<String>,
+    account_id: String,
+    service_origin: String,
+    confirmed: bool,
 }
 
 #[derive(Clone)]
@@ -78,10 +60,7 @@ struct NativeExplainerClient {
 }
 
 impl NativeExplainerClient {
-    async fn new(
-        state_dir: &Path,
-        request: &NativeExplainerServiceExecuteRequest,
-    ) -> Result<Self, Trailer> {
+    async fn new(state_dir: &Path, request: &Request) -> Result<Self, DomainError> {
         let scope = account_link_scope(state_dir).await;
         let link = read_environment_snapshot(state_dir)
             .await
@@ -107,7 +86,7 @@ impl NativeExplainerClient {
         })
     }
 
-    async fn send(&self, input: Value) -> Result<Value, Trailer> {
+    async fn send(&self, input: Value) -> Result<Value, DomainError> {
         if account_link_scope(&self.state_dir).await != self.scope {
             return Err(link_unavailable());
         }
@@ -121,15 +100,15 @@ impl NativeExplainerClient {
 async fn execute(
     state: &ExplainerDeps,
     service: NativeExplainerClient,
-    request: NativeExplainerServiceExecuteRequest,
-    action: NativeExplainerAction,
+    request: Request,
+    action: Action,
     context: AgentContext,
     peer: &PeerCredentials,
-) -> Result<Value, Trailer> {
-    if action == NativeExplainerAction::List {
+) -> Result<Value, DomainError> {
+    if action == Action::List {
         if context != AgentContext::Ordinary {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::EXPLAINER_REFERENCE_REQUIRED,
                 "Give the agent an explicit Explainer link or ID.",
             ));
@@ -148,7 +127,7 @@ async fn execute(
     } else {
         None
     };
-    if action == NativeExplainerAction::View {
+    if action == Action::View {
         let mut command =
             json!({ "action": if pane.is_some() { "read" } else { "view" }, "id": id });
         if let Some(version) = request.version {
@@ -176,7 +155,7 @@ async fn execute(
 
     let mut inspect = json!({ "action": "inspect", "id": id });
     let workspace_id = request.workspace_id.as_deref();
-    if action == NativeExplainerAction::Share {
+    if action == Action::Share {
         let workspace = workspace_id
             .filter(|id| !id.is_empty() && id.len() <= 256)
             .ok_or_else(|| invalid("A Workspace ID is required."))?;
@@ -186,7 +165,7 @@ async fn execute(
     if crate::inbox_wiring::classify_caller(peer, &state.streams, &service.environment_id).await
         != context
     {
-        return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
+        return Err(OperationAdmissionError::CallerIdentityUnavailable.into());
     }
     let version = summary
         .get("version")
@@ -204,7 +183,7 @@ async fn execute(
             message: None,
         }));
     }
-    if action == NativeExplainerAction::Public {
+    if action == Action::Public {
         if let Some(pane) = pane {
             let request_id = Uuid::new_v4();
             let result = service.send(json!({
@@ -221,23 +200,24 @@ async fn execute(
                     .parse()
                     .map_err(|_| invalid("The public Request identifier is unavailable."))?,
             }
-            .into_trailer());
+            .into());
         }
         return Ok(json!({ "id": id, "version": version, "review": true }));
     }
 
+    let needs_confirmation = action == Action::Delete;
     let (action, command) = match action {
-        NativeExplainerAction::Share => (
+        Action::Share => (
             "Share Explainer",
             json!({ "action": "share", "id": id, "version": version, "workspaceId": workspace_id }),
         ),
-        NativeExplainerAction::Delete => (
+        Action::Delete => (
             "Delete Explainer",
             json!({ "action": "delete", "id": id, "version": version }),
         ),
         _ => return Err(invalid("Invalid Explainer action.")),
     };
-    if context == AgentContext::Ordinary && action == "Delete Explainer" && !request.confirmed {
+    if context == AgentContext::Ordinary && needs_confirmation && !request.confirmed {
         return Ok(json!({ "id": id, "version": version, "confirmationRequired": true }));
     }
     let target = summary
@@ -275,7 +255,7 @@ async fn execute(
             move || async move {
                 match deferred.send(deferred_command).await {
                     Ok(_) => ApprovalExecutionOutcome::Succeeded,
-                    Err(error) if error.status == StatusCode::Unavailable as i32 => {
+                    Err(error) if error.kind == ErrorKind::Unavailable => {
                         ApprovalExecutionOutcome::OutcomeUnknown
                     }
                     Err(_) => ApprovalExecutionOutcome::Unavailable,
@@ -283,7 +263,7 @@ async fn execute(
             },
         )
         .await
-        .map_err(OperationAdmissionError::into_trailer)?
+        .map_err(DomainError::from)?
 }
 
 fn actor(pane: &CallerPane) -> Value {
@@ -305,25 +285,23 @@ fn set_json_field(object: &mut Value, key: &str, value: Value) {
     }
 }
 
-fn invalid(message: &str) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, "", message)
+fn invalid(message: &str) -> DomainError {
+    DomainError::new(ErrorKind::InvalidArgument, "", message)
 }
 
-fn link_unavailable() -> Trailer {
-    Trailer::error(
-        StatusCode::FailedPrecondition,
+fn link_unavailable() -> DomainError {
+    DomainError::new(
+        ErrorKind::FailedPrecondition,
         codes::EXPLAINER_ACCOUNT_LINK_REQUIRED,
         "Sign in to the Account linked to this Computer and try again.",
     )
 }
 
-fn check_caller_context(context: &AgentContext) -> Result<(), Trailer> {
+fn check_caller_context(context: &AgentContext) -> Result<(), DomainError> {
     match context {
-        AgentContext::Unknown => {
-            Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer())
-        }
-        AgentContext::Bot => Err(Trailer::error(
-            StatusCode::PermissionDenied,
+        AgentContext::Unknown => Err(OperationAdmissionError::CallerIdentityUnavailable.into()),
+        AgentContext::Bot => Err(DomainError::new(
+            ErrorKind::PermissionDenied,
             codes::PERMISSION_DENIED,
             "Unbound Bots cannot access Explainers.",
         )),
@@ -331,27 +309,27 @@ fn check_caller_context(context: &AgentContext) -> Result<(), Trailer> {
     }
 }
 
-fn service_error(error: &ServiceError) -> Trailer {
+fn service_error(error: &ServiceError) -> DomainError {
     match error {
-        ServiceError::Status { status: 404, .. } => Trailer::error(
-            StatusCode::NotFound,
+        ServiceError::Status { status: 404, .. } => DomainError::new(
+            ErrorKind::NotFound,
             codes::EXPLAINER_NOT_FOUND,
             "Explainer unavailable.",
         ),
-        ServiceError::Status { status: 409, .. } => Trailer::error(
-            StatusCode::FailedPrecondition,
+        ServiceError::Status { status: 409, .. } => DomainError::new(
+            ErrorKind::FailedPrecondition,
             codes::EXPLAINER_VERSION_CONFLICT,
             "The Explainer or Workspace share changed.",
         ),
         ServiceError::Status {
             status: 401 | 403, ..
-        } => Trailer::error(
-            StatusCode::PermissionDenied,
+        } => DomainError::new(
+            ErrorKind::PermissionDenied,
             codes::EXPLAINER_FORBIDDEN,
             "The Explainer operation is unavailable.",
         ),
-        _ => Trailer::error(
-            StatusCode::Unavailable,
+        _ => DomainError::new(
+            ErrorKind::Unavailable,
             codes::EXPLAINER_SERVICE_UNAVAILABLE,
             "The Explainer service is unavailable.",
         ),
@@ -360,8 +338,7 @@ fn service_error(error: &ServiceError) -> Trailer {
 
 #[cfg(test)]
 mod tests {
-    use sigo_rpc::StatusCode;
-    use sigo_types::error::codes;
+    use sigo_types::error::{ErrorKind, codes};
 
     use super::check_caller_context;
     use sigo_inbox::TerminalReference;
@@ -370,12 +347,12 @@ mod tests {
     #[test]
     fn check_caller_context_denies_bot_and_unknown_callers_fail_closed() {
         let bot = check_caller_context(&AgentContext::Bot).expect_err("bot must be denied");
-        assert_eq!(bot.status, StatusCode::PermissionDenied as i32);
-        assert_eq!(bot.domain_code, codes::PERMISSION_DENIED);
+        assert_eq!(bot.kind, ErrorKind::PermissionDenied);
+        assert_eq!(bot.code, codes::PERMISSION_DENIED);
 
         let unknown =
             check_caller_context(&AgentContext::Unknown).expect_err("unknown must fail closed");
-        assert_eq!(unknown.status, StatusCode::FailedPrecondition as i32);
+        assert_eq!(unknown.kind, ErrorKind::FailedPrecondition);
 
         assert!(check_caller_context(&AgentContext::Ordinary).is_ok());
         assert!(

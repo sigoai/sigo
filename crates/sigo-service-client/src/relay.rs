@@ -2,15 +2,15 @@
 
 use sigo_types::id::EnvironmentId;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use http::HeaderValue;
-use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tokio_util::task::TaskTracker;
 
@@ -95,7 +95,7 @@ impl RelayHostConnection {
         let mut request = url
             .as_str()
             .into_client_request()
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
         request.headers_mut().insert(
             "Sec-WebSocket-Protocol",
             HeaderValue::from_static(RELAY_PROTOCOL_V2),
@@ -103,7 +103,7 @@ impl RelayHostConnection {
 
         let (mut stream, response) = connect_websocket(request, true)?
             .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
 
         let negotiated = response
             .headers()
@@ -134,7 +134,7 @@ impl RelayHostConnection {
         stream
             .send(Message::Text(format!("{RELAY_PROOF}{signature}").into()))
             .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
 
         let ready_text = read_text_frame(&mut stream).await?;
         let expected_ready = if standby {
@@ -165,7 +165,7 @@ impl RelayHostConnection {
         self.stream
             .send(Message::Text(text.into().into()))
             .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))
+            .map_err(ServiceError::WebSocketTransport)
     }
 
     /// Replies to a WebSocket control ping frame.
@@ -173,7 +173,7 @@ impl RelayHostConnection {
         self.stream
             .send(Message::Pong(payload.into()))
             .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))
+            .map_err(ServiceError::WebSocketTransport)
     }
 
     /// Reports host-to-Relay round-trip latency (`latency <ms>`).
@@ -224,7 +224,7 @@ impl RelayHostConnection {
                 }
                 Some(Ok(Message::Pong(_) | Message::Binary(_) | Message::Frame(_))) => {}
                 Some(Ok(Message::Close(_))) | None => return Ok(RelayControlEvent::Closed),
-                Some(Err(err)) => return Err(ServiceError::WebSocket(err.to_string())),
+                Some(Err(err)) => return Err(ServiceError::WebSocketTransport(err)),
             }
         }
     }
@@ -232,7 +232,7 @@ impl RelayHostConnection {
     pub async fn next_frame(&mut self) -> ServiceResult<Option<Message>> {
         match self.stream.next().await {
             Some(Ok(msg)) => Ok(Some(msg)),
-            Some(Err(err)) => Err(ServiceError::WebSocket(err.to_string())),
+            Some(Err(err)) => Err(ServiceError::WebSocketTransport(err)),
             None => Ok(None),
         }
     }
@@ -241,7 +241,7 @@ impl RelayHostConnection {
         self.stream
             .close(None)
             .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))
+            .map_err(ServiceError::WebSocketTransport)
     }
 }
 
@@ -259,17 +259,19 @@ impl RelayDataSender {
             ));
         }
         let (done_tx, done_rx) = oneshot::channel();
+        // Reserve before moving the frame so a closed channel error carries no payload.
         self.tx
+            .reserve()
+            .await
+            .map_err(|err| ServiceError::RelayChannelClosed(Box::new(err)))?
             .send(OutboundDataFrame {
                 bytes: frame,
                 done: done_tx,
-            })
-            .await
-            .map_err(|_| ServiceError::WebSocket("relay data channel closed".to_owned()))?;
+            });
         done_rx
             .await
-            .map_err(|_| ServiceError::WebSocket("relay data channel closed".to_owned()))?
-            .map_err(|closed| ServiceError::WebSocket(closed.to_string()))
+            .map_err(|err| ServiceError::RelayChannelClosed(Box::new(err)))?
+            .map_err(ServiceError::from)
     }
 
     pub fn close(&self, reason: impl Into<String>) {
@@ -306,9 +308,22 @@ impl RelayDataCloser {
 }
 
 /// Why a Relay data channel stopped: a Relay close reason or a transport failure.
-#[derive(Debug, Clone, Error)]
-#[error("{0}")]
-struct RelayClosed(String);
+#[derive(Debug, Clone)]
+enum RelayClosed {
+    Reason(String),
+    Channel(watch::error::RecvError),
+    Transport(Arc<tungstenite::Error>),
+}
+
+impl From<RelayClosed> for ServiceError {
+    fn from(closed: RelayClosed) -> Self {
+        match closed {
+            RelayClosed::Reason(reason) => Self::WebSocket(reason),
+            RelayClosed::Channel(err) => Self::RelayChannelClosed(Box::new(err)),
+            RelayClosed::Transport(error) => Self::RelayTransport(error),
+        }
+    }
+}
 
 struct OutboundDataFrame {
     bytes: Vec<u8>,
@@ -340,7 +355,7 @@ impl RelayDataChannel {
         let mut request = url
             .as_str()
             .into_client_request()
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
         request.headers_mut().insert(
             "Sec-WebSocket-Protocol",
             HeaderValue::from_static(RELAY_PROTOCOL_V2),
@@ -360,17 +375,15 @@ impl RelayDataChannel {
         let mut request = url
             .as_str()
             .into_client_request()
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
         let proto_header = format!("{RELAY_PROTOCOL_V2}, {account_token}");
         request.headers_mut().insert(
             "Sec-WebSocket-Protocol",
-            HeaderValue::from_str(&proto_header)
-                .map_err(|err| ServiceError::WebSocket(err.to_string()))?,
+            HeaderValue::from_str(&proto_header).map_err(ServiceError::WebSocketHeader)?,
         );
         request.headers_mut().insert(
             "Origin",
-            HeaderValue::from_str(origin)
-                .map_err(|err| ServiceError::WebSocket(err.to_string()))?,
+            HeaderValue::from_str(origin).map_err(ServiceError::WebSocketHeader)?,
         );
         Self::connect_request(request).await
     }
@@ -378,7 +391,7 @@ impl RelayDataChannel {
     async fn connect_request(request: http::Request<()>) -> ServiceResult<Self> {
         let (stream, response) = connect_websocket(request, true)?
             .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+            .map_err(ServiceError::WebSocketTransport)?;
         let negotiated = response
             .headers()
             .get("sec-websocket-protocol")
@@ -433,19 +446,19 @@ impl RelayDataChannel {
                 .paired_rx
                 .wait_for(Option::is_some)
                 .await
-                .map_err(|_| ServiceError::WebSocket("relay data channel closed".to_owned()))?;
+                .map_err(|err| ServiceError::RelayChannelClosed(Box::new(err)))?;
             match val.as_ref() {
                 Some(Ok(())) => Ok(()),
-                Some(Err(closed)) => Err(ServiceError::WebSocket(closed.to_string())),
+                Some(Err(closed)) => Err(closed.clone().into()),
                 None => Err(ServiceError::WebSocket(
                     "relay data channel closed".to_owned(),
                 )),
             }
         };
         match timeout {
-            Some(dur) => tokio::time::timeout(dur, fut).await.map_err(|_| {
+            Some(dur) => tokio::time::timeout(dur, fut).await.map_err(|err| {
                 self.closer.close("relay pairing timed out");
-                ServiceError::WebSocket("relay pairing timed out".to_owned())
+                ServiceError::RelayPairTimeout(err)
             })?,
             None => fut.await,
         }
@@ -490,9 +503,9 @@ async fn run_data_pump(
                     let _ = frame.done.send(Ok(()));
                 }
                 Err(err) => {
-                    let msg = err.to_string();
-                    let _ = frame.done.send(Err(RelayClosed(msg.clone())));
-                    break msg;
+                    let failure = RelayClosed::Transport(Arc::new(err));
+                    let _ = frame.done.send(Err(failure.clone()));
+                    break failure;
                 }
             }
             continue;
@@ -504,7 +517,7 @@ async fn run_data_pump(
             && inflight_bytes < RELAY_V2_WINDOW_BYTES;
 
         if let Some(reason) = close_rx.borrow().clone() {
-            break reason;
+            break RelayClosed::Reason(reason);
         }
 
         tokio::select! {
@@ -513,15 +526,15 @@ async fn run_data_pump(
                 match changed {
                     Ok(()) => {
                         if let Some(reason) = close_rx.borrow().clone() {
-                            break reason;
+                            break RelayClosed::Reason(reason);
                         }
                     }
-                    Err(_) => break "relay data channel closed".to_owned(),
+                    Err(err) => break RelayClosed::Channel(err),
                 }
             }
             maybe_out = outbound_rx.recv(), if can_accept_outbound => {
                 let Some(frame) = maybe_out else {
-                    break "relay sender dropped".to_owned();
+                    break RelayClosed::Reason("relay sender dropped".to_owned());
                 };
                 if inflight.len() < RELAY_V2_WINDOW_FRAMES
                     && inflight_bytes + frame.bytes.len() <= RELAY_V2_WINDOW_BYTES
@@ -534,9 +547,9 @@ async fn run_data_pump(
                             let _ = frame.done.send(Ok(()));
                         }
                         Err(err) => {
-                            let msg = err.to_string();
-                            let _ = frame.done.send(Err(RelayClosed(msg.clone())));
-                            break msg;
+                            let failure = RelayClosed::Transport(Arc::new(err));
+                            let _ = frame.done.send(Err(failure.clone()));
+                            break failure;
                         }
                     }
                 } else {
@@ -547,13 +560,13 @@ async fn run_data_pump(
                 match maybe_in {
                     Some(Ok(Message::Ping(payload))) => {
                         if let Err(err) = stream.send(Message::Pong(payload)).await {
-                            break err.to_string();
+                            break RelayClosed::Transport(Arc::new(err));
                         }
                     }
                     Some(Ok(Message::Pong(_) | Message::Frame(_))) => {}
                     Some(Ok(Message::Close(frame))) => {
                         let reason = frame.map_or_else(|| "relay closed data socket".to_owned(), |f| format!("relay closed ({}): {}", f.code, f.reason));
-                        break reason;
+                        break RelayClosed::Reason(reason);
                     }
                     Some(Ok(Message::Text(text))) => {
                         let text = text.as_str();
@@ -562,49 +575,49 @@ async fn run_data_pump(
                                 paired = true;
                                 let _ = paired_tx.send(Some(Ok(())));
                             } else {
-                                break format!("unexpected relay frame before pairing: {text}");
+                                break RelayClosed::Reason(format!("unexpected relay frame before pairing: {text}"));
                             }
                         } else if awaiting_receipt {
                             let Some(receipt_id) = text.strip_prefix(RELAY_DATA_RECEIPT) else {
-                                break "invalid relay receipt marker".to_owned();
+                                break RelayClosed::Reason("invalid relay receipt marker".to_owned());
                             };
                             if !is_relay_id(receipt_id) {
-                                break "invalid relay receipt id".to_owned();
+                                break RelayClosed::Reason("invalid relay receipt id".to_owned());
                             }
                             awaiting_receipt = false;
                             if let Err(err) = stream.send(Message::Text(text.to_owned().into())).await {
-                                break err.to_string();
+                                break RelayClosed::Transport(Arc::new(err));
                             }
                         } else if text == RELAY_DATA_RECEIVED {
                             if let Some(len) = inflight.pop_front() {
                                 inflight_bytes = inflight_bytes.saturating_sub(len);
                             } else {
-                                break "unsolicited relay acknowledgement".to_owned();
+                                break RelayClosed::Reason("unsolicited relay acknowledgement".to_owned());
                             }
                         } else {
-                            break format!("unexpected relay text frame: {text}");
+                            break RelayClosed::Reason(format!("unexpected relay text frame: {text}"));
                         }
                     }
                     Some(Ok(Message::Binary(bytes))) => {
                         if !paired {
-                            break "relay binary data arrived before pairing".to_owned();
+                            break RelayClosed::Reason("relay binary data arrived before pairing".to_owned());
                         }
                         if awaiting_receipt {
-                            break "missing relay receipt marker before next frame".to_owned();
+                            break RelayClosed::Reason("missing relay receipt marker before next frame".to_owned());
                         }
                         if bytes.is_empty() || bytes.len() > RELAY_V2_MAX_FRAME {
-                            break "invalid relay binary frame size".to_owned();
+                            break RelayClosed::Reason("invalid relay binary frame size".to_owned());
                         }
                         awaiting_receipt = true;
                         if inbound_tx.send(bytes.to_vec()).await.is_err() {
-                            break "relay receiver dropped".to_owned();
+                            break RelayClosed::Reason("relay receiver dropped".to_owned());
                         }
                     }
                     Some(Err(err)) => {
-                        break err.to_string();
+                        break RelayClosed::Transport(Arc::new(err));
                     }
                     None => {
-                        break "relay data socket ended".to_owned();
+                        break RelayClosed::Reason("relay data socket ended".to_owned());
                     }
                 }
             }
@@ -613,10 +626,10 @@ async fn run_data_pump(
 
     let _ = stream.close(None).await;
     if !paired {
-        let _ = paired_tx.send(Some(Err(RelayClosed(fail_reason.clone()))));
+        let _ = paired_tx.send(Some(Err(fail_reason.clone())));
     }
     if let Some(pending) = pending_out {
-        let _ = pending.done.send(Err(RelayClosed(fail_reason)));
+        let _ = pending.done.send(Err(fail_reason));
     }
 }
 
@@ -624,13 +637,13 @@ async fn read_text_frame(
     stream: &mut WebSocketStream<MaybeTlsStream<TcpStream>>,
 ) -> ServiceResult<String> {
     while let Some(frame) = stream.next().await {
-        match frame.map_err(|err| ServiceError::WebSocket(err.to_string()))? {
+        match frame.map_err(ServiceError::WebSocketTransport)? {
             Message::Text(text) => return Ok(text.to_string()),
             Message::Ping(payload) => {
                 stream
                     .send(Message::Pong(payload))
                     .await
-                    .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+                    .map_err(ServiceError::WebSocketTransport)?;
             }
             Message::Pong(_) | Message::Frame(_) => {}
             Message::Close(close) => {

@@ -196,6 +196,13 @@ pub fn sanitize_computer_label(name: &str) -> String {
 pub fn classify_relay_service_error(err: &ServiceError) -> RelayInitiatorError {
     match err {
         ServiceError::WebSocket(msg) => classify_relay_close_reason(msg),
+        ServiceError::WebSocketTransport(_)
+        | ServiceError::RelayTransport(_)
+        | ServiceError::WebSocketHeader(_)
+        | ServiceError::RelayChannelClosed(_)
+        | ServiceError::RelayPairTimeout(_) => {
+            RelayInitiatorError::ComputerOffline(err.to_string())
+        }
         ServiceError::Unauthorized => RelayInitiatorError::SignInRequired,
         other => RelayInitiatorError::Failed(other.to_string()),
     }

@@ -1,7 +1,7 @@
 //! Narrow constructor-injected ports for cross-domain Access dependencies (ADR-0082).
 
-use sigo_rpc::Trailer;
 use sigo_types::BoxFuture;
+use sigo_types::error::DomainError;
 use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::peer::PeerCredentials;
 
@@ -48,7 +48,7 @@ pub trait ApprovalGatePort: Send + Sync + 'static {
         &self,
         peer: PeerCredentials,
         facts: ApprovalFacts,
-        immediate: BoxFuture<'static, Result<bool, Trailer>>,
+        immediate: BoxFuture<'static, Result<bool, DomainError>>,
         deferred: ApprovalDeferred,
-    ) -> BoxFuture<'static, Result<bool, Trailer>>;
+    ) -> BoxFuture<'static, Result<bool, DomainError>>;
 }

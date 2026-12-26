@@ -689,7 +689,7 @@ impl Drop for NotifyOnDrop<'_> {
 
 /// Whether a failed call is worth a look at its channel. It never ends the generation by itself: a
 /// draining Host daemon, for example, answers `Unavailable` just before it closes the channel.
-const fn may_follow_channel_close(err: &EnvironmentClientError) -> bool {
+fn may_follow_channel_close(err: &EnvironmentClientError) -> bool {
     match err {
         EnvironmentClientError::Channel(ChannelError::Lost(_)) => true,
         EnvironmentClientError::Call(call) => call.is_unanswered(),

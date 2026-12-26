@@ -7,8 +7,8 @@ use sigo_access::{
     AccessManager, ApprovalDeferred, ApprovalExecutionOutcome as AccessExecutionOutcome,
     ApprovalFacts, ApprovalGatePort, Config, EnvironmentLink, EnvironmentPort,
 };
-use sigo_rpc::Trailer;
 use sigo_types::BoxFuture;
+use sigo_types::error::DomainError;
 use sigo_types::id::EnvironmentId;
 use sigo_types::peer::PeerCredentials;
 
@@ -96,9 +96,9 @@ impl ApprovalGatePort for OperationApprovalGate {
         &self,
         peer: PeerCredentials,
         facts: ApprovalFacts,
-        immediate: BoxFuture<'static, Result<bool, Trailer>>,
+        immediate: BoxFuture<'static, Result<bool, DomainError>>,
         deferred: ApprovalDeferred,
-    ) -> BoxFuture<'static, Result<bool, Trailer>> {
+    ) -> BoxFuture<'static, Result<bool, DomainError>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
             let result = approvals
@@ -126,7 +126,7 @@ impl ApprovalGatePort for OperationApprovalGate {
                 .await;
             match result {
                 Ok(outcome) => outcome,
-                Err(err) => Err(err.into_trailer()),
+                Err(err) => Err(err.into()),
             }
         })
     }

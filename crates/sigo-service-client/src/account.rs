@@ -267,7 +267,7 @@ impl ServiceClient {
         let metadata: ServiceMetadata = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if metadata.service != "sigo" {
             return Err(ServiceError::InvalidResponse(
                 "not a Sigo service".to_owned(),
@@ -279,15 +279,14 @@ impl ServiceClient {
                 metadata.version
             )));
         }
-        let jwks_url = Url::parse(&metadata.jwks)
-            .map_err(|err| ServiceError::InvalidResponse(format!("invalid jwks URL: {err}")))?;
+        let jwks_url = Url::parse(&metadata.jwks).map_err(ServiceError::JwksUrl)?;
         if jwks_url.origin().ascii_serialization() != self.origin().as_str() {
             return Err(ServiceError::InvalidResponse(
                 "jwks origin does not match service origin".to_owned(),
             ));
         }
         let relay = ServiceOrigin::parse(&metadata.relay)
-            .map_err(|err| ServiceError::InvalidResponse(format!("invalid relay origin: {err}")))?;
+            .map_err(|err| ServiceError::RelayOrigin(Box::new(err)))?;
         if relay.as_str() != metadata.relay {
             return Err(ServiceError::InvalidResponse(
                 "relay origin must be canonical".to_owned(),
@@ -301,8 +300,7 @@ impl ServiceClient {
     /// Enforces that `jwks_url` shares the Service's own origin (never delegating verification
     /// to another origin).
     pub async fn fetch_jwks(&self, jwks_url: &str) -> ServiceResult<Vec<ServiceSigningKey>> {
-        let parsed = Url::parse(jwks_url)
-            .map_err(|err| ServiceError::InvalidResponse(format!("invalid jwks URL: {err}")))?;
+        let parsed = Url::parse(jwks_url).map_err(ServiceError::JwksUrl)?;
         if parsed.origin().ascii_serialization() != self.origin().as_str() {
             return Err(ServiceError::InvalidResponse(
                 "jwks origin does not match service origin".to_owned(),
@@ -320,7 +318,7 @@ impl ServiceClient {
         let doc: RawJwksDocument = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if doc.keys.len() > 32 {
             return Err(ServiceError::InvalidResponse(
                 "jwks exceeds maximum key count".to_owned(),
@@ -368,8 +366,8 @@ impl ServiceClient {
         if text.trim().is_empty() || text.trim() == "null" {
             return Ok(None);
         }
-        let session: Option<AccountSession> = serde_json::from_str(&text)
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        let session: Option<AccountSession> =
+            serde_json::from_str(&text).map_err(ServiceError::InvalidJson)?;
         Ok(session)
     }
 
@@ -418,7 +416,7 @@ impl ServiceClient {
         let body: AccountTokenResponse = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if !(1..=4096).contains(&body.token.expose_secret().len()) {
             return Err(ServiceError::InvalidResponse(
                 "invalid account token length".to_owned(),
@@ -452,7 +450,7 @@ impl ServiceClient {
         let code: DeviceCode = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if code.device_code.expose_secret().is_empty()
             || code.user_code.is_empty()
             || code.expires_in == 0
@@ -490,7 +488,7 @@ impl ServiceClient {
             let body: DeviceTokenSuccessBody = response
                 .json()
                 .await
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+                .map_err(ServiceError::invalid_http_response)?;
             if body.access_token.expose_secret().is_empty() || body.token_type != "Bearer" {
                 return Err(ServiceError::InvalidResponse(
                     "unexpected device token response".to_owned(),
@@ -546,7 +544,7 @@ impl ServiceClient {
         let issued: AddDeviceLogin = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if !is_valid_add_device_login_token(issued.token.expose_secret()) {
             return Err(ServiceError::InvalidResponse(
                 "invalid add-device login token format".to_owned(),
@@ -646,7 +644,7 @@ impl ServiceClient {
         let review: DeviceReview = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(Some(review))
     }
 

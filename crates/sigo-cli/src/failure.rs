@@ -210,7 +210,10 @@ pub fn local_client_failure(error: LocalClientError) -> DomainError {
         LocalClientError::PermissionDenied => {
             (ErrorKind::PermissionDenied, LOCAL_PERMISSION_DENIED)
         }
-        LocalClientError::Rpc(_) => (ErrorKind::Unavailable, LOCAL_RPC_FAILED),
+        LocalClientError::Rpc(_)
+        | LocalClientError::RpcFailure(_)
+        | LocalClientError::Transport(_)
+        | LocalClientError::InvalidId(_) => (ErrorKind::Unavailable, LOCAL_RPC_FAILED),
     };
     DomainError::new(kind, code, message)
 }
@@ -229,7 +232,7 @@ pub fn rpc_failure(error: RpcError) -> DomainError {
             return failure;
         }
         RpcError::DeadlineExceeded => (ErrorKind::DeadlineExceeded, RPC_DEADLINE_EXCEEDED),
-        RpcError::Cancelled | RpcError::Protocol(_) | RpcError::Mux(_) => {
+        RpcError::Cancelled | RpcError::Protocol(_) | RpcError::Decode(_) | RpcError::Mux(_) => {
             (ErrorKind::Unavailable, RPC_CONNECTION_FAILED)
         }
     };

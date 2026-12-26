@@ -145,7 +145,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         &self,
         environment_id: EnvironmentId,
         shutdown: watch::Receiver<bool>,
-    ) -> BoxFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+    ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>> {
         let streams = self.streams.clone();
         let tasks = self.tasks.clone();
         Box::pin(async move {
@@ -155,7 +155,9 @@ impl TerminalCorePort for DaemonTerminalCorePort {
                 .environment_projection()
                 .subscribe_core_feed(&stream_handle, environment_id, shutdown)
                 .await;
-            let (tx, rx) = mpsc::unbounded_channel();
+            // Preserve event order. Backpressure lets the source detect lag and
+            // recover with a fresh snapshot instead of dropping incremental updates.
+            let (tx, rx) = mpsc::channel(64);
             tasks.spawn(async move {
                 loop {
                     let event = tokio::select! {
@@ -166,7 +168,11 @@ impl TerminalCorePort for DaemonTerminalCorePort {
                     let Some(event) = event else {
                         break;
                     };
-                    if tx.send(map_feed_event(event)).is_err() {
+                    if tokio::select! {
+                        biased;
+                        _ = forward_shutdown.wait_for(|&v| v) => true,
+                        result = tx.send(map_feed_event(event)) => result.is_err(),
+                    } {
                         break;
                     }
                 }

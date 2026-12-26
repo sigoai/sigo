@@ -1,12 +1,14 @@
 //! What a terminal's agent does or waits for, from what core reports, what stands on the screen, and what the
 //! transcript asks (ADR-0102). Pure functions.
 
+use crate::chat::{
+    ChatFileChange, ChatLine, ChatLineKind, ChatOption, ChatPanel, ChatPanelKey, ChatQuestion,
+    ChatRequest, ChatRequestKind,
+};
 use herdr_client::types::BlockedKind;
 use sha2::{Digest as _, Sha256};
-use sigo_protocol::chat::v1::{
-    ChatFileChange, ChatLine, ChatLineKind, ChatOption, ChatPanel, ChatPanelKey, ChatQuestion,
-    ChatRequest, ChatRequestKind, ChatScreen, ChatScreenLine, ChatSpan,
-};
+use sigo_types::id::{ChatPanelId, ChatQuestionId, ChatRequestId};
+use std::sync::Arc;
 
 use crate::adapter::TerminalFacts;
 use crate::fold::Asked;
@@ -129,24 +131,26 @@ pub(crate) fn request(
 ) -> Option<ChatRequest> {
     match phase {
         Phase::Questions(asked) => Some(ChatRequest {
-            id: asked.id.clone(),
-            kind: ChatRequestKind::Question as i32,
+            id: asked.id.parse().ok()?,
+            kind: ChatRequestKind::Question,
             questions: numbered(&asked.questions, question),
             since: asked.at,
-            ..Default::default()
+            about: String::new(),
+            command: String::new(),
+            files: Vec::new(),
         }),
         Phase::Choose(kind, list) => {
             let report = report.filter(|_| *kind == ChatRequestKind::Permission);
             Some(ChatRequest {
-                id: list_id(list, terminal.state_ms),
-                kind: *kind as i32,
+                id: list_id(list, terminal.state_ms)?,
+                kind: *kind,
                 about: list.about.clone(),
                 command: report
                     .and_then(|report| report.command.clone())
                     .unwrap_or_else(|| list.command.clone()),
                 files: report.map_or_else(Vec::new, files),
                 questions: vec![ChatQuestion {
-                    id: "1".to_owned(),
+                    id: ChatQuestionId::from_static("1"),
                     text: match report {
                         Some(report) if list.title.is_empty() => report.question.clone(),
                         _ => list.title.clone(),
@@ -167,15 +171,15 @@ pub(crate) fn request(
 }
 
 /// Ids are places, counted from 1.
-fn numbered<T, R>(items: &[T], make: impl Fn(String, &T) -> R) -> Vec<R> {
+fn numbered<T, R, Id: std::str::FromStr>(items: &[T], make: impl Fn(Id, &T) -> R) -> Vec<R> {
     items
         .iter()
         .enumerate()
-        .map(|(at, item)| make((at + 1).to_string(), item))
+        .filter_map(|(at, item)| Some(make((at + 1).to_string().parse().ok()?, item)))
         .collect()
 }
 
-fn question(id: String, asked: &AskQuestion) -> ChatQuestion {
+fn question(id: ChatQuestionId, asked: &AskQuestion) -> ChatQuestion {
     ChatQuestion {
         id,
         text: asked.question.clone(),
@@ -190,7 +194,7 @@ fn question(id: String, asked: &AskQuestion) -> ChatQuestion {
 }
 
 /// The same words asked again later are another request.
-fn list_id(list: &List, since: i64) -> String {
+fn list_id(list: &List, since: i64) -> Option<ChatRequestId> {
     let mut hash = Sha256::new();
     let labels = list.rows.iter().map(|row| &row.label);
     for text in [&list.title, &list.about, &list.command]
@@ -202,38 +206,40 @@ fn list_id(list: &List, since: i64) -> String {
     }
     hash.update(since.to_be_bytes());
     let start = hash.finalize().into_iter().take(8);
-    start.fold("list-".to_owned(), |id, byte| format!("{id}{byte:02x}"))
+    start
+        .fold("list-".to_owned(), |id, byte| format!("{id}{byte:02x}"))
+        .parse()
+        .ok()
 }
 
 /// The answer to each question of `request`, by place; none when it does not fit the question.
 pub(crate) fn replies(
     request: &ChatRequest,
-    answers: &[sigo_protocol::chat::v1::ChatQuestionAnswer],
+    answers: &[crate::chat::ChatQuestionAnswer],
 ) -> Option<Vec<Reply>> {
     if answers.len() != request.questions.len() {
         return None;
     }
-    let reply =
-        |(question, answer): (&ChatQuestion, &sigo_protocol::chat::v1::ChatQuestionAnswer)| {
-            let text = answer.text.trim();
-            let choices = answer
-                .option_ids
-                .iter()
-                .map(|id| question.options.iter().position(|option| option.id == *id))
-                .collect::<Option<Vec<usize>>>()?;
-            let count = choices.len() + usize::from(!text.is_empty());
-            let fits = answer.question_id == question.id
-                && (text.is_empty() || question.own_words)
-                && if question.several {
-                    count > 0
-                } else {
-                    count == 1
-                };
-            fits.then(|| Reply {
-                choices,
-                text: text.to_owned(),
-            })
-        };
+    let reply = |(question, answer): (&ChatQuestion, &crate::chat::ChatQuestionAnswer)| {
+        let text = answer.text.trim();
+        let choices = answer
+            .option_ids
+            .iter()
+            .map(|id| question.options.iter().position(|option| option.id == *id))
+            .collect::<Option<Vec<usize>>>()?;
+        let count = choices.len() + usize::from(!text.is_empty());
+        let fits = answer.question_id == question.id
+            && (text.is_empty() || question.own_words)
+            && if question.several {
+                count > 0
+            } else {
+                count == 1
+            };
+        fits.then(|| Reply {
+            choices,
+            text: text.to_owned(),
+        })
+    };
     request.questions.iter().zip(answers).map(reply).collect()
 }
 
@@ -286,7 +292,7 @@ fn changed_line(line: &str) -> ChatLine {
     ChatLine {
         text: text.unwrap_or_default().to_owned(),
         number: 0,
-        kind: kind as i32,
+        kind,
     }
 }
 
@@ -311,7 +317,7 @@ pub(crate) fn panel_takes(panel: &ChatPanel, key: &str) -> bool {
         || matches!(key.as_bytes(), [byte] if byte.is_ascii_graphic())
 }
 
-pub(crate) fn panel(id: String, screen: &Screen, keys: &[Hint], link: &str) -> ChatPanel {
+pub(crate) fn panel(id: ChatPanelId, screen: &Arc<Screen>, keys: &[Hint], link: &str) -> ChatPanel {
     let mut named: Vec<ChatPanelKey> = keys
         .iter()
         .map(|hint| ChatPanelKey {
@@ -330,10 +336,11 @@ pub(crate) fn panel(id: String, screen: &Screen, keys: &[Hint], link: &str) -> C
     ChatPanel {
         id,
         secret: asks_for_a_secret(screen),
-        screen: Some(chat_screen(screen)),
+        screen: Arc::clone(screen),
         keys: named,
         link: link.to_owned(),
-        ..Default::default()
+        title: String::new(),
+        text: String::new(),
     }
 }
 
@@ -363,35 +370,6 @@ fn asks_for_a_secret(screen: &Screen) -> bool {
         .any(|word| line.contains(word))
             && (line.trim_end().ends_with([':', '>', '?']) || line.contains(": "))
     })
-}
-
-fn chat_screen(screen: &Screen) -> ChatScreen {
-    let place = |at: usize| i32::try_from(at).unwrap_or(-1);
-    let (cursor_line, cursor_column) = screen
-        .cursor
-        .map_or((-1, -1), |(row, column)| (place(row), place(column)));
-    ChatScreen {
-        lines: screen
-            .rows
-            .iter()
-            .map(|spans| ChatScreenLine {
-                spans: spans
-                    .iter()
-                    .map(|span| ChatSpan {
-                        text: span.text.clone(),
-                        color: span.style.color,
-                        background: span.style.background,
-                        bold: span.style.bold,
-                        dim: span.style.dim,
-                        underline: span.style.underline,
-                        inverse: span.style.inverse,
-                    })
-                    .collect(),
-            })
-            .collect(),
-        cursor_line,
-        cursor_column,
-    }
 }
 
 #[cfg(test)]
