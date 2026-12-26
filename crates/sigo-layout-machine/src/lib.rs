@@ -14,6 +14,7 @@ pub mod edit;
 pub mod geometry;
 pub mod model;
 pub mod pane_resize;
+pub mod pending;
 pub mod scene;
 pub mod transfer;
 
