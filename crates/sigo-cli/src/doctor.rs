@@ -2,8 +2,7 @@
 
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
-use std::path::Path;
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;

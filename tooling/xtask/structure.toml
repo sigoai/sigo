@@ -16,18 +16,18 @@
 "crates/herdr-client/src/layout.rs" = { lines = 1936, ticket = "SIGO-1258" }
 "crates/herdr-client/src/session.rs" = { lines = 2129, ticket = "SIGO-1258" }
 "crates/sigo-channel/src/session.rs" = { lines = 1260, ticket = "SIGO-1258" }
-"crates/sigo-cli/src/agent.rs" = { lines = 1075, ticket = "SIGO-1258" }
+"crates/sigo-cli/src/agent.rs" = { lines = 1066, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/api.rs" = { lines = 1246, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/computer.rs" = { lines = 1723, ticket = "SIGO-1258" }
-"crates/sigo-cli/src/terminal_attach.rs" = { lines = 1406, ticket = "SIGO-1258" }
-"crates/sigo-cli/src/workspace.rs" = { lines = 1286, ticket = "SIGO-1258" }
+"crates/sigo-cli/src/terminal_attach.rs" = { lines = 1397, ticket = "SIGO-1258" }
+"crates/sigo-cli/src/workspace.rs" = { lines = 1283, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/claude/transcript.rs" = { lines = 1271, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/session.rs" = { lines = 1034, ticket = "SIGO-1258" }
 "crates/sigo-daemon/src/explainer_follow_ups/mod.rs" = { lines = 1186, ticket = "SIGO-1247" }
 "crates/sigo-daemon/src/runtime_supervisor.rs" = { lines = 1606, ticket = "SIGO-1251" }
 "crates/sigo-environment-client/src/client.rs" = { lines = 1002, ticket = "SIGO-1248" }
 "crates/sigo-environment-client/src/files.rs" = { lines = 1181, ticket = "SIGO-1248" }
-"crates/sigo-environment-client/src/transport/local.rs" = { lines = 1209, ticket = "SIGO-1248" }
+"crates/sigo-environment-client/src/transport/local.rs" = { lines = 1208, ticket = "SIGO-1248" }
 "crates/sigo-layout-client/src/client.rs" = { lines = 1971, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/edit.rs" = { lines = 1480, ticket = "SIGO-1258" }
 "crates/sigo-layout-machine/src/scene.rs" = { lines = 1230, ticket = "SIGO-1258" }
@@ -41,8 +41,8 @@
 "crates/sigo-workbench/src/layout/edit.rs" = { lines = 1212, ticket = "SIGO-1258" }
 
 [shells]
-sigo-daemon = { lines = 16340, ticket = "SIGO-1253" }
-sigo-native = { lines = 41325, ticket = "SIGO-1257" }
+sigo-daemon = { lines = 16332, ticket = "SIGO-1253" }
+sigo-native = { lines = 41317, ticket = "SIGO-1257" }
 
 [functions]
 "apps/desktop/ext/sigo-native/src/appkit/pane/render_thread.rs#render_loop" = { lines = 577, ticket = "SIGO-1257" }

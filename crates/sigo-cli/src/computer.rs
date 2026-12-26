@@ -4,10 +4,13 @@
 use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use std::io::{BufRead, IsTerminal};
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use crate::daemon_rpc::CliDaemonClient;
+use crate::workspace::sanitize_display as sanitize_computer_name;
 use serde::Serialize;
 use sigo_daemon_client::LocalClientError;
 use sigo_environment_store::{
@@ -18,6 +21,7 @@ use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
 };
 use sigo_records::WireId;
+use sigo_records::reference::is_reference_control_char as is_control_char;
 use sigo_service_client::account::{DeviceCode, DeviceTokenPoll, format_user_code};
 use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
@@ -199,16 +203,6 @@ struct PendingJson {
 struct RevokedJson {
     id: WireId<DeviceId>,
     revoked_at: i64,
-}
-
-fn sanitize_computer_name(name: &str) -> String {
-    name.chars()
-        .map(|c| if is_control_char(c) { ' ' } else { c })
-        .collect()
-}
-
-fn is_control_char(c: char) -> bool {
-    ('\u{0000}'..='\u{001f}').contains(&c) || ('\u{007f}'..='\u{009f}').contains(&c)
 }
 
 fn validate_rename_input(raw: &str) -> Result<String, CliError> {

@@ -1,8 +1,7 @@
 //! Descriptor-driven `sigo api <procedure> [--yes]` calling any daemon Protobuf RPC
 //! dynamically using the compiled `FileDescriptorSet` from `proto/` (ADR-0063, ADR-0072).
 
-use sigo_types::id::DeviceId;
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::Duration;
 

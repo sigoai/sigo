@@ -166,3 +166,19 @@ fn desktop_and_the_host_daemon_must_not_use_the_web_binding_crate() {
         );
     }
 }
+
+#[test]
+fn desktop_client_cannot_reach_sqlite_through_a_lower_layer() {
+    let fixture = graph(
+        "layers-client-store",
+        &[
+            ("sigo-environment-client", &["sigo-environment-store"]),
+            ("sigo-environment-store", &["sigo-store"]),
+            ("sigo-store", &[]),
+        ],
+    );
+    let findings = fixture.violations(RULES);
+    assert!(findings.iter().any(|finding| {
+        finding.contains("sigo-environment-client -> sigo-environment-store -> sigo-store")
+    }));
+}

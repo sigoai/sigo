@@ -68,7 +68,6 @@ sigo-platform = { workspace = true, features = [
 
 [dev-dependencies]
 sigo-daemon-client.workspace = true
-proptest.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 

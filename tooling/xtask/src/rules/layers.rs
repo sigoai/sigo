@@ -164,8 +164,42 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .members
         .iter()
         .filter(|member| !OUTSIDE_DAG.contains(&member.package.name.as_str()))
-        .flat_map(|member| member_violations(workspace, member))
+        .flat_map(|member| {
+            let mut violations = member_violations(workspace, member);
+            if DESKTOP_BRANCH_CRATES.contains(&member.package.name.as_str())
+                && member.package.name != "sigo-native"
+                && let Some(path) = sqlite_path(workspace, &member.package.id)
+            {
+                violations.push(Violation::new(
+                    &member.manifest.path,
+                    1,
+                    format!("Desktop and Web client crates must not link SQLite (ADR-0103 section 1): {path}"),
+                ));
+            }
+            violations
+        })
         .collect()
+}
+
+/// Follow the resolved graph, which excludes dev dependencies. The native supervisor is
+/// checked through its own crate once split out of the Desktop composition root.
+fn sqlite_path(workspace: &Workspace, start: &str) -> Option<String> {
+    let mut visited = BTreeSet::new();
+    let mut pending = vec![(start, workspace.package_name(start)?.to_owned())];
+    while let Some((id, path)) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        for dep in workspace.resolved_deps(id) {
+            let name = workspace.package_name(dep)?;
+            let next = format!("{path} -> {name}");
+            if matches!(name, "rusqlite" | "libsqlite3-sys" | "sigo-store") {
+                return Some(next);
+            }
+            pending.push((dep, next));
+        }
+    }
+    None
 }
 
 fn member_violations(workspace: &Workspace, member: &Member) -> Vec<Violation> {
