@@ -1943,7 +1943,7 @@ mod tests {
         let controller = ShortcutsController::new(dir.clone());
         let memory = PaletteMemory {
             visits: vec![PaletteVisit {
-                item_id: "command".into(),
+                item_id: sigo_types::id::PaletteItemId::from_static("command").into(),
                 owner: "local".into(),
                 score: 0.125,
                 visited_at: 1_700_000_000_000.0,

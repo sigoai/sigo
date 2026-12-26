@@ -1,8 +1,8 @@
 use super::{Arc, MutexGuard, PageZoom, WebSurfaceController, WebSurfaceInner, persist_appearance};
 
 use super::{
-    BridgeDensityPreference, BridgeOutgoing, BridgeThemePreference, LayoutShellIntent, ShellIntent,
-    ThemeMode, WebSurfaceSnapshot, resolve_theme,
+    BridgeDensityPreference, BridgeOutgoing, BridgeThemePreference, LayoutShellIntent, PropEnum,
+    ShellIntent, WebSurfaceSnapshot,
 };
 
 impl WebSurfaceController {
@@ -31,21 +31,21 @@ impl WebSurfaceController {
             if let Some(t) = theme
                 && t != BridgeThemePreference::Unspecified
             {
-                t.as_str().clone_into(&mut guard.snapshot.theme);
-                resolve_theme(&guard.snapshot.theme).clone_into(&mut guard.snapshot.resolved_theme);
+                guard.snapshot.theme = t.into();
+                guard.snapshot.resolved_theme = guard.snapshot.theme.into();
             }
             if let Some(d) = density
                 && d != BridgeDensityPreference::Unspecified
             {
-                d.as_str().clone_into(&mut guard.snapshot.density);
+                guard.snapshot.density = d.into();
             }
             if let Some(rm) = reduced_motion {
                 guard.snapshot.reduced_motion = rm;
             }
-            let next_theme = BridgeThemePreference::parse(&guard.snapshot.theme);
-            let next_density = BridgeDensityPreference::parse(&guard.snapshot.density);
+            let next_theme = BridgeThemePreference::parse(guard.snapshot.theme.js_name());
+            let next_density = BridgeDensityPreference::parse(guard.snapshot.density.js_name());
             let next_reduced = guard.snapshot.reduced_motion;
-            let resolved = guard.snapshot.resolved_theme.clone();
+            let resolved = guard.snapshot.resolved_theme;
             let snap = self.publish_locked(&mut guard);
             let projection = guard.projection.clone();
             self.save_appearance(guard);
@@ -59,7 +59,11 @@ impl WebSurfaceController {
             )
         };
         if let Some(proj) = projection {
-            proj.set_appearance(&snap.theme, &snap.resolved_theme, &snap.density);
+            proj.set_appearance(
+                snap.theme.js_name(),
+                snap.resolved_theme.js_name(),
+                snap.density.js_name(),
+            );
         }
 
         if let Some(rm) = reduced_motion {
@@ -67,11 +71,7 @@ impl WebSurfaceController {
                 .store
                 .dispatch(ShellIntent::SetReducedMotion { enabled: rm });
         }
-        let layout_theme = if resolved == "light" {
-            ThemeMode::Light
-        } else {
-            ThemeMode::Dark
-        };
+        let layout_theme = resolved.into();
         let _ = self
             .layout
             .dispatch_intent_async(LayoutShellIntent::SetTheme {
@@ -126,12 +126,12 @@ impl WebSurfaceController {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 (
                     inner.data_dir.clone(),
-                    inner.snapshot.theme.clone(),
-                    inner.snapshot.density.clone(),
+                    inner.snapshot.theme.js_name(),
+                    inner.snapshot.density.js_name(),
                     inner.page_zoom,
                 )
             };
-            persist_appearance(&data_dir, &theme, &density, page_zoom);
+            persist_appearance(&data_dir, theme, density, page_zoom);
         };
         match spawner {
             Some(_) => {

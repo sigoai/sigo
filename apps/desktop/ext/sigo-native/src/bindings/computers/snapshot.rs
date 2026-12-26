@@ -155,3 +155,18 @@ pub enum ComputerStatus {
     #[prop(rename = "update_app")]
     UpdateApp,
 }
+
+impl From<&str> for ComputerStatus {
+    fn from(value: &str) -> Self {
+        match value {
+            "online" => Self::Online,
+            "connecting" => Self::Connecting,
+            "pending_approval" => Self::PendingApproval,
+            "refused" => Self::Refused,
+            "update_computer" => Self::UpdateComputer,
+            "update_app" => Self::UpdateApp,
+            // A newly observed Computer starts disconnected before its first stream event.
+            _ => Self::Offline,
+        }
+    }
+}

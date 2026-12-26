@@ -20,7 +20,7 @@ export const listed = (...samples: readonly Sample[]): ChatCommands => ({
 });
 export const notListed = (
   text: string,
-  reason: number = COMMANDS_PROBLEM.failed,
+  reason: NonNullable<ChatCommands["problem"]>["reason"] = COMMANDS_PROBLEM.failed,
 ): ChatCommands => ({
   commands: [],
   problem: { reason, text },

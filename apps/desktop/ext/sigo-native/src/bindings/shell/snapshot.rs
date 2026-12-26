@@ -1,3 +1,4 @@
+use super::command::{KeyboardAccess, TerminalColorScheme, TerminalOptionAsAlt};
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::bindings::labels::{ConnectionLabel, ControlLabel};
 use crate::menu_probe::MenuItemId;
@@ -45,7 +46,7 @@ pub struct PaneSummarySnapshot {
     pub at_bottom: bool,
     /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
     /// at the retention limit, or empty away from the top and without scrollable history.
-    pub history_boundary: String,
+    pub history_boundary: HistoryEdge,
     /// Whether the in-pane search bar is open.
     pub search_open: bool,
     /// Current search query string.
@@ -63,7 +64,7 @@ pub struct PaneSummarySnapshot {
     /// Whether the VT currently reports password/no-echo input (`NT-10`).
     pub password_input: bool,
     /// Active keyboard access mode (`"input"` or `"output"`, `DP-101`).
-    pub keyboard_access: String,
+    pub keyboard_access: KeyboardAccess,
     /// Whether this pane targets a Remote machine (`hc machine` alias).
     pub is_remote_machine: bool,
     /// Active Kitty graphics placements currently tracked in `sigo-vt`.
@@ -107,9 +108,9 @@ pub struct ShellSnapshot {
     /// Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`).
     pub terminal_font_size_px: u16,
     /// macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`).
-    pub terminal_option_as_alt: String,
+    pub terminal_option_as_alt: TerminalOptionAsAlt,
     /// Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme).
-    pub terminal_color_scheme: String,
+    pub terminal_color_scheme: TerminalColorScheme,
     /// Whether finishing a mouse selection in a terminal copies it.
     pub terminal_copy_on_select: bool,
     /// Whether macOS Secure Keyboard Entry is currently active (`NT-10`).
@@ -168,4 +169,25 @@ pub enum TrayItemAction {
     #[prop(rename = "update-open-download")]
     UpdateOpenDownload,
     Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryEdge {
+    #[prop(rename = "")]
+    #[serde(rename = "")]
+    None,
+    Earliest,
+    Trimmed,
+}
+
+impl From<Option<sigo_terminal_client::HistoryBoundary>> for HistoryEdge {
+    fn from(boundary: Option<sigo_terminal_client::HistoryBoundary>) -> Self {
+        use sigo_terminal_client::HistoryBoundary;
+        match boundary {
+            None => Self::None,
+            Some(HistoryBoundary::Earliest) => Self::Earliest,
+            Some(HistoryBoundary::Trimmed) => Self::Trimmed,
+        }
+    }
 }

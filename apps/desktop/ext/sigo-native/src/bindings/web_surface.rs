@@ -1,10 +1,11 @@
 pub(crate) mod snapshot;
 
+use super::labels::{DisplayDensity, PreferredScheme};
 use super::signals::root_signal;
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::root;
 use crate::{ShellError, WebSurfaceSnapshot, page_zoom};
-use nsh_core::prelude::{ModuleCx, Signal, module};
+use nsh_core::prelude::{ModuleCx, PropEnum, Signal, module};
 use sigo_types::id::{PaneId, TabId};
 
 /// Native Web surface controller exposed to TSX via `import { SigoWebSurface } from "sigo-native"`.
@@ -122,21 +123,19 @@ impl SigoWebSurface {
 
     /// Updates theme and/or density across native shell and Web surface (`DP-118`).
     pub async fn set_appearance(
-        theme: String,
-        density: String,
+        theme: PreferredScheme,
+        density: DisplayDensity,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        let parsed_theme = (!theme.trim().is_empty())
-            .then(|| sigo_account_client::BridgeThemePreference::parse(&theme));
-        let parsed_density = (!density.trim().is_empty())
-            .then(|| sigo_account_client::BridgeDensityPreference::parse(&density));
+        let parsed_theme = sigo_account_client::BridgeThemePreference::parse(theme.js_name());
+        let parsed_density = sigo_account_client::BridgeDensityPreference::parse(density.js_name());
         active
             .runtime
-            .run_tracked(
-                active
-                    .web_surface
-                    .set_appearance(parsed_theme, parsed_density, None),
-            )
+            .run_tracked(active.web_surface.set_appearance(
+                Some(parsed_theme),
+                Some(parsed_density),
+                None,
+            ))
             .await
     }
 }

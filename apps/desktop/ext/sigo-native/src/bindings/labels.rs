@@ -434,3 +434,74 @@ impl From<&str> for DirectoryStatus {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum PreferredScheme {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ResolvedScheme {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum DisplayDensity {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+impl From<sigo_account_client::BridgeThemePreference> for PreferredScheme {
+    fn from(value: sigo_account_client::BridgeThemePreference) -> Self {
+        match value {
+            sigo_account_client::BridgeThemePreference::Light => Self::Light,
+            sigo_account_client::BridgeThemePreference::Dark => Self::Dark,
+            _ => Self::System,
+        }
+    }
+}
+
+impl From<sigo_account_client::BridgeDensityPreference> for DisplayDensity {
+    fn from(value: sigo_account_client::BridgeDensityPreference) -> Self {
+        match value {
+            sigo_account_client::BridgeDensityPreference::Compact => Self::Compact,
+            _ => Self::Comfortable,
+        }
+    }
+}
+
+impl From<PreferredScheme> for ResolvedScheme {
+    fn from(value: PreferredScheme) -> Self {
+        match value {
+            PreferredScheme::Light => Self::Light,
+            PreferredScheme::Dark | PreferredScheme::System => Self::Dark,
+        }
+    }
+}
+
+impl From<ResolvedScheme> for sigo_layout_machine::ThemeMode {
+    fn from(value: ResolvedScheme) -> Self {
+        match value {
+            ResolvedScheme::Light => Self::Light,
+            ResolvedScheme::Dark => Self::Dark,
+        }
+    }
+}
+
+impl From<sigo_layout_machine::ThemeMode> for ResolvedScheme {
+    fn from(value: sigo_layout_machine::ThemeMode) -> Self {
+        match value {
+            sigo_layout_machine::ThemeMode::Light => Self::Light,
+            sigo_layout_machine::ThemeMode::Dark => Self::Dark,
+        }
+    }
+}

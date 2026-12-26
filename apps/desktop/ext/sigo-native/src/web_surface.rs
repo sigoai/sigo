@@ -7,9 +7,11 @@
 
 use crate::binding_id::OptionalJsId;
 use crate::bindings::account::snapshot::AccountStatus;
+use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
 pub use crate::bindings::web_surface::snapshot::{
     WebRightPanel, WebSurfacePresentation, WebSurfaceSnapshot, WebTabVm,
 };
+use nsh_core::prelude::PropEnum;
 use sigo_types::id::{AccountId, BotId, OperationId, PaneId, TabId};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -23,7 +25,6 @@ use sigo_account_client::{
     AccountClient, BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeRightPanel,
     BridgeThemePreference, decode_bridge_incoming, encode_bridge_outgoing,
 };
-use sigo_layout_machine::ThemeMode;
 use tokio::sync::watch;
 
 use crate::account::AccountController;
@@ -84,9 +85,9 @@ impl Default for WebSurfaceSnapshot {
             peek_title: String::new(),
             dialog: false,
             behind_route: String::new(),
-            theme: "system".into(),
-            resolved_theme: "dark".into(),
-            density: "comfortable".into(),
+            theme: PreferredScheme::System,
+            resolved_theme: ResolvedScheme::Dark,
+            density: DisplayDensity::Comfortable,
             page_zoom_percent: PageZoomLevel::default().percent(),
             reduced_motion: false,
             service_origin: String::new(),
@@ -360,10 +361,6 @@ fn persist_appearance(data_dir: &Path, theme: &str, density: &str, page_zoom: Pa
     }
 }
 
-fn resolve_theme(theme: &str) -> &'static str {
-    if theme == "light" { "light" } else { "dark" }
-}
-
 /// Composition-root controller owning Web surface state, appearance persistence, Explainer Peek,
 /// per-account `WKWebsiteDataStore` lifecycle, and protobuf Desktop Bridge routing.
 #[derive(Clone)]
@@ -418,19 +415,13 @@ impl WebSurfaceController {
             }
         };
 
-        let theme_str = theme.as_str().to_owned();
-        let resolved = resolve_theme(&theme_str).to_owned();
-        let initial_layout_theme = if resolved == "light" {
-            ThemeMode::Light
-        } else {
-            ThemeMode::Dark
-        };
-        let density_str = density.as_str().to_owned();
-
+        let theme = PreferredScheme::from(theme);
+        let resolved = ResolvedScheme::from(theme);
+        let initial_layout_theme = resolved.into();
         let initial = WebSurfaceSnapshot {
-            theme: theme_str,
+            theme,
             resolved_theme: resolved,
-            density: density_str,
+            density: density.into(),
             page_zoom_percent: page_zoom.percent(),
             reduced_motion,
             service_origin: account_snap.service_origin,
@@ -491,11 +482,7 @@ impl WebSurfaceController {
         let initial_resolved = self.snapshot().resolved_theme;
         let layout_startup = self.layout.clone();
         runtime.spawn_tracked(async move {
-            let mode = if initial_resolved == "light" {
-                ThemeMode::Light
-            } else {
-                ThemeMode::Dark
-            };
+            let mode = initial_resolved.into();
             let _ = layout_startup
                 .dispatch_intent_async(LayoutShellIntent::SetTheme { theme: mode })
                 .await;
@@ -729,7 +716,11 @@ impl WebSurfaceController {
     /// (`ReportExplainerSummary`, `PaletteSearchResponse`) update native projection slices.
     pub fn attach_projection(&self, projection: ShellProjectionController) {
         let snap = self.snapshot();
-        projection.set_appearance(&snap.theme, &snap.resolved_theme, &snap.density);
+        projection.set_appearance(
+            snap.theme.js_name(),
+            snap.resolved_theme.js_name(),
+            snap.density.js_name(),
+        );
         if let Ok(mut guard) = self.inner.lock() {
             guard.projection = Some(projection);
         }
@@ -1665,8 +1656,8 @@ impl WebSurfaceController {
                 // when presented; while hidden they queue so hidden presentation/work stays paused.
                 let prefs_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncPreferences {
                     request_id: None,
-                    theme: BridgeThemePreference::parse(&snap.theme),
-                    density: BridgeDensityPreference::parse(&snap.density),
+                    theme: BridgeThemePreference::parse(snap.theme.js_name()),
+                    density: BridgeDensityPreference::parse(snap.density.js_name()),
                     reduced_motion: snap.reduced_motion,
                 });
                 let prefs_b64 = BASE64_STD.encode(prefs_bytes);

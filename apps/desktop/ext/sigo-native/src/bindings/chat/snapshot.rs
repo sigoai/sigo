@@ -1,7 +1,8 @@
-use crate::binding_id::JsId;
+use super::labels::*;
+use crate::binding_id::{JsId, OptionalJsId};
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{ChatOptionId, ChatQuestionId};
+use sigo_types::id::{ChatOptionId, ChatQuestionId, ChatRequestId, ChatSendId};
 use std::collections::BTreeMap;
 
 /// Acyclic snapshot of per-pane Terminal <-> Chat view modes (`"terminal" | "chat"`).
@@ -89,7 +90,7 @@ pub enum ChatPhaseVm {
 pub struct ChatLineVm {
     pub text: String,
     pub number: i64,
-    pub kind: i32,
+    pub kind: ChatLineKind,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
@@ -114,14 +115,14 @@ pub struct ChatTurnEndVm {
 #[serde(rename_all = "camelCase", default)]
 pub struct ChatStepVm {
     pub id: String,
-    pub kind: i32,
+    pub kind: ChatStepKind,
     pub verb: String,
     pub subject: String,
     pub note: String,
     pub problem: String,
     pub added: i64,
     pub removed: i64,
-    pub state: i32,
+    pub state: ChatWorkState,
     pub duration_ms: i64,
     pub opens: bool,
 }
@@ -132,7 +133,7 @@ pub struct ChatYouVm {
     pub text: String,
     pub images: Vec<String>,
     pub command: bool,
-    pub send_id: String,
+    pub send_id: OptionalJsId<ChatSendId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
@@ -150,7 +151,7 @@ pub struct ChatAgentVm {
     pub name: String,
     pub task: String,
     pub line: String,
-    pub state: i32,
+    pub state: ChatWorkState,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
@@ -158,7 +159,7 @@ pub struct ChatAgentVm {
 pub struct ChatNoticeVm {
     pub text: String,
     pub code: String,
-    pub tone: i32,
+    pub tone: ChatNoticeTone,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
@@ -267,7 +268,7 @@ pub struct ChatPanelVm {
 pub struct ChatWorkItemVm {
     pub id: String,
     pub text: String,
-    pub state: i32,
+    pub state: ChatWorkState,
     pub since: i64,
 }
 
@@ -311,7 +312,7 @@ pub struct ChatLimitsVm {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChatAnsweredVm {
-    pub request_id: String,
+    pub request_id: OptionalJsId<ChatRequestId>,
     pub question: String,
     pub answer: String,
     pub device: String,
@@ -416,7 +417,7 @@ pub struct ChatViewVm {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChatRefusalVm {
-    pub code: i32,
+    pub code: ChatRefusalCode,
     pub text: String,
     pub draft: String,
 }
@@ -428,14 +429,14 @@ pub struct ChatCommandVm {
     pub description: String,
     pub hint: String,
     pub aliases: Vec<String>,
-    pub kind: i32,
-    pub source: i32,
+    pub kind: ChatCommandKind,
+    pub source: ChatCommandSource,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChatCommandProblemVm {
-    pub reason: i32,
+    pub reason: ChatCommandsProblemReason,
     pub text: String,
 }
 

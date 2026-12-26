@@ -93,7 +93,7 @@ function makeSpaces(): SidebarSpacesSliceVm {
             sinceMs: ago(2),
             host: null,
             online: false,
-            freshness: "live",
+            freshness: "fresh",
             terminalCount: 0,
             spaceCount: 0,
           },

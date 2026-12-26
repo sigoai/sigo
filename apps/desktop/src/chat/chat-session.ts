@@ -1,3 +1,4 @@
+import { AGENT_COMMAND_KIND, AGENT_COMMAND_SOURCE } from "@sigo/commands/agent";
 import { type Accessor, computed, effect, signal } from "nsh";
 import { type ChatRowVm, type ChatViewVm, SigoChat, type TerminalTargetVm } from "sigo-native";
 
@@ -51,7 +52,11 @@ const NOTHING_YET: ChatView = {
 };
 
 /** The native side did not take the call at all. */
-const NOT_DONE: ChatRefusal = { code: 0, text: "That did not work. Try again.", draft: "" };
+const NOT_DONE: ChatRefusal = {
+  code: "unspecified",
+  text: "That did not work. Try again.",
+  draft: "",
+};
 
 /** Keeps `read`'s value, and what draws it, for as long as it says the same. */
 export function steady<T>(read: () => T): Accessor<T> {
@@ -157,7 +162,14 @@ export function chatCalls(open: Accessor<string | undefined>): Omit<ChatSession,
     readDetail: (id) => call((viewId) => SigoChat.readDetail(viewId, id)),
     readCommands: async () => {
       const result = await call((viewId) => SigoChat.readCommands(viewId));
-      return { ...result, problem: result.problem ?? null };
+      return {
+        commands: result.commands.map((command) => ({
+          ...command,
+          kind: command.kind === "unspecified" ? 0 : AGENT_COMMAND_KIND[command.kind],
+          source: command.source === "unspecified" ? 0 : AGENT_COMMAND_SOURCE[command.source],
+        })),
+        problem: result.problem ?? null,
+      };
     },
     readChoices: async (setting) => {
       const result = await call((viewId) => SigoChat.readChoices(viewId, setting));

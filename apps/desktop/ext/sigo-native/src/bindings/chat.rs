@@ -1,3 +1,4 @@
+mod labels;
 pub(crate) mod snapshot;
 
 use super::signals::watch_signal;
@@ -179,8 +180,7 @@ impl SigoChat {
         .and_then(decode_chat)
     }
 
-    /// Answers every question of a request together: `answers_json` is
-    /// `[{questionId, optionIds, text}]`. the `ChatRefusal`, or `null`.
+    /// Answers every question of a request together and returns any refusal.
     pub async fn answer(
         view_id: JsId<ChatViewId>,
         request_id: JsId<ChatRequestId>,
