@@ -447,7 +447,7 @@ impl BotsServiceState {
         bot_id: &BotId,
         kind: &str,
     ) -> Result<BotDocument, BotError> {
-        if !is_valid_document_kind(&kind) {
+        if !is_valid_document_kind(kind) {
             return Err(BotError::InvalidRequest("Invalid botId or document kind."));
         }
 
