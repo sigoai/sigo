@@ -14,6 +14,7 @@ pub(crate) mod live_preview_host;
 #[cfg(feature = "test-support")]
 pub(crate) mod live_preview_isolation;
 pub(crate) mod login_item;
+mod login_item_legacy;
 pub(crate) mod open_panel;
 pub(crate) mod pane;
 pub(crate) mod pane_edit;

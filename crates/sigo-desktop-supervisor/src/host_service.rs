@@ -4,10 +4,10 @@
 //! bundled runtime at launch, runs `Turn on` and `Turn off`, and publishes one [`HostService`]. The
 //! workbench, the menu bar and TSX follow it; none of them compares versions.
 
-pub use crate::bindings::computer::snapshot::HostService;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     Convergence, HostDaemonObservation, ServingDaemon, decide_convergence,
 };
@@ -22,6 +22,45 @@ const ANNOUNCE_AFTER: Duration = Duration::from_secs(1);
 
 /// How often a blocked service looks whether macOS allows it now.
 const PERMISSION_RECHECK: Duration = Duration::from_secs(3);
+
+/// What this computer's service is doing, in the states of the `DeskComputer*` boards.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum HostService {
+    /// Sigo looks at the service, or works on it for less than a second.
+    #[default]
+    Loading,
+    Starting,
+    Updating,
+    Running,
+    /// It runs, but the other devices of the Account lost it.
+    Unreachable {
+        lost_at_ms: i64,
+    },
+    /// The bundled version did not take over.
+    UpdateFailed {
+        /// Whether the version that still runs can open terminals here.
+        terminals_open: bool,
+        details: String,
+    },
+    /// macOS does not let Sigo run in the background.
+    Blocked {
+        terminals_open: bool,
+    },
+    TurnedOff,
+    StartFailed {
+        attempts: u32,
+        /// The bundled runtime failed verification, so only a new installation helps.
+        damaged: bool,
+        details: String,
+    },
+    /// A newer service runs that this app cannot use.
+    UpdateDesktop,
+}
 
 impl HostService {
     /// Whether the workbench of this computer can open.
@@ -44,7 +83,7 @@ impl HostService {
 
 /// What the service manager lets the service do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ServicePermission {
+pub enum ServicePermission {
     Allowed,
     /// The person turned the service off.
     TurnedOff,
@@ -54,32 +93,32 @@ pub(crate) enum ServicePermission {
 
 /// One look at the Host daemon and its service.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct HostObservation {
-    pub(crate) serving: Option<ServingDaemon>,
+pub struct HostObservation {
+    pub serving: Option<ServingDaemon>,
     /// The serving daemon speaks a newer protocol than this app.
-    pub(crate) needs_newer_desktop: bool,
+    pub needs_newer_desktop: bool,
     /// Whether the service runs the serving daemon. A child of Desktop 0.1.30 or one started by
     /// hand is not the service.
-    pub(crate) service_owned: bool,
-    pub(crate) permission: ServicePermission,
+    pub service_owned: bool,
+    pub permission: ServicePermission,
 }
 
 /// Why the last start failed, from the daemon's own health file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct StartFailure {
-    pub(crate) attempts: u32,
-    pub(crate) damaged: bool,
-    pub(crate) details: String,
+pub struct StartFailure {
+    pub attempts: u32,
+    pub damaged: bool,
+    pub details: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum UpdateFailure {
+pub enum UpdateFailure {
     Blocked,
     Failed { details: String },
 }
 
 /// The system around the store: the local socket, the service manager and the updater process.
-pub(crate) trait HostServicePort: Send + Sync {
+pub trait HostServicePort: Send + Sync {
     /// The version of the bundled runtime, or `None` in a build that never changes the service.
     fn converges_on(&self) -> Option<SemVer>;
     fn observe(&self) -> BoxFuture<'_, HostObservation>;
@@ -122,7 +161,7 @@ pub struct HostServiceStore {
 }
 
 impl HostServiceStore {
-    pub(crate) fn new(port: Arc<dyn HostServicePort>) -> Self {
+    pub fn new(port: Arc<dyn HostServicePort>) -> Self {
         Self {
             inner: Arc::new(Inner {
                 port,
@@ -153,12 +192,12 @@ impl HostServiceStore {
     }
 
     #[must_use]
-    pub(crate) fn subscribe_restarts(&self) -> watch::Receiver<bool> {
+    pub fn subscribe_restarts(&self) -> watch::Receiver<bool> {
         self.inner.restarts.subscribe()
     }
 
     /// Announces a planned restart until the guard drops. Needs the operation lock.
-    pub(crate) fn announce_restart(&self) -> impl Drop + use<> {
+    pub fn announce_restart(&self) -> impl Drop + use<> {
         struct Announced(watch::Sender<bool>);
         impl Drop for Announced {
             fn drop(&mut self) {
@@ -185,7 +224,7 @@ impl HostServiceStore {
     }
 
     /// `Try again`.
-    pub(crate) async fn try_again(&self) {
+    pub async fn try_again(&self) {
         let _operation = self.inner.operation.lock().await;
         if !self.current().opens_workbench() {
             self.publish(HostService::Loading);
@@ -280,7 +319,7 @@ impl HostServiceStore {
 
     /// `Turn on`. The installed runtime can be older than the bundled one, so this converges too.
     /// Fails when the service is still turned off.
-    pub(crate) async fn turn_on(&self) -> Result<(), UpdateFailure> {
+    pub async fn turn_on(&self) -> Result<(), UpdateFailure> {
         let _operation = self.inner.operation.lock().await;
         self.publish(HostService::Starting);
         let result = self.inner.port.turn_on().await;
@@ -304,14 +343,14 @@ impl HostServiceStore {
     }
 
     /// `Turn off on this computer`. It stays off until [`Self::turn_on`].
-    pub(crate) async fn turn_off(&self) -> Result<(), UpdateFailure> {
+    pub async fn turn_off(&self) -> Result<(), UpdateFailure> {
         let _operation = self.inner.operation.lock().await;
         let result = self.inner.port.turn_off().await;
         self.settle_off(result).await
     }
 
     /// `Remove Sigo`.
-    pub(crate) async fn remove(&self) -> Result<(), UpdateFailure> {
+    pub async fn remove(&self) -> Result<(), UpdateFailure> {
         let _operation = self.inner.operation.lock().await;
         let result = self.inner.port.remove().await;
         self.settle_off(result).await
@@ -329,7 +368,7 @@ impl HostServiceStore {
 
     /// `Install sigo command`. The command runs the installed runtime, so this waits for work on the
     /// service and never changes it.
-    pub(crate) async fn install_command(&self) -> Result<(), UpdateFailure> {
+    pub async fn install_command(&self) -> Result<(), UpdateFailure> {
         let _operation = self.inner.operation.lock().await;
         self.inner.port.install_command().await
     }
@@ -358,7 +397,7 @@ impl HostServiceStore {
     }
 
     /// Returns once macOS allows a service that it blocked: nothing reports that change.
-    pub(crate) async fn wait_until_allowed(&self) {
+    pub async fn wait_until_allowed(&self) {
         loop {
             tokio::time::sleep(PERMISSION_RECHECK).await;
             let permission = self.inner.port.permission().await;

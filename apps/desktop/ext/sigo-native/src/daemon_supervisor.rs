@@ -34,15 +34,16 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
+use crate::bindings::computer::snapshot::LoginItemIssue;
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::host_service::{HostService, HostServiceStore, UpdateFailure};
-use crate::host_service_port::SystemHostService;
 use crate::layout::LayoutController;
-use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
+use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, TrayCommand};
 use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
+use sigo_desktop_supervisor::host_service_port::SystemHostService;
 mod login;
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::updater::UpdaterStore;
@@ -64,7 +65,7 @@ pub enum InstallCommandOutcome {
 impl Default for ComputerSnapshot {
     fn default() -> Self {
         Self {
-            service: HostService::default(),
+            service: HostService::default().into(),
             action_error: String::new(),
             action_in_flight: false,
             daemon_pid: 0,
@@ -145,15 +146,20 @@ impl ComputerController {
     ) -> Self {
         let state_dir = workbench.state_dir();
         let window_open = workbench.window_demand().is_open();
-        let login_item = LoginItemStore::from_env(&state_dir, shell_store.clone());
+        let login_item = crate::login_item::from_env(&state_dir, shell_store.clone());
         let menu_bar = MenuBarController::new(shell_store.clone());
         let power = PowerMonitor::new();
-        let service = HostServiceStore::new(Arc::new(SystemHostService::new(workbench.clone())));
+        let service = HostServiceStore::new(Arc::new(SystemHostService::new(
+            workbench.state_dir(),
+            workbench.subscribe_environment(),
+            workbench.bundled_runtime().clone(),
+            crate::updater::APP_VERSION,
+        )));
         let login_snap = login_item.snapshot();
         let initial = ComputerSnapshot {
             open_at_login: login_snap.open_at_login,
-            login_item_policy: login_snap.policy,
-            login_item_issue: login_snap.issue,
+            login_item_policy: login_snap.policy.into(),
+            login_item_issue: login_snap.issue.into(),
             started_hidden: login_snap.started_hidden,
             window_open,
             ..ComputerSnapshot::default()
@@ -875,8 +881,8 @@ impl ComputerController {
         snap.planned_restart_in_flight = planned;
         snap.power_state = power_state.as_str().into();
         snap.open_at_login = login.open_at_login;
-        snap.login_item_policy = login.policy;
-        snap.login_item_issue = login.issue;
+        snap.login_item_policy = login.policy.into();
+        snap.login_item_issue = login.issue.into();
         snap.started_hidden = login.started_hidden;
         snap.window_open = self.workbench.window_demand().is_open();
         if let Some(tray_snap) = tray {
@@ -905,7 +911,7 @@ impl ComputerController {
             && !transport_banner
             && env_input_allowed
             && matches!(snap.core_phase, CorePhase::Connected | CorePhase::NotFound);
-        snap.service = service;
+        snap.service = service.into();
         if *snap == previous {
             let out = snap.clone();
             drop(guard);

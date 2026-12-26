@@ -108,7 +108,7 @@ impl TestDir {
             Arc::new(macos.clone()),
             false,
             started_hidden,
-            ShellStore::new(),
+            Arc::new(|_| {}),
         )
     }
 }
@@ -123,11 +123,22 @@ impl Drop for TestDir {
 fn follows_account_until_manual_override_and_rejects_non_boolean() {
     let dir = TestDir::new();
     let macos = FakeMacos::new(LoginItemStatus::NotFound);
-    let store = dir.launch(&macos);
+    let published = Arc::new(Mutex::new(Vec::new()));
+    let changes = published.clone();
+    let store = LoginItemStore::with_port(
+        dir.file(),
+        Arc::new(macos.clone()),
+        false,
+        false,
+        Arc::new(move |open| changes.lock().unwrap().push(open)),
+    );
+    store.refresh();
+    store.remove_legacy_item();
 
     assert!(!store.snapshot().open_at_login);
     assert!(store.on_account_signed_in().open_at_login);
     assert!(!store.on_account_signed_out().open_at_login);
+    assert_eq!(*published.lock().unwrap(), [false, true, false]);
     assert!(store.on_account_signed_in().open_at_login);
 
     // Manual disable sticks across sign-out and sign-in.
@@ -141,19 +152,16 @@ fn follows_account_until_manual_override_and_rejects_non_boolean() {
 
     // Non-boolean rejected with stable error without leaking internals.
     let err = store.set_manual_json(&json!("yes")).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        format!("invalid shell intent: {INVALID_LOGIN_ITEM_ERROR}")
-    );
+    assert_eq!(err, INVALID_LOGIN_ITEM_ERROR);
     assert!(store.snapshot().open_at_login);
 
     // Persists across restart.
     let reloaded = dir.open(&macos, true);
     assert!(reloaded.snapshot().open_at_login);
-    assert_eq!(
-        reloaded.snapshot().policy,
-        crate::bindings::computer::snapshot::LoginItemPolicyVm::ManualOverride
-    );
+    assert_eq!(reloaded.snapshot().policy, LoginItemPolicy::ManualOverride);
+    let wire = serde_json::to_value(reloaded.snapshot()).unwrap();
+    assert_eq!(wire.get("policy"), Some(&json!("manualOverride")));
+    assert_eq!(wire.get("issue"), Some(&json!("none")));
     assert!(reloaded.snapshot().started_hidden);
     assert!(!reloaded.snapshot().window_open);
     assert!(reloaded.activate_window().window_open);
@@ -260,10 +268,7 @@ fn an_old_login_item_moves_to_the_new_registration_once() {
 
     let snapshot = dir.launch(&macos).snapshot();
     assert!(snapshot.open_at_login);
-    assert_eq!(
-        snapshot.policy,
-        crate::bindings::computer::snapshot::LoginItemPolicyVm::AutoFollow
-    );
+    assert_eq!(snapshot.policy, LoginItemPolicy::AutoFollow);
     assert_eq!(macos.calls(), [Call::RemoveLegacy, Call::Register]);
 
     // Later launches do not ask System Events again, also after turning it off and on.
@@ -322,7 +327,7 @@ fn a_failed_removal_says_so_and_stays_pending_through_a_change_of_choice() {
     assert_eq!(store.snapshot().issue, LoginItemIssue::None);
     assert!(!store.snapshot().open_at_login);
     assert_eq!(macos.calls(), [Call::RemoveLegacy]);
-    assert_eq!(dir.saved()["legacyItemPending"], json!(false));
+    assert_eq!(dir.saved().get("legacyItemPending"), Some(&json!(false)));
 }
 
 #[test]

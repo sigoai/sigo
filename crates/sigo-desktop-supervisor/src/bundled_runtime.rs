@@ -13,15 +13,11 @@ use std::path::{Path, PathBuf};
 
 #[cfg(test)]
 use sigo_os_service::BundledRuntimeError;
-pub(crate) use sigo_os_service::{BundledRuntime, VerifiedRuntime};
+pub use sigo_os_service::{BundledRuntime, VerifiedRuntime};
 
 /// How this app was built. Only a [`Build::Release`] installs and upgrades the Host daemon service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "a build constructs only its own kind")
-)]
-pub(crate) enum Build {
+pub enum Build {
     /// Signed by `package-nsh-mac.sh --signed true`, which sets `SIGO_DESKTOP_SIGNED`.
     Release,
     /// A release build without that signature.
@@ -31,16 +27,16 @@ pub(crate) enum Build {
 }
 
 #[cfg(any(debug_assertions, feature = "automation"))]
-pub(crate) const BUILD: Build = Build::Development;
+pub const BUILD: Build = Build::Development;
 #[cfg(not(any(debug_assertions, feature = "automation")))]
-pub(crate) const BUILD: Build = match option_env!("SIGO_DESKTOP_SIGNED") {
+pub const BUILD: Build = match option_env!("SIGO_DESKTOP_SIGNED") {
     Some(value) if matches!(value.as_bytes(), b"true") => Build::Release,
     _ => Build::Preview,
 };
 
 type Trust = Box<dyn Fn(&Path) -> bool + Send + Sync>;
 
-pub(crate) fn from_build() -> BundledRuntime {
+pub fn from_build() -> BundledRuntime {
     BundledRuntime::new(Box::new(locate), build_trust())
 }
 

@@ -36,6 +36,7 @@ impl ComputerController {
         let raw = raw.clone();
         self.change_login_item(move |login| login.set_manual_json(&raw))
             .await?
+            .map_err(|message| ShellError::InvalidIntent(message.to_owned()))
     }
 
     /// Reads the login item at launch and each time the app becomes active, because the user can

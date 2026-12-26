@@ -81,14 +81,14 @@ fn only_the_process_of_the_service_owns_the_state_directory() {
 #[test]
 fn only_a_release_in_the_installed_directory_changes_the_service() {
     assert!(matches!(
-        decide_role(Build::Release, true),
+        decide_role(Build::Release, true, "0.1.30"),
         ServiceRole::Converge(_)
     ));
     for build in [Build::Preview, Build::Development] {
-        assert_eq!(decide_role(build, true), ServiceRole::Refuse);
+        assert_eq!(decide_role(build, true, "0.1.30"), ServiceRole::Refuse);
     }
     for build in [Build::Release, Build::Preview, Build::Development] {
-        assert_eq!(decide_role(build, false), ServiceRole::Attach);
+        assert_eq!(decide_role(build, false, "0.1.30"), ServiceRole::Attach);
     }
 }
 

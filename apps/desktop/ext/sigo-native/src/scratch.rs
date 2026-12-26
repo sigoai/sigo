@@ -31,12 +31,12 @@ use sigo_environment_client::{
 use sigo_layout_client::{LayoutSceneView, SplitDirection};
 use tokio::sync::{oneshot, watch};
 
+use crate::bindings::computer::snapshot::HostService;
 use crate::daemon_supervisor::{ComputerController, ComputerSnapshot};
 use crate::files_root::{
     FilesRootTarget, FilesRootTargetKind, TerminalCwdIndex, resolve_files_root_target,
     resolve_target_from_scene, target_root_hint, workspace_space_target,
 };
-use crate::host_service::HostService;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::numeric::{f32_from_u32, narrow_f32, saturating_u16, saturating_u32};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};

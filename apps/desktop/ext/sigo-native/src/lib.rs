@@ -20,7 +20,7 @@ pub mod automation;
 mod automation_terminal;
 pub mod binding_id;
 mod bindings;
-mod bundled_runtime;
+use sigo_desktop_supervisor::bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
 mod composition;
@@ -36,7 +36,8 @@ mod fake_host;
 pub mod files;
 pub mod files_root;
 pub mod handoff;
-pub mod host_service;
+pub use sigo_desktop_supervisor::host_service;
+#[cfg(target_os = "macos")]
 mod host_service_port;
 pub mod inbox;
 pub mod keychain;
@@ -81,6 +82,7 @@ mod worker;
 pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::bindings::computer::snapshot::LoginItemIssue;
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 pub use crate::chat::{ChatController, ChatRowVm, ChatViewModesSnapshot};
 pub use crate::computers::{
@@ -113,7 +115,7 @@ pub use crate::layout::{
     UndoToastVm, WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
 pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindowVm};
-pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
+pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::MenuBarController;
 pub use crate::menu_probe::{
     AlertRecord, MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
