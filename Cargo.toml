@@ -19,6 +19,7 @@ sigo-bots = { version = "0.1.0", path = "crates/sigo-bots" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-chat-client = { version = "0.1.0", path = "crates/sigo-chat-client" }
 sigo-cli = { version = "0.1.0", path = "crates/sigo-cli" }
+sigo-command-client = { version = "0.1.0", path = "crates/sigo-command-client" }
 sigo-connectors = { version = "0.1.0", path = "crates/sigo-connectors" }
 sigo-conversations = { version = "0.1.0", path = "crates/sigo-conversations" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
@@ -55,6 +56,7 @@ sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }
 sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
 sigo-runtime-supervisor = { version = "0.1.0", path = "crates/sigo-runtime-supervisor" }
+sigo-scratch-client = { version = "0.1.0", path = "crates/sigo-scratch-client" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-shell-client = { version = "0.1.0", path = "crates/sigo-shell-client" }
 sigo-skills = { version = "0.1.0", path = "crates/sigo-skills" }

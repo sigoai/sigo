@@ -1,0 +1,10 @@
+[package]
+name = "sigo-scratch-client"
+description = "Desktop Scratch panel lifecycle and terminal recovery."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
