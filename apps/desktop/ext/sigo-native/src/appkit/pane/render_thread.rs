@@ -868,6 +868,7 @@ fn encode_frame(
 mod tests {
     use super::*;
     use sigo_terminal_renderer::grid::{Cell, Color};
+    use sigo_terminal_renderer::scene::Metrics;
 
     #[test]
     fn fractional_cells_fill_the_viewport_between_the_insets() {
