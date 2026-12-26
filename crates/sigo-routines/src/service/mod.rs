@@ -207,7 +207,10 @@ impl RoutinesServiceState {
             if !matches!(trigger_kind, "schedule" | "condition") {
                 continue;
             }
-            let active = self.is_bot_active(&routine.bot_id).await.unwrap_or(true);
+            let active = match routine.bot_id.parse() {
+                Ok(bot_id) => self.is_bot_active(&bot_id).await.unwrap_or(true),
+                Err(_) => true,
+            };
             if !active {
                 continue;
             }
@@ -651,10 +654,13 @@ impl RoutinesServiceState {
                 .map_or_else(|| "routine".to_owned(), format_trigger_summary);
             format!("Manual trigger ({desc})")
         });
-        let op_id = format!("rtn_manual_{}_{}", routine.id, Uuid::new_v4());
+        let op_id = format!("rtn_manual_{}_{}", routine.id, Uuid::new_v4())
+            .parse()
+            .map_err(internal_err)?;
         self.execute_routine_hit(
             &routine,
             summary,
+            &routine.bot_id.parse().map_err(internal_err)?,
             format!(
                 "Manual run requested at {}.",
                 format_rfc3339_millis(UnixMs(now_ms))

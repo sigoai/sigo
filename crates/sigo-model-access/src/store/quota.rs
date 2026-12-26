@@ -246,8 +246,8 @@ fn raw_to_quota_window(raw: RawQuotaWindowRow, conn: &Connection) -> QuotaWindow
             |r| r.get(0),
         )
         .unwrap_or(0);
-    let affected_bot_ids: Vec<String> =
-        serde_json::from_str(&raw.affected_bot_ids_json).unwrap_or_default();
+    let affected_bot_ids =
+        serde_json::from_str::<Vec<BotId>>(&raw.affected_bot_ids_json).unwrap_or_default();
     QuotaWindowState {
         subscription_key: raw.subscription_key,
         environment_id: raw.environment_id.into_inner(),
@@ -259,7 +259,10 @@ fn raw_to_quota_window(raw: RawQuotaWindowRow, conn: &Connection) -> QuotaWindow
         probe_count: raw.probe_count,
         has_reason: raw.reason.is_some(),
         reason: raw.reason.unwrap_or_default(),
-        affected_bot_ids,
+        affected_bot_ids: affected_bot_ids
+            .into_iter()
+            .map(BotId::into_inner)
+            .collect(),
         queued_count,
         updated_at: raw.updated_at,
     }
