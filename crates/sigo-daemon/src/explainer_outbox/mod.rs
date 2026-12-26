@@ -502,9 +502,9 @@ mod tests {
             let credential: ReplicaCredentialReader = Arc::new(|_| {
                 Box::pin(async {
                     Some(sigo_workspace_replica::StoredReplicaCredential {
-                        receipt_id: "receipt".into(),
+                        receipt_id: "receipt".parse().unwrap(),
                         bearer: "token".to_owned().into(),
-                        account_id: "account-1".into(),
+                        account_id: "account-1".parse().unwrap(),
                     })
                 })
             });

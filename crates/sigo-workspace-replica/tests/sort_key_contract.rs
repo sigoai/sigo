@@ -11,19 +11,19 @@ fn sample_task(
     project: Option<&str>,
 ) -> TaskRow {
     TaskRow {
-        id: id.to_owned(),
+        id: id.parse().unwrap(),
         number: Some(1),
         identifier: Some("PAY-1".to_owned()),
         title: id.to_owned(),
-        status_id: "status_planned".to_owned(),
+        status_id: "status_planned".parse().unwrap(),
         priority: TaskPriority::None,
         owner_id: None,
         due_date: None,
         description_markdown: String::new(),
         description_source: "client".to_owned(),
-        project_id: project.map(ToOwned::to_owned),
-        parent_task_id: parent.map(ToOwned::to_owned),
-        sub_task_order_key: sub_task_order_key.map(ToOwned::to_owned),
+        project_id: project.map(|id| id.parse().unwrap()),
+        parent_task_id: parent.map(|id| id.parse().unwrap()),
+        sub_task_order_key: sub_task_order_key.map(|id| id.parse().unwrap()),
         manual_order_key: "aV".to_owned(),
         label_ids: vec![],
         created_by: "acct-1".to_owned(),
@@ -70,7 +70,7 @@ fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
             entry.has_sub_task_order_key,
             task.sub_task_order_key.is_some()
         );
-        assert_eq!(task_from_proto(entry), task);
+        assert_eq!(task_from_proto(entry).unwrap(), task);
     }
 }
 
@@ -92,7 +92,7 @@ fn uuidv7_and_document_links_match_contract() {
     let id = create_document_id_at(1_765_700_000_000);
     let parsed = Uuid::parse_str(&id).expect("valid uuid");
     assert_eq!(parsed.get_version_num(), 7);
-    let short = document_short_id_from_id(&id).expect("short id");
+    let short = document_short_id_from_id(&id.parse().unwrap()).expect("short id");
     assert_eq!(short.len(), 12);
     assert!(id.ends_with(&short));
 
@@ -126,20 +126,20 @@ fn preview_task_move_reorders_and_propagates_project_to_descendants() {
     let patches = preview_task_move(
         &tasks,
         &MoveTaskPositionInput {
-            ids: vec!["c1".to_owned()],
-            parent_task_id: Some("p2".to_owned()),
+            ids: vec!["c1".parse().unwrap()],
+            parent_task_id: Some("p2".parse().unwrap()),
             before_task_id: None,
             keep_position_in_parent: None,
         },
         500,
     );
     let c1 = patches.get("c1").expect("c1 patch");
-    assert_eq!(c1.parent_task_id, Some(Some("p2".to_owned())));
-    assert_eq!(c1.project_id, Some(Some("proj_2".to_owned())));
+    assert_eq!(c1.parent_task_id, Some(Some("p2".parse().unwrap())));
+    assert_eq!(c1.project_id, Some(Some("proj_2".parse().unwrap())));
     assert!(matches!(c1.sub_task_order_key, Some(Some(_))));
     assert_eq!(c1.updated_at, Some(500));
 
     let gc1 = patches.get("gc1").expect("descendant patch");
-    assert_eq!(gc1.project_id, Some(Some("proj_2".to_owned())));
+    assert_eq!(gc1.project_id, Some(Some("proj_2".parse().unwrap())));
     assert_eq!(gc1.parent_task_id, None);
 }

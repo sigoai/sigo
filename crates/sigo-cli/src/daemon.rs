@@ -69,9 +69,9 @@ pub fn replica_credential_reader(
                     .await
                     .ok()??;
             Some(StoredReplicaCredential {
-                receipt_id: saved.receipt_id().to_owned(),
+                receipt_id: saved.receipt_id().parse().ok()?,
                 bearer: saved.bearer,
-                account_id: saved.account_id,
+                account_id: saved.account_id.parse().ok()?,
             })
         })
     }

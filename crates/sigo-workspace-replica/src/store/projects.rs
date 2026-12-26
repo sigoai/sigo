@@ -1,5 +1,6 @@
 use crate::types::WorkspaceScopeKey;
 use sigo_types::id::WorkspaceId;
+use sigo_types::id::{AccountId, ProjectId, TaskId};
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -41,7 +42,7 @@ impl WorkspaceReplicaStore {
     ) -> Result<Result<ProjectListSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let account_id = scope.account_id.as_str().to_owned();
+        let account_id = scope.account_id.clone();
         let workspace_id = workspace_id.to_owned();
         let now_ms = self.now_ms();
         self.backend
@@ -88,7 +89,7 @@ impl WorkspaceReplicaStore {
     ) -> Result<Result<ProjectViewSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let account_id = scope.account_id.as_str().to_owned();
+        let account_id = scope.account_id.clone();
         let workspace_id = workspace_id.to_owned();
         let reference = reference.to_owned();
         let now_ms = self.now_ms();
@@ -133,7 +134,7 @@ impl WorkspaceReplicaStore {
                     optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
                 let effective_tasks = if projected_tasks.iter().any(|t| t.parent_task_id.is_some())
                 {
-                    let by_id: HashMap<String, TaskRow> = projected_tasks
+                    let by_id: HashMap<TaskId, TaskRow> = projected_tasks
                         .iter()
                         .map(|t| (t.id.clone(), t.clone()))
                         .collect();
@@ -165,18 +166,18 @@ impl WorkspaceReplicaStore {
 pub(super) fn read_projected_project_rows(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
-    account_id: &str,
+    account_id: &AccountId,
     workspace: &Workspace,
     seq: i64,
-    project_id: Option<&str>,
+    project_id: Option<&ProjectId>,
 ) -> Result<Vec<WorkspaceProject>, StoreError> {
-    let mut projected: HashMap<String, WorkspaceProject> = HashMap::new();
+    let mut projected: HashMap<ProjectId, WorkspaceProject> = HashMap::new();
     if let Some(pid) = project_id {
         let raw: Option<String> = conn
             .query_row(
                 "SELECT data FROM replica_entities
                  WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                params![scope_id, workspace.id, PROJECTS_COLLECTION, pid],
+                params![scope_id, workspace.id, PROJECTS_COLLECTION, pid.as_str()],
                 |r| r.get(0),
             )
             .optional()?;
@@ -217,7 +218,7 @@ pub(super) fn read_projected_project_rows(
     }
 
     let mut statuses: Option<Vec<TaskStatusRow>> = None;
-    let mut task_rows: HashMap<String, Option<TaskRow>> = HashMap::new();
+    let mut task_rows: HashMap<TaskId, Option<TaskRow>> = HashMap::new();
 
     for entry in &overlay {
         let mtype = entry.mutation.mutation_type.as_str();
@@ -226,10 +227,16 @@ pub(super) fn read_projected_project_rows(
                 statuses = Some(read_task_statuses(conn, scope_id, &workspace_id)?);
             }
             let status_list = statuses.as_deref().unwrap_or(&[]);
-            let Some(tid) = entry.mutation.payload.get("id").and_then(Value::as_str) else {
+            let Some(tid) = entry
+                .mutation
+                .payload
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<TaskId>().ok())
+            else {
                 continue;
             };
-            let previous = load_cached_task(conn, scope_id, workspace, &mut task_rows, tid);
+            let previous = load_cached_task(conn, scope_id, workspace, &mut task_rows, &tid);
             let seed = previous.clone().into_iter().collect();
             let Some(next) =
                 optimistic_task_rows(seed, status_list, std::slice::from_ref(entry), account_id)
@@ -278,11 +285,17 @@ pub(super) fn read_projected_project_rows(
         ) {
             continue;
         }
-        let Some(id) = entry.mutation.payload.get("id").and_then(Value::as_str) else {
+        let Some(id) = entry
+            .mutation
+            .payload
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<ProjectId>().ok())
+        else {
             continue;
         };
         if let Some(filter_id) = project_id
-            && filter_id != id
+            && filter_id != &id
         {
             continue;
         }
@@ -293,7 +306,7 @@ pub(super) fn read_projected_project_rows(
             .and_then(|v| serde_json::from_value::<WorkspaceProject>(v.clone()).ok())
             .map(WorkspaceProject::with_default_short_id);
         let now = accepted.as_ref().map_or(entry.queued_at, |p| p.updated_at);
-        let existing = projected.get(id).cloned();
+        let existing = projected.get(&id).cloned();
 
         match mtype {
             CREATE_PROJECT_MUTATION if existing.is_none() => {
@@ -304,7 +317,7 @@ pub(super) fn read_projected_project_rows(
                         now,
                     )
                 }) {
-                    projected.insert(id.to_owned(), proj);
+                    projected.insert(id.clone(), proj);
                 }
             }
             UPDATE_PROJECT_MUTATION => {
@@ -312,7 +325,7 @@ pub(super) fn read_projected_project_rows(
                     && let Some(fields) = update_fields_from_payload(&entry.mutation.payload)
                 {
                     projected.insert(
-                        id.to_owned(),
+                        id.clone(),
                         apply_project_overlay(&current, ProjectOverlay::Update { now, fields }),
                     );
                 }
@@ -325,7 +338,7 @@ pub(super) fn read_projected_project_rows(
                         .or_else(|| Some(account_id.to_owned()));
                     let actor_name = accepted.as_ref().and_then(|p| p.deleted_by_name.clone());
                     projected.insert(
-                        id.to_owned(),
+                        id.clone(),
                         apply_project_overlay(
                             &current,
                             ProjectOverlay::Delete {
@@ -343,7 +356,7 @@ pub(super) fn read_projected_project_rows(
                         || can_restore_project(&current, Some(account_id), workspace.role, now))
                 {
                     projected.insert(
-                        id.to_owned(),
+                        id.clone(),
                         apply_project_overlay(&current, ProjectOverlay::Restore { now }),
                     );
                 }

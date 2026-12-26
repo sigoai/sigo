@@ -1,6 +1,7 @@
 use rusqlite::{OptionalExtension, params};
 use sigo_service_client::workspaces::WorkspaceRole;
 use sigo_store::StoreError;
+use sigo_types::id::DocumentId;
 use sigo_types::id::WorkspaceId;
 use sigo_types::time::UnixMs;
 use std::collections::HashMap;
@@ -48,7 +49,7 @@ impl WorkspaceReplicaStore {
                     read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
                 };
                 let queued = queued_documents(&overlay, workspace.role);
-                let mut documents: HashMap<String, WorkspaceDocumentListItem> = HashMap::new();
+                let mut documents: HashMap<DocumentId, WorkspaceDocumentListItem> = HashMap::new();
                 for item in queued.into_values() {
                     if item.deleted_at.is_none() {
                         documents.insert(item.id.clone(), item);
@@ -88,7 +89,7 @@ impl WorkspaceReplicaStore {
         &self,
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
-        document_id: &str,
+        document_id: &DocumentId,
     ) -> Result<Result<DocumentViewSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -115,7 +116,12 @@ impl WorkspaceReplicaStore {
                     .query_row(
                         "SELECT data FROM replica_entities
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                        params![scope_id, workspace.id, DOCUMENTS_COLLECTION, document_id],
+                        params![
+                            scope_id,
+                            workspace.id,
+                            DOCUMENTS_COLLECTION,
+                            document_id.as_str()
+                        ],
                         |r| r.get(0),
                     )
                     .optional()?;

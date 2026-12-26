@@ -1,3 +1,4 @@
+use sigo_types::id::TaskId;
 use sigo_types::id::WorkspaceId;
 use std::collections::HashMap;
 
@@ -34,7 +35,7 @@ impl WorkspaceReplicaStore {
     ) -> Result<Result<TaskListSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let account_id = scope.account_id.as_str().to_owned();
+        let account_id = scope.account_id.clone();
         let workspace_id = workspace_id.to_owned();
         let filters = filters.clone();
         let now_ms = self.now_ms();
@@ -63,7 +64,7 @@ impl WorkspaceReplicaStore {
                 let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                 let projected = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
                 let effective_rows = if projected.iter().any(|t| t.parent_task_id.is_some()) {
-                    let by_id: HashMap<String, TaskRow> = projected
+                    let by_id: HashMap<TaskId, TaskRow> = projected
                         .iter()
                         .map(|t| (t.id.clone(), t.clone()))
                         .collect();
@@ -94,11 +95,11 @@ impl WorkspaceReplicaStore {
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
         number: Option<i64>,
-        task_id: Option<&str>,
+        task_id: Option<&TaskId>,
     ) -> Result<Result<TaskViewSnapshot, ReadContentError>, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
-        let account_id = scope.account_id.as_str().to_owned();
+        let account_id = scope.account_id.clone();
         let workspace_id = workspace_id.to_owned();
         let task_id = task_id.map(ToOwned::to_owned);
         let now_ms = self.now_ms();
@@ -129,7 +130,7 @@ impl WorkspaceReplicaStore {
                     conn.query_row(
                         "SELECT data FROM replica_entities
                      WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                        params![scope_id, workspace.id, TASKS_COLLECTION, id],
+                        params![scope_id, workspace.id, TASKS_COLLECTION, id.as_str()],
                         |r| r.get(0),
                     )
                     .optional()?
@@ -162,7 +163,7 @@ impl WorkspaceReplicaStore {
                             if confirmed_num == target_num {
                                 res.pointer("/task/id")
                                     .and_then(Value::as_str)
-                                    .map(ToOwned::to_owned)
+                                    .and_then(|id| id.parse().ok())
                             } else {
                                 None
                             }
@@ -178,7 +179,7 @@ impl WorkspaceReplicaStore {
                         || entry.mutation.mutation_type == "tasks.manualOrder"
                         || entry.mutation.mutation_type == "tasks.boardMove"
                 });
-                let tree: Option<HashMap<String, TaskRow>> = if needs_tree {
+                let tree: Option<HashMap<TaskId, TaskRow>> = if needs_tree {
                     let all_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                     let projected =
                         optimistic_task_rows(all_tasks, &statuses, &overlay, &account_id);
@@ -187,14 +188,15 @@ impl WorkspaceReplicaStore {
                     None
                 };
 
-                let project_one = |id: &str, current: Option<TaskRow>| -> Option<TaskRow> {
+                let project_one = |id: &TaskId, current: Option<TaskRow>| -> Option<TaskRow> {
                     if let Some(ref map) = tree {
                         return map.get(id).cloned();
                     }
                     let matching: Vec<OutboxEntry> = overlay
                         .iter()
                         .filter(|entry| {
-                            entry.mutation.payload.get("id").and_then(Value::as_str) == Some(id)
+                            entry.mutation.payload.get("id").and_then(Value::as_str)
+                                == Some(id.as_str())
                         })
                         .cloned()
                         .collect();
@@ -216,7 +218,7 @@ impl WorkspaceReplicaStore {
                         .query_row(
                             "SELECT data FROM replica_entities
                          WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-                            params![scope_id, workspace.id, TASKS_COLLECTION, parent_id],
+                            params![scope_id, workspace.id, TASKS_COLLECTION, parent_id.as_str()],
                             |r| r.get(0),
                         )
                         .optional()

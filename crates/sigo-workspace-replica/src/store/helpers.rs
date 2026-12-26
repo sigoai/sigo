@@ -8,6 +8,7 @@ use crate::types::{
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
 use sigo_store::StoreError;
+use sigo_types::id::TaskId;
 use sigo_types::id::WorkspaceId;
 use std::collections::HashMap;
 
@@ -189,7 +190,7 @@ pub(super) fn read_task_comments(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
     workspace_id: &WorkspaceId,
-    task_id: &str,
+    task_id: &TaskId,
 ) -> Result<Vec<TaskComment>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT data FROM replica_entities
@@ -202,7 +203,7 @@ pub(super) fn read_task_comments(
             scope_id,
             workspace_id.as_str(),
             TASK_COMMENTS_COLLECTION,
-            task_id
+            task_id.as_str()
         ],
         |r| r.get::<_, String>(0),
     )?;
@@ -220,8 +221,8 @@ pub(super) fn load_cached_task(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
     workspace: &Workspace,
-    cache: &mut HashMap<String, Option<TaskRow>>,
-    task_id: &str,
+    cache: &mut HashMap<TaskId, Option<TaskRow>>,
+    task_id: &TaskId,
 ) -> Option<TaskRow> {
     if let Some(cached) = cache.get(task_id) {
         return cached.clone();
@@ -230,7 +231,7 @@ pub(super) fn load_cached_task(
         .query_row(
             "SELECT data FROM replica_entities
              WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
-            params![scope_id, workspace.id, TASKS_COLLECTION, task_id],
+            params![scope_id, workspace.id, TASKS_COLLECTION, task_id.as_str()],
             |r| r.get(0),
         )
         .optional()

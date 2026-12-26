@@ -176,17 +176,11 @@ impl WorkspaceReplicaManager {
                 if let Some(saved) = saved
                     && !*manager.inner.shutdown_rx.borrow()
                 {
-                    let (Ok(account_id), Ok(receipt_id)) = (
-                        AccountId::try_from(saved.account_id),
-                        saved.receipt_id.parse(),
-                    ) else {
-                        continue;
-                    };
                     let cred = ReplicaCredential {
                         scope: WorkspaceReplicaScope {
                             service: origin.as_str().to_owned(),
-                            account_id,
-                            receipt_id: Some(receipt_id),
+                            account_id: saved.account_id,
+                            receipt_id: Some(saved.receipt_id),
                         },
                         bearer: saved.bearer,
                     };
@@ -300,18 +294,11 @@ impl WorkspaceReplicaManager {
             let Some(saved) = saved else {
                 return Err(ReplicaError::sign_in_required());
             };
-            let account_id = AccountId::try_from(saved.account_id)
-                .map_err(|_| ReplicaError::sign_in_required())?;
             return Ok(ReplicaCredential {
                 scope: WorkspaceReplicaScope {
                     service,
-                    account_id,
-                    receipt_id: Some(
-                        saved
-                            .receipt_id
-                            .parse()
-                            .map_err(|_| ReplicaError::usage("Invalid credential receipt."))?,
-                    ),
+                    account_id: saved.account_id,
+                    receipt_id: Some(saved.receipt_id),
                 },
                 bearer: saved.bearer,
             });

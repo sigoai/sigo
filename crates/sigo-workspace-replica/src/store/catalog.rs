@@ -26,11 +26,11 @@ impl WorkspaceReplicaStore {
                 if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(None);
                 }
-                let row: Option<(i64, Option<String>)> = conn
+                let row: Option<(i64, Option<WorkspaceId>)> = conn
                     .query_row(
                         "SELECT synced_at, default_id FROM replica_scopes WHERE id = ?1",
                         params![scope_id],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
+                        |row| Ok((row.get(0)?, sigo_store::row_optional_id(row, 1)?)),
                     )
                     .optional()?;
                 let Some((synced_at, default_id)) = row else {

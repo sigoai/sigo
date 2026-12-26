@@ -185,6 +185,10 @@ define_ids! {
     BotId: 64, is_slug;
     /// A **Task**.
     TaskId: 128, is_opaque;
+    /// A Task status in a Workspace.
+    TaskStatusId: 128, is_opaque;
+    /// A comment on a Task.
+    TaskCommentId: 128, is_opaque;
     /// A **Project**.
     ProjectId: 128, is_opaque;
     /// A **Routine**.

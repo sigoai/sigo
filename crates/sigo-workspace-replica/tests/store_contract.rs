@@ -249,7 +249,7 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
             &scope_a,
             &"ws-pay".parse().unwrap(),
             None,
-            Some(&new_task_id),
+            Some(&new_task_id.parse().unwrap()),
         )
         .await
         .unwrap()
@@ -487,7 +487,7 @@ async fn document_projection_merges_synced_entities_and_offline_outbox_overlay()
         DOCUMENTS_COLLECTION,
         json!({
             "id": synced_id,
-            "shortId": document_short_id_from_id(&synced_id),
+            "shortId": document_short_id_from_id(&synced_id.parse().unwrap()),
             "sortKey": "aV",
             "title": "Field guide",
             "parentId": null,
@@ -550,14 +550,21 @@ async fn document_projection_merges_synced_entities_and_offline_outbox_overlay()
     let offline_item = list
         .documents
         .iter()
-        .find(|d| d.id == offline_id)
+        .find(|d| d.id.as_str() == offline_id)
         .expect("offline document visible in list");
     assert_eq!(offline_item.title, "Offline draft");
-    assert_eq!(offline_item.parent_id.as_deref(), Some(synced_id.as_str()));
+    assert_eq!(
+        offline_item.parent_id.as_ref().map(|id| id.as_str()),
+        Some(synced_id.as_str())
+    );
 
     // View returns empty content locally (metadata-only replica, ADR-0069; live content is fetched online).
     let synced_view = store
-        .read_document_view(&scope, &"ws-han".parse().unwrap(), &synced_id)
+        .read_document_view(
+            &scope,
+            &"ws-han".parse().unwrap(),
+            &synced_id.parse().unwrap(),
+        )
         .await
         .unwrap()
         .unwrap();
@@ -565,7 +572,11 @@ async fn document_projection_merges_synced_entities_and_offline_outbox_overlay()
     assert_eq!(synced_view.document.markdown, "");
 
     let offline_view = store
-        .read_document_view(&scope, &"ws-han".parse().unwrap(), &offline_id)
+        .read_document_view(
+            &scope,
+            &"ws-han".parse().unwrap(),
+            &offline_id.parse().unwrap(),
+        )
         .await
         .unwrap()
         .unwrap();
@@ -577,7 +588,7 @@ async fn document_projection_merges_synced_entities_and_offline_outbox_overlay()
         .read_document_view(
             &scope,
             &"ws-han".parse().unwrap(),
-            &Uuid::new_v4().to_string(),
+            &Uuid::new_v4().to_string().parse().unwrap(),
         )
         .await
         .unwrap();
@@ -610,7 +621,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         .into_iter()
         .map(|s| ReplicaEntity {
             collection: TASK_STATUSES_COLLECTION.to_owned(),
-            id: s.id.clone(),
+            id: s.id.to_string(),
             number: None,
             data_json: serde_json::to_string(&s).unwrap(),
         })
@@ -839,7 +850,10 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         .unwrap()
         .unwrap();
     assert!(tombstone.project.deleted_at.is_some());
-    assert_eq!(tombstone.project.deleted_by.as_deref(), Some("acct_1"));
+    assert_eq!(
+        tombstone.project.deleted_by.as_ref().map(|id| id.as_str()),
+        Some("acct_1")
+    );
 
     assert_eq!(
         store
@@ -927,24 +941,24 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
     let active_id = create_document_id_at(1_765_700_000_000);
     let deleted_id = create_document_id_at(1_765_700_000_001);
     let active_meta = create_workspace_document_list_item(
-        active_id.clone(),
+        active_id.clone().parse().unwrap(),
         "Checkout runbook".to_owned(),
         None,
         None,
         None,
         None,
         1_000,
-        Some("acct-1".to_owned()),
+        Some("acct-1".parse().unwrap()),
     );
     let mut deleted_meta = create_workspace_document_list_item(
-        deleted_id.clone(),
+        deleted_id.clone().parse().unwrap(),
         "Old runbook".to_owned(),
         None,
         None,
         None,
         None,
         1_000,
-        Some("acct-1".to_owned()),
+        Some("acct-1".parse().unwrap()),
     );
     deleted_meta.deleted_at = Some(2_000);
 
@@ -982,22 +996,26 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
         .unwrap()
         .unwrap();
     assert_eq!(listed.documents.len(), 1);
-    assert_eq!(listed.documents[0].id, active_id);
+    assert_eq!(listed.documents[0].id, active_id.parse().unwrap());
     assert_eq!(listed.documents[0].short_id, active_meta.short_id);
 
     let viewed = store
-        .read_document_view(&scope, &ws.id.parse().unwrap(), &active_id)
+        .read_document_view(&scope, &ws.id.parse().unwrap(), &active_id.parse().unwrap())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(viewed.document.id, active_id);
+    assert_eq!(viewed.document.id, active_id.parse().unwrap());
     assert_eq!(viewed.document.markdown, "");
     assert_eq!(viewed.document.plain_text, "");
     assert_eq!(viewed.document.revision_number, 0);
 
     assert_eq!(
         store
-            .read_document_view(&scope, &ws.id.parse().unwrap(), &deleted_id)
+            .read_document_view(
+                &scope,
+                &ws.id.parse().unwrap(),
+                &deleted_id.parse().unwrap()
+            )
             .await
             .unwrap(),
         Err(ReadContentError::DocumentNotFound)
@@ -1029,7 +1047,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
         listed_after
             .documents
             .iter()
-            .any(|d| d.id == offline_id && d.title == "Offline draft")
+            .any(|d| d.id.as_str() == offline_id && d.title == "Offline draft")
     );
 
     store.close().await;
@@ -1127,7 +1145,12 @@ async fn subtasks_move_optimistic_tree() {
         EnqueueResult::Ok
     );
     let third_view = store
-        .read_task_view(&scope, &ws.id.parse().unwrap(), None, Some("third"))
+        .read_task_view(
+            &scope,
+            &ws.id.parse().unwrap(),
+            None,
+            Some(&"third".parse().unwrap()),
+        )
         .await
         .unwrap()
         .unwrap();
@@ -1155,13 +1178,28 @@ async fn subtasks_move_optimistic_tree() {
         EnqueueResult::Ok
     );
     let moved_view = store
-        .read_task_view(&scope, &ws.id.parse().unwrap(), None, Some("third"))
+        .read_task_view(
+            &scope,
+            &ws.id.parse().unwrap(),
+            None,
+            Some(&"third".parse().unwrap()),
+        )
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(moved_view.task.parent_task_id.as_deref(), Some("parent"));
+    assert_eq!(
+        moved_view
+            .task
+            .parent_task_id
+            .as_ref()
+            .map(|id| id.as_str()),
+        Some("parent")
+    );
     assert!(moved_view.task.sub_task_order_key.is_some());
-    assert_eq!(moved_view.task.project_id.as_deref(), Some("proj_1"));
+    assert_eq!(
+        moved_view.task.project_id.as_ref().map(|id| id.as_str()),
+        Some("proj_1")
+    );
 
     // Child tasks.create inherits parent's projectId and computes a subTaskOrderKey.
     let child_id = Uuid::new_v4().to_string();
@@ -1185,11 +1223,19 @@ async fn subtasks_move_optimistic_tree() {
         EnqueueResult::Ok
     );
     let child_view = store
-        .read_task_view(&scope, &ws.id.parse().unwrap(), None, Some(&child_id))
+        .read_task_view(
+            &scope,
+            &ws.id.parse().unwrap(),
+            None,
+            Some(&child_id.parse().unwrap()),
+        )
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(child_view.task.project_id.as_deref(), Some("proj_1"));
+    assert_eq!(
+        child_view.task.project_id.as_ref().map(|id| id.as_str()),
+        Some("proj_1")
+    );
     assert!(child_view.task.sub_task_order_key.is_some());
 
     store.close().await;
@@ -1271,7 +1317,12 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
     );
     assert_eq!(
         updated
-            .read_task_view(&scope, &ws.id.parse().unwrap(), None, Some("task-1"))
+            .read_task_view(
+                &scope,
+                &ws.id.parse().unwrap(),
+                None,
+                Some(&"task-1".parse().unwrap())
+            )
             .await
             .unwrap(),
         Err(ReadContentError::SyncPending),

@@ -3,6 +3,7 @@ use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use crate::types::{CREATE_DOCUMENT_MUTATION, WorkspaceDocumentListItem};
 use serde_json::Value;
 use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_types::id::{AccountId, DocumentId, ProjectId};
 use std::collections::HashMap;
 
 #[expect(
@@ -10,14 +11,14 @@ use std::collections::HashMap;
     reason = "parameter struct waits for a second use"
 )]
 pub fn create_workspace_document_list_item(
-    id: String,
+    id: DocumentId,
     title: String,
-    parent_id: Option<String>,
-    project_id: Option<String>,
+    parent_id: Option<DocumentId>,
+    project_id: Option<ProjectId>,
     sort_key: Option<String>,
     icon: Option<String>,
     now: i64,
-    actor_account_id: Option<String>,
+    actor_account_id: Option<AccountId>,
 ) -> WorkspaceDocumentListItem {
     let short_id = document_short_id_from_id(&id).unwrap_or_default();
     let sort_key = sort_key
@@ -48,7 +49,7 @@ pub fn create_workspace_document_list_item(
 pub fn queued_documents(
     entries: &[OutboxEntry],
     role: WorkspaceRole,
-) -> HashMap<String, WorkspaceDocumentListItem> {
+) -> HashMap<DocumentId, WorkspaceDocumentListItem> {
     let mut documents = HashMap::new();
     if role == WorkspaceRole::Guest {
         return documents;
@@ -60,7 +61,11 @@ pub fn queued_documents(
         let Some(obj) = entry.mutation.payload.as_object() else {
             continue;
         };
-        let Some(id) = obj.get("id").and_then(Value::as_str) else {
+        let Some(id) = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<DocumentId>().ok())
+        else {
             continue;
         };
         if let Some(ref result) = entry.result
@@ -68,7 +73,7 @@ pub fn queued_documents(
             && let Ok(confirmed) =
                 serde_json::from_value::<WorkspaceDocumentListItem>(doc_val.clone())
         {
-            documents.insert(id.to_owned(), confirmed.with_defaults());
+            documents.insert(id.clone(), confirmed.with_defaults());
             continue;
         }
         let title = obj
@@ -80,11 +85,11 @@ pub fn queued_documents(
         let parent_id = obj
             .get("parentId")
             .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
+            .and_then(|id| id.parse().ok());
         let project_id = obj
             .get("projectId")
             .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
+            .and_then(|id| id.parse().ok());
         let sort_key = obj
             .get("sortKey")
             .and_then(Value::as_str)
@@ -95,9 +100,9 @@ pub fn queued_documents(
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
         documents.insert(
-            id.to_owned(),
+            id.clone(),
             create_workspace_document_list_item(
-                id.to_owned(),
+                id.clone(),
                 title,
                 parent_id,
                 project_id,

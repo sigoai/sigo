@@ -1,3 +1,4 @@
+use sigo_types::id::{DocumentId, ProjectId, TaskId};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -177,8 +178,9 @@ pub fn create_document_id() -> String {
 }
 
 /// Derives a Document's canonical 12-hex-character `shortId` from the trailing 48 bits of its UUID.
-pub fn document_short_id_from_id(id: &str) -> Option<String> {
+pub fn document_short_id_from_id(id: &DocumentId) -> Option<String> {
     let compact: String = id
+        .as_str()
         .bytes()
         .filter(|&b| b != b'-')
         .map(|b| (b as char).to_ascii_lowercase())
@@ -228,7 +230,7 @@ pub fn find_linked_document<'a>(
     match parse_document_link_reference(reference)? {
         DocumentLinkLookup::Id(id) => documents
             .iter()
-            .find(|doc| doc.id.eq_ignore_ascii_case(&id)),
+            .find(|doc| doc.id.as_str().eq_ignore_ascii_case(&id)),
         DocumentLinkLookup::ShortId(short) => documents
             .iter()
             .find(|doc| doc.short_id.eq_ignore_ascii_case(&short)),
@@ -239,14 +241,14 @@ pub fn find_linked_document<'a>(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskSibling {
-    pub id: String,
+    pub id: TaskId,
     pub sub_task_order_key: String,
 }
 
 pub fn compare_task_positions(
-    a_id: &str,
+    a_id: &TaskId,
     a_key: Option<&str>,
-    b_id: &str,
+    b_id: &TaskId,
     b_key: Option<&str>,
 ) -> Ordering {
     let ak = a_key.unwrap_or("");
@@ -258,7 +260,7 @@ pub fn compare_task_positions(
 pub fn order_task_insertion(
     siblings: &[TaskSibling],
     count: usize,
-    before_task_id: Option<&str>,
+    before_task_id: Option<&TaskId>,
 ) -> Option<Vec<String>> {
     let mut ordered = siblings.to_vec();
     ordered.sort_by(|a, b| {
@@ -272,7 +274,7 @@ pub fn order_task_insertion(
 
     let index = match before_task_id {
         None => ordered.len(),
-        Some(target) => ordered.iter().position(|s| s.id == target)?,
+        Some(target) => ordered.iter().position(|s| &s.id == target)?,
     };
     let after = ordered.get(index).map(|s| s.sub_task_order_key.as_str());
     let mut before = index
@@ -296,12 +298,12 @@ pub fn order_task_insertion(
 
 pub fn task_siblings<'a, S: std::hash::BuildHasher>(
     tasks: impl IntoIterator<Item = &'a TaskRow>,
-    parent_task_id: &str,
-    exclude: &HashSet<String, S>,
+    parent_task_id: &TaskId,
+    exclude: &HashSet<TaskId, S>,
 ) -> Vec<TaskSibling> {
     let mut siblings = Vec::new();
     for task in tasks {
-        if task.parent_task_id.as_deref() == Some(parent_task_id)
+        if task.parent_task_id.as_ref() == Some(parent_task_id)
             && let Some(ref key) = task.sub_task_order_key
             && !exclude.contains(&task.id)
         {
@@ -317,19 +319,19 @@ pub fn task_siblings<'a, S: std::hash::BuildHasher>(
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MoveTaskPositionInput {
-    pub ids: Vec<String>,
-    pub parent_task_id: Option<String>,
+    pub ids: Vec<TaskId>,
+    pub parent_task_id: Option<TaskId>,
     #[serde(default)]
-    pub before_task_id: Option<String>,
+    pub before_task_id: Option<TaskId>,
     #[serde(default)]
     pub keep_position_in_parent: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskMovePatch {
-    pub parent_task_id: Option<Option<String>>,
+    pub parent_task_id: Option<Option<TaskId>>,
     pub sub_task_order_key: Option<Option<String>>,
-    pub project_id: Option<Option<String>>,
+    pub project_id: Option<Option<ProjectId>>,
     pub updated_at: Option<i64>,
 }
 
@@ -338,15 +340,15 @@ pub fn preview_task_move(
     tasks: &[TaskRow],
     mv: &MoveTaskPositionInput,
     now: i64,
-) -> HashMap<String, TaskMovePatch> {
+) -> HashMap<TaskId, TaskMovePatch> {
     let rows: HashMap<&str, &TaskRow> = tasks.iter().map(|t| (t.id.as_str(), t)).collect();
-    let unique: HashSet<&str> = mv.ids.iter().map(String::as_str).collect();
-    let mut patches: HashMap<String, TaskMovePatch> = HashMap::new();
+    let unique: HashSet<&str> = mv.ids.iter().map(TaskId::as_str).collect();
+    let mut patches: HashMap<TaskId, TaskMovePatch> = HashMap::new();
     if unique.len() != mv.ids.len() || mv.ids.iter().any(|id| !rows.contains_key(id.as_str())) {
         return patches;
     }
 
-    let ids: Vec<String> = if mv.keep_position_in_parent == Some(true) {
+    let ids: Vec<TaskId> = if mv.keep_position_in_parent == Some(true) {
         mv.ids
             .iter()
             .filter(|id| {
@@ -358,23 +360,23 @@ pub fn preview_task_move(
     } else {
         mv.ids.clone()
     };
-    let moving: HashSet<String> = ids.iter().cloned().collect();
+    let moving: HashSet<TaskId> = ids.iter().cloned().collect();
 
-    let parent: Option<&TaskRow> = match mv.parent_task_id.as_deref() {
+    let parent: Option<&TaskRow> = match mv.parent_task_id.as_ref() {
         None => {
             if mv.before_task_id.is_some() {
                 return patches;
             }
             None
         }
-        Some(pid) => match rows.get(pid) {
+        Some(pid) => match rows.get(pid.as_str()) {
             Some(p) => Some(*p),
             None => return patches,
         },
     };
 
     // Guard cycles and deleted ancestors.
-    let mut seen: HashSet<&str> = moving.iter().map(String::as_str).collect();
+    let mut seen: HashSet<&str> = moving.iter().map(TaskId::as_str).collect();
     let mut ancestor = parent;
     while let Some(row) = ancestor {
         if seen.contains(row.id.as_str()) || row.deleted_at.is_some() {
@@ -383,15 +385,15 @@ pub fn preview_task_move(
         seen.insert(row.id.as_str());
         ancestor = row
             .parent_task_id
-            .as_deref()
-            .and_then(|pid| rows.get(pid).copied());
+            .as_ref()
+            .and_then(|pid| rows.get(pid.as_str()).copied());
     }
 
     let keys: Option<Vec<String>> = match parent {
         Some(p) => {
             let sibs = task_siblings(tasks.iter(), &p.id, &moving);
             let Some(generated) =
-                order_task_insertion(&sibs, moving.len(), mv.before_task_id.as_deref())
+                order_task_insertion(&sibs, moving.len(), mv.before_task_id.as_ref())
             else {
                 return patches;
             };

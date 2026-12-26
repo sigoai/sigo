@@ -1,6 +1,6 @@
 //! RPC handler implementations over the Workspace replica manager.
 
-use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
+use sigo_types::id::{DocumentId, WorkspaceId, WorkspaceMutationId};
 use std::time::{Duration, Instant};
 
 use sigo_protocol::workspaces::v1::{
@@ -49,7 +49,9 @@ impl WorkspaceReplicaManager {
         Ok(CatalogResponse {
             workspaces: snapshot.workspaces.iter().map(workspace_to_proto).collect(),
             has_default_id: snapshot.default_id.is_some(),
-            default_id: snapshot.default_id.unwrap_or_default(),
+            default_id: snapshot
+                .default_id
+                .map_or_else(String::new, WorkspaceId::into_inner),
             cache: Some(cache_to_proto(snapshot.cache)),
         })
     }
@@ -129,14 +131,17 @@ impl WorkspaceReplicaManager {
         self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let number = req.has_number.then_some(req.number);
-        let task_id = (!req.task_id.is_empty()).then_some(req.task_id.as_str());
+        let task_id = (!req.task_id.is_empty())
+            .then(|| req.task_id.parse())
+            .transpose()
+            .map_err(|_| ReplicaError::usage("Invalid Task ID."))?;
         if number.is_some() == task_id.is_some() {
             return Err(ReplicaError::usage(
                 "Specify either a Task number or a Task ID.",
             ));
         }
         let read = store
-            .read_task_view(&credential.scope, &workspace_id, number, task_id)
+            .read_task_view(&credential.scope, &workspace_id, number, task_id.as_ref())
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let snapshot = read.map_err(|err| map_read_content_error(&err))?;
@@ -192,10 +197,14 @@ impl WorkspaceReplicaManager {
         if uuid::Uuid::parse_str(&req.document_id).is_err() {
             return Err(ReplicaError::usage("No Document matches that reference."));
         }
+        let document_id: DocumentId = req
+            .document_id
+            .parse()
+            .map_err(|_| ReplicaError::usage("No Document matches that reference."))?;
         self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_document_view(&credential.scope, &workspace_id, &req.document_id)
+            .read_document_view(&credential.scope, &workspace_id, &document_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
