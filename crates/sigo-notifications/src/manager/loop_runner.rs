@@ -3,10 +3,10 @@
 use sigo_types::id::DeviceId;
 use std::collections::HashSet;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use sigo_inbox::{InboxEntry, InboxResolution};
-use sigo_types::sync::MutexExt;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
 use super::NotificationsManager;
 use crate::crypto::PUSH_TTL_SECONDS;
@@ -27,7 +27,7 @@ async fn next_access_event(rx: &mut Option<mpsc::Receiver<AccessEvent>>) -> Opti
 impl NotificationsManager {
     /// Spawns the event-driven, zero-poll push notifications background loop in the owning
     /// `TaskTracker`, reconciling leftovers against current trusted devices on startup.
-    pub fn spawn_loop(&self, mut shutdown: watch::Receiver<bool>) -> tokio::task::JoinHandle<()> {
+    pub fn spawn_loop(&self, shutdown: CancellationToken) -> tokio::task::JoinHandle<()> {
         let mgr = self.clone();
         self.inner.config.tasks.spawn(async move {
             mgr.inner.store.reset_pending_to_unknown();
@@ -43,12 +43,12 @@ impl NotificationsManager {
             let mut access_rx = Some(mgr.inner.access.subscribe_access_events());
 
             loop {
-                if *shutdown.borrow() {
+                if shutdown.is_cancelled() {
                     break;
                 }
 
                 let more = mgr.pass().await;
-                if more && !*shutdown.borrow() {
+                if more && !shutdown.is_cancelled() {
                     continue;
                 }
 
@@ -68,9 +68,7 @@ impl NotificationsManager {
                             res = proj_rx.changed() => { if res.is_err() { break; } }
                             res = marks_rx.changed() => { if res.is_err() { break; } }
                             res = handoff_rx.changed() => { if res.is_err() { break; } }
-                            res = shutdown.changed() => {
-                                if res.is_err() || *shutdown.borrow() { break; }
-                            }
+                            () = shutdown.cancelled() => break,
                         }
                     }
                     None => {
@@ -84,9 +82,7 @@ impl NotificationsManager {
                             res = proj_rx.changed() => { if res.is_err() { break; } }
                             res = marks_rx.changed() => { if res.is_err() { break; } }
                             res = handoff_rx.changed() => { if res.is_err() { break; } }
-                            res = shutdown.changed() => {
-                                if res.is_err() || *shutdown.borrow() { break; }
-                            }
+                            () = shutdown.cancelled() => break,
                         }
                     }
                 }
@@ -133,13 +129,13 @@ impl NotificationsManager {
         self.inner.transport.sync_gateway(&trusted).await;
         self.inner.transport.sync_credentials(&trusted).await;
 
-        let bot_source = self.inner.bot_source.lock_unpoisoned().clone();
+        let bot_source = self.inner.config.bot_push.as_ref().map(|feed| &feed.source);
         let projected_raw = self.inner.inbox.current_with_origin();
         let decorated_entries: Option<Vec<InboxEntry>> = projected_raw
             .as_ref()
             .map(|(projected, _)| self.inner.inbox.decorate(&projected.inbox).entries);
 
-        let bot_la = bot_source.as_ref().map(|source| source.live_activity());
+        let bot_la = bot_source.map(|source| source.live_activity());
         let has_bot_la = bot_la
             .as_ref()
             .is_some_and(|la| la.running > 0 || la.waiting > 0);
@@ -161,7 +157,7 @@ impl NotificationsManager {
         self.inner.transport.check_receipts().await;
 
         let mut bot_more = false;
-        if let Some(ref bots) = bot_source {
+        if let Some(bots) = bot_source {
             self.withdraw_handled_bots(bots.as_ref(), &trusted).await;
             bot_more = self.send_pending_bots(bots.as_ref(), &trusted).await;
         }

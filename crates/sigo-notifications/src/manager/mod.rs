@@ -20,9 +20,7 @@ use tokio::sync::Notify;
 use crate::config::Config;
 use crate::crypto::{PushAlertState, reminder_key, request_key, terminal_alert_key};
 use crate::ids::{AlertKey, DeliveryId};
-use crate::ports::{
-    BotPushSnapshotPort, DeviceAccessPort, InboxPort, LinkedEnvironmentPort, TerminalPort,
-};
+use crate::ports::{DeviceAccessPort, InboxPort, LinkedEnvironmentPort, TerminalPort};
 use crate::store::{
     DeliveryRecord, NotificationsStore, NotificationsStoreError, OpenTarget, PushRegistrationInput,
 };
@@ -56,8 +54,7 @@ pub(crate) struct NotificationsInner {
     pub(crate) access: Arc<dyn DeviceAccessPort>,
     pub(crate) terminals: Arc<dyn TerminalPort>,
     pub(crate) baseline: Mutex<BaselineState>,
-    pub(crate) bot_source: Mutex<Option<Arc<dyn BotPushSnapshotPort>>>,
-    pub(crate) wake: Notify,
+    pub(crate) wake: Arc<Notify>,
 }
 
 fn base_alert(entry: &InboxEntry) -> Option<Alert> {
@@ -158,6 +155,11 @@ impl NotificationsManager {
             Arc::clone(&store),
             environment_link,
         ));
+        let wake = config
+            .bot_push
+            .as_ref()
+            .map(|feed| Arc::clone(&feed.changed))
+            .unwrap_or_default();
         let mgr = Self {
             inner: Arc::new(NotificationsInner {
                 config,
@@ -167,8 +169,7 @@ impl NotificationsManager {
                 access,
                 terminals,
                 baseline: Mutex::new(BaselineState::default()),
-                bot_source: Mutex::new(None),
-                wake: Notify::new(),
+                wake,
             }),
         };
 
@@ -199,17 +200,6 @@ impl NotificationsManager {
         }
 
         mgr
-    }
-
-    /// Registers the Bot push alert & Live Activity snapshot port (`SIGO-867` / ADR-0082).
-    pub fn set_bot_push_source(&self, source: Arc<dyn BotPushSnapshotPort>) {
-        *self.inner.bot_source.lock_unpoisoned() = Some(source);
-        self.inner.wake.notify_one();
-    }
-
-    /// Wakes the push loop when Bot alerts or Live Activity counts change (`SIGO-867` hook).
-    pub fn notify_bots_changed(&self) {
-        self.inner.wake.notify_one();
     }
 
     /// Wakes the push loop (e.g. after device trust change or registration update).

@@ -40,12 +40,16 @@ use auth::RuntimePeer;
 pub use runtime_bot_push::RuntimeStateBotPushSource;
 
 /// Serve reverse calls only on this child's inherited session, until the socket closes.
-pub async fn serve_runtime_requests(session: MuxSession, state_dir: PathBuf) {
+pub async fn serve_runtime_requests(
+    session: MuxSession,
+    state_dir: PathBuf,
+    shutdown: CancellationToken,
+) {
     let service = Host(EnvironmentStore::new(state_dir));
     let router =
         Arc::new(RpcRouter::new(RuntimePeer).with_service(RuntimeHostServiceServer::new(service)));
     router
-        .serve_session(session, Arc::new(RuntimePeer), CancellationToken::new())
+        .serve_session(session, Arc::new(RuntimePeer), shutdown)
         .await;
 }
 

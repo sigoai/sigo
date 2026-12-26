@@ -94,6 +94,19 @@ async fn read_records_hello(stream: &MuxStream) -> RecordDecoder<DownstreamRecor
 }
 
 #[tokio::test]
+async fn cancelling_root_retires_background_tasks_without_a_second_signal() {
+    let (state_dir, daemon) = start_test_daemon("sigo-daemon-root-cancel").await;
+    let tracker = daemon.task_tracker();
+    assert!(!tracker.is_empty());
+    tracker.close();
+    daemon.daemon_token().cancel();
+    let drained = tokio::time::timeout(Duration::from_secs(1), tracker.wait()).await;
+    daemon.stop().await;
+    let _ = fs::remove_dir_all(state_dir);
+    drained.expect("background tasks must observe root cancellation");
+}
+
+#[tokio::test]
 async fn daemon_clean_shutdown_leaves_zero_lingering_tasks_in_tracker() {
     let (state_dir, daemon) = start_test_daemon("sigo-daemon-shutdown").await;
     let root_token = daemon.daemon_token();

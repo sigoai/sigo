@@ -4,9 +4,10 @@ use super::{
     EnvironmentSnapshotReason, EventsSubscribeParams, HashMap, HostProjectionState,
     MachineTargetConnectionState, MachineView, MutexExt, ProjectedTerminal, SharedCoreFeedEvent,
     SharedFeedOrigin, SystemClock, TerminalListParams, TerminalStreams, project_core_terminal,
-    reconcile_host_machines, watch,
+    reconcile_host_machines,
 };
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use tokio_util::sync::CancellationToken;
 
 impl EnvironmentProjectionHub {
     pub(super) async fn watch_core(
@@ -16,12 +17,12 @@ impl EnvironmentProjectionHub {
         socket_path: std::path::PathBuf,
         session: CoreSession,
         environment_id: EnvironmentId,
-        mut shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
     ) {
         let core_name = crate::terminal_directory::core_display_name(&socket_path);
         let core_name_opt = (!core_name.is_empty()).then(|| core_name.clone());
         let mut is_resync = false;
-        while session.is_open() && !*shutdown.borrow() {
+        while session.is_open() && !shutdown.is_cancelled() {
             let machines = session
                 .machine_list()
                 .await
@@ -63,7 +64,7 @@ impl EnvironmentProjectionHub {
                 }
                 while session.is_open() {
                     tokio::select! {
-                        _ = shutdown.wait_for(|&v| v) => return,
+                        () = shutdown.cancelled() => return,
                         () = tokio::time::sleep(Duration::from_secs(1)) => {}
                     }
                 }
@@ -119,7 +120,7 @@ impl EnvironmentProjectionHub {
 
             loop {
                 let next = tokio::select! {
-                    _ = shutdown.wait_for(|&v| v) => {
+                    () = shutdown.cancelled() => {
                         sub.close();
                         return;
                     }
@@ -236,7 +237,7 @@ impl EnvironmentProjectionHub {
                 }
             }
             sub.close();
-            if session.is_open() && !*shutdown.borrow() {
+            if session.is_open() && !shutdown.is_cancelled() {
                 is_resync = true;
                 continue;
             }

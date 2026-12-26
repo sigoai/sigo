@@ -18,7 +18,7 @@ mod store;
 mod transport;
 
 pub use bot_push::{BotCardId, BotPushAlert, RoutineAlertToken};
-pub use config::{Config, NOTIFICATIONS_DB_FILE, schema_plan};
+pub use config::{BotPushFeed, Config, NOTIFICATIONS_DB_FILE, schema_plan};
 pub use crypto::{
     BotPushCategory, BotPushOption, PushPlatform, SealError, is_valid_aes256_b64_key,
     is_valid_expo_token, is_valid_gateway_secret, is_valid_uuid, push_associated_data,

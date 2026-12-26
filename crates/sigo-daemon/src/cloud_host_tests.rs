@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use serde::Deserialize;
 use sigo_environment_store::EnvironmentStore;
@@ -193,13 +194,14 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
             on_quota_exhausted: None,
             clock: Arc::new(SystemClock),
         },
+        &CancellationToken::new(),
     );
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    reporter.spawn(shutdown_rx);
+
+    reporter.spawn();
 
     // Wait for at least one periodic heartbeat tick.
     tokio::time::sleep(Duration::from_millis(260)).await;
-    let _ = shutdown_tx.send(true);
+    reporter.subscribe_stop().cancel();
     assert!(reporter.report_hibernate_now().await);
 
     let recorded = requests.lock().unwrap();
@@ -459,6 +461,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
             on_quota_exhausted: Some(hook),
             clock: Arc::new(SystemClock),
         },
+        &CancellationToken::new(),
     );
 
     // First heartbeat: 85s / 100s -> warning80=true, quotaExhausted=false, nextWakeAt persisted!
@@ -478,13 +481,13 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
     assert!(st1.last_heartbeat_at.is_some());
 
     // Second heartbeat: +30s -> 115s >= 100s -> quotaExhausted=true -> flush -> hibernate -> stop!
-    let mut stop_rx = reporter.subscribe_stop();
+    let stop_rx = reporter.subscribe_stop();
     let hb2 = reporter.report_heartbeat_now(Some(30)).await;
     assert!(hb2.sent);
     assert!(hb2.quota_exhausted);
     assert!(flushed.load(std::sync::atomic::Ordering::SeqCst));
     assert!(reporter.is_hibernated());
-    assert!(*stop_rx.borrow_and_update());
+    assert!(stop_rx.is_cancelled());
     assert_eq!(runtime.active_pid(), None);
 
     // 6. Verify CloudEnvironmentDO transitioned to Hibernated + quotaExhausted + activeBackupKey,

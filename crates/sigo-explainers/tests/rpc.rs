@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use sigo_access::{DaemonAuthorizer, DeviceId, RelayDeviceContext, SessionCaller};
 use sigo_environment_store::EnvironmentStore;
@@ -132,7 +133,7 @@ async fn authorize_follow_up_rejects_untrusted_relay_before_remote_write_gate_an
 struct Host {
     client: sigo_rpc::RpcClient,
     outbox: ExplainerOutbox,
-    shutdown: watch::Sender<bool>,
+    shutdown: CancellationToken,
     _link: watch::Sender<u64>,
 }
 
@@ -140,7 +141,8 @@ impl Host {
     async fn start(dir: &Path, online: bool) -> Self {
         let host = common::host(dir, false);
         let authorizer = DaemonAuthorizer::new(host.access.clone(), false);
-        let (shutdown, stop) = watch::channel(false);
+        let shutdown = CancellationToken::new();
+        let stop = shutdown.clone();
         let (link, changes) = watch::channel(0);
         let credential = online.then(|| -> sigo_explainers::CredentialReader {
             Arc::new(|_| {
@@ -180,7 +182,7 @@ impl Host {
 
     async fn stop(self) {
         drop(self.client);
-        self.shutdown.send(true).unwrap();
+        self.shutdown.cancel();
         self.outbox.shutdown().await;
     }
 
@@ -287,11 +289,7 @@ fn connect(
     let router = Arc::clone(router);
     tokio::spawn(async move {
         router
-            .serve_session(
-                server,
-                Arc::new(caller),
-                tokio_util::sync::CancellationToken::new(),
-            )
+            .serve_session(server, Arc::new(caller), CancellationToken::new())
             .await;
     });
     sigo_rpc::RpcClient::new(

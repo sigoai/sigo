@@ -25,7 +25,7 @@ impl WorkspaceReplicaManager {
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
     ) -> bool {
-        if *self.inner.shutdown_rx.borrow()
+        if self.inner.shutdown.is_cancelled()
             || !self.link_matches(&credential.scope).await
             || store
                 .receipt_revoked(&credential.scope)
@@ -46,13 +46,14 @@ impl WorkspaceReplicaManager {
                 outbox: None,
             });
         if let Some(ref live) = scope.live
-            && !*live.cancel_tx.borrow()
+            && !live.cancel_tx.is_cancelled()
         {
             live.idle_reset.notify_one();
             return true;
         }
 
-        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let cancel_tx = self.inner.shutdown.child_token();
+        let cancel_rx = cancel_tx.clone();
         let idle_reset = Arc::new(Notify::new());
         let roster_revision = Arc::new(AtomicU64::new(0));
         scope.live = Some(LiveSession {
@@ -67,8 +68,7 @@ impl WorkspaceReplicaManager {
         // Spawn idle-pause timer task.
         let mgr_idle = self.clone();
         let key_idle = key;
-        let mut idle_cancel = cancel_rx.clone();
-        let mut shutdown_idle = self.inner.shutdown_rx.clone();
+        let idle_cancel = cancel_rx.clone();
         let idle_timeout = self.inner.idle_timeout;
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
@@ -98,8 +98,7 @@ impl WorkspaceReplicaManager {
                         return;
                     }
                     () = idle_reset.notified() => {}
-                    _ = idle_cancel.wait_for(|&v| v) => return,
-                    _ = shutdown_idle.wait_for(|&v| v) => return,
+                    () = idle_cancel.cancelled() => return,
                 }
             }
         });
@@ -108,16 +107,14 @@ impl WorkspaceReplicaManager {
         let mgr_refresh = self.clone();
         let store_refresh = store.clone();
         let cred_refresh = credential.clone();
-        let mut refresh_cancel = cancel_rx;
-        let mut shutdown_refresh = self.inner.shutdown_rx.clone();
+        let refresh_cancel = cancel_rx;
         let refresh_interval = self.inner.refresh_interval;
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
             loop {
                 tokio::select! {
                     () = tokio::time::sleep(refresh_interval) => {}
-                    _ = refresh_cancel.wait_for(|&v| v) => return,
-                    _ = shutdown_refresh.wait_for(|&v| v) => return,
+                    () = refresh_cancel.cancelled() => return,
                 }
                 let _ = mgr_refresh
                     .refresh_catalog_once(&store_refresh, &cred_refresh)
@@ -149,7 +146,8 @@ impl WorkspaceReplicaManager {
             if live.streams.contains_key(workspace_id) {
                 return;
             }
-            let (tx, rx) = watch::channel(false);
+            let tx = live.cancel_tx.child_token();
+            let rx = tx.clone();
             let caught_up = Arc::new(AtomicBool::new(false));
             let roster_rev = Arc::clone(&live.roster_revision);
             live.streams.insert(
@@ -198,7 +196,7 @@ impl WorkspaceReplicaManager {
                             && let Some(ref mut live) = scope.live
                             && let Some(entry) = live.streams.remove(&ws_revoked)
                         {
-                            let _ = entry.cancel_tx.send(true);
+                            entry.cancel_tx.cancel();
                         }
                     }
                     let _ = store_revoked
@@ -229,9 +227,9 @@ impl WorkspaceReplicaManager {
         &'a self,
         store: &'a WorkspaceReplicaStore,
         credential: &'a ReplicaCredential,
-    ) -> sigo_types::BoxFuture<'a, Option<watch::Receiver<bool>>> {
+    ) -> sigo_types::BoxFuture<'a, Option<super::OutboxWait>> {
         Box::pin(async move {
-            if *self.inner.shutdown_rx.borrow()
+            if self.inner.shutdown.is_cancelled()
                 || !self.link_matches(&credential.scope).await
                 || store
                     .receipt_revoked(&credential.scope)
@@ -247,7 +245,7 @@ impl WorkspaceReplicaManager {
                 .flatten()?;
 
             let key = credential.scope.scope_key();
-            let (cancel_rx, wake) = {
+            let (wait, wake) = {
                 let mut guard = self.inner.state.lock_unpoisoned();
                 let scope = guard
                     .scopes
@@ -259,24 +257,35 @@ impl WorkspaceReplicaManager {
                         outbox: None,
                     });
                 if let Some(ref outbox) = scope.outbox
-                    && !*outbox.cancel_tx.borrow()
+                    && !outbox.cancel_tx.is_cancelled()
                 {
                     outbox.wake.notify_one();
-                    return Some(outbox.cancel_tx.subscribe());
+                    return Some(super::OutboxWait {
+                        cancel: outbox.cancel_tx.clone(),
+                        finished: outbox.finished.subscribe(),
+                    });
                 }
-                let (tx, rx) = watch::channel(false);
+                let cancel = self.inner.shutdown.child_token();
+                let (finished, rx) = watch::channel(());
                 let wake = Arc::new(Notify::new());
                 scope.outbox = Some(OutboxEntryState {
-                    cancel_tx: tx,
+                    cancel_tx: cancel.clone(),
+                    finished,
                     wake: Arc::clone(&wake),
                 });
-                (rx, wake)
+                (
+                    super::OutboxWait {
+                        cancel,
+                        finished: rx,
+                    },
+                    wake,
+                )
             };
 
             let mgr = self.clone();
             let store_clone = store.clone();
             let cred_clone = credential.clone();
-            let rx_for_caller = cancel_rx.clone();
+            let cancel_rx = wait.cancel.clone();
             let key_clone = key;
 
             let tasks = self.inner.tasks.clone();
@@ -290,7 +299,7 @@ impl WorkspaceReplicaManager {
                     cancel_rx.clone(),
                     Arc::clone(&wake),
                     async move || {
-                        !*mgr_can.inner.shutdown_rx.borrow()
+                        !mgr_can.inner.shutdown.is_cancelled()
                             && mgr_can.link_matches(&scope_can).await
                             && !store_can.receipt_revoked(&scope_can).await.unwrap_or(true)
                     },
@@ -312,8 +321,8 @@ impl WorkspaceReplicaManager {
                             scope.outbox = None;
                             // A refused contract version stays refused, so restarting would only spin.
                             if drained.is_ok()
-                                && !*mgr.inner.shutdown_rx.borrow()
-                                && !*cancel_rx.borrow()
+                                && !mgr.inner.shutdown.is_cancelled()
+                                && !cancel_rx.is_cancelled()
                             {
                                 restart_cred = Some(scope.credential.clone());
                             } else if scope.in_flight == 0 && scope.live.is_none() {
@@ -335,7 +344,7 @@ impl WorkspaceReplicaManager {
                 }
             });
 
-            Some(rx_for_caller)
+            Some(wait)
         })
     }
 
@@ -346,7 +355,7 @@ impl WorkspaceReplicaManager {
     ) -> CatalogRefreshOutcome {
         let key = credential.scope.scope_key();
         let generation = self.generation_of(&key);
-        if *self.inner.shutdown_rx.borrow()
+        if self.inner.shutdown.is_cancelled()
             || !self.link_matches(&credential.scope).await
             || store
                 .receipt_revoked(&credential.scope)
@@ -375,12 +384,12 @@ impl WorkspaceReplicaManager {
         let Ok(client) = ServiceClient::with_timeout(origin, self.inner.service_deadline) else {
             return CatalogRefreshOutcome::Offline;
         };
-        let mut shutdown = self.inner.shutdown_rx.clone();
+        let shutdown = self.inner.shutdown.clone();
         let resp = tokio::select! {
             res = client.list_workspaces(credential.bearer.expose_secret()) => res,
-            _ = shutdown.wait_for(|&v| v) => return CatalogRefreshOutcome::Offline,
+            () = shutdown.cancelled() => return CatalogRefreshOutcome::Offline,
         };
-        if *self.inner.shutdown_rx.borrow() || generation != self.generation_of(&key) {
+        if self.inner.shutdown.is_cancelled() || generation != self.generation_of(&key) {
             return CatalogRefreshOutcome::Offline;
         }
         let rows = match resp {
@@ -391,7 +400,7 @@ impl WorkspaceReplicaManager {
             }
             Err(_) => return CatalogRefreshOutcome::Offline,
         };
-        if *self.inner.shutdown_rx.borrow() || generation != self.generation_of(&key) {
+        if self.inner.shutdown.is_cancelled() || generation != self.generation_of(&key) {
             return CatalogRefreshOutcome::Offline;
         }
         if let Some((ref arc_before, rev_before)) = roster_before {
@@ -424,7 +433,7 @@ impl WorkspaceReplicaManager {
                     .collect();
                 for id in stale_ids {
                     if let Some(entry) = live.streams.remove(&id) {
-                        let _ = entry.cancel_tx.send(true);
+                        entry.cancel_tx.cancel();
                     }
                 }
                 live.catalog_synced = true;
@@ -440,7 +449,7 @@ impl WorkspaceReplicaManager {
     ) -> Result<(WorkspaceReplicaStore, ReplicaCredential, ScopeGuard), ReplicaError> {
         let store = self.ensure_store().await?;
         let credential = self.resolve_credential(service, token).await?;
-        if *self.inner.shutdown_rx.borrow() {
+        if self.inner.shutdown.is_cancelled() {
             return Err(ReplicaError::sign_in_required());
         }
         if !self.link_matches(&credential.scope).await {
@@ -505,7 +514,7 @@ impl WorkspaceReplicaManager {
                 CatalogRefreshOutcome::Offline => {}
             }
         }
-        if *self.inner.shutdown_rx.borrow()
+        if self.inner.shutdown.is_cancelled()
             || store
                 .receipt_revoked(&credential.scope)
                 .await
@@ -539,10 +548,10 @@ impl WorkspaceReplicaManager {
                 credential,
                 workspace_id,
                 self.inner.service_deadline,
-                self.inner.shutdown_rx.clone(),
+                self.inner.shutdown.clone(),
             )
             .await;
-            if *self.inner.shutdown_rx.borrow() || gen_before != self.generation_of(scope_key) {
+            if self.inner.shutdown.is_cancelled() || gen_before != self.generation_of(scope_key) {
                 pulled = PullOutcome::Offline;
             }
             if pulled == PullOutcome::Unavailable {
@@ -556,7 +565,7 @@ impl WorkspaceReplicaManager {
                             credential,
                             workspace_id,
                             self.inner.service_deadline,
-                            self.inner.shutdown_rx.clone(),
+                            self.inner.shutdown.clone(),
                         )
                         .await;
                     }
@@ -587,7 +596,7 @@ impl WorkspaceReplicaManager {
                 PullOutcome::Unavailable | PullOutcome::Offline => {}
             }
         }
-        if *self.inner.shutdown_rx.borrow()
+        if self.inner.shutdown.is_cancelled()
             || store
                 .receipt_revoked(&credential.scope)
                 .await

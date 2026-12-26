@@ -149,11 +149,11 @@ fn test_actor(dir: &Path) -> RuntimeSupervisorActor {
             retry_max_ms: 1_000,
         },
         SupervisionRegistry::new(),
-        Arc::new(Mutex::new(None)),
+        Arc::new(tokio::sync::Notify::new()),
         watch::Sender::new(None),
-        Arc::new(AtomicU32::new(0)),
         watch::Sender::new(HostActivity::Idle),
         rx,
+        CancellationToken::new(),
     );
     actor.drain_timeout = Duration::from_millis(120);
     actor.sigterm_grace = Duration::from_millis(120);

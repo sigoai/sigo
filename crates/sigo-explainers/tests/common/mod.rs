@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use sigo_access::{
     AccessManager, AccessPolicy, DeviceId, EnvironmentLink, EnvironmentPort, OfflineAccess,
@@ -112,7 +113,7 @@ pub(crate) fn host(dir: &Path, allow_remote_writes: bool) -> ExplainerHost {
             Arc::new(EmptyComputer),
             "This computer".to_owned(),
             sigo_inbox::ApprovalScope::Watched(watch::channel(String::new()).1),
-            watch::channel(false).1,
+            CancellationToken::new(),
         ),
         files: FilesManager::new(
             sigo_files::Config::new(env, tasks),

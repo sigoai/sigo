@@ -2,6 +2,7 @@
 
 use sigo_types::id::CoreId;
 use std::collections::{HashMap, HashSet};
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::events::{CoreEventType, ForegroundChange};
 use herdr_client::session::CoreSession;
@@ -10,7 +11,6 @@ use sigo_types::sync::MutexExt;
 
 use crate::cache::{build_local_agents_snapshot, write_local_agents_cache};
 use crate::ports::{CoreFeedEvent, CoreFeedOrigin};
-use tokio::sync::watch;
 
 use super::fresh::read_placed_terminals;
 use super::{
@@ -41,7 +41,7 @@ impl AgentProjectionManager {
         *self.inner.last_cached_agents.lock_unpoisoned() = Some(next);
     }
 
-    pub(super) async fn run_shared_feed(&self, mut shutdown: watch::Receiver<bool>) {
+    pub(super) async fn run_shared_feed(&self, shutdown: CancellationToken) {
         let mut feed_rx = self
             .inner
             .core
@@ -50,7 +50,7 @@ impl AgentProjectionManager {
 
         loop {
             let next = tokio::select! {
-                _ = shutdown.wait_for(|&v| v) => break,
+                () = shutdown.cancelled() => break,
                 ev = feed_rx.recv() => ev,
             };
             let Some(event) = next else {

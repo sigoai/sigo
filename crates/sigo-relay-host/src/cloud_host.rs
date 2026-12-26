@@ -16,6 +16,7 @@ use sigo_environment_store::EnvironmentStore;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::{CloudHeartbeatRequest, CloudHibernateRequest};
@@ -23,7 +24,6 @@ use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
@@ -115,7 +115,7 @@ struct CloudHostInner {
     last_activity_at_ms: AtomicI64,
     hibernated: AtomicBool,
     in_flight_tick: AtomicBool,
-    stop_tx: watch::Sender<bool>,
+    stop: CancellationToken,
     cached_client: Mutex<Option<(String, ServiceClient)>>,
     tasks: TaskTracker,
 }
@@ -131,9 +131,9 @@ impl CloudHostReporter {
         store: EnvironmentStore,
         runtime: impl RelayRuntime,
         config: CloudHostConfig,
+        parent: &CancellationToken,
     ) -> Self {
         let now = config.clock.now().0;
-        let (stop_tx, _) = watch::channel(false);
         Self {
             inner: Arc::new(CloudHostInner {
                 store,
@@ -143,15 +143,19 @@ impl CloudHostReporter {
                 last_activity_at_ms: AtomicI64::new(now),
                 hibernated: AtomicBool::new(false),
                 in_flight_tick: AtomicBool::new(false),
-                stop_tx,
+                stop: parent.child_token(),
                 cached_client: Mutex::new(None),
                 tasks: TaskTracker::new(),
             }),
         }
     }
 
-    pub fn from_env(store: EnvironmentStore, runtime: impl RelayRuntime) -> Self {
-        Self::new(store, runtime, CloudHostConfig::from_env())
+    pub fn from_env(
+        store: EnvironmentStore,
+        runtime: impl RelayRuntime,
+        parent: &CancellationToken,
+    ) -> Self {
+        Self::new(store, runtime, CloudHostConfig::from_env(), parent)
     }
 
     /// Returns `true` when Cloud environment host mode is active (`SIGO_CLOUD_ENVIRONMENT=1`).
@@ -174,8 +178,8 @@ impl CloudHostReporter {
     }
 
     /// Subscribes to Cloud-initiated daemon stop events (quota exhaustion or idle hibernation).
-    pub fn subscribe_stop(&self) -> watch::Receiver<bool> {
-        self.inner.stop_tx.subscribe()
+    pub fn subscribe_stop(&self) -> CancellationToken {
+        self.inner.stop.clone()
     }
 
     /// Waits until Cloud host mode requests a clean daemon stop (never resolves when dormant).
@@ -184,14 +188,13 @@ impl CloudHostReporter {
             std::future::pending::<()>().await;
             return;
         }
-        let mut rx = self.subscribe_stop();
-        let _ = rx.wait_for(|&stopped| stopped).await;
+        self.inner.stop.cancelled().await;
     }
 
     /// Spawns the periodic Cloud heartbeat & idle hibernation task.
     ///
     /// Strictly a no-op (zero tasks, zero timers, zero wakeups) when `is_enabled() == false`.
-    pub fn spawn(&self, mut shutdown: watch::Receiver<bool>) {
+    pub fn spawn(&self) {
         if !self.inner.config.enabled {
             return;
         }
@@ -204,12 +207,11 @@ impl CloudHostReporter {
             // (matching TS `setInterval`).
             interval.tick().await;
 
-            let mut stop_rx = reporter.subscribe_stop();
+            let stop_rx = reporter.subscribe_stop();
             loop {
                 let should_tick = tokio::select! {
                     biased;
-                    () = async { let _ = shutdown.wait_for(|&v| v).await; } => false,
-                    () = async { let _ = stop_rx.wait_for(|&v| v).await; } => false,
+                    () = stop_rx.cancelled() => false,
                     _ = interval.tick() => true,
                 };
                 if !should_tick || reporter.is_hibernated() {
@@ -346,7 +348,7 @@ impl CloudHostReporter {
             self.inner.runtime.flush_and_stop().await;
         }
         let _ = self.report_hibernate_now().await;
-        self.inner.stop_tx.send_replace(true);
+        self.inner.stop.cancel();
     }
 
     fn should_idle_hibernate(&self) -> bool {

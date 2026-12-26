@@ -9,6 +9,7 @@ use sigo_workspace_replica::{
     ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
     WorkspaceReplicaManager,
 };
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 struct EnvironmentAccountLinkPort {
@@ -36,12 +37,14 @@ impl ActiveAccountLinkPort for EnvironmentAccountLinkPort {
 pub(crate) fn new_workspace_replica_manager(
     state_dir: &Path,
     credential_port: Option<Arc<dyn ReplicaCredentialPort>>,
+    parent: &CancellationToken,
 ) -> WorkspaceReplicaManager {
     let mut config = Config::new(state_dir.to_path_buf(), TaskTracker::new())
         .with_clock(Arc::new(SystemClock))
         .with_account_link_port(Arc::new(EnvironmentAccountLinkPort {
             state_dir: state_dir.to_path_buf(),
         }));
+    config.shutdown = parent.child_token();
     if let Some(port) = credential_port {
         config = config.with_credential_port(port);
     }

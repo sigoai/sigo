@@ -13,6 +13,7 @@ pub use explainer_outbox::{
 pub const OUTBOX_SCHEMA_PLAN: sigo_store::SchemaPlan = explainer_outbox::store::SCHEMA_PLAN;
 
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use tokio::sync::{Notify, watch};
 use tokio_util::task::TaskTracker;
@@ -38,7 +39,7 @@ impl Explainers {
         }))
     }
 
-    pub fn spawn_follow_ups(&self, tasks: &TaskTracker, shutdown: watch::Receiver<bool>) {
+    pub fn spawn_follow_ups(&self, tasks: &TaskTracker, shutdown: CancellationToken) {
         explainer_follow_ups::spawn(tasks, Arc::clone(&self.0), shutdown);
     }
 }
