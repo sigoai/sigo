@@ -2417,9 +2417,9 @@ mod tests {
         assert_eq!(web.shortcuts.snapshot().settings_section, "connectors");
 
         // Signing in to a connector again is a dialog too.
-        const CONNECTOR: &str = "/?connector=conn-1&env=e-1";
+        let connector = "/?connector=conn-1&env=e-1";
         assert!(
-            web.open_tab(Some("connector".into()), CONNECTOR, None)
+            web.open_tab(Some("connector".into()), connector, None)
                 .dialog
         );
         assert_eq!(report("connector", "/").active_route, BOT);
