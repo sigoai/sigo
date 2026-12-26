@@ -53,7 +53,6 @@ pub mod local_files;
 pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
-pub mod models;
 pub mod native_metrics;
 mod numeric;
 mod operation_approvals;
