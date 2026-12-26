@@ -1,0 +1,552 @@
+name: Desktop release candidate
+# Makes a signed Desktop package from `main` and proves it, before any tag exists (ADR-0106). Until the
+# cutover, desktop-nsh-package.yml still builds and publishes a release; this workflow publishes nothing.
+#
+# `build` holds no secret and `sign` compiles nothing, so a dependency's build script never runs next to
+# a signing credential. Every later job checks the digests that these two report as job outputs.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the candidate (default is the one after the highest desktop-v tag)
+        required: false
+        default: ""
+        type: string
+      idle-exception:
+        description: >-
+          Only for a security or data-loss fix while the reference runner is unavailable: the reason to
+          skip the idle gate. It is published with the release.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-candidate
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_DIR: .scratch/desktop-candidate/signed
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # Starts macos.yml for the commit.
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Choose the version and the commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.version }}
+        run: node .agents/skills/release-desktop/scripts/candidate.mjs plan "$REQUESTED"
+
+  build:
+    needs: plan
+    runs-on: macos-15
+    timeout-minutes: 90
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TARGET: aarch64-apple-darwin
+      # Public keys that the app and the Host daemon trust. They are not secrets.
+      SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY }}
+      SIGO_RUNTIME_PUBLIC_KEY: ${{ vars.SIGO_RUNTIME_PUBLIC_KEY }}
+    steps:
+      - name: Require the public keys that are compiled in
+        run: |
+          set -euo pipefail
+          for name in SIGO_DESKTOP_UPDATE_PUBLIC_KEY SIGO_RUNTIME_PUBLIC_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Set the repository variable $name. A job without an environment cannot read an environment's variables."
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: "false"
+      - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
+      - name: Build the Host daemon
+        env:
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ env.VERSION }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target "$TARGET" -p sigo
+          node tooling/check/rust-binary-guard.mjs --target "$TARGET"
+      - name: Build the unsigned app
+        run: |
+          bash apps/desktop/scripts/build-nsh-mac.sh \
+            --version "$VERSION" \
+            --daemon "target/$TARGET/release/sigo" \
+            --out .scratch/desktop-candidate/unsigned \
+            --mode release \
+            --signed true
+      # A tar keeps the permissions that an artifact upload drops. NSH writes the entitlements beside the
+      # app when it has any.
+      - name: Pack the unsigned app
+        id: pack
+        run: |
+          set -euo pipefail
+          cd .scratch/desktop-candidate/unsigned
+          parts=(Sigo.app)
+          if [[ -f Sigo.entitlements ]]; then parts+=(Sigo.entitlements); fi
+          COPYFILE_DISABLE=1 tar -cf ../unsigned.tar "${parts[@]}"
+          printf 'sha256=%s\n' "$(shasum -a 256 ../unsigned.tar | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
+        with:
+          name: desktop-candidate-unsigned
+          path: .scratch/desktop-candidate/unsigned.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # Builds that only the tests use, on a machine of their own so that they do not delay the candidate.
+  test-builds:
+    needs: plan
+    runs-on: macos-15
+    timeout-minutes: 90
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: "false"
+      - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
+      # No published version reports its activity, and none is newer than the candidate.
+      - name: Build the older and the newer Host daemon for the upgrade gate
+        env:
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ vars.SIGO_RUNTIME_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGO_RUNTIME_PUBLIC_KEY"
+          IFS=. read -r major minor patch <<< "$VERSION"
+          build() {
+            SIGO_RUNTIME_RELEASE_VERSION=$2 cargo build --locked -p sigo
+            mkdir -p ".scratch/desktop-upgrade-gate/$1"
+            cp target/debug/sigo ".scratch/desktop-upgrade-gate/$1/sigo"
+          }
+          build older 0.1.30
+          build newer "$major.$minor.$((patch + 1))"
+      - name: Build the app with the automation endpoint
+        run: pnpm --filter @sigo/desktop package:automation
+      - name: Pack the test builds
+        id: pack
+        run: |
+          set -euo pipefail
+          COPYFILE_DISABLE=1 tar -cf test-builds.tar \
+            .scratch/desktop-upgrade-gate/older .scratch/desktop-upgrade-gate/newer \
+            apps/desktop/.nsh/out/automation/Sigo.app
+          printf 'sha256=%s\n' "$(shasum -a 256 test-builds.tar | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
+        with:
+          name: desktop-candidate-test-builds
+          path: test-builds.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job with signing credentials. It installs no dependencies and compiles nothing.
+  sign:
+    needs: [plan, build]
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: desktop-signing
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      archive-sha256: ${{ steps.record.outputs.archive-sha256 }}
+      manifest-sha256: ${{ steps.record.outputs.manifest-sha256 }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: unsigned
+      - name: Verify and extract the unsigned app
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$SHA256" unsigned/unsigned.tar | shasum -a 256 --check --strict
+          mkdir -p "$CANDIDATE_DIR"
+          tar -xpf unsigned/unsigned.tar -C "$CANDIDATE_DIR"
+      - name: Sign, notarize, staple and archive the app
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          bash apps/desktop/scripts/sign-nsh-mac.sh \
+            --version "$VERSION" --out "$CANDIDATE_DIR" --mode release --signed true --dmg
+      - name: Record the signed files
+        id: record
+        env:
+          SOURCE_COMMIT: ${{ needs.plan.outputs.commit }}
+        run: node apps/desktop/scripts/write-release-manifest.mjs "$CANDIDATE_DIR"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
+        with:
+          name: desktop-candidate-package
+          path: |
+            ${{ env.CANDIDATE_DIR }}/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz
+            ${{ env.CANDIDATE_DIR }}/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz.sha256
+            ${{ env.CANDIDATE_DIR }}/Sigo-${{ env.VERSION }}-macos-aarch64.dmg
+            ${{ env.CANDIDATE_DIR }}/release-manifest.json
+          if-no-files-found: error
+          compression-level: 0
+
+  # The signed app takes over computers that run the published 0.1.25 and 0.1.30 (ADR-0101).
+  # Every computer in the gate has a private HOME, so the runner account keeps no service.
+  upgrade-gate:
+    needs: [plan, sign, test-builds]
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: "false"
+      - uses: ./.github/actions/setup-herdr-core
+      # Playwright imports workspace packages through their built entry points.
+      - name: Build the workspace packages that the tests import
+        run: pnpm exec turbo run build --filter=@sigo/server... --filter=@sigo/relay-worker... --filter=@sigo/web...
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact-id }}
+          merge-multiple: true
+          path: nsh-artifacts
+      - name: Verify and extract the signed candidate
+        env:
+          SIGO_DESKTOP_SIGNED: "true"
+          ARCHIVE_SHA256: ${{ needs.sign.outputs.archive-sha256 }}
+          MANIFEST_SHA256: ${{ needs.sign.outputs.manifest-sha256 }}
+        run: |
+          set -euo pipefail
+          archive="nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz"
+          shasum -a 256 --check --strict <<EOF
+          $ARCHIVE_SHA256  $archive
+          $MANIFEST_SHA256  nsh-artifacts/release-manifest.json
+          EOF
+          mkdir -p "$CANDIDATE_DIR"
+          tar -xzf "$archive" -C "$CANDIDATE_DIR"
+          bash apps/desktop/scripts/verify-nsh-bundle.sh \
+            --app "$CANDIDATE_DIR/Sigo.app" --archive "$archive" \
+            --mode release --expected-version "$VERSION"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.test-builds.outputs.artifact-id }}
+          merge-multiple: true
+          path: test-builds
+      - name: Verify and extract the test builds
+        env:
+          SHA256: ${{ needs.test-builds.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$SHA256" test-builds/test-builds.tar | shasum -a 256 --check --strict
+          tar -xf test-builds/test-builds.tar
+      - name: Download the published installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          published=.scratch/desktop-upgrade-gate/published
+          mkdir -p "$published"
+          gh release download desktop-v0.1.25 -p Sigo-0.1.25-mac-arm64.dmg -D "$published"
+          gh release download desktop-v0.1.30 -p Sigo-0.1.30-macos-aarch64.dmg -D "$published"
+      - name: Upgrade computers that run a published Sigo
+        env:
+          SIGO_GATE_DRIVER: desktop
+          SIGO_GATE_APP: ${{ github.workspace }}/${{ env.CANDIDATE_DIR }}/Sigo.app
+          SIGO_GATE_PUBLISHED_DIR: ${{ github.workspace }}/.scratch/desktop-upgrade-gate/published
+          SIGO_GATE_OLDER_RUNTIME: ${{ github.workspace }}/.scratch/desktop-upgrade-gate/older/sigo
+          SIGO_GATE_NEWER_RUNTIME: ${{ github.workspace }}/.scratch/desktop-upgrade-gate/newer/sigo
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/desktop-upgrade-gate.json
+          # The Playwright config writes that JSON report only with this set.
+          SIGO_CHECK_PLAYWRIGHT_REPORT: "1"
+        run: |
+          set -euo pipefail
+          pnpm test:e2e --project=desktop-upgrade --forbid-only
+          jq -e '.stats | .skipped == 0 and .flaky == 0 and .unexpected == 0 and .expected == 14' \
+            "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Upload the upgrade gate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-upgrade-gate-evidence
+          path: |
+            ${{ runner.temp }}/desktop-upgrade-gate.json
+            test-results/
+          if-no-files-found: warn
+
+  # The Desktop smoke test (ADR-0087 section 7) and the terminal control evidence (ADR-0095).
+  native-tests:
+    needs: [plan, sign, test-builds]
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: "false"
+      - uses: ./.github/actions/setup-herdr-core
+      # Playwright imports workspace packages through their built entry points.
+      - name: Build the workspace packages that the tests import
+        run: pnpm exec turbo run build --filter=@sigo/server... --filter=@sigo/relay-worker... --filter=@sigo/web...
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact-id }}
+          merge-multiple: true
+          path: nsh-artifacts
+      - name: Verify and extract the signed candidate
+        env:
+          SIGO_DESKTOP_SIGNED: "true"
+          ARCHIVE_SHA256: ${{ needs.sign.outputs.archive-sha256 }}
+          MANIFEST_SHA256: ${{ needs.sign.outputs.manifest-sha256 }}
+        run: |
+          set -euo pipefail
+          archive="nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz"
+          shasum -a 256 --check --strict <<EOF
+          $ARCHIVE_SHA256  $archive
+          $MANIFEST_SHA256  nsh-artifacts/release-manifest.json
+          EOF
+          mkdir -p "$CANDIDATE_DIR"
+          tar -xzf "$archive" -C "$CANDIDATE_DIR"
+          bash apps/desktop/scripts/verify-nsh-bundle.sh \
+            --app "$CANDIDATE_DIR/Sigo.app" --archive "$archive" \
+            --mode release --expected-version "$VERSION"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.test-builds.outputs.artifact-id }}
+          merge-multiple: true
+          path: test-builds
+      - name: Verify and extract the test builds
+        env:
+          SHA256: ${{ needs.test-builds.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$SHA256" test-builds/test-builds.tar | shasum -a 256 --check --strict
+          tar -xf test-builds/test-builds.tar
+      - name: Drive the app against a real isolated core
+        env:
+          SIGO_TEST_CLI: ${{ github.workspace }}/${{ env.CANDIDATE_DIR }}/Sigo.app/Contents/Resources/host-daemon/sigo
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/desktop-native-tests.json
+          # The Playwright config writes that JSON report only with this set.
+          SIGO_CHECK_PLAYWRIGHT_REPORT: "1"
+        run: |
+          set -euo pipefail
+          # The smoke test starts the release app at this path.
+          mkdir -p apps/desktop/.nsh/out/release
+          ditto "$CANDIDATE_DIR/Sigo.app" apps/desktop/.nsh/out/release/Sigo.app
+          pnpm test:e2e --project=desktop-native --forbid-only \
+            desktop-native-smoke.spec.ts desktop-native-control-grace.spec.ts
+          jq -e '.stats | .expected > 0 and .skipped == 0 and .flaky == 0 and .unexpected == 0' \
+            "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      - name: Upload the native test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-candidate-native-tests
+          path: |
+            ${{ runner.temp }}/desktop-native-tests.json
+            test-results/
+          if-no-files-found: warn
+
+  # Hosted runners are too noisy for the idle evidence of ADR-0093, so a missing reference runner fails.
+  idle-recovery-runner:
+    needs: sign
+    if: ${{ inputs.idle-exception == '' }}
+    runs-on: ubuntu-latest
+    outputs:
+      runner: ${{ steps.require.outputs.runner }}
+    steps:
+      - name: Require fixed quiet Apple Silicon reference runner
+        id: require
+        env:
+          BENCH_RUNNER: ${{ vars.SIGO_DESKTOP_BENCH_RUNNER }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${BENCH_RUNNER//[[:space:]]/}" ]]; then
+            echo "::error::SIGO_DESKTOP_BENCH_RUNNER must be configured with the fixed quiet Apple Silicon reference runner; hosted runner fallback is not allowed for signed-candidate idle/recovery evidence."
+            exit 1
+          fi
+          if [[ "$BENCH_RUNNER" =~ ^(macos|ubuntu|windows)- ]]; then
+            echo "::error::SIGO_DESKTOP_BENCH_RUNNER must name a fixed quiet self-hosted reference runner, not hosted label '$BENCH_RUNNER'."
+            exit 1
+          fi
+          printf 'runner=%s\n' "$BENCH_RUNNER" >> "$GITHUB_OUTPUT"
+
+  idle-recovery-gate:
+    needs: [plan, sign, idle-recovery-runner]
+    runs-on: ${{ needs.idle-recovery-runner.outputs.runner }}
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      COMMIT: ${{ needs.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: "false"
+      - uses: ./.github/actions/setup-herdr-core
+      - uses: ./.github/actions/setup-nsh
+        with:
+          cache: "false"
+      - name: Build workspace packages for local Relay/account fixture
+        run: pnpm exec turbo run build --filter=@sigo/server... --filter=@sigo/relay-worker... --filter=@sigo/web...
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact-id }}
+          merge-multiple: true
+          path: nsh-artifacts
+      - name: Verify and extract the signed candidate
+        env:
+          SIGO_DESKTOP_SIGNED: "true"
+          ARCHIVE_SHA256: ${{ needs.sign.outputs.archive-sha256 }}
+          MANIFEST_SHA256: ${{ needs.sign.outputs.manifest-sha256 }}
+        run: |
+          set -euo pipefail
+          archive="nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz"
+          shasum -a 256 --check --strict <<EOF
+          $ARCHIVE_SHA256  $archive
+          $MANIFEST_SHA256  nsh-artifacts/release-manifest.json
+          EOF
+          mkdir -p "$CANDIDATE_DIR"
+          tar -xzf "$archive" -C "$CANDIDATE_DIR"
+          bash apps/desktop/scripts/verify-nsh-bundle.sh \
+            --app "$CANDIDATE_DIR/Sigo.app" --archive "$archive" \
+            --mode release --expected-version "$VERSION"
+      - name: Build automation-feature benchmark app from the candidate commit
+        env:
+          SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY || '' }}
+        run: |
+          set -euo pipefail
+          bash apps/desktop/scripts/package-nsh-mac.sh \
+            --version "$VERSION" \
+            --daemon "$CANDIDATE_DIR/Sigo.app/Contents/Resources/host-daemon/sigo" \
+            --out ".scratch/desktop-nsh-bench/package" \
+            --mode automation \
+            --signed false
+      - name: Run Gate 10 idle/recovery scenarios with signed Host daemon
+        run: |
+          set -euo pipefail
+          node tooling/bench/desktop-nsh/run.mjs --gates gate10 \
+            --app ".scratch/desktop-nsh-bench/package/Sigo.app" \
+            --mode automation \
+            --daemon-bin "$CANDIDATE_DIR/Sigo.app/Contents/Resources/host-daemon/sigo" \
+            --steady-duration 300 \
+            --steady-warmup 15 \
+            --candidate-commit "$COMMIT" \
+            --package-archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --package-version "$VERSION" \
+            --signed-package-app "$CANDIDATE_DIR/Sigo.app" \
+            --signed-package-manifest "nsh-artifacts/release-manifest.json" \
+            --out ".scratch/desktop-nsh-bench/release-candidate"
+      - name: Upload signed-candidate idle/recovery evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-nsh-idle-recovery-evidence
+          path: |
+            .scratch/desktop-nsh-bench/release-candidate/release-evidence.json
+            .scratch/desktop-nsh-bench/release-candidate/gate10.json
+            .scratch/desktop-nsh-bench/release-candidate/summary.json
+            .scratch/desktop-nsh-bench/release-candidate/REPORT.md
+          if-no-files-found: warn
+          compression-level: 0
+
+  # Exists only for a candidate that passed everything. The tag publishes what this record names.
+  seal:
+    needs: [plan, sign, upgrade-gate, native-tests, idle-recovery-gate]
+    if: >-
+      ${{ !cancelled() &&
+          needs.sign.result == 'success' &&
+          needs.upgrade-gate.result == 'success' &&
+          needs.native-tests.result == 'success' &&
+          (needs.idle-recovery-gate.result == 'success' ||
+           (needs.idle-recovery-gate.result == 'skipped' && inputs.idle-exception != '')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Require green CI and macOS checks, then record the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          ARTIFACT_ID: ${{ needs.sign.outputs.artifact-id }}
+          ARCHIVE_SHA256: ${{ needs.sign.outputs.archive-sha256 }}
+          MANIFEST_SHA256: ${{ needs.sign.outputs.manifest-sha256 }}
+          IDLE_GATE: ${{ needs.idle-recovery-gate.result }}
+          IDLE_EXCEPTION: ${{ inputs.idle-exception }}
+        run: |
+          set -euo pipefail
+          node .agents/skills/release-desktop/scripts/candidate.mjs seal candidate.json
+          { echo '```json'; cat candidate.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-candidate
+          path: candidate.json
+          if-no-files-found: error

@@ -297,6 +297,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
  */
 const RELEASE_WORKFLOWS = [
   "build-official-service.yml",
+  "desktop-candidate.yml",
   "desktop-nsh-package.yml",
   "mobile-ghostty-native.yml",
   "nsh-cli.yml",

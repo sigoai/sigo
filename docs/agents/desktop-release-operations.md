@@ -105,6 +105,33 @@ SIGO_GATE_DRIVER=updater SIGO_TEST_HC="$(command -v hc)" \
   pnpm test:e2e --project=desktop-upgrade
 ```
 
+### Release candidates (ADR-0106)
+
+[desktop-candidate.yml](../../.github/workflows/desktop-candidate.yml) makes a signed package from `main` and proves it before a tag exists. It publishes nothing. Until the cutover in [ADR-0106](../adr/0106-desktop-release-candidates-before-the-tag.md) a release still goes through the tagged workflow, and no schedule starts this one.
+
+```sh
+gh workflow run desktop-candidate.yml --ref main                     # the next version
+gh workflow run desktop-candidate.yml --ref main -f version=<X.Y.Z>
+```
+
+| Job                  | What it does                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `plan`               | Chooses the version and the commit, and starts `macos.yml` for that commit                                        |
+| `build`              | Compiles the Host daemon and the app without any secret (`build-nsh-mac.sh`)                                      |
+| `test-builds`        | Compiles the automation app and the two extra Host daemons that the tests need                                    |
+| `sign`               | Checks the digest, signs and notarizes (`sign-nsh-mac.sh`). Only this job has credentials; it compiles nothing    |
+| `upgrade-gate`       | Takes over computers that run a published Sigo                                                                    |
+| `native-tests`       | Runs the Desktop smoke test and the terminal control evidence                                                     |
+| `idle-recovery-gate` | Runs Gate 10 on the reference runner                                                                              |
+| `seal`               | Waits for `ci-ok` and the macOS checks, then writes `candidate.json`. Without that artifact there is no candidate |
+
+`desktop-candidate-retry.yml` reruns the failed jobs, three times at most, when every one of them lacked a hosted machine. `-f idle-exception=<reason>` skips the idle gate. Use it only for a security or data-loss fix while the reference runner is unavailable; the reason is published.
+
+The workflow needs two settings that a maintainer makes once:
+
+- The deployment policy of `desktop-signing` allows the branch `main` besides the tags `desktop-v*`.
+- `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` exists as a repository variable with the value it has in `desktop-signing`. It is a public key, and `build` runs outside that environment.
+
 ### Signed two-phase publication
 
 `apps/desktop/scripts/publish-nsh-update.ts` has three commands (the CLI implementation is `publish-nsh-update-cli.ts`):

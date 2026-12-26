@@ -26,7 +26,7 @@ use crate::state::ShellError;
     expect(dead_code, reason = "a build constructs only its own kind")
 )]
 pub(crate) enum Build {
-    /// Signed by `package-nsh-mac.sh --signed true`, which sets `SIGO_DESKTOP_SIGNED`.
+    /// Built by `build-nsh-mac.sh --signed true`, which sets `SIGO_DESKTOP_SIGNED`, to be signed.
     Release,
     /// A release build without that signature.
     Preview,
@@ -231,7 +231,7 @@ fn current_bundle_runtime() -> Option<PathBuf> {
 }
 
 /// Finds the runtime inside a packaged macOS `.app/Contents` directory, where
-/// `package-nsh-mac.sh` puts it and `verify-nsh-bundle.sh` checks it.
+/// `build-nsh-mac.sh` puts it and `verify-nsh-bundle.sh` checks it.
 fn runtime_in_contents(contents_dir: &Path) -> Option<PathBuf> {
     let runtime = contents_dir.join("Resources/host-daemon/sigo");
     runtime.is_file().then_some(runtime)

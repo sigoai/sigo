@@ -50,7 +50,10 @@ import {
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const NSH_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-nsh-package.yml");
 const ELECTRON_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-package.yml");
+const CANDIDATE_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-candidate.yml");
 const PACKAGE_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/package-nsh-mac.sh");
+const BUILD_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/build-nsh-mac.sh");
+const SIGN_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/sign-nsh-mac.sh");
 const VERIFY_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/verify-nsh-bundle.sh");
 const RUNTIME_TRUST_PATH = join(REPO_ROOT, "crates/sigo-host-core/src/service.rs");
 const PUBLISH_RELEASE_SCRIPT_PATH = join(
@@ -556,7 +559,8 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
 
   test("desktop-nsh-package.yml targets Apple Silicon macOS arm64 only, orders sign -> notarize -> staple -> archive, and replaces retired Electron workflow", () => {
     const workflow = readFileSync(NSH_WORKFLOW_PATH, "utf8");
-    const packageScript = readFileSync(PACKAGE_SCRIPT_PATH, "utf8");
+    const buildScript = readFileSync(BUILD_SCRIPT_PATH, "utf8");
+    const signScript = readFileSync(SIGN_SCRIPT_PATH, "utf8");
 
     // Top-level read-only permissions so preview workflow_dispatch never gains write access.
     assert.match(workflow, /^permissions:\n  contents: read$/m);
@@ -664,12 +668,12 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     );
 
     assert.match(
-      packageScript,
+      buildScript,
       /SIGO_DESKTOP_RELEASE_VERSION="\$VERSION"[^\n]*\n[^\n]*--app-version "\$VERSION"/,
     );
     // The signed release marker is compiled in, and the bundle check proves both runtime rules.
     assert.match(
-      packageScript,
+      buildScript,
       /SIGO_DESKTOP_SIGNED="\$SIGNED" SIGO_DESKTOP_RELEASE_VERSION="\$VERSION" node /,
     );
     const verifyScript = readFileSync(VERIFY_SCRIPT_PATH, "utf8");
@@ -677,25 +681,89 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     const teamClause = "certificate leaf[subject.OU]";
     assert.ok(verifyScript.includes(teamClause));
     assert.ok(readFileSync(RUNTIME_TRUST_PATH, "utf8").includes(teamClause));
-    assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
-    assert.ok(packageScript.includes("pnpm exec turbo run build:desktop --filter=@sigo/web"));
+    assert.ok(buildScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
+    assert.ok(buildScript.includes("pnpm exec turbo run build:desktop --filter=@sigo/web"));
 
-    // Packaging script strictly orders: nsh package --arch arm64 -> daemon copy -> inside-out codesign -> notarytool -> stapler -> tar.gz update archive!
-    const nshPkgIdx = packageScript.indexOf("--target macos --arch arm64");
-    const daemonInjectIdx = packageScript.indexOf('Contents/Resources/host-daemon"');
-    const daemonSignIdx = packageScript.indexOf('sign_item "$DAEMON_DEST"');
-    const appSignIdx = packageScript.indexOf('sign_item "$APP_BUNDLE"');
-    const notaryIdx = packageScript.indexOf("xcrun notarytool submit");
-    const stapleIdx = packageScript.indexOf('xcrun stapler staple "$APP_BUNDLE"');
-    const archiveIdx = packageScript.indexOf('tar -czf "$UPDATE_ARCHIVE"');
+    // The build strictly orders nsh package --arch arm64 -> daemon copy, and signing the inside-out
+    // codesign -> notarytool -> stapler -> tar.gz update archive.
+    const inOrder = (script, steps) => {
+      const found = steps.map((step) => script.indexOf(step));
+      for (const [index, at] of found.entries()) {
+        assert.ok(at > (index === 0 ? -1 : found[index - 1]), steps[index]);
+      }
+    };
+    inOrder(buildScript, ["--target macos --arch arm64", 'Contents/Resources/host-daemon"']);
+    inOrder(signScript, [
+      'sign_item "$DAEMON_DEST"',
+      'sign_item "$APP_BUNDLE"',
+      "xcrun notarytool submit",
+      'xcrun stapler staple "$APP_BUNDLE"',
+      'tar -czf "$UPDATE_ARCHIVE"',
+    ]);
+  });
 
-    assert.ok(nshPkgIdx > -1);
-    assert.ok(daemonInjectIdx > nshPkgIdx);
-    assert.ok(daemonSignIdx > daemonInjectIdx);
-    assert.ok(appSignIdx > daemonSignIdx);
-    assert.ok(notaryIdx > appSignIdx);
-    assert.ok(stapleIdx > notaryIdx);
-    assert.ok(archiveIdx > stapleIdx);
+  describe("compiling and signing never meet (ADR-0106)", () => {
+    const credentials = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_BASE64"];
+    const run = (script, args, env) =>
+      spawnSync("bash", [script, ...args], {
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+        encoding: "utf8",
+      });
+
+    test("the build script refuses to start next to a signing credential", () => {
+      for (const name of credentials) {
+        const result = run(BUILD_SCRIPT_PATH, ["--version", "1.2.3"], { [name]: "value" });
+        assert.equal(result.status, 1);
+        assert.ok(result.stderr.includes(`Refusing to compile with ${name}`), result.stderr);
+        assert.equal(result.stderr.includes("value"), false);
+      }
+    });
+
+    test("packaging in one go hides every credential from the build", () => {
+      const env = Object.fromEntries(credentials.map((name) => [name, "value"]));
+      const args = ["--version", "1.2.3", "--daemon", "/no/such/daemon", "--signed", "true"];
+      const result = run(PACKAGE_SCRIPT_PATH, args, env);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr.includes("Refusing to compile"), false, result.stderr);
+    });
+
+    test("only the sign job of a candidate has credentials, and it compiles nothing", () => {
+      const workflow = readFileSync(CANDIDATE_WORKFLOW_PATH, "utf8");
+      const jobs = new Map(
+        workflow
+          .slice(workflow.indexOf("\njobs:\n"))
+          .split(/\n(?= {2}[a-z][a-z0-9-]*:\n)/)
+          .slice(1)
+          .map((block) => [block.match(/^ {2}([a-z0-9-]+):/)[1], block]),
+      );
+      for (const [name, block] of jobs) {
+        const privileged = name === "sign";
+        assert.equal(/^ {4}environment:/m.test(block), privileged, name);
+        assert.equal(block.includes("${{ secrets."), privileged, name);
+      }
+      const sign = jobs.get("sign");
+      assert.doesNotMatch(sign, /cargo|pnpm|npm |nsh-cli|\.\/\.github\/actions|build-nsh-mac/);
+      const check = sign.indexOf("shasum -a 256 --check --strict");
+      assert.ok(check > -1 && check < sign.indexOf("tar -xpf"));
+      assert.ok(check < sign.indexOf("${{ secrets."));
+
+      // Every artifact is taken by the id that its job reported, never by a name others can write.
+      const downloads = [
+        ...workflow.matchAll(/uses: actions\/download-artifact@.*\n +with:\n +(.*)/g),
+      ];
+      assert.ok(downloads.length > 0);
+      for (const [, input] of downloads) {
+        assert.match(input, /^artifact-ids: \$\{\{ needs\.[a-z-]+\.outputs\.artifact-id \}\}$/);
+      }
+      for (const name of ["upgrade-gate", "native-tests", "idle-recovery-gate"]) {
+        const gate = jobs.get(name);
+        for (const output of ["archive-sha256", "manifest-sha256"]) {
+          assert.ok(gate.includes(`needs.sign.outputs.${output}`), name);
+        }
+        assert.ok(gate.indexOf("shasum -a 256 --check --strict") < gate.indexOf("tar -xzf"), name);
+        assert.ok(jobs.get("seal").includes(`needs.${name}.result == 'success'`), name);
+      }
+    });
   });
 
   test("apps/desktop/nsh.json pins NSH exactly and is the single version source for Cargo, the CLI cache, and CI", () => {
