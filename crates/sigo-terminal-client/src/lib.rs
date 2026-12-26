@@ -4,6 +4,7 @@
 
 mod control;
 mod file_drop;
+mod interactions;
 mod links;
 mod mouse;
 mod numeric;
@@ -22,6 +23,12 @@ mod wheel;
 pub use control::PaneControlSnapshot;
 pub use file_drop::{
     FileDropPlan, is_macos_temp_screenshot, plan_file_drop, shell_escape_posix_path,
+};
+pub use interactions::{
+    ClipboardPayload, DropOutcome, FilePeekState, InteractionError, LinkActivationOutcome,
+    PasteOutcome, PersistedTerminalSettings, SecureInputSnapshot, SecureInputState,
+    TerminalInteractionController, TerminalInteractionPort, format_option_as_alt,
+    parse_option_as_alt,
 };
 pub use links::{DetectedLink, LinkTarget, is_allowed_link_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
