@@ -510,8 +510,8 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
                 .set_terminal_font(family, size_px)
                 .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
-                "family": snapshot.terminal_font_family,
-                "sizePx": snapshot.terminal_font_size_px,
+                "family": snapshot.terminal.terminal_font_family,
+                "sizePx": snapshot.terminal.terminal_font_size_px,
             }))
         }
         "zoom" => {
@@ -520,8 +520,8 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
                 .step_terminal_font_size(direction)
                 .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
-                "family": snapshot.terminal_font_family,
-                "sizePx": snapshot.terminal_font_size_px,
+                "family": snapshot.terminal.terminal_font_family,
+                "sizePx": snapshot.terminal.terminal_font_size_px,
             }))
         }
         _ => {
@@ -542,7 +542,7 @@ fn handle_option_as_alt(
         let snapshot = workbench
             .set_terminal_option_as_alt(mode)
             .map_err(|err| map_shell_err(&err))?;
-        return Ok(json!({ "mode": snapshot.terminal_option_as_alt }));
+        return Ok(json!({ "mode": snapshot.terminal.terminal_option_as_alt }));
     }
     Ok(json!({
         "mode": workbench.interactions().settings().option_as_alt,

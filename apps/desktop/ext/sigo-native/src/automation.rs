@@ -2026,7 +2026,6 @@ fn handle_health(id: Value, store: &ShellStore) -> RpcResponse {
                 "pid": std::process::id(),
                 "appVersion": env!("CARGO_PKG_VERSION"),
                 "runtimeReady": snapshot.runtime_ready,
-                "signalRevision": snapshot.revision,
                 "capabilities": CAPABILITIES,
             }),
         ),
@@ -2647,7 +2646,10 @@ fn handle_set_reduced_motion(id: Value, params: &Value, store: &ShellStore) -> R
         return RpcResponse::err(id, -32602, "missing boolean param: enabled", None);
     };
     match store.dispatch(ShellIntent::SetReducedMotion { enabled }) {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "reducedMotion": snapshot.reduced_motion })),
+        Ok(snapshot) => RpcResponse::ok(
+            id,
+            json!({ "reducedMotion": snapshot.window.reduced_motion }),
+        ),
         Err(err) => rpc_shell_error(id, &err),
     }
 }

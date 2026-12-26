@@ -9,6 +9,7 @@ import {
 } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureApproval,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -197,11 +198,16 @@ mount(() => (
                 if (pane.controlState === "Mounting") {
                   patchLivePane("p1", { controlState: "Taking" });
                 } else if (pane.controlState === "Taking") {
-                  patchLivePane("p1", { controlState: "Controlled", inputGated: true });
-                } else if (pane.inputGated) {
-                  patchLivePane("p1", { inputGated: false, keyboardAccess: "output" });
-                } else if (pane.keyboardAccess === "output") {
-                  patchLivePane("p1", { keyboardAccess: "input" });
+                  patchLivePane("p1", {
+                    controlState: "Controlled",
+                    input: { ...pane.input, inputGated: true },
+                  });
+                } else if (pane.input.inputGated) {
+                  patchLivePane("p1", {
+                    input: { ...pane.input, inputGated: false, keyboardAccess: "output" },
+                  });
+                } else if (pane.input.keyboardAccess === "output") {
+                  patchLivePane("p1", { input: { ...pane.input, keyboardAccess: "input" } });
                 } else {
                   patchLivePane("p1", { controlState: "Mounting" });
                 }
@@ -248,11 +254,15 @@ mount(() => (
               label="Toggle Search"
               onPress={() => {
                 const cur = livePanes().find((p) => p.paneId === "p1");
+                if (!cur) return;
                 patchLivePane("p1", {
-                  searchOpen: !cur?.searchOpen,
-                  searchQuery: "error",
-                  searchMatchTotal: 4,
-                  searchActiveIndex: 1,
+                  search: {
+                    ...cur.search,
+                    searchOpen: !cur.search.searchOpen,
+                    searchQuery: "error",
+                    searchMatchTotal: 4,
+                    searchActiveIndex: 1,
+                  },
                 });
               }}
             />
@@ -359,7 +369,7 @@ mount(() => (
             <PaneChrome
               paneId="p1"
               layout={layoutSnap}
-              snapshot={shellSnap}
+              snapshot={fixtureShellSignals(shellSnap)}
               paneSlice={sliceP1}
               around={around}
               offline={offlineP1}
@@ -370,7 +380,7 @@ mount(() => (
             <PaneChrome
               paneId="p2"
               layout={layoutSnap}
-              snapshot={shellSnap}
+              snapshot={fixtureShellSignals(shellSnap)}
               paneSlice={sliceP2}
               around={around}
               skipNativeMenuPopup={true}
@@ -383,7 +393,7 @@ mount(() => (
           <PaneChrome
             paneId="p1"
             layout={layoutSnap}
-            snapshot={shellSnap}
+            snapshot={fixtureShellSignals(shellSnap)}
             paneSlice={sliceP1}
             around={around}
             skipNativeMenuPopup={true}

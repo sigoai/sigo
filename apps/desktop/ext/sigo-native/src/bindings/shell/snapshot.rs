@@ -6,13 +6,88 @@ use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{EnvironmentId, PaneId, TerminalId};
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneInputSnapshot {
+    /// Whether this pane is suppressing input while the terminal reconnects.
+    pub input_gated: bool,
+    /// Whether the VT currently reports password/no-echo input (`NT-10`).
+    pub password_input: bool,
+    /// Active keyboard access mode (`"input"` or `"output"`, `DP-101`).
+    pub keyboard_access: KeyboardAccess,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneViewportSnapshot {
+    /// Rows currently scrolled back from live bottom (`0` = pinned at latest).
+    pub scrollback_rows_from_bottom: u64,
+    /// True when the viewport is pinned to the live bottom.
+    pub at_bottom: bool,
+    /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
+    /// at the retention limit, or empty away from the top and without scrollable history.
+    pub history_boundary: HistoryEdge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneSearchSnapshot {
+    /// Whether the in-pane search bar is open.
+    pub search_open: bool,
+    /// Current search query string.
+    pub search_query: String,
+    /// Whether terminal search is case sensitive.
+    pub search_case_sensitive: bool,
+    /// Total search matches found across scrollback + screen.
+    pub search_match_total: u32,
+    /// 1-based active search match index (`0` when no matches).
+    pub search_active_index: u32,
+}
+
+#[cfg(test)]
+impl PaneSummarySnapshot {
+    pub(crate) fn mounted(pane_id: PaneId, terminal_id: TerminalId) -> Self {
+        Self {
+            pane_id: pane_id.into(),
+            terminal_id: terminal_id.into(),
+            mount_key: 1,
+            title: String::new(),
+            cols: 80,
+            rows: 24,
+            visible: true,
+            focused: true,
+            control_state: ControlLabel::default(),
+            input: PaneInputSnapshot {
+                input_gated: false,
+                password_input: false,
+                keyboard_access: KeyboardAccess::Input,
+            },
+            other_holder: String::new(),
+            viewers: Vec::new(),
+            viewer_presence_label: String::new(),
+            viewport: PaneViewportSnapshot {
+                scrollback_rows_from_bottom: 0,
+                at_bottom: true,
+                history_boundary: HistoryEdge::None,
+            },
+            search: PaneSearchSnapshot {
+                search_open: false,
+                search_query: String::new(),
+                search_case_sensitive: false,
+                search_match_total: 0,
+                search_active_index: 0,
+            },
+            font_family: String::new(),
+            font_size_px: 14,
+            is_remote_machine: false,
+            kitty_placement_count: 0,
+        }
+    }
+}
+
 /// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct PaneSummarySnapshot {
     /// Stable UI pane identifier (e.g. `"pane-0"`).
     pub pane_id: JsId<PaneId>,
@@ -32,77 +107,59 @@ pub struct PaneSummarySnapshot {
     pub focused: bool,
     /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
     pub control_state: ControlLabel,
-    /// Whether this pane is suppressing input while the terminal reconnects.
-    pub input_gated: bool,
+    #[serde(flatten)]
+    pub input: PaneInputSnapshot,
     /// Display name of the other holder when `Observing` (empty when none or controlled).
     pub other_holder: String,
     /// Display names of other viewers currently observing this terminal (`DP-075`).
     pub viewers: Vec<String>,
     /// Canonical observer presence label (e.g. `"iPhone is observing"`), or empty when alone.
     pub viewer_presence_label: String,
-    /// Rows currently scrolled back from live bottom (`0` = pinned at latest).
-    pub scrollback_rows_from_bottom: u64,
-    /// True when the viewport is pinned to the live bottom.
-    pub at_bottom: bool,
-    /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
-    /// at the retention limit, or empty away from the top and without scrollable history.
-    pub history_boundary: HistoryEdge,
-    /// Whether the in-pane search bar is open.
-    pub search_open: bool,
-    /// Current search query string.
-    pub search_query: String,
-    /// Whether terminal search is case sensitive.
-    pub search_case_sensitive: bool,
-    /// Total search matches found across scrollback + screen.
-    pub search_match_total: u32,
-    /// 1-based active search match index (`0` when no matches).
-    pub search_active_index: u32,
+    #[serde(flatten)]
+    pub viewport: PaneViewportSnapshot,
+    #[serde(flatten)]
+    pub search: PaneSearchSnapshot,
     /// Current terminal font family.
     pub font_family: String,
     /// Current terminal font size in CSS pixels (`10..=20`).
     pub font_size_px: u16,
-    /// Whether the VT currently reports password/no-echo input (`NT-10`).
-    pub password_input: bool,
-    /// Active keyboard access mode (`"input"` or `"output"`, `DP-101`).
-    pub keyboard_access: KeyboardAccess,
     /// Whether this pane targets a Remote machine (`hc machine` alias).
     pub is_remote_machine: bool,
     /// Active Kitty graphics placements currently tracked in `sigo-vt`.
     pub kitty_placement_count: u32,
 }
 
-/// Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct ShellSnapshot {
+pub struct ShellWindowSnapshot {
     /// Window title shown in the desktop shell.
     pub window_title: String,
     /// Current status copy displayed in the shell skeleton.
     pub status_label: String,
     /// Monotonically increasing intent counter proving live Rust-to-TSX reactivity.
     pub counter: u32,
-    /// Snapshot revision incremented on every state mutation.
-    pub revision: u64,
     /// Whether reduced motion mode is active.
     pub reduced_motion: bool,
     /// Whether login-item auto-launch is enabled (or stubbed in test mode).
     pub open_at_login: bool,
     /// Most recent external URL captured or opened, or empty when none.
     pub last_external_url: String,
-    /// Whether the owned Tokio runtime is ready.
-    pub runtime_ready: bool,
-    /// Whether the test-only automation seam is compiled in and active.
-    pub automation_active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellConnectionSnapshot {
     /// Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`).
     pub connection_state: ConnectionLabel,
     /// Connected local environment identifier, or empty while disconnected.
     pub environment_id: OptionalJsId<EnvironmentId>,
     /// Connected Host daemon PID, or `0` while disconnected.
     pub daemon_pid: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSettingsSnapshot {
     /// Global terminal font family (`NT-08`, `DP-080`).
     pub terminal_font_family: String,
     /// Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`).
@@ -117,7 +174,21 @@ pub struct ShellSnapshot {
     pub secure_keyboard_entry: bool,
     /// Whether the user turned Secure Keyboard Entry on, focused terminal or not.
     pub secure_keyboard_entry_manual: bool,
-    /// Mounted terminal panes rendered by `sigo.pane` components.
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellSnapshot {
+    /// Whether the owned Tokio runtime is ready.
+    pub runtime_ready: bool,
+    /// Whether the test-only automation seam is compiled in and active.
+    pub automation_active: bool,
+    #[serde(flatten)]
+    pub window: ShellWindowSnapshot,
+    #[serde(flatten)]
+    pub connection: ShellConnectionSnapshot,
+    #[serde(flatten)]
+    pub terminal: TerminalSettingsSnapshot,
     pub panes: Vec<PaneSummarySnapshot>,
 }
 

@@ -16,6 +16,7 @@ import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { runComponentCommand } from "../shortcuts/index.ts";
 import { Button } from "../ui/index.ts";
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -170,7 +171,10 @@ mount(() => (
               onPress={() => {
                 shellSnap.set({
                   ...makeFixtureShellSnapshot(false),
-                  connectionState: "connecting",
+                  connection: {
+                    ...makeFixtureShellSnapshot(false).connection,
+                    connectionState: "connecting",
+                  },
                 });
                 webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
@@ -269,7 +273,7 @@ mount(() => (
         ) : null}
 
         <DesktopShell
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           windowChrome={windowChrome}
           sidebarChrome={sidebarChrome}
           chromeActions={chromeActions}

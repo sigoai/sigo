@@ -1,4 +1,3 @@
-import type { LayoutCommand } from "sigo-native";
 import {
   type Accessor,
   cleanup,
@@ -11,16 +10,17 @@ import {
   Text,
   View,
 } from "nsh";
+import type { LayoutCommand } from "sigo-native";
 import {
   type TerminalTargetVm,
   type LayoutShellSnapshot,
-  type ShellSnapshot,
   type SidebarInboxSliceVm,
   SigoInbox,
   SigoLayout,
   SigoShell,
 } from "sigo-native";
 
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { terminalInFront } from "../../shell/terminal-ref.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import {
@@ -47,7 +47,7 @@ const NO_TERMINAL = { environmentId: "", coreId: "", terminalId: "" };
 
 export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed: Accessor<boolean>;
   readonly onBrowseInbox?: (target: TerminalTargetVm) => void;
@@ -74,9 +74,9 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const stripVisible = computed(() => strip().visible);
   const hints = computed(() => resolvePeekFooterHints(peek()));
   const pane = computed(() =>
-    props.snapshot().panes.find((entry) => entry.paneId === peek().paneId),
+    props.snapshot.panes().find((entry) => entry.paneId === peek().paneId),
   );
-  const searchOpen = computed(() => pane()?.searchOpen ?? false);
+  const searchOpen = computed(() => pane()?.search.searchOpen ?? false);
   const searchFocused = signal(false);
   const searchHoldsKeys = computed(() => searchOpen() && searchFocused());
   const pinPreviewActive = signal(false);
@@ -129,8 +129,11 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   };
 
   const closeSearch = () => {
-    void SigoShell.dispatch({ type: "setPaneSearchOpen", paneId: peek().paneId, open: false },
-    ).catch(() => {
+    void SigoShell.dispatch({
+      type: "setPaneSearchOpen",
+      paneId: peek().paneId,
+      open: false,
+    }).catch(() => {
       // Non-fatal in standalone fixtures.
     });
     focusTerminal();

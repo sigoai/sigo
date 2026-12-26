@@ -1,6 +1,6 @@
 import {
-  type LayoutShellSnapshot,
-  type ShellSnapshot,
+  type LayoutShellConnectionSnapshot,
+  type ShellConnectionSnapshot,
   SigoFiles,
   SigoLayout,
   SigoWebSurface,
@@ -23,8 +23,8 @@ export interface FileComputer {
  */
 export function insertTargetName(
   file: FileComputer,
-  shell: ShellSnapshot,
-  layout: LayoutShellSnapshot | undefined,
+  shell: ShellConnectionSnapshot,
+  layout: LayoutShellConnectionSnapshot | undefined,
 ): string | null {
   if (!layout || layout.coreId !== file.coreId || shell.environmentId !== file.environmentId) {
     return null;
@@ -33,13 +33,13 @@ export function insertTargetName(
   return pane ? pane.title || "terminal" : null;
 }
 
-function focusedTerminal(layout: LayoutShellSnapshot) {
+function focusedTerminal(layout: LayoutShellConnectionSnapshot) {
   const pane = layout.panes.find((entry) => entry.paneId === layout.focusedPaneId);
   return pane && pane.terminalId.length > 0 ? pane : undefined;
 }
 
 /** Gives the keyboard to the focused pane when it is a terminal. Any other pane takes no keys. */
-export function focusTerminal(layout: LayoutShellSnapshot | undefined): void {
+export function focusTerminal(layout: LayoutShellConnectionSnapshot | undefined): void {
   const pane = layout && focusedTerminal(layout);
   if (!pane) return;
   void SigoWebSurface.focusPane(pane.paneId).catch(() => {
@@ -104,8 +104,13 @@ export async function openAsPane(
   path: string,
 ): Promise<boolean> {
   try {
-    await SigoLayout.dispatch({ type: "openFilePane", environmentId, coreId, path, direction: "right" },
-    );
+    await SigoLayout.dispatch({
+      type: "openFilePane",
+      environmentId,
+      coreId,
+      path,
+      direction: "right",
+    });
     return true;
   } catch {
     const name = path.split("/").findLast((part) => part.length > 0) ?? "the file";

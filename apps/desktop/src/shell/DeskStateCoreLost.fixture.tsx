@@ -14,7 +14,7 @@ import { DesktopShell } from "../DesktopShell.tsx";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import type { LoadCoreLog } from "./CoreLogDialog.tsx";
 import { type CoreLostPhase, DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
-import { fixturePaneEditDefaults } from "./fixture-snapshots.ts";
+import { fixtureShellSignals, fixturePaneEditDefaults } from "./fixture-snapshots.ts";
 
 /**
  * Component-state matrix fixture for `DeskStateCoreLost` (`docs/design/DeskStateCoreLost.dc.html`).
@@ -102,25 +102,30 @@ const { phase, log } = await readFixtureState();
 const theme = await readFixtureTheme();
 
 const shellSnap = signal<ShellSnapshot>({
-  windowTitle: "Sigo",
-  statusLabel: "Workbench ready",
-  counter: 0,
-  revision: 1,
-  reducedMotion: true,
-  openAtLogin: false,
-  lastExternalUrl: "",
+  window: {
+    windowTitle: "Sigo",
+    statusLabel: "Workbench ready",
+    counter: 0,
+    reducedMotion: true,
+    openAtLogin: false,
+    lastExternalUrl: "",
+  },
   runtimeReady: true,
   automationActive: false,
-  connectionState: phase === "connected" ? "connected" : "reconnecting",
-  environmentId: "local",
-  daemonPid: 1234,
-  terminalFontFamily: "JetBrains Mono",
-  terminalFontSizePx: 13,
-  terminalOptionAsAlt: "false",
-  terminalColorScheme: "theme",
-  terminalCopyOnSelect: false,
-  secureKeyboardEntry: false,
-  secureKeyboardEntryManual: false,
+  connection: {
+    connectionState: phase === "connected" ? "connected" : "reconnecting",
+    environmentId: "local",
+    daemonPid: 1234,
+  },
+  terminal: {
+    terminalFontFamily: "JetBrains Mono",
+    terminalFontSizePx: 13,
+    terminalOptionAsAlt: "false",
+    terminalColorScheme: "theme",
+    terminalCopyOnSelect: false,
+    secureKeyboardEntry: false,
+    secureKeyboardEntryManual: false,
+  },
   panes: [
     {
       paneId: "p1",
@@ -135,19 +140,25 @@ const shellSnap = signal<ShellSnapshot>({
       otherHolder: "",
       viewers: [],
       viewerPresenceLabel: "",
-      scrollbackRowsFromBottom: 0,
-      atBottom: true,
-      historyBoundary: "",
-      searchOpen: false,
-      searchQuery: "",
-      searchCaseSensitive: false,
-      searchMatchTotal: 0,
-      searchActiveIndex: 0,
+      viewport: {
+        scrollbackRowsFromBottom: 0,
+        atBottom: true,
+        historyBoundary: "",
+      },
+      search: {
+        searchOpen: false,
+        searchQuery: "",
+        searchCaseSensitive: false,
+        searchMatchTotal: 0,
+        searchActiveIndex: 0,
+      },
       fontFamily: "JetBrains Mono",
       fontSizePx: 13,
-      passwordInput: false,
-      keyboardAccess: "input",
-      inputGated: false,
+      input: {
+        passwordInput: false,
+        keyboardAccess: "input",
+        inputGated: false,
+      },
       isRemoteMachine: false,
       kittyPlacementCount: 0,
     },
@@ -347,7 +358,7 @@ mount(() => (
   >
     {() => (
       <DesktopShell
-        snapshot={shellSnap}
+        snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}

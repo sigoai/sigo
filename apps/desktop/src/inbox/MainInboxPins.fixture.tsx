@@ -12,6 +12,7 @@ import type {
 
 import { DesktopShell } from "../DesktopShell.tsx";
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -279,7 +280,7 @@ mount(() => (
   >
     {() => (
       <DesktopShell
-        snapshot={shellSnap}
+        snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}

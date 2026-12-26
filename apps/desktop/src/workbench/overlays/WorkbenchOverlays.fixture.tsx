@@ -9,6 +9,7 @@ import type {
 } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureApproval,
   makeFixtureLayoutSnapshot,
   makeFixtureScratchSnapshot,
@@ -87,7 +88,7 @@ function setPaneSearchOpen(searchOpen: boolean) {
   const current = shellSnap();
   shellSnap.set({
     ...current,
-    panes: current.panes.map((pane) => Object.assign({}, pane, { searchOpen })),
+    panes: current.panes.map((pane) => ({ ...pane, search: { ...pane.search, searchOpen } })),
   });
 }
 
@@ -292,7 +293,7 @@ function OverlayTestHarness() {
           />
           <TerminalPeekOverlay
             layout={layoutSnap}
-            snapshot={shellSnap}
+            snapshot={fixtureShellSignals(shellSnap)}
             sidebarInbox={() => inbox}
             sidebarCollapsed={() => false}
             onBrowseInbox={() => lastIntent.set("browseInbox")}
@@ -302,7 +303,7 @@ function OverlayTestHarness() {
             webSurface={webSnap}
             onClose={() => webSnap.set({ ...webSnap(), presentation: { kind: "workbench" } })}
           />
-          <ScratchSheet scratch={scratchSnap} snapshot={shellSnap} />
+          <ScratchSheet scratch={scratchSnap} snapshot={fixtureShellSignals(shellSnap)} />
           <WorktreePickerOverlay layout={layoutSnap} onDispatchIntent={handleLayoutIntent} />
           <View
             class="absolute inset-x-0 top-12 items-center"

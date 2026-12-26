@@ -1,12 +1,8 @@
 import { type Accessor, linkedSignal, setColorScheme, Text, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
-import {
-  type ShellSnapshot,
-  SigoWebSurface,
-  type WebSurfaceSnapshot,
-  type WindowChromeSliceVm,
-} from "sigo-native";
+import { SigoWebSurface, type WebSurfaceSnapshot, type WindowChromeSliceVm } from "sigo-native";
 
+import type { ShellSignals } from "../shell/shell-signals.ts";
 import { TerminalTextSettings } from "../terminal/index.ts";
 import { SettingsRow, SettingsSection, SettingsSwitch, themeColor } from "../ui/index.ts";
 
@@ -15,7 +11,7 @@ export type DensityChoice = "comfortable" | "compact";
 
 export interface AppearanceSettingsPageProps {
   readonly theme: Accessor<"dark" | "light">;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowChrome?: Accessor<WindowChromeSliceVm>;
   readonly onThemeChange?: (choice: ThemeChoice) => void;

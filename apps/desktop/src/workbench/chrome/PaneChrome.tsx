@@ -1,11 +1,10 @@
+import { type Accessor, cleanup, computed, effect, type Point, signal, untracked, View } from "nsh";
 import type { ShellCommand } from "sigo-native";
 import type { LayoutCommand } from "sigo-native";
-import { type Accessor, cleanup, computed, effect, type Point, signal, untracked, View } from "nsh";
 import {
   type LayoutShellSnapshot,
   type PaneChromeSliceVm,
   type PaneSummarySnapshot,
-  type ShellSnapshot,
   type SidebarInboxSliceVm,
   SigoChat,
   SigoLayout,
@@ -13,6 +12,7 @@ import {
   SigoShell,
 } from "sigo-native";
 
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { handleTargetedCommand, registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { CARD_CLASS, keepNoticesAboveField, popupMenu, toast } from "../../ui/index.ts";
@@ -58,7 +58,7 @@ const ALONE: PaneSurroundings = {
 export interface PaneChromeProps {
   readonly paneId: string;
   readonly layout: Accessor<LayoutShellSnapshot>;
-  readonly snapshot?: Accessor<ShellSnapshot>;
+  readonly snapshot?: ShellSignals;
   readonly stageHidden?: Accessor<boolean>;
   /** Optional per-pane slice override (for isolated fixtures/tests). Defaults to `SigoProjection.paneChrome(paneId)`. */
   readonly paneSlice?: Accessor<PaneChromeSliceVm>;
@@ -125,17 +125,17 @@ export function PaneChrome(props: PaneChromeProps) {
       return projected;
     }
     const layoutPane = props.layout().panes.find((entry) => entry.paneId === props.paneId);
-    const livePane = props.snapshot?.().panes.find((entry) => entry.paneId === props.paneId);
+    const livePane = props.snapshot?.panes().find((entry) => entry.paneId === props.paneId);
     return fallbackPaneSliceFromLegacy(props.paneId, layoutPane, livePane);
   });
 
   const livePane = computed<PaneSummarySnapshot | undefined>(() =>
-    props.snapshot?.().panes.find((entry) => entry.paneId === props.paneId),
+    props.snapshot?.panes().find((entry) => entry.paneId === props.paneId),
   );
 
   const terminalId = computed(() => slice().terminalId);
   const fontSizePx = computed(
-    () => livePane()?.fontSizePx ?? props.snapshot?.().terminalFontSizePx ?? 13,
+    () => livePane()?.fontSizePx ?? props.snapshot?.terminal().terminalFontSizePx ?? 13,
   );
   const offline = computed(() => {
     if (props.offline) return props.offline();
@@ -334,13 +334,12 @@ export function PaneChrome(props: PaneChromeProps) {
   };
 
   const handleRerun = () => {
-    void SigoLayout.dispatch({ type: "rerunPane", paneId: props.paneId }).catch(
-      (error: unknown) =>
-        toast({
-          tone: "danger",
-          title: `Could not run ${title()} again`,
-          description: error instanceof Error ? error.message : "Open a new terminal instead.",
-        }),
+    void SigoLayout.dispatch({ type: "rerunPane", paneId: props.paneId }).catch((error: unknown) =>
+      toast({
+        tone: "danger",
+        title: `Could not run ${title()} again`,
+        description: error instanceof Error ? error.message : "Open a new terminal instead.",
+      }),
     );
   };
 

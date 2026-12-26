@@ -31,7 +31,6 @@ export const shellSnapshotSchema = z.object({
   windowTitle: z.string(),
   statusLabel: z.string(),
   counter: z.number(),
-  revision: z.number(),
   reducedMotion: z.boolean(),
   openAtLogin: z.boolean(),
   lastExternalUrl: z.string(),
@@ -204,7 +203,6 @@ export const automationHealthSchema = z.object({
   pid: z.number(),
   appVersion: z.string(),
   runtimeReady: z.boolean(),
-  signalRevision: z.number(),
   capabilities: z.array(z.string()),
 });
 

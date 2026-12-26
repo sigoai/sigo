@@ -13,6 +13,7 @@ import { DesktopShell } from "../DesktopShell.tsx";
 import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { DeskStateEmptyWorkView, type EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
 import {
+  fixtureShellSignals,
   makeFixtureLayoutSnapshot,
   makeFixtureSidebarChrome,
   makeFixtureSidebarSpaces,
@@ -59,25 +60,30 @@ const inSpace = initialKind === "emptySpace";
 const isReady = initialKind === "noSpace" || inSpace;
 
 const shellSnap = signal<ShellSnapshot>({
-  windowTitle: "Sigo",
-  statusLabel: "Workbench ready",
-  counter: 0,
-  revision: 1,
-  reducedMotion: true,
-  openAtLogin: false,
-  lastExternalUrl: "",
+  window: {
+    windowTitle: "Sigo",
+    statusLabel: "Workbench ready",
+    counter: 0,
+    reducedMotion: true,
+    openAtLogin: false,
+    lastExternalUrl: "",
+  },
   runtimeReady: true,
   automationActive: false,
-  connectionState: isReady ? "connected" : "disconnected",
-  environmentId: "local",
-  daemonPid: 0,
-  terminalFontFamily: "JetBrains Mono",
-  terminalFontSizePx: 13,
-  terminalOptionAsAlt: "false",
-  terminalColorScheme: "theme",
-  terminalCopyOnSelect: false,
-  secureKeyboardEntry: false,
-  secureKeyboardEntryManual: false,
+  connection: {
+    connectionState: isReady ? "connected" : "disconnected",
+    environmentId: "local",
+    daemonPid: 0,
+  },
+  terminal: {
+    terminalFontFamily: "JetBrains Mono",
+    terminalFontSizePx: 13,
+    terminalOptionAsAlt: "false",
+    terminalColorScheme: "theme",
+    terminalCopyOnSelect: false,
+    secureKeyboardEntry: false,
+    secureKeyboardEntryManual: false,
+  },
   panes: [],
 });
 
@@ -195,7 +201,7 @@ mount(() => (
   >
     {() => (
       <DesktopShell
-        snapshot={shellSnap}
+        snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarBots={() => makeFixtureBotsSlice("signedOut", "off", false, false, false)}

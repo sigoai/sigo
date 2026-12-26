@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 import type { ScratchSnapshot, ShellSnapshot } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureScratchSnapshot,
   makeFixtureShellSnapshot,
 } from "../../shell/fixture-snapshots.ts";
@@ -11,7 +12,6 @@ import { ScratchSheet, type ScratchSheetActionOverrides } from "./ScratchSheet.t
 
 const shellSnap = signal<ShellSnapshot>({
   ...makeFixtureShellSnapshot(true),
-  reducedMotion: true,
 });
 const scratchSnap = signal<ScratchSnapshot>(
   makeFixtureScratchSnapshot({
@@ -180,14 +180,20 @@ function InteractionHarness() {
               size="sm"
               label="Reduced"
               onPress={() =>
-                shellSnap.set({ ...shellSnap(), reducedMotion: !shellSnap().reducedMotion })
+                shellSnap.set({
+                  ...shellSnap(),
+                  window: {
+                    ...shellSnap().window,
+                    reducedMotion: !shellSnap().window.reducedMotion,
+                  },
+                })
               }
             />
           </View>
         </View>
         <ScratchSheet
           scratch={scratchSnap}
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           theme="dark"
           stageBounds={() => ({
             x: 270,
@@ -195,7 +201,7 @@ function InteractionHarness() {
             width: stageWidth(),
             height: stageHeight(),
           })}
-          reducedMotion={() => shellSnap().reducedMotion}
+          reducedMotion={() => shellSnap().window.reducedMotion}
           actions={actions}
           onOpenAsPane={() => actionLog.set("openAsPane")}
         />

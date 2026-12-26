@@ -27,8 +27,8 @@ use crate::layout::LayoutController;
 use crate::runtime::ShellRuntime;
 use crate::sidebar_chrome::SidebarChromeController;
 use crate::state::ShellStore;
-use sigo_environment_client::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
+use sigo_environment_client::WindowWorkGate;
 
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
 
@@ -698,7 +698,9 @@ impl ShellProjectionController {
         let account = self.account.clone();
         let demand = self.workbench.window_demand();
         let shutdown = runtime.shutdown_token();
-        let mut shell_rx = self.store.subscribe_snapshots();
+        let mut window_rx = self.store.subscribe_window();
+        let mut connection_rx = self.store.subscribe_connection();
+        let mut panes_rx = self.store.subscribe_panes();
         let mut account_rx = self.account.subscribe();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.shell");
 
@@ -709,13 +711,14 @@ impl ShellProjectionController {
                 }
                 let mut last_signed_in = false;
                 loop {
-                    let shell = shell_rx.borrow_and_update().clone();
+                    let connection = connection_rx.borrow_and_update().clone();
+                    let reduced_motion = window_rx.borrow_and_update().reduced_motion;
                     let acct = account_rx.borrow_and_update().clone();
                     let signed_in = acct.phase == AccountStatus::SignedIn;
                     projection.set_shell_flags(
-                        shell.connection_state.js_name().to_owned(),
+                        connection.connection_state.js_name().to_owned(),
                         signed_in,
-                        shell.reduced_motion,
+                        reduced_motion,
                     );
                     if signed_in && !last_signed_in {
                         // Fetch Workspaces from `sigo-service-client` on startup/sign-in without
@@ -743,7 +746,7 @@ impl ShellProjectionController {
                     }
                     last_signed_in = signed_in;
                     let now_ms = now_unix_ms();
-                    for pane in shell.panes {
+                    for pane in panes_rx.borrow_and_update().clone() {
                         projection.push_pane_title(pane.pane_id.as_ref(), pane.title, now_ms);
                         projection.set_pane_runtime(
                             pane.pane_id.into_inner(),
@@ -771,7 +774,17 @@ impl ShellProjectionController {
                             }
                             break;
                         }
-                        res = shell_rx.changed() => {
+                        res = window_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                        }
+                        res = connection_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                        }
+                        res = panes_rx.changed() => {
                             if res.is_err() {
                                 break 'outer;
                             }

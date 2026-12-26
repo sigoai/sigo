@@ -16,6 +16,7 @@ import type {
 import { DesktopShell } from "../../DesktopShell.tsx";
 import { makeFixtureFilePeekSlice } from "../../files/files-fixture-data.ts";
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureScratchSnapshot,
@@ -126,7 +127,7 @@ mount(() => (
     {() => (
       <View class="relative flex-1 flex-col">
         <DesktopShell
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           windowChrome={windowChrome}
           sidebarSpaces={sidebarSpaces}
           sidebarBots={sidebarBots}

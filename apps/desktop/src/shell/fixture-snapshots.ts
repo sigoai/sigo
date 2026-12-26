@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { type Accessor, signal } from "nsh";
 import type {
   FilesRailSliceVm,
   LayoutShellSnapshot,
@@ -17,6 +17,7 @@ import { isPending } from "../inbox/index.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
+import type { ShellSignals } from "./shell-signals.ts";
 
 /** Stands in for the native owner of the sidebar and the Files rail. */
 export function makeFixtureSidebarChrome(
@@ -35,27 +36,41 @@ export function makeFixtureSidebarChrome(
   return { sidebarChrome, chromeActions, filesRail };
 }
 
+export function fixtureShellSignals(snapshot: Accessor<ShellSnapshot>): ShellSignals {
+  return {
+    window: () => snapshot().window,
+    connection: () => snapshot().connection,
+    terminal: () => snapshot().terminal,
+    panes: () => snapshot().panes,
+  };
+}
+
 export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
   return {
-    windowTitle: "Sigo",
-    statusLabel: "Workbench ready",
-    counter: 0,
-    revision: 1,
-    reducedMotion: true,
-    openAtLogin: false,
-    lastExternalUrl: "",
+    window: {
+      windowTitle: "Sigo",
+      statusLabel: "Workbench ready",
+      counter: 0,
+      reducedMotion: true,
+      openAtLogin: false,
+      lastExternalUrl: "",
+    },
     runtimeReady: true,
     automationActive: false,
-    connectionState: "connected",
-    environmentId: "local",
-    daemonPid: 1234,
-    terminalFontFamily: "JetBrains Mono",
-    terminalFontSizePx: 13,
-    terminalOptionAsAlt: "false",
-    terminalColorScheme: "theme",
-    terminalCopyOnSelect: false,
-    secureKeyboardEntry: false,
-    secureKeyboardEntryManual: false,
+    connection: {
+      connectionState: "connected",
+      environmentId: "local",
+      daemonPid: 1234,
+    },
+    terminal: {
+      terminalFontFamily: "JetBrains Mono",
+      terminalFontSizePx: 13,
+      terminalOptionAsAlt: "false",
+      terminalColorScheme: "theme",
+      terminalCopyOnSelect: false,
+      secureKeyboardEntry: false,
+      secureKeyboardEntryManual: false,
+    },
     panes: hasPane
       ? [
           {
@@ -71,19 +86,25 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
             otherHolder: "",
             viewers: [],
             viewerPresenceLabel: "",
-            scrollbackRowsFromBottom: 0,
-            atBottom: true,
-            historyBoundary: "",
-            searchOpen: false,
-            searchQuery: "",
-            searchCaseSensitive: false,
-            searchMatchTotal: 0,
-            searchActiveIndex: 0,
+            viewport: {
+              scrollbackRowsFromBottom: 0,
+              atBottom: true,
+              historyBoundary: "",
+            },
+            search: {
+              searchOpen: false,
+              searchQuery: "",
+              searchCaseSensitive: false,
+              searchMatchTotal: 0,
+              searchActiveIndex: 0,
+            },
             fontFamily: "JetBrains Mono",
             fontSizePx: 13,
-            passwordInput: false,
-            keyboardAccess: "input",
-            inputGated: false,
+            input: {
+              passwordInput: false,
+              keyboardAccess: "input",
+              inputGated: false,
+            },
             isRemoteMachine: false,
             kittyPlacementCount: 0,
           },

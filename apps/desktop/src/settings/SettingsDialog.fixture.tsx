@@ -13,6 +13,7 @@ import type {
 } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -259,7 +260,7 @@ mount(() => (
               theme.set(choice);
             }
           }}
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           layout={layoutSnap}
           account={accountSnap}
           computerSnapshot={computerSnap}

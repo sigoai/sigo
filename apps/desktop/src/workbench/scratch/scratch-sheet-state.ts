@@ -36,7 +36,7 @@ export interface ScratchSheetDisplayState {
 
 export function createScratchSheetDisplayState(input: {
   readonly scratch: Accessor<ScratchSnapshot>;
-  readonly snapshot: Accessor<{ readonly panes: readonly PaneSummarySnapshot[] }>;
+  readonly snapshot: { readonly panes: Accessor<readonly PaneSummarySnapshot[]> };
   readonly coreLost?: Accessor<boolean>;
   readonly exiting: Accessor<boolean>;
   readonly localBusy: Accessor<boolean>;
@@ -63,7 +63,7 @@ export function createScratchSheetDisplayState(input: {
     ),
     scratchPane: computed(() => {
       const id = display().paneId;
-      return input.snapshot().panes.find((pane) => pane.paneId === id);
+      return input.snapshot.panes().find((pane) => pane.paneId === id);
     }),
     sheetLabel: computed(() => {
       const name = scratchRootName(display());

@@ -403,7 +403,7 @@ impl WebSurfaceController {
             density,
             page_zoom,
         } = load_persisted_appearance(&data_dir);
-        let reduced_motion = store.snapshot().is_ok_and(|s| s.reduced_motion);
+        let reduced_motion = store.snapshot().is_ok_and(|s| s.window.reduced_motion);
         let account_snap = account.snapshot();
         let launch_system_browser = {
             #[cfg(feature = "automation")]

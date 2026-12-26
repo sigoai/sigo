@@ -120,8 +120,9 @@ export function DesktopShell(props: DesktopShellProps) {
       return layout.tabs.length === 0 ? "emptySpace" : null;
     }
     // Panes that are there stay in view while the connection comes back.
-    if (!layout?.connected && props.snapshot().panes.length > 0) return null;
-    const loading = props.snapshot().connectionState !== "connected" || layout?.connected === false;
+    if (!layout?.connected && props.snapshot.panes().length > 0) return null;
+    const loading =
+      props.snapshot.connection().connectionState !== "connected" || layout?.connected === false;
     return loading ? "loading" : "noSpace";
   });
   const emptyWorkKind = computed<EmptyWorkKind>(() => emptyWork() ?? "loading");

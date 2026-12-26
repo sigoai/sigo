@@ -26,7 +26,7 @@ pub(crate) fn from_env(
         detect_started_hidden(),
         move |open| {
             let _ = shell_store.update_workbench(|state| {
-                state.open_at_login = open;
+                state.window.open_at_login = open;
             });
         },
     )

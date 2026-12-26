@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 import type { LayoutShellSnapshot, PaneChromeSliceVm, ShellSnapshot } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../../shell/fixture-snapshots.ts";
@@ -360,7 +361,7 @@ mount(() => (
         <PaneChrome
           paneId="p1"
           layout={layoutSnap}
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           paneSlice={paneSlice}
           offline={offlineMode}
           around={{

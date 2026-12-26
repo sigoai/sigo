@@ -98,8 +98,9 @@ export function paneKeyboardStatus(
   if (!pane || pane.terminalId !== terminalId || pane.controlState === "Mounting") {
     return "Waiting for terminal...";
   }
-  if (pane.inputGated) return "Waiting for terminal input...";
-  if (pane.keyboardAccess === "output") return "Reviewing output. Press Enter to resume input.";
+  if (pane.input.inputGated) return "Waiting for terminal input...";
+  if (pane.input.keyboardAccess === "output")
+    return "Reviewing output. Press Enter to resume input.";
   if (pane.controlState === "Taking") return "Taking control...";
   return "";
 }

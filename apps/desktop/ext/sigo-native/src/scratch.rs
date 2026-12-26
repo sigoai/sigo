@@ -1500,7 +1500,7 @@ impl ScratchController {
                 self.workbench
                     .store_snapshot()
                     .ok()
-                    .and_then(|snapshot| snapshot.environment_id.into_option())
+                    .and_then(|snapshot| snapshot.connection.environment_id.into_option())
             })
     }
 

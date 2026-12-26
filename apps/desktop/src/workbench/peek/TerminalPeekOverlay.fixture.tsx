@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 import type { LayoutShellSnapshot } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../../shell/fixture-snapshots.ts";
@@ -82,7 +83,7 @@ function FixtureApp() {
       <View class="relative flex-1 bg-surface-ground">
         <TerminalPeekOverlay
           layout={layout}
-          snapshot={() => shell}
+          snapshot={fixtureShellSignals(() => shell)}
           sidebarCollapsed={() => false}
         />
       </View>
