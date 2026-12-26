@@ -147,8 +147,8 @@ struct OneTerminal {
 }
 
 impl TerminalPort for OneTerminal {
-    fn environment_id(&self) -> String {
-        "environment".to_owned()
+    fn environment_id(&self) -> BoxFuture<'_, String> {
+        Box::pin(std::future::ready("environment".to_owned()))
     }
 
     fn facts<'a>(&'a self, _: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>> {
@@ -223,8 +223,8 @@ impl AccessPort for Nobody {
         false
     }
 
-    fn device_name(&self, _: &str) -> String {
-        String::new()
+    fn device_name<'a>(&'a self, _: &'a str) -> BoxFuture<'a, String> {
+        Box::pin(std::future::ready(String::new()))
     }
 }
 

@@ -507,9 +507,69 @@ async fn run_hardened_file_diff(
     }
 }
 
+async fn inspect_target(
+    scans: &crate::scans::Scans,
+    root_real: std::path::PathBuf,
+    rel_owned: String,
+) -> Result<Option<(std::path::PathBuf, u64)>, FilesError> {
+    scans
+        .run(
+            move || -> Result<Option<(std::path::PathBuf, u64)>, FilesError> {
+                let candidate = root_real.join(&rel_owned);
+                if !is_inside_root(&root_real, &candidate) {
+                    return Err(FilesError::outside_root(
+                        "Target path escapes the Files root.",
+                    ));
+                }
+                match fs::symlink_metadata(&candidate) {
+                    Ok(_) => {
+                        let real_target =
+                            fs::canonicalize(&candidate).map_err(|e| match e.kind() {
+                                io::ErrorKind::NotFound => FilesError::not_found("File not found."),
+                                io::ErrorKind::PermissionDenied => {
+                                    FilesError::unavailable("Permission denied.")
+                                }
+                                _ => FilesError::internal_error(e.to_string()),
+                            })?;
+                        if !is_inside_root(&root_real, &real_target) {
+                            return Err(FilesError::outside_root(
+                                "Target realpath escapes the Files root.",
+                            ));
+                        }
+                        let meta = fs::metadata(&real_target).map_err(|e| match e.kind() {
+                            io::ErrorKind::NotFound => FilesError::not_found("File not found."),
+                            io::ErrorKind::PermissionDenied => {
+                                FilesError::unavailable("Permission denied.")
+                            }
+                            _ => FilesError::internal_error(e.to_string()),
+                        })?;
+                        if meta.is_dir() {
+                            return Err(FilesError::not_file("Path is a directory."));
+                        }
+                        if meta.is_file() {
+                            Ok(Some((real_target, meta.len())))
+                        } else {
+                            Ok(None)
+                        }
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                        verify_missing_ancestor_inside_root(&root_real, &candidate)?;
+                        Ok(None)
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                        Err(FilesError::unavailable("Permission denied."))
+                    }
+                    Err(_) => Err(FilesError::internal_error("Failed to inspect target file.")),
+                }
+            },
+        )
+        .await
+        .ok_or_else(|| FilesError::internal_error("Failed to inspect target file."))?
+}
+
 /// Computes a structured unified diff relative to HEAD for a local Git worktree file.
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub(crate) async fn compute_local_file_diff(
+    scans: &crate::scans::Scans,
     root: &ResolvedLocalRoot,
     root_handle: &str,
     revision: u64,
@@ -532,57 +592,7 @@ pub(crate) async fn compute_local_file_diff(
 
     let root_real = root.root_path.clone();
     let rel_owned = checked.to_owned();
-    let local_file = tokio::task::spawn_blocking(
-        move || -> Result<Option<(std::path::PathBuf, u64)>, FilesError> {
-            let candidate = root_real.join(&rel_owned);
-            if !is_inside_root(&root_real, &candidate) {
-                return Err(FilesError::outside_root(
-                    "Target path escapes the Files root.",
-                ));
-            }
-            match fs::symlink_metadata(&candidate) {
-                Ok(_) => {
-                    let real_target = fs::canonicalize(&candidate).map_err(|e| match e.kind() {
-                        io::ErrorKind::NotFound => FilesError::not_found("File not found."),
-                        io::ErrorKind::PermissionDenied => {
-                            FilesError::unavailable("Permission denied.")
-                        }
-                        _ => FilesError::internal_error(e.to_string()),
-                    })?;
-                    if !is_inside_root(&root_real, &real_target) {
-                        return Err(FilesError::outside_root(
-                            "Target realpath escapes the Files root.",
-                        ));
-                    }
-                    let meta = fs::metadata(&real_target).map_err(|e| match e.kind() {
-                        io::ErrorKind::NotFound => FilesError::not_found("File not found."),
-                        io::ErrorKind::PermissionDenied => {
-                            FilesError::unavailable("Permission denied.")
-                        }
-                        _ => FilesError::internal_error(e.to_string()),
-                    })?;
-                    if meta.is_dir() {
-                        return Err(FilesError::not_file("Path is a directory."));
-                    }
-                    if meta.is_file() {
-                        Ok(Some((real_target, meta.len())))
-                    } else {
-                        Ok(None)
-                    }
-                }
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                    verify_missing_ancestor_inside_root(&root_real, &candidate)?;
-                    Ok(None)
-                }
-                Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
-                    Err(FilesError::unavailable("Permission denied."))
-                }
-                Err(_) => Err(FilesError::internal_error("Failed to inspect target file.")),
-            }
-        },
-    )
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to inspect target file."))??;
+    let local_file = inspect_target(scans, root_real, rel_owned).await?;
 
     let status_args = [
         "--no-optional-locks",
@@ -625,9 +635,10 @@ pub(crate) async fn compute_local_file_diff(
             return Err(FilesError::not_found("File not found."));
         };
         if size > FILES_DIFF_MAX_BYTES {
-            let sample = tokio::task::spawn_blocking(move || read_head_bytes(&real_path))
+            let sample = scans
+                .run(move || read_head_bytes(&real_path))
                 .await
-                .map_err(|_| FilesError::internal_error("Failed to sniff untracked file."))??;
+                .ok_or_else(|| FilesError::internal_error("Failed to sniff untracked file."))??;
             let classified = classify_file_bytes(&sample, size);
             let is_binary = classified.kind != FilesFileKind::Text;
             return Ok(LocalFileDiffResult {
@@ -646,15 +657,18 @@ pub(crate) async fn compute_local_file_diff(
             });
         }
 
-        let bytes = tokio::task::spawn_blocking(move || {
-            fs::read(&real_path).map_err(|e| match e.kind() {
-                io::ErrorKind::NotFound => FilesError::not_found("File not found."),
-                io::ErrorKind::PermissionDenied => FilesError::unavailable("Permission denied."),
-                _ => FilesError::internal_error(e.to_string()),
+        let bytes = scans
+            .run(move || {
+                fs::read(&real_path).map_err(|e| match e.kind() {
+                    io::ErrorKind::NotFound => FilesError::not_found("File not found."),
+                    io::ErrorKind::PermissionDenied => {
+                        FilesError::unavailable("Permission denied.")
+                    }
+                    _ => FilesError::internal_error(e.to_string()),
+                })
             })
-        })
-        .await
-        .map_err(|_| FilesError::internal_error("Failed to read untracked file."))??;
+            .await
+            .ok_or_else(|| FilesError::internal_error("Failed to read untracked file."))??;
 
         let classified = classify_file_bytes(byte_prefix(&bytes, SNIFF_BYTES), bytes.len() as u64);
         if classified.kind != FilesFileKind::Text {
@@ -706,9 +720,10 @@ pub(crate) async fn compute_local_file_diff(
     if let Some((real_path, size)) = local_file
         && size > FILES_DIFF_MAX_BYTES
     {
-        let sample = tokio::task::spawn_blocking(move || read_head_bytes(&real_path))
+        let sample = scans
+            .run(move || read_head_bytes(&real_path))
             .await
-            .map_err(|_| FilesError::internal_error("Failed to sniff file."))??;
+            .ok_or_else(|| FilesError::internal_error("Failed to sniff file."))??;
         let classified = classify_file_bytes(&sample, size);
         let is_binary = classified.kind != FilesFileKind::Text;
         return Ok(LocalFileDiffResult {

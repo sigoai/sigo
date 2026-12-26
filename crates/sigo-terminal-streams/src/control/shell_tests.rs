@@ -657,7 +657,8 @@ async fn the_last_holder_outlives_an_idle_group_and_the_host_daemon() {
         TakeResult::Conflict
     );
 
-    // A Host daemon that stops waits for what it still writes.
+    // The last holder must be durable before another daemon can adopt the terminals.
+    before.flush().await;
     tasks.close();
     tasks.wait().await;
     tasks.reopen();

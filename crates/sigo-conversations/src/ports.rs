@@ -24,7 +24,7 @@ pub enum InputFailure {
 
 /// A terminal as Chat reads it and types into it.
 pub trait TerminalPort: Send + Sync {
-    fn environment_id(&self) -> String;
+    fn environment_id(&self) -> BoxFuture<'_, String>;
 
     /// None when there is no such terminal.
     fn facts<'a>(&'a self, terminal: &'a TerminalRef) -> BoxFuture<'a, Option<TerminalFacts>>;
@@ -85,7 +85,7 @@ pub trait InboxPort: Send + Sync {
 pub trait AccessPort: Send + Sync {
     fn may_type(&self, session_id: &str) -> bool;
     /// As people know it: "MacBook Pro". Empty when it has none.
-    fn device_name(&self, session_id: &str) -> String;
+    fn device_name<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, String>;
 }
 
 /// Host-side native caller attribution input (daemon adapter).

@@ -114,12 +114,15 @@ impl TerminalStreams {
                         pid: hs.pty_pid,
                         created_ms: hs.pty_created_ms,
                     });
-                    self.inner.controls.adopt(
-                        &reference,
-                        handed,
-                        pty,
-                        tokio::time::Instant::now().into_std(),
-                    );
+                    self.inner
+                        .controls
+                        .adopt(
+                            &reference,
+                            handed,
+                            pty,
+                            tokio::time::Instant::now().into_std(),
+                        )
+                        .await;
                 }
                 let routed_address = hs.address.clone();
                 let shared = self.spawn_shared_stream(
@@ -188,6 +191,8 @@ impl TerminalStreams {
             };
             stopped_streams.push((stream, ch, control));
         }
+
+        self.inner.controls.flush().await;
 
         // 2. Export every live terminal `CoreSession` (flushes outbound CLOSE frames for active
         //    channels, detaches the live Unix socket fd + `unparsed_inbound` + `outstanding_credit`).
@@ -287,6 +292,7 @@ impl TerminalStreams {
         for ctrl in self.inner.controls.drain() {
             ctrl.shutdown().await;
         }
+        self.inner.controls.flush().await;
         self.inner.cores.close_all().await;
         self.inner.tasks.close();
         let _ = tokio::time::timeout(Duration::from_secs(2), self.inner.tasks.wait()).await;

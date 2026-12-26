@@ -31,6 +31,7 @@ mod session;
 mod tests;
 mod updates;
 mod words;
+mod worker;
 
 pub use adapter::{AdapterPaths, TerminalFacts};
 pub use chats::Chats;

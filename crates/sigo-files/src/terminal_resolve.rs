@@ -263,6 +263,7 @@ fn resolve_local_candidate_sync(candidate: Option<ParsedCandidate>) -> Option<St
 
 /// Resolves an existing regular file on the local computer for a local terminal target.
 pub(crate) async fn resolve_local_terminal_path(
+    scans: &crate::scans::Scans,
     target: &FilesTerminalPathTarget,
     cancel: &watch::Receiver<bool>,
 ) -> Result<Option<ResolvedTerminalFile>, FilesError> {
@@ -273,20 +274,21 @@ pub(crate) async fn resolve_local_terminal_path(
         literal_value_for(target).and_then(|lit| build_candidate(target, true, lit));
     let primary_candidate = build_candidate(target, true, &target.value);
 
-    let resolved = tokio::task::spawn_blocking(move || {
-        if let Some(path) = resolve_local_candidate_sync(literal_candidate) {
-            return Some(ResolvedTerminalFile {
+    let resolved = scans
+        .run(move || {
+            if let Some(path) = resolve_local_candidate_sync(literal_candidate) {
+                return Some(ResolvedTerminalFile {
+                    path,
+                    matched_literal: true,
+                });
+            }
+            resolve_local_candidate_sync(primary_candidate).map(|path| ResolvedTerminalFile {
                 path,
-                matched_literal: true,
-            });
-        }
-        resolve_local_candidate_sync(primary_candidate).map(|path| ResolvedTerminalFile {
-            path,
-            matched_literal: false,
+                matched_literal: false,
+            })
         })
-    })
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to resolve terminal path."))?;
+        .await
+        .ok_or_else(|| FilesError::internal_error("Failed to resolve terminal path."))?;
 
     if *cancel.borrow() {
         return Err(FilesError::cancelled());
@@ -415,10 +417,11 @@ mod tests {
             raw_value: literal.to_string_lossy().into_owned(),
             directory_uri: String::new(),
         };
-        let resolved = resolve_local_terminal_path(&target_lit, &cancel)
-            .await
-            .unwrap()
-            .unwrap();
+        let resolved =
+            resolve_local_terminal_path(&crate::scans::Scans::default(), &target_lit, &cancel)
+                .await
+                .unwrap()
+                .unwrap();
         assert!(resolved.matched_literal);
         assert_eq!(resolved.path, literal.to_string_lossy());
 
@@ -429,10 +432,11 @@ mod tests {
             raw_value: String::new(),
             directory_uri: format!("kitty-shell-cwd://localhost{}", real_dir.display()),
         };
-        let resolved_rel = resolve_local_terminal_path(&target_rel, &cancel)
-            .await
-            .unwrap()
-            .unwrap();
+        let resolved_rel =
+            resolve_local_terminal_path(&crate::scans::Scans::default(), &target_rel, &cancel)
+                .await
+                .unwrap()
+                .unwrap();
         assert!(!resolved_rel.matched_literal);
         assert_eq!(resolved_rel.path, sample.to_string_lossy());
 
@@ -444,7 +448,7 @@ mod tests {
             directory_uri: String::new(),
         };
         assert!(
-            resolve_local_terminal_path(&target_dir, &cancel)
+            resolve_local_terminal_path(&crate::scans::Scans::default(), &target_dir, &cancel)
                 .await
                 .unwrap()
                 .is_none()

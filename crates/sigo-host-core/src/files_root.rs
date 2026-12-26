@@ -42,16 +42,10 @@ pub async fn resolve_local_root_path(
     if *cancel.borrow() {
         return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
     }
-    let cwd_owned = cwd.to_owned();
-    let real_cwd = tokio::task::spawn_blocking(move || std::fs::canonicalize(&cwd_owned))
-        .await
-        .map_err(io::Error::other)??;
-    let real_cwd_meta = {
-        let path = real_cwd.clone();
-        tokio::task::spawn_blocking(move || std::fs::metadata(path))
-            .await
-            .map_err(io::Error::other)??
-    };
+    // These are individual filesystem calls. Await them directly and keep Git's timeout
+    // independent of the caller's local path resolution.
+    let real_cwd = tokio::fs::canonicalize(cwd).await?;
+    let real_cwd_meta = tokio::fs::metadata(&real_cwd).await?;
     if !real_cwd_meta.is_dir() {
         return Ok(None);
     }
@@ -69,9 +63,7 @@ pub async fn resolve_local_root_path(
         GitRunOutcome::Success { stdout, .. } => {
             let trimmed = String::from_utf8_lossy(&stdout).trim().to_owned();
             if !trimmed.is_empty() {
-                let root_path = tokio::task::spawn_blocking(move || std::fs::canonicalize(trimmed))
-                    .await
-                    .map_err(io::Error::other)??;
+                let root_path = tokio::fs::canonicalize(trimmed).await?;
                 let name = path_basename(&root_path);
                 return Ok(Some(ResolvedFilesRootPath {
                     root_path,

@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use serde_json::Value;
 use sigo_protocol::chat::v1::ChatChoice;
@@ -68,11 +69,11 @@ pub(crate) static ADAPTER: Adapter = Adapter {
 
 /// The lock its process holds names the conversation. It is asked for every time, because `/clear`
 /// and `/resume` change it.
-fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
+fn find(terminal: &TerminalFacts, paths: &AdapterPaths, stops: &CancellationToken) -> Found {
     let Some(pid) = terminal.pid else {
         return Found::NotStarted;
     };
-    if !detect_agy_version(&terminal.argv)
+    if !detect_agy_version(&terminal.argv, stops)
         .is_some_and(|version| ADAPTER.versions.contains(&version))
     {
         return Found::Unreadable(NEWER_THAN_KNOWN);
@@ -160,12 +161,12 @@ fn read_model_line(screen: &Screen) -> Option<(String, String)> {
 }
 
 impl AgySettings {
-    fn catalog(&mut self) -> Vec<Model> {
+    fn catalog(&mut self, stops: &CancellationToken) -> Vec<Model> {
         if self.catalog.is_none() {
             self.catalog = self
                 .binary
                 .as_deref()
-                .and_then(|binary| run_agy(binary, &["models"], Duration::from_secs(10)))
+                .and_then(|binary| run_agy(binary, &["models"], Duration::from_secs(10), stops))
                 .map(|printed| read_models(&printed))
                 .filter(|models| !models.is_empty());
         }
@@ -211,8 +212,8 @@ impl Settings for AgySettings {
         ]
     }
 
-    fn choices(&mut self, setting: &str) -> Choices {
-        let models = self.catalog();
+    fn choices(&mut self, setting: &str, stops: &CancellationToken) -> Choices {
+        let models = self.catalog(stops);
         let (now, level) = self.now.clone().unwrap_or_default();
         let choices = if setting == "model" {
             let mut choices: Vec<ChatChoice> = Vec::new();
@@ -242,14 +243,14 @@ impl Settings for AgySettings {
         Choices::Known(choices, "/model")
     }
 
-    fn change(&mut self, setting: &str, choice: &str) -> Option<Change> {
+    fn change(&mut self, setting: &str, choice: &str, stops: &CancellationToken) -> Option<Change> {
         if setting == "effort" {
             return LEVELS
                 .contains(&choice)
                 .then(|| Change::Type(format!("/effort {choice}")));
         }
         let level = self.now.as_ref().map(|(_, level)| level.clone());
-        let models = Self::levels(&self.catalog(), choice);
+        let models = Self::levels(&self.catalog(stops), choice);
         // The level stays when the new model has it.
         let model = models
             .iter()
@@ -262,7 +263,12 @@ impl Settings for AgySettings {
 /// Set when asking for the limits cost a model turn, which it must never do again.
 static ASKING_COSTS: AtomicBool = AtomicBool::new(false);
 
-fn limits(terminal: &TerminalFacts, _: &AdapterPaths, _: &Path) -> Option<Reading> {
+fn limits(
+    terminal: &TerminalFacts,
+    _: &AdapterPaths,
+    _: &Path,
+    stops: &CancellationToken,
+) -> Option<Reading> {
     if ASKING_COSTS.load(Ordering::Relaxed) {
         return None;
     }
@@ -275,7 +281,7 @@ fn limits(terminal: &TerminalFacts, _: &AdapterPaths, _: &Path) -> Option<Readin
         "--print-timeout",
         "20s",
     ];
-    let printed = run_agy(&binary, &args, Duration::from_secs(30))?;
+    let printed = run_agy(&binary, &args, Duration::from_secs(30), stops)?;
     match read_usage(&printed) {
         Usage::Cost => {
             ASKING_COSTS.store(true, Ordering::Relaxed);
@@ -371,7 +377,8 @@ mod tests {
             shown.iter().map(|s| s.value.as_str()).collect::<Vec<_>>(),
             ["Gemini 4 Neon", "Extra high"]
         );
-        let Choices::Known(levels, _) = settings.choices("effort") else {
+        let Choices::Known(levels, _) = settings.choices("effort", &CancellationToken::new())
+        else {
             panic!("they are known");
         };
         assert_eq!(
@@ -380,16 +387,25 @@ mod tests {
         );
         let typed = |text: &str| Some(Change::Type(text.to_owned()));
         assert_eq!(
-            settings.change("model", "Gemini 4 Hydrogen"),
+            settings.change("model", "Gemini 4 Hydrogen", &CancellationToken::new()),
             typed("/model gemini-4-hydrogen-xhigh")
         );
         assert_eq!(
-            settings.change("model", "Gemini 4 Carbon"),
+            settings.change("model", "Gemini 4 Carbon", &CancellationToken::new()),
             typed("/model gemini-4-carbon-low")
         );
-        assert_eq!(settings.change("model", "Nothing"), None);
-        assert_eq!(settings.change("effort", "low"), typed("/effort low"));
-        assert_eq!(settings.change("effort", "low; x"), None);
+        assert_eq!(
+            settings.change("model", "Nothing", &CancellationToken::new()),
+            None
+        );
+        assert_eq!(
+            settings.change("effort", "low", &CancellationToken::new()),
+            typed("/effort low")
+        );
+        assert_eq!(
+            settings.change("effort", "low; x", &CancellationToken::new()),
+            None
+        );
     }
 
     #[test]

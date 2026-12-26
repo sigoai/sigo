@@ -17,21 +17,17 @@ use sigo_protocol::chat::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 use tokio::time::{Instant, sleep};
 
-use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Setting, Settings, TerminalFacts, adapter,
-};
+use crate::adapter::{Adapter, AdapterPaths, Change, Choices, Setting, TerminalFacts, adapter};
 use crate::constants::may_be_typed;
-use crate::fold::{Folded, Seed, with_images};
+use crate::fold::{Folded, with_images};
 use crate::keys::{Miss, Seat, still_there};
 use crate::limits::{Reading, to_chat};
 use crate::lists::Lists;
-use crate::look::{Hint, Look, look, same_words};
-use crate::model::PermissionEntry;
+use crate::look::{Hint, Look, same_words};
 use crate::paint::Screen;
 use crate::phase::{self, Phase};
 use crate::ports::{InputFailure, TerminalPort};
 use crate::query::Queries;
-use crate::reader::{Before, Reader};
 use crate::updates::Snapshot;
 use crate::words::now_ms;
 
@@ -56,145 +52,12 @@ pub(crate) struct Host {
     pub paths: AdapterPaths,
     pub queries: Queries,
     pub lists: Lists,
+    pub readers: crate::worker::Readers,
 }
 
-/// Work that takes too long to wait for. It runs beside the reader and comes back as [`Late`].
-pub(crate) enum Work {
-    Seed(String, Before),
-    Limits(&'static Adapter, TerminalFacts, PathBuf),
-}
-
-pub(crate) enum Late {
-    Seed(String, Seed),
-    Limits(Option<Reading>),
-}
-
-impl Work {
-    pub(crate) fn run(self, paths: &AdapterPaths) -> Late {
-        match self {
-            Self::Seed(conversation, before) => Late::Seed(conversation, before.read()),
-            Self::Limits(adapter, terminal, transcript) => {
-                Late::Limits((adapter.limits)(&terminal, paths, &transcript))
-            }
-        }
-    }
-}
-
-/// What reads the files of one agent process.
-struct Files {
-    adapter: &'static Adapter,
-    paths: AdapterPaths,
-    pid: Option<u32>,
-    reader: Reader,
-    settings: Box<dyn Settings>,
-    folded: Arc<Folded>,
-    folded_for: Option<(u64, bool)>,
-    limits_for: Option<u64>,
-    limits_at: Option<Instant>,
-    /// The conversation whose earlier part was given out to be read.
-    seeded: String,
-}
-
-/// What one look found.
-struct Seen {
-    look: Look,
-    phase: Phase,
-    report: Option<PermissionEntry>,
-    folded: Arc<Folded>,
-    conversation: String,
-    epoch: u64,
-    older: bool,
-    settings: Vec<Setting>,
-    unreadable: Option<&'static str>,
-    limits: Option<Reading>,
-    limits_due: bool,
-    watch: Vec<PathBuf>,
-    before: Option<Before>,
-    transcript: PathBuf,
-}
-
-impl Files {
-    fn new(adapter: &'static Adapter, paths: &AdapterPaths, terminal: &TerminalFacts) -> Self {
-        Self {
-            adapter,
-            paths: paths.clone(),
-            pid: terminal.pid,
-            reader: Reader::new(adapter, paths.clone()),
-            settings: (adapter.settings)(terminal, paths),
-            folded: Arc::default(),
-            folded_for: None,
-            limits_for: None,
-            limits_at: None,
-            seeded: String::new(),
-        }
-    }
-
-    fn fold(&mut self, live: bool) -> Arc<Folded> {
-        let wanted = Some((self.reader.version(), live));
-        if self.folded_for != wanted {
-            self.folded = Arc::new(self.reader.fold(live));
-            self.folded_for = wanted;
-        }
-        Arc::clone(&self.folded)
-    }
-
-    /// Reads what is new and puts it together. `done_with` is a request that was answered, which the record may still
-    /// have open.
-    fn look(&mut self, terminal: &TerminalFacts, screen: &Screen, done_with: Option<&str>) -> Seen {
-        let unreadable = self.reader.read(terminal).err();
-        let look = look(screen, &self.adapter.screen);
-        let live = terminal.working() || terminal.blocked() || terminal.state.is_none();
-        let mut folded = self.fold(live);
-        let asked = folded
-            .asked
-            .as_ref()
-            .filter(|asked| Some(asked.id.as_str()) != done_with);
-        let report = self.reader.report(terminal);
-        let phase = phase::phase(terminal, &look, asked, folded.open_turn, report.as_ref());
-        if live && matches!(phase, Phase::Idle { .. }) {
-            folded = self.fold(false);
-        }
-        let transcript = self
-            .reader
-            .transcript()
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        let version = Some(self.reader.version());
-        let mut limits = None;
-        let mut limits_due = false;
-        if self.adapter.limits_every.is_none() {
-            // Codex keeps them in its transcripts, so a second passes between two reads.
-            let rested = self.limits_at.is_none_or(|at| at.elapsed() >= LOOK_AGAIN);
-            if rested {
-                limits = (self.adapter.limits)(terminal, &self.paths, &transcript);
-                self.limits_at = Some(Instant::now());
-                self.limits_for = version;
-            }
-            limits_due = self.limits_for != version;
-        }
-        let conversation = self.reader.conversation().to_owned();
-        let before = (self.seeded != conversation)
-            .then(|| self.reader.before())
-            .flatten();
-        self.seeded.clone_from(&conversation);
-        Seen {
-            look,
-            phase,
-            report,
-            folded,
-            conversation,
-            epoch: self.reader.epoch(),
-            older: self.reader.older(),
-            settings: self.settings.now(screen),
-            unreadable,
-            limits,
-            limits_due,
-            watch: self.reader.watch().to_vec(),
-            before,
-            transcript,
-        }
-    }
-}
+mod files;
+use files::{Files, Seen};
+pub(crate) use files::{Late, Work};
 
 /// A message on its way to its row.
 struct Sent {
@@ -407,20 +270,21 @@ impl Session {
             );
         };
         self.adapter = Some(adapter);
-        let mut files = match self.files.take() {
-            Some(files) if std::ptr::eq(files.adapter, adapter) && files.pid == self.facts.pid => {
-                files
-            }
-            _ => Files::new(adapter, &host.paths, &self.facts),
-        };
+        let files = self.files.take();
         let (facts, screen) = (self.facts.clone(), Arc::clone(&self.screen));
         let done_with = self.done_with.as_ref().map(|(id, _)| id.clone());
-        let read = tokio::task::spawn_blocking(move || {
-            let seen = files.look(&facts, &screen, done_with.as_deref());
+        let read = self.host.readers.read(move |stops| {
+            let mut files = match files {
+                Some(files) if std::ptr::eq(files.adapter, adapter) && files.pid == facts.pid => {
+                    files
+                }
+                _ => Files::new(adapter, &host.paths, &facts),
+            };
+            let seen = files.look(&facts, &screen, done_with.as_deref(), stops);
             (files, seen)
         });
         // It fails only while the Host daemon stops.
-        let Ok((files, seen)) = read.await else {
+        let Some((files, seen)) = read.await else {
             return;
         };
         self.files = Some(files);
@@ -784,14 +648,14 @@ impl Session {
     /// Runs `read` on the files, away from the threads that serve requests.
     async fn with_files<T: Send + 'static>(
         &mut self,
-        read: impl FnOnce(&mut Files) -> T + Send + 'static,
+        read: impl FnOnce(&mut Files, &tokio_util::sync::CancellationToken) -> T + Send + 'static,
     ) -> Option<T> {
         let mut files = self.files.take()?;
-        let done = tokio::task::spawn_blocking(move || {
-            let result = read(&mut files);
+        let done = self.host.readers.read(move |stops| {
+            let result = read(&mut files, stops);
             (files, result)
         });
-        let (files, result) = done.await.ok()?;
+        let (files, result) = done.await?;
         self.files = Some(files);
         Some(result)
     }
@@ -818,7 +682,7 @@ impl Session {
             }
             let at = self.rows.iter().position(|row| row.id == before)?;
             let more = self.seen.as_ref().is_some_and(|seen| seen.older);
-            if at >= count || !more || !self.with_files(|files| files.reader.grow()).await? {
+            if at >= count || !more || !self.with_files(|files, _| files.reader.grow()).await? {
                 let from = at.saturating_sub(count);
                 let rows = self.rows.get(from..at).unwrap_or_default().to_vec();
                 return Some((rows, from > 0 || more));
@@ -835,7 +699,7 @@ impl Session {
             return None;
         }
         let id = id.to_owned();
-        self.with_files(move |files| files.reader.detail(&id, &files.folded.groups))
+        self.with_files(move |files, _| files.reader.detail(&id, &files.folded.groups))
             .await?
     }
 
@@ -849,7 +713,7 @@ impl Session {
             return Err(stale());
         };
         let known = self
-            .with_files(move |files| files.settings.choices(id))
+            .with_files(move |files, stops| files.settings.choices(id, stops))
             .await
             .ok_or_else(|| ChatRefusal::from(InputFailure::Unavailable))?;
         let command = match known {
@@ -1155,7 +1019,7 @@ impl Session {
         {
             Some((_, choices)) => choices,
             None => match self
-                .with_files(move |files| files.settings.choices(id))
+                .with_files(move |files, stops| files.settings.choices(id, stops))
                 .await
             {
                 Some(Choices::Known(choices, _)) => choices,
@@ -1202,7 +1066,7 @@ impl Session {
         };
         let before = value(self);
         let change = self
-            .with_files(move |files| files.settings.change(id, &choice))
+            .with_files(move |files, stops| files.settings.change(id, &choice, stops))
             .await
             .flatten();
         let typed = matches!(change, Some(Change::Type(_)));

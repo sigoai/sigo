@@ -126,7 +126,8 @@ impl Chats {
                 port,
                 paths,
                 queries: Queries::new(tasks.clone(), stops.clone()),
-                lists: Lists::new(tasks.clone()),
+                lists: Lists::new(tasks.clone(), stops.clone()),
+                readers: crate::worker::Readers::new(tasks.clone(), stops.clone()),
             }),
             inbox,
             access,
@@ -250,9 +251,15 @@ impl Chats {
             for work in work {
                 let (done, host, wake) =
                     (done.clone(), Arc::clone(&self.host), Arc::clone(&chat.wake));
-                self.tasks.spawn_blocking(move || {
+                self.tasks.spawn(async move {
+                    let readers = host.readers.clone();
+                    let result = readers
+                        .read(move |stops| work.run(&host.paths, stops))
+                        .await;
                     // The reader is gone when nobody watches any more.
-                    if done.send(work.run(&host.paths)).is_ok() {
+                    if let Some(late) = result
+                        && done.send(late).is_ok()
+                    {
                         wake.notify_one();
                     }
                 });
