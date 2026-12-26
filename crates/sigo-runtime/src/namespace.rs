@@ -5,14 +5,11 @@ use std::path::Path;
 
 use sigo_bots::BotsStore;
 use sigo_host_state::{DegradedCapability, DegradedCode};
-use sigo_rpc::{RpcCall, RpcHandlerFuture, ServiceDispatcher, Trailer};
 use sigo_store::{
     MigrationDrift, SchemaPlan, SqliteStore, StoreConfig, StoreError, open_query_only_existing,
     rehearse_and_apply, verify_migration_ledger,
 };
 use sigo_types::error::DomainError;
-
-use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer};
 
 pub(crate) const BOTS_DB_FILE: &str = "bots.sqlite";
 
@@ -202,36 +199,5 @@ fn degraded_capability(drift: &MigrationDrift) -> DegradedCapability {
         code: DegradedCode::StoreDegraded,
         message: drift.summary(),
         recovery_action: drift.recovery_action(),
-    }
-}
-
-/// Stands in for a service whose namespace is drifted: every call fails with the drift.
-pub(crate) struct DriftedService {
-    service_name: &'static str,
-    drift: MigrationDrift,
-}
-
-impl DriftedService {
-    pub(crate) fn new(service_name: &'static str, drift: &MigrationDrift) -> Self {
-        Self {
-            service_name,
-            drift: drift.clone(),
-        }
-    }
-}
-
-impl ServiceDispatcher<RuntimeAuthorizer> for DriftedService {
-    fn service_name(&self) -> &'static str {
-        self.service_name
-    }
-
-    fn dispatch(
-        &self,
-        _method: &str,
-        _authorizer: &RuntimeAuthorizer,
-        _caller: &DaemonPeer,
-        _call: RpcCall,
-    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
-        Err(DomainError::from(self.drift.clone()).into())
     }
 }

@@ -5,41 +5,23 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use sigo_bots::BotSnapshotsServiceState;
 use sigo_bots::{
-    BotSnapshotPublisher, BotSnapshotsRpc, BotsOpenError, BotsRpc, BotsServiceState,
-    Config as BotsConfig, SnapshotPublisherConfig,
+    BotSnapshotPublisher, BotsOpenError, BotsServiceState, Config as BotsConfig,
+    SnapshotPublisherConfig,
 };
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_connectors::{ConnectorsRpc, ConnectorsServiceState};
-use sigo_model_access::{ModelAccessRpc, ModelAccessServiceState};
+use sigo_connectors::ConnectorsServiceState;
+use sigo_model_access::ModelAccessServiceState;
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
-use sigo_protocol::bots::v1::{
-    BotSnapshotsServiceServer, BotsServiceServer, bot_snapshots_service, bots_service,
-};
-use sigo_protocol::connectors::v1::{ConnectorsServiceServer, connectors_service};
-use sigo_protocol::model_access::v1::{ModelAccessServiceServer, model_access_service};
-use sigo_protocol::routines::v1::{RoutinesServiceServer, routines_service};
-use sigo_protocol::runtime::v1::{
-    BotEventsRequest, BotEventsResponse, DrainRequest, DrainResponse, FlushSnapshotsRequest,
-    FlushSnapshotsResponse, IdleCheckRequest, IdleCheckResponse, PrepareLivePreviewRequest,
-    PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalService,
-    RuntimeInternalServiceServer, WakeRequest, WakeResponse, WakeSource, WatchRuntimeStateRequest,
-    WatchRuntimeStateResponse, WebhookDeliverRequest, WebhookDeliverResponse,
-};
-use sigo_protocol::skills::v1::{SkillsServiceServer, skills_service};
-use sigo_routines::{RoutinesRpc, RoutinesServiceState};
-use sigo_rpc::{
-    ResponseSink, RpcCall, RpcHandlerFuture, RpcRouter, ServiceDispatcher, StatusCode, Trailer,
-};
-use sigo_skills::{SkillsRpc, SkillsServiceState};
+use sigo_routines::RoutinesServiceState;
+use sigo_skills::SkillsServiceState;
 use sigo_store::StoreError;
-use sigo_types::error::{DomainError, IntoDomainError, codes};
+use sigo_types::error::DomainError;
 use sigo_types::time::SystemClock;
 use thiserror::Error;
 use tokio::net::UnixStream;
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -47,13 +29,15 @@ use crate::domain_ports::{
     AccessRevocationEpoch, BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort,
 };
 use crate::host_rpc::HostClient;
-use crate::namespace::{BOTS_DB_FILE, BotsDatabase, DriftedService, Namespace};
-use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
+use crate::namespace::{BOTS_DB_FILE, BotsDatabase, Namespace};
+use crate::rpc_auth::DaemonPeer;
 use crate::runtime_ports::{
     BotStoreDirectory, ConnectorsAdapter, ModelAccessAdapter, RoutinesAdapter, SkillsAdapter,
 };
-use crate::state_publisher::{RuntimeStatePublisher, next_bot_event};
-use crate::wake::{RuntimeActivityTracker, RuntimeWakeSource};
+use crate::state_publisher::RuntimeStatePublisher;
+use crate::wake::RuntimeActivityTracker;
+
+mod rpc;
 
 /// Rooted cancellation token hierarchy and [`TaskTracker`] for an on-demand `sigo-runtime`
 /// process (ADR-0082 section 4):
@@ -114,288 +98,6 @@ pub enum RuntimeHostError {
 struct BotsServices {
     state: Arc<BotsServiceState>,
     snapshots: BotSnapshotPublisher,
-}
-
-struct RuntimeInternalRpc {
-    bots: Namespace<BotsServices>,
-    routines: Namespace<Arc<RoutinesServiceState>>,
-    state_publisher: RuntimeStatePublisher,
-    bot_events_notify: Arc<Notify>,
-    activity: RuntimeActivityTracker,
-    drain_tx: watch::Sender<bool>,
-}
-
-impl RuntimeInternalRpc {
-    /// Recomputes the next Routine wake. Without readable Bots no Routine can run, so none is due.
-    async fn refresh_next_wake(&self) -> Option<i64> {
-        self.bots.ready()?;
-        self.routines.ready()?.refresh_next_wake().await
-    }
-}
-
-impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
-    async fn wake(
-        &self,
-        _caller: RuntimeInternalCtx,
-        request: WakeRequest,
-    ) -> Result<WakeResponse, Trailer> {
-        let source = WakeSource::try_from(request.source)
-            .ok()
-            .and_then(|src| RuntimeWakeSource::try_from(src).ok())
-            .ok_or_else(|| {
-                Trailer::error(
-                    StatusCode::InvalidArgument,
-                    codes::INVALID_REQUEST,
-                    "Invalid WakeSource.",
-                )
-            })?;
-        let runs_due_work = matches!(
-            source,
-            RuntimeWakeSource::Schedule | RuntimeWakeSource::ConditionCheck
-        );
-        match (self.bots.ready(), self.routines.ready()) {
-            (Some(_), Some(routines)) if runs_due_work => routines.tick_due_work().await,
-            _ => {
-                self.refresh_next_wake().await;
-            }
-        }
-        // A wake only helps a Bot turn; repeating it for unreadable Bots would never end.
-        let next_wake_at_ms = self
-            .activity
-            .next_wake_at_ms()
-            .filter(|_| self.bots.ready().is_some());
-        if let Some(bots) = self.bots.ready() {
-            bots.snapshots.schedule_publish_if_key_changed().await;
-        }
-        self.state_publisher.publish_now().await;
-        Ok(WakeResponse {
-            accepted: true,
-            pid: std::process::id(),
-            active_leases: self.activity.active_leases() as u64,
-            next_wake_at_ms,
-        })
-    }
-
-    async fn idle_check(
-        &self,
-        _caller: RuntimeInternalCtx,
-        _request: IdleCheckRequest,
-    ) -> Result<IdleCheckResponse, Trailer> {
-        let leases = self.activity.active_leases();
-        let next_wake = self.refresh_next_wake().await;
-        let pending_routines = match self.routines.ready() {
-            Some(routines) => routines.has_pending_durable_work().await,
-            None => false,
-        };
-        let pending_bots = match self.bots.ready() {
-            Some(bots) => bots
-                .state
-                .has_pending_durable_work()
-                .await
-                .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?,
-            None => false,
-        };
-        Ok(IdleCheckResponse {
-            idle: leases == 0 && !pending_bots && !pending_routines,
-            active_leases: leases as u64,
-            next_wake_at_ms: next_wake,
-        })
-    }
-
-    async fn drain(
-        &self,
-        _caller: RuntimeInternalCtx,
-        _request: DrainRequest,
-    ) -> Result<DrainResponse, Trailer> {
-        self.state_publisher.publish_now().await;
-        self.drain_tx.send_replace(true);
-        Ok(DrainResponse { drained: true })
-    }
-
-    async fn webhook_deliver(
-        &self,
-        _caller: RuntimeInternalCtx,
-        request: WebhookDeliverRequest,
-    ) -> Result<WebhookDeliverResponse, Trailer> {
-        let response = self
-            .routines
-            .require()?
-            .deliver_relay_webhook_json(&request.delivery_json)
-            .await
-            .map_err(IntoDomainError::into_domain_error)?;
-        self.state_publisher.notify();
-        Ok(WebhookDeliverResponse {
-            ack: response.ack,
-            outcome: response.outcome.as_str().to_owned(),
-            delivery_id: response.delivery_id.into_inner(),
-            next_wake_at_ms: response.next_wake_at_ms,
-        })
-    }
-
-    async fn relay_sync(
-        &self,
-        _caller: RuntimeInternalCtx,
-        _request: RelaySyncRequest,
-    ) -> Result<RelaySyncResponse, Trailer> {
-        let response = self
-            .routines
-            .require()?
-            .sync_relay_webhooks()
-            .await
-            .map_err(IntoDomainError::into_domain_error)?;
-        self.state_publisher.notify();
-        Ok(RelaySyncResponse {
-            routes_synced: response.routes_synced,
-            deliveries_processed: response.deliveries_processed,
-            next_wake_at_ms: response.next_wake_at_ms,
-        })
-    }
-
-    async fn prepare_live_preview(
-        &self,
-        _caller: RuntimeInternalCtx,
-        request: PrepareLivePreviewRequest,
-    ) -> Result<PrepareLivePreviewResponse, Trailer> {
-        let bots = &self.bots.require()?.state;
-        let _lease = self.activity.acquire_lease();
-        let invalid_id = |source| {
-            sigo_bots::ProofError::InvalidId {
-                message: "Invalid OpenLivePreviewRequest.",
-                source,
-            }
-            .into_domain_error()
-        };
-        let bot_id = request.bot_id.trim().parse().map_err(invalid_id)?;
-        let proof_id = request.proof_id.trim().parse().map_err(invalid_id)?;
-        let preview = bots
-            .prepare_live_preview(&bot_id, &proof_id, request.wake)
-            .await
-            .map_err(IntoDomainError::into_domain_error)?;
-        Ok(crate::preview_conversion::to_response(preview))
-    }
-
-    async fn flush_snapshots(
-        &self,
-        _caller: RuntimeInternalCtx,
-        _request: FlushSnapshotsRequest,
-    ) -> Result<FlushSnapshotsResponse, Trailer> {
-        let flushed = match self.bots.ready() {
-            Some(bots) => {
-                let resp = bots.snapshots.publish_all_now().await;
-                FlushSnapshotsResponse {
-                    published: resp.published,
-                    bots_published: resp.bots_published,
-                }
-            }
-            None => FlushSnapshotsResponse::default(),
-        };
-        self.state_publisher.publish_now().await;
-        Ok(flushed)
-    }
-
-    async fn watch_runtime_state(
-        &self,
-        caller: RuntimeInternalCtx,
-        _request: WatchRuntimeStateRequest,
-        responses: ResponseSink<WatchRuntimeStateResponse>,
-    ) -> Result<(), Trailer> {
-        let mut rx = self.state_publisher.subscribe();
-        let mut previous: Option<sigo_protocol::runtime::v1::RuntimeStateSnapshot> = None;
-        loop {
-            let current = rx.borrow_and_update().clone();
-            if let Some(snapshot) = current {
-                let should_send = previous
-                    .as_ref()
-                    .is_none_or(|prev| prev.revision != snapshot.revision);
-                if should_send {
-                    let update = RuntimeStatePublisher::delta_from(previous.as_ref(), &snapshot);
-                    if responses.send(&update).await.is_err() {
-                        break;
-                    }
-                    previous = Some(snapshot);
-                }
-            }
-            tokio::select! {
-                biased;
-                () = caller.call().cancelled() => break,
-                changed = rx.changed() => {
-                    if changed.is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    async fn bot_events(
-        &self,
-        caller: RuntimeInternalCtx,
-        _request: BotEventsRequest,
-        responses: ResponseSink<BotEventsResponse>,
-    ) -> Result<(), Trailer> {
-        let mut events = self.bots.ready().map(|bots| bots.state.subscribe_events());
-        loop {
-            let should_ping = tokio::select! {
-                () = caller.call().cancelled() => break,
-                () = self.bot_events_notify.notified() => true,
-                evt = next_bot_event(&mut events) => match evt {
-                    Ok(env) => matches!(
-                        env.kind.as_str(),
-                        "decision_card_updated"
-                            | "task_updated"
-                            | "bots_updated"
-                            | "bot_deleted"
-                            | "turn_finished"
-                    ),
-                    Err(broadcast::error::RecvError::Lagged(_)) => true,
-                    Err(broadcast::error::RecvError::Closed) => break,
-                },
-            };
-            if should_ping && responses.send(&BotEventsResponse {}).await.is_err() {
-                break;
-            }
-        }
-        Ok(())
-    }
-}
-
-struct NotifyingDispatcher<S> {
-    inner: S,
-    publisher: RuntimeStatePublisher,
-}
-
-fn notifying<S>(inner: S, publisher: &RuntimeStatePublisher) -> NotifyingDispatcher<S> {
-    NotifyingDispatcher {
-        inner,
-        publisher: publisher.clone(),
-    }
-}
-
-impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorizer>
-    for NotifyingDispatcher<S>
-{
-    fn service_name(&self) -> &'static str {
-        self.inner.service_name()
-    }
-
-    fn dispatch(
-        &self,
-        method: &str,
-        authorizer: &RuntimeAuthorizer,
-        caller: &DaemonPeer,
-        call: RpcCall,
-    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
-        let publisher = self.publisher.clone();
-        let inner = self.inner.dispatch(method, authorizer, caller, call)?;
-        Ok(inner.map(|future| -> RpcHandlerFuture {
-            Box::pin(async move {
-                let outcome = future.await;
-                publisher.notify();
-                outcome
-            })
-        }))
-    }
 }
 
 fn migration_blocked(database: &BotsDatabase) -> Option<DomainError> {
@@ -610,74 +312,17 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         lifecycle.snapshot_publisher_token.clone(),
     );
 
-    let mut router = RpcRouter::new(RuntimeAuthorizer).with_service(
-        RuntimeInternalServiceServer::new(RuntimeInternalRpc {
-            bots: bots_services.clone(),
-            routines: routines_state.clone(),
-            state_publisher: state_publisher.clone(),
-            bot_events_notify,
-            activity,
-            drain_tx,
-        }),
+    let router = rpc::router(
+        bots_services.clone(),
+        routines_state.clone(),
+        &model_access_state,
+        &skills_state,
+        connectors_state.as_ref(),
+        state_publisher.clone(),
+        bot_events_notify,
+        activity,
+        drain_tx,
     );
-    router = match &bots_services {
-        Namespace::Ready(bots) => router
-            .with_service(notifying(
-                BotsServiceServer::new(BotsRpc::new(Arc::clone(&bots.state))),
-                &state_publisher,
-            ))
-            .with_service(notifying(
-                BotSnapshotsServiceServer::new(BotSnapshotsRpc::new(Arc::new(
-                    BotSnapshotsServiceState::new(Arc::clone(&bots.state), bots.snapshots.clone()),
-                ))),
-                &state_publisher,
-            )),
-        Namespace::Drifted(drift) => router
-            .with_service(DriftedService::new(bots_service::SERVICE_NAME, drift))
-            .with_service(DriftedService::new(
-                bot_snapshots_service::SERVICE_NAME,
-                drift,
-            )),
-    };
-    router = match &model_access_state {
-        Namespace::Ready(state) => router.with_service(notifying(
-            ModelAccessServiceServer::new(ModelAccessRpc::new(Arc::clone(state))),
-            &state_publisher,
-        )),
-        Namespace::Drifted(drift) => router.with_service(DriftedService::new(
-            model_access_service::SERVICE_NAME,
-            drift,
-        )),
-    };
-    router = match &routines_state {
-        Namespace::Ready(state) => router.with_service(notifying(
-            RoutinesServiceServer::new(RoutinesRpc::new(Arc::clone(state))),
-            &state_publisher,
-        )),
-        Namespace::Drifted(drift) => {
-            router.with_service(DriftedService::new(routines_service::SERVICE_NAME, drift))
-        }
-    };
-    router = match &skills_state {
-        Namespace::Ready(state) => router.with_service(notifying(
-            SkillsServiceServer::new(SkillsRpc::new(Arc::clone(state))),
-            &state_publisher,
-        )),
-        Namespace::Drifted(drift) => {
-            router.with_service(DriftedService::new(skills_service::SERVICE_NAME, drift))
-        }
-    };
-    router = match &connectors_state {
-        Some(Namespace::Ready(state)) => router.with_service(notifying(
-            ConnectorsServiceServer::new(ConnectorsRpc::new(Arc::clone(state))),
-            &state_publisher,
-        )),
-        Some(Namespace::Drifted(drift)) => {
-            router.with_service(DriftedService::new(connectors_service::SERVICE_NAME, drift))
-        }
-        None => router,
-    };
-    let router = Arc::new(router);
 
     let rpc_session_token = lifecycle.runtime_token.child_token();
     {

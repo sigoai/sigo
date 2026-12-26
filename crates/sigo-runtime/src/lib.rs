@@ -54,46 +54,10 @@ pub fn degraded_capabilities(
     state_dir: &std::path::Path,
 ) -> Vec<sigo_host_state::DegradedCapability> {
     let mut degraded = namespace::drifted_capabilities(state_dir);
-    degraded.extend(connector_degradations(state_dir));
+    degraded.extend(state_publisher::conversion::connector_degradations(
+        state_dir,
+    ));
     degraded
-}
-
-/// Connector degradations: reads the fresh `runtime-state.pb` snapshot when available and
-/// otherwise inspects the Runtime store directly.
-fn connector_degradations(state_dir: &std::path::Path) -> Vec<sigo_host_state::DegradedCapability> {
-    use sigo_host_state::{DegradedCapability, DegradedCode};
-
-    let snapshot_path = sigo_protocol::runtime_state::runtime_state_path(state_dir);
-    let snapshot = sigo_protocol::runtime_state::read_runtime_state(state_dir)
-        .ok()
-        .flatten();
-    let snapshot_time = std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified());
-    let snapshot_is_fresh = match (snapshot_time, store_modified(state_dir)) {
-        (Ok(snapshot), Some(store)) => snapshot >= store,
-        (Ok(_), None) => true,
-        _ => false,
-    };
-    if let Some(snapshot) = snapshot.filter(|_| snapshot_is_fresh) {
-        return snapshot
-            .degraded_connectors
-            .into_iter()
-            .map(|item| DegradedCapability {
-                module: format!("connector:{}", item.connection_id),
-                code: DegradedCode::CredentialUnavailable,
-                message: item.message,
-                recovery_action: item.recovery_action,
-            })
-            .collect();
-    }
-    namespace::inspect_connectors(state_dir)
-        .into_iter()
-        .map(|item| DegradedCapability {
-            module: format!("connector:{}", item.connection_id),
-            code: DegradedCode::CredentialUnavailable,
-            message: item.message,
-            recovery_action: item.recovery_action,
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -150,7 +114,7 @@ mod tests {
             .unwrap();
         sigo_protocol::runtime_state::write_runtime_state(&state_dir, &snapshot, as_of).unwrap();
 
-        let modules: Vec<String> = connector_degradations(&state_dir)
+        let modules: Vec<String> = state_publisher::conversion::connector_degradations(&state_dir)
             .into_iter()
             .map(|item| item.module)
             .collect();
