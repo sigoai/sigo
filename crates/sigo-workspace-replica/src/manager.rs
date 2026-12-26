@@ -2,7 +2,7 @@
 
 use crate::types::WorkspaceScopeKey;
 use sigo_types::id::WorkspaceId;
-mod handlers;
+pub(crate) mod handlers;
 mod sessions;
 
 use std::collections::HashMap;
