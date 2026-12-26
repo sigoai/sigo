@@ -95,7 +95,7 @@ impl<T: FromStr> FromStr for OptionalJsId<T> {
         if value.is_empty() {
             return Ok(Self(None));
         }
-        value.parse().map(Self::from)
+        value.parse::<T>().map(Self::from)
     }
 }
 
