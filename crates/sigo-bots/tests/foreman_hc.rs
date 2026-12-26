@@ -454,6 +454,32 @@ fn a_bot_restarts_failed_work_once_and_then_the_owner_is_asked() {
 }
 
 #[test]
+fn a_bot_is_woken_when_its_agent_does_not_start() {
+    isolated(
+        a_bot_is_woken_when_its_agent_does_not_start,
+        async |bench| {
+            std::fs::remove_file(bench.root().join("bin/claude")).unwrap();
+            let office = Office::new(&bench).await;
+            bench.brain_replies(&creates(&bench.repo("app")));
+            let woken = bench.brain_replies(&Reply::when("it was lost.").say("It did not start."));
+            office.says("Fix the login page").await;
+
+            office.until_said("It did not start.").await;
+            let prompt = woken.event("prompted").await["prompt"].clone();
+            let prompt = prompt.as_str().unwrap();
+            assert!(prompt.contains("`claude` was not found"), "{prompt}");
+            let task = office
+                .task("the failed start", |task| {
+                    task.attempts[0].state() == TaskAttemptState::Lost
+                })
+                .await;
+            assert_eq!(task.state(), LocalTaskState::NobodyWorking);
+            office.stop();
+        },
+    );
+}
+
+#[test]
 fn a_paused_bot_is_woken_when_it_is_resumed() {
     isolated(a_paused_bot_is_woken_when_it_is_resumed, async |bench| {
         let office = Office::new(&bench).await;
