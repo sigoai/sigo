@@ -505,8 +505,14 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     );
     await client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
     await expect
-      .poll(async () => (await client.webviewState()).accountId, { timeout: 25_000 })
-      .toBe(account.accountId);
+      .poll(
+        async () => {
+          const state = await client.webviewState();
+          return state.host.kind === "ready" && state.accountId === account.accountId;
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
     const created = await withLocalDaemon(stateDirectory, ({ rpc }) =>
       createBot(rpc, { name: "Iris", preset: "blank", avatar: { seed: 5, tone: 5 } }),
     );

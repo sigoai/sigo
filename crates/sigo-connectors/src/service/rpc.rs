@@ -1,15 +1,15 @@
 //! Generated `sigo.connectors.v2.ConnectorsService` implementation.
 
 use super::{
-    ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
-    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectorsService, ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
+    AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest, ApproveMcpDriftResponse,
+    Arc, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectorsService,
+    ConnectorsServiceState, ConversationKind, DisconnectConnectorRequest,
     DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
-    InspectMcpServerRequest, InspectMcpServerResponse, ListConnectorsRequest,
-    ListConnectorsResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SaveMcpServerRequest,
-    SaveMcpServerResponse, SetConnectionGrantRequest, SetConnectionGrantResponse,
-    StartConnectorOAuthRequest, StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
+    ListConnectorsRequest, ListConnectorsResponse, RefreshMcpServerRequest,
+    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
+    StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
 };
 
 /// Generated RPC service adapter for `sigo.connectors.v2.ConnectorsService`.
@@ -71,11 +71,8 @@ where
         _caller: A::WorkbenchCtx,
         request: DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.disconnect(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.disconnect(request).await
     }
 
     async fn set_connection_grant(
@@ -102,22 +99,13 @@ where
             .await
     }
 
-    async fn inspect_mcp_server(
+    async fn add_mcp_server(
         &self,
         _caller: A::WorkbenchCtx,
-        request: InspectMcpServerRequest,
-    ) -> Result<InspectMcpServerResponse, Trailer> {
+        request: AddMcpServerRequest,
+    ) -> Result<AddMcpServerResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.inspect_mcp_server(request).await
-    }
-
-    async fn save_mcp_server(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: SaveMcpServerRequest,
-    ) -> Result<SaveMcpServerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.save_mcp_server(request).await
+        self.state.add_mcp_server(request).await
     }
 
     async fn refresh_mcp_server(
@@ -143,10 +131,7 @@ where
         _caller: A::WorkbenchCtx,
         request: RemoveMcpServerRequest,
     ) -> Result<RemoveMcpServerResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.remove_mcp_server(request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.remove_mcp_server(request).await
     }
 }

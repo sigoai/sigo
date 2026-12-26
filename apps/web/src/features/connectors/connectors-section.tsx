@@ -6,6 +6,7 @@ import {
   listCatalog,
   type BotConnectionRow,
 } from "@sigo/connectors/headless";
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -17,6 +18,7 @@ import {
   BotSettingsNote,
   BotSettingsSection,
 } from "../bots/bot-settings-section.tsx";
+import { settingsLink } from "../settings/settings-links.ts";
 import { ConnectorLevelMenu, ConnectorRow, ConnectorRowButton } from "./connector-row.tsx";
 import { useBotConnectors } from "./connectors-api.ts";
 import { ConnectorDialog } from "./dialog/connector-dialog.tsx";
@@ -45,6 +47,7 @@ export function ConnectorsSection({
   /** Reaches for the offline computer again. */
   readonly onTryAgain: () => void;
 }) {
+  const navigate = useNavigate();
   const offline = offlineComputer !== undefined;
   const api = useBotConnectors(environmentId, bot.id, !offline);
   const facts = useComputerFacts(environmentId);
@@ -89,6 +92,7 @@ export function ConnectorsSection({
         flow={dialog}
         catalog={api.data && listCatalog(api.data, bot, facts.botNames)}
         onTurnOn={changes.turnOn}
+        onOpenSettings={(section) => void navigate(settingsLink(section))}
         onTurnOff={(connectionId) => {
           const row = rows?.find((item) => item.connection.id === connectionId);
           if (row) changes.changeLevel(row, "off");
@@ -293,9 +297,9 @@ function whyOf(
     return `Only for ${botName}. The sign-in stays on ${computerName}.`;
   if (change?.kind === "replaced")
     return `It takes the place of ${change.other.account || "the first account"}, which is off now.`;
-  return state === "changed"
-    ? `Its tools changed. ${botName} can’t use it until you review them.`
-    : undefined;
+  if (state === "changed")
+    return `Its tools changed. ${botName} can’t use it until you review them.`;
+  return state === "unreviewed" ? `${botName} can use it once you have read its tools.` : undefined;
 }
 
 /** One line above the rows for what they all share, with the next step. */

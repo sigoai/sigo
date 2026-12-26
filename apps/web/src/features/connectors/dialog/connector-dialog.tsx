@@ -5,13 +5,13 @@ import { cn, Dialog, DialogContent } from "../../../ui/index.ts";
 import { BrowserStep } from "./browser-step.tsx";
 import { CatalogStep } from "./catalog-step.tsx";
 import { ReviewChangeStep, ReviewStep } from "./review-step.tsx";
-import { reviewChange, reviewTool } from "./server-tools.ts";
+import { reviewAll, reviewChange } from "./server-tools.ts";
 import { TokenStep } from "./token-step.tsx";
-import { UrlStep } from "./url-step.tsx";
+import { UrlLimitStep, UrlStep } from "./url-step.tsx";
 import type { ConnectorDialogFlow, ConnectorStep } from "./use-connector-dialog.ts";
 
 /** Steps with a list are wide. */
-const WIDE: ReadonlySet<ConnectorStep["name"]> = new Set(["catalog", "review", "changed"]);
+const WIDE: ReadonlySet<ConnectorStep["name"]> = new Set(["catalog", "review"]);
 
 const BLURRED =
   "bg-fill-scrim/40 backdrop-blur-sm [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none";
@@ -27,6 +27,7 @@ export function ConnectorDialog({
   catalog = NO_CATALOG,
   onTurnOn,
   onTurnOff,
+  onOpenSettings,
 }: {
   readonly flow: ConnectorDialogFlow;
   /** What `openCatalog` shows. Settings has none: nothing is added there. */
@@ -34,6 +35,7 @@ export function ConnectorDialog({
   readonly onTurnOn?: ((row: BotConnectionRow) => void) | undefined;
   /** The way out of a change that the owner does not want, for the Bot of the dialog. */
   readonly onTurnOff?: ((connectionId: string) => void) | undefined;
+  readonly onOpenSettings?: ((section: "plan") => void) | undefined;
 }) {
   const { step, place } = flow;
   return (
@@ -68,6 +70,7 @@ export function ConnectorDialog({
             catalog={catalog}
             onTurnOn={onTurnOn}
             onTurnOff={onTurnOff}
+            onOpenSettings={onOpenSettings}
           />
         </DialogContent>
       )}
@@ -81,12 +84,14 @@ function Step({
   catalog,
   onTurnOn,
   onTurnOff,
+  onOpenSettings,
 }: {
   readonly flow: ConnectorDialogFlow;
   readonly step: ConnectorStep;
   readonly catalog: CatalogList;
   readonly onTurnOn: ((row: BotConnectionRow) => void) | undefined;
   readonly onTurnOff: ((connectionId: string) => void) | undefined;
+  readonly onOpenSettings: ((section: "plan") => void) | undefined;
 }) {
   const { api, place, close } = flow;
   switch (step.name) {
@@ -104,21 +109,19 @@ function Step({
           onClose={close}
         />
       );
-    case "browser":
+    case "browser": {
+      const { withToken } = step;
       return (
         <BrowserStep
           target={step.target}
           place={place}
           phase={flow.browser.phase}
           onReopen={flow.browser.reopen}
-          onUseToken={
-            step.target.entry.signIn.includes("token")
-              ? () => flow.chooseToken(step.target)
-              : undefined
-          }
+          onUseToken={withToken && (() => flow.chooseToken(withToken))}
           onCancel={close}
         />
       );
+    }
     case "token":
       return (
         <TokenStep
@@ -137,47 +140,58 @@ function Step({
           draft={step.draft}
           trouble={step.trouble}
           place={place}
-          pending={api.inspectMcp.isPending || api.saveMcp.isPending}
+          pending={api.addMcp.isPending}
           reconnect={step.reconnect?.name}
           onChange={flow.editServer}
           onConnect={flow.connectServer}
           onCancel={close}
         />
       );
-    case "review":
+    case "limit":
       return (
-        <ReviewStep
-          // The text of other tools has to be opened again.
-          key={step.server.manifestHash}
-          serverName={revealHiddenCharacters(step.server.serverName)}
-          tools={step.server.tools.map(reviewTool)}
-          place={place}
-          pending={api.saveMcp.isPending || api.inspectMcp.isPending}
-          problem={step.problem}
-          onAllow={flow.allowServer}
+        <UrlLimitStep
+          planName={step.limit.plan}
+          limit={step.limit.servers}
+          onComparePlans={() => {
+            close();
+            onOpenSettings?.("plan");
+          }}
+          onOpenConnectors={undefined}
           onCancel={close}
         />
       );
-    case "changed":
-      return (
+    case "review": {
+      const { connection, manifest, problem } = step;
+      const shared = {
+        serverName: revealHiddenCharacters(connection.displayName),
+        place,
+        pending: api.approveDrift.isPending,
+        problem,
+        onAllow: flow.allowTools,
+        onRetry: flow.askAgain,
+        onCancel: close,
+      };
+      // The text of other tools has to be opened again.
+      return connection.status === "unreviewed" ? (
+        <ReviewStep
+          key={manifest?.liveManifestHash}
+          tools={manifest && reviewAll(manifest)}
+          {...shared}
+        />
+      ) : (
         <ReviewChangeStep
-          key={step.manifest?.liveManifestHash}
-          serverName={step.row.name}
-          tools={step.manifest && reviewChange(step.manifest)}
-          place={place}
-          pending={api.approveDrift.isPending}
-          problem={step.problem}
-          onAllow={flow.allowChange}
-          onRetry={() => flow.review(step.row)}
+          key={manifest?.liveManifestHash}
+          tools={manifest && reviewChange(manifest)}
           onTurnOff={
             onTurnOff &&
             (() => {
               close();
-              onTurnOff(step.row.connection.id);
+              onTurnOff(connection.id);
             })
           }
-          onCancel={close}
+          {...shared}
         />
       );
+    }
   }
 }

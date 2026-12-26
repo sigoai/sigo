@@ -121,22 +121,21 @@ async fn services_wait_for_a_sign_in_with_their_grants_and_slack_is_gone() {
             ("conn_gh", "github", "catalog", "reauth_required"),
             ("conn_lin", "linear", "catalog", "reauth_required"),
             ("conn_mcp", "mcp", "owner_added", "reauth_required"),
-            ("conn_old", "github", "catalog", "disconnected"),
             ("conn_sen", "sentry", "catalog", "reauth_required"),
         ]
     );
     for connection in &connections {
-        // `read` left nothing to use of an added server, and the grants of the account that was
-        // already disconnected make way for the ones of the other GitHub account.
+        // `read` left nothing to use of an added server.
         let expected = match connection.id.as_str() {
             "conn_mcp" => [("bot_a", "write"), ("bot_b", "write"), ("bot_c", "off")],
-            "conn_old" => [("bot_a", "off"), ("bot_b", "off"), ("bot_c", "off")],
             _ => [("bot_a", "read"), ("bot_b", "write"), ("bot_c", "off")],
         }
         .map(|(bot, level)| (bot.to_owned(), level.to_owned()));
         assert_eq!(fixture.grants(&connection.id).await, expected);
         assert_eq!(connection.external_account_label, "@alice");
     }
+    // What an older version left of a disconnected account goes, like the service that is gone.
+    assert_eq!(fixture.grants("conn_old").await, []);
     assert_eq!(fixture.grants("conn_slk").await, []);
     let added = &connections[2];
     assert_eq!(
@@ -196,7 +195,7 @@ async fn an_upgraded_connection_is_signed_in_again_with_its_grants() {
 fn an_upgrade_that_fails_halfway_changes_nothing() {
     let dir = StateDir::new();
     let conn = database_before_the_catalog(&dir);
-    // The last migration creates an index with this name.
+    // Migration 4 creates an index with this name.
     conn.execute_batch("CREATE TABLE conn_grants_one_connection_idx (taken TEXT)")
         .unwrap();
     let before = dump(&conn);
@@ -295,7 +294,8 @@ fn a_bot_moved_from_an_older_computer_waits_for_its_sign_ins() {
             kind.to_owned(),
             url.map(ToOwned::to_owned),
             "reauth_required".to_owned(),
-            "off".to_owned(),
+            // What the Bot may do waits for the sign-in too. A server that was added has no `read`.
+            "write".to_owned(),
         )
     };
     assert_eq!(

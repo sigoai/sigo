@@ -24,7 +24,8 @@ pub mod test_support;
 
 pub use catalog::{AccountTool, CatalogEntry, catalog_ids};
 pub use config::{
-    AccountService, AccountServicePort, ActivityLease, ActivityPort, Config, WorkbenchCall,
+    AccountService, AccountServicePort, ActivityLease, ActivityPort, AddedServerPlan, Config,
+    PlanPort, WorkbenchCall,
 };
 pub use error::ConnectorsError;
 pub use inspect::ConnectorDegradation;

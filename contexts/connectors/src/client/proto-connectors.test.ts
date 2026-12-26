@@ -12,7 +12,13 @@ import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel"
 import { describe, expect, it } from "vitest";
 
 import { mcpFrozenToolSchema } from "../contract.ts";
-import { connectConnectorToken, executeConnectorTool, listConnectors } from "./proto-connectors.ts";
+import {
+  addMcpServer,
+  connectConnectorToken,
+  disconnectConnector,
+  executeConnectorTool,
+  listConnectors,
+} from "./proto-connectors.ts";
 
 async function connectRpc(): Promise<{
   readonly rpc: DaemonRpcClient;
@@ -41,6 +47,22 @@ async function connectRpc(): Promise<{
 }
 
 describe("proto-connectors client", () => {
+  it("says which Bots lost a disconnected service and what is left to do there", async () => {
+    const { rpc, server, close } = await connectRpc();
+    const ended = { botId: "bot_1", connectionId: "conn_1", level: "write", updatedAt: 5 } as const;
+    server.handleUnary(ConnectorsService.method.disconnectConnector, () => ({
+      connectionId: "conn_1",
+      endedGrants: [ended],
+      manualRevocation: { message: "Remove Sigo in the settings of Linear." },
+    }));
+    expect(await disconnectConnector(rpc, { connectionId: "conn_1" })).toEqual({
+      connectionId: "conn_1",
+      endedGrants: [ended],
+      manualRevocation: { message: "Remove Sigo in the settings of Linear." },
+    });
+    close();
+  });
+
   it("roundtrips ConnectorsService RPCs and decodes MCP manifests, drift, and tool execution", async () => {
     const { rpc, server, close } = await connectRpc();
     const manifestHash = "a".repeat(64);
@@ -201,6 +223,64 @@ describe("proto-connectors client", () => {
     } finally {
       close();
     }
+  });
+
+  it("adds a server by its address, at once or through its sign-in page", async () => {
+    const { rpc, server, close } = await connectRpc();
+    const asked: unknown[] = [];
+    server.handleUnary(ConnectorsService.method.addMcpServer, ({ serverUrl, signIn, botId }) => {
+      const way = signIn.case === "token" ? signIn.value.token : signIn.case;
+      asked.push([serverUrl, way, botId]);
+      if (signIn.case === "discover") {
+        return {
+          outcome: {
+            case: "signIn",
+            value: {
+              state: "s".repeat(32),
+              authorizeUrl: "https://login.example/authorize",
+              redirectUri: signIn.value.returnTo,
+              expiresAt: 1_700_000_600_000,
+            },
+          },
+        };
+      }
+      return {
+        outcome: {
+          case: "added",
+          value: {
+            connection: {
+              id: "conn_wiki",
+              environmentId: "env-proto-1",
+              connectorId: "mcp",
+              kind: "owner_added",
+              displayName: "Acme wiki",
+              status: "unreviewed",
+              updatedAt: 1_700_000_000_000,
+            },
+          },
+        },
+      };
+    });
+    const serverUrl = "https://wiki.example/mcp";
+    const returnTo = "https://app.example/oauth/callback";
+
+    const page = await addMcpServer(rpc, { serverUrl, signIn: { method: "discover", returnTo } });
+    expect(page).toMatchObject({
+      outcome: "sign_in",
+      signIn: { authorizeUrl: "https://login.example/authorize", redirectUri: returnTo },
+    });
+    for (const signIn of [{ method: "token", token: " t0 " }, { method: "none" }] as const) {
+      expect(await addMcpServer(rpc, { serverUrl, signIn, botId: "bot_1" })).toMatchObject({
+        outcome: "added",
+        connection: { id: "conn_wiki", status: "unreviewed" },
+      });
+    }
+    expect(asked).toEqual([
+      [serverUrl, "discover", undefined],
+      [serverUrl, "t0", "bot_1"],
+      [serverUrl, "none", "bot_1"],
+    ]);
+    close();
   });
 });
 

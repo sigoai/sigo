@@ -54,9 +54,7 @@ export function projectBotConnectors(
     .flatMap((connectorId): BotServiceRow[] => {
       const entry = entries.get(connectorId);
       const all = signIns.filter((connection) => connection.connectorId === connectorId);
-      const live = all.filter((connection) => connection.status !== "disconnected");
-      // What is left of a disconnected service matters only while nothing replaced it.
-      const shown = live.length > 0 ? live : [all[0]];
+      const shown = all.length > 0 ? all : [undefined];
       return shown.map((connection) => {
         const grant = connection && grants.get(connection.id);
         return {
@@ -104,12 +102,12 @@ export function formatConnectionStatus(status: ConnectionStatus): string {
   switch (status) {
     case "active":
       return "Connected";
+    case "unreviewed":
+      return "Not reviewed";
     case "changed":
       return "Changed";
     case "reauth_required":
       return "Sign-in expired";
-    case "disconnected":
-      return "Not connected";
   }
 }
 
@@ -126,6 +124,25 @@ export function connectorErrorText(error: unknown, fallback: string): string {
       error.domainCode === DOMAIN_CODES.INVALID_OAUTH_STATE ||
       error.domainCode === DOMAIN_CODES.UNSUPPORTED);
   return explained ? error.rpcMessage : fallback;
+}
+
+const ADD_SERVER_CODES: ReadonlySet<string> = new Set([
+  DOMAIN_CODES.INVALID_REQUEST,
+  DOMAIN_CODES.UNSUPPORTED,
+  DOMAIN_CODES.SERVER_UNREACHABLE,
+  DOMAIN_CODES.NOT_MCP_SERVER,
+  DOMAIN_CODES.TOKEN_REQUIRED,
+  DOMAIN_CODES.SIGN_IN_REQUIRED,
+  DOMAIN_CODES.AUTH_FAILED,
+  DOMAIN_CODES.SIGN_IN_FAILED,
+  DOMAIN_CODES.LIMIT_EXCEEDED,
+]);
+
+/** Why a server was not added, with the next step. */
+export function addServerErrorText(error: unknown): string {
+  return isDaemonRpcError(error) && ADD_SERVER_CODES.has(error.domainCode)
+    ? error.rpcMessage
+    : "Could not reach the computer. Check that it is on, then try again.";
 }
 
 export * from "./catalog-list.ts";

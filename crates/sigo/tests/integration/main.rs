@@ -6,6 +6,7 @@ mod cli;
 mod coding_plan_resume;
 mod completion;
 mod computer_miniflare;
+mod connector_refresh_sigkill;
 mod connectors_mcp;
 mod daemon_logging;
 mod document_cli;

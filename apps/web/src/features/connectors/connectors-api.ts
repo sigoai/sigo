@@ -22,7 +22,7 @@ export interface ConnectorsApi extends BotConnectors {
  */
 export function useBotConnectors(
   environmentId: string,
-  botId: string,
+  botId: string | undefined,
   enabled = true,
 ): ConnectorsApi {
   const session = useEnvironmentContext();

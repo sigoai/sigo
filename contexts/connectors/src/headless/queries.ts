@@ -10,20 +10,18 @@ import {
 } from "@tanstack/react-query";
 
 import {
+  addMcpServer,
   approveMcpDrift,
   connectConnectorToken,
   disconnectConnector,
-  inspectMcpServer,
   listConnectors,
   refreshMcpServer,
   removeMcpServer,
-  saveMcpServer,
   setConnectionGrant,
+  type AddMcpServerRequest,
   type ApproveMcpDriftRequest,
   type ConnectConnectorTokenRequest,
   type ListConnectorsResponse,
-  type InspectMcpServerRequest,
-  type SaveMcpServerRequest,
   type SetConnectionGrantRequest,
 } from "../client.ts";
 import { withGrant } from "./connection-list.ts";
@@ -66,8 +64,7 @@ export interface BotConnectors {
   readonly connectToken: Mutation<typeof connectConnectorToken, ConnectConnectorTokenRequest>;
   readonly disconnect: Mutation<typeof disconnectConnector, string>;
   readonly setGrant: Mutation<typeof setConnectionGrant, Omit<SetConnectionGrantRequest, "botId">>;
-  readonly inspectMcp: Mutation<typeof inspectMcpServer, InspectMcpServerRequest>;
-  readonly saveMcp: Mutation<typeof saveMcpServer, SaveMcpServerRequest>;
+  readonly addMcp: Mutation<typeof addMcpServer, Omit<AddMcpServerRequest, "botId">>;
   readonly refreshMcp: Mutation<typeof refreshMcpServer, string>;
   readonly approveDrift: Mutation<typeof approveMcpDrift, ApproveMcpDriftRequest>;
   readonly removeMcp: Mutation<typeof removeMcpServer, string>;
@@ -76,7 +73,8 @@ export interface BotConnectors {
 export function useBotConnectors(
   key: string,
   rpc: DaemonRpcClient,
-  botId: string,
+  /** Absent in Settings, where no Bot gets anything. */
+  botId: string | undefined,
   enabled = true,
 ): BotConnectors {
   const queryClient = useQueryClient();
@@ -103,13 +101,15 @@ export function useBotConnectors(
 
   const setGrant = useMutation({
     ...policy,
-    mutationFn: (input: Omit<SetConnectionGrantRequest, "botId">) =>
-      setConnectionGrant(rpc, { ...input, botId }),
+    mutationFn(input: Omit<SetConnectionGrantRequest, "botId">) {
+      if (botId === undefined) throw new Error("A grant belongs to a Bot.");
+      return setConnectionGrant(rpc, { ...input, botId });
+    },
     // The row answers at once; the read that follows says what the computer kept.
     async onMutate({ connectionId, level }) {
       await queryClient.cancelQueries({ queryKey: connectorsListKey(key) });
       const before = queryClient.getQueryData<ListConnectorsResponse>(connectorsListKey(key));
-      if (before)
+      if (before && botId !== undefined)
         queryClient.setQueryData(
           connectorsListKey(key),
           withGrant(before, botId, connectionId, level),
@@ -122,14 +122,10 @@ export function useBotConnectors(
     onSettled: invalidate,
   });
 
-  const inspectMcp = useMutation({
+  const addMcp = useMutation({
     ...policy,
-    mutationFn: (input: InspectMcpServerRequest) => inspectMcpServer(rpc, input),
-  });
-
-  const saveMcp = useMutation({
-    ...policy,
-    mutationFn: (input: SaveMcpServerRequest) => saveMcpServer(rpc, input),
+    mutationFn: (input: Omit<AddMcpServerRequest, "botId">) =>
+      addMcpServer(rpc, { ...input, ...(botId !== undefined && { botId }) }),
     onSuccess: invalidate,
   });
 
@@ -159,8 +155,7 @@ export function useBotConnectors(
     connectToken,
     disconnect,
     setGrant,
-    inspectMcp,
-    saveMcp,
+    addMcp,
     refreshMcp,
     approveDrift,
     removeMcp,

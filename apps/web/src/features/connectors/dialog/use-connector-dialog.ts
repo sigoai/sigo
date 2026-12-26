@@ -1,6 +1,6 @@
 import type {
+  AddedServerLimit,
   ConnectionView,
-  InspectMcpServerResponse,
   McpFrozenManifest,
 } from "@sigo/connectors/contract";
 import {
@@ -12,9 +12,11 @@ import {
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { useRef, useState } from "react";
 
+import { signInReturnAddress } from "../connector-sign-in.ts";
 import type { ConnectorsApi } from "../connectors-api.ts";
 import { useBrowserSignIn, type BrowserSignIn } from "../use-browser-sign-in.ts";
-import { readServerAddress } from "./server-address.ts";
+import type { BrowserTarget } from "./browser-step.tsx";
+import { serverTrouble } from "./server-trouble.ts";
 import { atStart, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
 import { tokenProblem } from "./token-step.tsx";
 import { EMPTY_SERVER, type ServerDraft, type ServerTrouble } from "./url-step.tsx";
@@ -23,7 +25,12 @@ import { EMPTY_SERVER, type ServerDraft, type ServerTrouble } from "./url-step.t
 export type ConnectorStep =
   | { readonly name: "catalog" }
   /** Signing in on the page of the service. */
-  | { readonly name: "browser"; readonly target: SignInTarget }
+  | {
+      readonly name: "browser";
+      readonly target: BrowserTarget;
+      /** Only for a service that also takes a token. */
+      readonly withToken?: SignInTarget | undefined;
+    }
   | {
       readonly name: "token";
       readonly target: SignInTarget;
@@ -35,18 +42,16 @@ export type ConnectorStep =
       readonly trouble: ServerTrouble;
       readonly reconnect?: ConnectionRow | undefined;
     }
-  /** The tools of a new server. */
+  /** The plan has no room for another server. */
+  | { readonly name: "limit"; readonly limit: AddedServerLimit }
+  /** The tools of a server that wait for the owner. */
   | {
       readonly name: "review";
-      readonly server: InspectMcpServerResponse;
-      readonly draft: ServerDraft;
-      readonly problem?: string | undefined;
-    }
-  /** The tools of a server that changed them; `manifest` comes when the server has answered. */
-  | {
-      readonly name: "changed";
-      readonly row: ConnectionRow;
+      readonly connection: ConnectionView;
+      /** Absent until the server has said what it has now. */
       readonly manifest?: McpFrozenManifest | undefined;
+      /** It was added a moment ago, so `Cancel` takes it away again. */
+      readonly justAdded: boolean;
       readonly problem?: string | undefined;
     };
 
@@ -72,8 +77,9 @@ export interface ConnectorDialogFlow {
   readonly addByUrl: () => void;
   readonly editServer: (draft: ServerDraft) => void;
   readonly connectServer: () => void;
-  readonly allowServer: () => void;
-  readonly allowChange: () => void;
+  readonly allowTools: () => void;
+  /** Asks the server of the review again after it did not answer. */
+  readonly askAgain: () => void;
   readonly clearProblem: () => void;
   readonly close: () => void;
 }
@@ -98,61 +104,87 @@ export function useConnectorDialog({
   const [step, setStep] = useState<ConnectorStep>();
   /** Answers to a step that was left change nothing. */
   const visit = useRef(0);
+  /** What the Bot used when the dialog began to sign in. The list may name the new one by the end. */
+  const usedBefore = useRef<readonly BotConnectionRow[]>([]);
   const place: ConnectorPlace = { botName: bot?.name, computerName, host: api.host };
+  const known = (id: string) => api.data?.connections.some((item) => item.id === id) === true;
 
   function go(next: ConnectorStep | undefined): () => boolean {
     visit.current += 1;
-    const mine = visit.current;
     setStep(next);
+    return stillHere();
+  }
+
+  function stillHere(): () => boolean {
+    const mine = visit.current;
     return () => visit.current === mine;
   }
 
-  /** The other account of the connector that the Bot uses, as the list was before. */
-  function replacedBy(connection: ConnectionView): BotConnectionRow | undefined {
-    if (!api.data || !bot) return undefined;
-    return listBotConnections(api.data, bot.id).find(
+  function remember() {
+    usedBefore.current =
+      api.data && bot
+        ? listBotConnections(api.data, bot.id).filter((row) => row.level !== "off")
+        : [];
+  }
+
+  /** The connection is on the computer. A new server still has to show its tools. */
+  async function arrive(connection: ConnectionView, current: () => boolean, justAdded = false) {
+    if (connection.status === "unreviewed") {
+      void api.refresh();
+      if (current())
+        go({ name: "review", connection, manifest: connection.mcpManifest, justAdded });
+      return;
+    }
+    await api.refresh();
+    if (!current()) return;
+    const replaced = usedBefore.current.find(
       (row) =>
-        row.level !== "off" &&
         row.connection.id !== connection.id &&
         connectorKeyOf(row.connection) === connectorKeyOf(connection),
     );
-  }
-
-  async function finish(connection: ConnectionView, current: () => boolean) {
-    const replaced = replacedBy(connection);
-    await api.refresh();
-    if (!current()) return;
-    close();
+    leave();
     onMade({ connection, replaced });
   }
 
   const browser = useBrowserSignIn({
     rpc: api.rpc,
     host: api.host,
-    onConnected: ({ connection }, seen) => {
-      const mine = visit.current;
-      void finish(connection, () => seen && visit.current === mine);
+    onConnected: (connection, seen) => {
+      const current = stillHere();
+      void arrive(connection, () => seen && current(), !known(connection.id));
     },
   });
 
-  function close() {
+  function leave() {
     browser.stop();
     go(undefined);
   }
 
+  function close() {
+    // Nothing of a server stays that nobody wanted after reading its tools.
+    if (step?.name === "review" && step.justAdded) api.disconnect.mutate(step.connection.id);
+    leave();
+  }
+
+  const origin = { service: api.service, environmentId: api.environmentId, botId: bot?.id };
+
   function signIn(target: SignInTarget) {
-    if (target.entry.signIn[0] !== "oauth") {
+    const { entry, reconnect: again } = target;
+    remember();
+    if (entry.signIn[0] !== "oauth") {
       go({ name: "token", target });
       return;
     }
-    go({ name: "browser", target });
+    go({
+      name: "browser",
+      target,
+      withToken: entry.signIn.includes("token") ? target : undefined,
+    });
     browser.start({
-      service: api.service,
-      environmentId: api.environmentId,
-      botId: bot?.id,
-      connectorId: target.entry.id,
-      name: target.entry.name,
-      reconnectConnectionId: target.reconnect?.connection.id,
+      ...origin,
+      connectorId: entry.id,
+      name: entry.name,
+      reconnectConnectionId: again?.connection.id,
     });
   }
 
@@ -166,7 +198,7 @@ export function useConnectorDialog({
         ...(target.reconnect && { reconnectConnectionId: target.reconnect.connection.id }),
       },
       {
-        onSuccess: ({ connection }) => void finish(connection, current),
+        onSuccess: ({ connection }) => void arrive(connection, current),
         onError(error) {
           const problem = tokenProblem(error, target.entry.name, computerName);
           if (current()) go({ name: "token", target, problem });
@@ -182,127 +214,90 @@ export function useConnectorDialog({
     }
     const address = row.connection.serverUrl;
     if (address === undefined) return;
-    go({
-      name: "url",
-      draft: { address, signIn: "token", token: "" },
-      trouble: {},
-      reconnect: row,
-    });
+    go({ name: "url", draft: { ...EMPTY_SERVER, address }, trouble: {}, reconnect: row });
+  }
+
+  function addByUrl() {
+    const limit = api.data?.addedServerLimit;
+    if (limit && limit.used >= limit.servers) go({ name: "limit", limit });
+    else go({ name: "url", draft: EMPTY_SERVER, trouble: {} });
   }
 
   function connectServer() {
     if (step?.name !== "url") return;
     const { draft, reconnect: again } = step;
-    const address = readServerAddress(draft.address);
-    if (address.kind !== "url") {
-      go({ ...step, trouble: { address: ADDRESS_TROUBLE[address.kind] } });
-      return;
-    }
-    const asked = { ...draft, address: address.url };
-    const current = go({ ...step, draft: asked, trouble: {} });
-    api.inspectMcp.mutate(
-      { serverUrl: address.url, ...bearerOf(asked) },
+    const serverUrl = draft.address.trim();
+    remember();
+    const current = go({ ...step, trouble: {} });
+    api.addMcp.mutate(
+      { serverUrl, signIn: signInOf(draft, api.host) },
       {
-        onSuccess(server) {
-          if (!current()) return;
-          if (server.tools.length === 0) {
-            const trouble = { address: "This server offers no tools, so there is nothing to use." };
-            go({ ...step, draft: asked, trouble });
-          } else if (again?.connection.mcpManifest?.manifestHash === server.manifestHash) {
-            // The owner has read these tools before.
-            saveServer(server, asked, () => go({ name: "review", server, draft: asked }));
-          } else {
-            go({ name: "review", server, draft: asked });
+        onSuccess(answer) {
+          if (answer.outcome === "added") {
+            const { connection } = answer;
+            void arrive(connection, current, !known(connection.id));
+            return;
           }
+          if (!current()) return;
+          const name = again?.name ?? hostOf(serverUrl);
+          go({
+            name: "browser",
+            target: { entry: { name, mark: undefined }, reconnect: again },
+          });
+          browser.follow({ ...origin, name, serverUrl }, answer.signIn);
         },
         onError(error) {
-          if (current()) go({ ...step, ...serverTrouble(error, asked, computerName) });
+          if (!current()) return;
+          const limit = api.data?.addedServerLimit;
+          if (limit && codeOf(error) === DOMAIN_CODES.LIMIT_EXCEEDED) go({ name: "limit", limit });
+          else go({ ...step, ...serverTrouble(error, draft, computerName) });
         },
       },
     );
-  }
-
-  function saveServer(
-    server: InspectMcpServerResponse,
-    draft: ServerDraft,
-    onProblem: (error: unknown) => void,
-  ) {
-    const mine = visit.current;
-    const current = () => visit.current === mine;
-    api.saveMcp.mutate(
-      {
-        serverUrl: server.serverUrl,
-        serverName: server.serverName,
-        expectedManifestHash: server.manifestHash,
-        ...bearerOf(draft),
-        ...(bot && { botId: bot.id }),
-      },
-      {
-        onSuccess: ({ connection }) => void finish(connection, current),
-        onError(error) {
-          if (current()) onProblem(error);
-        },
-      },
-    );
-  }
-
-  function allowServer() {
-    if (step?.name !== "review") return;
-    const { server, draft } = step;
-    const current = go({ name: "review", server, draft });
-    saveServer(server, draft, (error) => {
-      if (!changedWhileReading(error)) {
-        go({ ...step, problem: notSaved(computerName) });
-        return;
-      }
-      api.inspectMcp.mutate(
-        { serverUrl: server.serverUrl, ...bearerOf(draft) },
-        {
-          onSuccess(next) {
-            if (current()) go({ name: "review", server: next, draft, problem: CHANGED_MEANWHILE });
-          },
-          onError() {
-            if (current()) go({ ...step, problem: notSaved(computerName) });
-          },
-        },
-      );
-    });
   }
 
   /** Asks the server first: what is stored may be out of date, or the server took it back. */
-  function review(row: ConnectionRow, problem?: string) {
-    const current = go({ name: "changed", row, problem });
-    api.refreshMcp.mutate(row.connection.id, {
-      onSuccess({ manifest, diff }) {
+  function read(connection: ConnectionView, justAdded: boolean, problem?: string) {
+    const current = go({ name: "review", connection, justAdded, problem });
+    api.refreshMcp.mutate(connection.id, {
+      onSuccess(answer) {
         if (!current()) return;
-        if (diff.hasDrift) go({ name: "changed", row, manifest, problem });
-        else close();
+        if (answer.manifest.hasDrift)
+          go({
+            name: "review",
+            connection: answer.connection,
+            manifest: answer.manifest,
+            justAdded,
+            problem,
+          });
+        else leave();
       },
       onError() {
-        if (current())
-          go({
-            name: "changed",
-            row,
-            problem: `${row.name} did not answer. Nothing was changed. Try again.`,
-          });
+        const text = `${connection.displayName} did not answer. Nothing was changed. Try again.`;
+        if (current()) go({ name: "review", connection, justAdded, problem: text });
       },
     });
   }
 
-  function allowChange() {
-    if (step?.name !== "changed") return;
-    const { row, manifest } = step;
+  function allowTools() {
+    if (step?.name !== "review") return;
+    const { connection, manifest, justAdded } = step;
     const expectedManifestHash = manifest?.liveManifestHash;
     if (expectedManifestHash === undefined) return;
-    const current = go({ name: "changed", row, manifest });
+    const current = go({ ...step, problem: undefined });
     api.approveDrift.mutate(
-      { connectionId: row.connection.id, expectedManifestHash },
+      { connectionId: connection.id, expectedManifestHash },
       {
-        onSuccess: ({ connection }) => void finish(connection, current),
+        onSuccess: (answer) => void arrive(answer.connection, current),
         onError(error) {
           if (!current()) return;
-          if (changedWhileReading(error)) review(row, CHANGED_MEANWHILE);
-          else go({ ...step, problem: notSaved(computerName) });
+          if (codeOf(error) === DOMAIN_CODES.MANIFEST_CHANGED_DURING_REVIEW)
+            read(connection, justAdded, CHANGED_MEANWHILE);
+          else
+            go({
+              ...step,
+              problem: `${atStart(computerName)} could not save this. Nothing was changed. Try again.`,
+            });
         },
       },
     );
@@ -316,16 +311,24 @@ export function useConnectorDialog({
     openCatalog: () => void go({ name: "catalog" }),
     signIn,
     reconnect,
-    review: (row) => review(row),
+    review: ({ connection }) => {
+      remember();
+      read(connection, false);
+    },
     chooseToken: (target) => void go({ name: "token", target }),
     connectToken,
-    addByUrl: () => void go({ name: "url", draft: EMPTY_SERVER, trouble: {} }),
+    addByUrl,
     editServer: (draft) => {
-      if (step?.name === "url") go({ ...step, draft, trouble: keepNeed(step.trouble) });
+      if (step?.name !== "url") return;
+      // What was wrong is about the text before. Why this way to sign in was chosen stays true.
+      const signInText = draft.signIn === step.draft.signIn ? step.trouble.signIn : undefined;
+      go({ ...step, draft, trouble: { signIn: signInText } });
     },
     connectServer,
-    allowServer,
-    allowChange,
+    allowTools,
+    askAgain: () => {
+      if (step?.name === "review") read(step.connection, step.justAdded);
+    },
     clearProblem: () => {
       if (step?.name === "token" && step.problem !== undefined)
         go({ name: "token", target: step.target });
@@ -334,57 +337,25 @@ export function useConnectorDialog({
   };
 }
 
-const ADDRESS_TROUBLE = {
-  command:
-    "This is a command. Sigo connects only to a server with an address that starts with https://.",
-  invalid: "This is not an address. It starts with https://.",
-} as const;
-
 const CHANGED_MEANWHILE =
   "The server changed its tools while you were reading. These are the ones it has now.";
 
-const notSaved = (computerName: string) =>
-  `${atStart(computerName)} could not save this. Nothing was changed. Try again.`;
-
-/** What was wrong is about the text before; that the server needs a token stays true. */
-const keepNeed = ({ needsToken }: ServerTrouble): ServerTrouble => ({ needsToken });
-
-const bearerOf = ({ signIn, token }: ServerDraft) =>
-  signIn === "token" && token.trim() ? { bearerToken: token.trim() } : {};
-
-const changedWhileReading = (error: unknown) =>
-  isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.MANIFEST_CHANGED_DURING_REVIEW;
-
-function serverTrouble(
-  error: unknown,
-  draft: ServerDraft,
-  computerName: string,
-): { readonly draft: ServerDraft; readonly trouble: ServerTrouble } {
-  const code = isDaemonRpcError(error) ? error.domainCode : undefined;
-  if (code === DOMAIN_CODES.AUTH_FAILED) {
-    if (draft.signIn === "token")
-      return {
-        draft,
-        trouble: {
-          token: "The server did not accept this token. Check that it has not expired.",
-        },
-      };
-    return { draft: { ...draft, signIn: "token" }, trouble: { needsToken: true } };
+function signInOf({ signIn, token }: ServerDraft, host: boolean) {
+  switch (signIn) {
+    case "discover":
+      return { method: "discover", returnTo: signInReturnAddress(host) } as const;
+    case "token":
+      return { method: "token", token: token.trim() } as const;
+    case "none":
+      return { method: "none" } as const;
   }
-  if (code === DOMAIN_CODES.INVALID_REQUEST)
-    return {
-      draft,
-      trouble: { address: "Sigo connects only to an address that starts with https://." },
-    };
-  if (code === DOMAIN_CODES.UPSTREAM_ERROR)
-    return {
-      draft,
-      trouble: {
-        address: `No MCP server answers at this address. Check the spelling, and that ${computerName} can reach it. It often ends in /mcp.`,
-      },
-    };
-  return {
-    draft,
-    trouble: { address: `${atStart(computerName)} did not answer. Wake it, then try again.` },
-  };
+}
+
+/** The host of an address that the Host daemon took, however it was typed. */
+function hostOf(address: string): string {
+  return address.replace(/^[a-z]+:\/\//i, "").split(/[/?#]/)[0] ?? address;
+}
+
+function codeOf(error: unknown): string | undefined {
+  return isDaemonRpcError(error) ? error.domainCode : undefined;
 }

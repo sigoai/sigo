@@ -19,8 +19,8 @@ export const EMPTY_SERVER: ServerDraft = { address: "", signIn: "discover", toke
 export interface ServerTrouble {
   readonly address?: string | undefined;
   readonly token?: string | undefined;
-  /** The server does not say how to sign in, so `Paste a token` was chosen for the owner. */
-  readonly needsToken?: boolean | undefined;
+  /** Why another way to sign in was chosen for the owner. */
+  readonly signIn?: string | undefined;
 }
 
 const WAYS = [
@@ -110,9 +110,7 @@ export function UrlStep({
           onChange={(signIn) => onChange({ ...draft, signIn })}
         />
         <p role="status" className={STEP_HELP}>
-          {trouble.needsToken && draft.signIn === "token"
-            ? "The server does not say how to sign in. Paste a token from the people who run it."
-            : HINTS[draft.signIn]}
+          {trouble.signIn ?? HINTS[draft.signIn]}
         </p>
       </div>
       {draft.signIn === "token" && (
@@ -127,7 +125,7 @@ export function UrlStep({
                 id={id}
                 type="password"
                 autoComplete="off"
-                autoFocus={trouble.needsToken === true || reconnect !== undefined}
+                autoFocus={trouble.signIn !== undefined}
                 placeholder="Paste the token"
                 value={draft.token}
                 aria-invalid={invalid}
@@ -155,7 +153,8 @@ export function UrlLimitStep({
   readonly planName: string;
   readonly limit: number;
   readonly onComparePlans: () => void;
-  readonly onOpenConnectors: () => void;
+  /** The page of Settings where a server can be disconnected. */
+  readonly onOpenConnectors?: (() => void) | undefined;
   readonly onCancel: () => void;
 }) {
   return (
@@ -163,7 +162,14 @@ export function UrlLimitStep({
       title={limit === 1 ? "The one place is taken" : `All ${limit} places are taken`}
       lead={`Your ${planName} plan has room for ${limit} ${limit === 1 ? "server" : "servers"} added by URL. Disconnect one you no longer use, or compare plans. Services from the list do not count.`}
       quiet={{ label: "Compare plans", onPress: onComparePlans }}
-      button={{ label: "Open Connectors", tone: "main", noKey: true, onPress: onOpenConnectors }}
+      button={
+        onOpenConnectors && {
+          label: "Open Connectors",
+          tone: "main",
+          noKey: true,
+          onPress: onOpenConnectors,
+        }
+      }
       onCancel={onCancel}
     />
   );

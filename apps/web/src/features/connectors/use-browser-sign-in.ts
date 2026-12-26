@@ -1,17 +1,14 @@
 import { completeConnectorOAuth } from "@sigo/connectors/client";
-import type {
-  CompleteConnectorOAuthResponse,
-  StartConnectorOAuthResponse,
-} from "@sigo/connectors/contract";
+import type { ConnectionView, StartConnectorOAuthResponse } from "@sigo/connectors/contract";
 import { connectorErrorText } from "@sigo/connectors/headless";
 import { DOMAIN_CODES, isDaemonRpcError, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import { useEffect, useRef, useState } from "react";
 
-import { leaveApp, openBeside, openTab } from "../account/page-location.ts";
+import { leaveApp, openBeside, openTab, type OpenedTab } from "../account/page-location.ts";
 import {
   awaitSignInAnswer,
   leaveForSignIn,
-  requestSignInPage,
+  requestSignIn,
   type ConnectorSignIn,
   type SignInAnswer,
 } from "./connector-sign-in.ts";
@@ -38,6 +35,8 @@ export interface BrowserSignIn {
   readonly phase: BrowserSignInPhase;
   /** Call it while a press is handled, or the browser refuses the tab. */
   readonly start: (signIn: ConnectorSignIn) => void;
+  /** Goes on with a page that the computer has named already. */
+  readonly follow: (signIn: ConnectorSignIn, page: StartConnectorOAuthResponse) => void;
   /** Opens the page again, or starts over once the sign-in has run out. */
   readonly reopen: () => void;
   /** Stops waiting. An answer that comes later belongs to nothing. */
@@ -66,7 +65,7 @@ export function useBrowserSignIn({
   /** Desktop: the page opens in the system browser. */
   readonly host: boolean;
   /** `seen` is false when nobody waits any more; the connection is there all the same. */
-  readonly onConnected: (response: CompleteConnectorOAuthResponse, seen: boolean) => void;
+  readonly onConnected: (connection: ConnectionView, seen: boolean) => void;
 }): BrowserSignIn {
   const [phase, setPhase] = useState<BrowserSignInPhase>(STARTING);
   const current = useRef<Attempt | undefined>(undefined);
@@ -98,7 +97,7 @@ export function useBrowserSignIn({
     if (!attempt.over) setPhase({ kind: "saving" });
     // The computer hears of a refusal too, so that it stops waiting.
     completeConnectorOAuth(rpc, answer).then(
-      (response) => onConnected(response, !attempt.over),
+      ({ connection }) => onConnected(connection, !attempt.over),
       (error: unknown) => end(attempt, problemOf(error, answer.error)),
     );
   }
@@ -114,31 +113,55 @@ export function useBrowserSignIn({
     setPhase({ kind: "waiting", long: false });
   }
 
-  function start(signIn: ConnectorSignIn) {
+  function begin(signIn: ConnectorSignIn): Attempt {
     stop();
     const attempt: Attempt = { signIn, over: false, release: () => undefined };
     current.current = attempt;
     setPhase(STARTING);
-    const tab = host ? undefined : openTab(`Opening ${signIn.name}…`);
-    requestSignInPage(rpc, signIn, host).then(
-      (page) => {
-        if (attempt.over) {
-          tab?.close();
-        } else if (host) {
-          wait(attempt, page);
-          leaveApp(page.authorizeUrl);
-        } else if (tab) {
-          wait(attempt, page);
-          tab.go(page.authorizeUrl);
-        } else {
-          leaveForSignIn(signIn, page);
+    return attempt;
+  }
+
+  function openPage(
+    attempt: Attempt,
+    page: StartConnectorOAuthResponse,
+    tab: OpenedTab | undefined,
+  ) {
+    if (attempt.over) {
+      tab?.close();
+    } else if (host) {
+      wait(attempt, page);
+      leaveApp(page.authorizeUrl);
+    } else if (tab) {
+      wait(attempt, page);
+      tab.go(page.authorizeUrl);
+    } else {
+      leaveForSignIn(attempt.signIn, page);
+    }
+  }
+
+  const newTab = ({ name }: ConnectorSignIn) => (host ? undefined : openTab(`Opening ${name}…`));
+
+  function start(signIn: ConnectorSignIn) {
+    const attempt = begin(signIn);
+    const tab = newTab(signIn);
+    requestSignIn(rpc, signIn, host).then(
+      (requested) => {
+        if (requested.kind === "page") {
+          openPage(attempt, requested.page, tab);
+          return;
         }
+        tab?.close();
+        onConnected(requested.connection, !attempt.over);
       },
       (error: unknown) => {
         tab?.close();
         end(attempt, problemOf(error, undefined));
       },
     );
+  }
+
+  function follow(signIn: ConnectorSignIn, page: StartConnectorOAuthResponse) {
+    openPage(begin(signIn), page, newTab(signIn));
   }
 
   function reopen() {
@@ -150,14 +173,23 @@ export function useBrowserSignIn({
     else openBeside(page.authorizeUrl);
   }
 
-  return { phase, start, reopen, stop };
+  return { phase, start, follow, reopen, stop };
 }
+
+/** What the Host daemon explains about a server whose sign-in is tried again. */
+const ADDING: ReadonlySet<string> = new Set([
+  DOMAIN_CODES.SERVER_UNREACHABLE,
+  DOMAIN_CODES.NOT_MCP_SERVER,
+  DOMAIN_CODES.TOKEN_REQUIRED,
+  DOMAIN_CODES.LIMIT_EXCEEDED,
+]);
 
 function problemOf(error: unknown, refusal: string | undefined): SignInProblem {
   if (!isDaemonRpcError(error)) return { kind: "offline" };
   if (refusal === "access_denied") return { kind: "cancelled" };
   if (refusal !== undefined) return { kind: "refused", code: refusal };
-  const text = connectorErrorText(error, "");
+  const text =
+    connectorErrorText(error, "") || (ADDING.has(error.domainCode) ? error.rpcMessage : "");
   if (!text) return { kind: "offline" };
   return {
     kind: error.domainCode === DOMAIN_CODES.UNSUPPORTED ? "unsupported" : "explained",

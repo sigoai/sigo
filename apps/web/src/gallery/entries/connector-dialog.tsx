@@ -240,7 +240,9 @@ const URL_STEPS: readonly {
     step: "urlNeedsToken",
     title: "The server needs a token",
     draft: { address: WIKI, signIn: "token" },
-    trouble: { needsToken: true },
+    trouble: {
+      signIn: "The server does not say how to sign in. Paste a token from the people who run it.",
+    },
   },
   {
     step: "urlCommand",
@@ -317,6 +319,7 @@ function Review({ tools }: { readonly tools: readonly (typeof WIKI_TOOLS)[number
         pending={false}
         problem={undefined}
         onAllow={noop}
+        onRetry={noop}
         onCancel={noop}
       />
     </Panel>

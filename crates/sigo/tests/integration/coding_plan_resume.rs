@@ -24,9 +24,11 @@ use sigo_protocol::bots::v1::{
     GetBotResponse, SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest,
     SendBotMessageResponse, bots_service,
 };
+use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
+use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
 use sigo_protocol::connectors::v2::{
-    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, InspectMcpServerRequest,
-    InspectMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+    AddMcpServerRequest, AddMcpServerResponse, ApproveMcpDriftRequest, ApproveMcpDriftResponse,
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, McpNoSignIn,
     SetConnectionGrantRequest, SetConnectionGrantResponse, connectors_service,
 };
 use sigo_protocol::model_access::v1::{
@@ -1077,38 +1079,38 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .await
         .unwrap();
 
-    // Inspect, approve, and grant the remote MCP server to this Bot.
-    let inspected: InspectMcpServerResponse = client
+    // Add, approve, and grant the remote MCP server to this Bot.
+    let answer: AddMcpServerResponse = client
         .rpc()
         .unary(
-            connectors_service::methods::INSPECT_MCP_SERVER,
-            &InspectMcpServerRequest {
+            connectors_service::methods::ADD_MCP_SERVER,
+            &AddMcpServerRequest {
                 server_url: remote_mcp_url.clone(),
-                bearer_token: None,
+                sign_in: Some(SignIn::None(McpNoSignIn {})),
+                bot_id: Some(bot_id.clone()),
             },
             RpcCallOptions::default(),
         )
         .await
         .unwrap();
-
-    let saved: SaveMcpServerResponse = client
+    let Some(Outcome::Added(added)) = answer.outcome else {
+        panic!("the server asks for no sign-in");
+    };
+    let added = added.connection.unwrap();
+    let conn_id = added.id;
+    let _: ApproveMcpDriftResponse = client
         .rpc()
         .unary(
-            connectors_service::methods::SAVE_MCP_SERVER,
-            &SaveMcpServerRequest {
-                server_url: remote_mcp_url.clone(),
-                server_name: "ReleaseNotesMCP".to_owned(),
-                bearer_token: None,
-                expected_manifest_hash: inspected.manifest_hash,
-                bot_id: Some(bot_id.clone()),
-                grant_level: None,
+            connectors_service::methods::APPROVE_MCP_DRIFT,
+            &ApproveMcpDriftRequest {
+                connection_id: conn_id.clone(),
+                expected_manifest_hash: added.mcp_manifest.unwrap().live_manifest_hash.unwrap(),
                 approved_by: Some("owner".to_owned()),
             },
             RpcCallOptions::default(),
         )
         .await
         .unwrap();
-    let conn_id = saved.connection.unwrap().id;
     let _: SetConnectionGrantResponse = client
         .rpc()
         .unary(

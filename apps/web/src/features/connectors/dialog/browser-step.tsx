@@ -8,6 +8,11 @@ import {
 } from "./sign-in-target.ts";
 import { StepFrame, type StepFrameProps } from "./step-frame.tsx";
 
+/** A `SignInTarget`, or a server that was added by its address and has no mark. */
+export interface BrowserTarget extends Pick<SignInTarget, "reconnect" | "inUse"> {
+  readonly entry: { readonly name: string; readonly mark: string | undefined };
+}
+
 /** Signing in on the page of the service, in the browser: it waits, saves, or says why it ended. */
 export function BrowserStep({
   target,
@@ -17,7 +22,7 @@ export function BrowserStep({
   onUseToken,
   onCancel,
 }: {
-  readonly target: SignInTarget;
+  readonly target: BrowserTarget;
   readonly place: ConnectorPlace;
   readonly phase: BrowserSignInPhase;
   readonly onReopen: () => void;
@@ -51,7 +56,7 @@ export function BrowserStep({
 }
 
 function stepOf(
-  target: SignInTarget,
+  target: BrowserTarget,
   place: ConnectorPlace,
   phase: BrowserSignInPhase,
   onReopen: () => void,
@@ -94,20 +99,24 @@ function stepOf(
   }
 }
 
-function titleOf({ entry, reconnect, inUse }: SignInTarget): string {
+function titleOf({ entry, reconnect, inUse }: BrowserTarget): string {
   if (reconnect) return `Reconnect ${entry.name}`;
   return inUse ? `Connect another ${entry.name} account` : `Connect ${entry.name}`;
 }
 
-function nextOf({ reconnect }: SignInTarget, place: ConnectorPlace): string {
+function nextOf({ reconnect }: BrowserTarget, place: ConnectorPlace): string {
   if (!reconnect)
     return `Sign in there and choose what ${whoUses(place)} may see. Sigo goes on by itself.`;
-  const { externalAccountLabel } = reconnect.connection;
-  const as = externalAccountLabel ? `as ${externalAccountLabel}` : "with the same account";
+  // The account of an added server is its address.
+  const { externalAccountLabel, kind } = reconnect.connection;
+  const as =
+    externalAccountLabel && kind === "catalog"
+      ? `as ${externalAccountLabel}`
+      : "with the same account";
   return `Sign in ${as} again. Every Bot that uses it goes on by itself.`;
 }
 
-function helpOf({ entry, inUse }: SignInTarget, place: ConnectorPlace, long: boolean): string {
+function helpOf({ entry, inUse }: BrowserTarget, place: ConnectorPlace, long: boolean): string {
   if (long) return "If you closed the page, open it again. If you are done there, wait a moment.";
   if (!inUse) return keptOn(place);
   const first = inUse.account || "the first one";

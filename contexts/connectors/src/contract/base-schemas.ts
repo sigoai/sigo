@@ -7,6 +7,7 @@ import {
   CONNECTION_KINDS,
   CONNECTOR_SIGN_IN_METHODS,
   MCP_DRIFT_KINDS,
+  type AddedServerLimit,
   type ConnectionGrant,
   type ConnectionGrantLevel,
   type ConnectionStatus,
@@ -51,7 +52,7 @@ export const connectorCatalogEntrySchema: z.ZodType<ConnectorCatalogEntry> = z.o
 
 export const mcpFrozenToolSchema: z.ZodType<McpFrozenTool> = z.object({
   name: z.string().min(1).max(160),
-  description: z.string().max(4000),
+  description: z.string(),
   inputSchema: z.record(z.string(), z.unknown()),
   schemaHash: z.string().min(16).max(128),
   effect: connectorEffectClassSchema,
@@ -60,7 +61,7 @@ export const mcpFrozenToolSchema: z.ZodType<McpFrozenTool> = z.object({
   // A kind that a newer Host daemon adds counts as none, so the rest of the manifest stays readable.
   driftKind: z.enum(MCP_DRIFT_KINDS).optional().catch(undefined),
   driftSummary: z.string().max(400).optional(),
-  liveDescription: z.string().max(4000).optional(),
+  liveDescription: z.string().optional(),
   liveInputSchema: z.record(z.string(), z.unknown()).optional(),
   liveSchemaHash: z.string().min(16).max(128).optional(),
   liveEffect: connectorEffectClassSchema.optional(),
@@ -71,7 +72,7 @@ export const mcpFrozenManifestSchema: z.ZodType<McpFrozenManifest> = z.object({
   serverUrl: z.string().url(),
   serverName: z.string().min(1).max(120),
   approvedAt: z.number().int(),
-  approvedBy: z.string().min(1).max(120),
+  approvedBy: z.string().max(120),
   manifestHash: z.string().min(16).max(128),
   lastCheckedAt: z.number().int(),
   hasDrift: z.boolean(),
@@ -82,8 +83,8 @@ export const mcpFrozenManifestSchema: z.ZodType<McpFrozenManifest> = z.object({
 export const mcpToolDriftItemSchema: z.ZodType<McpToolDriftItem> = z.object({
   toolName: z.string().min(1).max(160),
   kind: z.enum(["added", "removed", "description_changed", "schema_changed"]),
-  frozenDescription: z.string().max(4000).optional(),
-  liveDescription: z.string().max(4000).optional(),
+  frozenDescription: z.string().optional(),
+  liveDescription: z.string().optional(),
   frozenSchemaHash: z.string().max(128).optional(),
   liveSchemaHash: z.string().max(128).optional(),
   frozenEffect: connectorEffectClassSchema.optional(),
@@ -117,6 +118,12 @@ export const connectionGrantSchema: z.ZodType<ConnectionGrant> = z.object({
   connectionId: z.string().regex(idPattern),
   level: connectionGrantLevelSchema,
   updatedAt: z.number().int(),
+});
+
+export const addedServerLimitSchema: z.ZodType<AddedServerLimit> = z.object({
+  plan: z.string().min(1).max(40),
+  servers: z.number().int().nonnegative(),
+  used: z.number().int().nonnegative(),
 });
 
 export const connectServicesSettingDetailsSchema: z.ZodType<ConnectServicesSettingDetails> =

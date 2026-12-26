@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import {
+  disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
   listConnectorsResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
@@ -36,11 +37,16 @@ test("the owner signs in to Linear from a Bot, and another Bot uses it with one 
   test.setTimeout(120_000);
   const root = mkdtempSync("/tmp/sigo-connector-sign-in-");
   let linear: FakeConnectorService | undefined;
+  let wiki: FakeConnectorService | undefined;
   let environment: BrowserBotEnvironment | undefined;
   try {
     linear = await startFakeConnectorService({
       signIn: true,
       tools: [{ name: "list_issues", readOnly: true, reply: "PAY-7 is open" }],
+    });
+    wiki = await startFakeConnectorService({
+      signIn: true,
+      tools: [{ name: "search_pages", readOnly: true, reply: "Payments runbook" }],
     });
     environment = await startBrowserBotEnvironment({
       browser,
@@ -113,15 +119,38 @@ test("the owner signs in to Linear from a Bot, and another Bot uses it with one 
     // Both attempts used one registration.
     expect(linear.signIn?.registrations).toHaveLength(1);
 
-    const called = await owner("/api/connectors/execute", {
-      botId,
-      connectionId: connections[0]?.id,
-      toolName: "list_issues",
-      args: {},
-    });
-    const result = executeConnectorToolResponseSchema.parse(await called.json());
+    const connectionId = connections[0]?.id;
+    const listIssues = async () => {
+      const call = { botId, connectionId, toolName: "list_issues", args: {} };
+      const called = await owner("/api/connectors/execute", call);
+      return executeConnectorToolResponseSchema.parse(await called.json());
+    };
+    const result = await listIssues();
     expect(result.ok && result.text).toContain("PAY-7 is open");
     expect(linear.calls).toEqual(["list_issues"]);
+
+    // The service ends the token early. The computer renews the sign-in without the owner.
+    linear.signIn?.expireAccessTokens();
+    expect((await listIssues()).ok).toBe(true);
+    expect(linear.signIn?.refreshes).toBe(1);
+
+    // A server that the owner adds by its address signs in the same way, and waits for the review
+    // (SIGO-1361).
+    await panel.getByRole("button", { name: "Add a connector" }).click();
+    await dialog.getByRole("button", { name: /^Add by URL/ }).click();
+    await dialog.getByLabel("Server address").fill(wiki.url);
+    const asked = page.waitForEvent("popup");
+    await dialog.getByRole("button", { name: /^Connect/ }).click();
+    await (await asked).getByRole("link", { name: "Allow" }).click({ timeout: 20_000 });
+    await expect(dialog.getByRole("heading", { name: /^Let Iris use/ })).toBeVisible({
+      timeout: 20_000,
+    });
+    const added = panel.locator('[data-slot="connector-row"][data-connector-id="mcp"]');
+    await expect(added).toHaveAttribute("data-state", "unreviewed");
+    await dialog.getByRole("button", { name: /^Allow 1 tool/ }).click();
+    await expect(added).toHaveAttribute("data-state", "connected", { timeout: 10_000 });
+    const server = (await connectors()).connections.find(({ kind }) => kind === "owner_added");
+    expect(server).toMatchObject({ status: "active", serverUrl: wiki.url });
 
     // Another Bot of the computer uses the same sign-in: one press, and no page of the service.
     await page.goto(environment.botHref(novaId), { waitUntil: "domcontentloaded" });
@@ -140,7 +169,11 @@ test("the owner signs in to Linear from a Bot, and another Bot uses it with one 
     await page.getByRole("menuitemradio", { name: /^Read only/ }).click();
     await expect(level).toHaveText("Read only");
     const levels = async () =>
-      Object.fromEntries((await connectors()).grants.map((grant) => [grant.botId, grant.level]));
+      Object.fromEntries(
+        (await connectors()).grants
+          .filter((grant) => grant.connectionId === connectionId)
+          .map((grant) => [grant.botId, grant.level]),
+      );
     await expect.poll(levels).toEqual({ [botId]: "write", [novaId]: "read" });
     await page.reload({ waitUntil: "domcontentloaded" });
     await panel.getByRole("tab", { name: "Settings" }).click();
@@ -158,13 +191,24 @@ test("the owner signs in to Linear from a Bot, and another Bot uses it with one 
 
     // No code or token is readable: not in the state of the computer, and not at the account
     // service and the Relay, which keep their storage under the same root.
-    const secrets = linear.signIn?.secrets ?? [];
-    expect(secrets.length).toBeGreaterThanOrEqual(4);
+    const secrets = [...(linear.signIn?.secrets ?? []), ...(wiki.signIn?.secrets ?? [])];
+    expect(secrets.length).toBeGreaterThanOrEqual(7);
     expect(filesUnder(root).length).toBeGreaterThan(5);
     expect(leaks(root, secrets)).toEqual([]);
+
+    // Disconnecting revokes the refresh token and the access token.
+    const ended = await owner("/api/connectors/disconnect", { connectionId });
+    const { endedGrants } = disconnectConnectorResponseSchema.parse(await ended.json());
+    expect(Object.fromEntries(endedGrants.map((grant) => [grant.botId, grant.level]))).toEqual({
+      [botId]: "write",
+      [novaId]: "read",
+    });
+    expect(linear.signIn?.revocations).toHaveLength(2);
+    expect((await connectors()).connections.map(({ id }) => id)).toEqual([server?.id]);
   } finally {
     await environment?.dispose();
     await linear?.close();
+    await wiki?.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

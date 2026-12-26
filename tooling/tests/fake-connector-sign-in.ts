@@ -9,6 +9,16 @@ export interface FakeSignIn {
   readonly registrations: readonly unknown[];
   /** Codes and tokens that this service gave out. */
   readonly secrets: readonly string[];
+  /** Every refresh token or access token that a client asked to revoke. */
+  readonly revocations: readonly string[];
+  /** How many times a client refreshed its tokens. */
+  readonly refreshes: number;
+  /** While true, the service answers `503` to a revocation and ends nothing. */
+  revocationFails: boolean;
+  /** Ends every access token. A refresh still brings a new one. */
+  expireAccessTokens(): void;
+  /** Ends every sign-in: a refresh is answered with `invalid_grant`. */
+  endSignIns(): void;
   /** Answers a request that belongs to the sign-in, or a call without a token from here. */
   answer(request: IncomingMessage, body: string, response: ServerResponse): boolean;
 }
@@ -19,12 +29,15 @@ const registrationSchema = z.looseObject({
 });
 
 /**
- * Metadata, dynamic registration, a consent page and a token endpoint that checks PKCE, the
- * resource and the redirect address. The Rust twin is `test_support/sign_in.rs`.
+ * Metadata, dynamic registration, a consent page, revocation, and a token endpoint that checks PKCE,
+ * the resource and the redirect address. A refresh ends the tokens from before it. The Rust twin is `test_support/sign_in.rs`.
  */
 export function createFakeSignIn(origin: string): FakeSignIn {
   const registrations: z.infer<typeof registrationSchema>[] = [];
   const secrets: string[] = [];
+  const revocations: string[] = [];
+  /** Access token by the refresh token that came with it. */
+  const signIns = new Map<string, string>();
   const tokens = new Set<string>();
   const codes = new Map<string, URLSearchParams>();
   const resource = `${origin}/mcp`;
@@ -51,7 +64,48 @@ export function createFakeSignIn(origin: string): FakeSignIn {
       <a href="${back({ code })}">Allow</a> <a href="${back({ error: "access_denied" })}">Deny</a>`;
   }
 
+  function issue(response: ServerResponse) {
+    const [access, refresh] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
+    tokens.add(access);
+    signIns.set(refresh, access);
+    secrets.push(access, refresh);
+    json(response, 200, {
+      access_token: access,
+      refresh_token: refresh,
+      token_type: "bearer",
+      expires_in: 3600,
+    });
+  }
+
+  /** Ends the sign-in of a refresh token, with the access token that came with it. */
+  function end(refresh: string): boolean {
+    const access = signIns.get(refresh);
+    if (access !== undefined) tokens.delete(access);
+    return signIns.delete(refresh);
+  }
+
+  function revoke(form: URLSearchParams, response: ServerResponse) {
+    const token = form.get("token") ?? "";
+    revocations.push(token);
+    if (signIn.revocationFails) {
+      json(response, 503, {});
+      return;
+    }
+    end(token);
+    tokens.delete(token);
+    json(response, 200, {});
+  }
+
   function exchange(form: URLSearchParams, response: ServerResponse) {
+    if (form.get("grant_type") === "refresh_token") {
+      signIn.refreshes += 1;
+      if (form.get("resource") === resource && end(form.get("refresh_token") ?? "")) {
+        issue(response);
+      } else {
+        json(response, 400, { error: "invalid_grant" });
+      }
+      return;
+    }
     const asked = codes.get(form.get("code") ?? "");
     codes.delete(form.get("code") ?? "");
     const challenge = createHash("sha256")
@@ -64,21 +118,21 @@ export function createFakeSignIn(origin: string): FakeSignIn {
       json(response, 400, { error: "invalid_grant" });
       return;
     }
-    const [access, refresh] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
-    tokens.add(access);
-    secrets.push(access, refresh);
-    json(response, 200, {
-      access_token: access,
-      refresh_token: refresh,
-      token_type: "bearer",
-      expires_in: 3600,
-    });
+    issue(response);
   }
 
-  return {
+  const signIn = {
     registrations,
     secrets,
-    answer(request, body, response) {
+    revocations,
+    refreshes: 0,
+    revocationFails: false,
+    expireAccessTokens: () => tokens.clear(),
+    endSignIns() {
+      tokens.clear();
+      signIns.clear();
+    },
+    answer(request: IncomingMessage, body: string, response: ServerResponse): boolean {
       const url = new URL(request.url ?? "/", origin);
       switch (url.pathname) {
         case "/mcp": {
@@ -97,6 +151,7 @@ export function createFakeSignIn(origin: string): FakeSignIn {
             issuer: origin,
             authorization_endpoint: `${origin}/authorize`,
             token_endpoint: `${origin}/token`,
+            revocation_endpoint: `${origin}/revoke`,
             registration_endpoint: `${origin}/register`,
             code_challenge_methods_supported: ["S256"],
             token_endpoint_auth_methods_supported: ["none"],
@@ -119,10 +174,14 @@ export function createFakeSignIn(origin: string): FakeSignIn {
         case "/token":
           exchange(new URLSearchParams(body), response);
           return true;
+        case "/revoke":
+          revoke(new URLSearchParams(body), response);
+          return true;
         default:
           json(response, 404, {});
           return true;
       }
     },
   };
+  return signIn;
 }

@@ -97,7 +97,7 @@ export function ConnectorRow({
               className={cn(
                 "flex-none",
                 !off && state === "expired" && "text-danger",
-                !off && state === "changed" && "text-fg",
+                !off && (state === "changed" || state === "unreviewed") && "text-fg",
               )}
             >
               {label}

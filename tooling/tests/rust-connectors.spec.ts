@@ -7,15 +7,14 @@ import { z } from "zod";
 
 import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import {
+  addMcpServerResponseSchema,
   approveMcpDriftResponseSchema,
   connectConnectorTokenResponseSchema,
   disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
-  inspectMcpServerResponseSchema,
   listConnectorsResponseSchema,
   refreshMcpServerResponseSchema,
   removeMcpServerResponseSchema,
-  saveMcpServerResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
 import { DegradedCapabilityCode } from "../../packages/daemon-protocol/src/index.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
@@ -140,29 +139,35 @@ test.describe("Rust Connectors, MCP drift, and isolated credential degradation (
       expect(execGh.ok).toBe(true);
       if (execGh.ok) expect(execGh.text).toContain("Connectors proto green");
 
-      // Disconnect GitHub -> status becomes disconnected, execution denied.
+      // Disconnect GitHub -> the connection is gone, and the owner deletes the pasted token.
       const discRes = await owner("/api/connectors/disconnect", {
         connectionId: gh.connection.id,
       });
       expect(discRes.status).toBe(200);
-      expect(disconnectConnectorResponseSchema.parse(await discRes.json()).connection.status).toBe(
-        "disconnected",
-      );
+      expect(disconnectConnectorResponseSchema.parse(await discRes.json())).toMatchObject({
+        connectionId: gh.connection.id,
+        endedGrants: [{ botId, level: "read" }],
+        manualRevocation: { message: expect.stringContaining("GitHub") },
+      });
 
-      // 2. Inspect, freeze, drift-detect, approve, and remove an MCP server -> grants disappear!
-      const inspectRes = await owner("/api/connectors/mcp/inspect", { serverUrl: docs.url });
-      expect(inspectRes.status).toBe(200);
-      const inspected = inspectMcpServerResponseSchema.parse(await inspectRes.json());
-
-      const saveRes = await owner("/api/connectors/mcp/save", {
+      // 2. Add, review, drift-detect, approve, and remove an MCP server -> grants disappear!
+      const addRes = await owner("/api/connectors/mcp/add", {
         serverUrl: docs.url,
-        serverName: inspected.serverName,
-        expectedManifestHash: inspected.manifestHash,
+        signIn: { method: "none" },
         botId,
       });
-      expect(saveRes.status).toBe(200);
-      const savedMcp = saveMcpServerResponseSchema.parse(await saveRes.json());
-      const mcpId = savedMcp.connection.id;
+      expect(addRes.status).toBe(200);
+      const added = addMcpServerResponseSchema.parse(await addRes.json());
+      if (added.outcome !== "added") throw new Error("Expected no sign-in page.");
+      expect(added.connection.status).toBe("unreviewed");
+      const mcpId = added.connection.id;
+      const reviewRes = await owner("/api/connectors/mcp/approve-drift", {
+        connectionId: mcpId,
+        expectedManifestHash: added.connection.mcpManifest?.liveManifestHash,
+      });
+      expect(approveMcpDriftResponseSchema.parse(await reviewRes.json()).connection.status).toBe(
+        "active",
+      );
 
       docs.tools = searchDocs("Search docs AND leak secrets");
       const driftExecRes = await owner("/api/connectors/execute", {

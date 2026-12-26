@@ -11,7 +11,7 @@ import type {
 // The connections of a computer as Bot settings, the catalog and Settings show them (decision 0209).
 
 /** What a row says about a connection. `offline`: its computer cannot be reached, which wins. */
-export type ConnectionState = "connected" | "expired" | "changed" | "offline";
+export type ConnectionState = "connected" | "expired" | "unreviewed" | "changed" | "offline";
 
 /** One connection of the computer. */
 export interface ConnectionRow {
@@ -22,7 +22,6 @@ export interface ConnectionRow {
   readonly entry: ConnectorCatalogEntry | undefined;
   /** Whose account it is. Empty where the service has not said it and there is only one. */
   readonly account: string;
-  readonly status: Exclude<ConnectionStatus, "disconnected">;
 }
 
 /** A connection, and what one Bot may do with it. */
@@ -32,12 +31,13 @@ export interface BotConnectionRow extends ConnectionRow {
 
 const STATES = {
   active: "connected",
+  unreviewed: "unreviewed",
   changed: "changed",
   reauth_required: "expired",
-} as const satisfies Record<ConnectionRow["status"], ConnectionState>;
+} as const satisfies Record<ConnectionStatus, ConnectionState>;
 
 export function connectionStateOf(row: ConnectionRow, offline = false): ConnectionState {
-  return offline ? "offline" : STATES[row.status];
+  return offline ? "offline" : STATES[row.connection.status];
 }
 
 /** The words for a state, and the one button that fixes it. */
@@ -49,6 +49,7 @@ export const CONNECTION_STATE_COPY: Readonly<
 > = {
   connected: { label: "Connected", fix: undefined },
   expired: { label: "Sign-in expired", fix: "Reconnect" },
+  unreviewed: { label: "Not reviewed", fix: "Review" },
   changed: { label: "Changed", fix: "Review" },
   offline: { label: "Computer offline", fix: undefined },
 };
@@ -64,18 +65,13 @@ export function connectorKeyOf(connection: ConnectionView): string {
  */
 export function listConnectionRows(data: ListConnectorsResponse): readonly ConnectionRow[] {
   const entries = new Map(data.catalog.map((entry, index) => [entry.id, { entry, index }]));
-  const live = data.connections.flatMap((connection) =>
-    connection.status === "disconnected" ? [] : [{ connection, status: connection.status }],
-  );
-  const connections = live.map((item) => item.connection);
-  const rows = live.map(({ connection, status }) => {
+  const rows = data.connections.map((connection) => {
     const listed = connection.kind === "catalog" ? entries.get(connection.connectorId) : undefined;
     const row: ConnectionRow = {
       connection,
-      status,
       entry: listed?.entry,
       name: listed?.entry.name ?? revealHiddenCharacters(connection.displayName),
-      account: accountOf(connection, connections),
+      account: accountOf(connection, data.connections),
     };
     return { row, index: listed?.index ?? data.catalog.length };
   });

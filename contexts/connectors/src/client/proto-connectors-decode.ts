@@ -1,4 +1,5 @@
 import type {
+  AddMcpServerResponse as ProtoAddMcpServerResponse,
   ApproveMcpDriftResponse as ProtoApproveMcpDriftResponse,
   CompleteConnectorOAuthResponse as ProtoCompleteConnectorOAuthResponse,
   ConnectConnectorTokenResponse as ProtoConnectConnectorTokenResponse,
@@ -7,28 +8,28 @@ import type {
   ConnectorCatalogEntry as ProtoConnectorCatalogEntry,
   DisconnectConnectorResponse as ProtoDisconnectConnectorResponse,
   ExecuteConnectorToolResponse as ProtoExecuteConnectorToolResponse,
-  InspectMcpServerResponse as ProtoInspectMcpServerResponse,
   ListConnectorsResponse as ProtoListConnectorsResponse,
   McpFrozenManifest as ProtoMcpFrozenManifest,
   McpManifestDiff as ProtoMcpManifestDiff,
   RefreshMcpServerResponse as ProtoRefreshMcpServerResponse,
   RemoveMcpServerResponse as ProtoRemoveMcpServerResponse,
-  SaveMcpServerResponse as ProtoSaveMcpServerResponse,
   SetConnectionGrantResponse as ProtoSetConnectionGrantResponse,
   StartConnectorOAuthResponse as ProtoStartConnectorOAuthResponse,
 } from "@sigo/daemon-protocol";
 import { z } from "zod";
 
 import {
+  addedServerLimitSchema,
   connectionGrantSchema,
   connectionViewSchema,
   connectorCatalogEntrySchema,
+  disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
-  inspectMcpServerResponseSchema,
   mcpFrozenManifestSchema,
   mcpManifestDiffSchema,
   removeMcpServerResponseSchema,
   startConnectorOAuthResponseSchema,
+  type AddMcpServerResponse,
   type ApproveMcpDriftResponse,
   type CompleteConnectorOAuthResponse,
   type ConnectConnectorTokenResponse,
@@ -37,13 +38,11 @@ import {
   type ConnectorCatalogEntry,
   type DisconnectConnectorResponse,
   type ExecuteConnectorToolResponse,
-  type InspectMcpServerResponse,
   type ListConnectorsResponse,
   type McpFrozenManifest,
   type McpManifestDiff,
   type RefreshMcpServerResponse,
   type RemoveMcpServerResponse,
-  type SaveMcpServerResponse,
   type SetConnectionGrantResponse,
   type StartConnectorOAuthResponse,
 } from "../contract.ts";
@@ -160,6 +159,9 @@ export function decodeProtoListConnectorsResponse(
     catalog: proto.catalog.map(decodeProtoCatalogEntry),
     connections: proto.connections.map(decodeProtoConnectionView),
     grants: proto.grants.map(decodeProtoConnectionGrant),
+    ...(proto.addedServerLimit !== undefined && {
+      addedServerLimit: addedServerLimitSchema.parse(proto.addedServerLimit),
+    }),
   };
 }
 
@@ -197,10 +199,14 @@ export function decodeProtoConnectTokenResponse(
 export function decodeProtoDisconnectResponse(
   proto: ProtoDisconnectConnectorResponse,
 ): DisconnectConnectorResponse {
-  if (!proto.connection) throw new Error("DisconnectConnectorResponse omitted connection.");
-  return {
-    connection: decodeProtoConnectionView(proto.connection),
-  };
+  return disconnectConnectorResponseSchema.parse({
+    connectionId: proto.connectionId,
+    endedGrants: proto.endedGrants.map(decodeProtoConnectionGrant),
+    manualRevocation: proto.manualRevocation && {
+      message: proto.manualRevocation.message,
+      url: proto.manualRevocation.url,
+    },
+  });
 }
 
 export function decodeProtoSetGrantResponse(
@@ -212,34 +218,16 @@ export function decodeProtoSetGrantResponse(
   };
 }
 
-export function decodeProtoInspectMcpResponse(
-  proto: ProtoInspectMcpServerResponse,
-): InspectMcpServerResponse {
-  return inspectMcpServerResponseSchema.parse({
-    serverUrl: proto.serverUrl,
-    serverName: proto.serverName,
-    manifestHash: proto.manifestHash,
-    tools: proto.tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      wrappedDescription: tool.wrappedDescription,
-      inputSchema: parseJsonObject(tool.inputSchemaJson),
-      schemaHash: tool.schemaHash,
-      effect: tool.effect,
-    })),
-  });
-}
-
-export function decodeProtoSaveMcpResponse(
-  proto: ProtoSaveMcpServerResponse,
-): SaveMcpServerResponse {
-  if (!proto.connection || !proto.manifest) {
-    throw new Error("SaveMcpServerResponse omitted connection or manifest.");
+export function decodeProtoAddMcpResponse(proto: ProtoAddMcpServerResponse): AddMcpServerResponse {
+  if (proto.outcome.case === "signIn") {
+    return { outcome: "sign_in", signIn: decodeProtoStartOAuthResponse(proto.outcome.value) };
   }
+  const added = proto.outcome.value;
+  if (!added?.connection) throw new Error("AddMcpServerResponse omitted its outcome.");
   return {
-    connection: decodeProtoConnectionView(proto.connection),
-    manifest: decodeProtoMcpManifest(proto.manifest),
-    ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
+    outcome: "added",
+    connection: decodeProtoConnectionView(added.connection),
+    ...(added.grant !== undefined && { grant: decodeProtoConnectionGrant(added.grant) }),
   };
 }
 
