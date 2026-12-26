@@ -10,6 +10,7 @@ use sigo_host_state::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, record_startup_failu
 use sigo_os_service::{
     ServiceController, ServiceError, ServiceRegistration, daemon_registration, query_service_status,
 };
+use sigo_store::{is_process_alive, read_instance_holder_async};
 use sigo_types::BoxFuture;
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;

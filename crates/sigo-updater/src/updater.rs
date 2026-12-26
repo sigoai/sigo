@@ -28,10 +28,7 @@ use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags};
 use sigo_release::{
     ArchiveLimits, ReleaseArtifact, ReleaseError, SemVer, verify_and_extract_archive,
 };
-use sigo_store::{
-    StoreError, is_process_alive, read_instance_holder_async, snapshot_sqlite_database,
-    verify_existing_wal_database,
-};
+use sigo_store::{StoreError, snapshot_sqlite_database, verify_existing_wal_database};
 use sigo_types::sync::MutexExt;
 use sigo_types::version::InvalidSemVer;
 use thiserror::Error;
@@ -161,7 +158,7 @@ struct MigrationRehearsalResult {
 
 /// Outcome of staging and rehearsing a verified archive before detached cutover.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct StagedCandidateHandoff {
+pub struct StagedCandidateHandoff {
     pub version: String,
     pub previous_rel: Option<String>,
     pub changed: bool,
@@ -426,7 +423,7 @@ struct MigrationRehearsalOptions<'a, 'cb> {
 }
 
 impl<'a> MigrationRehearsalOptions<'a, '_> {
-    pub fn new(state_dir: &'a Path, candidate_executable: &'a Path) -> Self {
+    fn new(state_dir: &'a Path, candidate_executable: &'a Path) -> Self {
         Self {
             state_dir,
             candidate_executable,
@@ -1123,6 +1120,7 @@ mod tests {
     use sigo_release::{
         PackOptions, ReleaseArtifact, TargetArch, TargetPlatform, pack_release_archive,
     };
+    use sigo_store::is_process_alive;
 
     fn temp_root(prefix: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
