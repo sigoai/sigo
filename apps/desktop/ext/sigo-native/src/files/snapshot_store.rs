@@ -145,7 +145,7 @@ impl SnapshotFiles {
             version: FILES_SNAPSHOT_VERSION,
             snapshot,
         })?;
-        std::fs::create_dir_all(&self.dir)?;
+        fs::create_dir_all(&self.dir)?;
         write_private_file(&self.dir.join(name), content.as_bytes())?;
         self.evict()
     }
